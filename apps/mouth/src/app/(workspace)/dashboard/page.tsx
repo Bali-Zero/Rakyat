@@ -21,6 +21,7 @@ import { DashboardNewsCarousel } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
 import { ProofReminderBanner } from "./ProofReminderBanner";
 import { DueThisPeriod } from "./DueThisPeriod";
+import { ListsToTidy } from "./ListsToTidy";
 import { useIntelFeed } from "./_lib/useIntelFeed";
 import { dashboardIdentity } from "./prefetch";
 
@@ -143,6 +144,8 @@ export default function DashboardPage() {
         {!viewedMember && <VisaOracleTestingBanner identity={authIdentity} />}
 
         {!viewedMember && <DueThisPeriod identity={authIdentity} />}
+
+        {!viewedMember && <ListsToTidy identity={authIdentity} />}
 
         {/* 1. Continuous 9:16 Team Reel + Monthly Highlights Feature Boxes */}
         <TeamReelMonthlyHub />

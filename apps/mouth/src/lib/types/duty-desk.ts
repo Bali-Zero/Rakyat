@@ -1,5 +1,6 @@
 /**
- * The desk's "Due this period": the read of `GET /api/crm/duties/due` (proposals and duties only), the
+ * The desk's "Due this period": the read of `GET /api/crm/duties/due` (proposals and duties, and the three
+ * lists to tidy: practices without a period, inactive company with an open duty, periods to review), the
  * answers of the two writes the desk makes, and the small helpers the section draws with.
  *
  * The parser is strict about every field it reads and ignores keys it does not know: the desk turns
@@ -10,6 +11,7 @@
 
 import { isTeamRole } from "@/hooks/useTeamMembers";
 import { ApiError } from "@/lib/api/error-handler";
+import { isDay } from "@/lib/types/practice-periods";
 
 export type DutyUnit = "month" | "quarter" | "year";
 
@@ -60,10 +62,57 @@ export interface DutyProposal {
   earlier_without_practice: number;
 }
 
+/** An open practice of a duty-claiming type that holds no live period. */
+export interface WithoutPeriodRow {
+  practice_id: number;
+  practice_type_name: string;
+  client_id: number | null;
+  client_name: string | null;
+  company_id: number | null;
+  company_name: string | null;
+  assigned_to: string | null;
+  duty_keys: string[];
+  suggested_period_key: string | null;
+}
+
+export interface InactiveClaim {
+  claim_id: number;
+  duty_key: string;
+  period_key: string;
+}
+
+/** An open practice holding a live period on a company that is not active. */
+export interface InactiveOpenRow {
+  practice_id: number;
+  company_id: number;
+  company_name: string | null;
+  assigned_to: string | null;
+  claims: InactiveClaim[];
+}
+
+/** A live period that needs a person's look, with the reasons the server gives. */
+export interface ReviewRow {
+  claim_id: number;
+  practice_id: number;
+  duty_key: string;
+  duty_label: string;
+  period_key: string;
+  company_id: number;
+  company_name: string | null;
+  state: "open" | "done";
+  assigned_to: string | null;
+  reasons: string[];
+  fiscal_year_end_at_claim: string | null;
+  fiscal_year_end: string;
+}
+
 export interface DutyDesk {
   as_of: string;
   duties: DutyKind[];
   proposals: DutyProposal[];
+  practices_without_period: WithoutPeriodRow[];
+  inactive_company_open_duty: InactiveOpenRow[];
+  to_review: ReviewRow[];
 }
 
 export interface OpenAnswer {
@@ -99,20 +148,6 @@ function isText(value: unknown): value is string {
 
 function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
-}
-
-/** A real calendar day, "YYYY-MM-DD": what `dayOf` can draw without throwing. */
-function isDay(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-  const [y, m, d] = value.split("-").map(Number);
-  const at = new Date(Date.UTC(y, m - 1, d));
-  return (
-    at.getUTCFullYear() === y &&
-    at.getUTCMonth() === m - 1 &&
-    at.getUTCDate() === d
-  );
 }
 
 function isUnit(value: unknown): value is DutyUnit {
@@ -229,6 +264,154 @@ function isProposal(entry: unknown): entry is DutyProposal {
   );
 }
 
+const MONTH_KEY = PERIOD_OF_UNIT.month;
+const YEAR_END = /^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/** A period key written in the unit of the duty it names. */
+function periodFits(
+  unitOf: ReadonlyMap<string, DutyUnit>,
+  dutyKey: unknown,
+  periodKey: unknown,
+): boolean {
+  if (typeof dutyKey !== "string" || typeof periodKey !== "string")
+    return false;
+  const unit = unitOf.get(dutyKey);
+  return unit !== undefined && PERIOD_OF_UNIT[unit].test(periodKey);
+}
+
+/** The list as rows copied field by field, or null on the first bad row or a repeated key. */
+function readList<T>(
+  list: unknown,
+  readRow: (entry: Record<string, unknown>) => T | null,
+  identityOf: (row: T) => number,
+): T[] | null {
+  if (!Array.isArray(list)) return null;
+  const rows: T[] = [];
+  const seen = new Set<number>();
+  for (const entry of list) {
+    if (!isPlainObject(entry)) return null;
+    const row = readRow(entry);
+    if (row === null) return null;
+    const id = identityOf(row);
+    if (seen.has(id)) return null;
+    seen.add(id);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function readWithoutPeriod(
+  known: ReadonlyMap<string, DutyUnit>,
+): (e: Record<string, unknown>) => WithoutPeriodRow | null {
+  return (e) => {
+    const keys = e.duty_keys;
+    const suggested = e.suggested_period_key;
+    if (
+      !isId(e.practice_id) ||
+      !isText(e.practice_type_name) ||
+      !(e.client_id === null || isId(e.client_id)) ||
+      !isTextOrNull(e.client_name) ||
+      !(e.company_id === null || isId(e.company_id)) ||
+      !isTextOrNull(e.company_name) ||
+      !isTextOrNull(e.assigned_to) ||
+      !Array.isArray(keys) ||
+      keys.length === 0 ||
+      !keys.every((k) => typeof k === "string" && known.has(k)) ||
+      !(suggested === null || (isText(suggested) && MONTH_KEY.test(suggested)))
+    )
+      return null;
+    return {
+      practice_id: e.practice_id,
+      practice_type_name: e.practice_type_name,
+      client_id: e.client_id,
+      client_name: e.client_name,
+      company_id: e.company_id,
+      company_name: e.company_name,
+      assigned_to: e.assigned_to,
+      duty_keys: [...(keys as string[])],
+      suggested_period_key: suggested,
+    };
+  };
+}
+
+function readInactive(
+  known: ReadonlyMap<string, DutyUnit>,
+): (e: Record<string, unknown>) => InactiveOpenRow | null {
+  return (e) => {
+    const claims = e.claims;
+    if (
+      !isId(e.practice_id) ||
+      !isId(e.company_id) ||
+      !isTextOrNull(e.company_name) ||
+      !isTextOrNull(e.assigned_to) ||
+      !Array.isArray(claims) ||
+      claims.length === 0
+    )
+      return null;
+    const read: InactiveClaim[] = [];
+    for (const claim of claims) {
+      if (
+        !isPlainObject(claim) ||
+        !isId(claim.claim_id) ||
+        !periodFits(known, claim.duty_key, claim.period_key)
+      )
+        return null;
+      read.push({
+        claim_id: claim.claim_id,
+        duty_key: claim.duty_key as string,
+        period_key: claim.period_key as string,
+      });
+    }
+    return {
+      practice_id: e.practice_id,
+      company_id: e.company_id,
+      company_name: e.company_name,
+      assigned_to: e.assigned_to,
+      claims: read,
+    };
+  };
+}
+
+function readReview(
+  known: ReadonlyMap<string, DutyUnit>,
+): (e: Record<string, unknown>) => ReviewRow | null {
+  return (e) => {
+    const reasons = e.reasons;
+    const atClaim = e.fiscal_year_end_at_claim;
+    if (
+      !isId(e.claim_id) ||
+      !isId(e.practice_id) ||
+      !isText(e.duty_label) ||
+      !periodFits(known, e.duty_key, e.period_key) ||
+      !isId(e.company_id) ||
+      !isTextOrNull(e.company_name) ||
+      (e.state !== "open" && e.state !== "done") ||
+      !isTextOrNull(e.assigned_to) ||
+      !Array.isArray(reasons) ||
+      reasons.length === 0 ||
+      !reasons.every(isSentence) ||
+      !(atClaim === null || (isText(atClaim) && YEAR_END.test(atClaim))) ||
+      !isText(e.fiscal_year_end) ||
+      !YEAR_END.test(e.fiscal_year_end)
+    )
+      return null;
+    return {
+      claim_id: e.claim_id,
+      practice_id: e.practice_id,
+      duty_key: e.duty_key as string,
+      duty_label: e.duty_label,
+      period_key: e.period_key as string,
+      company_id: e.company_id,
+      company_name: e.company_name,
+      state: e.state,
+      assigned_to: e.assigned_to,
+      reasons: [...(reasons as string[])],
+      fiscal_year_end_at_claim: atClaim,
+      fiscal_year_end: e.fiscal_year_end,
+    };
+  };
+}
+
 /** The read, or null when the body is not the shape above. Unknown extra keys are ignored. */
 export function parseDutyDesk(raw: unknown): DutyDesk | null {
   if (!isPlainObject(raw)) return null;
@@ -244,9 +427,30 @@ export function parseDutyDesk(raw: unknown): DutyDesk | null {
     if (seen.has(key)) return null;
     seen.add(key);
   }
+  const units = new Map(duties.map((duty) => [duty.key, duty.unit] as const));
+  const withoutPeriod = readList(
+    raw.practices_without_period,
+    readWithoutPeriod(units),
+    (row) => row.practice_id,
+  );
+  const inactive = readList(
+    raw.inactive_company_open_duty,
+    readInactive(units),
+    (row) => row.practice_id,
+  );
+  const review = readList(
+    raw.to_review,
+    readReview(units),
+    (row) => row.claim_id,
+  );
+  if (withoutPeriod === null || inactive === null || review === null)
+    return null;
   return {
     as_of: asOf,
     duties,
+    practices_without_period: withoutPeriod,
+    inactive_company_open_duty: inactive,
+    to_review: review,
     proposals: proposals.map((proposal) => ({
       ...proposal,
       add_to: proposal.add_to === null ? null : cleanRef(proposal.add_to),
@@ -261,6 +465,41 @@ function cleanRef(ref: DutyRef): DutyRef {
   return "practice_id" in ref
     ? { practice_id: ref.practice_id }
     : { hidden: true };
+}
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** "12-31" becomes "31 December"; anything else is returned as it came. */
+export function yearEndText(monthDay: string): string {
+  if (!YEAR_END.test(monthDay)) return monthDay;
+  const [m, d] = monthDay.split("-").map(Number);
+  return `${d} ${MONTH_NAMES[m - 1]}`;
+}
+
+/** The words for one review reason of a row; a code this version does not know is shown as it is. */
+export function reviewReasonText(code: string, row: ReviewRow): string {
+  if (code === "type_not_claimer")
+    return "This service no longer covers this duty";
+  if (code === "fiscal_year_end_changed") {
+    const now = yearEndText(row.fiscal_year_end);
+    return row.fiscal_year_end_at_claim === null
+      ? `Recorded under another year end; the company's is now ${now}`
+      : `Recorded under the year end ${yearEndText(row.fiscal_year_end_at_claim)}; the company's is now ${now}`;
+  }
+  return `Needs review (${code})`;
 }
 
 /** One (company, duty, period): what the server keys a proposal by. */

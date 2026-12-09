@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isDay,
   monthOfInstant,
   parsePracticePeriodsRead,
   periodLabel,
@@ -229,5 +230,37 @@ describe("practiceState", () => {
 
   it("reads a missing status as open", () => {
     expect(practiceState(undefined)).toBe("open");
+  });
+});
+describe("isDay", () => {
+  it.each([
+    ["2026-12-09", true],
+    ["2024-02-29", true],
+    ["2026-02-30", false],
+    ["2026-1-01", false],
+    ["20261201", false],
+    [null, false],
+  ])("%s is %s", (value, ok) => {
+    expect(isDay(value)).toBe(ok);
+  });
+});
+
+describe("a claim's filing day", () => {
+  it.each([["yesterday"], ["2026-02-30"], ["31/10/2026"]])(
+    "refuses the read when discharged_on is %s",
+    (day) => {
+      expect(
+        parsePracticePeriodsRead(read([claim({ discharged_on: day })])),
+      ).toBeNull();
+    },
+  );
+
+  it("accepts null and a real day", () => {
+    expect(
+      parsePracticePeriodsRead(read([claim({ discharged_on: null })])),
+    ).not.toBeNull();
+    expect(
+      parsePracticePeriodsRead(read([claim({ discharged_on: "2026-11-30" })])),
+    ).not.toBeNull();
   });
 });

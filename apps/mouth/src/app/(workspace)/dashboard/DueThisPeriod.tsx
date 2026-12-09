@@ -48,10 +48,11 @@ const ASSIGNEE =
   "Assign the proposal's consultant or an active member of the tax team.";
 const INACTIVE = "This company is inactive: nothing can be opened for it.";
 
-const BUTTON = "min-h-11 md:min-h-8";
+const BUTTON =
+  "min-h-11 md:min-h-8 focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
 const FIELD =
   "w-full max-w-[320px] border border-[var(--line-control)] bg-[var(--bz-card)] px-2 py-1.5 text-[12px] text-[var(--tx-pure)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
-const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
+export const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 
 type Kind = "open" | "decide";
 type FocusTarget =
@@ -111,7 +112,11 @@ export function DueThisPeriod({ identity }: { identity: string }) {
   const query = useDutyDesk(identity);
   const desk = query.data;
   const ctl = useDueActions(identity, titleId, query.dataUpdatedAt);
-  if (desk === undefined && query.isError) {
+  // A failed read says so once, here: also when the last good read held no proposal (a 404, `null`, stays silent).
+  if (
+    query.isError &&
+    (desk === undefined || (desk !== null && desk.proposals.length === 0))
+  ) {
     return (
       <LedgerSection
         ordinal="A"

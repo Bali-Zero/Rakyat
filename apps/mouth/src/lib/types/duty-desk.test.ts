@@ -17,7 +17,10 @@ import {
   parseTaxMembers,
   refOf,
   refusalOf,
+  reviewReasonText,
+  yearEndText,
   type DutyProposal,
+  type ReviewRow,
 } from "./duty-desk";
 
 const date = (over: Record<string, unknown> = {}) => ({
@@ -406,5 +409,253 @@ describe("refusalOf", () => {
       message: null,
       holder: null,
     });
+  });
+});
+const without = (over: Record<string, unknown> = {}) => ({
+  practice_id: 11,
+  practice_type_name: "Tax service",
+  client_id: 3,
+  client_name: "Example Client",
+  company_id: 7,
+  company_name: "Example One Ltd",
+  assigned_to: "consultant@example.test",
+  duty_keys: ["monthly_tax"],
+  suggested_period_key: "2026-12",
+  status: "open",
+  ...over,
+});
+const inactive = (over: Record<string, unknown> = {}) => ({
+  practice_id: 12,
+  company_id: 8,
+  company_name: "Example Two Ltd",
+  assigned_to: null,
+  claims: [{ claim_id: 21, duty_key: "monthly_tax", period_key: "2026-11" }],
+  ...over,
+});
+const review = (over: Record<string, unknown> = {}) => ({
+  claim_id: 31,
+  practice_id: 13,
+  duty_key: "monthly_tax",
+  duty_label: "Monthly tax",
+  period_key: "2026-10",
+  company_id: 7,
+  company_name: "Example One Ltd",
+  state: "open",
+  assigned_to: null,
+  reasons: ["type_not_claimer"],
+  fiscal_year_end_at_claim: null,
+  fiscal_year_end: "12-31",
+  ...over,
+});
+const lists = (over: Record<string, unknown> = {}) =>
+  body({
+    practices_without_period: [without()],
+    inactive_company_open_duty: [inactive()],
+    to_review: [review()],
+    ...over,
+  });
+
+describe("parseDutyDesk reads the three lists", () => {
+  it("copies the read fields of one row of each list and no other key", () => {
+    const parsed = parseDutyDesk(
+      lists({
+        practices_without_period: [without({ extra: 1 })],
+        inactive_company_open_duty: [inactive({ extra: 1 })],
+        to_review: [review({ extra: 1 })],
+      }),
+    );
+    expect(parsed?.practices_without_period).toEqual([
+      {
+        practice_id: 11,
+        practice_type_name: "Tax service",
+        client_id: 3,
+        client_name: "Example Client",
+        company_id: 7,
+        company_name: "Example One Ltd",
+        assigned_to: "consultant@example.test",
+        duty_keys: ["monthly_tax"],
+        suggested_period_key: "2026-12",
+      },
+    ]);
+    expect(parsed?.inactive_company_open_duty[0].claims).toEqual([
+      { claim_id: 21, duty_key: "monthly_tax", period_key: "2026-11" },
+    ]);
+    expect(parsed?.inactive_company_open_duty[0]).not.toHaveProperty("extra");
+    expect(
+      Object.keys(parsed?.inactive_company_open_duty[0] ?? {}).sort(),
+    ).toEqual([
+      "assigned_to",
+      "claims",
+      "company_id",
+      "company_name",
+      "practice_id",
+    ]);
+    expect(parsed?.to_review[0]).not.toHaveProperty("extra");
+    expect(Object.keys(parsed?.to_review[0] ?? {}).sort()).toEqual([
+      "assigned_to",
+      "claim_id",
+      "company_id",
+      "company_name",
+      "duty_key",
+      "duty_label",
+      "fiscal_year_end",
+      "fiscal_year_end_at_claim",
+      "period_key",
+      "practice_id",
+      "reasons",
+      "state",
+    ]);
+    expect(parsed?.to_review[0].reasons).toEqual(["type_not_claimer"]);
+  });
+
+  it("accepts empty lists, null names and an unknown reason code", () => {
+    expect(parseDutyDesk(body())?.to_review).toEqual([]);
+    const parsed = parseDutyDesk(
+      lists({
+        practices_without_period: [
+          without({
+            client_id: null,
+            client_name: null,
+            company_id: null,
+            company_name: null,
+            assigned_to: null,
+            suggested_period_key: null,
+          }),
+        ],
+        inactive_company_open_duty: [inactive({ company_name: null })],
+        to_review: [
+          review({
+            company_name: null,
+            reasons: ["brand_new_code"],
+            state: "done",
+          }),
+        ],
+      }),
+    );
+    expect(parsed).not.toBeNull();
+  });
+
+  const bad: [string, Record<string, unknown>][] = [
+    ["a list missing", { to_review: undefined }],
+    ["a list not an array", { to_review: {} }],
+    ["B id 0", { practices_without_period: [without({ practice_id: 0 })] }],
+    [
+      "B id as text",
+      { practices_without_period: [without({ practice_id: "7" })] },
+    ],
+    ["B id 1.5", { practices_without_period: [without({ practice_id: 1.5 })] }],
+    [
+      "B duty_keys empty",
+      { practices_without_period: [without({ duty_keys: [] })] },
+    ],
+    [
+      "B unknown duty key",
+      { practices_without_period: [without({ duty_keys: ["nope"] })] },
+    ],
+    [
+      "B suggestion 2026-13",
+      {
+        practices_without_period: [
+          without({ suggested_period_key: "2026-13" }),
+        ],
+      },
+    ],
+    [
+      "B suggestion 2026-Q4",
+      {
+        practices_without_period: [
+          without({ suggested_period_key: "2026-Q4" }),
+        ],
+      },
+    ],
+    [
+      "B type name missing",
+      {
+        practices_without_period: [without({ practice_type_name: undefined })],
+      },
+    ],
+    [
+      "B duplicate practice",
+      { practices_without_period: [without(), without()] },
+    ],
+    [
+      "C claims empty",
+      { inactive_company_open_duty: [inactive({ claims: [] })] },
+    ],
+    [
+      "C claim of the wrong unit",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [
+              { claim_id: 1, duty_key: "monthly_tax", period_key: "FY2026" },
+            ],
+          }),
+        ],
+      },
+    ],
+    [
+      "C claim of an unknown duty",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [{ claim_id: 1, duty_key: "nope", period_key: "2026-11" }],
+          }),
+        ],
+      },
+    ],
+    [
+      "C duplicate practice",
+      { inactive_company_open_duty: [inactive(), inactive()] },
+    ],
+    ["D unknown duty", { to_review: [review({ duty_key: "nope" })] }],
+    [
+      "D period of the wrong unit",
+      { to_review: [review({ period_key: "FY2026" })] },
+    ],
+    ["D state cancelled", { to_review: [review({ state: "cancelled" })] }],
+    ["D reasons empty", { to_review: [review({ reasons: [] })] }],
+    ["D blank reason", { to_review: [review({ reasons: [""] })] }],
+    ["D reason not text", { to_review: [review({ reasons: [3] })] }],
+    ["D year end 13-01", { to_review: [review({ fiscal_year_end: "13-01" })] }],
+    ["D year end 12-32", { to_review: [review({ fiscal_year_end: "12-32" })] }],
+    ["D year end 1231", { to_review: [review({ fiscal_year_end: "1231" })] }],
+    ["D year end null", { to_review: [review({ fiscal_year_end: null })] }],
+    [
+      "D at-claim year end malformed",
+      { to_review: [review({ fiscal_year_end_at_claim: "13-01" })] },
+    ],
+    ["D duplicate claim", { to_review: [review(), review()] }],
+  ];
+  it.each(bad)("refuses the whole body on %s", (_name, over) => {
+    expect(parseDutyDesk(lists(over))).toBeNull();
+  });
+});
+
+describe("the words of a review row", () => {
+  const row = (over: Record<string, unknown> = {}) =>
+    review(over) as unknown as ReviewRow;
+
+  it("says each reason", () => {
+    expect(reviewReasonText("type_not_claimer", row())).toBe(
+      "This service no longer covers this duty",
+    );
+    expect(
+      reviewReasonText(
+        "fiscal_year_end_changed",
+        row({ fiscal_year_end_at_claim: "03-31" }),
+      ),
+    ).toBe(
+      "Recorded under the year end 31 March; the company's is now 31 December",
+    );
+    expect(reviewReasonText("fiscal_year_end_changed", row())).toBe(
+      "Recorded under another year end; the company's is now 31 December",
+    );
+    expect(reviewReasonText("odd", row())).toBe("Needs review (odd)");
+  });
+
+  it("writes a year end as day and month", () => {
+    expect(yearEndText("03-31")).toBe("31 March");
+    expect(yearEndText("12-01")).toBe("1 December");
   });
 });

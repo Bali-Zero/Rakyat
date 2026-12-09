@@ -63,6 +63,20 @@ function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+/** A real calendar day, "YYYY-MM-DD": what a day drawer can draw without throwing. */
+export function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const at = new Date(Date.UTC(y, m - 1, d));
+  return (
+    at.getUTCFullYear() === y &&
+    at.getUTCMonth() === m - 1 &&
+    at.getUTCDate() === d
+  );
+}
+
 /** The unit a period key is written in, or null when it is none of the three shapes. */
 export function unitOfKey(key: string): PeriodUnit | null {
   return UNIT_ORDER.find((unit) => KEY_OF[unit].test(key)) ?? null;
@@ -80,7 +94,7 @@ function isClaim(entry: unknown): entry is PeriodClaim {
     typeof entry.period_key === "string" &&
     unitOfKey(entry.period_key) === entry.unit &&
     typeof entry.live === "boolean" &&
-    isTextOrNull(entry.discharged_on) &&
+    (entry.discharged_on === null || isDay(entry.discharged_on)) &&
     (entry.discharge_references === null ||
       (Array.isArray(entry.discharge_references) &&
         entry.discharge_references.every((r) => typeof r === "string"))) &&

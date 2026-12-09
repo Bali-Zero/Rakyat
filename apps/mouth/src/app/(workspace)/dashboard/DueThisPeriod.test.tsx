@@ -87,6 +87,9 @@ const body = (proposals: unknown[], types?: unknown[]) => ({
     },
   ],
   proposals,
+  practices_without_period: [],
+  inactive_company_open_duty: [],
+  to_review: [],
 });
 
 const member = (email: string, name: string, over = {}) => ({
@@ -971,5 +974,78 @@ describe("lifetime", () => {
       `Dates (1): ${LABEL}`,
     );
     expect(button(`Open: ${LABEL}`)).toBeInTheDocument();
+  });
+});
+
+describe("follow-ups of the B3-7 signer", () => {
+  it("says the read failed when a refresh fails after a read with no proposal, and Retry clears it", async () => {
+    mocks.get.mockResolvedValue(body([]));
+    ui();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    mocks.get.mockRejectedValue(new Error("offline"));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "What is due could not be read.",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Due this period" }),
+    ).toBeInTheDocument();
+    mocks.get.mockResolvedValue(body([]));
+    fireEvent.click(button("Retry"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("says nothing when a refresh fails after a 404 (no grant)", async () => {
+    mocks.get.mockRejectedValue(refusal(404, "Not found"));
+    const view = ui();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    mocks.get.mockRejectedValue(new Error("offline"));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it("gives every button the copper focus ring", async () => {
+    await drawn(body([proposal({ add_to: { practice_id: 31 } })]));
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const b of buttons) {
+      expect(b).toHaveClass(
+        "focus-visible:ring-2",
+        "focus-visible:ring-[var(--bz-copper)]",
+      );
+    }
+  });
+
+  it("lets a write's re-read cancel an older read still in flight", async () => {
+    const other = proposal({
+      period_key: "2026-11",
+      title: "Monthly tax · November 2026",
+    });
+    await drawn(body([proposal(), other]));
+    let late: (v: unknown) => void = () => {};
+    mocks.get.mockReturnValueOnce(new Promise((r) => (late = r)));
+    void lastClient.invalidateQueries();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    mocks.post.mockResolvedValue({ id: 5, already: false });
+    mocks.get.mockResolvedValue(body([other]));
+    fireEvent.click(button(`Not needed: ${LABEL}`));
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "no payroll" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("due-proposal")).toHaveLength(1),
+    );
+    await act(async () => late(body([proposal(), other])));
+    expect(screen.getAllByTestId("due-proposal")).toHaveLength(1);
+    expect(mocks.get).toHaveBeenCalledTimes(3);
   });
 });
