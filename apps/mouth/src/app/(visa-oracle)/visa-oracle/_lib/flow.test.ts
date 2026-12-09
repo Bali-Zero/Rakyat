@@ -1412,6 +1412,88 @@ describe("attempt and verdict navigation", () => {
     review_gate: "none",
   };
 
+  it.each(["BACK", "EDIT"] as const)(
+    "keeps the complete saved work itinerary when %s reopens an itinerary question",
+    (action) => {
+      const visit = complete({
+        ...itinerary,
+        category: "business",
+        business_activity: "exploring",
+      });
+      const sponsor = reduce(visit, {
+        type: "SELECT_CATEGORY",
+        category: "work",
+      });
+      expectQuestion(sponsor, "sponsor_category");
+      let confirmation = answer(sponsor, "sponsor_category", "EMPLOYER");
+      confirmation = answer(confirmation, "work_payer", "yes");
+      confirmation = answer(confirmation, "work_sponsor_confirmed", "yes");
+      expect(confirmation.history[confirmation.history.length - 1].kind).toBe(
+        "confirmation",
+      );
+      let back = sponsor;
+      for (const id of ["wants_onshore_conversion", "entry_pattern"]) {
+        back = reduce(back, { type: "BACK" });
+        const opened =
+          action === "BACK"
+            ? back
+            : reduce(confirmation, { type: "EDIT", questionId: id });
+        expectQuestion(opened, id);
+        let resumed = opened;
+        for (let cycle = 0; cycle < 2; cycle++) {
+          resumed = restoreInterviewSnapshot(createInterviewSnapshot(resumed))!;
+          expect(resumed.history).toEqual(opened.history);
+          expect(resumed.carriedWorkAnswers).toEqual(opened.carriedWorkAnswers);
+          expect(resumed.facts).toEqual(opened.facts);
+        }
+        expect(
+          answer(resumed, id, opened.facts[id]).facts.wants_onshore_conversion,
+        ).toBe("no");
+      }
+    },
+  );
+
+  it.each(["sponsor_category", "confirmation", "trip_scope"])(
+    "preserves a direct work prefix when a misplaced itinerary follows %s",
+    (frontier) => {
+      const direct = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      const saved = createInterviewSnapshot(direct);
+      const end = saved.history.findIndex((node) =>
+        node.kind === "question"
+          ? node.questionId === frontier
+          : node.kind === frontier,
+      );
+      expect(end).toBeGreaterThan(0);
+      const wrong =
+        frontier === "trip_scope"
+          ? [{ kind: "question", questionId: "wants_onshore_conversion" }]
+          : [
+              { kind: "question", questionId: "entry_pattern" },
+              { kind: "question", questionId: "wants_onshore_conversion" },
+            ];
+      const restored = restoreInterviewSnapshot({
+        ...saved,
+        history: [
+          ...saved.history.slice(0, end + 1),
+          ...wrong,
+          ...saved.history.slice(end + 1),
+        ],
+        facts: {
+          ...saved.facts,
+          ...(frontier !== "trip_scope" && { entry_pattern: "MULTIPLE" }),
+          wants_onshore_conversion: "yes",
+        },
+      });
+      expect(restored?.history).toEqual(saved.history.slice(0, end + 2));
+      expect(restored?.facts.entry_pattern).toBeUndefined();
+      expect(restored?.facts.wants_onshore_conversion).toBeUndefined();
+    },
+  );
+
   it.each(["sponsor_category", "confirmation", "verdict"])(
     "restores only future work answers when a saved %s contains extra carried facts",
     (frontier) => {

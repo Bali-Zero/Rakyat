@@ -413,12 +413,7 @@ export function restoreInterviewSnapshot(
     savedFacts[questionId] = factValue;
   }
 
-  // A follow-up first asked after the verdict cannot change the sequence
-  // of questions that produced that verdict.
-  const interviewAnswers = pruneFacts(
-    savedFacts,
-    truncateToNode(value.history, { kind: "verdict" }),
-  );
+  const itinerary = recordedWorkItinerary(value.history, savedFacts);
   const history: OracleNode[] = [{ kind: "framing" }];
   let facts: OracleFacts = {};
   for (let index = 1; index < value.history.length; index += 1) {
@@ -444,7 +439,7 @@ export function restoreInterviewSnapshot(
     }
     const expected = computeNextNode(
       current,
-      workRouteFacts(facts, interviewAnswers),
+      workRouteFacts(facts, itinerary),
       savedAt,
     );
     const savedNext = value.history[index];
@@ -453,15 +448,21 @@ export function restoreInterviewSnapshot(
   }
 
   const current = history[history.length - 1];
+  const matched =
+    history.length === value.history.length &&
+    sameNode(current, value.history[value.history.length - 1]);
+  // Unlike a first-time question, an optional work itinerary node is reached
+  // only with an earlier answer. Keep that answer when resuming Back or Edit.
+  if (matched && current.kind === "question" && itinerary[current.questionId]) {
+    facts[current.questionId] = itinerary[current.questionId];
+  }
   const pending = portableWorkAnswers(value.carriedWorkAnswers, facts);
   for (const id of Object.keys(pending)) {
     if (pending[id] !== savedFacts[id]) delete pending[id];
   }
-  const carried =
-    history.length === value.history.length &&
-    sameNode(current, value.history[value.history.length - 1])
-      ? futureWorkAnswers(pending, facts, current, savedAt)
-      : {};
+  const carried = matched
+    ? futureWorkAnswers(pending, facts, current, savedAt)
+    : {};
   return {
     history,
     facts: { ...carried, ...pruneFacts(facts, history) },
@@ -1325,7 +1326,9 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
     // Keep each retained itinerary answer editable on the work confirmation.
     return [
       ...(facts.entry_pattern ? ["entry_pattern"] : []),
-      ...(facts.in_indonesia === "no" && facts.wants_onshore_conversion
+      ...(facts.entry_pattern &&
+      facts.in_indonesia === "no" &&
+      facts.wants_onshore_conversion
         ? ["wants_onshore_conversion"]
         : []),
       sponsor,
@@ -1624,15 +1627,53 @@ function nextAfterAnswer(
   );
 }
 
+const WORK_ITINERARY = ["entry_pattern", "wants_onshore_conversion"] as const;
+
+// The paid visit's optional questions belong immediately after work trip
+// scope. A question appended later (including a verdict follow-up) has no
+// bearing on the earlier route when a draft or confirmation is reopened.
+function recordedWorkItinerary(
+  history: readonly OracleNode[],
+  facts: OracleFacts,
+): OracleFacts {
+  const answers: OracleFacts = {};
+  if (facts.category !== "work") return answers;
+  const category = history.findIndex(
+    (node) => node.kind === "question" && node.questionId === "category",
+  );
+  const scope = history[category + 1];
+  if (
+    category < 0 ||
+    scope?.kind !== "question" ||
+    scope.questionId !== "trip_scope"
+  )
+    return answers;
+  for (const [offset, id] of WORK_ITINERARY.entries()) {
+    const node = history[category + 2 + offset];
+    const answer = facts[id];
+    if (
+      node?.kind !== "question" ||
+      node.questionId !== id ||
+      !answer ||
+      !isValidFactValue(id, answer) ||
+      (id === "wants_onshore_conversion" && facts.in_indonesia !== "no")
+    )
+      break;
+    answers[id] = answer;
+  }
+  return answers;
+}
+
 function workRouteFacts(
   facts: OracleFacts,
   earlier?: OracleFacts,
 ): OracleFacts {
   if (facts.category !== "work" || !earlier) return facts;
   const route = { ...facts };
-  for (const id of ["entry_pattern", "wants_onshore_conversion"]) {
+  for (const id of WORK_ITINERARY) {
     if (
-      (id !== "wants_onshore_conversion" || facts.in_indonesia === "no") &&
+      (id !== "wants_onshore_conversion" ||
+        (route.entry_pattern && facts.in_indonesia === "no")) &&
       route[id] === undefined &&
       earlier[id] &&
       isValidFactValue(id, earlier[id])
@@ -1662,7 +1703,9 @@ function portableWorkAnswers(source: unknown, facts: OracleFacts): OracleFacts {
     const answer = source[id];
     if (
       facts[id] !== undefined ||
-      (id === "wants_onshore_conversion" && facts.in_indonesia !== "no") ||
+      (id === "wants_onshore_conversion" &&
+        (facts.in_indonesia !== "no" ||
+          !(facts.entry_pattern || carried.entry_pattern))) ||
       typeof answer !== "string" ||
       !isValidFactValue(id, answer) ||
       conflictingQuestionId(id, answer, facts)
@@ -1732,12 +1775,11 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
   // Entry pattern is supplied on this route only by the business handoff.
   // Editing an earlier row moves its itinerary answers ahead of the new
   // frontier again, even when they were already consumed on the first pass.
-  const prior = pruneFacts(
-    state.facts,
-    truncateToNode(state.history, { kind: "confirmation" }),
-  );
+  const priorHistory = truncateToNode(state.history, { kind: "confirmation" });
+  const prior = pruneFacts(state.facts, priorHistory);
+  const itinerary = recordedWorkItinerary(priorHistory, prior);
   const carried =
-    state.carriedWorkAnswers || prior.entry_pattern
+    state.carriedWorkAnswers || itinerary.entry_pattern
       ? futureWorkAnswers(
           portableWorkAnswers({ ...state.carriedWorkAnswers, ...prior }, facts),
           facts,
