@@ -22,7 +22,7 @@ User = Annotated[dict[str, Any], Depends(get_current_user)]
 
 @router.get("/payment-proofs")
 async def list_payment_proofs(
-    pool: Pool, user: User, state: Literal["to_link", "linked"] = Query("to_link")
+    pool: Pool, user: User, state: Literal["to_link", "linked", "other"] = Query("to_link")
 ) -> list[dict[str, Any]]:
     _require_accounting_access(user)
     async with pool.acquire() as conn:
