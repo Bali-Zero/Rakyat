@@ -1202,7 +1202,11 @@ async def test_birthplace_persist_saves_only_when_empty(
 ):
     conn = mock_db_pool._mock_conn
     conn.fetchrow.side_effect = [{"id": 7}, row]
-    result, cache = await _birthplace(mock_db_pool, mock_current_user, _bp_answer(), client_id=7)
+    verify = AsyncMock()
+    result, cache = await _birthplace(
+        mock_db_pool, mock_current_user, _bp_answer(), client_id=7, verify=verify
+    )
+    verify.assert_awaited_once_with(7, mock_current_user, conn, allow_assigned=True, write=True)
     assert (result.success, result.birthplace, result.saved) == (True, "ZENITH", saved)
     sql, *args = conn.fetchrow.call_args.args
     assert " ".join(sql.split()) == (
@@ -1219,9 +1223,13 @@ async def test_birthplace_rbac_runs_before_the_pro_call(mock_db_pool, mock_curre
     verify = AsyncMock(side_effect=HTTPException(status_code=403, detail="no"))
     with pytest.raises(HTTPException):
         await _birthplace(mock_db_pool, mock_current_user, post, client_id=7, verify=verify)
-    verify.assert_awaited_once()
-    assert verify.await_args.args[0] == 7
-    assert verify.await_args.kwargs == {"allow_assigned": True, "write": True}
+    verify.assert_awaited_once_with(
+        7,
+        mock_current_user,
+        mock_db_pool._mock_conn,
+        allow_assigned=True,
+        write=True,
+    )
     post.assert_not_called()
 
 

@@ -376,6 +376,21 @@ def test_every_prompt_template_value_is_refused():
     assert {k: pro_ocr._text(v) for k, v in texts.items()} == dict.fromkeys(texts)
 
 
+async def test_read_passport_qwen_birthplace_label_is_cleared_and_a_place_is_kept(monkeypatch):
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "L898902C3", "surname": "ERIKSSON", "birthplace": "9. Place of birth"}',
+    )
+    fields, _ = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert fields == {"passport_number": "L898902C3", "surname": "ERIKSSON", "birthplace": None}
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "L898902C3", "surname": "ERIKSSON", "birthplace": "11. ZENITH"}',
+    )
+    fields, _ = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert fields["birthplace"] == "11. ZENITH" and fields["surname"] == "ERIKSSON"
+
+
 async def test_read_passport_qwen_keeps_other_fields(monkeypatch):
     _qwen_answers(
         monkeypatch,
@@ -852,6 +867,25 @@ async def test_read_birthplace_refuses_non_values(monkeypatch, answer):
         "NOT AVAILABLE",
         "unknown",
         "Place of birth: N/A",
+        "9. Place of birth",
+        "Place of birth: 123",
+        "UNSPECIFIED",
+        "11 Tempat lahir",
+        "Not known",
+        "Not recorded",
+        "illegible",
+        "UNREADABLE",
+        "Pl. of birth",
+        "Lugar de nac.",
+        "Tempat/Place of birth",
+        "None given",
+        "Ⅸ",
+        "Not legible",
+        "-",
+        "9.",
+        "Date of birth",
+        "9 / Place of birth - Lieu de naissance",
+        "NO DATA",
     ],
 )
 async def test_read_birthplace_refuses_labels_and_absence_markers(monkeypatch, value):
@@ -860,7 +894,19 @@ async def test_read_birthplace_refuses_labels_and_absence_markers(monkeypatch, v
 
 
 @pytest.mark.parametrize(
-    "value", ["ZENITH", "Zenith City", "Nashville", "Santa Na Cruz", "SAINT-NIL, UTO"]
+    "value",
+    [
+        "ZENITH",
+        "zenith",
+        "Zenith City",
+        "Nashville",
+        "11. ZENITH",
+        "São Paulo",
+        "Москва",
+        "北京",
+        "Santa Na Cruz",
+        "SAINT-NIL, UTO",
+    ],
 )
 async def test_read_birthplace_keeps_places_that_contain_a_marker_word(monkeypatch, value):
     _qwen_answers(monkeypatch, json.dumps({"birthplace": value}))
