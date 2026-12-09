@@ -260,9 +260,7 @@ async def list_proofs(conn: Any, state: Literal["to_link", "linked"]) -> list[di
     )
     out = []
     for row in rows:
-        caption = row["caption"]
-        if isinstance(caption, str):
-            caption = json.loads(caption)
+        caption = row["caption"]  # decoded by the pool's jsonb codec, a list
         out.append(
             {
                 "id": row["id"],

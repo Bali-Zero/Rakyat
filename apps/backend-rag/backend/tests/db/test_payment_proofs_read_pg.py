@@ -11,6 +11,7 @@ import asyncpg
 import pytest
 
 from backend.services.accounting import payment_proofs as proofs
+from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 MIGRATION = Path(__file__).parents[2] / "db" / "migrations_v2" / "471_payment_proofs.sql"
 SHAPE = """
@@ -33,9 +34,9 @@ def sha(n: int) -> str:
 
 
 async def add(pool, n, *, group="tax", at="2026-12-01T10:00:00+08:00", name="Sender A", phone=None,
-              email=None, caption="[]", file="f1", section="proof"):  # fmt: skip
+              email=None, caption=None, file="f1", section="proof"):  # fmt: skip
     return await pool.fetchval(
-        INSERT, sha(n), group, datetime.fromisoformat(at), name, phone, email, caption, "b" * 32, file, section
+        INSERT, sha(n), group, datetime.fromisoformat(at), name, phone, email, [] if caption is None else caption, "b" * 32, file, section
     )
 
 
@@ -51,7 +52,12 @@ async def pool():
     try:
         await admin.execute(f"CREATE SCHEMA {schema}")
         p = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+            dsn,
+            min_size=1,
+            max_size=4,
+            init=init_prod_shaped_connection,
+            statement_cache_size=0,
+            server_settings={"search_path": schema},
         )
         await p.execute(SHAPE)
         await p.execute(MIGRATION.read_text().split("-- === ROLLBACK ===")[0])
@@ -110,7 +116,7 @@ async def test_sender_is_the_team_member_on_a_phone_or_email_match_else_the_what
 
 @pytest.mark.asyncio
 async def test_no_phone_and_no_stored_reference_reach_the_list(pool):
-    await add(pool, 1, phone="+620000000001", caption='[{"seconds": 3, "text": "synthetic caption 1", "attached": true}]')
+    await add(pool, 1, phone="+620000000001", caption=[{"seconds": 3, "text": "synthetic caption 1", "attached": True}])
     async with pool.acquire() as conn:
         row = (await proofs.list_proofs(conn, "to_link"))[0]
     assert "+62" not in repr(row) and "drive" not in repr(row).lower()
