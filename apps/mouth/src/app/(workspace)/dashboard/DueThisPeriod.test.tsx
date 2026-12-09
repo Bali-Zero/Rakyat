@@ -133,7 +133,7 @@ async function drawn(desk: unknown, strict = true) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   uuid = 0;
   vi.spyOn(crypto, "randomUUID").mockImplementation(
     () =>
@@ -1258,7 +1258,7 @@ describe("Stop from here", () => {
     },
   );
 
-  it("replaces an Open status line, and Open replaces a stop line", async () => {
+  it("replaces an Open status line with a stop line", async () => {
     mocks.post
       .mockResolvedValueOnce({
         practice_id: 41,
@@ -1420,7 +1420,10 @@ describe("Stop from here", () => {
       expect(mocks.post.mock.calls[1][1].request_id).toBe(
         mocks.post.mock.calls[0][1].request_id,
       );
-      expect(mocks.get.mock.calls.slice(0, 2).length).toBe(2);
+      await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3));
+      expect(
+        mocks.get.mock.calls.filter(([u]) => String(u).includes("company_id=")),
+      ).toHaveLength(1);
     },
   );
 
@@ -1552,5 +1555,218 @@ describe("Stop from here", () => {
     const cls = screen.getByLabelText("Reason").className;
     expect(cls).toContain("max-w-[420px]");
     expect(cls).not.toContain("max-w-[320px]");
+  });
+
+  it("closes the Stop editor, and the desk stays, when a read finds the row with no client left", async () => {
+    await drawn(body([DEC]));
+    form();
+    type("typed before the read");
+    mocks.get.mockResolvedValue(
+      body([
+        proposal({ earlier_without_practice: 2, clients: [], client_id: null }),
+      ]),
+    );
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(row(0)).toHaveTextContent(
+        "Link a client to this company to stop this duty.",
+      ),
+    );
+    expect(screen.getAllByTestId("due-proposal")).toHaveLength(1);
+    expect(screen.queryByRole("form")).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Due this period" }),
+      ).toHaveFocus(),
+    );
+    mocks.get.mockResolvedValue(body([DEC]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() => expect(stopButton()).toBeInTheDocument());
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("keeps a Stop editor open when a read finds another company's row with no client", async () => {
+    await drawn(
+      body([
+        DEC,
+        proposal({
+          company_id: 8,
+          company_name: "Example Two Ltd",
+          clients: [],
+          client_id: null,
+        }),
+      ]),
+    );
+    form();
+    type("still typing");
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("form", { name: `Stop from here ${LABEL}` }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason")).toHaveValue("still typing");
+  });
+
+  it("keeps a Not needed editor open on a row with no client across a read", async () => {
+    await drawn(body([proposal({ clients: [], client_id: null })]));
+    fireEvent.click(button(`Not needed: ${LABEL}`));
+    type("not needed here");
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(
+      screen.getByRole("form", { name: `Not needed ${LABEL}` }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Reason")).toHaveValue("not needed here");
+  });
+
+  it("opens Stop empty, with a new id, after a refused Not needed on the same row", async () => {
+    mocks.post.mockRejectedValueOnce(refusal(500, "boom"));
+    mocks.post.mockResolvedValueOnce(recorded);
+    await drawn(body([DEC]));
+    fireEvent.click(button(`Not needed: ${LABEL}`));
+    type("the not needed reason");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The decision was not recorded. Try again.",
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
+    );
+    form();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Reason")).toHaveValue("");
+    type("the stop reason");
+    confirm();
+    await waitFor(() => expect(mocks.success).toHaveBeenCalled());
+    const [first, second] = mocks.post.mock.calls.map(([, b]) => b);
+    expect(first).toMatchObject({
+      decision: "not_needed",
+      reason: "the not needed reason",
+    });
+    expect(second).toMatchObject({
+      decision: "stop_from",
+      reason: "the stop reason",
+    });
+    expect(second.request_id).not.toBe(first.request_id);
+  });
+
+  it("opens Not needed empty, with a new id, after an unconfirmed Stop on the same row", async () => {
+    mocks.post.mockRejectedValueOnce(refusal(500, "boom"));
+    mocks.post.mockResolvedValueOnce(recorded);
+    await drawn(body([DEC]));
+    form();
+    type("the stop reason");
+    confirm();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The stop could not be confirmed. Try again: it is never recorded twice.",
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Stop from December 2026" }),
+      ).toBeEnabled(),
+    );
+    fireEvent.click(button(`Not needed: ${LABEL}`));
+    expect(
+      screen.getByRole("form", { name: `Not needed ${LABEL}` }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Reason")).toHaveValue("");
+    type("the not needed reason");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.post.mock.calls.map(([, b]) => b);
+    expect(first.decision).toBe("stop_from");
+    expect(second).toMatchObject({
+      decision: "not_needed",
+      reason: "the not needed reason",
+    });
+    expect(second.request_id).not.toBe(first.request_id);
+  });
+
+  it("stops a second company's row with that company's check, body, words and client", async () => {
+    mocks.post.mockResolvedValue(recorded);
+    const OTHER = proposal({
+      company_id: 8,
+      company_name: "Example Two Ltd",
+      client_id: 4,
+      clients: [{ client_id: 4, client_name: "Example Second Client" }],
+      period_key: "2026-11",
+      title: "Monthly tax · November 2026",
+      period_label: "November 2026",
+    });
+    const OTHER_LABEL = "Monthly tax · November 2026 · Example Two Ltd";
+    await drawn(body([DEC, NOV, OCT, OTHER]));
+    form(OTHER_LABEL);
+    expect(screen.getByRole("form")).toHaveTextContent(
+      "Monthly tax of Example Two Ltd will no longer be proposed from November 2026 on",
+    );
+    expect(screen.getByRole("form")).not.toHaveTextContent("stays on the desk");
+    expect(screen.getByRole("form")).toHaveTextContent(
+      "Tax tab of Example Second Client",
+    );
+    type("r");
+    confirm("November 2026");
+    await waitFor(() => expect(mocks.success).toHaveBeenCalled());
+    expect(
+      mocks.get.mock.calls
+        .map(([u]) => String(u))
+        .filter((u) => u.includes("company_id=")),
+    ).toEqual(["/api/crm/duties/due?company_id=8"]);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(mocks.post).toHaveBeenCalledWith("/api/crm/duties/decisions", {
+      company_id: 8,
+      duty_key: "monthly_tax",
+      period_key: "2026-11",
+      decision: "stop_from",
+      reason: "r",
+      request_id: expect.any(String),
+    });
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(
+      "Stopped: Monthly tax of Example Two Ltd from November 2026.",
+    );
+    expect(
+      within(status).getByRole("link", {
+        name: "Tax tab of Example Second Client",
+      }),
+    ).toHaveAttribute("href", "/clients/4?tab=tax");
+  });
+
+  it("names the rows that stay in period order, with the plural", async () => {
+    await drawn(body([DEC, NOV, OCT]));
+    form();
+    expect(screen.getByRole("form")).toHaveTextContent(
+      "October 2026 and November 2026 stay on the desk. 1 earlier period without a practice will take its place.",
+    );
+  });
+
+  it("lets Open replace a stop line", async () => {
+    mocks.post.mockResolvedValueOnce(recorded).mockResolvedValueOnce({
+      practice_id: 41,
+      already: false,
+      assigned_to: null,
+    });
+    await drawn(body([DEC, NOV]));
+    form(NOV_LABEL);
+    type("r");
+    confirm("November 2026");
+    await screen.findByRole("link", { name: "Tax tab of Example Client" });
+    await waitFor(() => expect(button(`Open: ${LABEL}`)).toBeEnabled());
+    fireEvent.click(button(`Open: ${LABEL}`));
+    fireEvent.click(screen.getByRole("button", { name: "Open practice" }));
+    await screen.findByRole("link", { name: /Go to practice #41/ });
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(
+      screen.queryByRole("link", { name: "Tax tab of Example Client" }),
+    ).toBeNull();
   });
 });

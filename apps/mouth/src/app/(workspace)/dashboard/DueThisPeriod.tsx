@@ -130,7 +130,7 @@ export function DueThisPeriod({ identity }: { identity: string }) {
   const titleId = useId();
   const query = useDutyDesk(identity);
   const desk = query.data;
-  const ctl = useDueActions(identity, titleId, query.dataUpdatedAt);
+  const ctl = useDueActions(identity, titleId, query.dataUpdatedAt, desk);
   // A failed read says so once, here: also when the last good read held no proposal (a 404, `null`, stays silent).
   if (
     query.isError &&
@@ -172,7 +172,12 @@ export function DueThisPeriod({ identity }: { identity: string }) {
 }
 
 /** The section's state and writes. It lives in the outer component, so a write that is in flight survives a read that empties the section. */
-function useDueActions(identity: string, titleId: string, readAt: number) {
+function useDueActions(
+  identity: string,
+  titleId: string,
+  readAt: number,
+  desk: DutyDesk | null | undefined,
+) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -227,6 +232,18 @@ function useDueActions(identity: string, titleId: string, readAt: number) {
       heading?.focus();
     }
   });
+
+  // A Stop editor whose row has lost its linked clients closes for good: nothing can be stopped there.
+  const stopUnlinked =
+    editor?.kind === "stop" &&
+    (desk?.proposals ?? []).some(
+      (p) => proposalKey(p) === editor.key && p.clients.length === 0,
+    );
+  useEffect(() => {
+    if (!stopUnlinked) return;
+    focusNext.current = { to: "heading" };
+    setEditor(null);
+  }, [stopUnlinked]);
 
   const reread = useCallback(
     () => queryClient.invalidateQueries({ queryKey: dutyDeskKey(identity) }),
@@ -549,8 +566,10 @@ function DueSection({
                   }}
                 />
               ) : null}
-              {mine === "decide" || mine === "stop" ? (
+              {mine === "decide" ||
+              (mine === "stop" && proposal.clients.length > 0) ? (
                 <DecideEditor
+                  key={mine}
                   decision={mine === "stop" ? "stop_from" : "not_needed"}
                   proposals={desk.proposals}
                   proposal={proposal}
