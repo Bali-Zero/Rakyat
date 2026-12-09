@@ -7,6 +7,7 @@
  * is the block's (`PracticeLeadsTo.tsx`).
  */
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { formatDate } from "@/lib/format/date";
 import type {
@@ -78,6 +79,8 @@ function waitedFor(link: LeadsToLink, questions: LeadsToQuestion[]): string {
 }
 
 function LinkTags({ link }: { link: LeadsToLink }) {
+  const covered =
+    link.one_per === "period" ? (link.periods?.covered_periods ?? []) : [];
   return (
     <>
       {link.earliest ? (
@@ -88,6 +91,28 @@ function LinkTags({ link }: { link: LeadsToLink }) {
       ) : null}
       {link.one_per === "person" ? (
         <p className={styles.small}>One for each person</p>
+      ) : null}
+      {covered.length > 0 ? (
+        <p className={styles.small}>
+          {"Covered: "}
+          {covered.map(({ period_key: key, held_by: by }, i) => (
+            <span key={key}>
+              {i > 0 ? ", " : null}
+              {`${key} (`}
+              {"practice_id" in by ? (
+                <Link
+                  href={`/process/${by.practice_id}`}
+                  className={styles.practiceLink}
+                >
+                  {`practice #${by.practice_id}`}
+                </Link>
+              ) : (
+                "another practice"
+              )}
+              {")"}
+            </span>
+          ))}
+        </p>
       ) : null}
       <span className={styles.tag}>
         {link.source === "official" ? "Regulation" : "Our practice"}

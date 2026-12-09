@@ -22,6 +22,7 @@
  * guard, the busy flag, the counters and the generation check. A decision answers with the read.
  */
 
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -34,7 +35,9 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
 import {
+  coveredOf,
   parsePracticeLeadsTo,
+  type LeadsToCovered,
   type LeadsToFactOf,
   type LeadsToLink,
   type LeadsToQuestion,
@@ -67,6 +70,8 @@ const OPEN_STALE_CODES: readonly string[] = [
   "type_not_in_group",
   "link_already_opened",
   "case_changed",
+  "periods_already_claimed",
+  "company_required",
 ];
 
 const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
@@ -139,13 +144,57 @@ function partition(read: PracticeLeadsToRead) {
 function openingOf(body: unknown): {
   practiceId: number | null;
   already: boolean;
+  /** The periods the new practice holds; null when the answer has no such list. */
+  claimed: string[] | null;
+  /** The periods asked for that another practice held; entries of a wrong shape are dropped. */
+  alreadyClaimed: LeadsToCovered[];
 } {
-  if (!isPlainObject(body)) return { practiceId: null, already: false };
+  if (!isPlainObject(body)) {
+    return {
+      practiceId: null,
+      already: false,
+      claimed: null,
+      alreadyClaimed: [],
+    };
+  }
   const id = body.practice_id;
+  const { claimed, already_claimed: held } = body;
   return {
     practiceId: typeof id === "number" && Number.isInteger(id) ? id : null,
     already: body.already === true,
+    claimed: Array.isArray(claimed)
+      ? claimed.filter((key): key is string => typeof key === "string")
+      : null,
+    alreadyClaimed: Array.isArray(held)
+      ? held.flatMap((entry) => coveredOf(entry) ?? [])
+      : [],
   };
+}
+
+/** The words of an opening that carried periods: what the new practice covers and what was already held. */
+function coverageOf(opening: ReturnType<typeof openingOf>): string {
+  const { already, claimed, alreadyClaimed } = opening;
+  const held =
+    alreadyClaimed.length === 0
+      ? ""
+      : ` Already held, not claimed: ${alreadyClaimed
+          .map(({ period_key: key, held_by: by }) => {
+            const who =
+              "practice_id" in by
+                ? `practice #${by.practice_id}`
+                : "another practice";
+            return `${key} (${who})`;
+          })
+          .join(", ")}.`;
+  if (!already) {
+    return `${claimed?.length ? ` Covers ${claimed.join(", ")}.` : ""}${held}`;
+  }
+  // A replay: the practice may have been cancelled since, so the words never say it is open.
+  if (claimed === null && held === "") return "";
+  const covered = claimed?.length
+    ? ` Covered by the practice opened by this request: ${claimed.join(", ")}.`
+    : " None of the periods of this request is covered by that practice now.";
+  return `${covered}${held}`;
 }
 
 /** What a screen reader hears after an answer was saved and the map read again. */
@@ -175,10 +224,17 @@ interface WriteSpec {
   refused: (err: unknown) => Promise<void> | void;
 }
 
+/** The last opening that carried periods: its words and the practice it opened. */
+interface OpeningResult {
+  sentence: string;
+  practiceId: number | null;
+}
+
 interface View {
   url: string;
   read: PracticeLeadsToRead | null;
   note: string;
+  result: OpeningResult | null;
 }
 
 export function PracticeLeadsTo({
@@ -199,6 +255,7 @@ export function PracticeLeadsTo({
   const current = view !== null && view.url === url ? view : null;
   const read = current?.read ?? null;
   const note = current?.note ?? "";
+  const result = current?.result ?? null;
   const busy = busyState !== null && busyState.url === url;
   const busyRef = useRef(false);
   const newest = useRef(0);
@@ -214,7 +271,11 @@ export function PracticeLeadsTo({
   // A read that fails or has a wrong body draws nothing the first time; read again after an
   // answer, it keeps what the block shows.
   const load = useCallback(
-    async (first: boolean, note?: string): Promise<Reread> => {
+    async (
+      first: boolean,
+      note?: string,
+      result?: OpeningResult,
+    ): Promise<Reread> => {
       const mine = ++newest.current;
       const gen = generation.current;
       let next: PracticeLeadsToRead | null = null;
@@ -225,9 +286,14 @@ export function PracticeLeadsTo({
       }
       if (!mounted.current || gen !== generation.current) return "dropped";
       if (mine !== newest.current) return "dropped";
-      if (first) setView({ url, read: next, note: "" });
+      if (first) setView({ url, read: next, note: "", result: null });
       else if (next !== null) {
-        setView({ url, read: next, note: note ?? mapSummary(next) });
+        setView({
+          url,
+          read: next,
+          note: note ?? mapSummary(next),
+          result: result ?? null,
+        });
       }
       return next ?? "failed";
     },
@@ -338,7 +404,7 @@ export function PracticeLeadsTo({
         }
         const said = words(next);
         refocus.current = said.focus;
-        setView({ url, read: next, note: said.note });
+        setView({ url, read: next, note: said.note, result: null });
       },
       refused: async (err) => {
         // After a 403 the `can_act` of what is drawn is stale: say so and read again.
@@ -397,12 +463,19 @@ export function PracticeLeadsTo({
       focus: `open-it:${link.id}`,
       send: () => api.post<unknown>(openUrl(link), request),
       saved: async (body) => {
-        const { practiceId, already } = openingOf(body);
-        const sentence = `${link.to.label} ${already ? "was already opened" : "opened"}.`;
+        const opening = openingOf(body);
+        const { practiceId, already } = opening;
+        const plain = `${link.to.label} ${already ? "was already opened" : "opened"}.`;
+        const sentence =
+          request.periods === undefined
+            ? plain
+            : `${plain}${coverageOf(opening)}`;
+        const shown =
+          request.periods === undefined ? undefined : { sentence, practiceId };
         setEpoch((n) => n + 1);
         // The write names the link of the practice; when it is not drawn the effect gives the title.
         if (practiceId !== null) refocus.current = `opened:${practiceId}`;
-        const reread = await load(false, sentence);
+        const reread = await load(false, sentence, shown);
         if (reread === "dropped") return;
         if (
           reread === "failed" ||
@@ -416,7 +489,7 @@ export function PracticeLeadsTo({
         if (reread === "failed") {
           setView((held) =>
             held !== null && held.url === url
-              ? { ...held, note: sentence }
+              ? { ...held, note: sentence, result: shown ?? null }
               : held,
           );
         }
@@ -459,6 +532,22 @@ export function PracticeLeadsTo({
       <p className={styles.visuallyHidden} role="status">
         {note}
       </p>
+      {result === null ? null : (
+        <p className={styles.quiet} data-testid="leads-to-claimed">
+          {result.sentence}
+          {result.practiceId === null ? null : (
+            <>
+              {" "}
+              <Link
+                href={`/process/${result.practiceId}`}
+                className={styles.practiceLink}
+              >
+                {`Practice #${result.practiceId}`}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {closed ? (
         <p className={styles.quiet} data-testid="leads-to-closed">
           This practice is closed: nothing here can be changed.

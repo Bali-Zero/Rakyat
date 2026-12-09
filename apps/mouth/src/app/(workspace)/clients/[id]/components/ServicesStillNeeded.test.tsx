@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FOCUS } from "@/components/workspace/r19";
 import type {
@@ -22,6 +28,7 @@ const row: ClientLeadsToRow = {
   state: "missing",
   from: [{ practice_id: 1, type_name: "Zz type", link_id: 2 }],
   has: [],
+  covered_periods: [],
 };
 const read = (rows: ClientLeadsToRow[] = [row]): ClientLeadsTo => ({
   rows,
@@ -661,5 +668,55 @@ describe("ServicesStillNeeded", () => {
     expect(servicesStillNeededShown(covered)).toBe(true);
     const { container } = render(<ServicesStillNeeded n={1} read={read([])} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+describe("covered periods of a period row", () => {
+  const periodic = (
+    over: Partial<ClientLeadsToRow> = {},
+  ): ClientLeadsToRow => ({
+    ...row,
+    one_per: "period",
+    period: "year",
+    state: "periodic",
+    ...over,
+  });
+  const covered = [
+    { period_key: "FY2026", held_by: { practice_id: 12 } },
+    { period_key: "FY2027", held_by: { hidden: true as const } },
+  ];
+  it("S1: draws Covered with a button for a visible holder and plain text for a hidden one", () => {
+    push.mockClear();
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([periodic({ covered_periods: covered })])}
+      />,
+    );
+    const line = screen.getByText(/^Covered:/);
+    expect(line).toHaveTextContent(
+      "Covered: FY2026 (#12), FY2027 (another practice)",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go to FY2026 (#12)" }));
+    expect(push).toHaveBeenCalledWith("/process/12");
+    expect(within(line).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByText("None opened yet.")).toBeNull();
+  });
+  it("S2: an empty list draws what it drew, and other states never draw it", () => {
+    const { unmount } = render(
+      <ServicesStillNeeded n={1} read={read([periodic()])} />,
+    );
+    expect(screen.getByText("None opened yet.")).toBeTruthy();
+    expect(screen.queryByText(/^Covered:/)).toBeNull();
+    unmount();
+    for (const state of ["missing", "unclear"] as const) {
+      render(
+        <ServicesStillNeeded
+          n={1}
+          read={read([periodic({ state, covered_periods: covered })])}
+        />,
+      );
+      expect(screen.queryByText(/^Covered:/)).toBeNull();
+      cleanup();
+    }
   });
 });

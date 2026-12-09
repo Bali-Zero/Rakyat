@@ -31,6 +31,7 @@ const fixture = () => ({
           created_at: "2026-11-12",
         },
       ],
+      covered_periods: [] as unknown[],
     },
   ],
 });
@@ -101,5 +102,42 @@ describe("parseClientLeadsTo", () => {
     const link = fixture();
     Object.assign(link.rows[0].from[0], { link_id: 2.5 });
     expect(parseClientLeadsTo(link)).toBeNull();
+  });
+});
+describe("covered_periods of a row", () => {
+  const periodic = () => {
+    const read = fixture();
+    Object.assign(read.rows[0], { one_per: "period", state: "periodic" });
+    return read;
+  };
+  it("T5: absent gives [], a list is returned as sent, a hidden holder is accepted", () => {
+    const absent = periodic();
+    delete (absent.rows[0] as Record<string, unknown>).covered_periods;
+    expect(parseClientLeadsTo(absent)?.rows[0].covered_periods).toEqual([]);
+    const listed = periodic();
+    const list = [
+      { period_key: "FY2026", held_by: { practice_id: 12 } },
+      { period_key: "FY2027", held_by: { hidden: true } },
+    ];
+    listed.rows[0].covered_periods = list;
+    expect(parseClientLeadsTo(listed)?.rows[0].covered_periods).toEqual(list);
+  });
+  it.each([
+    ["a bad holder", [{ period_key: "FY2026", held_by: { practice_id: 0 } }]],
+    ["a non-list", "FY2026"],
+    ["an entry without period_key", [{ held_by: { hidden: true } }]],
+  ])("T5: %s makes the read null", (_name, value) => {
+    const read = periodic();
+    read.rows[0].covered_periods = value as unknown[];
+    expect(parseClientLeadsTo(read)).toBeNull();
+  });
+  it("T5: an unknown key is ignored", () => {
+    const read = periodic();
+    read.rows[0].covered_periods = [
+      { period_key: "FY2026", held_by: { hidden: true, who: "x" }, extra: 1 },
+    ];
+    expect(parseClientLeadsTo(read)?.rows[0].covered_periods).toEqual([
+      { period_key: "FY2026", held_by: { hidden: true } },
+    ]);
   });
 });

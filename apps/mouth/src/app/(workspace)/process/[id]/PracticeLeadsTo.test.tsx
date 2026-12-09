@@ -4227,3 +4227,491 @@ describe("accepted write notifications", () => {
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 });
+
+// ---- period links (B3-9): the picker, the request, the words after an opening ----------------
+
+const heldBy = (n: number) => ({ practice_id: n });
+const HIDDEN = { hidden: true };
+const offeredEntry = (key: string, over: object = {}) => ({
+  period_key: key,
+  period_label: key,
+  due_date: null,
+  overdue: false,
+  dates: [{ ignored: true }],
+  held_by: null,
+  ...over,
+});
+const periodsFixture = (over: object = {}) => ({
+  duty_key: "zz_duty",
+  unit: "year",
+  company: { id: 5, name: "Zz Example One Ltd" },
+  company_candidates: [],
+  offered: [
+    offeredEntry("FY2025", { due_date: "2026-03-31", overdue: true }),
+    offeredEntry("FY2026", { held_by: heldBy(7) }),
+    offeredEntry("FY2027"),
+    offeredEntry("FY2028", { held_by: HIDDEN }),
+  ],
+  covered_periods: [],
+  ...over,
+});
+const periodLink = (over: object = {}) =>
+  link(1, "Zz first", {
+    one_per: "period",
+    period: "year",
+    periods: periodsFixture(),
+    ...over,
+  });
+const periodRead = (over: object = {}) =>
+  acting([COMPANY_Q], [periodLink(over)]);
+const PERIOD_OPENED = {
+  ...CREATED,
+  claimed: ["FY2027"],
+  already_claimed: [
+    { period_key: "FY2026", held_by: heldBy(7) },
+    { period_key: "2027-Q2", held_by: HIDDEN },
+  ],
+};
+const afterOpening = () =>
+  periodRead({
+    opened: [entry(77)],
+    periods: periodsFixture({
+      offered: [
+        offeredEntry("FY2027", { held_by: heldBy(77) }),
+        offeredEntry("FY2026", { held_by: heldBy(7) }),
+      ],
+      covered_periods: [
+        { period_key: "FY2026", held_by: heldBy(7) },
+        { period_key: "FY2027", held_by: heldBy(77) },
+      ],
+    }),
+  });
+const CANDIDATES = [
+  { id: 8, name: "Zz Eight Ltd" },
+  { id: 9, name: "Zz Nine Ltd" },
+];
+const bodiesOf = () =>
+  apiMock.post.mock.calls.map(
+    (call) => call[1] as Record<string, unknown> & { request_id: string },
+  );
+
+describe("period links", () => {
+  let counter = 0;
+  let uuid: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    counter = 0;
+    apiMock.post.mockReset();
+    uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      counter += 1;
+      return uuidOf(counter);
+    });
+  });
+
+  afterEach(() => {
+    uuid.mockRestore();
+  });
+
+  const openPicker = async () => {
+    await userEvent.click(inRow("Zz first", "Open"));
+    return formOf("Zz first");
+  };
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+  const tickOf = async (name: string) => userEvent.click(box(name));
+
+  it("P1: a case link and a period link without periods draw no picker and send today's body", async () => {
+    for (const make of [
+      () => link(1, "Zz first"),
+      () => periodLink({ periods: null }),
+    ]) {
+      apiMock.post.mockResolvedValue(CREATED);
+      await shown(acting([COMPANY_Q], [make()]));
+      const form = await openPicker();
+      expect(form.queryByRole("group", { name: "Which periods?" })).toBeNull();
+      await userEvent.click(openIt());
+      expect(apiMock.post).toHaveBeenLastCalledWith(openUrlOf(1), {
+        practice_type_id: 101,
+        request_id: expect.stringMatching(UUID_SHAPE),
+        notify_client: false,
+      });
+      cleanup();
+    }
+  });
+
+  it("P2: lists every offered period in order, with dates, holders and no undefined", async () => {
+    await shown(periodRead());
+    const form = await openPicker();
+    const group = form.getByRole("group", { name: "Which periods?" });
+    const boxes = within(group).getAllByRole("checkbox");
+    expect(boxes.map((b) => b.closest("label")?.textContent)).toEqual([
+      "FY2025 · due 2026-03-31 · overdue",
+      "FY2026",
+      "FY2027",
+      "FY2028",
+    ]);
+    expect(boxes.map((b) => (b as HTMLInputElement).disabled)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
+    expect(boxes.map((b) => (b as HTMLInputElement).checked)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    const holder = form.getByRole("link", { name: "Held by practice #7" });
+    expect(holder).toHaveAttribute("href", "/process/7");
+    expect(form.getByText("Held by another practice").closest("a")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/undefined/);
+  });
+
+  it("P3: a held period cannot be ticked and Open it follows the selection", async () => {
+    apiMock.post.mockResolvedValue(CREATED);
+    apiMock.get.mockResolvedValue(afterOpening());
+    await shown(periodRead());
+    await openPicker();
+    expect(openIt()).toBeDisabled();
+    await userEvent.click(box("FY2026"));
+    expect(box("FY2026")).not.toBeChecked();
+    expect(openIt()).toBeDisabled();
+    await tickOf("FY2027");
+    expect(openIt()).toBeEnabled();
+    await tickOf("FY2027");
+    expect(openIt()).toBeDisabled();
+    expect(apiMock.post).not.toHaveBeenCalled();
+  });
+
+  it("P4: the company is a line, a choice or a refusal, and company_id follows", async () => {
+    apiMock.post.mockResolvedValue(CREATED);
+    apiMock.get.mockResolvedValue(afterOpening());
+    await shown(periodRead());
+    let form = await openPicker();
+    expect(form.getByText("Company: Zz Example One Ltd")).toBeTruthy();
+    expect(form.queryByRole("combobox", { name: "Which company?" })).toBeNull();
+    await tickOf("FY2027");
+    await userEvent.click(openIt());
+    expect(bodiesOf()[0]).not.toHaveProperty("company_id");
+    cleanup();
+    apiMock.post.mockClear();
+
+    const ask = periodsFixture({
+      company: null,
+      company_candidates: CANDIDATES,
+    });
+    await shown(periodRead({ periods: ask }));
+    form = await openPicker();
+    await tickOf("FY2027");
+    expect(openIt()).toBeDisabled();
+    await userEvent.selectOptions(
+      form.getByRole("combobox", { name: "Which company?" }),
+      "Zz Nine Ltd",
+    );
+    expect(openIt()).toBeEnabled();
+    await userEvent.click(openIt());
+    expect(bodiesOf()[0].company_id).toBe(9);
+    cleanup();
+
+    const none = periodsFixture({ company: null, company_candidates: [] });
+    await shown(periodRead({ periods: none }));
+    form = await openPicker();
+    await tickOf("FY2027");
+    expect(
+      form.getByText(
+        "No active company is linked to this client: link one before opening this service.",
+      ),
+    ).toBeTruthy();
+    expect(openIt()).toBeDisabled();
+  });
+
+  it("P4b: no period offered says so and keeps Open it disabled", async () => {
+    await shown(periodRead({ periods: periodsFixture({ offered: [] }) }));
+    const form = await openPicker();
+    expect(
+      form.getByText("No period is offered for this service."),
+    ).toBeTruthy();
+    expect(form.queryByRole("group", { name: "Which periods?" })).toBeNull();
+    expect(openIt()).toBeDisabled();
+  });
+
+  it("P5: the body is exact and ascending whatever the ticking order", async () => {
+    apiMock.post.mockResolvedValue(CREATED);
+    apiMock.get.mockResolvedValue(afterOpening());
+    await shown(periodRead({ earliest: DECREE }));
+    const form = await openPicker();
+    await tickOf("FY2027");
+    await tickOf("FY2025 · due 2026-03-31 · overdue");
+    expect(openIt()).toBeDisabled();
+    await userEvent.click(
+      form.getByRole("checkbox", { name: `I have read the timing: ${DECREE}` }),
+    );
+    await userEvent.click(openIt());
+    expect(apiMock.post).toHaveBeenCalledWith(openUrlOf(1), {
+      practice_type_id: 101,
+      request_id: uuidOf(3),
+      acknowledged: true,
+      periods: ["FY2025", "FY2027"],
+      notify_client: false,
+    });
+  });
+
+  it("P6: a new request id for every change of periods or company, none for the type or the boxes", async () => {
+    const types = { key: "zz_group_1", label: "Zz first", types: TYPES_AB };
+    const ask = periodsFixture({
+      company: null,
+      company_candidates: CANDIDATES,
+    });
+    await shown(periodRead({ to: types, periods: ask }));
+    const form = await openPicker();
+    expect(uuid).toHaveBeenCalledTimes(1);
+    await userEvent.selectOptions(
+      form.getByRole("combobox", { name: "Which service?" }),
+      "Zz service B",
+    );
+    await userEvent.click(form.getByRole("checkbox", { name: KICKOFF }));
+    await userEvent.click(form.getByRole("checkbox", { name: KICKOFF }));
+    expect(uuid).toHaveBeenCalledTimes(1);
+    await tickOf("FY2027");
+    expect(uuid).toHaveBeenCalledTimes(2);
+    await tickOf("FY2027");
+    expect(uuid).toHaveBeenCalledTimes(3);
+    await tickOf("FY2027");
+    expect(uuid).toHaveBeenCalledTimes(4);
+    await userEvent.selectOptions(
+      form.getByRole("combobox", { name: "Which company?" }),
+      "Zz Eight Ltd",
+    );
+    expect(uuid).toHaveBeenCalledTimes(5);
+    apiMock.post.mockRejectedValue(new Error("offline"));
+    await userEvent.click(openIt());
+    await userEvent.click(openIt());
+    expect(bodiesOf()).toHaveLength(2);
+    expect(bodiesOf()[1]).toEqual(bodiesOf()[0]);
+    expect(bodiesOf()[0].request_id).toBe(uuidOf(5));
+    await tickOf("FY2025 · due 2026-03-31 · overdue");
+    await userEvent.click(openIt());
+    expect(bodiesOf()[2].request_id).toBe(uuidOf(6));
+    expect(bodiesOf()[2].periods).toEqual(["FY2025", "FY2027"]);
+  });
+
+  it("P7: the kickoff box starts unticked, the body says false, ticking still sends true", async () => {
+    apiMock.post.mockResolvedValue(CREATED);
+    apiMock.get.mockResolvedValue(afterOpening());
+    await shown(periodRead());
+    const form = await openPicker();
+    expect(form.getByRole("checkbox", { name: KICKOFF })).not.toBeChecked();
+    await tickOf("FY2027");
+    await userEvent.click(openIt());
+    expect(bodiesOf()[0].notify_client).toBe(false);
+    cleanup();
+    apiMock.post.mockClear();
+    await shown(periodRead());
+    const second = await openPicker();
+    await tickOf("FY2027");
+    await userEvent.click(second.getByRole("checkbox", { name: KICKOFF }));
+    await userEvent.click(openIt());
+    expect(bodiesOf()[0].notify_client).toBe(true);
+  });
+
+  it("P8: says what the opening covers and what was held, visibly and in the status, then clears it", async () => {
+    apiMock.post.mockResolvedValue(PERIOD_OPENED);
+    apiMock.put.mockResolvedValue({});
+    await shown(periodRead());
+    await openPicker();
+    await tickOf("FY2027");
+    apiMock.get.mockResolvedValue(afterOpening());
+    await userEvent.click(openIt());
+    const words =
+      "Zz first opened. Covers FY2027. Already held, not claimed: FY2026 (practice #7), 2027-Q2 (another practice).";
+    const shownResult = screen.getByTestId("leads-to-claimed");
+    expect(shownResult).toHaveTextContent(`${words} Practice #77`);
+    expect(
+      within(shownResult).getByRole("link", { name: "Practice #77" }),
+    ).toHaveAttribute("href", "/process/77");
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    const suggested = within(screen.getByTestId("leads-to-suggested"));
+    expect(suggested.getByText(/^Covered:/)).toHaveTextContent(
+      "Covered: FY2026 (practice #7), FY2027 (practice #77)",
+    );
+    apiMock.get.mockResolvedValue(afterOpening());
+    await userEvent.click(answerButton("Yes"));
+    expect(screen.queryByTestId("leads-to-claimed")).toBeNull();
+  });
+
+  it("P9: a replay says covered by the practice opened by this request, never that it is open", async () => {
+    apiMock.get.mockResolvedValue(afterOpening());
+    for (const [answer, expected] of [
+      [
+        { ...ALREADY, claimed: ["FY2027"], already_claimed: [] },
+        "Zz first was already opened. Covered by the practice opened by this request: FY2027.",
+      ],
+      [
+        { ...ALREADY, claimed: [], already_claimed: [] },
+        "Zz first was already opened. None of the periods of this request is covered by that practice now.",
+      ],
+      [ALREADY, "Zz first was already opened."],
+    ] as const) {
+      apiMock.post.mockResolvedValue(answer);
+      await shown(periodRead());
+      await openPicker();
+      await tickOf("FY2027");
+      await userEvent.click(openIt());
+      const said = screen.getByRole("status").textContent ?? "";
+      expect(said).toBe(expected);
+      expect(said).not.toMatch(/alive|is open|still open|now open/);
+      cleanup();
+    }
+  });
+
+  it("P10: malformed lists in the answer never throw and fall back to the plain sentence", async () => {
+    apiMock.post.mockResolvedValue({
+      ...CREATED,
+      claimed: "FY2027",
+      already_claimed: [{ held_by: HIDDEN }, "x", { period_key: "FY2026" }],
+    });
+    apiMock.get.mockResolvedValue(afterOpening());
+    await shown(periodRead());
+    await openPicker();
+    await tickOf("FY2027");
+    await userEvent.click(openIt());
+    expect(screen.getByRole("status")).toHaveTextContent(/^Zz first opened\.$/);
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("P11: the two period refusals toast the sentence and read again; other refusals do not", async () => {
+    const taken = periodRead({
+      periods: periodsFixture({
+        offered: [
+          offeredEntry("FY2027", { held_by: heldBy(99) }),
+          offeredEntry("FY2029"),
+        ],
+      }),
+    });
+    for (const [code, message] of [
+      ["periods_already_claimed", "Every period asked for is already held."],
+      ["company_required", "Say which company this period is for."],
+    ]) {
+      apiMock.get.mockReset();
+      apiMock.post.mockReset();
+      toastMock.error.mockClear();
+      apiMock.post.mockRejectedValue(refusal(code, message));
+      await shown(periodRead());
+      await openPicker();
+      await tickOf("FY2027");
+      apiMock.get.mockResolvedValue(taken);
+      await userEvent.click(openIt());
+      expect(toastMock.error).toHaveBeenCalledWith(message);
+      expect(getsOf()).toBe(2);
+      expect(screen.getByTestId("leads-to-open-form")).toBeTruthy();
+      expect(box("FY2027")).toBeDisabled();
+      expect(box("FY2027")).not.toBeChecked();
+      expect(
+        screen.getByRole("link", { name: "Held by practice #99" }),
+      ).toBeTruthy();
+      expect(openIt()).toBeDisabled();
+      cleanup();
+    }
+    apiMock.get.mockReset();
+    apiMock.post.mockReset();
+    toastMock.error.mockClear();
+    apiMock.post.mockRejectedValue(
+      refusal(
+        "type_not_claimer",
+        "A practice of this type cannot hold a period of this duty.",
+      ),
+    );
+    await shown(periodRead());
+    await openPicker();
+    await tickOf("FY2027");
+    await userEvent.click(openIt());
+    expect(toastMock.error).toHaveBeenCalledWith(
+      "A practice of this type cannot hold a period of this duty.",
+    );
+    expect(getsOf()).toBe(1);
+    apiMock.post.mockRejectedValue(new ApiError("Forbidden", 403, FORBIDDEN));
+    await userEvent.click(openIt());
+    expect(toastMock.error).toHaveBeenLastCalledWith(
+      "You cannot open a service from this practice.",
+    );
+    expect(getsOf()).toBe(2);
+  });
+
+  it("P12: the Covered line names a visible holder with a link and a hidden one in words", async () => {
+    const covered = [
+      { period_key: "FY2026", held_by: heldBy(12) },
+      { period_key: "FY2027", held_by: HIDDEN },
+    ];
+    await shown(
+      periodRead({ periods: periodsFixture({ covered_periods: covered }) }),
+    );
+    const line = screen.getByText(/^Covered:/);
+    expect(line).toHaveTextContent(
+      "Covered: FY2026 (practice #12), FY2027 (another practice)",
+    );
+    expect(
+      within(line).getByRole("link", { name: "practice #12" }),
+    ).toHaveAttribute("href", "/process/12");
+    cleanup();
+    await shown(periodRead());
+    expect(screen.queryByText(/^Covered:/)).toBeNull();
+    cleanup();
+    await shown(
+      acting(
+        [COMPANY_Q],
+        [
+          link(1, "Zz first", {
+            periods: periodsFixture({ covered_periods: covered }),
+          }),
+        ],
+      ),
+    );
+    expect(screen.queryByText(/^Covered:/)).toBeNull();
+  });
+
+  it("P13: the fieldset and the checkboxes are named, the held one is described, Tab skips it, Escape closes", async () => {
+    await shown(periodRead());
+    const form = await openPicker();
+    expect(form.getByRole("group", { name: "Which periods?" })).toBeTruthy();
+    expect(box("FY2027")).toBeEnabled();
+    expect(box("FY2026")).toHaveAccessibleDescription("Held by practice #7");
+    expect(box("FY2028")).toHaveAccessibleDescription(
+      "Held by another practice",
+    );
+    expect(document.activeElement).toBe(
+      box("FY2025 · due 2026-03-31 · overdue"),
+    );
+    // The disabled FY2026 box is skipped; its holder is a real link and takes a stop.
+    await userEvent.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: "Held by practice #7" }),
+    );
+    await userEvent.tab();
+    expect(document.activeElement).toBe(box("FY2027"));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(
+      form.getByRole("checkbox", { name: KICKOFF }),
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("leads-to-open-form")).toBeNull();
+  });
+
+  it("P14: every class the three components use exists in the module", () => {
+    const dir = "src/app/(workspace)/process/[id]/";
+    const css = readFileSync(`${dir}PracticeLeadsTo.module.css`, "utf8");
+    for (const file of [
+      "PracticeLeadsTo.tsx",
+      "PracticeLeadsToLinks.tsx",
+      "PracticeLeadsToOpen.tsx",
+    ]) {
+      const used = readFileSync(`${dir}${file}`, "utf8").matchAll(
+        /styles\.(\w+)/g,
+      );
+      for (const [, name] of used) {
+        expect(css, `${file}: styles.${name}`).toMatch(
+          new RegExp(`\\.${name}\\b`),
+        );
+      }
+    }
+  });
+});

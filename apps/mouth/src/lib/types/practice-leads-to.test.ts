@@ -39,7 +39,7 @@ describe("parsePracticeLeadsTo", () => {
   it("accepts the good shape and returns it, with the keys an older API does not send filled in", () => {
     expect(parsePracticeLeadsTo(good())).toEqual({
       questions: good().questions,
-      links: [{ ...link(), decision: null, opened: [] }],
+      links: [{ ...link(), decision: null, opened: [], periods: null }],
       closed: false,
       can_act: false,
     });
@@ -316,5 +316,105 @@ describe("parsePracticeLeadsTo", () => {
         parsePracticeLeadsTo(withOpened([{ ...opened(), [field]: value }])),
       ).toBeNull();
     });
+  });
+});
+
+describe("the periods of a link", () => {
+  const periods = (): Mutable => ({
+    duty_key: "zz_duty",
+    unit: "year",
+    company: { id: 5, name: "Zz company", extra: 1 },
+    company_candidates: [],
+    offered: [
+      {
+        period_key: "FY2026",
+        period_label: "FY2026",
+        due_date: "2027-03-31",
+        overdue: true,
+        dates: [{ x: 1 }],
+        held_by: null,
+      },
+      {
+        period_key: "FY2027",
+        period_label: "FY2027",
+        due_date: null,
+        overdue: false,
+        held_by: { practice_id: 12 },
+      },
+      {
+        period_key: "FY2028",
+        period_label: "FY2028",
+        due_date: null,
+        overdue: false,
+        held_by: { hidden: true },
+      },
+    ],
+    covered_periods: [{ period_key: "FY2027", held_by: { practice_id: 12 } }],
+    extra: "x",
+  });
+  const withPeriods = (value: unknown) => {
+    const body = good();
+    (body.links[0] as Mutable).periods = value;
+    return body;
+  };
+  const periodsOfRead = (value: unknown) =>
+    parsePracticeLeadsTo(withPeriods(value))?.links[0].periods;
+
+  it("T1: absent and null both give null", () => {
+    expect(parsePracticeLeadsTo(good())?.links[0].periods).toBeNull();
+    expect(periodsOfRead(null)).toBeNull();
+  });
+
+  it("T2: accepts every kind of holder and a null date, and returns only the keys it knows", () => {
+    const read = periodsOfRead(periods());
+    expect(read?.offered.map((o) => o.held_by)).toEqual([
+      null,
+      { practice_id: 12 },
+      { hidden: true },
+    ]);
+    expect(read?.offered[0]).toEqual({
+      period_key: "FY2026",
+      period_label: "FY2026",
+      due_date: "2027-03-31",
+      overdue: true,
+      held_by: null,
+    });
+    expect(read?.offered[1].due_date).toBeNull();
+    expect(read?.company).toEqual({ id: 5, name: "Zz company" });
+    expect(read).not.toHaveProperty("extra");
+  });
+
+  it("T3: a null company with candidates, and a company with none", () => {
+    const asked: Mutable = { ...periods(), company: null };
+    asked.company_candidates = [{ id: 7, name: "Zz seven" }];
+    expect(periodsOfRead(asked)?.company_candidates).toEqual([
+      { id: 7, name: "Zz seven" },
+    ]);
+    expect(periodsOfRead(periods())?.company_candidates).toEqual([]);
+  });
+
+  const offered = (over: object) => ({
+    ...periods(),
+    offered: [{ ...(periods().offered as Mutable[])[0], ...over }],
+  });
+  it.each([
+    ["offered not a list", { ...periods(), offered: "x" }],
+    ["an entry without period_key", offered({ period_key: undefined })],
+    ["overdue not a boolean", offered({ overdue: "yes" })],
+    ["due_date a number", offered({ due_date: 5 })],
+    ["held_by {}", offered({ held_by: {} })],
+    ["held_by hidden false", offered({ held_by: { hidden: false } })],
+    ["held_by practice 0", offered({ held_by: { practice_id: 0 } })],
+    ["held_by a text id", offered({ held_by: { practice_id: "3" } })],
+    ["unit week", { ...periods(), unit: "week" }],
+    [
+      "covered entry without held_by",
+      { ...periods(), covered_periods: [{ period_key: "FY2026" }] },
+    ],
+    ["company without a name", { ...periods(), company: { id: 1 } }],
+    ["candidates holding text", { ...periods(), company_candidates: ["x"] }],
+    ["not an object", "x"],
+  ])("T4: makes the whole read null: %s", (_name, value) => {
+    expect(parsePracticeLeadsTo(withPeriods(value))).toBeNull();
   });
 });

@@ -13,7 +13,11 @@ import {
   type PracticeStatus,
 } from "@/lib/api/crm/state-machine";
 import { formatDate } from "@/lib/format/date";
-import type { LeadsToLink, LeadsToOpened } from "@/lib/types/practice-leads-to";
+import type {
+  LeadsToLink,
+  LeadsToOpened,
+  LeadsToPeriods,
+} from "@/lib/types/practice-leads-to";
 import styles from "./PracticeLeadsTo.module.css";
 
 const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
@@ -33,6 +37,10 @@ export interface OpenFormState {
   typeId: number | null;
   acknowledged: boolean;
   notify: boolean;
+  /** The period keys ticked, on a period link. */
+  periods: string[];
+  /** The company chosen, on a period link that does not know its company. */
+  companyId: number | null;
 }
 
 export interface OpenRequest {
@@ -40,6 +48,8 @@ export interface OpenRequest {
   request_id: string;
   acknowledged?: true;
   notify_client: boolean;
+  periods?: string[];
+  company_id?: number;
 }
 
 export interface OpenedRow {
@@ -53,6 +63,8 @@ export function newOpenForm(): OpenFormState {
     typeId: null,
     acknowledged: false,
     notify: false,
+    periods: [],
+    companyId: null,
   };
 }
 
@@ -63,6 +75,31 @@ function typeOf(link: LeadsToLink, state: OpenFormState): number | null {
   return types.some((type) => type.id === state.typeId) ? state.typeId : null;
 }
 
+/** The picker of a period link; null for any other link, which is opened as before. */
+function pickerOf(link: LeadsToLink): LeadsToPeriods | null {
+  return link.one_per === "period" ? link.periods : null;
+}
+
+/** What is selected: the ticks that are still free in the link as last read, ascending. */
+function selectedOf(picker: LeadsToPeriods, state: OpenFormState): string[] {
+  const free = picker.offered
+    .filter((entry) => entry.held_by === null)
+    .map((entry) => entry.period_key);
+  return state.periods.filter((key) => free.includes(key)).sort();
+}
+
+/** The company chosen, counted only while the link does not know it and the id is still offered. */
+function companyOf(
+  picker: LeadsToPeriods,
+  state: OpenFormState,
+): number | null {
+  if (picker.company !== null) return null;
+  const chosen = picker.company_candidates.some(
+    (c) => c.id === state.companyId,
+  );
+  return chosen ? state.companyId : null;
+}
+
 /** The request the form would send, or null while a choice or a tick is missing. */
 export function openRequestOf(
   link: LeadsToLink,
@@ -71,12 +108,133 @@ export function openRequestOf(
   const type = typeOf(link, state);
   if (type === null) return null;
   if (link.earliest && !state.acknowledged) return null;
+  const picker = pickerOf(link);
+  const periods = picker === null ? [] : selectedOf(picker, state);
+  const company = picker === null ? null : companyOf(picker, state);
+  if (picker !== null) {
+    if (periods.length === 0) return null;
+    if (picker.company === null && company === null) return null;
+  }
   return {
     practice_type_id: type,
     request_id: state.requestId,
     ...(link.earliest ? { acknowledged: true as const } : {}),
     notify_client: state.notify,
+    ...(picker === null ? {} : { periods }),
+    ...(company === null ? {} : { company_id: company }),
   };
+}
+
+// A row of the picker keeps a 32 px target (WCAG 2.5.8 asks 24); the module is not edited for it.
+const ROW = { minHeight: 32, alignItems: "center" } as const;
+
+interface PickerProps {
+  picker: LeadsToPeriods;
+  state: OpenFormState;
+  busy: boolean;
+  onChange: (patch: Partial<OpenFormState>) => void;
+}
+
+/** The company and the periods of a period link. A new request id for every change of either: a request names one set of periods. */
+function PeriodPicker({ picker, state, busy, onChange }: PickerProps) {
+  const base = useId();
+  const chosen = selectedOf(picker, state);
+  const company = companyOf(picker, state);
+  const { company_candidates: candidates, offered } = picker;
+  const tick = (key: string, on: boolean) =>
+    onChange({
+      periods: on ? [...chosen, key] : chosen.filter((k) => k !== key),
+      requestId: crypto.randomUUID(),
+    });
+  return (
+    <>
+      {picker.company !== null ? (
+        <p className={styles.small}>{`Company: ${picker.company.name}`}</p>
+      ) : candidates.length > 0 ? (
+        <div className={styles.choices}>
+          <label htmlFor={`${base}-company`} className={styles.formLabel}>
+            Which company?
+          </label>
+          <select
+            id={`${base}-company`}
+            className={styles.select}
+            value={company === null ? "" : String(company)}
+            disabled={busy}
+            onChange={(event) =>
+              onChange({
+                companyId:
+                  event.target.value === "" ? null : Number(event.target.value),
+                requestId: crypto.randomUUID(),
+              })
+            }
+          >
+            <option value="">Choose a company</option>
+            {candidates.map((entry) => (
+              <option key={entry.id} value={String(entry.id)}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <p className={styles.quiet}>
+          No active company is linked to this client: link one before opening
+          this service.
+        </p>
+      )}
+      {offered.length === 0 ? (
+        <p className={styles.quiet}>No period is offered for this service.</p>
+      ) : (
+        <fieldset className={styles.choices}>
+          <legend className={styles.formLabel}>Which periods?</legend>
+          {offered.map((entry, index) => {
+            const holder = entry.held_by;
+            const holderId = `${base}-held-${index}`;
+            const words =
+              holder === null
+                ? [
+                    entry.period_label,
+                    entry.due_date === null ? "" : ` · due ${entry.due_date}`,
+                    entry.overdue ? " · overdue" : "",
+                  ].join("")
+                : entry.period_label;
+            return (
+              <div key={entry.period_key}>
+                <label className={styles.choice} style={ROW}>
+                  <input
+                    type="checkbox"
+                    checked={
+                      holder === null && chosen.includes(entry.period_key)
+                    }
+                    disabled={busy || holder !== null}
+                    aria-describedby={holder === null ? undefined : holderId}
+                    onChange={(event) =>
+                      tick(entry.period_key, event.target.checked)
+                    }
+                  />
+                  {words}
+                </label>
+                {holder === null ? null : (
+                  <p id={holderId} className={styles.small}>
+                    {"practice_id" in holder ? (
+                      <Link
+                        href={`/process/${holder.practice_id}`}
+                        className={styles.practiceLink}
+                      >
+                        {`Held by practice #${holder.practice_id}`}
+                      </Link>
+                    ) : (
+                      "Held by another practice"
+                    )}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </fieldset>
+      )}
+    </>
+  );
 }
 
 interface FormProps {
@@ -107,11 +265,14 @@ export function OpenForm({
   const asked = useRef(takeFocus);
   useEffect(() => {
     if (asked.current()) {
-      root.current?.querySelector<HTMLElement>("select, input")?.focus();
+      root.current
+        ?.querySelector<HTMLElement>("select, input:not(:disabled)")
+        ?.focus();
     }
   }, []);
   const { types } = link.to;
   const chosen = typeOf(link, state);
+  const picker = pickerOf(link);
   return (
     <div
       ref={root}
@@ -166,6 +327,14 @@ export function OpenForm({
           {`I have read the timing: ${link.earliest}`}
         </label>
       ) : null}
+      {picker === null ? null : (
+        <PeriodPicker
+          picker={picker}
+          state={state}
+          busy={busy}
+          onChange={onChange}
+        />
+      )}
       <label className={styles.choice}>
         <input
           type="checkbox"
