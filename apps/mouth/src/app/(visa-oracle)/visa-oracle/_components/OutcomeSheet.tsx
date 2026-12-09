@@ -1568,6 +1568,18 @@ export function OutcomeSheet({
           >
             {translate(language, "outcome.supported_paths" as I18nKey)}
           </h2>
+          {study.candidates.some((candidate) => candidate.code === "B1") &&
+            study.candidates.some((candidate) => candidate.code === "C1") && (
+              <p>
+                {translate(language, "outcome.b1_c1_comparison", {
+                  duration: /^\d+$/.test(facts.stay_days ?? "")
+                    ? translate(language, "outcome.visit_duration", {
+                        days: facts.stay_days,
+                      })
+                    : "",
+                })}
+              </p>
+            )}
           <div className="oracle-candidate-list">
             {study.candidates.map((candidate, index) => (
               <CandidateCard

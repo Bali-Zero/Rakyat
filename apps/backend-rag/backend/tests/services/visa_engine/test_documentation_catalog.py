@@ -31,10 +31,15 @@ _NEW_RECEIPTS = (
     _REPO_ROOT
     / "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/C2-C12-D12.receipts.jsonl"
 )
-_EXCERPT_CODES = {"C2", "C12", "D12"}
+_TOURIST_RECEIPTS = (
+    _REPO_ROOT
+    / "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/B1-C1.receipts.jsonl"
+)
+_EXCERPT_CODES = {"B1", "C1", "C2", "C12", "D12"}
+_CONDITIONAL_REENTRY_CODES = {"C2", "C12", "D12"}
 # The pack freshness max age (one year): a page read older than this must be read again.
 _MAX_AGE_SECONDS = 31536000
-_EXPECTED_CODES = {"C2", "C12", "D12", "E33", "E33A", "E33B", "E33C", "E33E", "E33F", "E33G"}
+_EXPECTED_CODES = {"B1", "C1", "C2", "C12", "D12", "E33", "E33A", "E33B", "E33C", "E33E", "E33F", "E33G"}
 _OBSERVED = "2026-10-14T01:00:00+00:00"
 
 
@@ -72,7 +77,7 @@ def test_every_product_is_stamped_with_an_official_page_a_time_and_a_fingerprint
 def test_stamps_agree_with_the_saved_pages_and_the_read_receipts() -> None:
     receipts = {
         json.loads(line)["canonical_url"]: json.loads(line)
-        for receipts_path in (_HISTORICAL_RECEIPTS, _NEW_RECEIPTS)
+        for receipts_path in (_HISTORICAL_RECEIPTS, _NEW_RECEIPTS, _TOURIST_RECEIPTS)
         for line in receipts_path.read_text(encoding="utf-8").splitlines()
     }
     for code, row in _raw()["products"].items():
@@ -116,7 +121,7 @@ def test_stale_guard_fails_when_a_page_was_read_more_than_one_year_ago() -> None
         )
 
 
-@pytest.mark.parametrize("code", ["E31B", "E31A", "C1", "D2", "E28A", "E30", "BRIDGING", "XX9"])
+@pytest.mark.parametrize("code", ["E31B", "E31A", "D2", "E28A", "E30", "BRIDGING", "XX9"])
 def test_codes_outside_the_catalogue_stay_unknown(code: str) -> None:
     block = documentation_for(code, _OBSERVED)
     assert block == {
@@ -243,8 +248,33 @@ def test_c2_c12_d12_document_branches_match_their_official_pages() -> None:
     assert "sponsor application letter" not in d12 and "sponsor statement letter" not in d12
     assert "usd 5,000" in d12 and "curriculum vitae" in d12 and "travel itinerary" in d12
 
-    for code in _EXCERPT_CODES:
+    for code in _CONDITIONAL_REENTRY_CODES:
         branch = json.dumps(products[code]["requirements"], ensure_ascii=False).lower()
         assert "izin masuk kembali ke negara tempat anda mengajukan visa" in branch
         assert "tiket kembali/tiket terusan" in branch
         assert "awak alat angkut" in branch
+
+
+def test_b1_and_c1_tourist_document_branches_match_their_official_pages() -> None:
+    products = _raw()["products"]
+    b1 = products["B1"]
+    c1 = products["C1"]
+
+    assert len(b1["requirements"]) == 4 and not b1["checklist"]
+    passport, photo, ticket, voucher = b1["requirements"]
+    assert "12 months" in passport["en"] and "12 bulan" in passport["id"]
+    for online_item in [photo, ticket]:
+        assert "online" in online_item["en"] and "daring" in online_item["id"]
+    assert "on arrival" in voucher["en"] and "saat kedatangan" in voucher["id"]
+
+    assert len(c1["requirements"]) == 4
+    assert not c1["checklist"]
+    c1_branch = json.dumps(c1["requirements"], ensure_ascii=False).lower()
+    assert "usd 2,000" in c1_branch
+    assert "tidak ada persyaratan khusus" not in c1_branch
+    assert "izin masuk kembali" in c1_branch and "awak alat angkut" in c1_branch
+
+    # Existing control counts must not move while adding these two verified products.
+    assert len(products["C2"]["requirements"]) == 5
+    assert len(products["C12"]["requirements"]) == 7
+    assert len(products["D12"]["requirements"]) == 7
