@@ -1,8 +1,130 @@
 {
   "schema_version": 1,
-  "source": "imigrasi.go.id per-code visa pages, fetched 2026-10-13 (research/visa/2026-10-14-e33-documents/)",
+  "source": "imigrasi.go.id per-code visa pages: E33 family fetched 2026-10-13 (research/visa/2026-10-14-e33-documents/); C2, C12 and D12 fetched 2026-12-09 (backend test fixtures/documentation_catalog/)",
   "interpretation": "requirements = documents the page asks for when the visa is filed (including the page's special requirements); checklist = what the page asks after entry. Items are the page's own wording (id) with a faithful English rendering (en); page_quote is a verbatim fragment of the saved page text. Vendor-only items (health insurance, domestic helper) are deliberately absent. The catalogue lists documents only and adds no eligibility gate. Every product not listed here keeps UNKNOWN / DOCUMENTATION_CATALOG_NOT_VERIFIED.",
   "products": {
+    "C2": {
+      "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/C2",
+      "fetched_at": "2026-12-09T00:53:12Z",
+      "content_sha256": "07348855624cc08a60167e19c0f137b7b64efd76d590e2eab0cbffc9740cd80f",
+      "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/C2.official-excerpt.txt",
+      "requirements": [
+        {
+          "en": "Valid travel document, valid for at least 6 months before expiry (12 months for a non-national-passport travel document such as an emergency passport or identity document)",
+          "id": "Dokumen perjalanan sah berlaku sekurang-kurangnya 6 bulan; untuk dokumen perjalanan selain paspor kebangsaan, berlaku 12 bulan",
+          "page_quote": "dokumen perjalanan yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis, (untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat, dokumen identitas, dll harus berlaku selama 12 bulan)"
+        },
+        {
+          "en": "Proof of living expenses in Indonesia: a bank statement for the last 3 months in the foreigner's or sponsor's name",
+          "id": "bukti memiliki biaya hidup selama berada di wilayah Indonesia berupa rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin",
+          "page_quote": "bukti memiliki biaya hidup selama berada di wilayah Indonesia berupa rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin"
+        },
+        {
+          "en": "Recent colour photograph (within the last year)",
+          "id": "pasfoto berwarna terbaru (setahun terakhir).",
+          "page_quote": "pasfoto berwarna terbaru (setahun terakhir)"
+        },
+        {
+          "en": "If you are stateless or use a travel document other than a national passport, provide a permit to re-enter the country where you apply and a return or onward ticket. Transport crew are exempt from this ticket requirement.",
+          "id": "Jika Anda tanpa kewarganegaraan atau menggunakan dokumen perjalanan selain paspor kebangsaan, lampirkan izin masuk kembali ke negara tempat Anda mengajukan visa dan tiket kembali/tiket terusan. Ketentuan tiket ini dikecualikan bagi awak alat angkut.",
+          "page_quote": "Orang Asing tanpa kewarganegaraan dan Orang Asing pemegang dokumen perjalanan (bukan paspor kebangsaan) berupa paspor sementara, paspor darurat, titre du voyage , certificate of identity , laissez passer , atau dokumen sejenis lainnya harus melampirkan dokumen Izin Masuk Kembali ke negara tempat Visa Kunjungan diajukan serta tiket kembali/tiket terusan ke negara lain (kecuali bagi awak alat angkut)."
+        },
+        {
+          "en": "Statement, invitation, or correspondence from a government agency or private institution explaining its relationship with the foreigner",
+          "id": "Surat keterangan/undangan/korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan.",
+          "page_quote": "Surat keterangan/undangan/korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan."
+        }
+      ],
+      "checklist": []
+    },
+    "C12": {
+      "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/C12",
+      "fetched_at": "2026-12-09T00:53:12Z",
+      "content_sha256": "1b361ebb23217fb9a3f182b38f5f0c75d01a0d26adc2fff21be0f92851c575a0",
+      "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/C12.official-excerpt.txt",
+      "requirements": [
+        {
+          "en": "Sponsor application letter and sponsor statement letter",
+          "id": "surat permohonan dan surat pernyataan penjamin",
+          "page_quote": "surat permohonan dan surat pernyataan penjamin"
+        },
+        {
+          "en": "Valid travel document, valid for at least 6 months before expiry (12 months for a non-national-passport travel document such as an emergency passport or identity document)",
+          "id": "Dokumen perjalanan sah berlaku sekurang-kurangnya 6 bulan; untuk dokumen perjalanan selain paspor kebangsaan, berlaku 12 bulan",
+          "page_quote": "dokumen perjalanan yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis, (untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat, dokumen identitas, dll harus berlaku selama 12 bulan);"
+        },
+        {
+          "en": "Proof of living expenses of at least USD 2,000 (or equivalent): a 3-month bank statement in the foreigner's or sponsor's name, latest payslip, or time deposit",
+          "id": "Bukti biaya hidup min. USD2000 atau setara: rekening koran 3 bulan atas nama Orang Asing/penjamin, slip gaji terbaru, atau deposito berjangka",
+          "page_quote": "bukti memiliki biaya hidup selama berada di wilayah Indonesia sebesar minimal USD2000 atau dalam mata uang lain yang setara jumlahnya, seperti: rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin; atau slip gaji terbaru; atau deposito berjangka;"
+        },
+        {
+          "en": "Recent colour photograph (within the last year)",
+          "id": "pasfoto berwarna terbaru (setahun terakhir).",
+          "page_quote": "pasfoto berwarna terbaru (setahun terakhir)."
+        },
+        {
+          "en": "Return ticket",
+          "id": "Tiket kembali",
+          "page_quote": "Tiket kembali"
+        },
+        {
+          "en": "Statement, invitation, or correspondence from a government agency or private institution explaining its relationship with the foreigner",
+          "id": "surat keterangan, undangan, atau korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan.",
+          "page_quote": "surat keterangan, undangan, atau korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan."
+        },
+        {
+          "en": "If you are stateless or use a travel document other than a national passport, provide a permit to re-enter the country where you apply and a return or onward ticket. Transport crew are exempt from this ticket requirement.",
+          "id": "Jika Anda tanpa kewarganegaraan atau menggunakan dokumen perjalanan selain paspor kebangsaan, lampirkan izin masuk kembali ke negara tempat Anda mengajukan visa dan tiket kembali/tiket terusan. Ketentuan tiket ini dikecualikan bagi awak alat angkut.",
+          "page_quote": "Orang Asing tanpa kewarganegaraan dan Orang Asing pemegang dokumen perjalanan (bukan paspor kebangsaan) berupa paspor sementara, paspor darurat, titre du voyage , certificate of identity , laissez passer , atau dokumen sejenis lainnya harus melampirkan dokumen Izin Masuk Kembali ke negara tempat Visa Kunjungan diajukan serta tiket kembali/tiket terusan ke negara lain (kecuali bagi awak alat angkut)."
+        }
+      ],
+      "checklist": []
+    },
+    "D12": {
+      "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/D12",
+      "fetched_at": "2026-12-09T00:53:12Z",
+      "content_sha256": "05b751b39ebe7bbc2a9f6b4c461844858873f709c0273158b0c2dcacaa383751",
+      "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/D12.official-excerpt.txt",
+      "requirements": [
+        {
+          "en": "Valid travel document, valid for at least 6 months before expiry (12 months for a non-national-passport travel document such as an emergency passport or identity document)",
+          "id": "Dokumen perjalanan sah berlaku sekurang-kurangnya 6 bulan; untuk dokumen perjalanan selain paspor kebangsaan, berlaku 12 bulan",
+          "page_quote": "dokumen perjalanan yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis, (untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat, dokumen identitas, dll harus berlaku selama 12 bulan);"
+        },
+        {
+          "en": "A 3-month bank statement in the foreigner's or sponsor's name showing at least USD 5,000 (or the equivalent)",
+          "id": "bukti memiliki biaya hidup selama berada di wilayah Indonesia berupa rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin sebesar minimal USD5000 atau dalam mata uang lain yang setara jumlahnya,",
+          "page_quote": "bukti memiliki biaya hidup selama berada di wilayah Indonesia berupa rekening koran 3 bulan terakhir atas nama Orang Asing atau penjamin sebesar minimal USD5000 atau dalam mata uang lain yang setara jumlahnya,"
+        },
+        {
+          "en": "Recent colour photograph (within the last year)",
+          "id": "pasfoto berwarna terbaru (setahun terakhir).",
+          "page_quote": "pasfoto berwarna terbaru (setahun terakhir)."
+        },
+        {
+          "en": "Curriculum vitae",
+          "id": "curriculum vitae,",
+          "page_quote": "curriculum vitae,"
+        },
+        {
+          "en": "Travel itinerary",
+          "id": "rencana perjalanan (travel itinerary).",
+          "page_quote": "rencana perjalanan (travel itinerary)."
+        },
+        {
+          "en": "Statement, invitation, or correspondence from a government agency or private institution explaining its relationship with the foreigner",
+          "id": "surat keterangan, undangan, atau korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan.",
+          "page_quote": "surat keterangan, undangan, atau korespondensi dari instansi pemerintah atau lembaga swasta yang menjelaskan hubungan dengan Orang Asing bersangkutan."
+        },
+        {
+          "en": "If you are stateless or use a travel document other than a national passport, provide a permit to re-enter the country where you apply and a return or onward ticket. Transport crew are exempt from this ticket requirement.",
+          "id": "Jika Anda tanpa kewarganegaraan atau menggunakan dokumen perjalanan selain paspor kebangsaan, lampirkan izin masuk kembali ke negara tempat Anda mengajukan visa dan tiket kembali/tiket terusan. Ketentuan tiket ini dikecualikan bagi awak alat angkut.",
+          "page_quote": "Orang Asing tanpa kewarganegaraan dan Orang Asing pemegang dokumen perjalanan (bukan paspor kebangsaan) berupa paspor sementara, paspor darurat, titre du voyage , certificate of identity , laissez passer , atau dokumen sejenis lainnya harus melampirkan dokumen Izin Masuk Kembali ke negara tempat Visa Multipel diajukan serta tiket kembali/tiket terusan ke negara lain (kecuali bagi awak alat angkut)."
+        }
+      ],
+      "checklist": []
+    },
     "E33": {
       "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/E33",
       "fetched_at": "2026-10-13T23:11:03Z",
