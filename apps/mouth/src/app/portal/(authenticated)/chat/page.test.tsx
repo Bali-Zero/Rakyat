@@ -483,6 +483,29 @@ describe("ChatPage – WhatsApp-like sending", () => {
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("opens with an editable page draft from ?about= and sends nothing on its own", async () => {
+    window.history.replaceState(null, "", "/portal/messages?about=visa");
+    try {
+      await renderEmpty();
+      expect((composer() as HTMLTextAreaElement).value).toBe(
+        "About the Visa Status page: ",
+      );
+      expect(mockSendMessage).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("ignores an unknown ?about= value", async () => {
+    window.history.replaceState(null, "", "/portal/messages?about=anything");
+    try {
+      await renderEmpty();
+      expect((composer() as HTMLTextAreaElement).value).toBe("");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("shows the message at once with a clock, clears and keeps the composer usable", async () => {
     mockSendMessage.mockReturnValue(new Promise(() => {}));
     await renderEmpty();
