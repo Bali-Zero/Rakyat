@@ -20,6 +20,7 @@ import { PortalChampionsLastMonthPodium } from "./PortalChampionsLastMonthPodium
 import { DashboardNewsCarousel } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
 import { ProofReminderBanner } from "./ProofReminderBanner";
+import { DueThisPeriod } from "./DueThisPeriod";
 import { useIntelFeed } from "./_lib/useIntelFeed";
 import { dashboardIdentity } from "./prefetch";
 
@@ -140,6 +141,8 @@ export default function DashboardPage() {
             is an assigned tester with cases still open today. The viewer's own
             campaign, so it steps aside while another member's desk is shown. */}
         {!viewedMember && <VisaOracleTestingBanner identity={authIdentity} />}
+
+        {!viewedMember && <DueThisPeriod identity={authIdentity} />}
 
         {/* 1. Continuous 9:16 Team Reel + Monthly Highlights Feature Boxes */}
         <TeamReelMonthlyHub />
