@@ -171,6 +171,9 @@ _PLACEHOLDERS = frozenset(
         "JOHN DOE",
     }
 )
+# The words of the prompt's name templates, singular and plural: a name made only of them is
+# the template drifting ("GIVEN NAME SURNAME", "SURNAMES"), not a name read on the page.
+_TEMPLATE_NAME_WORDS = frozenset({"GIVEN", "NAME", "NAMES", "SURNAME", "SURNAMES"})
 _ASCII_DIGITS = frozenset("0123456789")
 _MRZ_NUMBER_FIELD = re.compile(r"[A-Z0-9]+<*")  # filler only at the end of the field
 # Names and nationality must carry a letter; the other text fields only must not be filler.
@@ -196,9 +199,10 @@ def _text(value: Any) -> str | None:
 
 
 def _words(value: Any) -> str | None:
-    """A name or a nationality: a read string that carries at least one letter."""
+    """A name or a nationality: a read string with a word that is not a template word."""
     text = _text(value)
-    return text if text and re.search(r"[^\W\d_]", text) else None
+    words = re.findall(r"[^\W\d_]+", text.upper()) if text else []
+    return text if words and not set(words) <= _TEMPLATE_NAME_WORDS else None
 
 
 def _clean_number(raw: Any) -> str | None:

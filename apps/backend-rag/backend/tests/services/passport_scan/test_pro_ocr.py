@@ -181,6 +181,9 @@ ALL_NULL = (
         '{"passport_number": "L898902C3", "nationality": "<<<"}',
         '{"passport_number": "L898902C3", "full_name": "123", "nationality": "456"}',
         '{"passport_number": "L898902C3", "full_name": "Jane Doe"}',
+        '{"passport_number": "AB123456", "surname": "SURNAMES"}',
+        '{"passport_number": "XX124567", "full_name": "GIVEN NAME SURNAME",'
+        ' "given_names": "Given Name", "nationality": "NAME"}',
     ],
     ids=[
         "all_null",
@@ -206,6 +209,8 @@ ALL_NULL = (
         "filler_nationality",
         "digits_as_identity",
         "stock_placeholder_name",
+        "template_word_surname",
+        "template_words_with_drifted_number",
     ],
 )
 async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answer):
@@ -299,6 +304,29 @@ async def test_read_passport_qwen_clears_template_and_non_text_values(monkeypatc
 )
 def test_placeholder_or_filler_is_not_a_value(value):
     assert pro_ocr._text(value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["SURNAMES", "Given Name Surname", "GIVEN-NAME", "name", "Surname 1", "SURNAME_GIVEN_NAME"],
+)
+def test_name_made_of_template_words_is_not_a_name(value):
+    assert pro_ocr._words(value) is None
+
+
+@pytest.mark.parametrize("value", ["ERIKSSON", "Anna Maria", "Names Eriksson", "Namesake", "UTO"])
+def test_name_with_a_word_off_the_template_is_kept(value):
+    assert pro_ocr._words(value) == value
+
+
+async def test_read_passport_qwen_clears_a_template_word_name_and_keeps_the_read_one(monkeypatch):
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "L898902C3", "surname": "ERIKSSON", "given_names": "GIVEN NAME"}',
+    )
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert engine == "qwen"
+    assert fields == {"passport_number": "L898902C3", "surname": "ERIKSSON", "given_names": None}
 
 
 async def test_read_passport_qwen_full_answer_passes_through(monkeypatch):
