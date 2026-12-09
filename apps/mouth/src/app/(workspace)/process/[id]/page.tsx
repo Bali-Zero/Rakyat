@@ -65,6 +65,7 @@ import { PracticeCockpitHeader } from "./PracticeCockpitHeader";
 import { PracticeGroupStrip } from "./PracticeGroupStrip";
 import { PracticeLeadsTo } from "./PracticeLeadsTo";
 import { PracticeSubjectLine } from "./PracticeSubjectLine";
+import { PracticePeriodLine } from "./PracticePeriodLine";
 import { ProcessingLockNote } from "./ProcessingLockNote";
 import { DoneLockNote } from "./DoneLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
@@ -1393,6 +1394,16 @@ function StaffProcessDetail({
       {caseId ? (
         <PracticeSubjectLine
           practiceId={caseId}
+          canEdit={canEdit}
+          cockpit={cockpitShown}
+        />
+      ) : null}
+
+      {caseId ? (
+        <PracticePeriodLine
+          practiceId={caseId}
+          status={practice.status}
+          createdAt={practice.created_at}
           canEdit={canEdit}
           cockpit={cockpitShown}
         />
