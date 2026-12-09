@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -34,7 +35,7 @@ def sha(n: int) -> str:
 async def add(pool, n, *, group="tax", at="2026-12-01T10:00:00+08:00", name="Sender A", phone=None,
               email=None, caption="[]", file="f1", section="proof"):  # fmt: skip
     return await pool.fetchval(
-        INSERT, sha(n), group, at, name, phone, email, caption, "b" * 32, file, section
+        INSERT, sha(n), group, datetime.fromisoformat(at), name, phone, email, caption, "b" * 32, file, section
     )
 
 
