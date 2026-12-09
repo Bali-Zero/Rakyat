@@ -30,7 +30,7 @@ export interface DutyKind {
 }
 
 export interface DutyDate {
-  rule_id: number;
+  rule_id: string;
   rule_name: string;
   due_date: string;
   overdue: boolean;
@@ -101,6 +101,20 @@ function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+/** A real calendar day, "YYYY-MM-DD": what `dayOf` can draw without throwing. */
+function isDay(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const at = new Date(Date.UTC(y, m - 1, d));
+  return (
+    at.getUTCFullYear() === y &&
+    at.getUTCMonth() === m - 1 &&
+    at.getUTCDate() === d
+  );
+}
+
 function isUnit(value: unknown): value is DutyUnit {
   return typeof value === "string" && UNITS.includes(value);
 }
@@ -138,9 +152,9 @@ function isCondition(value: unknown): boolean {
 function isDate(entry: unknown): entry is DutyDate {
   return (
     isPlainObject(entry) &&
-    isId(entry.rule_id) &&
+    isSentence(entry.rule_id) &&
     isText(entry.rule_name) &&
-    isText(entry.due_date) &&
+    isDay(entry.due_date) &&
     typeof entry.overdue === "boolean" &&
     isCondition(entry.condition) &&
     isTextOrNull(entry.needs_review_reason)
@@ -149,7 +163,8 @@ function isDate(entry: unknown): entry is DutyDate {
 
 function isRef(entry: unknown): entry is DutyRef {
   if (!isPlainObject(entry)) return false;
-  return isId(entry.practice_id) || entry.hidden === true;
+  if (entry.hidden === undefined) return isId(entry.practice_id);
+  return entry.hidden === true && entry.practice_id === undefined;
 }
 
 function isConsultant(value: unknown): boolean {
@@ -176,7 +191,7 @@ function isProposalBase(entry: Record<string, unknown>): boolean {
     isUnit(entry.unit) &&
     isText(entry.period_label) &&
     isText(entry.title) &&
-    isTextOrNull(entry.due_date) &&
+    (entry.due_date === null || isDay(entry.due_date)) &&
     typeof entry.overdue === "boolean" &&
     isConsultant(entry.consultant) &&
     (entry.client_id === null || isId(entry.client_id))
@@ -218,7 +233,7 @@ function isProposal(entry: unknown): entry is DutyProposal {
 export function parseDutyDesk(raw: unknown): DutyDesk | null {
   if (!isPlainObject(raw)) return null;
   const { as_of: asOf, duties, proposals } = raw;
-  if (!isText(asOf)) return null;
+  if (!isDay(asOf)) return null;
   if (!Array.isArray(duties) || !duties.every(isKind)) return null;
   if (!Array.isArray(proposals) || !proposals.every(isProposal)) return null;
   const known = new Set(duties.map((duty) => duty.key));
@@ -229,7 +244,23 @@ export function parseDutyDesk(raw: unknown): DutyDesk | null {
     if (seen.has(key)) return null;
     seen.add(key);
   }
-  return { as_of: asOf, duties, proposals };
+  return {
+    as_of: asOf,
+    duties,
+    proposals: proposals.map((proposal) => ({
+      ...proposal,
+      add_to: proposal.add_to === null ? null : cleanRef(proposal.add_to),
+      set_period_of: proposal.set_period_of.map(cleanRef),
+      closure_on_file: proposal.closure_on_file.map(cleanRef),
+    })),
+  };
+}
+
+/** A ref with only the keys it is read by: a hidden ref never carries an id. */
+function cleanRef(ref: DutyRef): DutyRef {
+  return "practice_id" in ref
+    ? { practice_id: ref.practice_id }
+    : { hidden: true };
 }
 
 /** One (company, duty, period): what the server keys a proposal by. */
@@ -258,7 +289,9 @@ export function parseDecisionAnswer(raw: unknown): DecisionAnswer | null {
 
 /** The practice a ref names, or null for a hidden one: a hidden ref never gets a number. */
 export function refOf(ref: DutyRef | null): number | null {
-  return ref !== null && "practice_id" in ref ? ref.practice_id : null;
+  return ref !== null && "practice_id" in ref && isId(ref.practice_id)
+    ? ref.practice_id
+    : null;
 }
 
 /** For each proposal, whether it is the first of its (company, duty) in the list. */

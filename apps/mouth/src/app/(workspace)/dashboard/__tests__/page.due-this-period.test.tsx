@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "../page";
 
 const state = vi.hoisted(() => ({
-  member: null as { id: string; name: string } | null,
-  select: (() => {}) as (m: { id: string; name: string } | null) => void,
+  initial: null as { id: string; name: string } | null,
 }));
 vi.mock("@/lib/api", () => ({
   api: {
@@ -41,20 +40,27 @@ vi.mock("../DueThisPeriod", () => ({
     <div data-testid="due">{identity}</div>
   ),
 }));
-vi.mock("../MemberDeskPicker", () => ({
-  useMemberDeskView: () => ({
-    canView: true,
-    member: state.member,
-    select: state.select,
-  }),
-  MemberDeskPicker: ({
-    onSelect,
-  }: {
-    onSelect: (m: { id: string; name: string } | null) => void;
-  }) => (
-    <button onClick={() => onSelect({ id: "m1", name: "Abe" })}>pick</button>
-  ),
-}));
+vi.mock("../MemberDeskPicker", async () => {
+  const react = await import("react");
+  return {
+    useMemberDeskView: () => {
+      const [member, select] = react.useState(state.initial);
+      return { canView: true, member, select };
+    },
+    MemberDeskPicker: ({
+      onSelect,
+    }: {
+      onSelect: (m: { id: string; name: string } | null) => void;
+    }) => (
+      <>
+        <button onClick={() => onSelect({ id: "m1", name: "Abe" })}>
+          pick
+        </button>
+        <button onClick={() => onSelect(null)}>Back to my desk</button>
+      </>
+    ),
+  };
+});
 vi.mock("../TeamReelMonthlyHub", () => ({
   TeamReelMonthlyHub: () => <div data-testid="reel" />,
 }));
@@ -73,8 +79,7 @@ const ui = () => (
 
 describe("dashboard · Due this period", () => {
   beforeEach(() => {
-    state.member = null;
-    state.select = vi.fn();
+    state.initial = null;
   });
 
   it("mounts once with the viewer's identity, after the banners and before the team reel", () => {
@@ -90,20 +95,16 @@ describe("dashboard · Due this period", () => {
   });
 
   it("steps aside while another member's desk is shown", () => {
-    state.member = { id: "m1", name: "Abe" };
+    state.initial = { id: "m1", name: "Abe" };
     render(ui());
     expect(screen.queryByTestId("due")).toBeNull();
   });
 
   it("is mounted again on the viewer's own desk", () => {
-    const view = render(ui());
+    render(ui());
     fireEvent.click(screen.getByRole("button", { name: "pick" }));
-    expect(state.select).toHaveBeenCalledWith({ id: "m1", name: "Abe" });
-    state.member = { id: "m1", name: "Abe" };
-    view.rerender(ui());
     expect(screen.queryByTestId("due")).toBeNull();
-    state.member = null;
-    view.rerender(ui());
+    fireEvent.click(screen.getByRole("button", { name: "Back to my desk" }));
     expect(screen.getAllByTestId("due")).toHaveLength(1);
   });
 });

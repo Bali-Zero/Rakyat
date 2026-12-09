@@ -21,7 +21,7 @@ import {
 } from "./duty-desk";
 
 const date = (over: Record<string, unknown> = {}) => ({
-  rule_id: 1,
+  rule_id: "pph21_payment",
   rule_name: "Monthly return",
   due_date: "2027-01-15",
   overdue: false,
@@ -192,6 +192,86 @@ describe("parseDutyDesk refuses", () => {
     expect(
       parseDutyDesk(body({ proposals: [proposal({ [field]: value })] })),
     ).toBeNull();
+  });
+
+  it.each([
+    ["a malformed as_of", { as_of: "not-a-day" }],
+    ["an impossible as_of", { as_of: "2026-02-30" }],
+  ])("%s", (_name, over) => {
+    expect(parseDutyDesk(body(over))).toBeNull();
+  });
+
+  it.each([
+    ["a proposal due_date", { due_date: "2026-13-40" }],
+    ["a date due_date", { dates: [date({ due_date: "soon" })] }],
+    ["a numeric rule_id", { dates: [date({ rule_id: 1 })] }],
+    ["an empty rule_id", { dates: [date({ rule_id: "" })] }],
+    ["a hidden ref with an id", { add_to: { hidden: true, practice_id: 77 } }],
+    [
+      "a hidden ref with a mistyped id",
+      { add_to: { hidden: true, practice_id: "77" } },
+    ],
+    ["hidden false", { closure_on_file: [{ hidden: false, practice_id: 7 }] }],
+    ["a mistyped hidden", { set_period_of: [{ hidden: "yes" }] }],
+  ])("a proposal with %s", (_name, over) => {
+    expect(parseDutyDesk(body({ proposals: [proposal(over)] }))).toBeNull();
+  });
+
+  it("accepts the backend's string rule ids", () => {
+    const dates = [
+      date({ rule_id: "pph21_payment" }),
+      date({ rule_id: "lkpm_quarterly" }),
+    ];
+    expect(
+      parseDutyDesk(body({ proposals: [proposal({ dates })] }))?.proposals[0]
+        .dates[1].rule_id,
+    ).toBe("lkpm_quarterly");
+  });
+
+  it("refuses each nested read field missing or mistyped", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Bag = Record<string, any>;
+    const cases: [string, (p: Bag) => void][] = [
+      ["claim type", (p) => delete p.latest_claim.practice_type_id],
+      ["claim type type", (p) => (p.latest_claim.practice_type_id = "9")],
+      ["client id", (p) => delete p.clients[0].client_id],
+      ["client name", (p) => delete p.clients[0].client_name],
+      ["consultant email", (p) => delete p.consultant.email],
+      ["consultant name", (p) => delete p.consultant.name],
+      ["date rule_id", (p) => delete p.dates[0].rule_id],
+      ["date rule_name", (p) => delete p.dates[0].rule_name],
+      ["date due_date", (p) => delete p.dates[0].due_date],
+      ["date overdue", (p) => delete p.dates[0].overdue],
+      ["date condition", (p) => delete p.dates[0].condition],
+      ["date condition label", (p) => (p.dates[0].condition = { attrs: [] })],
+      ["date condition attrs", (p) => (p.dates[0].condition = { label: "x" })],
+      ["date note", (p) => delete p.dates[0].needs_review_reason],
+    ];
+    for (const [name, mutate] of cases) {
+      const bad = JSON.parse(JSON.stringify(proposal())) as Bag;
+      mutate(bad);
+      expect(parseDutyDesk(body({ proposals: [bad] })), name).toBeNull();
+    }
+    const kinds: [string, (k: Bag) => void][] = [
+      ["duty key", (k) => delete k.key],
+      ["duty label", (k) => delete k.label],
+      ["open type id", (k) => delete k.open_types[0].practice_type_id],
+      ["open type code", (k) => delete k.open_types[0].code],
+      ["open type name", (k) => delete k.open_types[0].name],
+    ];
+    for (const [name, mutate] of kinds) {
+      const bad = JSON.parse(JSON.stringify(body().duties));
+      mutate(bad[0]);
+      expect(parseDutyDesk(body({ duties: bad })), name).toBeNull();
+    }
+  });
+
+  it("never lets a hidden ref supply an id", () => {
+    const parsed = parseDutyDesk(
+      body({ proposals: [proposal({ add_to: { hidden: true, extra: 1 } })] }),
+    );
+    expect(refOf(parsed?.proposals[0].add_to ?? null)).toBeNull();
+    expect(refOf({ hidden: true, practice_id: 77 } as never)).toBeNull();
   });
 
   it("a duty not among duties, and two proposals with one key", () => {

@@ -41,7 +41,7 @@ const TITLE = "Monthly tax · December 2026";
 const LABEL = `${TITLE} · Example One Ltd`;
 
 const date = (over: Record<string, unknown> = {}) => ({
-  rule_id: 1,
+  rule_id: "pph21_payment",
   rule_name: "Monthly return",
   due_date: "2027-01-15",
   overdue: false,
@@ -103,10 +103,12 @@ const conflict = (code: string, message = "The API says so.", extra = {}) =>
   refusal(409, { code, message, ...extra });
 
 let uuid = 0;
-function ui(strict = false) {
+let lastClient: QueryClient;
+function ui(strict = true, retry: number | false = false) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry, retryDelay: 0 } },
   });
+  lastClient = client;
   const tree = (
     <QueryClientProvider client={client}>
       <DueThisPeriod identity="viewer" />
@@ -121,7 +123,7 @@ const button = (
   scope: HTMLElement | Document = document.body,
 ) => within(scope as HTMLElement).getByRole("button", { name });
 
-async function drawn(desk: unknown, strict = false) {
+async function drawn(desk: unknown, strict = true) {
   mocks.get.mockResolvedValue(desk);
   ui(strict);
   await screen.findAllByTestId("due-proposal");
@@ -224,7 +226,7 @@ describe("the line", () => {
               needs_review_reason: "Check this date",
             }),
             date({
-              rule_id: 2,
+              rule_id: "lkpm_quarterly",
               rule_name: "PPN",
               condition: { attrs: [], label: "if PKP" },
             }),
@@ -509,6 +511,26 @@ describe("Open", () => {
       "company_not_linked",
       conflict("company_not_linked", "Not linked."),
       "Not linked.",
+      true,
+    ],
+    ...(
+      [
+        "type_not_claimer",
+        "type_retired",
+        "duty_not_found",
+        "period_unit_mismatch",
+        "company_not_found",
+      ] as const
+    ).map((code) => [
+      code,
+      conflict(code, `The API says ${code}.`),
+      `The API says ${code}.`,
+      true,
+    ]),
+    [
+      "a 404 practice type string",
+      refusal(404, "Practice type 'x' not found or retired"),
+      "Practice type 'x' not found or retired",
       true,
     ],
     [
@@ -835,6 +857,92 @@ describe("Add to and Set the period", () => {
     fireEvent.click(add);
     fireEvent.click(add);
     expect(mocks.put).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("regressions", () => {
+  it("does not retry a 404 though retries are on, and retries a 500", async () => {
+    mocks.get.mockRejectedValue(refusal(404, "Not found"));
+    const first = ui(false, 2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    first.unmount();
+    mocks.get.mockReset();
+    mocks.get.mockRejectedValue(refusal(500, "boom"));
+    ui(false, 1);
+    await screen.findByRole("alert");
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes an Open that was in flight when a read empties the section", async () => {
+    let release: (v: unknown) => void = () => {};
+    mocks.post.mockReturnValue(new Promise((r) => (release = r)));
+    await drawn(body([proposal()]));
+    fireEvent.click(button(`Open: ${LABEL}`));
+    fireEvent.click(screen.getByRole("button", { name: "Open practice" }));
+    mocks.get.mockResolvedValue(body([]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("due-proposal")).toBeNull(),
+    );
+    const reads = mocks.get.mock.calls.length;
+    await act(async () =>
+      release({ practice_id: 41, already: false, assigned_to: null }),
+    );
+    expect(mocks.success).toHaveBeenCalledWith("Practice #41 opened", {
+      description: TITLE,
+    });
+    await waitFor(() => expect(mocks.get.mock.calls.length).toBe(reads + 1));
+  });
+
+  it("puts the focus on the heading when a set period removes the focused row", async () => {
+    mocks.put.mockResolvedValue({});
+    await drawn(
+      body([
+        proposal({ add_to: { practice_id: 31 } }),
+        proposal({ company_id: 8 }),
+      ]),
+    );
+    const add = button(`Add to #31: ${LABEL}`);
+    add.focus();
+    mocks.get.mockResolvedValue(body([proposal({ company_id: 8 })]));
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Due this period" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("drops the holder link at the next read after the refusal's own", async () => {
+    mocks.put.mockRejectedValue(
+      conflict("period_already_claimed", "Held.", {
+        holder: { practice_id: 77 },
+      }),
+    );
+    await drawn(body([proposal({ add_to: { practice_id: 31 } })]));
+    fireEvent.click(button(`Add to #31: ${LABEL}`));
+    await screen.findByRole("link", { name: /Held by practice #77/ });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /Held by/ })).toBeNull(),
+    );
+  });
+
+  it("reads the backend's string rule ids, and refuses a malformed date without throwing", async () => {
+    await drawn(body([proposal()]));
+    expect(row()).toHaveTextContent("Monthly return · 15 Jan 2027");
+    cleanup();
+    mocks.get.mockResolvedValue({ ...body([proposal()]), as_of: "not-a-day" });
+    ui();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "What is due could not be read.",
+    );
   });
 });
 

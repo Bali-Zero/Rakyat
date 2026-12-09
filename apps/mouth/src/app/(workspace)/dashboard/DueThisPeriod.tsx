@@ -110,6 +110,7 @@ export function DueThisPeriod({ identity }: { identity: string }) {
   const titleId = useId();
   const query = useDutyDesk(identity);
   const desk = query.data;
+  const ctl = useDueActions(identity, titleId, query.dataUpdatedAt);
   if (desk === undefined && query.isError) {
     return (
       <LedgerSection
@@ -138,7 +139,7 @@ export function DueThisPeriod({ identity }: { identity: string }) {
   return (
     <DueSection
       desk={desk}
-      identity={identity}
+      ctl={ctl}
       titleId={titleId}
       failed={query.isError}
       retry={() => void query.refetch()}
@@ -146,19 +147,8 @@ export function DueThisPeriod({ identity }: { identity: string }) {
   );
 }
 
-function DueSection({
-  desk,
-  identity,
-  titleId,
-  failed,
-  retry,
-}: {
-  desk: DutyDesk;
-  identity: string;
-  titleId: string;
-  failed: boolean;
-  retry: () => void;
-}) {
+/** The section's state and writes. It lives in the outer component, so a write that is in flight survives a read that empties the section. */
+function useDueActions(identity: string, titleId: string, readAt: number) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -169,9 +159,18 @@ function DueSection({
   const [opened, setOpened] = useState<{ id: number; text: string } | null>(
     null,
   );
-  const [held, setHeld] = useState<{ key: string; practice: number } | null>(
-    null,
-  );
+  const [held, setHeld] = useState<{
+    key: string;
+    practice: number;
+    seen: boolean;
+  } | null>(null);
+  // A holder link lives until the next read after the refusal's own re-read.
+  const lastRead = useRef(readAt);
+  useEffect(() => {
+    if (lastRead.current === readAt) return;
+    lastRead.current = readAt;
+    setHeld((h) => (h === null ? null : h.seen ? null : { ...h, seen: true }));
+  }, [readAt]);
   const focusNext = useRef<FocusTarget | null>(null);
   const openers = useRef(new Map<string, HTMLButtonElement | null>());
   const statusRef = useRef<HTMLParagraphElement>(null);
@@ -254,15 +253,63 @@ function DueSection({
         toast.success(`Period set on practice #${practiceId}`, {
           description: proposal.title,
         });
+        focusNext.current = { to: "heading" };
         await reread();
         return;
       }
       toast.error(said.message);
+      if (said.holder !== null)
+        setHeld({ key, practice: said.holder, seen: false });
       if (said.reread) await reread();
-      if (mounted.current && said.holder !== null)
-        setHeld({ key, practice: said.holder });
     });
 
+  return {
+    busy,
+    editor,
+    opened,
+    setOpened,
+    held,
+    mounted,
+    openers,
+    statusRef,
+    run,
+    reread,
+    closeEditor,
+    toggle,
+    putPeriod,
+  };
+}
+
+type Actions = ReturnType<typeof useDueActions>;
+
+function DueSection({
+  desk,
+  titleId,
+  failed,
+  retry,
+  ctl,
+}: {
+  desk: DutyDesk;
+  titleId: string;
+  failed: boolean;
+  retry: () => void;
+  ctl: Actions;
+}) {
+  const {
+    busy,
+    editor,
+    opened,
+    setOpened,
+    held,
+    mounted,
+    openers,
+    statusRef,
+    run,
+    reread,
+    closeEditor,
+    toggle,
+    putPeriod,
+  } = ctl;
   const rows = firstOfPair(desk.proposals);
   const overdue = desk.proposals.filter((p) => p.overdue).length;
 
