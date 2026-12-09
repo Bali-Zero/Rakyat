@@ -958,6 +958,30 @@ function CandidateCard({
               );
             })}
           </fieldset>
+          <a
+            href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${encodeURIComponent(candidate.code)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {translate(language, "outcome.family_filing_source")}
+          </a>
+        </section>
+      )}
+
+      {candidate.code === "C12" && (
+        <section>
+          <h3 className="oracle-outcome__section-title">
+            {translate(language, "outcome.c12_extension_title")}
+          </h3>
+          <p>{translate(language, "outcome.c12_extension_180")}</p>
+          <p>{translate(language, "outcome.c12_extension_60")}</p>
+          <a
+            href="https://palembang.imigrasi.go.id/web/izin-tinggal-keimigrasian/1DKlHi0TLEx9ygcs85_IKaGc7DQ-AmuBx-Yjz6XPGx4"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {translate(language, "outcome.c12_extension_source")}
+          </a>
         </section>
       )}
 

@@ -467,6 +467,46 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     expect(screen.getByText("Fixture document")).toBeInTheDocument();
   });
 
+  it.each(["en", "id"] as const)(
+    "shows the filing source for each visa and qualifies C12 extensions in %s",
+    (language) => {
+      const supported: OutcomeViewModel = {
+        ...common(),
+        state: "SUPPORTED_CANDIDATES",
+        candidates: [
+          { ...CANDIDATE, id: "C12", code: "C12" },
+          { ...CANDIDATE, id: "D12", code: "D12", rank: 2 },
+        ],
+      };
+      renderSheet("SUPPORTED_CANDIDATES", language, { outcome: supported });
+      const [c12, d12] = screen.getAllByRole("article");
+      const source =
+        language === "en"
+          ? "Read the document requirements on the Immigration website"
+          : "Lihat persyaratan dokumen di situs Imigrasi";
+      for (const [card, code] of [
+        [c12, "C12"],
+        [d12, "D12"],
+      ] as const) {
+        expect(
+          within(card).getByRole("link", { name: source }),
+        ).toHaveAttribute(
+          "href",
+          `https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${code}`,
+        );
+      }
+      expect(c12).toHaveTextContent(
+        language === "en" ? "a further 180 days" : "180 hari lagi",
+      );
+      expect(c12).toHaveTextContent(
+        language === "en"
+          ? "confirm the available extension period"
+          : "konfirmasikan jangka waktu perpanjangan",
+      );
+      expect(within(d12).queryByRole("link", { name: /Palembang/ })).toBeNull();
+    },
+  );
+
   it("keeps print/copy/share controls and print anatomy on abstention", () => {
     const { container } = renderSheet("NEEDS_INPUT");
     expect(container.querySelector(".oracle-print-only")).not.toBeNull();

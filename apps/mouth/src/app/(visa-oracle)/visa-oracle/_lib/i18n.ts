@@ -1093,6 +1093,12 @@ const en = {
   // anyone editing copy without reading the component source.
   "outcome.price_free": "Free",
   "outcome.whatsapp_summary_header": "Visa Oracle decision summary:",
+  "outcome.c12_extension_title": "Extending your C12 stay",
+  "outcome.c12_extension_180":
+    "If your initial permit grants 180 days, your sponsor can apply for a further 180 days. Immigration must approve the extension. Your total stay is limited to 12 months from arrival.",
+  "outcome.c12_extension_60":
+    "For a 60-day initial permit, confirm the available extension period with Immigration before planning a longer stay.",
+  "outcome.c12_extension_source": "See Palembang Immigration’s extension table",
   "outcome.checklist_title": "Documents you’ll want ready",
   "outcome.prohibited_title": "What this permit does not allow",
   "outcome.next_steps_title": "What to do next",
@@ -2313,6 +2319,12 @@ const id: Record<Keys, string> = {
   "outcome.price_valid_until": "Penawaran berlaku hingga {{date}}",
   "outcome.price_free": "Gratis",
   "outcome.whatsapp_summary_header": "Ringkasan keputusan Visa Oracle:",
+  "outcome.c12_extension_title": "Memperpanjang izin tinggal C12",
+  "outcome.c12_extension_180":
+    "Jika izin tinggal awal Anda 180 hari, penjamin dapat mengajukan perpanjangan selama 180 hari lagi. Perpanjangan memerlukan persetujuan Imigrasi. Total masa tinggal paling lama 12 bulan sejak kedatangan.",
+  "outcome.c12_extension_60":
+    "Jika izin tinggal awal Anda 60 hari, konfirmasikan jangka waktu perpanjangan kepada Imigrasi sebelum merencanakan tinggal lebih lama.",
+  "outcome.c12_extension_source": "Lihat tabel perpanjangan Imigrasi Palembang",
   "outcome.checklist_title": "Dokumen yang perlu Anda siapkan",
   "outcome.prohibited_title": "Yang tidak diperbolehkan dengan izin ini",
   "outcome.next_steps_title": "Langkah berikutnya",
