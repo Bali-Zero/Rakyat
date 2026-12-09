@@ -1,4 +1,9 @@
-import type { LeadsToOnePer, LeadsToPeriod } from "./practice-leads-to";
+import {
+  coveredListOf,
+  type LeadsToCovered,
+  type LeadsToOnePer,
+  type LeadsToPeriod,
+} from "./practice-leads-to";
 
 type Company = { id: number; name: string } | null;
 export interface ClientLeadsToPractice {
@@ -25,6 +30,8 @@ export interface ClientLeadsToRow {
     company_id: number | null;
     created_at: string;
   }[];
+  /** The periods the row's company holds, on a period row; [] from an older API. */
+  covered_periods: LeadsToCovered[];
 }
 export interface ClientLeadsTo {
   practices: ClientLeadsToPractice[];
@@ -85,7 +92,9 @@ function row(v: unknown): v is ClientLeadsToRow {
     Array.isArray(v.from) &&
     v.from.every(from) &&
     Array.isArray(v.has) &&
-    v.has.every(has)
+    v.has.every(has) &&
+    (v.covered_periods === undefined ||
+      coveredListOf(v.covered_periods) !== null)
   );
 }
 export function parseClientLeadsTo(raw: unknown): ClientLeadsTo | null {
@@ -97,5 +106,11 @@ export function parseClientLeadsTo(raw: unknown): ClientLeadsTo | null {
     !raw.rows.every(row)
   )
     return null;
-  return { practices: raw.practices, rows: raw.rows };
+  return {
+    practices: raw.practices,
+    rows: raw.rows.map((r) => ({
+      ...r,
+      covered_periods: coveredListOf(r.covered_periods) ?? [],
+    })),
+  };
 }

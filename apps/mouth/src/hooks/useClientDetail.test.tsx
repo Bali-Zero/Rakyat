@@ -44,6 +44,7 @@ const leadsToAnswer = () => ({
       state: "missing",
       from: [{ practice_id: 1, type_name: "Zz type", link_id: 2 }],
       has: [],
+      covered_periods: [],
     },
   ],
 });

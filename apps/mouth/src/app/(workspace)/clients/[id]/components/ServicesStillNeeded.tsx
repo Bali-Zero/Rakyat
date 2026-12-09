@@ -138,10 +138,30 @@ export function ServicesStillNeeded({
                               ` and ${row.has.length - 1} more`}
                           </span>
                         ) : (
-                          row.state === "periodic" && (
+                          row.state === "periodic" &&
+                          row.covered_periods.length === 0 && (
                             <span className="block">None opened yet.</span>
                           )
                         )}
+                        {row.state === "periodic" &&
+                          row.covered_periods.length > 0 && (
+                            <span className="block">
+                              Covered:{" "}
+                              {row.covered_periods.map(
+                                ({ period_key: key, held_by: by }, i) => (
+                                  <span key={key}>
+                                    {i > 0 && ", "}
+                                    {"practice_id" in by
+                                      ? button(
+                                          by.practice_id,
+                                          `${key} (#${by.practice_id})`,
+                                        )
+                                      : `${key} (another practice)`}
+                                  </span>
+                                ),
+                              )}
+                            </span>
+                          )}
                         {row.state === "unclear" && (
                           <span className="block">
                             {row.one_per === "person"
