@@ -59,6 +59,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { CHAT_POLL_VISIBLE_MS, useVisiblePolling } from "@/lib/chatPolling";
+import { askTeamDraft } from "@/lib/portal/ask-team-context";
 
 const PAGE_SIZE = 100;
 
@@ -265,6 +266,17 @@ export default function ChatPage() {
     isNearBottomRef.current =
       el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
   };
+
+  // Arriving from the header help icon (?about=<section>): the page the
+  // client was on becomes an editable draft. Never sent on its own.
+  useEffect(() => {
+    const draft = askTeamDraft(
+      new URLSearchParams(window.location.search).get("about"),
+    );
+    if (!draft) return;
+    setNewMessage((current) => current || draft);
+    inputRef.current?.focus();
+  }, []);
 
   // Composer grows with its content (WhatsApp), capped, then scrolls.
   useEffect(() => {
