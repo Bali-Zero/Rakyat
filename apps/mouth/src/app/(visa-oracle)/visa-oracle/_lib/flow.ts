@@ -1676,7 +1676,7 @@ function advanceInterview(
       : {};
   // Record carried answers in their normal positions. Back, Edit and
   // snapshot replay therefore see the same sequence as a first-time visitor.
-  while (next.kind === "question" && Object.hasOwn(carried, next.questionId)) {
+  while (next.kind === "question" && carried[next.questionId] !== undefined) {
     const id = next.questionId;
     facts[id] = carried[id];
     delete carried[id];
@@ -1700,9 +1700,14 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
   const stayingOnWorkRoute =
     facts.category === "work" &&
     !(current.kind === "question" && current.questionId === "category");
-  const carried = stayingOnWorkRoute
-    ? portableWorkAnswers(state.carriedWorkAnswers, facts)
-    : {};
+  // Entry pattern is supplied on this route only by the business handoff.
+  // Editing an earlier row moves its itinerary answers ahead of the new
+  // frontier again, even when they were already consumed on the first pass.
+  const carried =
+    stayingOnWorkRoute &&
+    (state.carriedWorkAnswers || state.facts.entry_pattern)
+      ? portableWorkAnswers(state.facts, facts)
+      : {};
   return {
     ...state,
     history,
@@ -1839,7 +1844,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       const fromPaidVisit =
         action.category === "work" &&
         isLocallyPaidBusinessVisit(state.facts) &&
-        state.history.at(-1)?.kind === "verdict";
+        state.history[state.history.length - 1]?.kind === "verdict";
       return advanceInterview(
         {
           ...state,

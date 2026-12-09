@@ -1444,11 +1444,23 @@ describe("attempt and verdict navigation", () => {
     state = answer(state, "work_payer", "yes");
     expectQuestion(state, "work_sponsor_confirmed");
     state = answer(state, "work_sponsor_confirmed", "yes");
-    expect(state.history.at(-1)).toEqual({ kind: "confirmation" });
+    expect(state.history[state.history.length - 1]).toEqual({
+      kind: "confirmation",
+    });
     expect(state.facts).toMatchObject(retained);
     for (const id of Object.keys(retained)) {
       expectQuestion(reduce(state, { type: "EDIT", questionId: id }), id);
     }
+    let edited = reduce(state, { type: "EDIT", questionId: "trip_scope" });
+    edited = answer(edited, "trip_scope", "single");
+    expectQuestion(edited, "work_payer");
+    expect(edited.facts).toMatchObject(retained);
+    edited = reduce(edited, { type: "EDIT", questionId: "entry_pattern" });
+    edited = answer(edited, "entry_pattern", "MULTIPLE");
+    expect(edited.facts).toMatchObject({
+      ...retained,
+      entry_pattern: "MULTIPLE",
+    });
     expect(
       restoreInterviewSnapshot(createInterviewSnapshot(state), "en")?.facts,
     ).toEqual(state.facts);
