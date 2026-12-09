@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useReducer, useRef, useCallback } from "react";
+import React, { useReducer, useRef, useCallback, useEffect } from "react";
 import {
   Camera,
   Loader2,
@@ -32,6 +32,11 @@ interface PassportScanSectionProps {
     mimeType: string,
   ) => void;
   onDiscarded: () => void;
+  /**
+   * The birthplace arrived after the user had already applied the fields.
+   * The parent sets it only if its own field is still empty.
+   */
+  onBirthplaceRead?: (birthplace: string) => void;
 }
 
 // ============================================
@@ -46,6 +51,7 @@ const OCR_FIELDS = [
   "gender",
   "passport_number",
   "passport_expiry",
+  "birthplace",
 ] as const;
 
 type OcrFieldKey = (typeof OCR_FIELDS)[number];
@@ -64,6 +70,7 @@ const FIELD_LABELS: Record<OcrFieldKey | NameComponentKey, string> = {
   gender: "Gender",
   passport_number: "Passport Number",
   passport_expiry: "Expiry Date",
+  birthplace: "Birthplace",
 };
 
 type ScanState =
@@ -76,6 +83,8 @@ type ScanState =
       result: PassportOcrResult;
       file: string;
       checked: Record<string, boolean>;
+      /** The slow birthplace call is still running. */
+      birthplacePending: boolean;
     }
   | { step: "confirmed" }
   | { step: "discarded" }
@@ -88,6 +97,7 @@ type ScanAction =
   | { type: "PROCESSING" }
   | { type: "OCR_SUCCESS"; result: PassportOcrResult; file: string }
   | { type: "OCR_FAIL"; message: string }
+  | { type: "BIRTHPLACE_DONE"; birthplace: string | null }
   | { type: "TOGGLE_FIELD"; field: string }
   | { type: "CONFIRMED" }
   | { type: "DISCARDED" }
@@ -121,6 +131,21 @@ function scanReducer(state: ScanState, action: ScanAction): ScanState {
         result: action.result,
         file: action.file,
         checked,
+        birthplacePending:
+          action.result.birthplace_pending === true &&
+          action.result.birthplace == null,
+      };
+    }
+    case "BIRTHPLACE_DONE": {
+      if (state.step !== "preview") return state;
+      if (!action.birthplace || state.result.birthplace != null) {
+        return { ...state, birthplacePending: false };
+      }
+      return {
+        ...state,
+        birthplacePending: false,
+        result: { ...state.result, birthplace: action.birthplace },
+        checked: { ...state.checked, birthplace: true },
       };
     }
     case "OCR_FAIL":
@@ -193,6 +218,7 @@ function getDisplayValue(key: OcrFieldKey, result: PassportOcrResult): string {
 export function PassportScanSection({
   onFieldsConfirmed,
   onDiscarded,
+  onBirthplaceRead,
 }: PassportScanSectionProps) {
   const [state, dispatch] = useReducer(scanReducer, { step: "idle" });
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -200,6 +226,13 @@ export function PassportScanSection({
   const consentDataRef = useRef<{ file: string; mimeType: string } | null>(
     null,
   );
+  // Each scan (and each reset/discard) bumps this; a late birthplace from an
+  // older run is ignored.
+  const scanRunRef = useRef(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const onBirthplaceReadRef = useRef(onBirthplaceRead);
+  onBirthplaceReadRef.current = onBirthplaceRead;
 
   // ------------------------------------------
   // File selection
@@ -230,6 +263,7 @@ export function PassportScanSection({
       try {
         const base64 = await fileToBase64(file);
         consentDataRef.current = { file: base64, mimeType: file.type };
+        scanRunRef.current += 1;
         dispatch({ type: "FILE_SELECTED", file: base64, mimeType: file.type });
       } catch (err) {
         logger.error(
@@ -254,10 +288,35 @@ export function PassportScanSection({
   // ------------------------------------------
   // OCR call
   // ------------------------------------------
+  const readBirthplace = useCallback(
+    async (run: number, file: string, mimeType: string) => {
+      let birthplace: string | null = null;
+      try {
+        const res = await api.crm.extractPassportBirthplace(file, mimeType);
+        birthplace = res.success && res.birthplace ? res.birthplace : null;
+      } catch (err) {
+        logger.warn("Passport birthplace read failed", {
+          component: "PassportScanSection",
+          action: "extractPassportBirthplace",
+          metadata: { error: String(err) },
+        });
+      }
+      if (run !== scanRunRef.current) return; // new scan, reset or discard
+      const current = stateRef.current;
+      if (current.step === "preview") {
+        dispatch({ type: "BIRTHPLACE_DONE", birthplace });
+      } else if (current.step === "confirmed" && birthplace) {
+        onBirthplaceReadRef.current?.(birthplace);
+      }
+    },
+    [],
+  );
+
   const runOcr = useCallback(async () => {
     const data = consentDataRef.current;
     if (!data) return;
 
+    scanRunRef.current += 1;
     dispatch({ type: "PROCESSING" });
 
     try {
@@ -294,6 +353,21 @@ export function PassportScanSection({
     }
   }, []);
 
+  // The second call starts only once the preview is on screen (so its answer
+  // always finds the preview), once per scan.
+  const birthplaceStartedRef = useRef(0);
+  useEffect(() => {
+    if (state.step !== "preview" || !state.birthplacePending) return;
+    const run = scanRunRef.current;
+    if (birthplaceStartedRef.current === run) return;
+    birthplaceStartedRef.current = run;
+    void readBirthplace(
+      run,
+      state.file,
+      consentDataRef.current?.mimeType ?? "image/jpeg",
+    );
+  }, [state, readBirthplace]);
+
   // ------------------------------------------
   // Confirm (Apply selected)
   // ------------------------------------------
@@ -323,6 +397,8 @@ export function PassportScanSection({
       (fields as Record<string, unknown>)[key] = result[key];
     }
 
+    // Applying never waits for the birthplace: it may still arrive and then
+    // goes through onBirthplaceRead.
     onFieldsConfirmed(
       fields,
       file,
@@ -335,6 +411,7 @@ export function PassportScanSection({
   // Discard
   // ------------------------------------------
   const handleDiscard = useCallback(() => {
+    scanRunRef.current += 1;
     dispatch({ type: "DISCARDED" });
     onDiscarded();
   }, [onDiscarded]);
@@ -440,7 +517,7 @@ export function PassportScanSection({
   /** Preview with per-field checkboxes */
   const renderPreview = () => {
     if (state.step !== "preview") return null;
-    const { result, checked } = state;
+    const { result, checked, birthplacePending } = state;
 
     // Only show fields that have a non-null value
     const availableFields = OCR_FIELDS.filter((key) => result[key] != null);
@@ -505,6 +582,16 @@ export function PassportScanSection({
           ))}
         </div>
 
+        {birthplacePending && (
+          <p
+            role="status"
+            className="flex items-center gap-2 px-2 text-xs text-[var(--foreground-muted)]"
+          >
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+            Reading birthplace…
+          </p>
+        )}
+
         {/* Warnings */}
         {result.warnings && result.warnings.length > 0 && (
           <div className="space-y-1 pt-2">
@@ -563,13 +650,17 @@ export function PassportScanSection({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => dispatch({ type: "DISCARDED" })}
+            onClick={() => {
+              scanRunRef.current += 1;
+              dispatch({ type: "DISCARDED" });
+            }}
           >
             Fill manually
           </Button>
           <Button
             size="sm"
             onClick={() => {
+              scanRunRef.current += 1;
               dispatch({ type: "RESET" });
             }}
           >
