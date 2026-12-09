@@ -208,11 +208,13 @@ LEFT JOIN practices pr ON pr.id = i.practice_id
 LEFT JOIN clients c ON c.id = pr.client_id
 LEFT JOIN bank_transactions bt ON bt.id = p.link_bank_txn_id
 LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
-WHERE p.capture_section = 'proof' AND {where}
+WHERE {where}
 ORDER BY p.posted_at DESC, p.id DESC
 """
-_TO_LINK = "p.link_invoice_id IS NULL AND p.link_bank_txn_id IS NULL"
-_LINKED = "(p.link_invoice_id IS NOT NULL OR p.link_bank_txn_id IS NOT NULL)"
+_TO_LINK = "p.capture_section = 'proof' AND p.link_invoice_id IS NULL AND p.link_bank_txn_id IS NULL"
+_LINKED = "p.capture_section = 'proof' AND (p.link_invoice_id IS NOT NULL OR p.link_bank_txn_id IS NOT NULL)"
+# The posts the capture classed as not a proof: shown apart, read-only, never attachable (_locked still wants 'proof').
+_OTHER = "p.capture_section = 'not_a_proof'"
 
 
 def _digits(value: str | None) -> str:
@@ -253,8 +255,8 @@ def _link_summary(row: Any) -> dict[str, Any] | None:
     }
 
 
-async def list_proofs(conn: Any, state: Literal["to_link", "linked"]) -> list[dict[str, Any]]:
-    return await _cards(conn, _TO_LINK if state == "to_link" else _LINKED)
+async def list_proofs(conn: Any, state: Literal["to_link", "linked", "other"]) -> list[dict[str, Any]]:
+    return await _cards(conn, {"to_link": _TO_LINK, "linked": _LINKED, "other": _OTHER}[state])
 
 
 async def _cards(conn: Any, where: str, *args: Any) -> list[dict[str, Any]]:
@@ -292,7 +294,7 @@ async def read_file(conn: Any, get_drive: Any, proof_id: int) -> tuple[bytes, st
     """
     row = await conn.fetchrow(
         "SELECT drive_file_id, file_mime, source_sha256 FROM payment_proofs"
-        " WHERE id = $1 AND capture_section = 'proof'",
+        " WHERE id = $1 AND capture_section IN ('proof', 'not_a_proof')",
         proof_id,
     )
     if row is None or not row["drive_file_id"] or row["file_mime"] not in INLINE_MIMES:

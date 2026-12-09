@@ -86,6 +86,20 @@ async def test_to_link_lists_every_unattached_proof_newest_first_and_only_proofs
 
 
 @pytest.mark.asyncio
+async def test_the_other_posts_are_listed_apart_and_never_in_the_proof_lists(pool):
+    proof = await add(pool, 1)
+    other = await add(pool, 2, section="not_a_proof", caption=[{"seconds": 3, "text": "synthetic note", "attached": True}], at="2026-12-03T10:00:00+08:00")
+    older = await add(pool, 3, section="not_a_proof", group="bni", file=None)
+    async with pool.acquire() as conn:
+        rows = await proofs.list_proofs(conn, "other")
+        assert [r["id"] for r in await proofs.list_proofs(conn, "to_link")] == [proof]
+        assert [r["id"] for r in await proofs.list_proofs(conn, "linked")] == []
+    assert [r["id"] for r in rows] == [other, older]
+    assert rows[0]["caption"] == [{"text": "synthetic note", "with_file": True, "seconds": 3}]
+    assert rows[1]["has_file"] is False and rows[0]["link"] is None
+
+
+@pytest.mark.asyncio
 async def test_a_proof_whose_transfer_is_deleted_goes_back_to_to_link(pool):
     await pool.execute("INSERT INTO bank_transactions (id, txn_date, amount_idr) VALUES (5, '2026-12-01', 1000)")
     pid = await add(pool, 1)

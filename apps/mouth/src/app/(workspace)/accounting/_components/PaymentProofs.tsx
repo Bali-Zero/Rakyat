@@ -71,7 +71,7 @@ function Thumb({ row, who, onOpen }: { row: ProofRow; who: string; onOpen: () =>
   );
 }
 
-function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
+function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -84,7 +84,8 @@ function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
   const withFile = row.caption.filter((c) => c.with_file);
   const others = row.caption.filter((c) => !c.with_file);
   const link = row.link;
-  const sides: Side[] = [...(link?.invoice ? [] : (["invoice"] as const)), ...(link?.transfer ? [] : (["bank_txn"] as const))];
+  // No actions = a read-only post (the other posts): no attach, no undo.
+  const sides: Side[] = !actions ? [] : [...(link?.invoice ? [] : (["invoice"] as const)), ...(link?.transfer ? [] : (["bank_txn"] as const))];
   return (
     <li className="flex gap-3 rounded-lg border bg-[var(--bz-card)] p-3" data-testid="payment-proof">
       <Thumb row={row} who={who} onOpen={() => setOpen(true)} />
@@ -121,15 +122,15 @@ function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
             </Button>
           )}
           {(["invoice", "bank_txn"] as const)
-            .filter((s) => (s === "invoice" ? link?.invoice : link?.transfer))
+            .filter((s) => actions && (s === "invoice" ? link?.invoice : link?.transfer))
             .map((s) => (
               <Button
                 key={s}
                 size="sm"
                 variant="outline"
                 className="max-sm:min-h-11"
-                disabled={actions.busy}
-                onClick={async () => setRefused(await actions.undo(row, s))}
+                disabled={actions?.busy}
+                onClick={async () => setRefused((await actions?.undo(row, s)) ?? null)}
               >
                 {link?.invoice && link?.transfer ? (s === "invoice" ? "Undo invoice" : "Undo bank transfer") : "Undo"}
               </Button>
@@ -152,11 +153,11 @@ function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
               ? {
                   postedAt: row.posted_at,
                   sides,
-                  busy: actions.busy,
+                  busy: actions?.busy ?? false,
                   startOpen: picking,
                   refused,
                   onPick: async (target) => {
-                    const sentence = await actions.attach(row, target);
+                    const sentence = (await actions?.attach(row, target)) ?? null;
                     setRefused(sentence);
                     if (!sentence) setOpen(false);
                   },
@@ -171,7 +172,7 @@ function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
 
 type Load = { status: "loading" | "failed" } | { status: "ok"; rows: ProofRow[] };
 
-function useProofs(state: "to_link" | "linked", wanted: boolean) {
+function useProofs(state: "to_link" | "linked" | "other", wanted: boolean) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const request = useRef(0);
   const reload = useCallback(async () => {
@@ -196,6 +197,8 @@ export function PaymentProofs() {
   const [shown, setShown] = useState(PAGE);
   const [attachedOpen, setAttachedOpen] = useState(false);
   const attached = useProofs("linked", attachedOpen);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const other = useProofs("other", otherOpen);
   const rows = load.status === "ok" ? load.rows : [];
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -270,6 +273,24 @@ export function PaymentProofs() {
           <ul className="mt-2 space-y-2">
             {attached.load.rows.map((r) => (
               <ProofCard key={r.id} row={r} actions={actions} />
+            ))}
+          </ul>
+        )}
+      </details>
+      <details open={otherOpen} onToggle={(e) => setOtherOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-semibold max-sm:min-h-11">
+          Other posts in the payment groups{other.load.status === "ok" ? ` (${other.load.rows.length})` : ""}
+        </summary>
+        <p className="text-sm text-[var(--bz-text-2)]">Files and photos the team posted that are not payment proofs. They can be opened but not attached.</p>
+        {other.load.status === "loading" && <p className="text-sm text-[var(--bz-text-2)]">Getting the other posts…</p>}
+        {other.load.status === "failed" && <p className="text-sm">The other posts could not be loaded.</p>}
+        {other.load.status === "ok" && other.load.rows.length === 0 && (
+          <p className="text-sm text-[var(--bz-text-2)]">No other posts yet.</p>
+        )}
+        {other.load.status === "ok" && (
+          <ul className="mt-2 space-y-2">
+            {other.load.rows.map((r) => (
+              <ProofCard key={r.id} row={r} />
             ))}
           </ul>
         )}

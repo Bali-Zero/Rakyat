@@ -57,6 +57,11 @@ def test_list_defaults_to_to_link_and_refuses_another_state(rig):
     assert rig.get("/api/crm/accounting/payment-proofs?state=all").status_code == 422
 
 
+def test_the_other_posts_are_listed_only_on_request_and_only_those(rig):
+    assert rig.get("/api/crm/accounting/payment-proofs?state=other").json() == []
+    assert "p.capture_section = 'not_a_proof'" in rig.conn.fetch.call_args_list[0].args[0]
+
+
 def test_file_is_served_inline_with_nosniff_and_no_store_address(rig):
     resp = rig.get("/api/crm/accounting/payment-proofs/1/file")
     assert resp.status_code == 200 and resp.content == PNG
@@ -87,7 +92,7 @@ def test_a_store_failure_is_404_not_a_leak(rig):
     assert resp.status_code == 404 and "drive-id-1" not in resp.text
 
 
-def test_only_proofs_are_opened(rig):
+def test_proofs_and_the_other_posts_open_but_nothing_else(rig):
     rig.get("/api/crm/accounting/payment-proofs/1/file")
-    assert "capture_section = 'proof'" in rig.conn.fetchrow.call_args.args[0]
+    assert "capture_section IN ('proof', 'not_a_proof')" in rig.conn.fetchrow.call_args.args[0]
     assert proofs.INLINE_MIMES == {"image/jpeg", "image/png", "image/webp", "application/pdf"}
