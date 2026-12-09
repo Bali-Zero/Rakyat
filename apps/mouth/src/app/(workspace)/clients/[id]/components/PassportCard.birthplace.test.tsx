@@ -353,4 +353,67 @@ describe("PassportCard — progressive birthplace", () => {
       expect(screen.queryByText(/Passport reads/)).not.toBeInTheDocument(),
     );
   });
+
+  it("INNOCENCE: an older answer never shows when the newer read fails", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue(PENDING);
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    vi.mocked(api.crm.extractPassportBirthplace)
+      .mockReturnValueOnce(first.promise as never)
+      .mockReturnValueOnce(second.promise as never);
+    renderCard();
+    await extract(1);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Extract/ })).toBeEnabled(),
+    );
+    await extract(2);
+    await waitFor(() =>
+      expect(api.crm.extractPassportBirthplace).toHaveBeenCalledTimes(2),
+    );
+
+    await act(async () => {
+      first.resolve({ success: true, birthplace: "STALE", message: null });
+    });
+    await act(async () => {
+      second.reject(new Error("Pro down"));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Reading birthplace…")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/STALE/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save birthplace" }),
+    ).toBeNull();
+  });
+
+  it("INNOCENCE: a read still running when the passport is deleted never shows its answer", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue(PENDING);
+    const slow = deferred<unknown>();
+    vi.mocked(api.crm.extractPassportBirthplace).mockReturnValue(
+      slow.promise as never,
+    );
+    vi.mocked(api.request).mockResolvedValue({} as never);
+    renderCard();
+    await extract();
+    await settleSecondCall();
+    expect(screen.getByText("Reading birthplace…")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete passport" }));
+    const opts = vi.mocked(toast).mock.calls[0][1] as unknown as {
+      action: { onClick: () => void };
+    };
+    await act(async () => opts.action.onClick());
+    await waitFor(() =>
+      expect(screen.queryByText("Reading birthplace…")).not.toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      slow.resolve({ success: true, birthplace: "STALE", message: null });
+    });
+
+    expect(screen.queryByText(/STALE/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save birthplace" }),
+    ).toBeNull();
+  });
 });
