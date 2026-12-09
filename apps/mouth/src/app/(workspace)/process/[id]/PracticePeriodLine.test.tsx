@@ -813,3 +813,36 @@ describe("lifetime and races", () => {
     expect(text()).toContain("Period: not set");
   });
 });
+describe("Mark filed: no date after today", () => {
+  const open = async () => {
+    await shown(ROUNDS);
+    await userEvent.click(
+      button("Mark filed Investment activity report (LKPM) · 2026-Q1"),
+    );
+  };
+
+  it("disables Save for tomorrow in Bali and sends nothing; today is allowed", async () => {
+    await open();
+    // 2026-12-09T05:00Z is 13:00 on 9 December in Bali.
+    await userEvent.clear(field("Date filed"));
+    await userEvent.type(field("Date filed"), "2026-12-10");
+    expect(button("Save")).toBeDisabled();
+    await userEvent.click(button("Save"));
+    expect(apiMock.patch).not.toHaveBeenCalled();
+    await userEvent.clear(field("Date filed"));
+    await userEvent.type(field("Date filed"), "2026-12-09");
+    expect(button("Save")).toBeEnabled();
+  });
+});
+
+describe("a malformed filing day", () => {
+  it("draws nothing and throws nothing", async () => {
+    apiMock.get.mockResolvedValue(
+      readOf([claim(52, LKPM, "2026-Q1", { discharged_on: "31/10/2026" })], [LKPM]),
+    );
+    mount();
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(line()).toBeNull();
+  });
+});
