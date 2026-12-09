@@ -457,7 +457,9 @@ const lists = (over: Record<string, unknown> = {}) =>
 
 describe("parseDutyDesk reads the three lists", () => {
   it("copies the read fields of one row of each list and no other key", () => {
-    const parsed = parseDutyDesk(lists({ practices_without_period: [without({ extra: 1 })] }));
+    const parsed = parseDutyDesk(
+      lists({ practices_without_period: [without({ extra: 1 })] }),
+    );
     expect(parsed?.practices_without_period).toEqual([
       {
         practice_id: 11,
@@ -494,7 +496,11 @@ describe("parseDutyDesk reads the three lists", () => {
         ],
         inactive_company_open_duty: [inactive({ company_name: null })],
         to_review: [
-          review({ company_name: null, reasons: ["brand_new_code"], state: "done" }),
+          review({
+            company_name: null,
+            reasons: ["brand_new_code"],
+            state: "done",
+          }),
         ],
       }),
     );
@@ -505,20 +511,80 @@ describe("parseDutyDesk reads the three lists", () => {
     ["a list missing", { to_review: undefined }],
     ["a list not an array", { to_review: {} }],
     ["B id 0", { practices_without_period: [without({ practice_id: 0 })] }],
-    ["B id as text", { practices_without_period: [without({ practice_id: "7" })] }],
+    [
+      "B id as text",
+      { practices_without_period: [without({ practice_id: "7" })] },
+    ],
     ["B id 1.5", { practices_without_period: [without({ practice_id: 1.5 })] }],
-    ["B duty_keys empty", { practices_without_period: [without({ duty_keys: [] })] }],
-    ["B unknown duty key", { practices_without_period: [without({ duty_keys: ["nope"] })] }],
-    ["B suggestion 2026-13", { practices_without_period: [without({ suggested_period_key: "2026-13" })] }],
-    ["B suggestion 2026-Q4", { practices_without_period: [without({ suggested_period_key: "2026-Q4" })] }],
-    ["B type name missing", { practices_without_period: [without({ practice_type_name: undefined })] }],
-    ["B duplicate practice", { practices_without_period: [without(), without()] }],
-    ["C claims empty", { inactive_company_open_duty: [inactive({ claims: [] })] }],
-    ["C claim of the wrong unit", { inactive_company_open_duty: [inactive({ claims: [{ claim_id: 1, duty_key: "monthly_tax", period_key: "FY2026" }] })] }],
-    ["C claim of an unknown duty", { inactive_company_open_duty: [inactive({ claims: [{ claim_id: 1, duty_key: "nope", period_key: "2026-11" }] })] }],
-    ["C duplicate practice", { inactive_company_open_duty: [inactive(), inactive()] }],
+    [
+      "B duty_keys empty",
+      { practices_without_period: [without({ duty_keys: [] })] },
+    ],
+    [
+      "B unknown duty key",
+      { practices_without_period: [without({ duty_keys: ["nope"] })] },
+    ],
+    [
+      "B suggestion 2026-13",
+      {
+        practices_without_period: [
+          without({ suggested_period_key: "2026-13" }),
+        ],
+      },
+    ],
+    [
+      "B suggestion 2026-Q4",
+      {
+        practices_without_period: [
+          without({ suggested_period_key: "2026-Q4" }),
+        ],
+      },
+    ],
+    [
+      "B type name missing",
+      {
+        practices_without_period: [without({ practice_type_name: undefined })],
+      },
+    ],
+    [
+      "B duplicate practice",
+      { practices_without_period: [without(), without()] },
+    ],
+    [
+      "C claims empty",
+      { inactive_company_open_duty: [inactive({ claims: [] })] },
+    ],
+    [
+      "C claim of the wrong unit",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [
+              { claim_id: 1, duty_key: "monthly_tax", period_key: "FY2026" },
+            ],
+          }),
+        ],
+      },
+    ],
+    [
+      "C claim of an unknown duty",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [{ claim_id: 1, duty_key: "nope", period_key: "2026-11" }],
+          }),
+        ],
+      },
+    ],
+    [
+      "C duplicate practice",
+      { inactive_company_open_duty: [inactive(), inactive()] },
+    ],
     ["D unknown duty", { to_review: [review({ duty_key: "nope" })] }],
-    ["D period of the wrong unit", { to_review: [review({ period_key: "FY2026" })] }],
+    [
+      "D period of the wrong unit",
+      { to_review: [review({ period_key: "FY2026" })] },
+    ],
     ["D state cancelled", { to_review: [review({ state: "cancelled" })] }],
     ["D reasons empty", { to_review: [review({ reasons: [] })] }],
     ["D blank reason", { to_review: [review({ reasons: [""] })] }],
@@ -527,7 +593,10 @@ describe("parseDutyDesk reads the three lists", () => {
     ["D year end 12-32", { to_review: [review({ fiscal_year_end: "12-32" })] }],
     ["D year end 1231", { to_review: [review({ fiscal_year_end: "1231" })] }],
     ["D year end null", { to_review: [review({ fiscal_year_end: null })] }],
-    ["D at-claim year end malformed", { to_review: [review({ fiscal_year_end_at_claim: "13-01" })] }],
+    [
+      "D at-claim year end malformed",
+      { to_review: [review({ fiscal_year_end_at_claim: "13-01" })] },
+    ],
     ["D duplicate claim", { to_review: [review(), review()] }],
   ];
   it.each(bad)("refuses the whole body on %s", (_name, over) => {
@@ -548,7 +617,9 @@ describe("the words of a review row", () => {
         "fiscal_year_end_changed",
         row({ fiscal_year_end_at_claim: "03-31" }),
       ),
-    ).toBe("Recorded under the year end 31 March; the company's is now 31 December");
+    ).toBe(
+      "Recorded under the year end 31 March; the company's is now 31 December",
+    );
     expect(reviewReasonText("fiscal_year_end_changed", row())).toBe(
       "Recorded under another year end; the company's is now 31 December",
     );

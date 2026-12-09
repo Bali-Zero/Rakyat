@@ -30,9 +30,7 @@ const plural = (n: number, one: string, many: string) =>
 const assignee = (who: string | null) => who ?? "Unassigned";
 
 function PracticeLink({ id }: { id: number }) {
-  return (
-    <DeskLink href={`/process/${id}`}>Go to practice #{id}</DeskLink>
-  );
+  return <DeskLink href={`/process/${id}`}>Go to practice #{id}</DeskLink>;
 }
 
 function WithoutPeriod({
@@ -61,7 +59,11 @@ function WithoutPeriod({
             row.client_name ??
             (row.client_id !== null ? `Client #${row.client_id}` : "No client");
           return (
-            <li key={row.practice_id} data-testid="without-period-row" className={ROW}>
+            <li
+              key={row.practice_id}
+              data-testid="without-period-row"
+              className={ROW}
+            >
               <LedgerRow
                 primary={row.practice_type_name}
                 secondary={`${company} · ${client}`}
@@ -106,11 +108,18 @@ function InactiveOpen({
       </p>
       <ul>
         {rows.map((row) => (
-          <li key={row.practice_id} data-testid="inactive-company-row" className={ROW}>
+          <li
+            key={row.practice_id}
+            data-testid="inactive-company-row"
+            className={ROW}
+          >
             <LedgerRow
               primary={row.company_name ?? `Company #${row.company_id}`}
               secondary={row.claims
-                .map((c) => `${labelOf(c.duty_key)} · ${periodLabel(c.period_key)}`)
+                .map(
+                  (c) =>
+                    `${labelOf(c.duty_key)} · ${periodLabel(c.period_key)}`,
+                )
                 .join(", ")}
               state={<span className={NOTE}>{assignee(row.assigned_to)}</span>}
               trailing={`#${row.practice_id}`}

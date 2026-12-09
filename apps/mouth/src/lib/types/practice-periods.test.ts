@@ -249,12 +249,18 @@ describe("a claim's filing day", () => {
   it.each([["yesterday"], ["2026-02-30"], ["31/10/2026"]])(
     "refuses the read when discharged_on is %s",
     (day) => {
-      expect(parsePracticePeriodsRead(read([claim({ discharged_on: day })]))).toBeNull();
+      expect(
+        parsePracticePeriodsRead(read([claim({ discharged_on: day })])),
+      ).toBeNull();
     },
   );
 
   it("accepts null and a real day", () => {
-    expect(parsePracticePeriodsRead(read([claim({ discharged_on: null })]))).not.toBeNull();
-    expect(parsePracticePeriodsRead(read([claim({ discharged_on: "2026-11-30" })]))).not.toBeNull();
+    expect(
+      parsePracticePeriodsRead(read([claim({ discharged_on: null })])),
+    ).not.toBeNull();
+    expect(
+      parsePracticePeriodsRead(read([claim({ discharged_on: "2026-11-30" })])),
+    ).not.toBeNull();
   });
 });

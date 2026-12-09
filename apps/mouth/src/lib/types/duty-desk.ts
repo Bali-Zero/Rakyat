@@ -438,7 +438,11 @@ export function parseDutyDesk(raw: unknown): DutyDesk | null {
     readInactive(units),
     (row) => row.practice_id,
   );
-  const review = readList(raw.to_review, readReview(units), (row) => row.claim_id);
+  const review = readList(
+    raw.to_review,
+    readReview(units),
+    (row) => row.claim_id,
+  );
   if (withoutPeriod === null || inactive === null || review === null)
     return null;
   return {

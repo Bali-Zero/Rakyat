@@ -1,5 +1,11 @@
 import React, { StrictMode } from "react";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/error-handler";
@@ -18,7 +24,10 @@ vi.mock("@/hooks/useTeamMembers", async () => {
   const actual = await vi.importActual<typeof import("@/hooks/useTeamMembers")>(
     "@/hooks/useTeamMembers",
   );
-  return { isTeamRole: actual.isTeamRole, useTeamMembers: () => ({ data: [] }) };
+  return {
+    isTeamRole: actual.isTeamRole,
+    useTeamMembers: () => ({ data: [] }),
+  };
 });
 
 import { DueThisPeriod } from "./DueThisPeriod";
@@ -26,7 +35,12 @@ import { ListsToTidy } from "./ListsToTidy";
 
 const duties = [
   { key: "monthly_tax", label: "Monthly tax", unit: "month", open_types: [] },
-  { key: "annual_company_tax", label: "Annual tax", unit: "year", open_types: [] },
+  {
+    key: "annual_company_tax",
+    label: "Annual tax",
+    unit: "year",
+    open_types: [],
+  },
 ];
 
 const without = (over: Record<string, unknown> = {}) => ({
@@ -78,7 +92,9 @@ const desk = (over: Record<string, unknown> = {}) => ({
 });
 
 function ui(strict = true, both = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const tree = (
     <QueryClientProvider client={client}>
       {both ? <DueThisPeriod identity="viewer" /> : null}
@@ -99,7 +115,9 @@ describe("what it draws", () => {
   });
 
   it("draws nothing on a 404, a failed first read or three empty lists", async () => {
-    mocks.get.mockRejectedValue(new ApiError("no", 404, { detail: "Not found" }));
+    mocks.get.mockRejectedValue(
+      new ApiError("no", 404, { detail: "Not found" }),
+    );
     const a = ui();
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 20));
@@ -174,27 +192,34 @@ describe("the three lists", () => {
     expect(rows[1]).toHaveTextContent("No company · No client");
     expect(rows[1]).toHaveTextContent("Unassigned");
     expect(rows[2]).toHaveTextContent("Company #7 · Client #3");
-    const link = within(rows[0]).getByRole("link", { name: /Go to practice #11/ });
+    const link = within(rows[0]).getByRole("link", {
+      name: /Go to practice #11/,
+    });
     expect(link).toHaveAttribute("href", "/process/11");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
   it("C: the company, its claims by label and period, a link and no button", async () => {
-    mocks.get.mockResolvedValue(desk({ inactive_company_open_duty: [inactive()] }));
+    mocks.get.mockResolvedValue(
+      desk({ inactive_company_open_duty: [inactive()] }),
+    );
     ui();
     const row = await screen.findByTestId("inactive-company-row");
     expect(screen.getByText("C")).toBeInTheDocument();
     expect(screen.getByText("1 practice")).toBeInTheDocument();
     expect(
-      screen.getByText("Open practices holding a period on a company marked inactive."),
+      screen.getByText(
+        "Open practices holding a period on a company marked inactive.",
+      ),
     ).toBeInTheDocument();
     expect(row).toHaveTextContent("Example Two Ltd");
-    expect(row).toHaveTextContent("Monthly tax · November 2026, Annual tax · FY2026");
-    expect(row).toHaveTextContent("Unassigned");
-    expect(within(row).getByRole("link", { name: /Go to practice #12/ })).toHaveAttribute(
-      "href",
-      "/process/12",
+    expect(row).toHaveTextContent(
+      "Monthly tax · November 2026, Annual tax · FY2026",
     );
+    expect(row).toHaveTextContent("Unassigned");
+    expect(
+      within(row).getByRole("link", { name: /Go to practice #12/ }),
+    ).toHaveAttribute("href", "/process/12");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
@@ -221,22 +246,25 @@ describe("the three lists", () => {
     expect(screen.getByText("2 periods")).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent("Monthly tax · October 2026");
     expect(rows[0]).toHaveTextContent("Example One Ltd · practice #13");
-    const first = within(rows[0]).getAllByText(/./).map((n) => n.textContent);
+    const first = within(rows[0])
+      .getAllByText(/./)
+      .map((n) => n.textContent);
     const at = (text: string) => first.findIndex((t) => t?.includes(text));
     expect(at("This service no longer covers this duty")).toBeGreaterThan(-1);
-    expect(at("Recorded under the year end 31 March; the company's is now 31 December")).toBeGreaterThan(
-      at("This service no longer covers this duty"),
-    );
+    expect(
+      at(
+        "Recorded under the year end 31 March; the company's is now 31 December",
+      ),
+    ).toBeGreaterThan(at("This service no longer covers this duty"));
     expect(rows[1]).toHaveTextContent("Completed");
     expect(rows[1]).toHaveTextContent("Company #7 · practice #16");
     expect(rows[1]).toHaveTextContent(
       "Recorded under another year end; the company's is now 31 December",
     );
     expect(rows[1]).toHaveTextContent("Needs review (something_new)");
-    expect(within(rows[1]).getByRole("link", { name: /Go to practice #16/ })).toHaveAttribute(
-      "href",
-      "/process/16",
-    );
+    expect(
+      within(rows[1]).getByRole("link", { name: /Go to practice #16/ }),
+    ).toHaveAttribute("href", "/process/16");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(mocks.put).not.toHaveBeenCalled();
     expect(mocks.del).not.toHaveBeenCalled();
