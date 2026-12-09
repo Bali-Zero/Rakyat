@@ -1134,8 +1134,12 @@ async def test_persist_mode_never_overwrites_an_existing_birthplace(
     )
     assert result.success is True
     sql, *args = conn.execute.call_args.args
-    assert "birthplace = COALESCE(NULLIF(btrim(birthplace), ''), $" in sql
-    assert "ZENITH" in args
+    # params: ocr json, number, expiry, gender, dob, birthplace, nationality, client id
+    assert len(args) == 8
+    assert args[5] == "ZENITH" and args[6] == "Uto" and args[7] == 7
+    assert "birthplace = COALESCE(NULLIF(btrim(birthplace), ''), $6)" in sql
+    assert "nationality = $7" in sql and "WHERE id = $8" in sql
+    assert sql.index("passport_number = $2") < sql.index("birthplace = COALESCE")
 
 
 @pytest.mark.asyncio
@@ -1201,7 +1205,10 @@ async def test_birthplace_persist_saves_only_when_empty(
     result, cache = await _birthplace(mock_db_pool, mock_current_user, _bp_answer(), client_id=7)
     assert (result.success, result.birthplace, result.saved) == (True, "ZENITH", saved)
     sql, *args = conn.fetchrow.call_args.args
-    assert "birthplace IS NULL OR btrim(birthplace) = ''" in sql
+    assert " ".join(sql.split()) == (
+        "UPDATE clients SET birthplace = $1, updated_at = NOW() "
+        "WHERE id = $2 AND (birthplace IS NULL OR btrim(birthplace) = '') RETURNING id"
+    )
     assert args == ["ZENITH", 7]
     assert cache.await_count == (1 if saved else 0)
 
@@ -1212,8 +1219,23 @@ async def test_birthplace_rbac_runs_before_the_pro_call(mock_db_pool, mock_curre
     verify = AsyncMock(side_effect=HTTPException(status_code=403, detail="no"))
     with pytest.raises(HTTPException):
         await _birthplace(mock_db_pool, mock_current_user, post, client_id=7, verify=verify)
-    verify.assert_called_once()
+    verify.assert_awaited_once()
+    assert verify.await_args.args[0] == 7
+    assert verify.await_args.kwargs == {"allow_assigned": True, "write": True}
     post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_birthplace_db_error_text_stays_out_of_answer_and_logs(
+    mock_db_pool, mock_current_user, pro_env, caplog
+):
+    secret = "SYNTHETIC-DB-DETAIL-4711"
+    mock_db_pool._mock_conn.fetchrow.side_effect = [{"id": 7}, RuntimeError(secret)]
+    with caplog.at_level("DEBUG"):
+        result, _ = await _birthplace(mock_db_pool, mock_current_user, _bp_answer(), client_id=7)
+    assert result.success is False and result.message == "Birthplace OCR failed"
+    assert secret not in result.model_dump_json()
+    assert secret not in caplog.text
 
 
 @pytest.mark.asyncio

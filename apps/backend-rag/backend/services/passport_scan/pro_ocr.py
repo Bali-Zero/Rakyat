@@ -346,6 +346,21 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
     return None
 
 
+_NOT_A_PLACE = re.compile(
+    r"\b(?:PLACE OF BIRTH|BIRTH PLACE|BIRTHPLACE|LIEU DE NAISSANCE|LUGAR DE NACIMIENTO"
+    r"|LUOGO DI NASCITA|GEBURTSORT|TEMPAT LAHIR|N A|NA|NIL|NONE|UNKNOWN|NOT SPECIFIED"
+    r"|NOT STATED|NOT AVAILABLE|NOT SHOWN|NOT PRINTED|NOT GIVEN|NOT APPLICABLE)\b"
+)
+
+
+def _is_a_place(text: str) -> bool:
+    """False for a value with no letter, or one made only of field labels and absence markers."""
+    if not re.search(r"[^\W\d_]", text):
+        return False
+    words = " ".join(re.findall(r"[^\W_]+", text.upper()))
+    return bool(_NOT_A_PLACE.sub(" ", words).strip())
+
+
 async def read_birthplace(image: bytes, mime_type: str) -> str | None:
     """The birthplace printed on the data page, read by Qwen alone; None when unreadable.
 
@@ -357,7 +372,7 @@ async def read_birthplace(image: bytes, mime_type: str) -> str | None:
     if img is not None:
         parsed = await _ask_qwen(img, PASSPORT_BIRTHPLACE_PROMPT)
         text = _text(parsed.get("birthplace")) if isinstance(parsed, dict) else None
-        value = text.strip() if text and re.search(r"[^\W\d_]", text) else None
+        value = text.strip() if text and _is_a_place(text) else None
     logger.info(
         "passport_ocr birthplace found=%s ms=%d",
         value is not None,

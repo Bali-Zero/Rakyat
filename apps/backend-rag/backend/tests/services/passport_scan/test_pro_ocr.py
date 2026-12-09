@@ -834,6 +834,39 @@ async def test_read_birthplace_refuses_non_values(monkeypatch, answer):
     assert await pro_ocr.read_birthplace(IMG, "image/jpeg") is None
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Place of birth",
+        "PLACE OF BIRTH / Lieu de naissance",
+        "Birthplace:",
+        "Lugar de nacimiento",
+        "Luogo di nascita",
+        "Geburtsort",
+        "Tempat lahir",
+        "N.A.",
+        "N/A",
+        "NA",
+        "nil",
+        "Not specified",
+        "NOT AVAILABLE",
+        "unknown",
+        "Place of birth: N/A",
+    ],
+)
+async def test_read_birthplace_refuses_labels_and_absence_markers(monkeypatch, value):
+    _qwen_answers(monkeypatch, json.dumps({"birthplace": value}))
+    assert await pro_ocr.read_birthplace(IMG, "image/jpeg") is None
+
+
+@pytest.mark.parametrize(
+    "value", ["ZENITH", "Zenith City", "Nashville", "Santa Na Cruz", "SAINT-NIL, UTO"]
+)
+async def test_read_birthplace_keeps_places_that_contain_a_marker_word(monkeypatch, value):
+    _qwen_answers(monkeypatch, json.dumps({"birthplace": value}))
+    assert await pro_ocr.read_birthplace(IMG, "image/jpeg") == value
+
+
 async def test_read_birthplace_qwen_transport_error_raises(monkeypatch):
     _fake_qwen(monkeypatch, AsyncMock(side_effect=RuntimeError("down")))
     with pytest.raises(pro_ocr.QwenUnavailable):

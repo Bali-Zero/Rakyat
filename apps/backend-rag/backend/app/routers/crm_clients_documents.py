@@ -583,8 +583,8 @@ async def extract_passport_birthplace(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Passport birthplace OCR failed: %s", e)
-        return PassportBirthplaceResponse(success=False, message=str(e))
+        logger.error("Passport birthplace OCR failed: %s", type(e).__name__)
+        return PassportBirthplaceResponse(success=False, message="Birthplace OCR failed")
 
 
 # ================================================
