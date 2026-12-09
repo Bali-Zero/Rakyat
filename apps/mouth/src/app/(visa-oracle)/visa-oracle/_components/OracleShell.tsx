@@ -45,6 +45,7 @@ import {
   buildEngineOutcome,
   buildInternalPreviewOutcome,
   isNoPathWithoutDoors,
+  shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import { VisaOracleResponseError } from "../_lib/engine-response";
@@ -1366,6 +1367,10 @@ function OracleShellRuntime({
                         }
                         isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
                         isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
+                        workHandoff={shouldOfferWorkAssessment(
+                          outcome,
+                          state.facts,
+                        )}
                       />
                     )}
                     <OutcomeSheet
