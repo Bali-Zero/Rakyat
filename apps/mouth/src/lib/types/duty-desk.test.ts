@@ -626,20 +626,68 @@ describe("parseDutyDesk reads the three lists", () => {
       { to_review: [review({ fiscal_year_end_at_claim: "13-01" })] },
     ],
     ["D duplicate claim", { to_review: [review(), review()] }],
-    ["C practice_id 0", { inactive_company_open_duty: [inactive({ practice_id: 0 })] }],
-    ["C claim_id 0", { inactive_company_open_duty: [inactive({ claims: [{ claim_id: 0, duty_key: "monthly_tax", period_key: "2026-11" }] })] }],
+    [
+      "C practice_id 0",
+      { inactive_company_open_duty: [inactive({ practice_id: 0 })] },
+    ],
+    [
+      "C claim_id 0",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [
+              { claim_id: 0, duty_key: "monthly_tax", period_key: "2026-11" },
+            ],
+          }),
+        ],
+      },
+    ],
     ["D claim_id 0", { to_review: [review({ claim_id: 0 })] }],
     ["D practice_id 0", { to_review: [review({ practice_id: 0 })] }],
-    ["C practice_id text 7", { inactive_company_open_duty: [inactive({ practice_id: "7" })] }],
-    ["C claim_id text 7", { inactive_company_open_duty: [inactive({ claims: [{ claim_id: "7", duty_key: "monthly_tax", period_key: "2026-11" }] })] }],
+    [
+      "C practice_id text 7",
+      { inactive_company_open_duty: [inactive({ practice_id: "7" })] },
+    ],
+    [
+      "C claim_id text 7",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [
+              { claim_id: "7", duty_key: "monthly_tax", period_key: "2026-11" },
+            ],
+          }),
+        ],
+      },
+    ],
     ["D claim_id text 7", { to_review: [review({ claim_id: "7" })] }],
     ["D practice_id text 7", { to_review: [review({ practice_id: "7" })] }],
-    ["C practice_id 1.5", { inactive_company_open_duty: [inactive({ practice_id: 1.5 })] }],
-    ["C claim_id 1.5", { inactive_company_open_duty: [inactive({ claims: [{ claim_id: 1.5, duty_key: "monthly_tax", period_key: "2026-11" }] })] }],
+    [
+      "C practice_id 1.5",
+      { inactive_company_open_duty: [inactive({ practice_id: 1.5 })] },
+    ],
+    [
+      "C claim_id 1.5",
+      {
+        inactive_company_open_duty: [
+          inactive({
+            claims: [
+              { claim_id: 1.5, duty_key: "monthly_tax", period_key: "2026-11" },
+            ],
+          }),
+        ],
+      },
+    ],
     ["D claim_id 1.5", { to_review: [review({ claim_id: 1.5 })] }],
     ["D practice_id 1.5", { to_review: [review({ practice_id: 1.5 })] }],
-    ["C company_id null", { inactive_company_open_duty: [inactive({ company_id: null })] }],
-    ["C company_id 0", { inactive_company_open_duty: [inactive({ company_id: 0 })] }],
+    [
+      "C company_id null",
+      { inactive_company_open_duty: [inactive({ company_id: null })] },
+    ],
+    [
+      "C company_id 0",
+      { inactive_company_open_duty: [inactive({ company_id: 0 })] },
+    ],
     ["D company_id null", { to_review: [review({ company_id: null })] }],
     ["D company_id 0", { to_review: [review({ company_id: 0 })] }],
   ];

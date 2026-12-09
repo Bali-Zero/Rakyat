@@ -248,9 +248,17 @@ describe("the three lists", () => {
         within(rows[at]).getByRole("link", { name: `Go to practice #${id}` }),
       ).toHaveAttribute("href", `/process/${id}`);
     }
-    expect(screen.getAllByRole("button", { name: /^Set period of #/ })).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Set period of #14: Tax service · No company" })).toBeInTheDocument();
-    expect(screen.queryByText("Set each period on the practice page.")).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: /^Set period of #/ }),
+    ).toHaveLength(3);
+    expect(
+      screen.getByRole("button", {
+        name: "Set period of #14: Tax service · No company",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Set each period on the practice page."),
+    ).toBeNull();
   });
 
   it("C: the company, its claims by label and period, a link and no button", async () => {
@@ -349,7 +357,11 @@ const QUARTERLY = {
   unit: "quarter",
   open_types: [],
 };
-const cand = (id: number, name: string, over: Record<string, unknown> = {}) => ({
+const cand = (
+  id: number,
+  name: string,
+  over: Record<string, unknown> = {},
+) => ({
   company_id: id,
   company_name: name,
   role: null,
@@ -431,7 +443,8 @@ const company = async () =>
   (await screen.findByLabelText("Company")) as HTMLSelectElement;
 const period = () =>
   screen.getByLabelText("Period of Monthly tax") as HTMLSelectElement;
-const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+const save = () =>
+  screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
 const optionTexts = (select: HTMLElement) =>
   within(select)
     .getAllByRole("option")
@@ -450,9 +463,10 @@ describe("Set period: the editor", () => {
     expect(period().value).toBe("2026-12");
     expect(optionTexts(period())).toHaveLength(13);
     expect(document.activeElement).toBe(period());
-    expect(
-      screen.getByRole("button", { name: LABEL }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: LABEL })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(gets("/api/crm/practices/11/subject-company")).toBe(1);
     expect(gets("/api/crm/duties/companies?client_id=3")).toBe(1);
     expect(mocks.get).toHaveBeenCalledTimes(3);
@@ -482,7 +496,10 @@ describe("Set period: the editor", () => {
       desk: {
         ...desk({
           practices_without_period: [
-            without({ duty_keys: ["investment_report"], suggested_period_key: null }),
+            without({
+              duty_keys: ["investment_report"],
+              suggested_period_key: null,
+            }),
           ],
         }),
         duties: [...duties, QUARTERLY],
@@ -491,7 +508,9 @@ describe("Set period: the editor", () => {
     ui();
     await openSet();
     await company();
-    const select = screen.getByLabelText("Period of Investment report") as HTMLSelectElement;
+    const select = screen.getByLabelText(
+      "Period of Investment report",
+    ) as HTMLSelectElement;
     expect(optionTexts(select)[0]).toBe("Choose a period");
     expect(select.value).toBe("");
     expect(optionTexts(select)).toHaveLength(13);
@@ -515,7 +534,9 @@ describe("Set period: the editor", () => {
     expect(period().value).toBe("2025-06");
     expect(within(period()).getAllByRole("option")[0]).toHaveValue("2025-06");
     fireEvent.click(
-      screen.getByRole("button", { name: "Set period of #15: Tax service · Example One Ltd" }),
+      screen.getByRole("button", {
+        name: "Set period of #15: Tax service · Example One Ltd",
+      }),
     );
     await waitFor(() => expect(period().value).toBe(""));
     expect(optionTexts(period())[0]).toBe("Choose a period");
@@ -543,7 +564,9 @@ describe("Set period: the company", () => {
     await openSet();
     const select = await company();
     expect(select.value).toBe("7");
-    expect(select).toHaveAccessibleDescription(/Prefilled with the invoice company/);
+    expect(select).toHaveAccessibleDescription(
+      /Prefilled with the invoice company/,
+    );
     expect(
       screen.getByText(
         "Prefilled with the invoice company. Change it if the taxes belong to another company.",
@@ -583,7 +606,10 @@ describe("Set period: the company", () => {
     ui();
     await openSet();
     const select = await company();
-    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
+    expect(optionTexts(select)).toEqual([
+      "Example One Ltd",
+      "Example Three Ltd",
+    ]);
     fireEvent.change(select, { target: { value: "9" } });
     expect(screen.queryByText(/Prefilled with the invoice company/)).toBeNull();
     expect(
@@ -634,7 +660,10 @@ describe("Set period: the company", () => {
     await openSet();
     const select = await company();
     expect(select.value).toBe("");
-    expect(optionTexts(select)).toEqual(["Choose a company", "Example Three Ltd"]);
+    expect(optionTexts(select)).toEqual([
+      "Choose a company",
+      "Example Three Ltd",
+    ]);
     expect(
       screen.getByText(
         "The invoice company Example One Ltd cannot be used: it is inactive.",
@@ -727,7 +756,10 @@ describe("Set period: the company", () => {
   it.each([
     [
       "unlinked",
-      subjectOf({ subject: subjectSet(7, "Example One Ltd", false), candidates: [] }),
+      subjectOf({
+        subject: subjectSet(7, "Example One Ltd", false),
+        candidates: [],
+      }),
       companiesOf(),
       "This practice is about Example One Ltd, which is no longer linked to this client: change the company on the practice page.",
     ],
@@ -737,18 +769,24 @@ describe("Set period: the company", () => {
       companiesOf([[7, "Example One Ltd", false]]),
       "This practice is about Example One Ltd, which is inactive: change the company on the practice page.",
     ],
-  ])("draws no Save for a subject that is %s", async (_n, subject, companies, text) => {
-    serve({ subject, companies });
-    ui();
-    await openSet();
-    await screen.findByText(text);
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-    expect(screen.queryByLabelText("Company")).toBeNull();
-    expect(mocks.put).not.toHaveBeenCalled();
-  });
+  ])(
+    "draws no Save for a subject that is %s",
+    async (_n, subject, companies, text) => {
+      serve({ subject, companies });
+      ui();
+      await openSet();
+      await screen.findByText(text);
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.queryByLabelText("Company")).toBeNull();
+      expect(mocks.put).not.toHaveBeenCalled();
+    },
+  );
 
   it("draws no select and no Save when no active company is linked, and reads no companies without a client", async () => {
-    serve({ subject: subjectOf({ candidates: [] }), companies: companiesOf([]) });
+    serve({
+      subject: subjectOf({ candidates: [] }),
+      companies: companiesOf([]),
+    });
     ui();
     await openSet();
     await screen.findByText(
@@ -760,7 +798,9 @@ describe("Set period: the company", () => {
     vi.clearAllMocks();
     serve({
       desk: desk({
-        practices_without_period: [without({ client_id: null, client_name: null })],
+        practices_without_period: [
+          without({ client_id: null, client_name: null }),
+        ],
       }),
       subject: subjectOf({ candidates: [] }),
     });
@@ -795,37 +835,127 @@ describe("Set period: the company", () => {
 describe("Set period: refusals", () => {
   const holder = { holder: { practice_id: 5 } };
   it.each([
-    ["a held period with its holder", conflict("period_already_claimed", "Held elsewhere.", holder), "Held elsewhere.", true, 2, 1],
-    ["a held period without a holder", conflict("period_already_claimed", "Held elsewhere."), "Held elsewhere.", false, 2, 1],
-    ["company_not_linked", conflict("company_not_linked", "Not linked."), "Not linked.", false, 2, 2],
-    ["company_not_found", conflict("company_not_found", "No such company."), "No such company.", false, 2, 2],
-    ["company_mismatch", conflict("company_mismatch", "Another company."), "Another company.", false, 2, 2],
-    ["company_required", conflict("company_required", "A company is required."), "A company is required.", false, 2, 1],
-    ["period_claimed", conflict("period_claimed", "Claimed meanwhile."), "Claimed meanwhile.", false, 2, 1],
-    ["practice_closed", conflict("practice_closed", "The practice is closed."), "The practice is closed.", false, 2, 1],
-    ["type_not_claimer", conflict("type_not_claimer", "Not this service."), "Not this service.", false, 2, 1],
-    ["a 404", refused(404, "Practice not found"), "Practice not found", false, 2, 1],
-    ["a 403", refused(403, "You don't have permission to change the periods of this practice"), "You don't have permission to change the periods of this practice", false, 1, 1],
-    ["a 500", new ApiError("boom", 500, {}), "The period was not set. Try again.", false, 1, 1],
-  ])("%s: the words in the editor, the choice kept, and the reads counted", async (_n, err, words, hasHolder, desks, subjects) => {
-    serve();
-    mocks.put.mockRejectedValue(err);
-    ui();
-    await openSet();
-    await company();
-    fireEvent.click(save());
-    expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    await waitFor(() => expect(deskGets()).toBe(desks));
-    await settle();
-    expect(screen.getByRole("form")).toBeInTheDocument();
-    expect(period().value).toBe("2026-12");
-    expect(
-      screen.queryByRole("link", { name: "Held by practice #5" }) !== null,
-    ).toBe(hasHolder);
-    expect(screen.queryByText(/undefined/)).toBeNull();
-    expect(gets("/subject-company")).toBe(subjects);
-    expect(gets("/api/crm/duties/companies")).toBe(subjects);
-  });
+    [
+      "a held period with its holder",
+      conflict("period_already_claimed", "Held elsewhere.", holder),
+      "Held elsewhere.",
+      true,
+      2,
+      1,
+    ],
+    [
+      "a held period without a holder",
+      conflict("period_already_claimed", "Held elsewhere."),
+      "Held elsewhere.",
+      false,
+      2,
+      1,
+    ],
+    [
+      "company_not_linked",
+      conflict("company_not_linked", "Not linked."),
+      "Not linked.",
+      false,
+      2,
+      2,
+    ],
+    [
+      "company_not_found",
+      conflict("company_not_found", "No such company."),
+      "No such company.",
+      false,
+      2,
+      2,
+    ],
+    [
+      "company_mismatch",
+      conflict("company_mismatch", "Another company."),
+      "Another company.",
+      false,
+      2,
+      2,
+    ],
+    [
+      "company_required",
+      conflict("company_required", "A company is required."),
+      "A company is required.",
+      false,
+      2,
+      1,
+    ],
+    [
+      "period_claimed",
+      conflict("period_claimed", "Claimed meanwhile."),
+      "Claimed meanwhile.",
+      false,
+      2,
+      1,
+    ],
+    [
+      "practice_closed",
+      conflict("practice_closed", "The practice is closed."),
+      "The practice is closed.",
+      false,
+      2,
+      1,
+    ],
+    [
+      "type_not_claimer",
+      conflict("type_not_claimer", "Not this service."),
+      "Not this service.",
+      false,
+      2,
+      1,
+    ],
+    [
+      "a 404",
+      refused(404, "Practice not found"),
+      "Practice not found",
+      false,
+      2,
+      1,
+    ],
+    [
+      "a 403",
+      refused(
+        403,
+        "You don't have permission to change the periods of this practice",
+      ),
+      "You don't have permission to change the periods of this practice",
+      false,
+      1,
+      1,
+    ],
+    [
+      "a 500",
+      new ApiError("boom", 500, {}),
+      "The period was not set. Try again.",
+      false,
+      1,
+      1,
+    ],
+  ])(
+    "%s: the words in the editor, the choice kept, and the reads counted",
+    async (_n, err, words, hasHolder, desks, subjects) => {
+      serve();
+      mocks.put.mockRejectedValue(err);
+      ui();
+      await openSet();
+      await company();
+      fireEvent.click(save());
+      expect(await screen.findByRole("alert")).toHaveTextContent(words);
+      await waitFor(() => expect(deskGets()).toBe(desks));
+      await settle();
+      expect(screen.getByRole("form")).toBeInTheDocument();
+      expect(period().value).toBe("2026-12");
+      expect(
+        screen.queryByRole("link", { name: "Held by practice #5" }) !== null,
+      ).toBe(hasHolder);
+      expect(screen.queryByText(/undefined/)).toBeNull();
+      expect(gets("/subject-company")).toBe(subjects);
+      expect(gets("/api/crm/duties/companies")).toBe(subjects);
+    },
+  );
 
   it("turns the field into the subject case after company_mismatch", async () => {
     serve();
@@ -889,9 +1019,13 @@ describe("Set period: refusals", () => {
     await screen.findByRole("link", { name: "Held by practice #5" });
     await waitFor(() => expect(deskGets()).toBe(2));
     await settle();
-    expect(screen.getByRole("link", { name: "Held by practice #5" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Held by practice #5" }),
+    ).toBeInTheDocument();
     fireEvent.change(period(), { target: { value: "2026-11" } });
-    expect(screen.queryByRole("link", { name: "Held by practice #5" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Held by practice #5" }),
+    ).toBeNull();
     mocks.put.mockRejectedValueOnce(
       conflict("period_already_claimed", "Held elsewhere.", holder),
     );
@@ -900,7 +1034,9 @@ describe("Set period: refusals", () => {
     mocks.put.mockReturnValueOnce(new Promise(() => {}));
     fireEvent.click(save());
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "Held by practice #5" })).toBeNull(),
+      expect(
+        screen.queryByRole("link", { name: "Held by practice #5" }),
+      ).toBeNull(),
     );
   });
 });
@@ -916,14 +1052,18 @@ describe("Set period: keys, focus and lifetime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: LABEL })),
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: LABEL }),
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Escape" });
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: LABEL })),
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: LABEL }),
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
@@ -955,14 +1095,21 @@ describe("Set period: keys, focus and lifetime", () => {
     expect(screen.queryByRole("form")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Set period of #15: Tax service · Example One Ltd" }),
+      screen.getByRole("button", {
+        name: "Set period of #15: Tax service · Example One Ltd",
+      }),
     );
     const select = await company();
     await act(async () =>
       late.eleven(subjectOf({ candidates: [cand(9, "Example Three Ltd")] })),
     );
-    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
-    expect(screen.getByRole("form", { name: "Set period of #15" })).toBeInTheDocument();
+    expect(optionTexts(select)).toEqual([
+      "Example One Ltd",
+      "Example Three Ltd",
+    ]);
+    expect(
+      screen.getByRole("form", { name: "Set period of #15" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     view.unmount();
     await act(async () => late.eleven(subjectOf()));
@@ -1017,7 +1164,9 @@ describe("Release", () => {
     serve({ desk: twoRows() });
     mocks.del.mockImplementation(async () => {
       world.desk = desk({
-        to_review: [review({ claim_id: 33, practice_id: 17, period_key: "2026-09" })],
+        to_review: [
+          review({ claim_id: 33, practice_id: 17, period_key: "2026-09" }),
+        ],
       });
       return OK;
     });
@@ -1034,42 +1183,72 @@ describe("Release", () => {
     );
     expect(deskGets()).toBe(2);
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "To review" })),
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "To review" }),
+      ),
     );
   });
 
   it("offers Release on an open row only; a completed one keeps its note", async () => {
     serve({
       desk: desk({
-        to_review: [review(), review({ claim_id: 32, practice_id: 16, state: "done" })],
+        to_review: [
+          review(),
+          review({ claim_id: 32, practice_id: 16, state: "done" }),
+        ],
       }),
     });
     ui();
     const rows = await screen.findAllByTestId("to-review-row");
-    expect(within(rows[0]).getByRole("button", { name: RELEASE })).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByRole("button", { name: RELEASE }),
+    ).toBeInTheDocument();
     expect(within(rows[1]).queryByRole("button")).toBeNull();
     expect(
-      within(rows[1]).getByText("Completed practice: the period stays as its history."),
+      within(rows[1]).getByText(
+        "Completed practice: the period stays as its history.",
+      ),
     ).toBeInTheDocument();
   });
 
   it.each([
-    ["practice_closed", conflict("practice_closed", "The practice is closed."), "The practice is closed.", 2],
+    [
+      "practice_closed",
+      conflict("practice_closed", "The practice is closed."),
+      "The practice is closed.",
+      2,
+    ],
     ["a 404", refused(404, "Claim not found"), "Claim not found", 2],
-    ["a 403", refused(403, "You don't have permission to change the periods of this practice"), "You don't have permission to change the periods of this practice", 1],
-    ["a 500", new ApiError("boom", 500, {}), "The period was not released. Try again.", 1],
-  ])("%s: the words in a toast and the re-read counted", async (_n, err, words, desks) => {
-    serve({ desk: twoRows() });
-    mocks.del.mockRejectedValue(err);
-    ui();
-    await screen.findAllByTestId("to-review-row");
-    fireEvent.click(screen.getByRole("button", { name: RELEASE }));
-    await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(words));
-    await waitFor(() => expect(deskGets()).toBe(desks));
-    await settle();
-    expect(mocks.success).not.toHaveBeenCalled();
-    expect(screen.getAllByTestId("to-review-row")).toHaveLength(2);
-  });
+    [
+      "a 403",
+      refused(
+        403,
+        "You don't have permission to change the periods of this practice",
+      ),
+      "You don't have permission to change the periods of this practice",
+      1,
+    ],
+    [
+      "a 500",
+      new ApiError("boom", 500, {}),
+      "The period was not released. Try again.",
+      1,
+    ],
+  ])(
+    "%s: the words in a toast and the re-read counted",
+    async (_n, err, words, desks) => {
+      serve({ desk: twoRows() });
+      mocks.del.mockRejectedValue(err);
+      ui();
+      await screen.findAllByTestId("to-review-row");
+      fireEvent.click(screen.getByRole("button", { name: RELEASE }));
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(words));
+      await waitFor(() => expect(deskGets()).toBe(desks));
+      await settle();
+      expect(mocks.success).not.toHaveBeenCalled();
+      expect(screen.getAllByTestId("to-review-row")).toHaveLength(2);
+    },
+  );
 
   it("lets its re-read cancel an older read still in flight", async () => {
     serve({ desk: twoRows() });
@@ -1082,7 +1261,9 @@ describe("Release", () => {
     await waitFor(() => expect(deskGets()).toBe(2));
     mocks.del.mockImplementation(async () => {
       world.desk = desk({
-        to_review: [review({ claim_id: 33, practice_id: 17, period_key: "2026-09" })],
+        to_review: [
+          review({ claim_id: 33, practice_id: 17, period_key: "2026-09" }),
+        ],
       });
       return OK;
     });
@@ -1116,7 +1297,9 @@ describe("Release", () => {
     await act(async () => {
       await lastClient.invalidateQueries();
     });
-    await waitFor(() => expect(screen.queryByTestId("to-review-row")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByTestId("to-review-row")).toBeNull(),
+    );
     await act(async () => release(OK));
     expect(mocks.success).toHaveBeenCalledWith("Period released", {
       description: "Monthly tax · October 2026 · practice #13",
@@ -1143,7 +1326,10 @@ describe("the controls", () => {
       desk: desk({
         practices_without_period: [without(), without({ practice_id: 15 })],
         inactive_company_open_duty: [inactive()],
-        to_review: [review(), review({ claim_id: 32, practice_id: 16, state: "done" })],
+        to_review: [
+          review(),
+          review({ claim_id: 32, practice_id: 16, state: "done" }),
+        ],
       }),
     });
     ui();
@@ -1151,10 +1337,14 @@ describe("the controls", () => {
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(3);
     for (const b of buttons) {
-      expect(b).toHaveClass("min-h-11", "focus-visible:ring-2", "focus-visible:ring-[var(--bz-copper)]");
+      expect(b).toHaveClass(
+        "min-h-11",
+        "focus-visible:ring-2",
+        "focus-visible:ring-[var(--bz-copper)]",
+      );
     }
-    const names = [...buttons, ...screen.getAllByRole("link")].map((n) =>
-      n.getAttribute("aria-label") ?? n.textContent,
+    const names = [...buttons, ...screen.getAllByRole("link")].map(
+      (n) => n.getAttribute("aria-label") ?? n.textContent,
     );
     expect(new Set(names).size).toBe(names.length);
     expect(screen.getAllByRole("link")).toHaveLength(5);

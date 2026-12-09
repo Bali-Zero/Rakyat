@@ -49,14 +49,7 @@ import {
   primaryDuty,
 } from "@/lib/types/practice-periods";
 import { DeskLink, LedgerRow, LedgerSection } from "./desk";
-import {
-  BUTTON,
-  FIELD,
-  NOTE,
-  Refusal,
-  say,
-  type Said,
-} from "./DueThisPeriod";
+import { BUTTON, FIELD, NOTE, Refusal, say, type Said } from "./DueThisPeriod";
 import { dutyDeskKey, useDutyDesk } from "./_lib/useDutyDesk";
 
 const NOT_SET = "The period was not set. Try again.";
@@ -124,7 +117,11 @@ function companyView(row: WithoutPeriodRow, reads: Reads): CompanyView {
   const known = new Map(reads.duties.companies.map((c) => [c.company_id, c]));
   if (subject !== null) {
     if (subject.linked && known.get(subject.company_id)?.active === true) {
-      return { kind: "fixed", id: subject.company_id, name: subject.company_name };
+      return {
+        kind: "fixed",
+        id: subject.company_id,
+        name: subject.company_name,
+      };
     }
     const why =
       subject.linked && known.has(subject.company_id)
@@ -175,8 +172,7 @@ function prefillOf(row: WithoutPeriodRow, reads: Reads): string {
 }
 
 type FocusTarget =
-  | { to: "opener"; practice: number }
-  | { to: "heading"; section: 0 | 1 | 2 };
+  { to: "opener"; practice: number } | { to: "heading"; section: 0 | 1 | 2 };
 
 /** The state and the writes. It lives in the outer component (see the header). */
 function useListActions(
@@ -193,13 +189,17 @@ function useListActions(
   const focusNext = useRef<FocusTarget | null>(null);
   const openers = useRef(new Map<number, HTMLButtonElement | null>());
 
+  const dropReads = useCallback(() => {
+    readToken.current++;
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      readToken.current++;
+      dropReads();
     };
-  }, []);
+  }, [dropReads]);
 
   const drawn = [
     (desk?.practices_without_period.length ?? 0) > 0,
@@ -218,7 +218,9 @@ function useListActions(
       openers.current.get(target.practice)?.focus();
       return;
     }
-    const at = [0, 1, 2].filter((i) => i >= target.section).find((i) => drawn[i]);
+    const at = [0, 1, 2]
+      .filter((i) => i >= target.section)
+      .find((i) => drawn[i]);
     const heading = at === undefined ? null : document.getElementById(ids[at]);
     heading?.setAttribute("tabindex", "-1");
     heading?.focus();
@@ -266,7 +268,9 @@ function useListActions(
         ),
         row.client_id === null
           ? Promise.resolve(null)
-          : api.get<unknown>(`/api/crm/duties/companies?client_id=${row.client_id}`),
+          : api.get<unknown>(
+              `/api/crm/duties/companies?client_id=${row.client_id}`,
+            ),
       ]);
       const subject = parsePracticeSubjectRead(subjectRaw);
       const duties =
@@ -300,7 +304,9 @@ function useListActions(
       closeEditor({ to: "opener", practice: row.practice_id });
       return;
     }
-    const kinds = row.duty_keys.map((k) => desk.duties.find((d) => d.key === k)!);
+    const kinds = row.duty_keys.map((k) =>
+      desk.duties.find((d) => d.key === k)!,
+    );
     const duty = primaryDuty(kinds);
     if (duty === null) return;
     const today = workDayOf();
@@ -311,7 +317,8 @@ function useListActions(
       today,
       duty: { key: duty.key, label: duty.label, unit: duty.unit },
       options,
-      choice: suggestion !== null && options.includes(suggestion) ? suggestion : "",
+      choice:
+        suggestion !== null && options.includes(suggestion) ? suggestion : "",
       company: "",
       touched: false,
       reads: { kind: "loading" },
@@ -370,7 +377,9 @@ function useListActions(
         if (!mounted.current) return;
         const listed = queryClient
           .getQueryData<DutyDesk | null>(dutyDeskKey(identity))
-          ?.practices_without_period.some((r) => r.practice_id === row.practice_id);
+          ?.practices_without_period.some(
+            (r) => r.practice_id === row.practice_id,
+          );
         if (listed === false) {
           closeEditor(null);
           toast.error(said.message);
@@ -461,7 +470,9 @@ function CompanyField({
   if (view.kind === "fixed")
     return (
       <div className="grid gap-1">
-        <p className="text-[12px] text-[var(--tx-pure)]">Company: {view.name}</p>
+        <p className="text-[12px] text-[var(--tx-pure)]">
+          Company: {view.name}
+        </p>
         <p className={NOTE}>
           This practice is about {view.name}. To record the period for another
           company, change the company on the practice page.
@@ -560,7 +571,12 @@ function SetPeriodEditor({
       onKeyDown={keys}
       className="grid gap-2 pb-3 pl-[34px] md:pl-[42px]"
     >
-      <CompanyField editor={editor} ctl={ctl} fieldId={ids[0]} noteId={ids[1]} />
+      <CompanyField
+        editor={editor}
+        ctl={ctl}
+        fieldId={ids[0]}
+        noteId={ids[1]}
+      />
       <label htmlFor={ids[2]} className={NOTE}>
         Period of {duty.label}
       </label>
@@ -572,7 +588,9 @@ function SetPeriodEditor({
         disabled={ctl.busy}
         onChange={(e) => ctl.choosePeriod(e.target.value)}
       >
-        {editor.choice === "" ? <option value="">Choose a period</option> : null}
+        {editor.choice === "" ? (
+          <option value="">Choose a period</option>
+        ) : null}
         {editor.options.map((key) => (
           <option key={key} value={key}>
             {periodLabel(key)}
@@ -592,7 +610,9 @@ function SetPeriodEditor({
             size="sm"
             className={BUTTON}
             disabled={
-              ctl.busy || editor.choice === "" || companyOfEditor(editor) === null
+              ctl.busy ||
+              editor.choice === "" ||
+              companyOfEditor(editor) === null
             }
           >
             Save

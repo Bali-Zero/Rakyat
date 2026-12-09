@@ -267,9 +267,14 @@ describe("a claim's filing day", () => {
 });
 
 describe("primaryDuty", () => {
-  const d = (key: string, unit: "month" | "quarter" | "year") => ({ key, unit });
+  const d = (key: string, unit: "month" | "quarter" | "year") => ({
+    key,
+    unit,
+  });
   it("takes the month before the quarter before the year", () => {
-    expect(primaryDuty([d("a", "year"), d("b", "quarter"), d("c", "month")])?.key).toBe("c");
+    expect(
+      primaryDuty([d("a", "year"), d("b", "quarter"), d("c", "month")])?.key,
+    ).toBe("c");
     expect(primaryDuty([d("a", "year"), d("b", "quarter")])?.key).toBe("b");
   });
   it("takes the first key when the unit is the same", () => {
