@@ -1,8 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import React from "react";
 import { TimelineItem } from "./TimelineItem";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
+
+let mockLang = "en";
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: mockLang }),
+}));
 
 const baseEntry: TimelineEntry = {
   id: "t1",
@@ -128,5 +133,173 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
     expect(
       screen.getByText("Your profile has been updated. Status: Active."),
     ).toBeInTheDocument();
+  });
+
+  describe("deadline entries (WITA day basis, backend isFuture not trusted)", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-10T04:00:00Z"));
+      mockLang = "en";
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const deadline = (occurredAt: string, description: string): TimelineEntry =>
+      ({
+        ...baseEntry,
+        id: "deadline-pph-21",
+        type: "deadline",
+        title: "Monthly return",
+        occurredAt,
+        description,
+        isFuture: true,
+      }) as TimelineEntry;
+
+    it("past deadline: no Upcoming, no negative number, overdue words", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={deadline("2026-12-05T00:00:00+00:00", "Due in -5 days")}
+          isLast={false}
+        />,
+      );
+      const text = container.textContent ?? "";
+      expect(text).not.toContain("Upcoming");
+      expect(text).not.toContain("ago");
+      expect(text).not.toMatch(/-\d/);
+      expect(text).toContain("Overdue by 5 days");
+    });
+
+    it("past by one day is singular", () => {
+      render(
+        <TimelineItem
+          entry={deadline("2026-12-09T00:00:00+00:00", "Due in -1 days")}
+          isLast={false}
+        />,
+      );
+      expect(screen.getByText("Overdue by 1 day")).toBeInTheDocument();
+    });
+
+    it("today: Due today and no Upcoming", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={deadline("2026-12-10T00:00:00+00:00", "Due in 0 days")}
+          isLast={false}
+        />,
+      );
+      expect(screen.getByText("Due today")).toBeInTheDocument();
+      expect(container.textContent).not.toContain("Upcoming");
+    });
+
+    it("22:00 WITA on the due day is still Due today", () => {
+      vi.setSystemTime(new Date("2026-12-10T14:00:00Z"));
+      render(
+        <TimelineItem
+          entry={deadline("2026-12-10T00:00:00+00:00", "x")}
+          isLast={false}
+        />,
+      );
+      expect(screen.getByText("Due today")).toBeInTheDocument();
+    });
+
+    it("future: Upcoming and Due in N days", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={deadline("2026-12-13T00:00:00+00:00", "ignored")}
+          isLast={false}
+        />,
+      );
+      expect(container.textContent).toContain("Upcoming");
+      expect(screen.getByText("Due in 3 days")).toBeInTheDocument();
+    });
+
+    it("tomorrow is singular", () => {
+      render(
+        <TimelineItem
+          entry={deadline("2026-12-11T00:00:00+00:00", "x")}
+          isLast={false}
+        />,
+      );
+      expect(screen.getByText("Due in 1 day")).toBeInTheDocument();
+    });
+
+    it("a persisted event typed deadline keeps its copy and relative pill", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={
+            {
+              ...baseEntry,
+              id: "event-42",
+              type: "deadline",
+              title: "Invoice sent",
+              description: "Invoice INV-SYN-0001",
+              occurredAt: "2026-12-09T04:00:00Z",
+            } as TimelineEntry
+          }
+          isLast={false}
+        />,
+      );
+      const text = container.textContent ?? "";
+      expect(text).toContain("Invoice INV-SYN-0001");
+      expect(text).toContain("1d ago");
+      expect(text).not.toContain("Overdue");
+      expect(text).not.toContain("Upcoming");
+    });
+
+    it("a future persisted appointment keeps its description and is Upcoming", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={
+            {
+              ...baseEntry,
+              id: "event-7",
+              type: "deadline",
+              title: "Meeting",
+              description: "Office visit",
+              occurredAt: "2026-12-13T04:00:00Z",
+            } as TimelineEntry
+          }
+          isLast={false}
+        />,
+      );
+      expect(container.textContent).toContain("Office visit");
+      expect(container.textContent).toContain("Upcoming");
+    });
+
+    it("it and id: localised date next to the English phrase", () => {
+      mockLang = "it";
+      const it = render(
+        <TimelineItem
+          entry={deadline("2026-12-07T00:00:00+00:00", "Due in -3 days")}
+          isLast={false}
+        />,
+      );
+      expect(it.container.textContent).toMatch(/dic/);
+      expect(it.container.textContent).toContain("Overdue by 3 days");
+      expect(it.container.textContent).not.toMatch(/-\d/);
+      it.unmount();
+      mockLang = "id";
+      const id = render(
+        <TimelineItem
+          entry={deadline("2026-12-07T00:00:00+00:00", "Due in -3 days")}
+          isLast={false}
+        />,
+      );
+      expect(id.container.textContent).toMatch(/Des/);
+      expect(id.container.textContent).toContain("Overdue by 3 days");
+    });
+
+    it("a past non-deadline entry never says Upcoming even if isFuture is true", () => {
+      const entry: TimelineEntry = {
+        ...baseEntry,
+        id: "p1",
+        type: "document",
+        isFuture: true,
+        occurredAt: "2026-12-05T00:00:00+00:00",
+      };
+      const { container } = render(
+        <TimelineItem entry={entry} isLast={false} />,
+      );
+      expect(container.textContent).not.toContain("Upcoming");
+      expect(container.textContent).toContain("5d ago");
+    });
   });
 });

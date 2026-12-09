@@ -88,6 +88,11 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+let mockLang = "en";
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: mockLang }),
+}));
+
 // Mock api
 vi.mock("@/lib/api", () => ({
   api: {
@@ -564,4 +569,87 @@ describe("PortalHomePage", () => {
       expect(screen.getByRole("tooltip")).toBeVisible();
     },
   );
+
+  describe("Tax card sub-label (WITA day basis)", () => {
+    const daysFromNow = (n: number) =>
+      new Date(Date.now() + n * 86400000).toISOString();
+
+    async function taxCardText(next: string | null, days: number | null) {
+      mockGetDashboard.mockResolvedValue(
+        createMockDashboard({
+          taxes: {
+            status: "attention",
+            nextDeadline: next,
+            daysToDeadline: days,
+          },
+        }),
+      );
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      renderWithQueryClient(<PortalHomePage />);
+      const card = await screen.findByLabelText("Tax status");
+      await waitFor(() =>
+        expect(within(card).queryByText("None tracked")).toBeNull(),
+      ).catch(() => undefined);
+      return card;
+    }
+
+    it("past: N days overdue, never a negative number", async () => {
+      const card = await taxCardText(daysFromNow(-3), -3);
+      await waitFor(() =>
+        expect(within(card).getByText("3 days overdue")).toBeInTheDocument(),
+      );
+      expect(card.textContent).not.toMatch(/-\d+ days/);
+    });
+
+    it("today: Due today, not None tracked (0 is not falsy-missing)", async () => {
+      const card = await taxCardText(daysFromNow(0), 0);
+      await waitFor(() =>
+        expect(within(card).getByText("Due today")).toBeInTheDocument(),
+      );
+      expect(within(card).queryByText("None tracked")).toBeNull();
+    });
+
+    it("today with no date still reads Due today from the count", async () => {
+      const card = await taxCardText(null, 0);
+      expect(within(card).getByText("Due today")).toBeInTheDocument();
+    });
+
+    it("future: N days, singular for one", async () => {
+      const card = await taxCardText(daysFromNow(3), 3);
+      await waitFor(() =>
+        expect(within(card).getByText("3 days")).toBeInTheDocument(),
+      );
+    });
+
+    it("future by one day reads 1 day", async () => {
+      const card = await taxCardText(daysFromNow(1), 1);
+      await waitFor(() =>
+        expect(within(card).getByText("1 day")).toBeInTheDocument(),
+      );
+    });
+
+    it("no date and a negative count still reads overdue, never negative", async () => {
+      const card = await taxCardText(null, -3);
+      expect(within(card).getByText("3 days overdue")).toBeInTheDocument();
+      expect(card.textContent).not.toMatch(/-\d/);
+    });
+
+    it("nothing tracked stays None tracked", async () => {
+      const card = await taxCardText(null, null);
+      expect(within(card).getByText("None tracked")).toBeInTheDocument();
+    });
+
+    it("it and id: localised date next to the English words", async () => {
+      mockLang = "it";
+      let card = await taxCardText("2026-01-15T00:00:00+00:00", -9);
+      await waitFor(() => expect(card.textContent).toMatch(/15 gen/));
+      expect(card.textContent).toContain("days overdue");
+      expect(card.textContent).not.toMatch(/-\d+ days/);
+      mockLang = "id";
+      document.body.innerHTML = "";
+      card = await taxCardText("2026-01-15T00:00:00+00:00", -9);
+      await waitFor(() => expect(card.textContent).toMatch(/15 Jan/));
+      mockLang = "en";
+    });
+  });
 });

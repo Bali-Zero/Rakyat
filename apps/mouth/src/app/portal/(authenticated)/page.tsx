@@ -44,6 +44,7 @@ import {
   PracticeRecapCard,
   Term,
 } from "@/components/portal";
+import { daysPhrase, deadlineState } from "@/lib/portal/deadline-days";
 import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
 import { trackPortalHelp } from "@/lib/portal-analytics";
 import { readPortalUsageContext } from "@/lib/portal-usage-context";
@@ -173,6 +174,20 @@ function matterState(status: string | null, pending: string | null) {
     label: "Pending",
     sentence: "Open with your team.",
   };
+}
+
+/** Dashboard Tax card sub-label: WITA-day words, 0 is "Due today", never negative. */
+function taxSubLabel(
+  nextDeadline: string | null,
+  daysToDeadline: number | null,
+): string {
+  const dl = deadlineState(nextDeadline);
+  if (dl?.kind === "overdue") return `${daysPhrase(dl.days)} overdue`;
+  if (dl?.kind === "today") return "Due today";
+  if (dl) return daysPhrase(dl.days);
+  if (typeof daysToDeadline !== "number") return "None tracked";
+  if (daysToDeadline < 0) return `${daysPhrase(-daysToDeadline)} overdue`;
+  return daysToDeadline === 0 ? "Due today" : daysPhrase(daysToDeadline);
 }
 
 function getStatusCode(error: unknown): number | undefined {
@@ -397,11 +412,10 @@ export default function PortalHomePage() {
                 })
               : "No Deadline"
           }
-          subLabel={
-            defaultDashboard.taxes.daysToDeadline
-              ? `${defaultDashboard.taxes.daysToDeadline} days`
-              : "None tracked"
-          }
+          subLabel={taxSubLabel(
+            defaultDashboard.taxes.nextDeadline,
+            defaultDashboard.taxes.daysToDeadline,
+          )}
           emptyHint="When your team tracks a tax deadline for you, the next one shows here."
           emptyAction={{
             label: "Upload your NPWP",
