@@ -287,6 +287,8 @@ class ClientCreate(BaseModel):
     passport_expiry: str | None = None  # ISO date string (YYYY-MM-DD)
     date_of_birth: str | None = None  # ISO date string (YYYY-MM-DD)
     gender: str | None = None
+    # Typed or confirmed by staff on the new-client form (the passport scan fills it).
+    birthplace: str | None = Field(None, max_length=255)
     status: str = "active"  # 'active', 'inactive', 'prospect', 'lead'
     client_type: str = "individual"  # 'individual' or 'company'
     assigned_to: str | None = None  # team member email
