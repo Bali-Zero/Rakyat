@@ -470,14 +470,13 @@ describe("OutcomeSheet — honest five-state rendering", () => {
   it.each(["en", "id"] as const)(
     "shows the filing source for each visa and qualifies C12 extensions in %s",
     (language) => {
-      const supported = {
+      const supported: OutcomeViewModel = {
         ...common(),
-        state: "SUPPORTED_CANDIDATES" as const,
-        candidates: ["C12", "D12"].map((code) => ({
-          ...CANDIDATE,
-          id: code,
-          code,
-        })),
+        state: "SUPPORTED_CANDIDATES",
+        candidates: [
+          { ...CANDIDATE, id: "C12", code: "C12" },
+          { ...CANDIDATE, id: "D12", code: "D12", rank: 2 },
+        ],
       };
       renderSheet("SUPPORTED_CANDIDATES", language, { outcome: supported });
       const [c12, d12] = screen.getAllByRole("article");
