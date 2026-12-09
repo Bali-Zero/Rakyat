@@ -380,7 +380,7 @@ function useListActions(
           ?.practices_without_period.some(
             (r) => r.practice_id === row.practice_id,
           );
-        if (listed === false) {
+        if (listed !== true) {
           closeEditor(null);
           toast.error(said.message);
         }

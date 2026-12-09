@@ -18,6 +18,7 @@ import {
   refOf,
   refusalOf,
   reviewReasonText,
+  stopEffect,
   yearEndText,
   type DutyProposal,
   type ReviewRow,
@@ -721,5 +722,54 @@ describe("the words of a review row", () => {
   it("writes a year end as day and month", () => {
     expect(yearEndText("03-31")).toBe("31 March");
     expect(yearEndText("12-01")).toBe("1 December");
+  });
+});
+
+describe("stopEffect", () => {
+  const row = (period_key: string, over: Record<string, unknown> = {}) =>
+    ({
+      ...proposal({ period_key, period_label: period_key }),
+      earlier_without_practice: 2,
+      ...over,
+    }) as unknown as DutyProposal;
+  const keys = (rows: DutyProposal[]) => rows.map((r) => r.period_key);
+
+  it("t1 keeps the rows before a middle row and replaces what it removes", () => {
+    const all = [row("2026-12"), row("2026-11"), row("2026-10")];
+    const effect = stopEffect(all, all[1]);
+    expect(keys(effect.before)).toEqual(["2026-10"]);
+    expect(effect.replacing).toBe(2);
+  });
+
+  it("t2 replaces nothing more than the earlier periods there are", () => {
+    const all = [row("2026-12"), row("2026-11"), row("2026-10")];
+    expect(stopEffect(all, all[2])).toEqual({ before: [], replacing: 2 });
+    const none = [row("2026-12", { earlier_without_practice: 0 })];
+    expect(stopEffect(none, none[0])).toEqual({ before: [], replacing: 0 });
+    const one = [
+      row("2026-12", { earlier_without_practice: 1 }),
+      row("2026-11", { earlier_without_practice: 1 }),
+    ];
+    expect(stopEffect(one, one[1]).replacing).toBe(1);
+    const few = [row("2026-12"), row("2026-11")];
+    expect(stopEffect(few, few[1]).replacing).toBe(2);
+  });
+
+  it("t3 ignores the rows of another company or duty", () => {
+    const mine = row("2026-12");
+    const all = [
+      mine,
+      row("2026-10", { company_id: 8 }),
+      row("2026-09", { duty_key: "other_duty" }),
+    ];
+    expect(stopEffect(all, mine)).toEqual({ before: [], replacing: 1 });
+  });
+
+  it("t4 orders quarter and year keys", () => {
+    const q = [row("2026-Q4"), row("2026-Q3")];
+    expect(keys(stopEffect(q, q[0]).before)).toEqual(["2026-Q3"]);
+    const y = [row("FY2027"), row("FY2026")];
+    expect(keys(stopEffect(y, y[0]).before)).toEqual(["FY2026"]);
+    expect(stopEffect(y, y[1]).before).toEqual([]);
   });
 });

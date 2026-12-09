@@ -544,6 +544,29 @@ export function firstOfPair(proposals: readonly DutyProposal[]): boolean[] {
   });
 }
 
+/**
+ * What stopping a duty from a row does to the desk: the rows of the same pair before it stay, and
+ * each removed row is replaced by one earlier unclaimed period while any remain. Keys sort as
+ * strings only inside one pair, whose unit is one.
+ */
+export function stopEffect(
+  proposals: readonly DutyProposal[],
+  proposal: DutyProposal,
+): { before: DutyProposal[]; replacing: number } {
+  const pair = proposals.filter(
+    (p) =>
+      p.company_id === proposal.company_id && p.duty_key === proposal.duty_key,
+  );
+  const before = pair
+    .filter((p) => p.period_key < proposal.period_key)
+    .sort((a, b) => (a.period_key < b.period_key ? -1 : 1));
+  const removed = pair.length - before.length;
+  return {
+    before,
+    replacing: Math.min(proposal.earlier_without_practice, removed),
+  };
+}
+
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
