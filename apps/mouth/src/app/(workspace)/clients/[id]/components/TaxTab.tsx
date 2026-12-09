@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useCallback, memo, useEffect, useId } from "react";
+import React, {
+  useState,
+  useCallback,
+  memo,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -57,6 +64,7 @@ import {
 import { witaDateKey } from "./overview-brief";
 import { dayToInstant, resolveCardDay } from "./witaClock";
 import { TaxDocumentsSection } from "./TaxDocumentsSection";
+import { DutyResumeDialog } from "./DutyResumeDialog";
 
 // ============================================
 // TAX CONSULTANT DROPDOWN (Bali Zero tax team)
@@ -790,6 +798,7 @@ function LkpmReceiptRow({
             rel="noopener noreferrer"
             className={OPEN_LINK_CLASS}
           >
+            {" "}
             Open
           </a>
         ) : (
@@ -865,7 +874,19 @@ function DutyClaimItem({
   );
 }
 
-function DutyBlock({ duty, active }: { duty: CompanyDuty; active: boolean }) {
+function DutyBlock({
+  duty,
+  active,
+  companyName,
+  onResume,
+  headingRef,
+}: {
+  duty: CompanyDuty;
+  active: boolean;
+  companyName: string;
+  onResume: (opener: HTMLElement) => void;
+  headingRef: (node: HTMLHeadingElement | null) => void;
+}) {
   const claimsId = useId();
   const decisionsId = useId();
   const next = !active
@@ -877,14 +898,31 @@ function DutyBlock({ duty, active }: { duty: CompanyDuty; active: boolean }) {
         : "Nothing due.";
   return (
     <div className="min-w-0 space-y-1.5">
-      <h4 className="text-[14px] font-medium text-[var(--bz-text-1)] [overflow-wrap:anywhere]">
+      <h4
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-[14px] font-medium text-[var(--bz-text-1)] [overflow-wrap:anywhere]"
+      >
         {duty.duty_label}
       </h4>
       <p className={DUTY_TEXT}>{next}</p>
       {duty.stopped_from ? (
-        <p className={DUTY_TEXT}>
-          Stopped from {periodLabel(duty.stopped_from)}.
-        </p>
+        <div className="space-y-1.5">
+          <p className={DUTY_TEXT}>
+            Stopped from {periodLabel(duty.stopped_from)}.
+          </p>
+          {active ? (
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={`Resume ${duty.duty_label} for ${companyName}`}
+              onClick={(event) => onResume(event.currentTarget)}
+              className={`${FOCUS} [@media(hover:none)]:min-h-11`}
+            >
+              Resume
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {duty.claims.length > 0 ? (
         <div>
@@ -931,32 +969,81 @@ function CompanyDutiesSection({
   clientId: number;
 }) {
   const [companies, setCompanies] = useState<CompanyDuties[] | null>(null);
+  const [reload, setReload] = useState(0);
+  const [refreshError, setRefreshError] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [resume, setResume] = useState<{
+    company: CompanyDuties;
+    duty: CompanyDuty;
+    opener: HTMLElement;
+  } | null>(null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const dutyHeadings = useRef(new Map<string, HTMLHeadingElement>());
+  const companyHeadings = useRef(new Map<number, HTMLHeadingElement>());
+  const previousClientId = useRef(clientId);
 
   useEffect(() => {
     let cancelled = false;
-    setCompanies(null);
+    const clientChanged = previousClientId.current !== clientId;
+    previousClientId.current = clientId;
+    if (reload === 0 || clientChanged) {
+      setCompanies(null);
+      setResume(null);
+      setRefreshError(false);
+      setStatus(null);
+    }
     const load = async () => {
       try {
         const raw = await api.get<unknown>(
           `/api/crm/duties/companies?client_id=${clientId}`,
         );
         const read = parseCompanyDuties(raw, clientId);
-        if (!cancelled) setCompanies(read ? read.companies : null);
+        if (!cancelled) {
+          if (read) {
+            setCompanies(read.companies);
+            setRefreshError(false);
+          } else if (reload === 0) {
+            setCompanies(null);
+          } else {
+            setRefreshError(true);
+          }
+        }
       } catch {
-        // Silent: the section is an addition, a failed read draws nothing.
-        if (!cancelled) setCompanies(null);
+        if (!cancelled) {
+          if (reload === 0) setCompanies(null);
+          else setRefreshError(true);
+        }
       }
     };
     void load();
     return () => {
       cancelled = true;
     };
-  }, [clientId]);
+  }, [clientId, reload]);
+
+  useEffect(() => {
+    if (!focusKey || !companies) return;
+    const [companyId, dutyKey] = focusKey.split(":");
+    const target = dutyHeadings.current.get(focusKey);
+    const fallback = companyHeadings.current.get(Number(companyId));
+    (target ?? fallback)?.focus();
+    setFocusKey(null);
+  }, [companies, focusKey]);
 
   if (!companies || companies.length === 0) return null;
   return (
     <LedgerSection n={n} title="Company duties">
       <div className="space-y-5 py-4">
+        {refreshError ? (
+          <p role="status" className={DUTY_TEXT}>
+            Resumed, but the list could not be refreshed. Reload the page.
+          </p>
+        ) : null}
+        {status ? (
+          <p role="status" className={DUTY_TEXT}>
+            {status}
+          </p>
+        ) : null}
         {companies.map((company) => (
           <div
             key={company.company_id}
@@ -964,6 +1051,10 @@ function CompanyDutiesSection({
             className="min-w-0 space-y-3"
           >
             <h3
+              ref={(node) => {
+                if (node) companyHeadings.current.set(company.company_id, node);
+                else companyHeadings.current.delete(company.company_id);
+              }}
               className={`${EYEBROW} flex flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]`}
             >
               {company.company_name}
@@ -979,12 +1070,41 @@ function CompanyDutiesSection({
                   key={duty.duty_key}
                   duty={duty}
                   active={company.active}
+                  companyName={company.company_name}
+                  onResume={(opener) => setResume({ company, duty, opener })}
+                  headingRef={(node) => {
+                    const key = `${company.company_id}:${duty.duty_key}`;
+                    if (node) dutyHeadings.current.set(key, node);
+                    else dutyHeadings.current.delete(key);
+                  }}
                 />
               ))
             )}
           </div>
         ))}
       </div>
+      {resume ? (
+        <DutyResumeDialog
+          clientId={clientId}
+          company={resume.company}
+          duty={resume.duty}
+          onClose={() => setResume(null)}
+          returnFocusTo={resume.opener}
+          onRefresh={() => setReload((value) => value + 1)}
+          onStale={(message) => {
+            setStatus(message);
+            setResume(null);
+            setReload((value) => value + 1);
+          }}
+          onDone={() => {
+            setFocusKey(`${resume.company.company_id}:${resume.duty.duty_key}`);
+            toast.success(
+              `${resume.duty.duty_label} resumed for ${resume.company.company_name}.`,
+            );
+            setReload((value) => value + 1);
+          }}
+        />
+      ) : null}
     </LedgerSection>
   );
 }
