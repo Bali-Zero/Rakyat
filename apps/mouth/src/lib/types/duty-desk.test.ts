@@ -458,7 +458,11 @@ const lists = (over: Record<string, unknown> = {}) =>
 describe("parseDutyDesk reads the three lists", () => {
   it("copies the read fields of one row of each list and no other key", () => {
     const parsed = parseDutyDesk(
-      lists({ practices_without_period: [without({ extra: 1 })] }),
+      lists({
+        practices_without_period: [without({ extra: 1 })],
+        inactive_company_open_duty: [inactive({ extra: 1 })],
+        to_review: [review({ extra: 1 })],
+      }),
     );
     expect(parsed?.practices_without_period).toEqual([
       {
@@ -476,7 +480,25 @@ describe("parseDutyDesk reads the three lists", () => {
     expect(parsed?.inactive_company_open_duty[0].claims).toEqual([
       { claim_id: 21, duty_key: "monthly_tax", period_key: "2026-11" },
     ]);
+    expect(parsed?.inactive_company_open_duty[0]).not.toHaveProperty("extra");
+    expect(Object.keys(parsed?.inactive_company_open_duty[0] ?? {}).sort()).toEqual(
+      ["assigned_to", "claims", "company_id", "company_name", "practice_id"],
+    );
     expect(parsed?.to_review[0]).not.toHaveProperty("extra");
+    expect(Object.keys(parsed?.to_review[0] ?? {}).sort()).toEqual([
+      "assigned_to",
+      "claim_id",
+      "company_id",
+      "company_name",
+      "duty_key",
+      "duty_label",
+      "fiscal_year_end",
+      "fiscal_year_end_at_claim",
+      "period_key",
+      "practice_id",
+      "reasons",
+      "state",
+    ]);
     expect(parsed?.to_review[0].reasons).toEqual(["type_not_claimer"]);
   });
 

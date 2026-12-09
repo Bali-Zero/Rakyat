@@ -52,7 +52,7 @@ const BUTTON =
   "min-h-11 md:min-h-8 focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
 const FIELD =
   "w-full max-w-[320px] border border-[var(--line-control)] bg-[var(--bz-card)] px-2 py-1.5 text-[12px] text-[var(--tx-pure)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
-const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
+export const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 
 type Kind = "open" | "decide";
 type FocusTarget =

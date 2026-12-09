@@ -18,9 +18,9 @@ import {
 } from "@/lib/types/duty-desk";
 import { periodLabel } from "@/lib/types/practice-periods";
 import { DeskLink, LedgerRow, LedgerSection } from "./desk";
+import { NOTE } from "./DueThisPeriod";
 import { useDutyDesk } from "./_lib/useDutyDesk";
 
-const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 const ROW = "border-b border-[var(--bz-border)] [overflow-wrap:anywhere]";
 const ACTIONS =
   "flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-2 pl-[34px] md:pl-[42px]";
@@ -48,6 +48,7 @@ function WithoutPeriod({
       meta={plural(rows.length, "open practice", "open practices")}
       className="mt-6 w-full"
     >
+      <p className={`${NOTE} py-1.5`}>Set each period on the practice page.</p>
       <ul>
         {rows.map((row) => {
           const company =
@@ -160,6 +161,11 @@ function ToReview({ rows, titleId }: { rows: ReviewRow[]; titleId: string }) {
                   {reviewReasonText(code, row)}
                 </p>
               ))}
+              <p className={NOTE}>
+                {row.state === "done"
+                  ? "Completed practice: the period stays as its history."
+                  : "Release it on the practice page if it no longer applies."}
+              </p>
             </div>
             <div className={ACTIONS}>
               <PracticeLink id={row.practice_id} />

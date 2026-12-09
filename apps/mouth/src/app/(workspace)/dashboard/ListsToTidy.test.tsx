@@ -15,9 +15,10 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
+  patch: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
-  api: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del },
+  api: { get: mocks.get, post: mocks.post, put: mocks.put, delete: mocks.del, patch: mocks.patch },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useTeamMembers", async () => {
@@ -185,6 +186,9 @@ describe("the three lists", () => {
     const rows = await screen.findAllByTestId("without-period-row");
     expect(rows).toHaveLength(3);
     expect(screen.getByText("3 open practices")).toBeInTheDocument();
+    expect(
+      screen.getByText("Set each period on the practice page."),
+    ).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent("Tax service");
     expect(rows[0]).toHaveTextContent("Example One Ltd · Example Client");
     expect(rows[0]).toHaveTextContent("consultant@example.test");
@@ -192,10 +196,15 @@ describe("the three lists", () => {
     expect(rows[1]).toHaveTextContent("No company · No client");
     expect(rows[1]).toHaveTextContent("Unassigned");
     expect(rows[2]).toHaveTextContent("Company #7 · Client #3");
-    const link = within(rows[0]).getByRole("link", {
-      name: /Go to practice #11/,
-    });
-    expect(link).toHaveAttribute("href", "/process/11");
+    for (const [at, id] of [
+      [0, 11],
+      [1, 14],
+      [2, 15],
+    ] as const) {
+      expect(
+        within(rows[at]).getByRole("link", { name: `Go to practice #${id}→` }),
+      ).toHaveAttribute("href", `/process/${id}`);
+    }
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
@@ -243,6 +252,21 @@ describe("the three lists", () => {
     );
     ui();
     const rows = await screen.findAllByTestId("to-review-row");
+    expect(
+      within(rows[0]).getByRole("link", { name: /Go to practice #13/ }),
+    ).toHaveAttribute("href", "/process/13");
+    expect(
+      within(rows[0]).getByText(
+        "Release it on the practice page if it no longer applies.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(rows[0]).queryByText(/stays as its history/)).toBeNull();
+    expect(
+      within(rows[1]).getByText(
+        "Completed practice: the period stays as its history.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(rows[1]).queryByText(/Release it on/)).toBeNull();
     expect(screen.getByText("2 periods")).toBeInTheDocument();
     expect(rows[0]).toHaveTextContent("Monthly tax · October 2026");
     expect(rows[0]).toHaveTextContent("Example One Ltd · practice #13");
@@ -268,5 +292,7 @@ describe("the three lists", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(mocks.put).not.toHaveBeenCalled();
     expect(mocks.del).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.patch).not.toHaveBeenCalled();
   });
 });
