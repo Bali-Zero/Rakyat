@@ -1699,14 +1699,18 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
   const current = history[history.length - 1];
   const stayingOnWorkRoute =
     facts.category === "work" &&
-    !(current.kind === "question" && current.questionId === "category");
+    current.kind === "question" &&
+    current.questionId !== "category";
   // Entry pattern is supplied on this route only by the business handoff.
   // Editing an earlier row moves its itinerary answers ahead of the new
   // frontier again, even when they were already consumed on the first pass.
+  const prior = pruneFacts(
+    state.facts,
+    truncateToNode(state.history, { kind: "confirmation" }),
+  );
   const carried =
-    stayingOnWorkRoute &&
-    (state.carriedWorkAnswers || state.facts.entry_pattern)
-      ? portableWorkAnswers(state.facts, facts)
+    stayingOnWorkRoute && (state.carriedWorkAnswers || prior.entry_pattern)
+      ? portableWorkAnswers({ ...state.carriedWorkAnswers, ...prior }, facts)
       : {};
   return {
     ...state,

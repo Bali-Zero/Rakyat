@@ -24,7 +24,6 @@ import {
   CATEGORY_KEYS,
   QUESTIONS,
   getLane,
-  isLocallyPaidBusinessVisit,
   transitionalPermitCheck,
   transitionalPermitQuestion,
 } from "../_lib/tree";
@@ -46,6 +45,7 @@ import {
   buildEngineOutcome,
   buildInternalPreviewOutcome,
   isNoPathWithoutDoors,
+  shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import { VisaOracleResponseError } from "../_lib/engine-response";
@@ -1367,7 +1367,10 @@ function OracleShellRuntime({
                         }
                         isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
                         isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
-                        locallyPaidVisit={isLocallyPaidBusinessVisit(state.facts)}
+                        workHandoff={shouldOfferWorkAssessment(
+                          outcome,
+                          state.facts,
+                        )}
                       />
                     )}
                     <OutcomeSheet

@@ -22,7 +22,6 @@ import {
   questionPromptI18nKey,
   transitionalPermitCheck,
   transitionalPermitQuestion,
-  isLocallyPaidBusinessVisit,
   isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "../_lib/tree";
@@ -63,6 +62,7 @@ import {
   SHAREABLE_SPONSOR_CODES,
   UNMAPPED_REASON_COPY,
   isNoPathWithoutDoors,
+  shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import {
@@ -197,16 +197,19 @@ function buildShareSummary(
   outcome: OutcomeViewModel,
   study: ReturnType<typeof getStudyPresentation>,
   social: ReturnType<typeof socialActivityCheck>,
+  workHandoff: boolean,
 ): string {
   // D23 "OPTION B-STUDIO": the share text must never carry the generic
   // "needs a human, not an algorithm" headline for a Studio-only hold.
   // Likewise a dead end with no open door must not share "here’s what
   // instead".
-  const headlineKey: I18nKey = isSecondHomeStudioOnly(outcome)
-    ? ("verdict.headline.SECOND_HOME_STUDIO" as I18nKey)
-    : isNoPathWithoutDoors(outcome)
-      ? ("verdict.headline.NO_SUPPORTED_PATH_NO_DOOR" as I18nKey)
-      : (`verdict.headline.${outcome.state}` as I18nKey);
+  const headlineKey: I18nKey = workHandoff
+    ? "verdict.headline.LOCAL_PAY"
+    : isSecondHomeStudioOnly(outcome)
+      ? ("verdict.headline.SECOND_HOME_STUDIO" as I18nKey)
+      : isNoPathWithoutDoors(outcome)
+        ? ("verdict.headline.NO_SUPPORTED_PATH_NO_DOOR" as I18nKey)
+        : (`verdict.headline.${outcome.state}` as I18nKey);
   const lines = [
     translate(language, "outcome.share_title" as I18nKey),
     translate(language, study.primary ? "education.review" : headlineKey),
@@ -1044,15 +1047,12 @@ export function OutcomeSheet({
   const noPathWithoutAlternative = isNoPathWithoutDoors(outcome);
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
-  const paidVisit = isLocallyPaidBusinessVisit(facts);
-  const showWorkAssessment =
-    paidVisit &&
-    (outcome.state === "NEEDS_INPUT" || outcome.state === "NO_SUPPORTED_PATH");
+  const showWorkAssessment = shouldOfferWorkAssessment(outcome, facts);
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
       ? outcome.missingInputs.filter((input) => {
-          if (paidVisit && input.questionId === "sponsor_category")
+          if (showWorkAssessment && input.questionId === "sponsor_category")
             return false;
           if (input.questionId) return true;
           const message = localized(input.message, language);
@@ -1096,7 +1096,13 @@ export function OutcomeSheet({
   >("idle");
   const study = getStudyPresentation(outcome, facts);
   const social = socialActivityCheck(facts);
-  const summary = buildShareSummary(language, outcome, study, social);
+  const summary = buildShareSummary(
+    language,
+    outcome,
+    study,
+    social,
+    showWorkAssessment,
+  );
 
   const copySummary = async () => {
     try {

@@ -1381,6 +1381,111 @@ describe("dead-node cleanup — E4 slice (question-registry-audit.md §2)", () =
 });
 
 describe("attempt and verdict navigation", () => {
+  function complete(answers: OracleFacts): FlowState {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    for (let step = 0; step < 50; step++) {
+      const node = state.history[state.history.length - 1];
+      if (node.kind === "confirmation")
+        return reduce(state, { type: "ADVANCE" });
+      if (node.kind !== "question") throw new Error(node.kind);
+      state = answer(
+        state,
+        node.questionId,
+        answerFor(node.questionId, answers, state.facts),
+        PERMIT_STILL_CURRENT,
+      );
+    }
+    throw new Error("interview did not reach confirmation");
+  }
+
+  const itinerary = {
+    in_indonesia: "no",
+    holds_stay_permit: "no",
+    nationalities: "IT",
+    birth_date: "1990-02-03",
+    trip_scope: "multiple",
+    stay_days: "21",
+    business_activity: "exploring_meetings",
+    work_indonesia_compensation: "yes",
+    wants_onshore_conversion: "no",
+    entry_pattern: "SINGLE",
+    review_gate: "none",
+  };
+
+  it.each([
+    ["GOVERNMENT", "sponsor_government_invitation"],
+    ["INDIVIDUAL", "sponsor_diplomatic_household"],
+    ["NONE", "sponsor_government_collaboration"],
+    ["unsure", "sponsor_category"],
+  ])(
+    "resumes mixed-purpose meetings at the first unanswered work question for %s",
+    (sponsor, first) => {
+      let state = complete({ ...itinerary, category: "business" });
+      if (!state.facts.sponsor_category) {
+        state = reduce(state, {
+          type: "ASK_FOLLOW_UP",
+          questionId: "sponsor_category",
+        });
+        state = answer(state, "sponsor_category", sponsor);
+      }
+      state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+      expectQuestion(state, first);
+      expect(state.facts.trip_scope).toBe("multiple");
+      while (state.history.length > 1) {
+        const current = state.history[state.history.length - 1];
+        if (current.kind === "question" && current.questionId === "category")
+          break;
+        state = reduce(state, { type: "BACK" });
+      }
+      expectQuestion(state, "category");
+      expect(state.carriedWorkAnswers).toBeUndefined();
+      expect(state.facts.entry_pattern).toBeUndefined();
+    },
+  );
+
+  it("keeps the onshore permit and application channel in a paid visit handoff", () => {
+    const before = complete({
+      ...itinerary,
+      category: "business",
+      in_indonesia: "yes",
+      permit_expiry: "2027-01-01",
+      current_status_code: "C1",
+      overstay_days: "0",
+    });
+    const work = reduce(before, { type: "SELECT_CATEGORY", category: "work" });
+    expectQuestion(work, "sponsor_category");
+    for (const id of [
+      "current_status_code",
+      "permit_expiry",
+      "application_channel",
+      "wants_onshore_conversion",
+    ]) {
+      expect(before.facts[id]).toBeDefined();
+      expect(work.facts[id]).toBe(before.facts[id]);
+    }
+  });
+
+  it("drops post-verdict work follow-ups from confirmation before editing an earlier answer", () => {
+    let state = complete({
+      ...itinerary,
+      category: "work",
+      sponsor_category: "EMPLOYER",
+    });
+    expect(state.facts.entry_pattern).toBeUndefined();
+    state = reduce(state, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "entry_pattern",
+    });
+    state = answer(state, "entry_pattern", "MULTIPLE");
+    expect(state.facts.entry_pattern).toBe("MULTIPLE");
+    state = reduce(state, { type: "REVIEW_ANSWERS" });
+    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.carriedWorkAnswers).toBeUndefined();
+    state = reduce(state, { type: "EDIT", questionId: "trip_scope" });
+    expectQuestion(state, "trip_scope");
+    expect(state.facts.nationalities).toBe("IT");
+  });
+
   it("increments attempt only on a true restart", () => {
     let state = startOffshore("tourism");
     const attempt = state.attempt;
