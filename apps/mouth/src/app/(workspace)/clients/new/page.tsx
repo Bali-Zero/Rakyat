@@ -276,6 +276,8 @@ export default function NewClientPage() {
   };
 
   const birthplaceEditedRef = useRef(false);
+  const scanFlowRef = useRef(0);
+  const appliedFlowRef = useRef(-1);
 
   const handleChange = (
     e: React.ChangeEvent<
@@ -373,6 +375,7 @@ export default function NewClientPage() {
     setPassportFile(file);
     setPassportMimeType(mimeType);
     setOcrApplied(true);
+    appliedFlowRef.current = scanFlowRef.current;
     // Clear field errors for OCR-filled fields
     setFieldErrors((prev) => {
       const next = { ...prev };
@@ -390,11 +393,13 @@ export default function NewClientPage() {
   // if the field is still empty, never over something typed in the meantime.
   const handleBirthplaceRead = (birthplace: string) => {
     if (birthplaceEditedRef.current) return;
+    if (appliedFlowRef.current !== scanFlowRef.current) return;
     setFormData((prev) => (prev.birthplace ? prev : { ...prev, birthplace }));
   };
 
   const handleOcrDiscarded = () => {
     birthplaceEditedRef.current = false;
+    scanFlowRef.current += 1;
     setPassportFile(null);
     setOcrApplied(false);
     setEntryMode("form");
@@ -475,7 +480,11 @@ export default function NewClientPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
           <button
             type="button"
-            onClick={() => setEntryMode("scan")}
+            onClick={() => {
+              scanFlowRef.current += 1;
+              birthplaceEditedRef.current = false;
+              setEntryMode("scan");
+            }}
             className="group rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--background-secondary)] p-8 text-center hover:border-[var(--accent)] hover:bg-[var(--accent)]/5 transition-all"
           >
             <Camera className="w-12 h-12 mx-auto mb-4 text-[var(--accent)] group-hover:scale-110 transition-transform" />

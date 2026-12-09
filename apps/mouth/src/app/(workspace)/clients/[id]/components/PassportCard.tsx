@@ -158,6 +158,12 @@ export function PassportCard({
     [],
   );
 
+  const dropBirthplace = () => {
+    birthplaceRunRef.current += 1;
+    setBirthplaceProposal(null);
+    setIsReadingBirthplace(false);
+  };
+
   const handleSaveBirthplace = async () => {
     if (!birthplaceProposal || isSavingBirthplace) return;
     setIsSavingBirthplace(true);
@@ -216,7 +222,9 @@ export function PassportCard({
 
       if (response.success) {
         if (response.birthplace_pending && !client.birthplace) {
-          void readBirthplace(birthplaceRun, imageBase64, mimeType);
+          if (mountedRef.current) {
+            void readBirthplace(birthplaceRun, imageBase64, mimeType);
+          }
         }
         const details = [];
         if (response.passport_number)
@@ -284,6 +292,7 @@ export function PassportCard({
     }
 
     setIsUploading(true);
+    dropBirthplace();
     try {
       // Convert file to base64 using utility function
       const base64 = await fileToBase64(file);
@@ -320,6 +329,7 @@ export function PassportCard({
   const doDelete = async () => {
     if (!passportDoc) return;
     setIsDeleting(true);
+    dropBirthplace();
     try {
       await api.request(`/api/crm/documents/${passportDoc.id}`, {
         method: "DELETE",
