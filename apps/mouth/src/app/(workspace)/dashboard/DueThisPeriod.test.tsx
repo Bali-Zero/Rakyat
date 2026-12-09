@@ -867,7 +867,116 @@ describe("Add to and Set the period", () => {
 });
 
 describe("regressions", () => {
-  it("does no
+  it("does not retry a 404 though retries are on, and retries a 500", async () => {
+    mocks.get.mockRejectedValue(refusal(404, "Not found"));
+    const first = ui(false, 2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+    first.unmount();
+    mocks.get.mockReset();
+    mocks.get.mockRejectedValue(refusal(500, "boom"));
+    ui(false, 1);
+    await screen.findByRole("alert");
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes an Open that was in flight when a read empties the section", async () => {
+    let release: (v: unknown) => void = () => {};
+    mocks.post.mockReturnValue(new Promise((r) => (release = r)));
+    await drawn(body([proposal()]));
+    fireEvent.click(button(`Open: ${LABEL}`));
+    fireEvent.click(screen.getByRole("button", { name: "Open practice" }));
+    mocks.get.mockResolvedValue(body([]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("due-proposal")).toBeNull(),
+    );
+    const reads = mocks.get.mock.calls.length;
+    await act(async () =>
+      release({ practice_id: 41, already: false, assigned_to: null }),
+    );
+    expect(mocks.success).toHaveBeenCalledWith("Practice #41 opened", {
+      description: TITLE,
+    });
+    await waitFor(() => expect(mocks.get.mock.calls.length).toBe(reads + 1));
+  });
+
+  it("puts the focus on the heading when a set period removes the focused row", async () => {
+    mocks.put.mockResolvedValue({});
+    await drawn(
+      body([
+        proposal({ add_to: { practice_id: 31 } }),
+        proposal({ company_id: 8 }),
+      ]),
+    );
+    const add = button(`Add to #31: ${LABEL}`);
+    add.focus();
+    mocks.get.mockResolvedValue(body([proposal({ company_id: 8 })]));
+    fireEvent.click(add);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Due this period" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("drops the holder link at the next read after the refusal's own", async () => {
+    mocks.put.mockRejectedValue(
+      conflict("period_already_claimed", "Held.", {
+        holder: { practice_id: 77 },
+      }),
+    );
+    await drawn(body([proposal({ add_to: { practice_id: 31 } })]));
+    fireEvent.click(button(`Add to #31: ${LABEL}`));
+    await screen.findByRole("link", { name: /Held by practice #77/ });
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /Held by/ })).toBeNull(),
+    );
+  });
+
+  it("reads the backend's string rule ids, and refuses a malformed date without throwing", async () => {
+    await drawn(body([proposal()]));
+    expect(row()).toHaveTextContent("Monthly return · 15 Jan 2027");
+    cleanup();
+    mocks.get.mockResolvedValue({ ...body([proposal()]), as_of: "not-a-day" });
+    ui();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "What is due could not be read.",
+    );
+  });
+});
+
+describe("lifetime", () => {
+  it("sets no state and says nothing when unmounted during a write", async () => {
+    let release: (v: unknown) => void = () => {};
+    mocks.put.mockReturnValue(new Promise((r) => (release = r)));
+    mocks.get.mockResolvedValue(
+      body([proposal({ add_to: { practice_id: 31 } })]),
+    );
+    const view = ui(true);
+    await screen.findAllByTestId("due-proposal");
+    fireEvent.click(button(`Add to #31: ${LABEL}`));
+    view.unmount();
+    await act(async () => release({}));
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("describes the summary and the buttons by their proposal", async () => {
+    await drawn(body([proposal()]));
+    expect(screen.getByText("Dates (1)")).toHaveAccessibleName(
+      `Dates (1): ${LABEL}`,
+    );
+    expect(button(`Open: ${LABEL}`)).toBeInTheDocument();
+  });
+});
+
 describe("follow-ups of the B3-7 signer", () => {
   it("says the read failed when a refresh fails after a read with no proposal, and Retry clears it", async () => {
     mocks.get.mockResolvedValue(body([]));
