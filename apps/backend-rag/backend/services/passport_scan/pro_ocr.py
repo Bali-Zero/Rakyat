@@ -171,6 +171,7 @@ _PLACEHOLDERS = frozenset(
     }
 )
 _ASCII_DIGITS = frozenset("0123456789")
+_MRZ_NUMBER_FIELD = re.compile(r"[A-Z0-9]+<*")  # filler only at the end of the field
 # Names and nationality must carry a letter; the other text fields only must not be filler.
 _QWEN_WORD_FIELDS = frozenset({"full_name", "surname", "given_names", "nationality"})
 _QWEN_TEXT_FIELDS = (
@@ -208,6 +209,7 @@ def _clean_number(raw: Any) -> str | None:
     if (
         len(field) == 10
         and field[9] in _ASCII_DIGITS
+        and _MRZ_NUMBER_FIELD.fullmatch(field[:9])
         and mrz_check_digit(field[:9]) == int(field[9])
     ):
         field = field[:9]  # the MRZ document-number field followed by its check digit

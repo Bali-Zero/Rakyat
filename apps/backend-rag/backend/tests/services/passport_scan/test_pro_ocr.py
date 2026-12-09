@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import io
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -226,6 +227,8 @@ async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answe
             ' "given_names": "ANNA MARIA", "date_of_birth": "12/08/1974"}',
             "L898902C3",
         ),
+        ('{"passport_number": "L898902C3", "given_names": "ANNA MARIA"}', "L898902C3"),
+        ('{"passport_number": "L898<902C3", "full_name": "Anna Maria Eriksson"}', "L898902C3"),
     ],
     ids=[
         "number_and_name",
@@ -236,6 +239,8 @@ async def test_read_passport_qwen_below_minimum_is_unreadable(monkeypatch, answe
         "number_plus_check_digit",
         "mrz_field_plus_check_digit",
         "surname_and_given_names",
+        "given_names_only",
+        "inner_filler_is_not_a_check_digit_field",
     ],
 )
 async def test_read_passport_qwen_minimum_is_read(monkeypatch, answer, number):
@@ -287,10 +292,48 @@ async def test_read_passport_qwen_clears_template_and_non_text_values(monkeypatc
         "John Doe",
         "<<<",
         " - ",
+        "___",
+        " null ",
     ],
 )
 def test_placeholder_or_filler_is_not_a_value(value):
     assert pro_ocr._text(value) is None
+
+
+async def test_read_passport_qwen_full_answer_passes_through(monkeypatch):
+    answer = {
+        "passport_number": "L898902C3",
+        "expiry_date": "2012-04-15",
+        "full_name": "ANNA MARIA ERIKSSON",
+        "surname": "ERIKSSON",
+        "given_names": "ANNA MARIA",
+        "gender": "F",
+        "date_of_birth": "1974-08-12",
+        "birthplace": "ZENITH",
+        "nationality": "UTO",
+        "confidence": 0.9,
+    }
+    _qwen_answers(monkeypatch, json.dumps(answer))
+    fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert engine == "qwen"
+    assert fields == answer
+
+
+async def test_read_passport_qwen_names_need_a_letter_in_the_answer(monkeypatch):
+    _qwen_answers(
+        monkeypatch,
+        '{"passport_number": "L898902C3", "full_name": "123", "surname": "456",'
+        ' "given_names": "789", "nationality": "UTO", "date_of_birth": ["1974-08-12"]}',
+    )
+    fields, _ = await pro_ocr.read_passport(IMG, "image/jpeg")
+    assert fields == {
+        "passport_number": "L898902C3",
+        "full_name": None,
+        "surname": None,
+        "given_names": None,
+        "nationality": "UTO",
+        "date_of_birth": None,
+    }
 
 
 def test_every_prompt_template_value_is_refused():
