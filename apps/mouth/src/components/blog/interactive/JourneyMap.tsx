@@ -137,7 +137,7 @@ export function JourneyMap({
       )}
     >
       {/* Header */}
-      <div className="px-6 py-4 border-b border-white/10 bg-gradient-to-r from-purple-500/10 to-transparent">
+      <div className="px-6 py-4 border-b border-white/10 bg-gradient-to-r from-[color-mix(in_srgb,var(--r19-copper)_10%,transparent)] to-transparent">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-serif text-xl font-semibold text-white">
