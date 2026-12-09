@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import signal
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -730,12 +731,24 @@ def test_a_long_run_of_digits_is_judged_in_linear_time(detail: str) -> None:
     # Idle cost is <0.1 s; a super-linear pattern needs minutes on 100k characters.
     # CPU time (not wall time) with the best of three runs keeps a loaded runner's
     # scheduling stalls out of the measure, so the bound can sit far above the
-    # idle cost and still far below what any quadratic pattern costs.
+    # idle cost and still far below what any quadratic pattern costs. A CPU-time
+    # timer cuts a runaway match so the test fails fast instead of hanging.
+    def _cut(_signum: int, _frame: object) -> None:
+        raise AssertionError("amount check exceeded its CPU budget: not linear")
+
+    previous = signal.signal(signal.SIGPROF, _cut)
     best = float("inf")
-    for _ in range(3):
-        started = time.process_time()
-        _amount_blocked(detail)
-        best = min(best, time.process_time() - started)
+    try:
+        for _ in range(3):
+            started = time.process_time()
+            signal.setitimer(signal.ITIMER_PROF, _LINEAR_TIME_CPU_BUDGET_SECONDS)
+            try:
+                _amount_blocked(detail)
+            finally:
+                signal.setitimer(signal.ITIMER_PROF, 0)
+            best = min(best, time.process_time() - started)
+    finally:
+        signal.signal(signal.SIGPROF, previous)
     assert best < _LINEAR_TIME_CPU_BUDGET_SECONDS
 
 
