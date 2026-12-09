@@ -807,6 +807,54 @@ const nextConfig: NextConfig = {
         destination: "/visas/retirement-visa-indonesia",
         permanent: true,
       },
+      // Truncated stub retirement (2026-12-09): four imported articles stopped
+      // mid-sentence (182-245 words). Each points to the complete guide on the
+      // same topic and is kept out of listings and the sitemap (noIndex). The
+      // /immigration and /tax-legal forms must precede their catch-alls below.
+      {
+        source:
+          "/taxes/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
+        destination:
+          "/taxes/indonesia-activates-global-15-minimum-tax-can-djp-deliver",
+        permanent: true,
+      },
+      {
+        source:
+          "/tax-legal/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
+        destination:
+          "/taxes/indonesia-activates-global-15-minimum-tax-can-djp-deliver",
+        permanent: true,
+      },
+      {
+        source: "/visas/bridging-visa-indonesia",
+        destination: "/visas/kitas-upgrade-downgrade-conversion",
+        permanent: true,
+      },
+      {
+        source: "/immigration/bridging-visa-indonesia",
+        destination: "/visas/kitas-upgrade-downgrade-conversion",
+        permanent: true,
+      },
+      {
+        source:
+          "/visas/bali-residency-in-2025-2026-which-visa-actually-works-for-you",
+        destination:
+          "/visas/kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
+        permanent: true,
+      },
+      {
+        source:
+          "/immigration/bali-residency-in-2025-2026-which-visa-actually-works-for-you",
+        destination:
+          "/visas/kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
+        permanent: true,
+      },
+      {
+        source:
+          "/business/how-to-open-a-pma-company-in-sumba-indoned-consultancy",
+        destination: "/business/pt-pma-2026-foreign-company-setup-rules",
+        permanent: true,
+      },
       {
         source: "/immigration/:slug*",
         destination: "/visas/:slug*",

@@ -13,7 +13,7 @@ type Redirect = {
 // search results, emails) from becoming a 404 when a page is renamed or
 // removed. This file puts the table itself under test: its size, its shape,
 // and the absence of a source that two entries claim.
-const EXPECTED_ENTRY_COUNT = 116;
+const EXPECTED_ENTRY_COUNT = 123;
 
 // Two-hop paths that already exist in the table. They are not loops (each ends
 // on a real page after two permanent redirects) and are recorded here so a NEW
