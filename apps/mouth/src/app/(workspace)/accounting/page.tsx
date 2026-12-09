@@ -43,6 +43,7 @@ import {
   useAccountingPeriod,
 } from "./_components/accountingPeriod";
 import { ReconciliationInbox } from "./_components/ReconciliationInbox";
+import { PaymentProofs } from "./_components/PaymentProofs";
 import "./control-centre.css";
 import { formatIDR } from "@balizero/core/utils";
 import { Money } from "@balizero/core";
@@ -367,6 +368,8 @@ function AccountingWorkspace({
         </select>
       </label>
       {view === "centre" ? (
+        <>
+        <PaymentProofs />
         <ReconciliationInbox
           onConfirmed={handleConfirmed}
           doneVersion={doneVersion}
@@ -374,6 +377,7 @@ function AccountingWorkspace({
           onOpenOutgoings={() => setView("outgoings")}
           onRecordCash={() => setView("cash-receipt")}
         />
+        </>
       ) : view === "cash-receipt" ? (
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />

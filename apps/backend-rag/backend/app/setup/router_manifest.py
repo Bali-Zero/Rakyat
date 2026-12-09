@@ -110,6 +110,7 @@ def _get_api_v1_prefix() -> str:
 ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── Accounting (cash-control for Asya) ──
     RouterEntry(name="accounting", process_groups=_API, tags=("crm-accounting",)),
+    RouterEntry(name="accounting_proofs", process_groups=_API, tags=("crm-accounting",)),
     # ── Admin ──
     RouterEntry(name="admin_conversation_cleanup", process_groups=_API, tags=("admin",)),
     RouterEntry(name="admin_crm_kg", process_groups=_API, tags=("admin", "crm-kg")),
@@ -551,7 +552,7 @@ metabolic_health federation feedback funnel lead_capture visa_check funnel_email
 garuda_voa_public garuda_orders_router garuda_portal_auth garuda_documents_router
 garuda_staff_router garuda_assignment_targets assistants_control_board crm_clients crm_client_drafts intake_review
 crm_clients_documents crm_company crm_enhanced crm_enhanced_documents crm_guardian_drive
-crm_enhanced_alerts crm_intelligence accounting crm_interactions crm_notifications
+crm_enhanced_alerts crm_intelligence accounting accounting_proofs crm_interactions crm_notifications
 crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
 crm_shared_memory crm_tax_pilot crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
 workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
@@ -577,7 +578,7 @@ guardian visa_oracle visa_oracle_evaluate visa_oracle_testing
 """.split()
 
 _ORDER_API = """
-accounting auth health nusantara_health olympus:internal_router handlers debug
+accounting accounting_proofs auth health nusantara_health olympus:internal_router handlers debug
 debug:v1_router autonomous_lab session federation feedback funnel lead_capture visa_check
 funnel_email garuda_voa garuda_voa_public garuda_orders_router garuda_portal_auth
 garuda_documents_router garuda_staff_router garuda_assignment_targets experience skill

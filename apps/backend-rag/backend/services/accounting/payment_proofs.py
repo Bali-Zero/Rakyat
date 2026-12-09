@@ -11,6 +11,7 @@ import base64
 import binascii
 import hashlib
 import logging
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -181,3 +182,124 @@ async def ingest(
         outcome = await _complete(pool, drive, folder, proof_id, p, data, md5)
     logger.info("payment_proof_ingest outcome=%s proof_id=%s", outcome, proof_id)
     return {"outcome": outcome, "proof_id": proof_id}
+
+
+# --- Reading side (U2b-1): the accountant sees every proof as it arrived. Nothing is read from the file. ---
+
+GROUP_WORDS = {
+    "tax": "Tax payments group",
+    "visa": "Visa payments group",
+    "bni": "BNI payments group",
+}
+# Only these open in the page; the stored mime is one of them by the table's CHECK.
+INLINE_MIMES = frozenset(EXT)
+
+# "To link" is the two link columns both NULL and nothing else; only proofs (never the other posts) are listed.
+_LIST_SQL = """
+SELECT p.id, p.group_key, p.posted_at, p.poster_name, p.poster_phone, p.poster_email, p.caption,
+       p.file_mime, (p.drive_file_id IS NOT NULL) AS has_file, p.link_invoice_id, p.link_bank_txn_id,
+       i.invoice_number, c.full_name AS client_name,
+       bt.txn_date, bt.amount_idr, bs.account_number
+FROM payment_proofs p
+LEFT JOIN invoices i ON i.id = p.link_invoice_id
+LEFT JOIN practices pr ON pr.id = i.practice_id
+LEFT JOIN clients c ON c.id = pr.client_id
+LEFT JOIN bank_transactions bt ON bt.id = p.link_bank_txn_id
+LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
+WHERE p.capture_section = 'proof' AND {where}
+ORDER BY p.posted_at DESC, p.id DESC
+"""
+_TO_LINK = "p.link_invoice_id IS NULL AND p.link_bank_txn_id IS NULL"
+_LINKED = "(p.link_invoice_id IS NOT NULL OR p.link_bank_txn_id IS NOT NULL)"
+
+
+def _digits(value: str | None) -> str:
+    return re.sub(r"\D", "", value or "")
+
+
+def _sender(row: Any, team: list[Any]) -> str | None:
+    """The team member's name when the email or phone matches one (a lookup), else the WhatsApp name."""
+    email = (row["poster_email"] or "").strip().lower()
+    phone = _digits(row["poster_phone"])
+    for member in team:
+        same_mail = email and (member["email"] or "").strip().lower() == email
+        same_phone = phone and _digits(member["whatsapp"]) == phone
+        if same_mail or same_phone:
+            return member["full_name"] or member["name"] or row["poster_name"]
+    return row["poster_name"]
+
+
+def _link_summary(row: Any) -> dict[str, Any] | None:
+    if row["link_invoice_id"] is None and row["link_bank_txn_id"] is None:
+        return None
+    from backend.services.accounting.companies import statement_company
+
+    company = statement_company(row["account_number"]) if row["txn_date"] else None
+    return {
+        "invoice": (
+            {"number": row["invoice_number"], "client": row["client_name"]}
+            if row["link_invoice_id"] is not None
+            else None
+        ),
+        "transfer": (
+            {
+                "day": row["txn_date"].isoformat(),
+                "amount_idr": int(row["amount_idr"]),
+                "account": company["name"] if company else "Another account",
+            }
+            if row["txn_date"]
+            else None
+        ),
+    }
+
+
+async def list_proofs(conn: Any, state: Literal["to_link", "linked"]) -> list[dict[str, Any]]:
+    rows = await conn.fetch(_LIST_SQL.format(where=_TO_LINK if state == "to_link" else _LINKED))
+    team = await conn.fetch(
+        "SELECT email, whatsapp, full_name, name FROM team_members WHERE COALESCE(active, true) = true"
+    )
+    out = []
+    for row in rows:
+        caption = row["caption"]
+        if isinstance(caption, str):
+            caption = json.loads(caption)
+        out.append(
+            {
+                "id": row["id"],
+                "group": GROUP_WORDS[row["group_key"]],
+                "sender": _sender(row, team),
+                "posted_at": row["posted_at"].isoformat(),
+                "caption": [
+                    {"text": c["text"], "with_file": bool(c["attached"]), "seconds": c["seconds"]}
+                    for c in caption
+                ],
+                "has_file": row["has_file"],
+                "file_type": "pdf" if row["file_mime"] == "application/pdf" else "image",
+                "link": _link_summary(row),
+            }
+        )
+    return out
+
+
+async def read_file(conn: Any, get_drive: Any, proof_id: int) -> tuple[bytes, str] | None:
+    """The stored bytes and their type, re-checked against the sha256 the row was stored under.
+
+    None when the proof is unknown, not stored yet or gone from the store; the row stays listed.
+    A stored file that no longer matches its hash is refused, never served.
+    """
+    row = await conn.fetchrow(
+        "SELECT drive_file_id, file_mime, source_sha256 FROM payment_proofs"
+        " WHERE id = $1 AND capture_section = 'proof'",
+        proof_id,
+    )
+    if row is None or not row["drive_file_id"] or row["file_mime"] not in INLINE_MIMES:
+        return None
+    try:
+        data = await (await get_drive()).download_file_content(row["drive_file_id"])
+    except Exception:
+        logger.warning("payment_proof_read outcome=store_failed proof_id=%s", proof_id)
+        return None
+    if hashlib.sha256(data).hexdigest() != row["source_sha256"]:
+        logger.error("payment_proof_read outcome=hash_mismatch proof_id=%s", proof_id)
+        return None
+    return data, row["file_mime"]
