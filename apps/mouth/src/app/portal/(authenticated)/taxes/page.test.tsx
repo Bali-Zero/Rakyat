@@ -316,7 +316,11 @@ describe("TaxesPage", () => {
       mockLang = "en";
       mockGetTaxOverview.mockResolvedValue({
         ...TAX_DATA,
-        summary: { ...TAX_DATA.summary, nextDeadline: null, daysToDeadline: -3 },
+        summary: {
+          ...TAX_DATA.summary,
+          nextDeadline: null,
+          daysToDeadline: -3,
+        },
       });
       const { container } = render(<TaxesPage />);
       await screen.findByText("PPh 25 Monthly Installment");
