@@ -1412,6 +1412,71 @@ describe("attempt and verdict navigation", () => {
     review_gate: "none",
   };
 
+  it.each(["sponsor_category", "confirmation", "verdict"])(
+    "restores only future work answers when a saved %s contains extra carried facts",
+    (frontier) => {
+      const original = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      const state =
+        frontier === "verdict"
+          ? original
+          : frontier === "confirmation"
+            ? reduce(original, { type: "REVIEW_ANSWERS" })
+            : reduce(original, { type: "EDIT", questionId: frontier });
+      const saved = createInterviewSnapshot(state);
+      const extra = {
+        entry_pattern: "MULTIPLE",
+        wants_onshore_conversion: "yes",
+      };
+      const restored = restoreInterviewSnapshot({
+        ...saved,
+        facts: { ...saved.facts, ...extra, sponsor_category: "EMPLOYER" },
+        carriedWorkAnswers: { ...extra, sponsor_category: "EMPLOYER" },
+      });
+      expect(restored?.history).toEqual(state.history);
+      expect(restored?.facts.entry_pattern).toBeUndefined();
+      expect(restored?.facts.wants_onshore_conversion).toBeUndefined();
+      expect(restored?.facts.sponsor_category).toBe(
+        frontier === "sponsor_category" ? undefined : "EMPLOYER",
+      );
+      expect(restored?.carriedWorkAnswers).toBeUndefined();
+    },
+  );
+
+  it("drops an offshore conversion follow-up when the paid visitor's location is unknown", () => {
+    let state = complete({
+      ...itinerary,
+      in_indonesia: "unsure",
+      category: "business",
+    });
+    state = reduce(state, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "wants_onshore_conversion",
+    });
+    expectQuestion(state, "wants_onshore_conversion");
+    state = answer(state, "wants_onshore_conversion", "yes");
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+    expect(state.facts.wants_onshore_conversion).toBeUndefined();
+    for (const [id, value] of [
+      ["sponsor_category", "EMPLOYER"],
+      ["work_payer", "yes"],
+      ["work_sponsor_confirmed", "yes"],
+    ]) {
+      expectQuestion(state, id);
+      state = answer(state, id, value);
+    }
+    expect(state.history[state.history.length - 1]).toEqual({
+      kind: "confirmation",
+    });
+    expect(state.carriedWorkAnswers).toBeUndefined();
+    for (const id of Object.keys(state.facts)) {
+      expectQuestion(reduce(state, { type: "EDIT", questionId: id }), id);
+    }
+  });
+
   it.each([
     ["GOVERNMENT", "sponsor_government_invitation"],
     ["INDIVIDUAL", "sponsor_diplomatic_household"],

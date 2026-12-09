@@ -410,6 +410,9 @@ export function countExactWalks(
         const value = facts[key];
         if (!value) return "";
         if (computeNext === computeNextNode) {
+          // Work replays this itinerary question only when it was answered.
+          if (key === "entry_pattern")
+            return facts.category === "work" ? "1" : "";
           if (key === "family_sponsor_status_code")
             return String(excludesOrdinaryFamilyPermit(value));
           if (key === "family_sponsor_permit_basis")

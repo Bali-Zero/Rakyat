@@ -452,13 +452,16 @@ export function restoreInterviewSnapshot(
     if (!sameNode(expected, savedNext)) break;
   }
 
-  const carried =
-    facts.category === "work"
-      ? portableWorkAnswers(value.carriedWorkAnswers, facts)
-      : {};
-  for (const id of Object.keys(carried)) {
-    if (carried[id] !== savedFacts[id]) delete carried[id];
+  const current = history[history.length - 1];
+  const pending = portableWorkAnswers(value.carriedWorkAnswers, facts);
+  for (const id of Object.keys(pending)) {
+    if (pending[id] !== savedFacts[id]) delete pending[id];
   }
+  const carried =
+    history.length === value.history.length &&
+    sameNode(current, value.history[value.history.length - 1])
+      ? futureWorkAnswers(pending, facts, current, savedAt)
+      : {};
   return {
     history,
     facts: { ...carried, ...pruneFacts(facts, history) },
@@ -1629,6 +1632,7 @@ function workRouteFacts(
   const route = { ...facts };
   for (const id of ["entry_pattern", "wants_onshore_conversion"]) {
     if (
+      (id !== "wants_onshore_conversion" || facts.in_indonesia === "no") &&
       route[id] === undefined &&
       earlier[id] &&
       isValidFactValue(id, earlier[id])
@@ -1653,11 +1657,12 @@ const PORTABLE_WORK_QUESTIONS = [
 
 function portableWorkAnswers(source: unknown, facts: OracleFacts): OracleFacts {
   const carried: OracleFacts = {};
-  if (!isRecord(source)) return carried;
+  if (facts.category !== "work" || !isRecord(source)) return carried;
   for (const id of PORTABLE_WORK_QUESTIONS) {
     const answer = source[id];
     if (
       facts[id] !== undefined ||
+      (id === "wants_onshore_conversion" && facts.in_indonesia !== "no") ||
       typeof answer !== "string" ||
       !isValidFactValue(id, answer) ||
       conflictingQuestionId(id, answer, facts)
@@ -1669,6 +1674,29 @@ function portableWorkAnswers(source: unknown, facts: OracleFacts): OracleFacts {
   return carried;
 }
 
+// Only a question still ahead of the applicant may hold a pending answer.
+// A terminal screen and a decision to revisit the purpose both end the carry.
+function futureWorkAnswers(
+  pending: OracleFacts,
+  facts: OracleFacts,
+  current: OracleNode,
+  today?: Date,
+): OracleFacts {
+  if (
+    current.kind !== "question" ||
+    current.questionId === "category" ||
+    !Object.keys(pending).length
+  )
+    return {};
+  const route = walkQuestionIds({ ...facts, ...pending }, today);
+  const index = route.indexOf(current.questionId);
+  if (index === -1) return {};
+  const future = route.slice(index + 1);
+  return Object.fromEntries(
+    Object.entries(pending).filter(([id]) => future.includes(id)),
+  );
+}
+
 function advanceInterview(
   state: FlowState,
   facts: OracleFacts,
@@ -1676,10 +1704,7 @@ function advanceInterview(
   today?: Date,
 ): FlowState {
   const history = [...state.history];
-  const carried =
-    facts.category === "work"
-      ? portableWorkAnswers(state.carriedWorkAnswers, facts)
-      : {};
+  const carried = portableWorkAnswers(state.carriedWorkAnswers, facts);
   // Record carried answers in their normal positions. Back, Edit and
   // snapshot replay therefore see the same sequence as a first-time visitor.
   while (next.kind === "question" && carried[next.questionId] !== undefined) {
@@ -1690,11 +1715,12 @@ function advanceInterview(
     next = computeNextNode(next, workRouteFacts(facts, carried), today);
   }
   history.push(next);
+  const pending = futureWorkAnswers(carried, facts, next, today);
   return {
     ...state,
     history,
-    facts: { ...carried, ...facts },
-    carriedWorkAnswers: Object.keys(carried).length ? carried : undefined,
+    facts: { ...pending, ...facts },
+    carriedWorkAnswers: Object.keys(pending).length ? pending : undefined,
     blockedAnswer: null,
     pendingFollowUp: null,
   };
@@ -1703,10 +1729,6 @@ function advanceInterview(
 function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
   const facts = pruneFacts(state.facts, history);
   const current = history[history.length - 1];
-  const stayingOnWorkRoute =
-    facts.category === "work" &&
-    current.kind === "question" &&
-    current.questionId !== "category";
   // Entry pattern is supplied on this route only by the business handoff.
   // Editing an earlier row moves its itinerary answers ahead of the new
   // frontier again, even when they were already consumed on the first pass.
@@ -1715,8 +1737,12 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
     truncateToNode(state.history, { kind: "confirmation" }),
   );
   const carried =
-    stayingOnWorkRoute && (state.carriedWorkAnswers || prior.entry_pattern)
-      ? portableWorkAnswers({ ...state.carriedWorkAnswers, ...prior }, facts)
+    state.carriedWorkAnswers || prior.entry_pattern
+      ? futureWorkAnswers(
+          portableWorkAnswers({ ...state.carriedWorkAnswers, ...prior }, facts),
+          facts,
+          current,
+        )
       : {};
   return {
     ...state,
