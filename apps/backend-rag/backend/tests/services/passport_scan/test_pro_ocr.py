@@ -895,6 +895,8 @@ async def test_read_birthplace_refuses_non_values(monkeypatch, answer):
         "N / A",
         "9Place of birth",
         "МЕСТО РОЖДЕНИЯ",
+        "Tempat / Tanggal Lahir",
+        "TTL",
     ],
 )
 async def test_read_birthplace_refuses_labels_and_absence_markers(monkeypatch, value):
@@ -976,3 +978,35 @@ def test_birthplace_endpoint_needs_the_token(client, monkeypatch):
     assert client.post("/v1/passport-birthplace", json=BODY).status_code == 401
     r = client.post("/v1/passport-birthplace", json=BODY, headers={"Authorization": "Bearer no"})
     assert r.status_code == 401
+
+
+def test_birthplace_endpoint_no_env_token_503(client, monkeypatch):
+    monkeypatch.delenv("PASSPORT_OCR_TOKEN", raising=False)
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_birthplace", read)
+    r = client.post("/v1/passport-birthplace", json=BODY, headers={"Authorization": "Bearer x"})
+    assert r.status_code == 503
+    read.assert_not_called()
+
+
+def test_birthplace_endpoint_oversize_413(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", 10_000)
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_birthplace", read)
+    headers = {"Authorization": "Bearer secret"}
+    r = client.post(
+        "/v1/passport-birthplace", content=b"x", headers={**headers, "Content-Length": "15000001"}
+    )
+    assert r.status_code == 413
+    r = client.post("/v1/passport-birthplace", content=_chunks(50_000), headers=headers)
+    assert r.status_code == 413 and r.json() == {"ok": False, "error": "too_large"}
+    read.assert_not_called()
+
+
+async def test_read_birthplace_never_logs_the_value(monkeypatch, caplog):
+    _qwen_answers(monkeypatch, '{"birthplace": "ZENITH SYNTHETIC PLACE"}')
+    with caplog.at_level("DEBUG"):
+        assert await pro_ocr.read_birthplace(IMG, "image/jpeg") == "ZENITH SYNTHETIC PLACE"
+    assert "passport_ocr birthplace found=True" in caplog.text
+    assert "ZENITH" not in caplog.text

@@ -1253,12 +1253,14 @@ async def test_birthplace_pro_422_is_not_readable(mock_current_user, pro_env):
 async def test_birthplace_pro_503_and_unreachable_are_failures(mock_current_user, pro_env, caplog):
     result = await _birthplace(mock_current_user, _bp_answer(503, {}))
     assert (result.success, result.message) == (False, "Birthplace OCR unavailable")
-    secret = "SYNTHETIC-TRANSPORT-DETAIL-4711"
+    transport_detail = "SYNTHETIC-TRANSPORT-DETAIL-4711"
     with caplog.at_level("DEBUG"):
-        result = await _birthplace(mock_current_user, AsyncMock(side_effect=RuntimeError(secret)))
+        result = await _birthplace(
+            mock_current_user, AsyncMock(side_effect=RuntimeError(transport_detail))
+        )
     assert (result.success, result.message) == (False, "Birthplace OCR unreachable")
-    assert secret not in result.model_dump_json()
-    assert secret not in caplog.text
+    assert transport_detail not in result.model_dump_json()
+    assert transport_detail not in caplog.text
 
 
 @pytest.mark.asyncio
