@@ -277,11 +277,13 @@ const en = {
   "q.business_activity": "What will you mainly do on the business trip?",
   "q.business_activity.hint":
     "Describe the activity, not a visa name. Meetings, negotiation, conferences and exploring investment can be assessed here; training or another activity needs a Bali Zero advisor.",
-  "q.business_activity.opt.meetings": "Meetings or site visits",
+  "q.business_activity.opt.meetings": "Business meetings or inspecting goods",
   "q.business_activity.opt.negotiation": "Negotiation or signing",
   "q.business_activity.opt.conference": "Conference or trade event",
   "q.business_activity.opt.exploring":
-    "Exploring whether to invest or open a business here",
+    "Surveying sites or studying a possible investment",
+  "q.business_activity.opt.exploring_meetings":
+    "Investment surveys plus business meetings or negotiations",
   "q.business_activity.opt.training": "Giving or receiving training",
   "q.business_activity.opt.other": "Another business activity",
   "why.business_activity":
@@ -1149,6 +1151,8 @@ const en = {
   "outcome.document_status.CONDITIONAL": "Conditional",
   "outcome.document_status.UNKNOWN": "To be confirmed",
   // ENDING-ROUND E3: "abstained" is engine jargon.
+  "outcome.preinvestment_local_pay":
+    "A pre-investment visit visa does not cover work paid by an Indonesian person or company. If you plan to do that work, check the work and employment route.",
   "outcome.needs_input_body": "A few details are still missing:",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
@@ -1523,11 +1527,13 @@ const id: Record<Keys, string> = {
   "q.business_activity": "Apa kegiatan utama Anda dalam perjalanan bisnis?",
   "q.business_activity.hint":
     "Jelaskan kegiatannya, bukan nama visa. Rapat, negosiasi, konferensi, dan penjajakan investasi dapat dinilai di sini; pelatihan atau kegiatan lain memerlukan konsultan Bali Zero.",
-  "q.business_activity.opt.meetings": "Rapat atau kunjungan lokasi",
+  "q.business_activity.opt.meetings": "Rapat bisnis atau pemeriksaan barang",
   "q.business_activity.opt.negotiation": "Negosiasi atau penandatanganan",
   "q.business_activity.opt.conference": "Konferensi atau pameran dagang",
   "q.business_activity.opt.exploring":
-    "Menjajaki peluang berinvestasi atau membuka usaha di sini",
+    "Survei lokasi atau studi kelayakan investasi",
+  "q.business_activity.opt.exploring_meetings":
+    "Survei investasi disertai rapat bisnis atau negosiasi",
   "q.business_activity.opt.training": "Memberi atau menerima pelatihan",
   "q.business_activity.opt.other": "Kegiatan bisnis lainnya",
   "why.business_activity":
@@ -2375,6 +2381,8 @@ const id: Record<Keys, string> = {
     "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Waktu proses akhir ditentukan oleh Ditjen Imigrasi; konsultan Anda akan mengonfirmasi jadwal sebelum Anda memesan perjalanan.",
   "outcome.document_status.CONDITIONAL": "Bersyarat",
   "outcome.document_status.UNKNOWN": "Perlu dikonfirmasi",
+  "outcome.preinvestment_local_pay":
+    "Visa kunjungan prainvestasi tidak mencakup pekerjaan yang dibayar oleh orang atau perusahaan di Indonesia. Jika Anda berencana melakukan pekerjaan tersebut, periksa jalur kerja dan ketenagakerjaan.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",

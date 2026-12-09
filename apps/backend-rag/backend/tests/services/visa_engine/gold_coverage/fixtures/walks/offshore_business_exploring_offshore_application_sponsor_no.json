@@ -11,6 +11,8 @@
     "business_sponsor_confirmed",
     "wants_onshore_conversion",
     "stay_days",
+    "work_indonesia_compensation",
+    "entry_pattern",
     "review_gate"
   ],
   "overrides": {
@@ -37,7 +39,8 @@
     "intent.purposes": { "status": "KNOWN", "value": ["INVESTMENT"] },
     "intent.stay_days": { "status": "KNOWN", "value": 121 },
     "intent.desired_entry_date": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
-    "intent.entry_pattern": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
+    "intent.entry_pattern": { "status": "KNOWN", "value": "SINGLE" },
+    "intent.preinvestment_survey": { "status": "KNOWN", "value": true },
     "intent.requested_product_code": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
@@ -62,10 +65,7 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
-    "work.indonesia_source_compensation": {
-      "status": "UNKNOWN",
-      "reason": "NOT_ASKED"
-    },
+    "work.indonesia_source_compensation": { "status": "KNOWN", "value": false },
     "work.indonesian_work_sponsor_confirmed": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"

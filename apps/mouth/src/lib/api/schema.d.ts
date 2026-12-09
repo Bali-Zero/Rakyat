@@ -174,6 +174,10 @@ export interface components {
       "intent.entry_pattern":
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownEntryPattern"];
+      /** Intent.Preinvestment Survey */
+      "intent.preinvestment_survey"?:
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
       /** Intent.Purposes */
       "intent.purposes":
         | components["schemas"]["UnknownFact"]
@@ -933,6 +937,7 @@ export interface components {
       | "intent.stay_days"
       | "intent.desired_entry_date"
       | "intent.entry_pattern"
+      | "intent.preinvestment_survey"
       | "intent.requested_product_code"
       | "work.employer_country_code"
       | "work.employer_is_indonesian_entity"

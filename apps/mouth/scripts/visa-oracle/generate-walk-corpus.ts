@@ -1159,11 +1159,26 @@ export function enumerateScenarios(): Scenario[] {
   // end on a product); the last is the explorer who converts onshore and
   // answers "no" to every investor route, which must end on a named cause.
   scenarios.push({
+    label: "offshore/business/exploring_meetings/single",
+    overrides: {
+      ...base,
+      category: "business",
+      business_activity: "exploring_meetings",
+      stay_days: "150",
+      wants_onshore_conversion: "no",
+      business_sponsor_confirmed: "yes",
+      entry_pattern: "SINGLE",
+      work_indonesia_compensation: "no",
+    },
+  });
+  scenarios.push({
     label: "offshore/business/exploring",
     overrides: {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
     },
   });
   scenarios.push({
@@ -1172,6 +1187,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       wants_onshore_conversion: "no",
     },
   });
@@ -1181,6 +1198,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       wants_onshore_conversion: "no",
     },
@@ -1191,6 +1210,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       investment_pt_pma: "no",
       investment_establishes_company: "no",
@@ -1412,6 +1433,8 @@ export function enumerateScenarios(): Scenario[] {
         {
           category: "business",
           business_activity: "exploring",
+          work_indonesia_compensation: "no",
+          entry_pattern: "MULTIPLE",
           wants_onshore_conversion: "no",
           stay_days: days,
         },

@@ -7,6 +7,7 @@ import {
   QUESTIONS,
   questionPromptI18nKey,
   usesGeneralSponsorQuestion,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
 import {
@@ -478,8 +479,8 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     `Kunjungan wisata atau keluarga dengan rencana total masa tinggal ${C1_MAX_STAY_DAYS} hari atau kurang.`,
   ),
   C2_BUSINESS_ELIGIBLE: text(
-    `Business meetings or investment, with a confirmed sponsor and a planned total stay of ${C2_MAX_STAY_DAYS} days or less.`,
-    `Pertemuan bisnis atau investasi, dengan penjamin terkonfirmasi dan rencana total masa tinggal ${C2_MAX_STAY_DAYS} hari atau kurang.`,
+    `C2 covers business meetings and negotiations. The initial stay is 60 days. Staying longer requires an approved extension, up to ${C2_MAX_STAY_DAYS} days in total.`,
+    `C2 mencakup rapat bisnis dan negosiasi. Masa tinggal awal 60 hari. Untuk tinggal lebih lama, perpanjangan harus disetujui, hingga total ${C2_MAX_STAY_DAYS} hari.`,
   ),
   C6_SOCIAL_ELIGIBLE: text(
     `A social or other stated purpose, with a confirmed sponsor and a planned total stay of ${C6_MAX_STAY_DAYS} days or less.`,
@@ -569,6 +570,22 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
   BRIDGING_DESTINATION_STATED: text(
     "You named a destination status other than the bridging permit itself, so a bridging route can be assessed.",
     "Anda menyebut status tujuan selain izin peralihan itu sendiri, sehingga jalur peralihan dapat dinilai.",
+  ),
+  C2_PREINVESTMENT_SURVEY_SINGLE_ENTRY_ONLY: text(
+    "The C2 allows one entry. Your plan calls for several entries on the same visa.",
+    "C2 hanya berlaku untuk satu kali masuk. Rencana Anda memerlukan beberapa kali masuk dengan visa yang sama.",
+  ),
+  C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE: text(
+    "For site surveys or feasibility studies, we assess pre-investment visas. C2 can be considered if your trip also includes business meetings or negotiations.",
+    "Untuk survei lokasi atau studi kelayakan, kami menilai visa prainvestasi. C2 dapat dipertimbangkan jika perjalanan Anda juga mencakup rapat bisnis atau negosiasi.",
+  ),
+  C12_GUARANTOR_REQUIRED: text(
+    "A sponsor must submit the C12 application. You indicated that you have no sponsor.",
+    "Permohonan C12 harus diajukan oleh penjamin. Anda menyatakan tidak memiliki penjamin.",
+  ),
+  C12_SINGLE_ENTRY_PREINVESTMENT: text(
+    "The C12 covers a single visit for site surveys or a feasibility study. Your sponsor submits the application.",
+    "C12 mencakup satu kali kunjungan untuk survei lapangan atau studi kelayakan. Penjamin Anda mengajukan permohonannya.",
   ),
   PURPOSE_PRODUCT_MATCH: text(
     "Your stated purpose and the circumstances you confirmed match what this visa covers.",
@@ -1467,7 +1484,7 @@ function visitStayLimitReason(facts: OracleFacts): OutcomeReason | undefined {
   if (category === undefined) return undefined;
   const max = VISIT_STAY_MAX_DAYS_BY_CATEGORY[category];
   if (max === undefined) return undefined;
-  if (category === "business" && facts.business_activity === "exploring") {
+  if (isPreinvestmentBusinessVisit(facts)) {
     return undefined;
   }
   // The same reading the engine was sent: a stay the visitor did not declare
@@ -3223,6 +3240,9 @@ function buildValidatedOutcome(
         if (service.status !== "UNKNOWN") {
           requireDecisiveRefs(service.source_refs);
         }
+        const decisionReasons = decisionCandidate.reason_codes.map((code) =>
+          reason(code, decisionCandidate.source_refs, trustedIds),
+        );
         return {
           id: projected.product_version_id,
           code: projected.product_code,
@@ -3231,9 +3251,7 @@ function buildValidatedOutcome(
           ...(projected.tagline ? { tagline: projected.tagline } : {}),
           legal: {
             status: "SUPPORTED" as const,
-            reasons: decisionCandidate.reason_codes.map((code) =>
-              reason(code, decisionCandidate.source_refs, trustedIds),
-            ),
+            reasons: decisionReasons,
           },
           operational: {
             status: operationalStatus(operational.status),
@@ -3251,9 +3269,7 @@ function buildValidatedOutcome(
               reason(service.reason_code, service.source_refs, trustedIds),
             ],
           },
-          decisionReasons: decisionCandidate.reason_codes.map((code) =>
-            reason(code, decisionCandidate.source_refs, trustedIds),
-          ),
+          decisionReasons,
           ...(projected.product_code === "E33F" && depositNote
             ? {
                 notes: [

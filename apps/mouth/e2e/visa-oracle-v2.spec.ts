@@ -1,6 +1,6 @@
 import {
-  FRONTEND_EMITTED_FACT_COUNT,
-  ORDERED_ROLLOUT_OPTIONAL_PATHS,
+  ALWAYS_EMITTED_FACT_COUNT,
+  CONDITIONALLY_EMITTED_FACT_PATHS,
 } from "../src/lib/api/applicant-fact-paths";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -233,8 +233,8 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       // The wire carries every backend fact path. Ordered-rollout omissions
       // are represented by the shared set, which E28A Step B empties.
       const sentKeys = Object.keys(body.facts ?? {});
-      expect(sentKeys).toHaveLength(FRONTEND_EMITTED_FACT_COUNT);
-      for (const rolloutPath of ORDERED_ROLLOUT_OPTIONAL_PATHS) {
+      expect(sentKeys).toHaveLength(ALWAYS_EMITTED_FACT_COUNT);
+      for (const rolloutPath of CONDITIONALLY_EMITTED_FACT_PATHS) {
         expect(sentKeys).not.toContain(rolloutPath);
       }
 

@@ -17,6 +17,7 @@ import {
   hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   type CategoryKey,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
 import type { InterviewAssumption } from "./outcome-view-model";
@@ -921,10 +922,9 @@ export const D12_MAX_STAY_DAYS = 360;
  *   seq-21: an explorer answering "no" to all of them ends NO_SUPPORTED_PATH
  *   on `D12_NOT_CONVERTIBLE`, never NEEDS_INPUT.
  *
- * `work_indonesia_compensation` and `entry_pattern` are not asked here:
- * the rules that read them (`hf.d2.indonesia-source-compensation`, the
- * `el.d1/d2` entry rules) cover BUSINESS_MEETINGS or TOURISM, never
- * INVESTMENT.
+ * Offshore explorers also report local pay and their entry pattern. The
+ * visit rules use those answers to distinguish the single-entry C12 and
+ * multiple-entry D12, and to exclude locally paid activity.
  */
 function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
   const staysBeyondD12 =
@@ -947,6 +947,8 @@ function businessExplorerQuestionIds(facts: OracleFacts): readonly string[] {
     "business_sponsor_confirmed",
     ...(facts.in_indonesia === "no" ? ["wants_onshore_conversion"] : []),
     "stay_days",
+    "work_indonesia_compensation",
+    "entry_pattern",
     ...investorFacts,
   ];
 }
@@ -1280,7 +1282,7 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
     ];
   }
 
-  if (category === "business" && facts.business_activity === "exploring") {
+  if (isPreinvestmentBusinessVisit(facts)) {
     return businessExplorerQuestionIds(facts);
   }
 

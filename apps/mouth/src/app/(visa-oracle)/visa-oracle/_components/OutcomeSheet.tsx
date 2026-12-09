@@ -22,6 +22,7 @@ import {
   questionPromptI18nKey,
   transitionalPermitCheck,
   transitionalPermitQuestion,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
@@ -1042,10 +1043,18 @@ export function OutcomeSheet({
   const noPathWithoutAlternative = isNoPathWithoutDoors(outcome);
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
+  const paidSurvey =
+    isPreinvestmentBusinessVisit(facts) &&
+    facts.work_indonesia_compensation === "yes";
+  const showWorkAssessment =
+    paidSurvey &&
+    (outcome.state === "NEEDS_INPUT" || outcome.state === "NO_SUPPORTED_PATH");
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
       ? outcome.missingInputs.filter((input) => {
+          if (paidSurvey && input.questionId === "sponsor_category")
+            return false;
           if (input.questionId) return true;
           const message = localized(input.message, language);
           if (fallbackMessages.has(message)) return false;
@@ -1255,6 +1264,21 @@ export function OutcomeSheet({
           </section>
         )}
 
+      {showWorkAssessment && (
+        <section>
+          <p>{translate(language, "outcome.preinvestment_local_pay")}</p>
+          {onSelectCategory && (
+            <button
+              type="button"
+              className="oracle-question__back"
+              onClick={() => onSelectCategory("work")}
+            >
+              {translate(language, "q.category.opt.work")}
+            </button>
+          )}
+        </section>
+      )}
+
       {outcome.state === "NO_SUPPORTED_PATH" && (
         <section>
           {noPathWithoutAlternative && bridgeGuidance}
@@ -1267,7 +1291,7 @@ export function OutcomeSheet({
             outcome.noPathReasons.some(
               (reason) => reason.code === "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
             ) && <p>{translate(language, referralPreparation(facts))}</p>}
-          {!noPathWithoutAlternative && (
+          {!showWorkAssessment && !noPathWithoutAlternative && (
             <p>{translate(language, "outcome.no_path_body")}</p>
           )}
           {/* ENDING-ROUND E5 (extended): `noPathReasons` is built by the SAME
@@ -1286,7 +1310,7 @@ export function OutcomeSheet({
           {social && !noPathWithoutAlternative && (
             <SocialActivityReview language={language} check={social} />
           )}
-          {outcome.alternatives.length > 0 && (
+          {!showWorkAssessment && outcome.alternatives.length > 0 && (
             <>
               <h2 className="oracle-outcome__section-title">
                 {translate(language, "outcome.alternatives_title")}
@@ -1392,55 +1416,58 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "NEEDS_INPUT" && (
-        <section>
-          <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
-          <ul className="oracle-action-list">
-            {visibleMissingInputs.map((input) => {
-              const hint = evidenceHint(input.questionId);
-              return (
-                <li key={input.code}>
-                  <span>
-                    {hint
-                      ? translate(language, hint)
-                      : localized(input.message, language)}
-                  </span>
-                  {/* A never-asked question is ANSWERED, not edited: the
+      {outcome.state === "NEEDS_INPUT" &&
+        (!showWorkAssessment || visibleMissingInputs.length > 0) && (
+          <section>
+            <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
+            <ul className="oracle-action-list">
+              {visibleMissingInputs.map((input) => {
+                const hint = evidenceHint(input.questionId);
+                return (
+                  <li key={input.code}>
+                    <span>
+                      {hint
+                        ? translate(language, hint)
+                        : localized(input.message, language)}
+                    </span>
+                    {/* A never-asked question is ANSWERED, not edited: the
                     interview appends it and keeps everything already
                     given. An already-asked one keeps the pre-existing
                     Edit, which truncates back to it. Never both. */}
-                  {input.questionId &&
-                    !hint &&
-                    (input.followUp
-                      ? onAskMissingInput && (
-                          <button
-                            type="button"
-                            className="oracle-confirmation__edit"
-                            onClick={() => onAskMissingInput(input.questionId!)}
-                          >
-                            {translate(
-                              language,
-                              "outcome.answer_missing_input",
-                            )}
-                          </button>
-                        )
-                      : onEditMissingInput && (
-                          <button
-                            type="button"
-                            className="oracle-confirmation__edit"
-                            onClick={() =>
-                              onEditMissingInput(input.questionId!)
-                            }
-                          >
-                            {translate(language, "confirmation.edit")}
-                          </button>
-                        ))}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+                    {input.questionId &&
+                      !hint &&
+                      (input.followUp
+                        ? onAskMissingInput && (
+                            <button
+                              type="button"
+                              className="oracle-confirmation__edit"
+                              onClick={() =>
+                                onAskMissingInput(input.questionId!)
+                              }
+                            >
+                              {translate(
+                                language,
+                                "outcome.answer_missing_input",
+                              )}
+                            </button>
+                          )
+                        : onEditMissingInput && (
+                            <button
+                              type="button"
+                              className="oracle-confirmation__edit"
+                              onClick={() =>
+                                onEditMissingInput(input.questionId!)
+                              }
+                            >
+                              {translate(language, "confirmation.edit")}
+                            </button>
+                          ))}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
       {outcome.state === "HUMAN_REVIEW_REQUIRED" && (
         <section>

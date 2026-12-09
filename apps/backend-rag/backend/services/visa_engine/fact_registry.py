@@ -330,6 +330,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
             }
         ),
     ),
+    _spec(FactPath.INTENT_PREINVESTMENT_SURVEY, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.INTENT_STAY_DAYS, FactValueKind.INTEGER, "non_negative_integer"),
     _spec(
         FactPath.INTENT_DESIRED_ENTRY_DATE, FactValueKind.STRING, "date", value_format="date"

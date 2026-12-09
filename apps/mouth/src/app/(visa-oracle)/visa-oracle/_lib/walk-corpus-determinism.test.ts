@@ -169,7 +169,8 @@ import { DEFAULT_OUT_DIR } from "../../../../../scripts/visa-oracle/generate-wal
  * Seq-36 retains the 180-day initial-allowance witness and moves the first
  * beyond-maximum witness to 361 after the approved 180-day extension.
  */
-const EXPECTED_WALK_COUNT = 183;
+// The mixed survey and meetings answer adds one explicit single-entry walk.
+const EXPECTED_WALK_COUNT = 184;
 
 function jsonFilesIn(dir: string): string[] {
   return readdirSync(dir)

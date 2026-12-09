@@ -11,6 +11,7 @@ import {
   QUESTIONS,
   STAY_PERMIT_CODES,
   type CategoryKey,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
 import type {
@@ -355,14 +356,12 @@ export function mapPurposes(facts: OracleFacts): FactValue<Purpose[]> {
   if (category === "other" && facts.other_purpose === "transit") {
     return known(["TRANSIT"]);
   }
-  // W-VO-Q item 7 (owner ruling 2026-09-14): a business visitor exploring
-  // whether to invest or open a business declares INVESTMENT, ALONE. Joined
-  // with BUSINESS_MEETINGS it would reach no D12 at all: `hit_policy.
-  // eligibility = COVER_ALL_DECLARED_PURPOSES`, and D12's catalogue
-  // coverage (INVESTMENT/TOURISM/FAMILY) does not include BUSINESS_MEETINGS
-  // — measured on seq-20 and seq-21, the pair names only C2 or nothing.
-  if (category === "business" && facts.business_activity === "exploring") {
-    return known(["INVESTMENT"]);
+  // The engine checks a visa against every declared purpose. Include meetings
+  // only when the applicant explicitly combines them with field surveys.
+  if (isPreinvestmentBusinessVisit(facts)) {
+    return facts.business_activity === "exploring_meetings"
+      ? known(["INVESTMENT", "BUSINESS_MEETINGS"])
+      : known(["INVESTMENT"]);
   }
   const purpose = CATEGORY_TO_PURPOSE[category];
   return purpose === undefined ? unknownFact(NOT_APPLICABLE) : known([purpose]);
@@ -498,7 +497,13 @@ export const ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS = {
   // `exploring` added (W-VO-Q item 7): it maps to INVESTMENT (`mapPurposes`),
   // which `el.d12-*` and `el.c2.business` decide off facts the explorer
   // sequence asks (`businessExplorerQuestionIds`, flow.ts).
-  business_activity: ["meetings", "negotiation", "conference", "exploring"],
+  business_activity: [
+    "meetings",
+    "negotiation",
+    "conference",
+    "exploring",
+    "exploring_meetings",
+  ],
   // `property`/`bank_deposit` added (PR-D3, D3-1): `mapPurposes` now routes
   // both to SECOND_HOME alone, and `el.e33.property-basis`/`el.e33.
   // deposit-basis` decide E33 off the Second Home facts the interview
@@ -969,6 +974,7 @@ export const PRODUCT_CODES = [
   "C1",
   "C2",
   "C6",
+  "C12",
   "D1",
   "D2",
   "D12",
@@ -1077,6 +1083,9 @@ export function mapOracleFactsToApplicantFacts(
     "intent.stay_days": mapStayDays(facts),
     "intent.desired_entry_date": unknownFact(NOT_ASKED),
     "intent.entry_pattern": enumFact(facts.entry_pattern, ENTRY_PATTERNS),
+    ...(isPreinvestmentBusinessVisit(facts)
+      ? { "intent.preinvestment_survey": known(true) }
+      : {}),
     "intent.requested_product_code": mapRequestedProductCode(
       facts,
       options.collectedAt,
@@ -1180,11 +1189,15 @@ export function mapOracleFactsToApplicantFacts(
         : booleanFact(facts.family_spouse_application_support_confirmed),
     "family.sponsor_confirmed": isTransitionalStay(facts)
       ? unknownFact(NOT_ASKED)
-      : pairedBooleanFact(
-          facts.family_sponsor_confirmed,
-          facts.business_sponsor_confirmed,
-          facts.retirement_penjamin_confirmed,
-        ),
+      : isPreinvestmentBusinessVisit(facts) &&
+          facts.business_sponsor_confirmed === "yes" &&
+          facts.sponsor_category === "NONE"
+        ? unknownFact(CONFLICTING)
+        : pairedBooleanFact(
+            facts.family_sponsor_confirmed,
+            facts.business_sponsor_confirmed,
+            facts.retirement_penjamin_confirmed,
+          ),
     "study.level": enumFact(facts.study_level, STUDY_LEVELS),
     "study.admission_confirmed": booleanFact(facts.study_admission_confirmed),
     "study.sponsor_confirmed": booleanFact(facts.study_sponsor_confirmed),
