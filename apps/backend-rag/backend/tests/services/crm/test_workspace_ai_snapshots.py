@@ -690,6 +690,9 @@ def test_auto_approve_policy_does_not_flag_text_without_an_amount(detail: str) -
     assert not _amount_blocked(detail)
 
 
+_LINEAR_TIME_CPU_BUDGET_SECONDS = 5.0
+
+
 @pytest.mark.parametrize(
     "detail",
     [
@@ -724,9 +727,16 @@ def test_auto_approve_policy_does_not_flag_text_without_an_amount(detail: str) -
     ],
 )
 def test_a_long_run_of_digits_is_judged_in_linear_time(detail: str) -> None:
-    started = time.perf_counter()
-    _amount_blocked(detail)
-    assert time.perf_counter() - started < 1.0
+    # Idle cost is <0.1 s; a super-linear pattern needs minutes on 100k characters.
+    # CPU time (not wall time) with the best of three runs keeps a loaded runner's
+    # scheduling stalls out of the measure, so the bound can sit far above the
+    # idle cost and still far below what any quadratic pattern costs.
+    best = float("inf")
+    for _ in range(3):
+        started = time.process_time()
+        _amount_blocked(detail)
+        best = min(best, time.process_time() - started)
+    assert best < _LINEAR_TIME_CPU_BUDGET_SECONDS
 
 
 @pytest.mark.parametrize(
