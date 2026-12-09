@@ -6,6 +6,7 @@ import {
   periodLabel,
   periodOptions,
   practiceState,
+  primaryDuty,
   unitOfKey,
 } from "./practice-periods";
 
@@ -262,5 +263,24 @@ describe("a claim's filing day", () => {
     expect(
       parsePracticePeriodsRead(read([claim({ discharged_on: "2026-11-30" })])),
     ).not.toBeNull();
+  });
+});
+
+describe("primaryDuty", () => {
+  const d = (key: string, unit: "month" | "quarter" | "year") => ({ key, unit });
+  it("takes the month before the quarter before the year", () => {
+    expect(primaryDuty([d("a", "year"), d("b", "quarter"), d("c", "month")])?.key).toBe("c");
+    expect(primaryDuty([d("a", "year"), d("b", "quarter")])?.key).toBe("b");
+  });
+  it("takes the first key when the unit is the same", () => {
+    expect(primaryDuty([d("z", "month"), d("m", "month")])?.key).toBe("m");
+  });
+  it("gives null for no duty and accepts a desk duty list", () => {
+    expect(primaryDuty([])).toBeNull();
+    const kinds = [
+      { key: "x", label: "X", unit: "year" as const, open_types: [] },
+      { key: "y", label: "Y", unit: "month" as const, open_types: [] },
+    ];
+    expect(primaryDuty(kinds)?.label).toBe("Y");
   });
 });

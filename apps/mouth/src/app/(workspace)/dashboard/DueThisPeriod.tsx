@@ -48,9 +48,9 @@ const ASSIGNEE =
   "Assign the proposal's consultant or an active member of the tax team.";
 const INACTIVE = "This company is inactive: nothing can be opened for it.";
 
-const BUTTON =
+export const BUTTON =
   "min-h-11 md:min-h-8 focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
-const FIELD =
+export const FIELD =
   "w-full max-w-[320px] border border-[var(--line-control)] bg-[var(--bz-card)] px-2 py-1.5 text-[12px] text-[var(--tx-pure)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
 export const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 
@@ -61,14 +61,14 @@ type FocusTarget =
   | { to: "heading" };
 
 /** What the person is told, whether to read again, and whether the form keeps its request id. */
-interface Said {
+export interface Said {
   message: string;
   reread: boolean;
   holder: number | null;
   freshId: boolean;
 }
 
-function say(err: unknown, fallback: string): Said {
+export function say(err: unknown, fallback: string): Said {
   const refusal = refusalOf(err);
   const base = {
     message: fallback,
@@ -585,7 +585,7 @@ interface EditorProps {
   onCancel: () => void;
 }
 
-function Refusal({
+export function Refusal({
   text,
   holder,
 }: {
