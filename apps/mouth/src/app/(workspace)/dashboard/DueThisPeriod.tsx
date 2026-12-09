@@ -112,7 +112,10 @@ const labelOf = (p: DutyProposal) => `${p.title} · ${companyOf(p)}`;
 function clientOf(p: DutyProposal): { id: number; name: string } {
   const entry =
     p.clients.find((c) => c.client_id === p.client_id) ?? p.clients[0];
-  return { id: entry.client_id, name: entry.client_name ?? `Client #${entry.client_id}` };
+  return {
+    id: entry.client_id,
+    name: entry.client_name ?? `Client #${entry.client_id}`,
+  };
 }
 
 const consultantOf = (p: DutyProposal) =>
@@ -936,7 +939,7 @@ function DecideEditor({
             company_id: proposal.company_id,
             duty_key: proposal.duty_key,
             period_key: proposal.period_key,
-            decision,
+            decision: stop ? "stop_from" : "not_needed",
             reason: trimmed,
             request_id: requestId,
           }),
@@ -1016,10 +1019,7 @@ function DecideEditor({
       <Refusal text={refusal} holder={null} />
       {stop ? (
         <>
-          <p
-            id={effectIds[0]}
-            className="text-[12px] text-[var(--tx-pure)]"
-          >
+          <p id={effectIds[0]} className="text-[12px] text-[var(--tx-pure)]">
             {proposal.duty_label} of {companyOf(proposal)} will no longer be
             proposed from {proposal.period_label} on: this row and every later
             period leave the desk.

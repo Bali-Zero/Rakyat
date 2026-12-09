@@ -746,8 +746,13 @@ describe("stopEffect", () => {
     expect(stopEffect(all, all[2])).toEqual({ before: [], replacing: 2 });
     const none = [row("2026-12", { earlier_without_practice: 0 })];
     expect(stopEffect(none, none[0])).toEqual({ before: [], replacing: 0 });
-    const one = [row("2026-12", { earlier_without_practice: 1 }), row("2026-11")];
+    const one = [
+      row("2026-12", { earlier_without_practice: 1 }),
+      row("2026-11", { earlier_without_practice: 1 }),
+    ];
     expect(stopEffect(one, one[1]).replacing).toBe(1);
+    const few = [row("2026-12"), row("2026-11")];
+    expect(stopEffect(few, few[1]).replacing).toBe(2);
   });
 
   it("t3 ignores the rows of another company or duty", () => {
@@ -757,7 +762,7 @@ describe("stopEffect", () => {
       row("2026-10", { company_id: 8 }),
       row("2026-09", { duty_key: "other_duty" }),
     ];
-    expect(stopEffect(all, mine)).toEqual({ before: [], replacing: 2 });
+    expect(stopEffect(all, mine)).toEqual({ before: [], replacing: 1 });
   });
 
   it("t4 orders quarter and year keys", () => {

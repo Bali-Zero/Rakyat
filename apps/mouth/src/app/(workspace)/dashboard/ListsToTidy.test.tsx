@@ -1387,7 +1387,10 @@ describe("Set period: what the B3-8b signer asked to pin", () => {
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     const select = await company();
-    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
+    expect(optionTexts(select)).toEqual([
+      "Example One Ltd",
+      "Example Three Ltd",
+    ]);
     await act(async () =>
       old(subjectOf({ candidates: [cand(9, "Example Old Ltd")] })),
     );
@@ -1416,7 +1419,10 @@ describe("Set period: what the B3-8b signer asked to pin", () => {
     await act(async () =>
       old(subjectOf({ candidates: [cand(9, "Example Old Ltd")] })),
     );
-    expect(optionTexts(select)).toEqual(["Example One Ltd", "Example Three Ltd"]);
+    expect(optionTexts(select)).toEqual([
+      "Example One Ltd",
+      "Example Three Ltd",
+    ]);
     expect(select.value).toBe("7");
   });
 
@@ -1438,7 +1444,9 @@ describe("Set period: what the B3-8b signer asked to pin", () => {
       await lastClient.invalidateQueries();
     });
     await screen.findAllByTestId("without-period-row");
-    expect(screen.queryByRole("form", { name: "Set period of #11" })).toBeNull();
+    expect(
+      screen.queryByRole("form", { name: "Set period of #11" }),
+    ).toBeNull();
     expect(screen.getByRole("button", { name: LABEL })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -1453,15 +1461,19 @@ describe("Set period: what the B3-8b signer asked to pin", () => {
     ui(false);
     await openSet();
     await company();
-    const before = [gets("/subject-company"), gets("/api/crm/duties/companies")];
+    const before = [
+      gets("/subject-company"),
+      gets("/api/crm/duties/companies"),
+    ];
     expect(before).toEqual([1, 1]);
     const reads = deskGets();
     fireEvent.click(save());
     await waitFor(() => expect(deskGets()).toBe(reads + 1));
     await settle();
     expect(screen.queryByRole("form")).toBeNull();
-    expect([gets("/subject-company"), gets("/api/crm/duties/companies")]).toEqual(
-      before,
-    );
+    expect([
+      gets("/subject-company"),
+      gets("/api/crm/duties/companies"),
+    ]).toEqual(before);
   });
 });
