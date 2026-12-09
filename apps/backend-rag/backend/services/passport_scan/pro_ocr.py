@@ -30,7 +30,7 @@ from starlette.exceptions import HTTPException
 from backend.app.utils.crm_utils import extract_json_from_llm_response
 from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
-from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
+from backend.services.passport_scan.prompt import PASSPORT_BIRTHPLACE_PROMPT, PASSPORT_OCR_PROMPT
 from backend.utils.passport_normalize import (
     mrz_check_digit,
     mrz_check_ok,
@@ -205,6 +205,38 @@ def _words(value: Any) -> str | None:
     return text if words and not set(words) <= _TEMPLATE_NAME_WORDS else None
 
 
+# Words of the data page's labels (several languages), of absence markers and of the prompt's
+# template: a birthplace made only of them, digits and punctuation is not a place. Best effort:
+# no list names every way a model says "absent", so this filter is not a safety gate. The value
+# the birthplace call reads is a proposal a person confirms; the main scan writes one only into
+# an empty birthplace, and a person corrects a wrong one on the client page.
+_NOT_A_PLACE_WORDS = frozenset(
+    (
+        # labels
+        "PLACE BIRTH BIRTHPLACE PL OF DATE ISSUE GIVEN NAME NAMES SURNAME NATIONALITY LIEU DE"
+        " NAISSANCE NAISS LUGAR NACIMIENTO NAC LUOGO DI NASCITA NASC GEBURTSORT TEMPAT LAHIR"
+        " LOCAL NASCIMENTO GEBOORTEPLAATS МЕСТО РОЖДЕНИЯ"
+        # absence markers
+        " N A NA NIL NONE NULL NO NOT DATA UNKNOWN UNSPECIFIED ILLEGIBLE UNREADABLE UNAVAILABLE"
+        " UNCLEAR KNOWN RECORDED SPECIFIED STATED AVAILABLE SHOWN PRINTED APPLICABLE INDICATED"
+        " VISIBLE FOUND LEGIBLE PROVIDED READABLE CLEAR PRESENT ABSENT MISSING BLANK EMPTY"
+        # the prompt's template
+        " CITY COUNTRY CODE"
+    ).split()
+)
+
+
+def _place(value: Any) -> str | None:
+    """A birthplace Qwen read: a string, not a placeholder, with a letter word that is not a
+    label, absence marker or template word ("9. Place of birth", "Not provided" are not places).
+    Best effort, see _NOT_A_PLACE_WORDS."""
+    text = _text(value)
+    if text is None:
+        return None
+    words = (w for w in re.findall(r"[^\W\d_]+", text.upper()) if any(c.isalpha() for c in w))
+    return text.strip() if any(w not in _NOT_A_PLACE_WORDS for w in words) else None
+
+
 def _clean_number(raw: Any) -> str | None:
     if isinstance(raw, int) and not isinstance(raw, bool):
         raw = str(raw)
@@ -243,13 +275,14 @@ def _qwen_passport_number(fields: dict[str, Any]) -> str | None:
     return number if any(identity) else None
 
 
-async def _qwen(img: bytes) -> dict[str, Any] | None:
-    """Fields, None when Qwen answered but nothing was readable; raises QwenUnavailable."""
+async def _ask_qwen(img: bytes, prompt: str) -> Any:
+    """The parsed JSON Qwen answered to the prompt; None on a rejected image or an
+    unparseable answer; raises QwenUnavailable."""
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
     model = os.environ.get("PASSPORT_OCR_QWEN_MODEL", "qwen2.5vl:7b")
     payload = {
         "model": model,
-        "prompt": PASSPORT_OCR_PROMPT,
+        "prompt": prompt,
         "images": [base64.b64encode(img).decode()],
         "stream": False,
         "options": {"temperature": 0.1, "num_predict": 2000},
@@ -267,27 +300,30 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
         logger.warning("passport_ocr qwen http=%s", resp.status_code)
         raise QwenUnavailable(f"http {resp.status_code}")
     try:
-        parsed = extract_json_from_llm_response(resp.json().get("response", ""))
+        return extract_json_from_llm_response(resp.json().get("response", ""))
     except Exception as exc:
         logger.warning("passport_ocr qwen unparseable: %s", type(exc).__name__)
         return None
+
+
+async def _qwen(img: bytes) -> dict[str, Any] | None:
+    """Fields, None when Qwen answered but nothing was readable; raises QwenUnavailable."""
+    parsed = await _ask_qwen(img, PASSPORT_OCR_PROMPT)
     number = _qwen_passport_number(parsed) if isinstance(parsed, dict) else None
     if number is None:
         logger.info("passport_ocr qwen answer below the passport minimum")
         return None
     answer = {
-        k: (_words(v) if k in _QWEN_WORD_FIELDS else _text(v)) if k in _QWEN_TEXT_FIELDS else v
+        k: (_place(v) if k == "birthplace" else _words(v) if k in _QWEN_WORD_FIELDS else _text(v))
+        if k in _QWEN_TEXT_FIELDS
+        else v
         for k, v in parsed.items()
     }
     return {**answer, "passport_number": number}
 
 
-async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
-    """Return (fields, engine), None when the engines ran and found nothing.
-
-    Raises QwenUnavailable when Apple Vision found no MRZ and Qwen was unreachable.
-    """
-    started = time.monotonic()
+async def _prepare_image(image: bytes, mime_type: str) -> bytes | None:
+    """The bytes to read: page 1 rendered for a PDF, a HEIF as is, else a decodable image."""
     img = image
     if mime_type == "application/pdf" or image[:4] == b"%PDF":
         try:
@@ -308,6 +344,18 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
             return None
         if not decodable:
             return None
+    return img
+
+
+async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], str] | None:
+    """Return (fields, engine), None when the engines ran and found nothing.
+
+    Raises QwenUnavailable when Apple Vision found no MRZ and Qwen was unreachable.
+    """
+    started = time.monotonic()
+    img = await _prepare_image(image, mime_type)
+    if img is None:
+        return None
 
     if apple_vision_ocr.available():
         try:
@@ -330,6 +378,25 @@ async def read_passport(image: bytes, mime_type: str) -> tuple[dict[str, Any], s
         return fields, "qwen"
     logger.info("passport_ocr unreadable ms=%d", (time.monotonic() - started) * 1000)
     return None
+
+
+async def read_birthplace(image: bytes, mime_type: str) -> str | None:
+    """The birthplace printed on the data page, read by Qwen alone; None when unreadable.
+
+    Raises QwenUnavailable when Qwen is unreachable. Only timing is logged, never the value.
+    """
+    started = time.monotonic()
+    img = await _prepare_image(image, mime_type)
+    value = None
+    if img is not None:
+        parsed = await _ask_qwen(img, PASSPORT_BIRTHPLACE_PROMPT)
+        value = _place(parsed.get("birthplace")) if isinstance(parsed, dict) else None
+    logger.info(
+        "passport_ocr birthplace found=%s ms=%d",
+        value is not None,
+        (time.monotonic() - started) * 1000,
+    )
+    return value
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -425,14 +492,34 @@ async def health() -> dict[str, Any]:
     return {"ok": True, "apple_vision": apple_vision_ocr.available()}
 
 
-@app.post("/v1/passport-ocr")
-async def passport_ocr(body: PassportOcrRequest):
+def _decode_image(body: PassportOcrRequest) -> bytes | None:
     raw = body.image_base64
     if "," in raw:
         raw = raw.split(",", 1)[1]
     try:
-        image = base64.b64decode(raw, validate=True)
+        return base64.b64decode(raw, validate=True)
     except (binascii.Error, ValueError):
+        return None
+
+
+@app.post("/v1/passport-birthplace")
+async def passport_birthplace(body: PassportOcrRequest):
+    image = _decode_image(body)
+    if image is None:
+        return JSONResponse({"ok": False, "error": "invalid_base64"}, status_code=400)
+    try:
+        birthplace = await read_birthplace(image, body.mime_type)
+    except QwenUnavailable:
+        return JSONResponse({"ok": False, "error": "ocr_unavailable"}, status_code=503)
+    if birthplace is None:
+        return JSONResponse({"ok": False, "error": "unreadable"}, status_code=422)
+    return {"ok": True, "birthplace": birthplace}
+
+
+@app.post("/v1/passport-ocr")
+async def passport_ocr(body: PassportOcrRequest):
+    image = _decode_image(body)
+    if image is None:
         return JSONResponse({"ok": False, "error": "invalid_base64"}, status_code=400)
 
     try:

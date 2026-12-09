@@ -1058,3 +1058,214 @@ def test_nib_extract_response_defaults():
 
     r = NibExtractResponse(success=True)
     assert r.nib is None
+
+
+# ============================================================
+# Progressive birthplace: pending flag, no overwrite, second endpoint
+# ============================================================
+
+_MRZ_FIELDS = {
+    "passport_number": "L898902C3",
+    "expiry_date": "2012-04-15",
+    "full_name": "Anna Maria Eriksson",
+    "gender": "F",
+    "date_of_birth": "1974-08-12",
+    "nationality": "UTO",
+    "confidence": 0.99,
+}
+
+
+def _pro_answer(engine, fields):
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"ok": True, "engine": engine, "fields": fields}
+    return AsyncMock(return_value=resp)
+
+
+async def _enhanced(pool, user, post, client_id=None):
+    from backend.app.routers.crm_clients_documents import (
+        PassportPreviewRequest,
+        extract_passport_enhanced,
+    )
+
+    request = PassportPreviewRequest(
+        image_base64=base64.b64encode(b"fake image").decode(), client_id=client_id
+    )
+    with (
+        patch("httpx.AsyncClient", _http_cls(post)),
+        patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_clients_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        return await extract_passport_enhanced(request=request, current_user=user, db_pool=pool)
+
+
+@pytest.fixture
+def pro_env(monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_URL", "https://pro.example.test")
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "tok")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("engine", "fields", "pending"),
+    [
+        ("apple_vision_mrz", {**_MRZ_FIELDS, "birthplace": None}, True),
+        ("apple_vision_mrz", {**_MRZ_FIELDS, "birthplace": "ZENITH"}, False),
+        ("qwen", {**_MRZ_FIELDS, "birthplace": None}, False),
+        ("qwen", {**_MRZ_FIELDS, "birthplace": "ZENITH"}, False),
+    ],
+)
+async def test_birthplace_pending_flag(
+    mock_db_pool, mock_current_user, pro_env, engine, fields, pending
+):
+    result = await _enhanced(mock_db_pool, mock_current_user, _pro_answer(engine, fields))
+    assert result.success is True
+    assert result.birthplace_pending is pending
+
+
+@pytest.mark.asyncio
+async def test_persist_mode_never_overwrites_an_existing_birthplace(
+    mock_db_pool, mock_current_user, pro_env
+):
+    conn = mock_db_pool._mock_conn
+    conn.fetchrow.return_value = {"full_name": "Anna Maria Eriksson"}
+    fields = {**_MRZ_FIELDS, "birthplace": "ZENITH"}
+    result = await _enhanced(
+        mock_db_pool, mock_current_user, _pro_answer("qwen", fields), client_id=7
+    )
+    assert result.success is True
+    sql, *args = conn.execute.call_args.args
+    # params: ocr json, number, expiry, gender, dob, birthplace, nationality, client id
+    assert len(args) == 8
+    assert args[5] == "ZENITH" and args[6] == "Uto" and args[7] == 7
+    assert "birthplace = COALESCE(NULLIF(btrim(birthplace), ''), $6)" in sql
+    assert "nationality = $7" in sql and "WHERE id = $8" in sql
+    assert sql.index("passport_number = $2") < sql.index("birthplace = COALESCE")
+
+
+@pytest.mark.asyncio
+async def test_persist_mode_mrz_answer_does_not_touch_birthplace(
+    mock_db_pool, mock_current_user, pro_env
+):
+    conn = mock_db_pool._mock_conn
+    conn.fetchrow.return_value = {"full_name": "Anna Maria Eriksson"}
+    fields = {**_MRZ_FIELDS, "birthplace": None}
+    result = await _enhanced(
+        mock_db_pool, mock_current_user, _pro_answer("apple_vision_mrz", fields), client_id=7
+    )
+    assert result.birthplace_pending is True
+    assert "birthplace" not in conn.execute.call_args.args[0]
+
+
+async def _birthplace(user, post):
+    from backend.app.routers.crm_clients_documents import (
+        PassportBirthplaceRequest,
+        extract_passport_birthplace,
+    )
+
+    request = PassportBirthplaceRequest(image_base64=base64.b64encode(b"fake image").decode())
+    with patch("httpx.AsyncClient", _http_cls(post)):
+        return await extract_passport_birthplace(request=request, _current_user=user)
+
+
+def _bp_answer(status=200, body=None):
+    resp = MagicMock(status_code=status)
+    resp.json.return_value = body if body is not None else {"ok": True, "birthplace": "ZENITH"}
+    return AsyncMock(return_value=resp)
+
+
+def test_birthplace_endpoint_has_no_database_and_no_client_id():
+    """Owner rule 2026-12-10: the second call never writes; staff confirms the value."""
+    import inspect
+
+    from backend.app.routers.crm_clients_documents import (
+        PassportBirthplaceRequest,
+        PassportBirthplaceResponse,
+        extract_passport_birthplace,
+    )
+
+    assert list(inspect.signature(extract_passport_birthplace).parameters) == [
+        "request",
+        "_current_user",
+    ]
+    assert set(PassportBirthplaceRequest.model_fields) == {"image_base64", "mime_type"}
+    assert set(PassportBirthplaceResponse.model_fields) == {"success", "birthplace", "message"}
+    request = PassportBirthplaceRequest(image_base64="eA==", client_id=7)
+    assert "client_id" not in request.model_dump()
+
+
+def test_birthplace_route_needs_a_user():
+    from backend.app.dependencies import get_current_user
+    from backend.app.routers.crm_clients_documents import router
+
+    route = next(r for r in router.routes if r.path.endswith("/extract-passport-birthplace"))
+    assert route.methods == {"POST"}
+    assert [d.call for d in route.dependant.dependencies] == [get_current_user]
+
+
+@pytest.mark.asyncio
+async def test_birthplace_returns_the_value(mock_current_user, pro_env):
+    post = _bp_answer(body={"ok": True, "birthplace": "  ZENITH  "})
+    result = await _birthplace(mock_current_user, post)
+    assert (result.success, result.birthplace, result.message) == (True, "ZENITH", None)
+    assert post.call_args.args[0] == "https://pro.example.test/v1/passport-birthplace"
+    assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer tok"}
+    assert post.call_args.kwargs["json"] == {
+        "image_base64": base64.b64encode(b"fake image").decode(),
+        "mime_type": "image/jpeg",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"ok": False, "birthplace": "ZENITH"},
+        {"ok": "yes", "birthplace": "ZENITH"},
+        {"ok": True, "birthplace": "   "},
+        {"ok": True, "birthplace": 42},
+        {"ok": True},
+        ["ZENITH"],
+    ],
+)
+async def test_birthplace_odd_pro_answers_are_unavailable(mock_current_user, pro_env, body):
+    result = await _birthplace(mock_current_user, _bp_answer(body=body))
+    assert (result.success, result.birthplace) == (False, None)
+    assert result.message == "Birthplace OCR unavailable"
+
+
+@pytest.mark.asyncio
+async def test_birthplace_pro_answer_that_is_not_json(mock_current_user, pro_env):
+    resp = MagicMock(status_code=200)
+    resp.json.side_effect = ValueError("not json")
+    result = await _birthplace(mock_current_user, AsyncMock(return_value=resp))
+    assert (result.success, result.message) == (False, "Birthplace OCR unavailable")
+
+
+@pytest.mark.asyncio
+async def test_birthplace_pro_422_is_not_readable(mock_current_user, pro_env):
+    post = _bp_answer(422, {"ok": False, "error": "unreadable"})
+    result = await _birthplace(mock_current_user, post)
+    assert result.success is False and result.birthplace is None
+    assert result.message == "The birthplace could not be read from this image"
+
+
+@pytest.mark.asyncio
+async def test_birthplace_pro_503_and_unreachable_are_failures(mock_current_user, pro_env, caplog):
+    result = await _birthplace(mock_current_user, _bp_answer(503, {}))
+    assert (result.success, result.message) == (False, "Birthplace OCR unavailable")
+    secret = "SYNTHETIC-TRANSPORT-DETAIL-4711"
+    with caplog.at_level("DEBUG"):
+        result = await _birthplace(mock_current_user, AsyncMock(side_effect=RuntimeError(secret)))
+    assert (result.success, result.message) == (False, "Birthplace OCR unreachable")
+    assert secret not in result.model_dump_json()
+    assert secret not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_birthplace_not_configured(mock_current_user, monkeypatch):
+    monkeypatch.delenv("PASSPORT_OCR_URL", raising=False)
+    monkeypatch.delenv("PASSPORT_OCR_TOKEN", raising=False)
+    post = _bp_answer()
+    result = await _birthplace(mock_current_user, post)
+    assert (result.success, result.message) == (False, "Birthplace OCR not configured")
+    post.assert_not_called()
