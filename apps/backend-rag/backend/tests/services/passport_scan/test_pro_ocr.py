@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.services.passport_scan import pro_ocr
-from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
+from backend.services.passport_scan.prompt import PASSPORT_BIRTHPLACE_PROMPT, PASSPORT_OCR_PROMPT
 from backend.utils.passport_normalize import mrz_check_digit
 
 
@@ -787,3 +787,100 @@ def test_invalid_base64_400(client, monkeypatch):
         headers={"Authorization": "Bearer secret"},
     )
     assert r.status_code == 400
+
+
+# --- birthplace-only read -----------------------------------------------------
+
+
+def test_every_birthplace_template_value_is_refused():
+    from backend.app.utils.crm_utils import extract_json_from_llm_response
+
+    template = extract_json_from_llm_response(PASSPORT_BIRTHPLACE_PROMPT)
+    assert list(template) == ["birthplace"]
+    assert pro_ocr._text(template["birthplace"]) is None
+
+
+async def test_read_birthplace_keeps_a_printed_value(monkeypatch):
+    _qwen_answers(monkeypatch, '{"birthplace": "ZENITH"}')
+    assert await pro_ocr.read_birthplace(IMG, "image/jpeg") == "ZENITH"
+
+
+async def test_read_birthplace_sends_the_birthplace_prompt(monkeypatch):
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"response": '{"birthplace": "ZENITH"}'}
+    post = AsyncMock(return_value=resp)
+    _fake_qwen(monkeypatch, post)
+    await pro_ocr.read_birthplace(IMG, "image/jpeg")
+    assert post.call_args.kwargs["json"]["prompt"] == PASSPORT_BIRTHPLACE_PROMPT
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"birthplace": null}',
+        '{"birthplace": "null"}',
+        '{"birthplace": "..."}',
+        '{"birthplace": "CITY, COUNTRY"}',
+        '{"birthplace": "<<<<"}',
+        '{"birthplace": "12345"}',
+        '{"birthplace": 42}',
+        '{"birthplace": ["ZENITH"]}',
+        '{"other": "ZENITH"}',
+        "no passport here",
+    ],
+)
+async def test_read_birthplace_refuses_non_values(monkeypatch, answer):
+    _qwen_answers(monkeypatch, answer)
+    assert await pro_ocr.read_birthplace(IMG, "image/jpeg") is None
+
+
+async def test_read_birthplace_qwen_transport_error_raises(monkeypatch):
+    _fake_qwen(monkeypatch, AsyncMock(side_effect=RuntimeError("down")))
+    with pytest.raises(pro_ocr.QwenUnavailable):
+        await pro_ocr.read_birthplace(IMG, "image/jpeg")
+
+
+async def test_read_birthplace_corrupt_image_skips_qwen(monkeypatch):
+    post = AsyncMock()
+    _fake_qwen(monkeypatch, post)
+    assert await pro_ocr.read_birthplace(b"not an image", "image/jpeg") is None
+    post.assert_not_called()
+
+
+async def test_read_birthplace_pdf_goes_through_the_render_helper(monkeypatch):
+    render = AsyncMock(return_value=IMG)
+    monkeypatch.setattr(pro_ocr, "_pdf_first_page_png", render)
+    _qwen_answers(monkeypatch, '{"birthplace": "ZENITH"}')
+    assert await pro_ocr.read_birthplace(b"%PDF-1.4 x", "application/pdf") == "ZENITH"
+    render.assert_awaited_once()
+
+
+def test_birthplace_endpoint_200_422_503(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    h = {"Authorization": "Bearer secret"}
+    monkeypatch.setattr(pro_ocr, "read_birthplace", AsyncMock(return_value="ZENITH"))
+    r = client.post("/v1/passport-birthplace", json=BODY, headers=h)
+    assert r.status_code == 200 and r.json() == {"ok": True, "birthplace": "ZENITH"}
+    monkeypatch.setattr(pro_ocr, "read_birthplace", AsyncMock(return_value=None))
+    r = client.post("/v1/passport-birthplace", json=BODY, headers=h)
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+    monkeypatch.setattr(
+        pro_ocr, "read_birthplace", AsyncMock(side_effect=pro_ocr.QwenUnavailable("x"))
+    )
+    r = client.post("/v1/passport-birthplace", json=BODY, headers=h)
+    assert r.status_code == 503 and r.json() == {"ok": False, "error": "ocr_unavailable"}
+
+
+def test_birthplace_endpoint_invalid_base64_400(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    body = {"image_base64": "***not base64***", "mime_type": "image/jpeg"}
+    h = {"Authorization": "Bearer secret"}
+    r = client.post("/v1/passport-birthplace", json=body, headers=h)
+    assert r.status_code == 400 and r.json() == {"ok": False, "error": "invalid_base64"}
+
+
+def test_birthplace_endpoint_needs_the_token(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    assert client.post("/v1/passport-birthplace", json=BODY).status_code == 401
+    r = client.post("/v1/passport-birthplace", json=BODY, headers={"Authorization": "Bearer no"})
+    assert r.status_code == 401

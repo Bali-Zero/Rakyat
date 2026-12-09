@@ -159,6 +159,8 @@ class PassportPreviewResponse(BaseModel):
     name_match: bool | None = None
     warnings: list[str] = []
     message: str | None = None
+    # The MRZ answer has no birthplace: the front end then asks /extract-passport-birthplace.
+    birthplace_pending: bool = False
 
 
 @router.post("/extract-passport-enhanced", response_model=PassportPreviewResponse)
@@ -190,6 +192,7 @@ async def extract_passport_enhanced(
     # Ollama URL: local Pro (H24) or configurable via env
     OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
     OLLAMA_VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
+    pro_mrz_answer = False
 
     try:
         # Persist mode: RBAC check + client lookup
@@ -246,6 +249,7 @@ async def extract_passport_enhanced(
                 if pro_body.get("ok"):
                     response_text = json.dumps(pro_body["fields"])
                     ollama_ok = True
+                    pro_mrz_answer = pro_body.get("engine") == "apple_vision_mrz"
                     logger.info("Passport OCR via Pro: engine=%s", pro_body.get("engine"))
                 elif pro_response.status_code == 422:
                     # Pro read the image and found no passport data: say so, do not
@@ -352,9 +356,12 @@ async def extract_passport_enhanced(
                     extra={"raw_expiry": str(expiry)[:32]},
                 )
 
+        birthplace_pending = pro_mrz_answer and not extracted.get("birthplace")
+
         # Preview mode — return without persisting
         if request.client_id is None:
             return PassportPreviewResponse(
+                birthplace_pending=birthplace_pending,
                 success=bool(extracted),
                 confidence=extracted.get("confidence", 0.0) if extracted else 0.0,
                 full_name=extracted.get("full_name") if extracted else None,
@@ -440,7 +447,10 @@ async def extract_passport_enhanced(
                     logger.warning("Passport OCR: invalid date_of_birth format in persist mode")
 
             if extracted.get("birthplace"):
-                update_parts.append(f"birthplace = ${param_idx}")
+                # Owner rule: a birthplace already on the record is never overwritten.
+                update_parts.append(
+                    f"birthplace = COALESCE(NULLIF(btrim(birthplace), ''), ${param_idx})"
+                )
                 params.append(extracted["birthplace"])
                 param_idx += 1
 
@@ -459,6 +469,7 @@ async def extract_passport_enhanced(
 
         await invalidate_cache("zantara:crm_clients_documents:*")
         return PassportPreviewResponse(
+            birthplace_pending=birthplace_pending,
             success=True,
             confidence=extracted.get("confidence", 0.0),
             full_name=extracted.get("full_name"),
@@ -486,6 +497,94 @@ async def extract_passport_enhanced(
     except Exception as e:
         logger.error("Enhanced passport OCR failed: %s", e)
         return PassportPreviewResponse(success=False, message=str(e))
+
+
+class PassportBirthplaceRequest(BaseModel):
+    image_base64: str = Field(..., max_length=14_000_000)
+    mime_type: str = "image/jpeg"
+    client_id: int | None = None
+
+
+class PassportBirthplaceResponse(BaseModel):
+    success: bool
+    birthplace: str | None = None
+    saved: bool = False
+    message: str | None = None
+
+
+@router.post("/extract-passport-birthplace", response_model=PassportBirthplaceResponse)
+async def extract_passport_birthplace(
+    request: PassportBirthplaceRequest,
+    current_user: dict = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> PassportBirthplaceResponse:
+    """Read only the birthplace of a passport page (Qwen on the Pro), after the MRZ answer.
+
+    With client_id the value is saved only when the client has no birthplace yet.
+    """
+    import httpx
+
+    try:
+        if request.client_id is not None:
+            async with db_pool.acquire() as conn:
+                await verify_client_access(
+                    request.client_id, current_user, conn, allow_assigned=True, write=True
+                )
+                found = await conn.fetchrow(
+                    "SELECT id FROM clients WHERE id = $1", request.client_id
+                )
+            if not found:
+                return PassportBirthplaceResponse(
+                    success=False, message=f"Client {request.client_id} not found"
+                )
+
+        pro_url = os.environ.get("PASSPORT_OCR_URL", "")
+        pro_token = os.environ.get("PASSPORT_OCR_TOKEN", "")
+        if not (pro_url and pro_token):
+            return PassportBirthplaceResponse(
+                success=False, message="Birthplace OCR not configured"
+            )
+        try:
+            async with httpx.AsyncClient(timeout=100.0) as http:
+                pro_response = await http.post(
+                    f"{pro_url.rstrip('/')}/v1/passport-birthplace",
+                    json={"image_base64": request.image_base64, "mime_type": request.mime_type},
+                    headers={"Authorization": f"Bearer {pro_token}"},
+                )
+        except Exception as e:
+            logger.warning("Passport birthplace via Pro unreachable (%s)", type(e).__name__)
+            return PassportBirthplaceResponse(success=False, message="Birthplace OCR unreachable")
+
+        if pro_response.status_code == 422:
+            return PassportBirthplaceResponse(
+                success=False, message="The birthplace could not be read from this image"
+            )
+        pro_body = pro_response.json() if pro_response.status_code == 200 else {}
+        birthplace = pro_body.get("birthplace") if pro_body.get("ok") else None
+        if not isinstance(birthplace, str) or not birthplace.strip():
+            logger.warning("Passport birthplace via Pro failed: HTTP %s", pro_response.status_code)
+            return PassportBirthplaceResponse(success=False, message="Birthplace OCR unavailable")
+
+        saved = False
+        if request.client_id is not None:
+            async with db_pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    "UPDATE clients SET birthplace = $1, updated_at = NOW() "
+                    "WHERE id = $2 AND (birthplace IS NULL OR btrim(birthplace) = '') "
+                    "RETURNING id",
+                    birthplace,
+                    request.client_id,
+                )
+            saved = row is not None
+            if saved:
+                await invalidate_cache("zantara:crm_clients_documents:*")
+        return PassportBirthplaceResponse(success=True, birthplace=birthplace, saved=saved)
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Passport birthplace OCR failed: %s", e)
+        return PassportBirthplaceResponse(success=False, message=str(e))
 
 
 # ================================================

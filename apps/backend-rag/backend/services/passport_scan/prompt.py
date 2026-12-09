@@ -20,3 +20,11 @@ and "given_names" MUST contain ONLY the first/middle names (Given names/Prenoms/
 "full_name" MUST be given names FIRST, then surname (Western reading order).
 
 Use null for unclear fields. Return ONLY JSON."""
+
+PASSPORT_BIRTHPLACE_PROMPT = """Read ONLY the place of birth from this passport data page.
+
+It is printed next to a label such as Place of birth, Lieu de naissance, Lugar de
+nacimiento, Luogo di nascita, Geburtsort or Tempat lahir. Copy it exactly as printed.
+Use null when the place of birth is absent or unclear. Return ONLY this JSON:
+
+{"birthplace": "..."}"""
