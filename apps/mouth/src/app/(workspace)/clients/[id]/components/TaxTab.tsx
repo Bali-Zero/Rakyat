@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useCallback, memo, useEffect } from "react";
+import React, { useState, useCallback, memo, useEffect, useId } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -11,6 +12,15 @@ import type {
   AttentionItem,
 } from "@/lib/api/crm/crm.types";
 import { lkpmApi } from "@/lib/api/workspace/lkpm.api";
+import { workDayOf } from "@/lib/format/work-day";
+import {
+  parseCompanyDuties,
+  periodLabel,
+  type CompanyDuties,
+  type CompanyDuty,
+  type DutyClaim,
+  type DutyDecision,
+} from "@/lib/types/company-duties";
 import type { LKPMBatchItem, LKPMReceipt } from "@/lib/api/portal/portal.types";
 import {
   CellStack,
@@ -793,6 +803,192 @@ function LkpmReceiptRow({
 // ============================================
 // TAX TAB COMPONENT
 // ============================================
+// ============================================
+// COMPANY DUTIES (read only)
+// ============================================
+// One read per client: per company actively linked, per duty, the last claims
+// with their practice, the next due period, the stop and the latest decisions.
+// Nothing is drawn while it is in flight, when it fails, when the body fails the
+// parser or when there is no company: the section is an addition, not a gate.
+// The backend labels claims and the next due period; decisions and the stop carry
+// a bare key, so `periodLabel` (the backend's rule) words those two.
+
+const DUTY_ROW =
+  "flex min-w-0 flex-wrap gap-x-3 gap-y-1 [overflow-wrap:anywhere]";
+const DUTY_TEXT = "text-[13px] text-[var(--bz-text-2)]";
+
+function dayWords(day: string): string {
+  const ms = isoDayMs(day);
+  return Number.isNaN(ms) ? day : formatFullDate(ms);
+}
+
+function instantDayWords(instant: string): string {
+  const at = new Date(instant);
+  return Number.isNaN(at.getTime()) ? instant : dayWords(workDayOf(at));
+}
+
+const DECISION_VERB: Record<DutyDecision["decision"], string> = {
+  not_needed: "Not needed: ",
+  stop_from: "Stop from ",
+  resume: "Resume from ",
+};
+
+function DutyClaimItem({
+  claim,
+  duty,
+}: {
+  claim: DutyClaim;
+  duty: CompanyDuty;
+}) {
+  const { practice } = claim;
+  return (
+    <li className={`${DUTY_ROW} ${DUTY_TEXT}`}>
+      <span>{claim.period_label}</span>
+      {practice.hidden ? (
+        <span>· practice not visible to you</span>
+      ) : (
+        <>
+          <span>· {practice.state} ·</span>
+          <Link
+            href={`/process/${practice.practice_id}`}
+            aria-label={`Practice #${practice.practice_id}, ${duty.duty_label} · ${claim.period_label}`}
+            className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)] [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center`}
+          >
+            Practice #{practice.practice_id}
+          </Link>
+        </>
+      )}
+      {claim.discharged_on ? (
+        <span>· filed {dayWords(claim.discharged_on)}</span>
+      ) : null}
+    </li>
+  );
+}
+
+function DutyBlock({ duty, active }: { duty: CompanyDuty; active: boolean }) {
+  const claimsId = useId();
+  const decisionsId = useId();
+  const next = !active
+    ? "Inactive company: nothing is proposed."
+    : duty.next_due
+      ? `Next due: ${duty.next_due.period_label}`
+      : !duty.carried
+        ? "Not carried: no practice holds a period of this duty."
+        : "Nothing due.";
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <h4 className="text-[14px] font-medium text-[var(--bz-text-1)] [overflow-wrap:anywhere]">
+        {duty.duty_label}
+      </h4>
+      <p className={DUTY_TEXT}>{next}</p>
+      {duty.stopped_from ? (
+        <p className={DUTY_TEXT}>
+          Stopped from {periodLabel(duty.stopped_from)}.
+        </p>
+      ) : null}
+      {duty.claims.length > 0 ? (
+        <div>
+          <p id={claimsId} className={MICRO_LABEL}>
+            Last periods
+          </p>
+          <ul aria-labelledby={claimsId}>
+            {duty.claims.map((claim) => (
+              <DutyClaimItem key={claim.claim_id} claim={claim} duty={duty} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {duty.decisions.length > 0 ? (
+        <div>
+          <p id={decisionsId} className={MICRO_LABEL}>
+            Decisions
+          </p>
+          <ul aria-labelledby={decisionsId}>
+            {duty.decisions.map((d) => (
+              <li key={d.id} className={`${DUTY_ROW} ${DUTY_TEXT}`}>
+                <span>
+                  {DECISION_VERB[d.decision]}
+                  {periodLabel(d.period_key)}
+                </span>
+                <span>· {d.reason}</span>
+                <span>
+                  · {d.decided_by}, {instantDayWords(d.decided_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CompanyDutiesSection({
+  n,
+  clientId,
+}: {
+  n: number;
+  clientId: number;
+}) {
+  const [companies, setCompanies] = useState<CompanyDuties[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCompanies(null);
+    const load = async () => {
+      try {
+        const raw = await api.get<unknown>(
+          `/api/crm/duties/companies?client_id=${clientId}`,
+        );
+        const read = parseCompanyDuties(raw, clientId);
+        if (!cancelled) setCompanies(read ? read.companies : null);
+      } catch {
+        // Silent: the section is an addition, a failed read draws nothing.
+        if (!cancelled) setCompanies(null);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId]);
+
+  if (!companies || companies.length === 0) return null;
+  return (
+    <LedgerSection n={n} title="Company duties">
+      <div className="space-y-5 py-4">
+        {companies.map((company) => (
+          <div
+            key={company.company_id}
+            data-testid={`company-duties-${company.company_id}`}
+            className="min-w-0 space-y-3"
+          >
+            <h3
+              className={`${EYEBROW} flex flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]`}
+            >
+              {company.company_name}
+              {company.active ? null : (
+                <StatePill tone="wait" label="Inactive" />
+              )}
+            </h3>
+            {company.duties.length === 0 ? (
+              <p className={DUTY_TEXT}>No recurring duty on record.</p>
+            ) : (
+              company.duties.map((duty) => (
+                <DutyBlock
+                  key={duty.duty_key}
+                  duty={duty}
+                  active={company.active}
+                />
+              ))
+            )}
+          </div>
+        ))}
+      </div>
+    </LedgerSection>
+  );
+}
+
 export function TaxTab({
   clientId,
   formatDate,
@@ -1027,9 +1223,12 @@ export function TaxTab({
         </LedgerSection>
       ) : null}
 
+      {/* Company duties — read only; the desk and the practice page write. */}
+      <CompanyDutiesSection n={4} clientId={clientId} />
+
       {/* LKPM — one hairline row per quarter, per company. */}
       <LedgerSection
-        n={4}
+        n={5}
         title={
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             LKPM {selectedYear}
@@ -1066,7 +1265,7 @@ export function TaxTab({
           Loading OSS tanda terima…
         </p>
       ) : totalReceipts > 0 ? (
-        <LedgerSection n={5} title={`OSS tanda terima — ${selectedYear}`}>
+        <LedgerSection n={6} title={`OSS tanda terima — ${selectedYear}`}>
           <div className="space-y-5 py-4">
             <p className="text-[12px] text-[var(--tx-secondary)]">
               {totalReceipts} receipt{totalReceipts === 1 ? "" : "s"}
@@ -1117,7 +1316,7 @@ export function TaxTab({
 
       {/* Tax Documents — the client's and each linked company's tax folder,
           browsed live from Drive (names as in Drive), files via the proxy. */}
-      <LedgerSection n={6} title="Tax Documents">
+      <LedgerSection n={7} title="Tax Documents">
         <TaxDocumentsSection
           clientFolderId={client?.google_drive_folder_id}
           companyLinks={companyLinks}
