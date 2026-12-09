@@ -13,6 +13,8 @@ import { api } from "@/lib/api";
 import { Money } from "@balizero/core";
 import { logger } from "@/lib/logger";
 import { FILE_MISSING, ProofViewer, useProofFile } from "./ProofViewer";
+import type { AttachTarget, Side } from "./ProofAttachPicker";
+import { PROOF_BACK, PROOF_DONE, proofMessage } from "./accountingMessages";
 
 export interface ProofRow {
   id: number;
@@ -22,12 +24,21 @@ export interface ProofRow {
   caption: { text: string; with_file: boolean; seconds: number }[];
   has_file: boolean;
   file_type: "image" | "pdf";
+  version: number;
   link: {
     invoice: { number: string | null; client: string | null } | null;
     transfer: { day: string; amount_idr: number; account: string } | null;
   } | null;
 }
 
+export interface ProofActions {
+  busy: boolean;
+  /** Resolves to a sentence when the attach was refused, null when it was done. */
+  attach: (row: ProofRow, target: AttachTarget) => Promise<string | null>;
+  undo: (row: ProofRow, side: Side) => Promise<string | null>;
+}
+
+const BASE = "/api/crm/accounting/payment-proofs";
 const PAGE = 5;
 const WHEN = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Makassar",
@@ -60,12 +71,20 @@ function Thumb({ row, who, onOpen }: { row: ProofRow; who: string; onOpen: () =>
   );
 }
 
-function ProofCard({ row }: { row: ProofRow }) {
+function ProofCard({ row, actions }: { row: ProofRow; actions: ProofActions }) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const open_ = (pick: boolean) => {
+    setRefused(null);
+    setPicking(pick);
+    setOpen(true);
+  };
   const who = row.sender ?? NO_SENDER;
   const withFile = row.caption.filter((c) => c.with_file);
   const others = row.caption.filter((c) => !c.with_file);
   const link = row.link;
+  const sides: Side[] = [...(link?.invoice ? [] : (["invoice"] as const)), ...(link?.transfer ? [] : (["bank_txn"] as const))];
   return (
     <li className="flex gap-3 rounded-lg border bg-[var(--bz-card)] p-3" data-testid="payment-proof">
       <Thumb row={row} who={who} onOpen={() => setOpen(true)} />
@@ -86,7 +105,7 @@ function ProofCard({ row }: { row: ProofRow }) {
           </div>
         )}
         {link && (
-          <p className="text-[var(--bz-text-2)]">
+          <p className="text-[var(--bz-text-2)]" data-testid="proof-attached-to">
             {link.invoice && `Attached to invoice ${link.invoice.number ?? ""}${link.invoice.client ? ` (${link.invoice.client})` : ""}. `}
             {link.transfer && (
               <>
@@ -95,8 +114,57 @@ function ProofCard({ row }: { row: ProofRow }) {
             )}
           </p>
         )}
+        <div className="flex flex-wrap gap-2 pt-1">
+          {sides.length > 0 && (
+            <Button size="sm" className="max-sm:min-h-11" onClick={() => open_(true)}>
+              Attach to…
+            </Button>
+          )}
+          {(["invoice", "bank_txn"] as const)
+            .filter((s) => (s === "invoice" ? link?.invoice : link?.transfer))
+            .map((s) => (
+              <Button
+                key={s}
+                size="sm"
+                variant="outline"
+                className="max-sm:min-h-11"
+                disabled={actions.busy}
+                onClick={async () => setRefused(await actions.undo(row, s))}
+              >
+                {link?.invoice && link?.transfer ? (s === "invoice" ? "Undo invoice" : "Undo bank transfer") : "Undo"}
+              </Button>
+            ))}
+        </div>
+        {refused && (
+          <p role="alert" className="text-sm">
+            {refused}
+          </p>
+        )}
       </div>
-      {open && <ProofViewer id={row.id} isPdf={row.file_type === "pdf"} who={who} onClose={() => setOpen(false)} />}
+      {open && (
+        <ProofViewer
+          id={row.id}
+          isPdf={row.file_type === "pdf"}
+          who={who}
+          onClose={() => setOpen(false)}
+          attach={
+            sides.length > 0
+              ? {
+                  postedAt: row.posted_at,
+                  sides,
+                  busy: actions.busy,
+                  startOpen: picking,
+                  refused,
+                  onPick: async (target) => {
+                    const sentence = await actions.attach(row, target);
+                    setRefused(sentence);
+                    if (!sentence) setOpen(false);
+                  },
+                }
+              : undefined
+          }
+        />
+      )}
     </li>
   );
 }
@@ -108,7 +176,7 @@ function useProofs(state: "to_link" | "linked", wanted: boolean) {
   const request = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++request.current;
-    setLoad({ status: "loading" });
+    setLoad((was) => (was.status === "ok" ? was : { status: "loading" }));
     try {
       const rows = await api.get<ProofRow[]>(`/api/crm/accounting/payment-proofs?state=${state}`);
       if (request.current === mine) setLoad(Array.isArray(rows) ? { status: "ok", rows } : { status: "failed" });
@@ -129,11 +197,48 @@ export function PaymentProofs() {
   const [attachedOpen, setAttachedOpen] = useState(false);
   const attached = useProofs("linked", attachedOpen);
   const rows = load.status === "ok" ? load.rows : [];
+  const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const refresh = async () => {
+    await Promise.all([reload(), attachedOpen ? attached.reload() : Promise.resolve()]);
+  };
+  // One write at a time; a refused or stale attach re-reads both lists so the page shows what is true.
+  const write = async (path: string, body: Record<string, unknown>, done: string, opensAttached: boolean) => {
+    if (working.current) return null;
+    working.current = true;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api.post(path, body);
+      if (opensAttached && !attachedOpen) setAttachedOpen(true);
+      await refresh();
+      setNotice(done);
+      return null;
+    } catch (err) {
+      logger.error("accounting payment proof attach failed", {}, err as Error);
+      if ((err as { statusCode?: unknown })?.statusCode === 409) await refresh();
+      return proofMessage(err);
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+  const actions: ProofActions = {
+    busy,
+    attach: (row, target) => write(`${BASE}/${row.id}/link`, { ...target, version: row.version }, PROOF_DONE, true),
+    undo: (row, side) => write(`${BASE}/${row.id}/unlink`, { what: side, version: row.version }, PROOF_BACK, false),
+  };
   return (
     <section className="mb-4 space-y-3" aria-label="Payment proofs" data-testid="payment-proofs">
       <h2 className="text-base font-semibold">
         Proofs to attach{load.status === "ok" ? ` (${rows.length})` : ""}
       </h2>
+      {notice && (
+        <p role="status" className="text-sm font-semibold" data-testid="proof-notice">
+          {notice}
+        </p>
+      )}
       {load.status === "loading" && <p className="text-sm text-[var(--bz-text-2)]">Getting the payment proofs…</p>}
       {load.status === "failed" && (
         <p className="text-sm">
@@ -146,7 +251,7 @@ export function PaymentProofs() {
       )}
       <ul className="space-y-2">
         {rows.slice(0, shown).map((r) => (
-          <ProofCard key={r.id} row={r} />
+          <ProofCard key={r.id} row={r} actions={actions} />
         ))}
       </ul>
       {rows.length > shown && (
@@ -154,7 +259,7 @@ export function PaymentProofs() {
           Show more ({rows.length - shown} left)
         </Button>
       )}
-      <details onToggle={(e) => setAttachedOpen(e.currentTarget.open)}>
+      <details open={attachedOpen} onToggle={(e) => setAttachedOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold max-sm:min-h-11">Attached</summary>
         {attached.load.status === "loading" && <p className="text-sm text-[var(--bz-text-2)]">Getting the attached proofs…</p>}
         {attached.load.status === "failed" && <p className="text-sm">The attached proofs could not be loaded.</p>}
@@ -164,7 +269,7 @@ export function PaymentProofs() {
         {attached.load.status === "ok" && (
           <ul className="mt-2 space-y-2">
             {attached.load.rows.map((r) => (
-              <ProofCard key={r.id} row={r} />
+              <ProofCard key={r.id} row={r} actions={actions} />
             ))}
           </ul>
         )}

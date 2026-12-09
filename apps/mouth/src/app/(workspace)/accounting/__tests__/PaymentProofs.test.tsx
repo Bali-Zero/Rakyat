@@ -24,6 +24,7 @@ const row = (id: number, over: Partial<ProofRow> = {}): ProofRow => ({
   sender: "Sender A",
   posted_at: "2026-12-01T02:00:00+00:00",
   caption: [{ text: "synthetic caption " + id, with_file: true, seconds: 3 }],
+  version: 0,
   has_file: true,
   file_type: "image",
   link: null,
@@ -152,6 +153,6 @@ describe("PaymentProofs", () => {
     await screen.findByRole("heading", { name: "Proofs to attach (2)" });
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/link payment|\bpaid\b|amount|suggest|action|\b4[12]\b|#/i);
-    expect(screen.queryByRole("button", { name: /attach to|confirm|link/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /confirm|link/i })).toBeNull();
   });
 });

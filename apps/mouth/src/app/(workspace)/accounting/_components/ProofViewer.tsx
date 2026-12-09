@@ -12,6 +12,8 @@ import { FileText, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useDialogFocus } from "./useDialogFocus";
+import { ProofAttachPicker, type AttachTarget, type Side } from "./ProofAttachPicker";
+import { PROOF_ATTACH_NOTE } from "./accountingMessages";
 
 export type ProofFileState =
   | { status: "loading"; url: null }
@@ -53,12 +55,24 @@ export function useProofFile(id: number, wanted: boolean): ProofFileState {
 
 export const FILE_MISSING = "File not available yet";
 
+/** What the opened proof offers: attach it by hand (evidence only). Absent when both places are taken. */
+export interface ViewerAttach {
+  postedAt: string;
+  sides: Side[];
+  busy: boolean;
+  startOpen: boolean;
+  refused: string | null;
+  onPick: (target: AttachTarget) => void;
+}
+
 export function ProofViewer({
   id,
   isPdf,
   who,
   onClose,
+  attach,
 }: {
+  attach?: ViewerAttach;
   id: number;
   isPdf: boolean;
   /** Who sent it, in her words, for the dialog's name. */
@@ -66,6 +80,7 @@ export function ProofViewer({
   onClose: () => void;
 }) {
   const file = useProofFile(id, true);
+  const [picking, setPicking] = useState(attach?.startOpen ?? false);
   const box = useDialogFocus(true);
   return (
     <div
@@ -112,6 +127,23 @@ export function ProofViewer({
             <img src={file.url} alt="Payment proof" className="max-h-[75vh] max-w-full object-contain" />
           )}
         </div>
+        {attach && (
+          <div className="mt-3 space-y-2 border-t pt-3">
+            <p className="text-sm text-[var(--bz-text-2)]">{PROOF_ATTACH_NOTE}</p>
+            {picking ? (
+              <ProofAttachPicker postedAt={attach.postedAt} sides={attach.sides} busy={attach.busy} onPick={attach.onPick} />
+            ) : (
+              <Button size="sm" className="max-sm:min-h-11" onClick={() => setPicking(true)}>
+                Attach to…
+              </Button>
+            )}
+            {attach.refused && (
+              <p role="alert" className="text-sm">
+                {attach.refused}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

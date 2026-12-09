@@ -45,6 +45,7 @@ import {
   type Classification,
 } from "./TransferClassification";
 import { dismissUndoToasts } from "./useUndoToast";
+import { TransferProofs } from "./TransferProofs";
 import { useVisit } from "./useVisit";
 
 const SELECTED = "bg-[var(--cc-sel)]";
@@ -1081,6 +1082,7 @@ export function OpenedTransfer({
         </div>
         <StillToMatch item={item} />
         <p className="text-sm text-[var(--cc-tx-2)]">{metadata}</p>
+        <TransferProofs txnId={item.txn_id} />
         {payer && memo && (
           <>
             <button
