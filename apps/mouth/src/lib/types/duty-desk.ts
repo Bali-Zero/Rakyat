@@ -289,9 +289,9 @@ export function parseDecisionAnswer(raw: unknown): DecisionAnswer | null {
 
 /** The practice a ref names, or null for a hidden one: a hidden ref never gets a number. */
 export function refOf(ref: DutyRef | null): number | null {
-  return ref !== null && "practice_id" in ref && isId(ref.practice_id)
-    ? ref.practice_id
-    : null;
+  if (ref === null || (ref as { hidden?: unknown }).hidden === true)
+    return null;
+  return "practice_id" in ref && isId(ref.practice_id) ? ref.practice_id : null;
 }
 
 /** For each proposal, whether it is the first of its (company, duty) in the list. */

@@ -521,12 +521,15 @@ describe("Open", () => {
         "period_unit_mismatch",
         "company_not_found",
       ] as const
-    ).map((code) => [
-      code,
-      conflict(code, `The API says ${code}.`),
-      `The API says ${code}.`,
-      true,
-    ]),
+    ).map(
+      (code) =>
+        [
+          code,
+          conflict(code, `The API says ${code}.`),
+          `The API says ${code}.`,
+          true,
+        ] as [string, Error, string, boolean],
+    ),
     [
       "a 404 practice type string",
       refusal(404, "Practice type 'x' not found or retired"),
