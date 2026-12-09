@@ -97,6 +97,13 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.period_links import (
+    LinkPeriodRefused,
+    PeriodPlan,
+    claim_plan,
+    plan_opening,
+    replay_periods,
+)
 from backend.services.crm.practice_cases import (
     CaseRefused,
     Viewer,
@@ -4007,20 +4014,24 @@ async def delete_practice_subject_company(
         raise handle_database_error(e)
 
 
+PERIOD_KEY = r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$"
+
+
 class PracticePeriodClaim(BaseModel):
     """One duty and one period, and the company when the practice has no subject yet."""
 
     model_config = {"extra": "forbid"}
 
     duty_key: Annotated[str, Field(strict=True, min_length=1, max_length=40)]
-    period_key: Annotated[
-        str,
-        Field(
-            strict=True,
-            pattern=r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$",
-        ),
-    ]
+    period_key: Annotated[str, Field(strict=True, pattern=PERIOD_KEY)]
     company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None = None
+
+    @field_validator("duty_key")
+    @classmethod
+    def _no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("the duty key cannot contain a NUL character")
+        return value
 
 
 class PracticePeriodDischarge(BaseModel):
@@ -4042,6 +4053,8 @@ class PracticePeriodDischarge(BaseModel):
     def _no_blank_receipt(cls, value: list[str] | None) -> list[str] | None:
         if value is not None and any(not item.strip() for item in value):
             raise ValueError("a receipt cannot be blank")
+        if value is not None and any("\x00" in item for item in value):
+            raise ValueError("a receipt cannot contain a NUL character")
         return value
 
 
@@ -4368,6 +4381,22 @@ class LinkOpening(BaseModel):
     request_id: UUID
     acknowledged: StrictBool = False
     notify_client: StrictBool = False
+    periods: (
+        Annotated[
+            list[Annotated[str, Field(strict=True, pattern=PERIOD_KEY)]],
+            Field(min_length=1, max_length=8),
+        ]
+        | None
+    ) = None
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None = None
+
+    @model_validator(mode="after")
+    def _periods(self) -> "LinkOpening":
+        if self.periods is not None and len(set(self.periods)) != len(self.periods):
+            raise ValueError("a period is listed twice")
+        if self.company_id is not None and self.periods is None:
+            raise ValueError("company_id is given only with periods")
+        return self
 
 
 OPENING_ATTEMPTS = 3
@@ -4377,8 +4406,10 @@ class _CaseMoved(Exception):
     """The case of the source changed between the first read and the locks: start again."""
 
 
-def _opening_refused(code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=409, detail={"code": code, "message": message})
+def _opening_refused(code: str, message: str, extra: dict[str, Any] | None = None) -> HTTPException:
+    return HTTPException(
+        status_code=409, detail={"code": code, "message": message, **(extra or {})}
+    )
 
 
 async def _opening_already(
@@ -4418,7 +4449,14 @@ async def _open_once(
             raise _opening_refused("request_id_reused", "This request id opened another service.")
         if not await sees_both(conn, viewer, replay["opened_practice_id"], practice_id):
             raise _opening_refused("link_already_opened", "This service is already opened.")
-        return await _opening_already(conn, replay["opened_practice_id"], case_id)
+        answer, _ = await _opening_already(conn, replay["opened_practice_id"], case_id)
+        if payload.periods is not None:
+            answer.update(
+                await replay_periods(
+                    conn, replay["opened_practice_id"], link_id, payload.periods, viewer
+                )
+            )
+        return answer, None
 
     client_id, case_now, members_now = await scope_of(conn, practice_id)
     if case_now != case_id or not members_now <= set(touched):
@@ -4437,7 +4475,7 @@ async def _open_once(
             "client_busy", "The client is being changed by someone else: try again."
         ) from busy
 
-    read = await leads_to_for_practice(conn, practice_id)
+    read = await leads_to_for_practice(conn, practice_id, with_periods=False)
     if read is None:
         raise HTTPException(status_code=404, detail="Practice not found")
     if read["closed"]:
@@ -4458,6 +4496,24 @@ async def _open_once(
         )
     if link["earliest"] and not payload.acknowledged:
         raise _opening_refused("acknowledgement_required", "Confirm the timing before opening it.")
+
+    plan: PeriodPlan | None = None
+    if payload.periods is not None:
+        if link["one_per"] != "period":
+            raise _opening_refused("periods_not_offered", "This service is not kept by period.")
+        try:
+            plan = await plan_opening(
+                conn,
+                practice_id,
+                client_id,
+                link["to"]["key"],
+                payload.practice_type_id,
+                payload.periods,
+                payload.company_id,
+                viewer,
+            )
+        except LinkPeriodRefused as refused:
+            raise _opening_refused(refused.code, refused.message, refused.extra) from refused
 
     if link["one_per"] == "case":
         oldest, may_see = await counting_openings(conn, link_id, practice_id, touched, viewer)
@@ -4512,11 +4568,21 @@ async def _open_once(
         except SubjectRefused as refused:
             raise _opening_refused(refused.code, refused.message) from refused
         carried = True
+    claims: dict[str, Any] = {}
+    if plan is not None:
+        try:
+            claimed, already = await claim_plan(conn, new_id, plan, actor, viewer)
+        except LinkPeriodRefused as refused:
+            raise _opening_refused(refused.code, refused.message, refused.extra) from refused
+        claims = {"claimed": claimed, "already_claimed": already}
+        # The subject is the plan's company: carried above, or set by the first claim.
+        carried = True
     answer = {
         "practice_id": new_id,
         "already": False,
         "case": "joined" if joined else "none",
         "subject": "carried" if carried else "none",
+        **claims,
     }
     return answer, (client_id, chosen["code"])
 
@@ -4538,6 +4604,10 @@ async def open_linked_service(
     practice of a type of the link's to-group, for the same client and assignee, in the source's case
     and about its subject company when it has them. A case with no open member of this client that
     the caller can see is not joined: the service is opened outside it. Two clicks yield one practice.
+
+    On a link kept by period, ``periods`` claims the free ones for the new practice and the answer adds
+    ``claimed`` and ``already_claimed``; when every one is held, nothing is created (409
+    ``periods_already_claimed``). ``company_id`` names the company when the source has none.
 
     Nothing is pushed to the client unless ``notify_client`` is true and this request created the
     practice; the new practice is visible in the client's portal at once, as for every practice.

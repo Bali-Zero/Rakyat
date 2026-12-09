@@ -67,6 +67,7 @@ TOUCHED = (
     "service_links",
     "service_link_conditions",
     "practice_required_documents",
+    "duty_kinds",
 )
 EXTRA_DDL = """
 ALTER TABLE practice_types ADD COLUMN name text, ADD COLUMN category text,
@@ -100,6 +101,8 @@ CREATE TABLE team_members (email text, role text, department text, active boolea
 CREATE TABLE practice_periods (
     id bigserial PRIMARY KEY, practice_id integer NOT NULL, company_id integer NOT NULL, released_at timestamptz
 );
+-- The reads ask which period links have a duty (B3-5): empty here, so none has, and the public table is not read.
+CREATE TABLE duty_kinds (key varchar(40) PRIMARY KEY, unit text NOT NULL, rule_ids text[] NOT NULL);
 """
 
 

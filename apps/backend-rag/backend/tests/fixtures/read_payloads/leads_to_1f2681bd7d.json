@@ -1,0 +1,467 @@
+{
+ "client": {
+  "practices": [
+   {
+    "company": {
+     "id": 1,
+     "name": "Zz Company E"
+    },
+    "completed": false,
+    "id": 1,
+    "suggested": 3,
+    "type": {
+     "code": "zz_from_type",
+     "name": "Name zz_from_type"
+    },
+    "unanswered": 0
+   },
+   {
+    "company": null,
+    "completed": false,
+    "id": 2,
+    "suggested": 2,
+    "type": {
+     "code": "zz_from_type",
+     "name": "Name zz_from_type"
+    },
+    "unanswered": 1
+   }
+  ],
+  "rows": [
+   {
+    "company": {
+     "id": 1,
+     "name": "Zz Company E"
+    },
+    "earliest": null,
+    "from": [
+     {
+      "link_id": 19,
+      "practice_id": 1,
+      "type_name": "Name zz_from_type"
+     }
+    ],
+    "has": [],
+    "one_per": "person",
+    "period": null,
+    "reason": "Reason zz_from to zz_people.",
+    "state": "missing",
+    "to": {
+     "key": "zz_people",
+     "label": "L zz_people"
+    }
+   },
+   {
+    "company": {
+     "id": 1,
+     "name": "Zz Company E"
+    },
+    "earliest": null,
+    "from": [
+     {
+      "link_id": 20,
+      "practice_id": 1,
+      "type_name": "Name zz_from_type"
+     }
+    ],
+    "has": [
+     {
+      "company_id": null,
+      "completed": false,
+      "created_at": "2026-03-01T04:00:00+00:00",
+      "practice_id": 4,
+      "type_name": "Name zz_annual"
+     }
+    ],
+    "one_per": "period",
+    "period": "year",
+    "reason": "Reason zz_from to zz_year.",
+    "state": "periodic",
+    "to": {
+     "key": "zz_year",
+     "label": "L zz_year"
+    }
+   },
+   {
+    "company": {
+     "id": 1,
+     "name": "Zz Company E"
+    },
+    "earliest": null,
+    "from": [
+     {
+      "link_id": 21,
+      "practice_id": 1,
+      "type_name": "Name zz_from_type"
+     }
+    ],
+    "has": [],
+    "one_per": "period",
+    "period": "year",
+    "reason": "Reason zz_from to zz_quarter.",
+    "state": "periodic",
+    "to": {
+     "key": "zz_quarter",
+     "label": "L zz_quarter"
+    }
+   },
+   {
+    "company": null,
+    "earliest": null,
+    "from": [
+     {
+      "link_id": 20,
+      "practice_id": 2,
+      "type_name": "Name zz_from_type"
+     }
+    ],
+    "has": [
+     {
+      "company_id": null,
+      "completed": false,
+      "created_at": "2026-03-01T04:00:00+00:00",
+      "practice_id": 4,
+      "type_name": "Name zz_annual"
+     }
+    ],
+    "one_per": "period",
+    "period": "year",
+    "reason": "Reason zz_from to zz_year.",
+    "state": "periodic",
+    "to": {
+     "key": "zz_year",
+     "label": "L zz_year"
+    }
+   },
+   {
+    "company": null,
+    "earliest": null,
+    "from": [
+     {
+      "link_id": 21,
+      "practice_id": 2,
+      "type_name": "Name zz_from_type"
+     }
+    ],
+    "has": [],
+    "one_per": "period",
+    "period": "year",
+    "reason": "Reason zz_from to zz_quarter.",
+    "state": "periodic",
+    "to": {
+     "key": "zz_quarter",
+     "label": "L zz_quarter"
+    }
+   }
+  ]
+ },
+ "practices": [
+  {
+   "can_act": true,
+   "closed": false,
+   "links": [
+    {
+     "applies": "yes",
+     "conditions": [
+      {
+       "answers": [
+        "yes"
+       ],
+       "key": "zz_question"
+      }
+     ],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 18,
+     "needs_document_type": null,
+     "one_per": "case",
+     "opened": [
+      {
+       "code": "zz_to_a",
+       "from_practice_id": 1,
+       "name": "Name zz_to_a",
+       "opened_at": "2026-03-03T00:00:00+00:00",
+       "practice_id": 3,
+       "status": "in_progress"
+      }
+     ],
+     "period": null,
+     "reason": "Reason zz_from to zz_to.",
+     "source": "house",
+     "to": {
+      "key": "zz_to",
+      "label": "L zz_to",
+      "types": [
+       {
+        "code": "zz_to_a",
+        "id": 66,
+        "name": "Name zz_to_a"
+       },
+       {
+        "code": "zz_to_b",
+        "id": 67,
+        "name": "Name zz_to_b"
+       }
+      ]
+     },
+     "waits_for": []
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 19,
+     "needs_document_type": null,
+     "one_per": "person",
+     "opened": [],
+     "period": null,
+     "reason": "Reason zz_from to zz_people.",
+     "source": "house",
+     "to": {
+      "key": "zz_people",
+      "label": "L zz_people",
+      "types": [
+       {
+        "code": "zz_person",
+        "id": 68,
+        "name": "Name zz_person"
+       }
+      ]
+     },
+     "waits_for": []
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 20,
+     "needs_document_type": null,
+     "one_per": "period",
+     "opened": [],
+     "period": "year",
+     "reason": "Reason zz_from to zz_year.",
+     "source": "house",
+     "to": {
+      "key": "zz_year",
+      "label": "L zz_year",
+      "types": [
+       {
+        "code": "zz_annual",
+        "id": 69,
+        "name": "Name zz_annual"
+       }
+      ]
+     },
+     "waits_for": []
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 21,
+     "needs_document_type": null,
+     "one_per": "period",
+     "opened": [],
+     "period": "year",
+     "reason": "Reason zz_from to zz_quarter.",
+     "source": "house",
+     "to": {
+      "key": "zz_quarter",
+      "label": "L zz_quarter",
+      "types": [
+       {
+        "code": "zz_lkpm",
+        "id": 70,
+        "name": "Name zz_lkpm"
+       }
+      ]
+     },
+     "waits_for": []
+    }
+   ],
+   "questions": [
+    {
+     "answers": [
+      {
+       "label": "Yes",
+       "value": "yes"
+      },
+      {
+       "label": "No",
+       "value": "no"
+      }
+     ],
+     "fact_of": "company",
+     "key": "zz_question",
+     "question": "Question zz_question?",
+     "source": "confirmed",
+     "value": "yes"
+    }
+   ]
+  },
+  {
+   "can_act": false,
+   "closed": false,
+   "links": [
+    {
+     "applies": "unknown",
+     "conditions": [
+      {
+       "answers": [
+        "yes"
+       ],
+       "key": "zz_question"
+      }
+     ],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 18,
+     "needs_document_type": null,
+     "one_per": "case",
+     "opened": [
+      {
+       "code": "zz_to_a",
+       "from_practice_id": 1,
+       "name": "Name zz_to_a",
+       "opened_at": "2026-03-03T00:00:00+00:00",
+       "practice_id": 3,
+       "status": "in_progress"
+      }
+     ],
+     "period": null,
+     "reason": "Reason zz_from to zz_to.",
+     "source": "house",
+     "to": {
+      "key": "zz_to",
+      "label": "L zz_to",
+      "types": [
+       {
+        "code": "zz_to_a",
+        "id": 66,
+        "name": "Name zz_to_a"
+       },
+       {
+        "code": "zz_to_b",
+        "id": 67,
+        "name": "Name zz_to_b"
+       }
+      ]
+     },
+     "waits_for": [
+      "zz_question"
+     ]
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": {
+      "decided_at": "2026-03-02T00:00:00+00:00",
+      "decided_by": "x",
+      "reason": "because",
+      "state": "later"
+     },
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 19,
+     "needs_document_type": null,
+     "one_per": "person",
+     "opened": [],
+     "period": null,
+     "reason": "Reason zz_from to zz_people.",
+     "source": "house",
+     "to": {
+      "key": "zz_people",
+      "label": "L zz_people",
+      "types": [
+       {
+        "code": "zz_person",
+        "id": 68,
+        "name": "Name zz_person"
+       }
+      ]
+     },
+     "waits_for": []
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 20,
+     "needs_document_type": null,
+     "one_per": "period",
+     "opened": [],
+     "period": "year",
+     "reason": "Reason zz_from to zz_year.",
+     "source": "house",
+     "to": {
+      "key": "zz_year",
+      "label": "L zz_year",
+      "types": [
+       {
+        "code": "zz_annual",
+        "id": 69,
+        "name": "Name zz_annual"
+       }
+      ]
+     },
+     "waits_for": []
+    },
+    {
+     "applies": "yes",
+     "conditions": [],
+     "decision": null,
+     "earliest": null,
+     "from_group": "zz_from",
+     "id": 21,
+     "needs_document_type": null,
+     "one_per": "period",
+     "opened": [],
+     "period": "year",
+     "reason": "Reason zz_from to zz_quarter.",
+     "source": "house",
+     "to": {
+      "key": "zz_quarter",
+      "label": "L zz_quarter",
+      "types": [
+       {
+        "code": "zz_lkpm",
+        "id": 70,
+        "name": "Name zz_lkpm"
+       }
+      ]
+     },
+     "waits_for": []
+    }
+   ],
+   "questions": [
+    {
+     "answers": [
+      {
+       "label": "Yes",
+       "value": "yes"
+      },
+      {
+       "label": "No",
+       "value": "no"
+      }
+     ],
+     "fact_of": "company",
+     "key": "zz_question",
+     "question": "Question zz_question?",
+     "source": null,
+     "value": null
+    }
+   ]
+  }
+ ]
+}

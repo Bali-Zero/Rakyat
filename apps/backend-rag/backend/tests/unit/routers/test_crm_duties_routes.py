@@ -264,6 +264,8 @@ def test_a_viewer_with_no_staff_grant_gets_a_404_on_both_writes_and_the_service_
         {"company_id": 2_147_483_648},
         {"practice_type_id": 0},
         {"assigned_to": "ab"},
+        {"duty_key": "monthly_tax\x00"},
+        {"assigned_to": "a@example.test\x00"},
     ],
 )
 def test_an_invalid_opening_is_a_422_and_reaches_no_service(change: dict[str, Any]) -> None:
@@ -284,6 +286,9 @@ def test_an_invalid_opening_is_a_422_and_reaches_no_service(change: dict[str, An
         {"reason": "   "},
         {"reason": "x" * 501},
         {"company_id": "7"},
+        {"duty_key": "monthly_tax\x00"},
+        {"reason": "because\x00"},
+        {"reason": "\x00"},
     ],
 )
 def test_an_invalid_decision_is_a_422_and_reaches_no_service(change: dict[str, Any]) -> None:
