@@ -41,6 +41,19 @@ export type PracticeState = "open" | "done" | "cancelled";
 /** Smallest unit first: the order that decides which duty of a bundle is the primary one. */
 export const UNIT_ORDER: readonly PeriodUnit[] = ["month", "quarter", "year"];
 
+/** The primary duty: the one of the smallest unit (then by key); null for no duty. */
+export function primaryDuty<T extends { key: string; unit: PeriodUnit }>(
+  duties: readonly T[],
+): T | null {
+  return (
+    [...duties].sort(
+      (a, b) =>
+        UNIT_ORDER.indexOf(a.unit) - UNIT_ORDER.indexOf(b.unit) ||
+        a.key.localeCompare(b.key),
+    )[0] ?? null
+  );
+}
+
 const KEY_OF: Record<PeriodUnit, RegExp> = {
   month: /^\d{4}-(0[1-9]|1[0-2])$/,
   quarter: /^\d{4}-Q[1-4]$/,

@@ -35,7 +35,7 @@ import {
   periodLabel,
   periodOptions,
   practiceState,
-  UNIT_ORDER,
+  primaryDuty,
   type PeriodClaim,
   type PeriodDuty,
   type PracticePeriodsRead,
@@ -164,17 +164,6 @@ const byPeriod = (a: PeriodClaim, b: PeriodClaim) =>
 const byDutyThenPeriod = (a: PeriodClaim, b: PeriodClaim) =>
   a.duty_key.localeCompare(b.duty_key) || byPeriod(a, b);
 
-/** The primary duty: the one of the smallest unit (then by key). */
-function primaryOf(duties: PeriodDuty[]): PeriodDuty | null {
-  return (
-    [...duties].sort(
-      (a, b) =>
-        UNIT_ORDER.indexOf(a.unit) - UNIT_ORDER.indexOf(b.unit) ||
-        a.key.localeCompare(b.key),
-    )[0] ?? null
-  );
-}
-
 export function PracticePeriodLine({
   practiceId,
   status,
@@ -242,7 +231,7 @@ export function PracticePeriodLine({
   if (read === null) return null;
   const { claims, duties } = read;
   const state = practiceState(status);
-  const primary = primaryOf(duties);
+  const primary = primaryDuty(duties);
   const live = claims.filter((c) => c.live);
   const inDuties = (c: PeriodClaim) => duties.some((d) => d.key === c.duty_key);
   const mayWrite = canEdit && state === "open";
