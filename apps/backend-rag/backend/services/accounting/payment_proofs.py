@@ -24,9 +24,9 @@ MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 65536
 AUDIENCE = "POST /api/crm/internal/payment-proofs/ingest\n"
 # sha256 of the three group ids (hashes, not personal data); any other hash is refused at the writer.
 GROUPS: dict[str, str] = {
-    "15a3023df3b329284e4ba425bbc0c7e735b5d88dfd83d8fd5ed10c841bc06b4a": "tax",
-    "ffdedd82805d5c162fb5cf61fe4b044de6db2823c66268cd567127881d9d49e3": "visa",
-    "8f98c4a5fae8c93dc51af826b2996fbc8b1a237406cbe4bb80ea91b4f59b3c35": "bni",
+    "15a3023df3b329284e4ba425bbc0c7e735b5d88dfd83d8fd5ed10c841bc06b4a": "tax",  # pragma: allowlist secret
+    "ffdedd82805d5c162fb5cf61fe4b044de6db2823c66268cd567127881d9d49e3": "visa",  # pragma: allowlist secret
+    "8f98c4a5fae8c93dc51af826b2996fbc8b1a237406cbe4bb80ea91b4f59b3c35": "bni",  # pragma: allowlist secret
 }
 EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf"}
 Hex64 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
