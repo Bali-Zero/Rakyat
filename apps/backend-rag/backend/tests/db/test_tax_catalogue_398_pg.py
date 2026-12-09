@@ -31,12 +31,18 @@ _, ROLLBACK_468 = split_migration_sql(
 _, ROLLBACK_469 = split_migration_sql(
     (MIGRATION.parent / "469_company_duty_decisions.sql").read_text(encoding="utf-8")
 )
+_, ROLLBACK_470 = split_migration_sql(
+    (MIGRATION.parent / "470_duty_open_requests.sql").read_text(encoding="utf-8")
+)
 
 
 async def _rollback(conn: asyncpg.Connection) -> None:
     """398's rollback deletes band types; 468's duty_claimers references practice_types with no ON DELETE
-    action, and 469's company_duty_decisions references 468's duty_kinds, so the later migrations roll back
-    first (as their own rollback comments say): 469, then 468, then 398."""
+    action, 469's company_duty_decisions references 468's duty_kinds, and 470 adds a column to 468's
+    practice_periods, so the later migrations roll back first (as their own rollback comments say): 470, 469,
+    468, then 398."""
+    if await conn.fetchval("SELECT to_regclass('public.duty_open_requests') IS NOT NULL"):
+        await conn.execute(ROLLBACK_470)
     if await conn.fetchval("SELECT to_regclass('public.company_duty_decisions') IS NOT NULL"):
         await conn.execute(ROLLBACK_469)
     if await conn.fetchval("SELECT to_regclass('public.duty_claimers') IS NOT NULL"):

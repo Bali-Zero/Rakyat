@@ -351,3 +351,25 @@ async def test_the_route_fails_the_same_way_and_acquires_no_connection() -> None
             current_user={"email": None, "role": "admin"},
         )
     assert acquired == []
+
+
+@pytest.mark.asyncio
+async def test_inherit_assignee_false_stores_the_assignee_as_given_none_included(
+    db_tx, monkeypatch
+) -> None:
+    client, _ = await _world(
+        db_tx, monkeypatch
+    )  # the client has an assignee; the creator has an address
+    none = await create_practice_on(db_tx, _body(client), USER, inherit_assignee=False)
+    assert none["assigned_to"] is None
+    body = _body(client)
+    body.assigned_to = "chosen@example.test"
+    given = await create_practice_on(db_tx, body, USER, inherit_assignee=False)
+    assert given["assigned_to"] == "chosen@example.test"
+
+
+@pytest.mark.asyncio
+async def test_the_default_still_inherits_the_clients_assignee(db_tx, monkeypatch) -> None:
+    client, _ = await _world(db_tx, monkeypatch)
+    inherited = await create_practice_on(db_tx, _body(client), USER)
+    assert inherited["assigned_to"] == "owner@example.test"

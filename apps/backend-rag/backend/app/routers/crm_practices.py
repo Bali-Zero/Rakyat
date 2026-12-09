@@ -1045,13 +1045,20 @@ def _prepare_practice_create(practice: PracticeCreate, current_user: dict) -> No
 
 
 async def create_practice_on(
-    conn: asyncpg.Connection, practice: PracticeCreate, current_user: dict
+    conn: asyncpg.Connection,
+    practice: PracticeCreate,
+    current_user: dict,
+    *,
+    inherit_assignee: bool = True,
 ) -> dict:
     """Create a practice on a connection the caller owns and return the new row as a dict.
 
     The insert and its siblings run in `conn.transaction()`: a savepoint when the caller is already
     in a transaction, so the caller decides when it commits. Cache invalidation and the kickoff stay
-    with the caller (the route), after the commit."""
+    with the caller (the route), after the commit.
+
+    With inherit_assignee false, practice.assigned_to is stored as given, None included: the duty desk, whose
+    assignee is the proposal's consultant or no one (spec BLOCK-3-TAX 5.7)."""
     _prepare_practice_create(practice, current_user)
     # Extract created_by from current user
     created_by = current_user.get("email", "").lower()
@@ -1112,7 +1119,7 @@ async def create_practice_on(
 
     # Auto-assign: if not explicitly set, inherit from client or use creator
     assigned_to = practice.assigned_to
-    if not assigned_to:
+    if not assigned_to and inherit_assignee:
         client_row = await conn.fetchrow(
             "SELECT assigned_to FROM clients WHERE id = $1",
             practice.client_id,

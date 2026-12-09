@@ -8,6 +8,7 @@ the rows being as they were. Invented names only.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -33,7 +34,11 @@ BACKEND = Path(__file__).resolve().parents[2]
 MIGRATIONS = BACKEND / "db" / "migrations_v2"
 FORWARDS = tuple(
     (MIGRATIONS / name).read_text(encoding="utf-8").split("-- === ROLLBACK ===")[0]
-    for name in ("428_practice_subject_company.sql", "468_practice_periods.sql")
+    for name in (
+        "428_practice_subject_company.sql",
+        "468_practice_periods.sql",
+        "470_duty_open_requests.sql",
+    )
 )
 SCHEMA = "zz_periods_service"
 ME = "me@example.test"
@@ -51,7 +56,9 @@ CREATE TABLE service_group_members (
     PRIMARY KEY (group_key, practice_type_id)
 );
 CREATE TABLE clients (id serial PRIMARY KEY);
-CREATE TABLE companies (id serial PRIMARY KEY, company_name text);
+CREATE TABLE companies (
+    id serial PRIMARY KEY, company_name text, custom_fields jsonb NOT NULL DEFAULT '{}'
+);
 CREATE TABLE client_company_links (
     id serial PRIMARY KEY,
     client_id integer NOT NULL REFERENCES clients(id),
@@ -518,3 +525,64 @@ async def test_a_backfilled_claim_with_no_subject_also_holds_the_subject_still(d
         await set_subject(db_tx, practice, other, ME)
     assert info.value.code == "period_claimed"
     assert (await set_subject(db_tx, practice, company, ME))["subject"]["company_id"] == company
+
+
+async def _company_with(conn: asyncpg.Connection, custom: str) -> int:
+    company = await co(conn)
+    await conn.execute(
+        "UPDATE companies SET custom_fields = $2::jsonb WHERE id = $1", company, custom
+    )
+    return company
+
+
+@pytest.mark.asyncio
+async def test_a_claim_records_the_year_end_the_engine_reads(db_tx) -> None:
+    await _world(db_tx)
+    for custom, expected in (
+        ("{}", "12-31"),
+        ('{"fiscal_year_end": "03-31"}', "03-31"),
+        ('{"fiscal_year_end": "13-40"}', "12-31"),
+    ):
+        company = await _company_with(db_tx, custom)
+        read = await claim(db_tx, await p(db_tx, subject=company))
+        (one,) = read["claims"]
+        assert one["fiscal_year_end_at_claim"] == expected, custom
+        assert (
+            await db_tx.fetchval(
+                "SELECT fiscal_year_end_at_claim FROM practice_periods WHERE id = $1", one["id"]
+            )
+            == expected
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_year_end_the_column_cannot_hold_is_recorded_as_null_and_the_claim_is_written(
+    db_tx,
+) -> None:
+    await _world(db_tx)
+    for value in ("０３-３１", "03-31\n"):
+        company = await _company_with(db_tx, json.dumps({"fiscal_year_end": value}))
+        read = await claim(db_tx, await p(db_tx, subject=company))
+        (one,) = read["claims"]
+        assert one["live"] and one["fiscal_year_end_at_claim"] is None, value
+
+
+@pytest.mark.asyncio
+async def test_a_replay_keeps_the_recorded_year_end_and_a_replacing_claim_records_the_current_one(
+    db_tx,
+) -> None:
+    await _world(db_tx)
+    company = await _company_with(db_tx, "{}")
+    practice = await p(db_tx, subject=company)
+    await claim(db_tx, practice)
+    await db_tx.execute(
+        'UPDATE companies SET custom_fields = \'{"fiscal_year_end": "03-31"}\' WHERE id = $1',
+        company,
+    )
+    read = await claim(db_tx, practice)  # a replay: nothing is written
+    assert [c["fiscal_year_end_at_claim"] for c in read["claims"]] == ["12-31"]
+    # a cancelled holder's claim is replaced by a claim that records today's year end
+    await db_tx.execute("UPDATE practices SET status = 'cancelled' WHERE id = $1", practice)
+    other = await p(db_tx, subject=company)
+    read = await claim(db_tx, other)
+    assert [c["fiscal_year_end_at_claim"] for c in read["claims"] if c["live"]] == ["03-31"]

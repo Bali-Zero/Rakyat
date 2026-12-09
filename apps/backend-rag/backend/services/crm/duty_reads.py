@@ -313,6 +313,19 @@ def _proposal_visible(
     return grant == "tax" and bool(owners)
 
 
+def review_reasons(row: Mapping[str, Any], unit: str, inputs: ProfileInputs) -> list[str]:
+    """Why a live claim goes under To review (5.8), in this order: its practice's type can no longer claim the duty;
+    it is an annual claim recorded under another fiscal year end than the company's today. A claim recorded with no
+    year end (NULL) is never flagged for the second; a monthly or quarterly key does not depend on the year end."""
+    reasons: list[str] = []
+    if not row["claimer"]:
+        reasons.append("type_not_claimer")
+    recorded = row["fiscal_year_end_at_claim"]
+    if unit == "year" and recorded is not None and recorded != inputs.profile.fiscal_year_end:
+        reasons.append("fiscal_year_end_changed")
+    return reasons
+
+
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
@@ -368,7 +381,7 @@ async def _live_claims(
     return await conn.fetch(
         """
         SELECT pp.id AS claim_id, pp.company_id, pp.duty_key, pp.period_key, pp.discharged_on,
-               pp.discharge_references, pp.recorded_at,
+               pp.discharge_references, pp.recorded_at, pp.fiscal_year_end_at_claim,
                p.id AS practice_id, p.status, p.client_id, p.assigned_to, p.practice_type_id,
                pt.code AS type_code,
                EXISTS (SELECT 1 FROM duty_claimers dc
@@ -459,6 +472,31 @@ async def _team(conn: asyncpg.Connection) -> dict[str, str | None]:
 def _consultant(team: Mapping[str, str | None], assigned_to: str | None) -> dict[str, Any] | None:
     email = _norm(assigned_to)
     return {"email": email, "name": team[email]} if email in team else None
+
+
+async def routed_consultant(
+    conn: asyncpg.Connection, company_id: int, duty_key: str
+) -> dict[str, Any] | None:
+    """The consultant a proposal of this company and duty is routed to (5.7): the assignee of the practice holding the
+    latest counted live claim (claimer type, practice not cancelled), when an active team member; None (Unassigned)
+    when there is no such claim, no assignee, or the assignee is not an active team member."""
+    rows = await conn.fetch(
+        """
+        SELECT pp.period_key, p.status, p.assigned_to
+        FROM practice_periods pp
+        JOIN practices p ON p.id = pp.practice_id
+        WHERE pp.company_id = $1 AND pp.duty_key = $2 AND pp.released_at IS NULL
+          AND EXISTS (SELECT 1 FROM duty_claimers dc
+                      WHERE dc.duty_key = pp.duty_key AND dc.practice_type_id = p.practice_type_id)
+        ORDER BY pp.period_key DESC, pp.id DESC
+        """,
+        company_id,
+        duty_key,
+    )
+    latest = next((r for r in rows if _state(r["status"]) != "cancelled"), None)
+    if latest is None:
+        return None
+    return _consultant(await _team(conn), latest["assigned_to"])
 
 
 async def _unlabelled_practices(conn: asyncpg.Connection) -> list[asyncpg.Record]:
@@ -728,7 +766,12 @@ async def due_desk(
                     "period_key": r["period_key"],
                 }
             )
-        if not r["claimer"] and r["duty_key"] in duties:
+        duty = duties.get(r["duty_key"])
+        if duty is None:
+            continue
+        inputs = _company_inputs(r)
+        reasons = review_reasons(r, duty["unit"], inputs)
+        if reasons:
             to_review.append(
                 {
                     "claim_id": r["claim_id"],
@@ -742,7 +785,10 @@ async def due_desk(
                     "status": r["status"],
                     "practice_type_code": r["type_code"],
                     "assigned_to": r["assigned_to"],
-                    "reason": "type_not_claimer",
+                    "reason": reasons[0],
+                    "reasons": reasons,
+                    "fiscal_year_end_at_claim": r["fiscal_year_end_at_claim"],
+                    "fiscal_year_end": inputs.profile.fiscal_year_end,
                 }
             )
     return {
@@ -767,7 +813,7 @@ async def due_desk(
     }
 
 
-def _claim_view(r: asyncpg.Record, owners: list[str] | None) -> dict[str, Any]:
+def _claim_view(r: asyncpg.Record, owners: list[str] | None, reasons: list[str]) -> dict[str, Any]:
     visible = _sees(owners, r["assigned_to"])
     return {
         "claim_id": r["claim_id"],
@@ -778,6 +824,8 @@ def _claim_view(r: asyncpg.Record, owners: list[str] | None) -> dict[str, Any]:
             list(r["discharge_references"]) if r["discharge_references"] is not None else None
         ),
         "recorded_at": _iso(r["recorded_at"]),
+        "fiscal_year_end_at_claim": r["fiscal_year_end_at_claim"],
+        "review_reasons": reasons,
         "practice": (
             {
                 "practice_id": r["practice_id"],
@@ -861,7 +909,10 @@ async def company_duties(
                     "duty_label": duty["label"],
                     "unit": duty["unit"],
                     "carried": window.carried,
-                    "claims": [_claim_view(r, owners) for r in newest],
+                    "claims": [
+                        _claim_view(r, owners, review_reasons(r, duty["unit"], inputs))
+                        for r in newest
+                    ],
                     "decisions": [_decision_view(d) for d in decided[:_HISTORY]],
                     "stopped_from": window.stopped_from,
                     "next_due": _next_due(window, duty, inputs, today),
@@ -873,6 +924,7 @@ async def company_duties(
                 "company_name": company["company_name"],
                 "company_type": company["company_type"],
                 "active": active,
+                "fiscal_year_end": inputs.profile.fiscal_year_end,
                 "duties": entries,
             }
         )
