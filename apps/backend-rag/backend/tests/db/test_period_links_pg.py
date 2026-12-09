@@ -882,6 +882,36 @@ async def test_a_replay_after_a_cancel_without_release_still_names_the_claim(
 
 
 @pytest.mark.asyncio
+async def test_a_replay_does_not_name_another_cancelled_holder_that_keeps_a_claim(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    request = uuid4()
+    status, first = await open_(db_tx, w, periods=["FY2027"], request_id=request)
+    assert status == 201
+    await db_tx.execute(
+        "UPDATE practices SET status = 'cancelled' WHERE id = $1", first["practice_id"]
+    )
+    cancelled = await holder_of(db_tx, w, "FY2028", status="cancelled")
+    assert len(await live_claims(db_tx, cancelled)) == 1
+
+    status, again = await open_(db_tx, w, periods=["FY2027", "FY2028"], request_id=request)
+    assert status == 200
+    assert again["already"] is True
+    assert (again["claimed"], again["already_claimed"]) == (["FY2027"], [])
+
+    live = await holder_of(db_tx, w, "FY2026")
+    status, control = await open_(
+        db_tx, w, periods=["FY2027", "FY2028", "FY2026"], request_id=request
+    )
+    assert status == 200
+    assert control["claimed"] == ["FY2027"]
+    assert control["already_claimed"] == [
+        {"period_key": "FY2026", "held_by": {"practice_id": live}}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_refused_request_is_evaluated_again(db_tx, monkeypatch) -> None:
     w = await world(db_tx, monkeypatch)
     held_by = await holder_of(db_tx, w, "FY2026")
