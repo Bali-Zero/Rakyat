@@ -24,6 +24,7 @@ import {
   CATEGORY_KEYS,
   QUESTIONS,
   getLane,
+  isLocallyPaidBusinessVisit,
   transitionalPermitCheck,
   transitionalPermitQuestion,
 } from "../_lib/tree";
@@ -1366,6 +1367,7 @@ function OracleShellRuntime({
                         }
                         isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
                         isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
+                        locallyPaidVisit={isLocallyPaidBusinessVisit(state.facts)}
                       />
                     )}
                     <OutcomeSheet

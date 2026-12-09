@@ -34,6 +34,7 @@ export interface VerdictRevealProps {
    * promise no "what instead" and no open door.
    */
   isNoPathWithoutDoors?: boolean;
+  locallyPaidVisit?: boolean;
 }
 
 const STATE_ICON: Record<OutcomeState, typeof CheckCircle2> = {
@@ -68,6 +69,7 @@ export function VerdictReveal({
   legalStatus,
   isSecondHomeStudioOnly,
   isNoPathWithoutDoors,
+  locallyPaidVisit,
 }: VerdictRevealProps) {
   const reducedMotion = useReducedMotion();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -77,6 +79,9 @@ export function VerdictReveal({
   }, [state]);
 
   const StateIcon = STATE_ICON[state] ?? Info;
+  const workHandoff =
+    locallyPaidVisit &&
+    (state === "NEEDS_INPUT" || state === "NO_SUPPORTED_PATH");
   const bodyFirst = BODY_FIRST[language];
   // The state is what the server actually decided and is always the more
   // specific, honest signal — including for a non-ENGINE provenance that
@@ -127,7 +132,10 @@ export function VerdictReveal({
       ref={headingRef}
     >
       <StateIcon aria-hidden="true" size={28} />
-      {translate(language, headlineKey)}
+      {translate(
+        language,
+        workHandoff ? "verdict.headline.LOCAL_PAY" : headlineKey,
+      )}
     </h1>
   );
   const body = (
@@ -135,7 +143,10 @@ export function VerdictReveal({
       className="oracle-subhead"
       style={{ marginTop: bodyFirst ? "var(--space-3)" : "var(--space-2)" }}
     >
-      {translate(language, descriptionKey)}
+      {translate(
+        language,
+        workHandoff ? "verdict.state_description.LOCAL_PAY" : descriptionKey,
+      )}
     </p>
   );
 

@@ -1402,6 +1402,60 @@ describe("attempt and verdict navigation", () => {
     expect(state.facts.work_payer).toBeUndefined();
     expectQuestion(state, "trip_scope");
   });
+
+  it("continues a paid visit at the unanswered work sponsor and retains the trip through confirmation", () => {
+    let state = startOffshore("business");
+    for (const [id, value] of [
+      ["trip_scope", "single"],
+      ["business_activity", "exploring"],
+      ["business_sponsor_confirmed", "yes"],
+      ["wants_onshore_conversion", "no"],
+      ["stay_days", "150"],
+      ["work_indonesia_compensation", "yes"],
+      ["entry_pattern", "SINGLE"],
+      ["review_gate", "prior_refusal"],
+    ]) {
+      expectQuestion(state, id);
+      state = answer(state, id, value);
+    }
+    state = reduce(state, { type: "ADVANCE" });
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+    expectQuestion(state, "sponsor_category");
+    const retained = {
+      nationalities: "IT",
+      birth_date: "1990-02-03",
+      trip_scope: "single",
+      wants_onshore_conversion: "no",
+      stay_days: "150",
+      work_indonesia_compensation: "yes",
+      entry_pattern: "SINGLE",
+      review_gate: "prior_refusal",
+      category: "work",
+    };
+    expect(state.facts).toMatchObject(retained);
+    expect(state.facts.business_sponsor_confirmed).toBeUndefined();
+    const resumed = restoreInterviewSnapshot(
+      createInterviewSnapshot(state),
+      "id",
+    );
+    expect(resumed?.facts).toMatchObject(retained);
+    state = answer(resumed!, "sponsor_category", "EMPLOYER");
+    expectQuestion(state, "work_payer");
+    state = answer(state, "work_payer", "yes");
+    expectQuestion(state, "work_sponsor_confirmed");
+    state = answer(state, "work_sponsor_confirmed", "yes");
+    expect(state.history.at(-1)).toEqual({ kind: "confirmation" });
+    expect(state.facts).toMatchObject(retained);
+    for (const id of Object.keys(retained)) {
+      expectQuestion(reduce(state, { type: "EDIT", questionId: id }), id);
+    }
+    expect(
+      restoreInterviewSnapshot(createInterviewSnapshot(state), "en")?.facts,
+    ).toEqual(state.facts);
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "study" });
+    expectQuestion(state, "trip_scope");
+    expect(state.facts.work_indonesia_compensation).toBeUndefined();
+  });
 });
 
 // ────────────────────────────────────────────────────────────────────────

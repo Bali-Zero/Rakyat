@@ -22,6 +22,7 @@ import {
   questionPromptI18nKey,
   transitionalPermitCheck,
   transitionalPermitQuestion,
+  isLocallyPaidBusinessVisit,
   isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "../_lib/tree";
@@ -1043,17 +1044,15 @@ export function OutcomeSheet({
   const noPathWithoutAlternative = isNoPathWithoutDoors(outcome);
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
-  const paidSurvey =
-    isPreinvestmentBusinessVisit(facts) &&
-    facts.work_indonesia_compensation === "yes";
+  const paidVisit = isLocallyPaidBusinessVisit(facts);
   const showWorkAssessment =
-    paidSurvey &&
+    paidVisit &&
     (outcome.state === "NEEDS_INPUT" || outcome.state === "NO_SUPPORTED_PATH");
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
       ? outcome.missingInputs.filter((input) => {
-          if (paidSurvey && input.questionId === "sponsor_category")
+          if (paidVisit && input.questionId === "sponsor_category")
             return false;
           if (input.questionId) return true;
           const message = localized(input.message, language);
@@ -1266,7 +1265,9 @@ export function OutcomeSheet({
 
       {showWorkAssessment && (
         <section>
-          <p>{translate(language, "outcome.preinvestment_local_pay")}</p>
+          {(!facts.sponsor_category || facts.sponsor_category === "unsure") && (
+            <p>{translate(language, "q.sponsor_category.work")}</p>
+          )}
           {onSelectCategory && (
             <button
               type="button"
@@ -1310,68 +1311,71 @@ export function OutcomeSheet({
           {social && !noPathWithoutAlternative && (
             <SocialActivityReview language={language} check={social} />
           )}
-          {!showWorkAssessment && outcome.alternatives.length > 0 && (
-            <>
-              <h2 className="oracle-outcome__section-title">
-                {translate(language, "outcome.alternatives_title")}
-              </h2>
-              <p>{translate(language, "outcome.alternatives_intro")}</p>
-              <ul className="oracle-action-list oracle-no-print">
-                {outcome.alternatives.map((alternative) => {
-                  // The product code is the headline when the door names one:
-                  // "Tourist Visit Visa (C1)" is the answer a dead end owes
-                  // the visitor, and the tile name alone never was.
-                  const title = alternative.productName
-                    ? localized(alternative.productName, language)
-                    : translate(
-                        language,
-                        `q.category.opt.${alternative.category}` as I18nKey,
+          {!(showWorkAssessment && isPreinvestmentBusinessVisit(facts)) &&
+            outcome.alternatives.length > 0 && (
+              <>
+                <h2 className="oracle-outcome__section-title">
+                  {translate(language, "outcome.alternatives_title")}
+                </h2>
+                <p>{translate(language, "outcome.alternatives_intro")}</p>
+                <ul className="oracle-action-list oracle-no-print">
+                  {outcome.alternatives.map((alternative) => {
+                    // The product code is the headline when the door names one:
+                    // "Tourist Visit Visa (C1)" is the answer a dead end owes
+                    // the visitor, and the tile name alone never was.
+                    const title = alternative.productName
+                      ? localized(alternative.productName, language)
+                      : translate(
+                          language,
+                          `q.category.opt.${alternative.category}` as I18nKey,
+                        );
+                    const body = alternative.message
+                      ? localized(alternative.message, language)
+                      : undefined;
+                    const key = `${alternative.category}:${alternative.productCode ?? ""}`;
+                    // A door nothing answerable opens is a SENTENCE, never a
+                    // button: the button would restart an interview that ends
+                    // in exactly the same place.
+                    // `oracle.css` is READ-ONLY by ruling, so the two-line
+                    // shape (product name, then why that door is open) is set
+                    // inline here rather than by a new class.
+                    const lines = (
+                      <span>
+                        <strong>{title}</strong>
+                        {body && (
+                          <span
+                            style={{ display: "block", marginTop: "0.35rem" }}
+                          >
+                            {body}
+                          </span>
+                        )}
+                      </span>
+                    );
+                    if (alternative.actionable === false) {
+                      return (
+                        <li key={key} style={{ padding: "0.5rem 0" }}>
+                          {lines}
+                        </li>
                       );
-                  const body = alternative.message
-                    ? localized(alternative.message, language)
-                    : undefined;
-                  const key = `${alternative.category}:${alternative.productCode ?? ""}`;
-                  // A door nothing answerable opens is a SENTENCE, never a
-                  // button: the button would restart an interview that ends
-                  // in exactly the same place.
-                  // `oracle.css` is READ-ONLY by ruling, so the two-line
-                  // shape (product name, then why that door is open) is set
-                  // inline here rather than by a new class.
-                  const lines = (
-                    <span>
-                      <strong>{title}</strong>
-                      {body && (
-                        <span
-                          style={{ display: "block", marginTop: "0.35rem" }}
-                        >
-                          {body}
-                        </span>
-                      )}
-                    </span>
-                  );
-                  if (alternative.actionable === false) {
+                    }
                     return (
-                      <li key={key} style={{ padding: "0.5rem 0" }}>
-                        {lines}
+                      <li key={key}>
+                        <button
+                          type="button"
+                          className="oracle-option-card"
+                          onClick={() =>
+                            onSelectCategory?.(alternative.category)
+                          }
+                        >
+                          {lines}
+                          <ArrowRight aria-hidden="true" size={18} />
+                        </button>
                       </li>
                     );
-                  }
-                  return (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        className="oracle-option-card"
-                        onClick={() => onSelectCategory?.(alternative.category)}
-                      >
-                        {lines}
-                        <ArrowRight aria-hidden="true" size={18} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
+                  })}
+                </ul>
+              </>
+            )}
         </section>
       )}
 
