@@ -440,6 +440,13 @@ _INFRA = (
         methods=("POST",),
     ),
     PublicEndpoint(
+        "/api/crm/internal/payment-proofs/ingest",
+        Category.INFRA,
+        "Scoped CRM write key and route-bound time-bound HMAC on the complete request in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    PublicEndpoint(
         "/api/crm/internal/stay-permits/reconcile",
         Category.INFRA,
         "Scoped CRM write key and time-bound HMAC on the complete request in-router",

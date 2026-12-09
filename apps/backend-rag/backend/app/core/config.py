@@ -1201,6 +1201,12 @@ class Settings(BaseSettings):
     hr_documents_drive_root_id: str = ""
     hr_documents_drive_subject: str = "zero@balizero.com"
 
+    # Payment proofs ingest (accounting): the private Drive folder that holds the proof originals and the
+    # Workspace user the service account impersonates there ("" = the service account itself). Unset or
+    # blank: the signed ingest route still answers its 401/403/422 and answers 503 at the store step.
+    accounting_proofs_drive_folder_id: str = ""
+    accounting_proofs_drive_subject: str = ""
+
     # Shared secret used by Pro-side `wa-mirror-auto-promote-leads.py` (and similar
     # service-to-service scripts that bypass POST /api/crm/clients/) to call
     # POST /api/crm/clients/{id}/ensure-drive-folder. Auth dependency:
