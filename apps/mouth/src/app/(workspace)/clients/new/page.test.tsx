@@ -349,7 +349,7 @@ describe("NewClientPage — the status select offers what the backend accepts", 
 describe("NewClientPage — the birthplace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getProfile.mockResolvedValue({ email: "surya@balizero.com" });
+    getProfile.mockResolvedValue({ email: "staff@example.test" });
     createClient.mockResolvedValue({ id: 4242 });
   });
 

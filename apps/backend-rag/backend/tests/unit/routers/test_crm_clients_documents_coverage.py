@@ -1203,9 +1203,11 @@ def test_birthplace_route_needs_a_user():
 
 
 @pytest.mark.asyncio
-async def test_birthplace_returns_the_value(mock_current_user, pro_env):
+async def test_birthplace_returns_the_value(mock_current_user, pro_env, caplog):
     post = _bp_answer(body={"ok": True, "birthplace": "  ZENITH  "})
-    result = await _birthplace(mock_current_user, post)
+    with caplog.at_level("DEBUG"):
+        result = await _birthplace(mock_current_user, post)
+    assert "ZENITH" not in caplog.text
     assert (result.success, result.birthplace, result.message) == (True, "ZENITH", None)
     assert post.call_args.args[0] == "https://pro.example.test/v1/passport-birthplace"
     assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer tok"}
