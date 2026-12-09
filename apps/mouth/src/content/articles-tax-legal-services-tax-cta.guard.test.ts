@@ -70,6 +70,26 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/coretax-aik-portal-financial-information-expat-checks-2026.mdx",
     "CRS",
   ],
+  // Four more tax-legal guides with no service link (9 Dec 2026), same rule: a
+  // topic word the card itself does not contain. No twin is pinned by a test.
+  // The fifth, the 0.5% FAQ, opens with a self-closing InfoCard and is guarded
+  // in articles-tax-legal-services-tax-cta.self-closing.guard.test.ts.
+  [
+    "tax-legal/indonesia-2027-tax-strategy-wider-base-business-checks.mdx",
+    "reconcile",
+  ],
+  [
+    "tax-legal/indonesia-activates-global-15-minimum-tax-can-djp-deliver.mdx",
+    "GloBE",
+  ],
+  [
+    "tax-legal/djp-whatsapp-tax-reminders-verify-before-paying-2026.mdx",
+    "WhatsApp",
+  ],
+  [
+    "tax-legal/imf-pushes-for-higher-income-taxes-as-indonesia-holds-the-line.mdx",
+    "IMF",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
