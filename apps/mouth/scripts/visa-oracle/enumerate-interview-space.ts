@@ -236,6 +236,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "birth_date",
   "business_activity",
   "category",
+  "entry_pattern",
   "family_relation",
   "family_sponsor_nationalities",
   "family_sponsor_confirmed",

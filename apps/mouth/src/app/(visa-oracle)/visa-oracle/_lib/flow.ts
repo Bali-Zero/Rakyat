@@ -17,6 +17,7 @@ import {
   hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   type CategoryKey,
+  isLocallyPaidBusinessVisit,
   isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
@@ -39,6 +40,8 @@ export type OracleNode =
 export interface FlowState {
   history: OracleNode[];
   facts: OracleFacts;
+  /** Trip answers supplied on the business visit and still ahead of the work interview. */
+  carriedWorkAnswers?: OracleFacts;
   language: Language;
   /**
    * Identifies the current INTERVIEW ATTEMPT — a counter bumped ONLY by
@@ -184,6 +187,7 @@ export interface InterviewSnapshot {
   attempt: number;
   history: readonly OracleNode[];
   facts: Readonly<OracleFacts>;
+  carriedWorkAnswers?: Readonly<OracleFacts>;
   updatedAtIso: string;
 }
 
@@ -250,7 +254,10 @@ export function initialFlowState(
 }
 
 export function createInterviewSnapshot(
-  state: Pick<FlowState, "attempt" | "history" | "facts">,
+  state: Pick<
+    FlowState,
+    "attempt" | "history" | "facts" | "carriedWorkAnswers"
+  >,
   now: Date = new Date(),
 ): InterviewSnapshot {
   return {
@@ -258,6 +265,9 @@ export function createInterviewSnapshot(
     attempt: state.attempt,
     history: state.history.map((node) => ({ ...node })),
     facts: { ...state.facts },
+    ...(state.carriedWorkAnswers && {
+      carriedWorkAnswers: { ...state.carriedWorkAnswers },
+    }),
     updatedAtIso: now.toISOString(),
   };
 }
@@ -403,6 +413,12 @@ export function restoreInterviewSnapshot(
     savedFacts[questionId] = factValue;
   }
 
+  // A follow-up first asked after the verdict cannot change the sequence
+  // of questions that produced that verdict.
+  const interviewAnswers = pruneFacts(
+    savedFacts,
+    truncateToNode(value.history, { kind: "verdict" }),
+  );
   const history: OracleNode[] = [{ kind: "framing" }];
   let facts: OracleFacts = {};
   for (let index = 1; index < value.history.length; index += 1) {
@@ -426,15 +442,27 @@ export function restoreInterviewSnapshot(
       }
       facts = { ...facts, [current.questionId]: answer };
     }
-    const expected = computeNextNode(current, facts, savedAt);
+    const expected = computeNextNode(
+      current,
+      workRouteFacts(facts, interviewAnswers),
+      savedAt,
+    );
     const savedNext = value.history[index];
     history.push(expected);
     if (!sameNode(expected, savedNext)) break;
   }
 
+  const carried =
+    facts.category === "work"
+      ? portableWorkAnswers(value.carriedWorkAnswers, facts)
+      : {};
+  for (const id of Object.keys(carried)) {
+    if (carried[id] !== savedFacts[id]) delete carried[id];
+  }
   return {
     history,
-    facts: pruneFacts(facts, history),
+    facts: { ...carried, ...pruneFacts(facts, history) },
+    ...(Object.keys(carried).length && { carriedWorkAnswers: carried }),
     language,
     attempt: value.attempt,
     blockedAnswer: null,
@@ -1291,7 +1319,16 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
   // of the sequence is `FIXED_CATEGORY_QUESTIONS.work`, unchanged.
   if (category === "work") {
     const [sponsor, ...rest] = FIXED_CATEGORY_QUESTIONS.work;
-    return [sponsor, ...employmentSponsorQualificationIds(facts), ...rest];
+    // Keep each retained itinerary answer editable on the work confirmation.
+    return [
+      ...(facts.entry_pattern ? ["entry_pattern"] : []),
+      ...(facts.in_indonesia === "no" && facts.wants_onshore_conversion
+        ? ["wants_onshore_conversion"]
+        : []),
+      sponsor,
+      ...employmentSponsorQualificationIds(facts),
+      ...rest,
+    ];
   }
 
   // D3-2 (owner ruling SHWEB-20260911): a declared paid activity is
@@ -1577,7 +1614,118 @@ function nextAfterAnswer(
   if (precedingNodes.some((node) => node.kind === "verdict")) {
     return { kind: "verdict" };
   }
-  return computeNextNode(state.history[state.history.length - 1], facts, today);
+  return computeNextNode(
+    state.history[state.history.length - 1],
+    workRouteFacts(facts, state.carriedWorkAnswers),
+    today,
+  );
+}
+
+function workRouteFacts(
+  facts: OracleFacts,
+  earlier?: OracleFacts,
+): OracleFacts {
+  if (facts.category !== "work" || !earlier) return facts;
+  const route = { ...facts };
+  for (const id of ["entry_pattern", "wants_onshore_conversion"]) {
+    if (
+      route[id] === undefined &&
+      earlier[id] &&
+      isValidFactValue(id, earlier[id])
+    ) {
+      route[id] = earlier[id];
+    }
+  }
+  return route;
+}
+
+// A survey guarantor has not agreed to sponsor employment. Only answers with
+// the same meaning on both routes can cross this boundary.
+const PORTABLE_WORK_QUESTIONS = [
+  "trip_scope",
+  "sponsor_category",
+  "work_indonesia_compensation",
+  "stay_days",
+  "entry_pattern",
+  "wants_onshore_conversion",
+  "review_gate",
+] as const;
+
+function portableWorkAnswers(source: unknown, facts: OracleFacts): OracleFacts {
+  const carried: OracleFacts = {};
+  if (!isRecord(source)) return carried;
+  for (const id of PORTABLE_WORK_QUESTIONS) {
+    const answer = source[id];
+    if (
+      facts[id] !== undefined ||
+      typeof answer !== "string" ||
+      !isValidFactValue(id, answer) ||
+      conflictingQuestionId(id, answer, facts)
+    )
+      continue;
+    if (id === "sponsor_category" && answer === "unsure") continue;
+    carried[id] = answer;
+  }
+  return carried;
+}
+
+function advanceInterview(
+  state: FlowState,
+  facts: OracleFacts,
+  next: OracleNode,
+  today?: Date,
+): FlowState {
+  const history = [...state.history];
+  const carried =
+    facts.category === "work"
+      ? portableWorkAnswers(state.carriedWorkAnswers, facts)
+      : {};
+  // Record carried answers in their normal positions. Back, Edit and
+  // snapshot replay therefore see the same sequence as a first-time visitor.
+  while (next.kind === "question" && carried[next.questionId] !== undefined) {
+    const id = next.questionId;
+    facts[id] = carried[id];
+    delete carried[id];
+    history.push(next);
+    next = computeNextNode(next, workRouteFacts(facts, carried), today);
+  }
+  history.push(next);
+  return {
+    ...state,
+    history,
+    facts: { ...carried, ...facts },
+    carriedWorkAnswers: Object.keys(carried).length ? carried : undefined,
+    blockedAnswer: null,
+    pendingFollowUp: null,
+  };
+}
+
+function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
+  const facts = pruneFacts(state.facts, history);
+  const current = history[history.length - 1];
+  const stayingOnWorkRoute =
+    facts.category === "work" &&
+    current.kind === "question" &&
+    current.questionId !== "category";
+  // Entry pattern is supplied on this route only by the business handoff.
+  // Editing an earlier row moves its itinerary answers ahead of the new
+  // frontier again, even when they were already consumed on the first pass.
+  const prior = pruneFacts(
+    state.facts,
+    truncateToNode(state.history, { kind: "confirmation" }),
+  );
+  const carried =
+    stayingOnWorkRoute && (state.carriedWorkAnswers || prior.entry_pattern)
+      ? portableWorkAnswers({ ...state.carriedWorkAnswers, ...prior }, facts)
+      : {};
+  return {
+    ...state,
+    history,
+    facts: { ...carried, ...facts },
+    carriedWorkAnswers: Object.keys(carried).length ? carried : undefined,
+    blockedAnswer: null,
+    pendingFollowUp: null,
+  };
 }
 
 export function flowReducer(state: FlowState, action: FlowAction): FlowState {
@@ -1607,13 +1755,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
         facts,
         action.today,
       );
-      return {
-        ...state,
-        facts,
-        history: [...state.history, next],
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+      return advanceInterview(state, facts, next, action.today);
     }
     case "SKIP": {
       const facts = pruneFacts(
@@ -1626,13 +1768,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
         facts,
         action.today,
       );
-      return {
-        ...state,
-        facts,
-        history: [...state.history, next],
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+      return advanceInterview(state, facts, next, action.today);
     }
     case "ADVANCE": {
       const current = state.history[state.history.length - 1];
@@ -1649,13 +1785,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case "BACK": {
       if (state.history.length <= 1) return state;
       const history = state.history.slice(0, -1);
-      return {
-        ...state,
-        history,
-        facts: pruneFacts(state.facts, history),
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+      return reopenInterview(state, history);
     }
     case "EDIT": {
       const target: OracleNode = {
@@ -1667,13 +1797,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
         return resetFlow(state);
       }
       const history = truncateToNode(state.history, target);
-      return {
-        ...state,
-        history,
-        facts: pruneFacts(state.facts, history),
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+      return reopenInterview(state, history);
     }
     case "ASK_FOLLOW_UP": {
       const question = QUESTIONS[action.questionId];
@@ -1727,26 +1851,29 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       const prunedFacts = pruneFacts(state.facts, truncated);
       const facts = { ...prunedFacts, category: action.category };
       const next = computeNextNode(target, facts, action.today);
-      return {
-        ...state,
+      const fromPaidVisit =
+        action.category === "work" &&
+        isLocallyPaidBusinessVisit(state.facts) &&
+        state.history[state.history.length - 1]?.kind === "verdict";
+      return advanceInterview(
+        {
+          ...state,
+          history: truncated,
+          carriedWorkAnswers: fromPaidVisit
+            ? portableWorkAnswers(state.facts, facts)
+            : undefined,
+        },
         facts,
-        history: [...truncated, next],
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+        next,
+        action.today,
+      );
     }
     case "REVIEW_ANSWERS": {
       // Verdict screen's "Edit answers" link — jump back to the
       // confirmation screen without discarding any facts ahead of it.
       const target: OracleNode = { kind: "confirmation" };
       const history = truncateToNode(state.history, target);
-      return {
-        ...state,
-        history,
-        facts: pruneFacts(state.facts, history),
-        blockedAnswer: null,
-        pendingFollowUp: null,
-      };
+      return reopenInterview(state, history);
     }
     case "RESTART":
       return resetFlow(state);
@@ -1842,10 +1969,17 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
           attempt: state.attempt,
           history: state.history,
           facts: state.facts,
+          carriedWorkAnswers: state.carriedWorkAnswers,
         },
         snapshotNow?.() ?? new Date(),
       ),
-    [snapshotNow, state.attempt, state.facts, state.history],
+    [
+      snapshotNow,
+      state.attempt,
+      state.facts,
+      state.history,
+      state.carriedWorkAnswers,
+    ],
   );
 
   useEffect(() => {

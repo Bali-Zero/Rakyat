@@ -129,6 +129,12 @@ export interface OracleQuestion {
  * means the NotSure affordance was used on that question. */
 export type OracleFacts = Record<string, string>;
 
+export function isLocallyPaidBusinessVisit(facts: OracleFacts): boolean {
+  return (
+    facts.category === "business" && facts.work_indonesia_compensation === "yes"
+  );
+}
+
 export function isPreinvestmentBusinessVisit(facts: OracleFacts): boolean {
   return (
     facts.category === "business" &&
