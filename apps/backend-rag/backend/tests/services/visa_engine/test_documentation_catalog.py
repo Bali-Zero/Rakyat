@@ -263,6 +263,10 @@ def test_b1_and_c1_tourist_document_branches_match_their_official_pages() -> Non
     assert len(b1["requirements"]) == 4 and not b1["checklist"]
     passport, photo, ticket, voucher = b1["requirements"]
     assert "12 months" in passport["en"] and "12 bulan" in passport["id"]
+    assert "applying and paying before arrival" in passport["en"]
+    assert "mengajukan dan membayar sebelum kedatangan" in passport["id"]
+    assert "other than a national passport" in passport["en"]
+    assert "selain paspor kebangsaan" in passport["id"]
     for online_item in [photo, ticket]:
         assert "online" in online_item["en"] and "daring" in online_item["id"]
     assert "on arrival" in voucher["en"] and "saat kedatangan" in voucher["id"]

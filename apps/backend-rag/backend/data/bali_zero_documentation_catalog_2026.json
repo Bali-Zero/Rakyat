@@ -10,8 +10,8 @@
       "text_file": "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/B1.official-excerpt.txt",
       "requirements": [
         {
-          "en": "Passport valid for at least 6 months (12 months for an emergency or temporary passport). Upload the biodata page when applying online, or show the passport at the bank counter when applying on arrival.",
-          "id": "Paspor yang masih berlaku minimal 6 bulan (12 bulan untuk paspor darurat atau sementara). Unggah halaman biodata jika mengajukan secara daring, atau tunjukkan paspor di konter bank jika mengajukan saat kedatangan.",
+          "en": "Passport valid for at least 6 months. If applying and paying before arrival, travel documents other than a national passport must be valid for 12 months. Upload the biodata page online or show your passport at the bank counter when applying on arrival.",
+          "id": "Paspor berlaku minimal 6 bulan. Jika mengajukan dan membayar sebelum kedatangan, dokumen perjalanan selain paspor kebangsaan wajib berlaku 12 bulan. Unggah halaman biodata secara daring atau tunjukkan paspor di konter bank jika mengajukan saat tiba.",
           "page_quote": "halaman biodata paspor yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis"
         },
         {

@@ -245,6 +245,11 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         language === "en" ? "(21 days)" : "(21 hari)",
       );
       expect(text).toHaveTextContent(
+        language === "en"
+          ? "up to 60 days initially and up to 180 days with extensions"
+          : "izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari",
+      );
+      expect(text).toHaveTextContent(
         language === "en" ? "USD 2,000" : "USD 2.000",
       );
     },
