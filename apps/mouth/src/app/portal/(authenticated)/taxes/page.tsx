@@ -31,6 +31,10 @@ import { trackTaxDashboardViewed } from "@/lib/analytics";
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import {
+  deadlineDays,
+  deadlineState,
+} from "@/lib/portal/deadline-days";
 
 // Day card surface (GARUDA Day concept .panel): white card on warm paper,
 // hairline warm border, soft navy shadow (near-invisible on dark).
@@ -58,6 +62,65 @@ function deadlineToken(days: number): string {
     : days <= 30
       ? "--state-warning"
       : "--state-success";
+}
+
+interface DeadlinePanel {
+  token: string;
+  headline: string;
+  caption: string | null;
+  message: string;
+}
+
+/**
+ * Day state of the next deadline on the WITA day basis. Never a negative
+ * number: overdue reads as a positive count in overdue words, 0 as "Due today".
+ * Falls back to the backend count only when no date is known.
+ */
+function buildDeadlinePanel(
+  nextDeadline: string | null,
+  daysToDeadline: number | null,
+): DeadlinePanel | null {
+  let dl = deadlineState(nextDeadline);
+  if (!dl && typeof daysToDeadline === "number") {
+    dl = {
+      kind:
+        daysToDeadline < 0
+          ? "overdue"
+          : daysToDeadline === 0
+            ? "today"
+            : "future",
+      days: Math.abs(daysToDeadline),
+    };
+  }
+  if (!dl) return null;
+  if (dl.kind === "overdue") {
+    return {
+      token: "--state-danger",
+      headline: String(dl.days),
+      caption: dl.days === 1 ? "day overdue" : "days overdue",
+      message:
+        "This deadline has passed. Please file as soon as possible and contact us if you need help.",
+    };
+  }
+  if (dl.kind === "today") {
+    return {
+      token: "--state-danger",
+      headline: "Due today",
+      caption: null,
+      message: "Please file today to avoid penalties.",
+    };
+  }
+  return {
+    token: deadlineToken(dl.days),
+    headline: String(dl.days),
+    caption: `${dl.days === 1 ? "day" : "days"} to deadline`,
+    message:
+      dl.days <= 7
+        ? "Please file immediately to avoid penalties."
+        : dl.days <= 30
+          ? "Action required soon — we will remind you."
+          : "No immediate action required.",
+  };
 }
 
 // Day masthead (GARUDA Day Edition): copper rule + Cormorant serif headline
@@ -88,6 +151,12 @@ export default function TaxesPage() {
   const [taxData, setTaxData] = useState<TaxOverview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
+  const deadlinePanel = taxData
+    ? buildDeadlinePanel(
+        taxData.summary.nextDeadline,
+        taxData.summary.daysToDeadline,
+      )
+    : null;
 
   const loadTaxData = useCallback(async () => {
     try {
@@ -252,45 +321,37 @@ export default function TaxesPage() {
         </div>
 
         {/* Days to Deadline */}
-        {taxData.summary.daysToDeadline !== null && (
+        {deadlinePanel && (
           <div
             className="mt-4 p-4 rounded-lg flex items-center gap-3 border"
-            style={tonePanelStyle(
-              deadlineToken(taxData.summary.daysToDeadline),
-            )}
+            style={tonePanelStyle(deadlinePanel.token)}
           >
             <Calendar
               className="w-5 h-5"
-              style={{
-                color: `var(${deadlineToken(taxData.summary.daysToDeadline)})`,
-              }}
+              style={{ color: `var(${deadlinePanel.token})` }}
             />
             <div className="flex-1">
               <div className="flex items-baseline gap-2">
                 <span
                   className="text-2xl font-bold font-mono"
-                  style={{
-                    color: `var(${deadlineToken(taxData.summary.daysToDeadline)})`,
-                  }}
+                  style={{ color: `var(${deadlinePanel.token})` }}
                 >
-                  {taxData.summary.daysToDeadline}
+                  {deadlinePanel.headline}
                 </span>
-                <span
-                  className="text-sm font-semibold"
-                  style={{ color: "var(--bz-text-1)" }}
-                >
-                  days to deadline
-                </span>
+                {deadlinePanel.caption && (
+                  <span
+                    className="text-sm font-semibold"
+                    style={{ color: "var(--bz-text-1)" }}
+                  >
+                    {deadlinePanel.caption}
+                  </span>
+                )}
               </div>
               <p
                 className="text-xs mt-0.5"
                 style={{ color: "var(--bz-text-2)" }}
               >
-                {taxData.summary.daysToDeadline <= 7
-                  ? "Please file immediately to avoid penalties."
-                  : taxData.summary.daysToDeadline <= 30
-                    ? "Action required soon — we will remind you."
-                    : "No immediate action required."}
+                {deadlinePanel.message}
               </p>
             </div>
           </div>
@@ -386,9 +447,9 @@ function ObligationCard({
           })}
           {/* Chip only inside the 30-day window (previous behavior); the
               shared CountdownChip owns the state-token styling. */}
-          {Math.ceil(
-            (new Date(obligation.dueDate).getTime() - Date.now()) / 86400000,
-          ) <= 30 && <CountdownChip date={obligation.dueDate} />}
+          {(deadlineDays(obligation.dueDate) ?? Infinity) <= 30 && (
+            <CountdownChip date={obligation.dueDate} />
+          )}
         </div>
         {obligation.amount && (
           <span className="text-sm font-bold">

@@ -22,6 +22,11 @@ vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
+let mockLang = "en";
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: mockLang }),
+}));
+
 vi.mock("@/lib/analytics", () => ({
   trackTaxDashboardViewed: vi.fn(),
 }));
@@ -268,5 +273,82 @@ describe("TaxesPage", () => {
     ) as HTMLElement;
 
     expect(within(summarySection).getByText("Overdue")).toBeInTheDocument();
+  });
+
+  describe("deadline day words (WITA day basis)", () => {
+    const daysFromNow = (n: number) =>
+      new Date(Date.now() + n * 86400000).toISOString();
+
+    async function renderWith(next: string, daysToDeadline: number) {
+      mockLang = "en";
+      mockGetTaxOverview.mockResolvedValue({
+        ...TAX_DATA,
+        summary: { ...TAX_DATA.summary, nextDeadline: next, daysToDeadline },
+      });
+      const utils = render(<TaxesPage />);
+      await screen.findByText("PPh 25 Monthly Installment");
+      return utils;
+    }
+
+    it("past: positive count, overdue words, danger token, no minus", async () => {
+      const { container } = await renderWith(daysFromNow(-3), -3);
+      const number = screen.getByText("3");
+      expect(number.style.color).toBe("var(--state-danger)");
+      expect(screen.getByText("days overdue")).toBeInTheDocument();
+      expect(screen.getByText(/has passed/)).toBeInTheDocument();
+      expect(screen.queryByText(/to deadline/)).toBeNull();
+      expect(container.textContent).not.toMatch(/-\d/);
+      expect(container.textContent).not.toContain("Upcoming");
+    });
+
+    it("past by one day is singular", async () => {
+      await renderWith(daysFromNow(-1), -1);
+      expect(screen.getByText("day overdue")).toBeInTheDocument();
+    });
+
+    it("trusts the date over a negative backend count", async () => {
+      const { container } = await renderWith(daysFromNow(-3), -50);
+      expect(screen.getByText("3")).toBeInTheDocument();
+      expect(container.textContent).not.toMatch(/-\d/);
+    });
+
+    it("today: Due today, no 0 days", async () => {
+      const { container } = await renderWith(daysFromNow(0), 0);
+      expect(screen.getAllByText("Due today").length).toBeGreaterThan(0);
+      expect(screen.getByText(/file today/)).toBeInTheDocument();
+      expect(container.textContent).not.toMatch(/\b0 days/);
+      expect(screen.queryByText(/to deadline/)).toBeNull();
+    });
+
+    it("future: unchanged words, singular for one day", async () => {
+      await renderWith(daysFromNow(3), 3);
+      expect(screen.getByText("days to deadline")).toBeInTheDocument();
+      expect(screen.getByText("3").style.color).toBe("var(--state-danger)");
+    });
+
+    it("future by one day reads 1 day to deadline", async () => {
+      await renderWith(daysFromNow(1), 1);
+      expect(screen.getByText("day to deadline")).toBeInTheDocument();
+    });
+
+    it("it and id: localised date beside the English words", async () => {
+      const due = "2026-01-15T00:00:00+00:00";
+      mockLang = "it";
+      mockGetTaxOverview.mockResolvedValue({
+        ...TAX_DATA,
+        summary: { ...TAX_DATA.summary, nextDeadline: due, daysToDeadline: -9 },
+      });
+      const it = render(<TaxesPage />);
+      await screen.findByText("PPh 25 Monthly Installment");
+      expect(it.container.textContent).toMatch(/15 gen 2026/);
+      expect(it.container.textContent).toContain("days overdue");
+      expect(it.container.textContent).not.toMatch(/-\d/);
+      it.unmount();
+      mockLang = "id";
+      const id = render(<TaxesPage />);
+      await screen.findByText("PPh 25 Monthly Installment");
+      expect(id.container.textContent).toMatch(/15 Jan 2026/);
+      expect(id.container.textContent).toContain("days overdue");
+    });
   });
 });

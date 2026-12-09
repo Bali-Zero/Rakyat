@@ -17,6 +17,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { daysPhrase, deadlineState } from "@/lib/portal/deadline-days";
 import {
   PROFILE_UPDATED_LABEL,
   legacyProfileFields,
@@ -47,15 +48,21 @@ function isClientEvent(entry: TimelineEntry): boolean {
 }
 
 function relativeLabel(occurredAt: string): string | null {
-  const diff = Math.round(
-    (new Date(occurredAt).getTime() - Date.now()) / 86400000,
-  );
-  if (diff === 0) return "Today";
-  if (diff > 0) return `In ${diff}d`;
-  const abs = Math.abs(diff);
-  if (abs <= 7) return `${abs}d ago`;
-  if (abs <= 30) return `${Math.floor(abs / 7)}w ago`;
+  const dl = deadlineState(occurredAt);
+  if (!dl || dl.kind === "today") return dl ? "Today" : null;
+  if (dl.kind === "future") return `In ${dl.days}d`;
+  if (dl.days <= 7) return `${dl.days}d ago`;
+  if (dl.days <= 30) return `${Math.floor(dl.days / 7)}w ago`;
   return null;
+}
+
+/** Deadline copy is rebuilt from the date: the backend text can carry a negative count. */
+function deadlineDescription(occurredAt: string): string | undefined {
+  const dl = deadlineState(occurredAt);
+  if (!dl) return undefined;
+  if (dl.kind === "overdue") return `Overdue by ${daysPhrase(dl.days)}`;
+  if (dl.kind === "today") return "Due today";
+  return `Due in ${daysPhrase(dl.days)}`;
 }
 
 export function TimelineItem({
@@ -66,12 +73,10 @@ export function TimelineItem({
   isLast: boolean;
 }) {
   const { formatDate } = usePortalDateFormat();
-  const isFuture =
-    "isFuture" in entry
-      ? Boolean((entry as unknown as { isFuture?: boolean }).isFuture)
-      : false;
+  const isDeadline = entry.type === "deadline";
+  const isFuture = deadlineState(entry.occurredAt)?.kind === "future";
   const fromClient = isClientEvent(entry);
-  const relative = relativeLabel(entry.occurredAt);
+  const relative = isDeadline ? null : relativeLabel(entry.occurredAt);
   // A pre-DAI-217 profile notification carries raw field keys; show the
   // system label and the field names instead (no values: it never had any).
   const legacyFields =
@@ -83,7 +88,9 @@ export function TimelineItem({
     ? legacyFields.length > 0
       ? `${legacyFields.join(", ")}.`
       : undefined
-    : entry.description;
+    : isDeadline
+      ? (deadlineDescription(entry.occurredAt) ?? entry.description)
+      : entry.description;
 
   const _isLast = isLast; // retained for API compatibility
   void _isLast;
