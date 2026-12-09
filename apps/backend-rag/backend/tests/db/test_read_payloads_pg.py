@@ -80,8 +80,15 @@ def drop(rows: list[dict], keys: tuple[str, ...], seen: list[tuple[bool, ...]]) 
 
 
 def all_or_nothing(seen: list[tuple[bool, ...]]) -> None:
-    """An added key is on every row it belongs to (the new code) or on none (the code of the golden)."""
+    """An added key is on every row it belongs to.
+
+    Compared against a golden: every key on every row. While a golden is WRITTEN (an older commit, before
+    the keys existed) all or none is accepted.
+    """
     assert seen, "the world must hold rows of every kind that gained a key"
+    if not os.environ.get("READ_PAYLOAD_GOLDEN_OUT"):
+        assert all(all(flags) for flags in seen), seen
+        return
     assert len(set(seen)) == 1 and len(set(seen[0])) == 1, seen
 
 

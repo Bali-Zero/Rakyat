@@ -348,9 +348,15 @@ async def replay_periods(
     periods: list[str],
     viewer: Viewer,
 ) -> dict[str, list[Any]]:
-    """The two lists of a replayed opening, read again now for the periods this request carries."""
+    """The two lists of a replayed opening, read again now for the periods this request carries.
+
+    Only a link kept by period has a duty here.
+    """
     duty_key = await conn.fetchval(
-        "SELECT k.key FROM service_links l JOIN duty_kinds k ON k.key = l.to_group WHERE l.id = $1",
+        """
+        SELECT k.key FROM service_links l JOIN duty_kinds k ON k.key = l.to_group
+        WHERE l.id = $1 AND l.one_per = 'period'
+        """,
         link_id,
     )
     company = await conn.fetchval(

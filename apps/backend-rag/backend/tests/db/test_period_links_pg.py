@@ -813,6 +813,75 @@ async def test_a_replay_reads_the_two_lists_again(db_tx, monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_replay_with_periods_on_a_link_not_kept_by_period_answers_empty_lists(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    await db_tx.execute(
+        "INSERT INTO duty_kinds (key, unit, rule_ids, opens, look_back) "
+        "VALUES ('zz_case', 'year', '{spt_tahunan_badan}', 'period_end', 1)"
+    )
+    request = uuid4()
+    status, first = await open_(
+        db_tx, w, link_name="case", type_key="zz_case_type", request_id=request
+    )
+    assert status == 201
+    await claim(db_tx, first["practice_id"], w["E"], "FY2027", "zz_case")
+    await holder_of(db_tx, w, "FY2028", "zz_case")
+    status, again = await open_(
+        db_tx,
+        w,
+        link_name="case",
+        type_key="zz_case_type",
+        periods=["FY2027", "FY2028"],
+        request_id=request,
+    )
+    assert status == 200
+    assert again["already"] is True
+    assert again["practice_id"] == first["practice_id"]
+    assert (again["claimed"], again["already_claimed"]) == ([], [])
+
+    # the control: a period link still answers its lists
+    period_request = uuid4()
+    _, opened = await open_(db_tx, w, periods=["FY2027"], request_id=period_request)
+    holder = await holder_of(db_tx, w, "FY2028")
+    status, replay = await open_(db_tx, w, periods=["FY2027", "FY2028"], request_id=period_request)
+    assert status == 200
+    assert replay["practice_id"] == opened["practice_id"]
+    assert replay["claimed"] == ["FY2027"]
+    assert replay["already_claimed"] == [
+        {"period_key": "FY2028", "held_by": {"practice_id": holder}}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_replay_after_a_cancel_without_release_still_names_the_claim(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    request = uuid4()
+    status, first = await open_(db_tx, w, periods=["FY2027"], request_id=request)
+    assert status == 201
+    new_id = first["practice_id"]
+    await db_tx.execute("UPDATE practices SET status = 'cancelled' WHERE id = $1", new_id)
+
+    status, again = await open_(db_tx, w, periods=["FY2027"], request_id=request)
+    assert status == 200
+    assert again["already"] is True
+    assert (again["claimed"], again["already_claimed"]) == (["FY2027"], [])
+    assert len(await live_claims(db_tx, new_id)) == 1
+
+    status, taker = await open_(db_tx, w, periods=["FY2027"])
+    assert status == 201
+    status, later = await open_(db_tx, w, periods=["FY2027"], request_id=request)
+    assert status == 200
+    assert later["claimed"] == []
+    assert later["already_claimed"] == [
+        {"period_key": "FY2027", "held_by": {"practice_id": taker["practice_id"]}}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_refused_request_is_evaluated_again(db_tx, monkeypatch) -> None:
     w = await world(db_tx, monkeypatch)
     held_by = await holder_of(db_tx, w, "FY2026")
@@ -848,6 +917,45 @@ async def test_a_key_lost_to_a_race_moves_to_the_held_ones(db_tx, monkeypatch) -
     )
     assert (status, answer["claimed"]) == (201, ["2027-Q2"])
     assert answer["already_claimed"] == [{"period_key": "2027-Q1", "held_by": {"hidden": True}}]
+
+
+@pytest.mark.asyncio
+async def test_a_race_lost_key_before_a_held_key_is_listed_in_ascending_order(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    held_by = await holder_of(db_tx, w, "2027-Q3", "zz_quarter")
+    losing(monkeypatch, "period_already_claimed", {"2027-Q1"})
+    status, answer = await open_(
+        db_tx,
+        w,
+        link_name="quarter",
+        type_key="zz_lkpm",
+        periods=["2027-Q3", "2027-Q1", "2027-Q2"],
+    )
+    assert status == 201
+    assert answer["claimed"] == ["2027-Q2"]
+    assert answer["already_claimed"] == [
+        {"period_key": "2027-Q1", "held_by": {"hidden": True}},
+        {"period_key": "2027-Q3", "held_by": {"practice_id": held_by}},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_all_held_refusal_lists_a_lost_key_before_a_held_key_in_order(
+    db_tx, monkeypatch
+) -> None:
+    w = await world(db_tx, monkeypatch)
+    held_by = await holder_of(db_tx, w, "2027-Q3", "zz_quarter")
+    losing(monkeypatch, "period_already_claimed", {"2027-Q1"})
+    detail = await refused(
+        db_tx, w, link_name="quarter", type_key="zz_lkpm", periods=["2027-Q1", "2027-Q3"]
+    )
+    assert detail["code"] == "periods_already_claimed"
+    assert detail["already_claimed"] == [
+        {"period_key": "2027-Q1", "held_by": {"hidden": True}},
+        {"period_key": "2027-Q3", "held_by": {"practice_id": held_by}},
+    ]
 
 
 @pytest.mark.asyncio
