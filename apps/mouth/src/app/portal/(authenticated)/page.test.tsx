@@ -577,7 +577,11 @@ describe("PortalHomePage", () => {
     async function taxCardText(next: string | null, days: number | null) {
       mockGetDashboard.mockResolvedValue(
         createMockDashboard({
-          taxes: { status: "attention", nextDeadline: next, daysToDeadline: days },
+          taxes: {
+            status: "attention",
+            nextDeadline: next,
+            daysToDeadline: days,
+          },
         }),
       );
       mockGetTimeline.mockResolvedValue({ entries: [] });

@@ -35,9 +35,18 @@ describe("deadlineDays (WITA calendar day)", () => {
 describe("deadlineState / daysPhrase", () => {
   const now = at("2026-12-10T04:00:00Z");
   it("names the kind and gives an absolute count", () => {
-    expect(deadlineState("2026-12-07", now)).toEqual({ kind: "overdue", days: 3 });
-    expect(deadlineState("2026-12-10", now)).toEqual({ kind: "today", days: 0 });
-    expect(deadlineState("2026-12-13", now)).toEqual({ kind: "future", days: 3 });
+    expect(deadlineState("2026-12-07", now)).toEqual({
+      kind: "overdue",
+      days: 3,
+    });
+    expect(deadlineState("2026-12-10", now)).toEqual({
+      kind: "today",
+      days: 0,
+    });
+    expect(deadlineState("2026-12-13", now)).toEqual({
+      kind: "future",
+      days: 3,
+    });
   });
   it("pluralises", () => {
     expect(daysPhrase(1)).toBe("1 day");

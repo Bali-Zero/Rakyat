@@ -143,10 +143,7 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    const deadline = (
-      occurredAt: string,
-      description: string,
-    ): TimelineEntry =>
+    const deadline = (occurredAt: string, description: string): TimelineEntry =>
       ({
         ...baseEntry,
         id: "d1",
@@ -254,7 +251,9 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
         isFuture: true,
         occurredAt: "2026-12-05T00:00:00+00:00",
       };
-      const { container } = render(<TimelineItem entry={entry} isLast={false} />);
+      const { container } = render(
+        <TimelineItem entry={entry} isLast={false} />,
+      );
       expect(container.textContent).not.toContain("Upcoming");
       expect(container.textContent).toContain("5d ago");
     });

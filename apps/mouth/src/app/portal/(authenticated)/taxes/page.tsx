@@ -31,10 +31,7 @@ import { trackTaxDashboardViewed } from "@/lib/analytics";
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
-import {
-  deadlineDays,
-  deadlineState,
-} from "@/lib/portal/deadline-days";
+import { deadlineDays, deadlineState } from "@/lib/portal/deadline-days";
 
 // Day card surface (GARUDA Day concept .panel): white card on warm paper,
 // hairline warm border, soft navy shadow (near-invisible on dark).
