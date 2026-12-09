@@ -11,6 +11,7 @@ import asyncpg
 import pytest
 
 from backend.services.accounting import payment_proofs as proofs
+from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 MIGRATION = Path(__file__).parents[2] / "db" / "migrations_v2" / "471_payment_proofs.sql"
 PNG = b"\x89PNG\r\n\x1a\n" + b"synthetic proof bytes"
@@ -78,7 +79,12 @@ async def pool():
     try:
         await admin.execute(f"CREATE SCHEMA {schema}")
         p = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+            dsn,
+            min_size=1,
+            max_size=4,
+            init=init_prod_shaped_connection,
+            statement_cache_size=0,
+            server_settings={"search_path": schema},
         )
         await p.execute("CREATE TABLE bank_transactions (id BIGSERIAL PRIMARY KEY)")
         await p.execute(MIGRATION.read_text().split("-- === ROLLBACK ===")[0])
@@ -147,14 +153,8 @@ async def test_happy_path_resend_and_conflict(pool):
         and row["link_invoice_id"] is None
         and row["link_bank_txn_id"] is None
     )
-    import json
-
-    assert (
-        json.loads(row["caption"])
-        == [{"seconds": 3, "text": "synthetic caption 1", "attached": True}]
-        if isinstance(row["caption"], str)
-        else row["caption"] == [{"seconds": 3, "text": "synthetic caption 1", "attached": True}]
-    )
+    assert row["caption"] == [{"seconds": 3, "text": "synthetic caption 1", "attached": True}]
+    assert await pool.fetchval("SELECT jsonb_typeof(caption) FROM payment_proofs") == "array"
     other = proof(caption=[{"seconds": 4, "text": "synthetic caption 2", "attached": False}])
     with pytest.raises(proofs.Conflict):
         await proofs.ingest(pool, get_drive, FOLDER, other, PNG, "tax")
@@ -208,3 +208,15 @@ async def test_a_file_whose_bytes_changed_is_not_accepted(pool):
     with pytest.raises(proofs.Unavailable):
         await proofs.ingest(pool, get_drive, FOLDER, p, PNG, "tax")
     assert (await rows(pool))[0]["drive_file_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_empty_caption_is_stored_as_an_array_under_the_production_codec(pool):
+    drive = FakeDrive()
+
+    async def get_drive():
+        return drive
+
+    done = await proofs.ingest(pool, get_drive, FOLDER, proof(caption=[]), PNG, "tax")
+    assert done["outcome"] == "stored"
+    assert await pool.fetchval("SELECT jsonb_typeof(caption) FROM payment_proofs") == "array"

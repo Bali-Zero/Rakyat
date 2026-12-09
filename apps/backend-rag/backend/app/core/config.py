@@ -1202,7 +1202,7 @@ class Settings(BaseSettings):
     hr_documents_drive_subject: str = "zero@balizero.com"
 
     # Payment proofs ingest (accounting): the private Drive folder that holds the proof originals and the
-    # Workspace user the service account impersonates there ("" = the service account itself). Unset or
+    # Workspace user the service account impersonates there ("" = the Drive service's default delegated user). Unset or
     # blank: the signed ingest route still answers its 401/403/422 and answers 503 at the store step.
     accounting_proofs_drive_folder_id: str = ""
     accounting_proofs_drive_subject: str = ""

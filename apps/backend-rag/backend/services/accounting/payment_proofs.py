@@ -10,7 +10,6 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import logging
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -95,9 +94,7 @@ def magic_ok(data: bytes, mime: str) -> bool:
 
 
 def _same(row: Any, p: Proof, group_key: str, md5: str, size: int) -> bool:
-    caption = row["caption"]
-    if isinstance(caption, str):
-        caption = json.loads(caption)
+    caption = row["caption"]  # the pool's jsonb codec hands back the decoded list
     return (
         row["group_key"] == group_key
         and row["source_message_id"] == p.source_message_id
@@ -159,11 +156,12 @@ async def ingest(
             """INSERT INTO payment_proofs (source_sha256, source_message_id, group_key, posted_at,
                    poster_name, poster_phone, poster_email, caption, file_mime, file_size, file_md5,
                    capture_section, delivery_mode)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                ON CONFLICT (source_sha256) DO NOTHING RETURNING *""",
             p.source_sha256, p.source_message_id, group_key, p.posted_at,
             p.poster.name, p.poster.phone, p.poster.email,
-            json.dumps([c.model_dump() for c in p.caption]), p.file_mime, len(data), md5,
+            [c.model_dump() for c in p.caption],  # native list: the pool codec encodes it once
+            p.file_mime, len(data), md5,
             p.capture_section, p.delivery_mode,
         )  # fmt: skip
         if row is None:

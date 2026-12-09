@@ -109,6 +109,26 @@ def test_two_valued_columns_refuse_other_values(rig, field):
     refused(rig, rig(payload(**{field: "other"})), 422)
 
 
+def test_future_or_malformed_stamp_is_403(rig):
+    refused(rig, rig(stamp=int(time.time()) + 121), 403)
+    refused(rig, rig(headers={"X-Issued-Evisa-Time": "-12", "X-Issued-Evisa-Signature": "00"}), 403)
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"caption": [{"seconds": 181, "text": "t", "attached": True}]},
+        {"caption": [{"seconds": 0, "text": "t" * 4097, "attached": True}]},
+        {"caption": [{"seconds": 0, "text": "t", "attached": True}] * 31},
+        {"poster": {"name": "n" * 201, "phone": None, "email": None}},
+        {"poster": {"name": None, "phone": "1" * 41, "email": None}},
+        {"source_message_id": 0},
+    ],
+)
+def test_field_bounds_are_refused_with_422(rig, over):
+    refused(rig, rig(payload(**over)), 422)
+
+
 def test_missing_write_key_is_401(rig):
     refused(rig, rig(write_key=""), 401)
 
