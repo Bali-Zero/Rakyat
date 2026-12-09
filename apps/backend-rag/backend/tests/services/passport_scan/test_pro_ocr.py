@@ -6,6 +6,7 @@ import io
 import json
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -679,6 +680,69 @@ def test_chunked_body_under_the_cap_is_read(client, monkeypatch):
     monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", len(payload) - 1)
     r = client.post("/v1/passport-ocr", content=chunks(), headers=headers)
     assert r.status_code == 413
+
+
+async def _post_in_messages(chunks, seen):
+    """POST through httpx's ASGITransport, which hands the app one message per chunk.
+
+    TestClient merges a generated body into a single message, so only this path
+    exercises the count across messages that uvicorn delivers (~64 KB each).
+    """
+
+    async def recorded(scope, receive, send):
+        async def receive_and_record():
+            message = await receive()
+            if message["type"] == "http.request":
+                seen.append(len(message.get("body", b"")))
+            return message
+
+        await pro_ocr.app(scope, receive_and_record, send)
+
+    async def body():
+        for chunk in chunks:
+            yield chunk
+
+    transport = httpx.ASGITransport(app=recorded)
+    async with httpx.AsyncClient(transport=transport, base_url="http://pro-ocr") as c:
+        return await c.post(
+            "/v1/passport-ocr",
+            content=body(),
+            headers={"Authorization": "Bearer secret", "Content-Type": "application/json"},
+        )
+
+
+async def test_chunked_oversize_counted_across_messages(monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", 10_000)
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_passport", read)
+    seen = []
+    r = await _post_in_messages([b"x" * 4096] * 13, seen)
+    assert r.status_code == 413 and r.json() == {"ok": False, "error": "too_large"}
+    assert seen == [4096, 4096, 4096]
+    read.assert_not_called()
+
+
+async def test_chunked_body_at_the_cap_across_messages_is_read(monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    fields = {"passport_number": "L898902C3"}
+    monkeypatch.setattr(
+        pro_ocr, "read_passport", AsyncMock(return_value=(fields, "apple_vision_mrz"))
+    )
+    payload = json.dumps(BODY).encode()
+    chunks = [payload[i : i + 7] for i in range(0, len(payload), 7)]
+    assert len(chunks) > 2
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", len(payload))
+    seen = []
+    r = await _post_in_messages(chunks, seen)
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "engine": "apple_vision_mrz", "fields": fields}
+    assert seen[:-1] == [len(c) for c in chunks] and seen[-1] == 0
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", len(payload) - 1)
+    seen.clear()
+    r = await _post_in_messages(chunks, seen)
+    assert r.status_code == 413
+    assert seen == [len(c) for c in chunks]
 
 
 def test_oversize_unauthenticated_is_401_not_413(client, monkeypatch):
