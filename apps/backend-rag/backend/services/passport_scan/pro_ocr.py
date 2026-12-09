@@ -25,6 +25,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException
 
 from backend.app.utils.crm_utils import extract_json_from_llm_response
 from backend.services.intake import apple_vision_ocr
@@ -336,6 +337,49 @@ class PassportOcrRequest(BaseModel):
 
 
 _MAX_BODY_BYTES = 15_000_000
+
+
+class _BodyTooLarge(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(status_code=413)
+
+
+class _CountBody:
+    """Count the /v1/ request body as it arrives and refuse it past the cap.
+
+    The auth middleware below refuses a declared Content-Length; a chunked upload declares
+    none, so without this count it would be read whole into memory before any check. Added
+    before that middleware so it runs inside it: the token is checked first, and the refusal
+    reaches FastAPI's handler without crossing BaseHTTPMiddleware's task group.
+    """
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/v1/"):
+            await self.inner(scope, receive, send)
+            return
+        received = 0
+
+        async def counted():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > _MAX_BODY_BYTES:
+                    raise _BodyTooLarge()
+            return message
+
+        await self.inner(scope, counted, send)
+
+
+app.add_middleware(_CountBody)
+
+
+@app.exception_handler(_BodyTooLarge)
+async def _too_large(_request: Request, _exc: _BodyTooLarge) -> JSONResponse:
+    return JSONResponse({"ok": False, "error": "too_large"}, status_code=413)
 
 
 @app.middleware("http")

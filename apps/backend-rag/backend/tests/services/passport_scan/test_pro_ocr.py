@@ -639,6 +639,48 @@ def test_oversize_413_before_body(client, monkeypatch):
     assert r.status_code == 413
 
 
+def _chunks(total: int, size: int = 4096):
+    sent = 0
+    while sent < total:
+        n = min(size, total - sent)
+        yield b"x" * n
+        sent += n
+
+
+def test_chunked_oversize_413_without_content_length(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", 10_000)
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_passport", read)
+    headers = {"Authorization": "Bearer secret"}
+    probe = client.build_request("POST", "/v1/passport-ocr", content=_chunks(1), headers=headers)
+    assert "content-length" not in probe.headers
+    r = client.post("/v1/passport-ocr", content=_chunks(50_000), headers=headers)
+    assert r.status_code == 413 and r.json() == {"ok": False, "error": "too_large"}
+    read.assert_not_called()
+
+
+def test_chunked_body_under_the_cap_is_read(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    fields = {"passport_number": "L898902C3"}
+    monkeypatch.setattr(
+        pro_ocr, "read_passport", AsyncMock(return_value=(fields, "apple_vision_mrz"))
+    )
+    payload = json.dumps(BODY).encode()
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", len(payload))
+    headers = {"Authorization": "Bearer secret", "Content-Type": "application/json"}
+
+    def chunks():
+        return (payload[i : i + 7] for i in range(0, len(payload), 7))
+
+    r = client.post("/v1/passport-ocr", content=chunks(), headers=headers)
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "engine": "apple_vision_mrz", "fields": fields}
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", len(payload) - 1)
+    r = client.post("/v1/passport-ocr", content=chunks(), headers=headers)
+    assert r.status_code == 413
+
+
 def test_oversize_unauthenticated_is_401_not_413(client, monkeypatch):
     monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
     r = client.post("/v1/passport-ocr", content=b"x", headers={"Content-Length": "15000001"})
