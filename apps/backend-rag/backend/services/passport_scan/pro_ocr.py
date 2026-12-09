@@ -170,6 +170,9 @@ _PLACEHOLDERS = frozenset(
         "JOHN DOE",
     }
 )
+_ASCII_DIGITS = frozenset("0123456789")
+# Names and nationality must carry a letter; the other text fields only must not be filler.
+_QWEN_WORD_FIELDS = frozenset({"full_name", "surname", "given_names", "nationality"})
 _QWEN_TEXT_FIELDS = (
     "expiry_date",
     "full_name",
@@ -202,7 +205,11 @@ def _clean_number(raw: Any) -> str | None:
     if not isinstance(raw, str):
         return None
     field = re.sub(r"\s", "", raw).upper()
-    if len(field) == 10 and field[9].isdigit() and mrz_check_digit(field[:9]) == int(field[9]):
+    if (
+        len(field) == 10
+        and field[9] in _ASCII_DIGITS
+        and mrz_check_digit(field[:9]) == int(field[9])
+    ):
         field = field[:9]  # the MRZ document-number field followed by its check digit
     number = field.replace("<", "")
     if not _PASSPORT_NUMBER.fullmatch(number) or number.startswith(_PROMPT_EXAMPLE_STEM):
@@ -213,7 +220,8 @@ def _clean_number(raw: Any) -> str | None:
 def _qwen_passport_number(fields: dict[str, Any]) -> str | None:
     """The cleaned passport number when the answer carries the passport minimum, else None.
 
-    Minimum: a number plus one identity field, read through the normalizers Fly applies.
+    Minimum: a number plus one identity field that is not filler or a placeholder
+    (`_text`, `_words`) and survives the normalizers Fly applies.
     """
     number = _clean_number(fields.get("passport_number"))
     if number is None:
@@ -260,7 +268,10 @@ async def _qwen(img: bytes) -> dict[str, Any] | None:
     if number is None:
         logger.info("passport_ocr qwen answer below the passport minimum")
         return None
-    answer = {k: _text(v) if k in _QWEN_TEXT_FIELDS else v for k, v in parsed.items()}
+    answer = {
+        k: (_words(v) if k in _QWEN_WORD_FIELDS else _text(v)) if k in _QWEN_TEXT_FIELDS else v
+        for k, v in parsed.items()
+    }
     return {**answer, "passport_number": number}
 
 

@@ -158,6 +158,7 @@ ALL_NULL = (
         '{"passport_number": "L898902C37", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "L898902C361", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "L898902C3X", "full_name": "Anna Maria Eriksson"}',
+        '{"passport_number": "L898902C3\u00b2", "full_name": "Anna Maria Eriksson"}',
         '{"passport_number": "L898902C3", "full_name": null, "date_of_birth": null,'
         ' "nationality": null, "confidence": 0.9}',
         '{"passport_number": "L898902C3", "date_of_birth": "not a date"}',
@@ -187,6 +188,7 @@ ALL_NULL = (
         "number_plus_wrong_check_digit",
         "eleven_chars_with_check_digit",
         "ten_chars_letter_tail",
+        "ten_chars_superscript_digit_tail",
         "number_only",
         "number_and_bad_date",
         "number_with_punctuation",
@@ -247,7 +249,7 @@ async def test_read_passport_qwen_clears_template_and_non_text_values(monkeypatc
     _qwen_answers(
         monkeypatch,
         '{"passport_number": "L898902C3", "full_name": 7, "surname": "ERIKSSON",'
-        ' "nationality": "country code", "gender": "M or F", "birthplace": "city, country",'
+        ' "nationality": "360", "gender": "M or F", "birthplace": "<<<",'
         ' "expiry_date": "YYYY-MM-DD", "given_names": "null", "confidence": 0.9}',
     )
     fields, engine = await pro_ocr.read_passport(IMG, "image/jpeg")
@@ -263,6 +265,32 @@ async def test_read_passport_qwen_clears_template_and_non_text_values(monkeypatc
         "given_names": None,
         "confidence": 0.9,
     }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "GIVEN_NAMES SURNAME",
+        "Given Names  Surname",
+        "SURNAME_GIVEN_NAMES",
+        "given names",
+        "Surname",
+        "YYYY-MM-DD",
+        "M or F",
+        "City, Country",
+        "country code",
+        "null",
+        "None",
+        "n/a",
+        "Unknown",
+        "JANE DOE",
+        "John Doe",
+        "<<<",
+        " - ",
+    ],
+)
+def test_placeholder_or_filler_is_not_a_value(value):
+    assert pro_ocr._text(value) is None
 
 
 def test_every_prompt_template_value_is_refused():
