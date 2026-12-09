@@ -42,6 +42,23 @@ const ARTICLES: [file: string, topic: string][] = [
   ["property/property-financing-foreigners-indonesia.mdx", "mortgage"],
   ["property/selling-property-indonesia.mdx", "capital gains"],
   ["property/rental-property-investment.mdx", "occupancy"],
+  // Five villa permit, listing and land-conversion guides filed under business/
+  // (9 Dec 2026). Their topic word is one the card itself does not contain. No
+  // twin is pinned by a test.
+  ["business/bali-villa-licensing-kbli-2025.mdx", "KBLI"],
+  ["business/bali-villa-ota-listings-permit-checks-koster.mdx", "OTA"],
+  [
+    "business/bali-villa-permit-hearing-owner-checks-december-2026.mdx",
+    "hearing",
+  ],
+  [
+    "business/bali-villa-investment-why-location-is-only-the-starting-point.mdx",
+    "zoning",
+  ],
+  [
+    "business/bali-criminalizes-rice-paddy-to-villa-conversions-under-new-perda.mdx",
+    "Perda",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/property)";
