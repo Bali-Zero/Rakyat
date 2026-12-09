@@ -86,6 +86,21 @@ const ARTICLES: [file: string, topic: string][] = [
   // test.
   ["business/bali-pma-shared-building-oss-permits-2026.mdx", "virtual office"],
   ["business/badung-villa-pbg-slf-building-rental-document-checks.mdx", "SLF"],
+  // Five evergreen business setup and sector KBLI guides (9 Dec 2026). Their
+  // topic word is one the card itself does not contain. Their twins carry a
+  // source_sha256 that no test pins, so only the English files change. The
+  // KBLI guides are editorial content, not the KBLI data model.
+  [
+    "business/starting-a-business-in-indonesia-complete-guide.mdx",
+    "Representative Office",
+  ],
+  ["business/kbli-2025-healthcare-wellness.mdx", "STR"],
+  ["business/kbli-2025-manufacturing-production.mdx", "SNI"],
+  ["business/kbli-2025-retail-sector-bali-investment-guide.mdx", "NITKU"],
+  [
+    "business/kbli-2025-hospitality-villa-hotel-bali-investment-guide.mdx",
+    "TDUP",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
