@@ -34,6 +34,7 @@ import type {
   PortalAccessStatus,
   PortalMessageThread,
   PassportOcrResult,
+  PassportBirthplaceResult,
   TaxCompanyPilotKey,
   TaxCompanyPilotMap,
   AiSummaryResponse,
@@ -469,6 +470,27 @@ export class CrmApi {
           image_base64: imageBase64,
           mime_type: mimeType,
           client_id: clientId,
+        }),
+      },
+      120000,
+    );
+  }
+
+  /**
+   * Second step of the passport scan: read the birthplace (slow, ~10-15 s).
+   * Read-only: it writes nothing, the value is a proposal for a human to confirm.
+   */
+  async extractPassportBirthplace(
+    imageBase64: string,
+    mimeType: string,
+  ): Promise<PassportBirthplaceResult> {
+    return this.client.request<PassportBirthplaceResult>(
+      "/api/crm/clients/extract-passport-birthplace",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          image_base64: imageBase64,
+          mime_type: mimeType,
         }),
       },
       120000,
@@ -1085,6 +1107,7 @@ export class CrmApi {
       avatar_url: string;
       passport_expiry: string;
       date_of_birth: string;
+      birthplace: string;
       company_name: string;
     }>,
     updatedBy: string,

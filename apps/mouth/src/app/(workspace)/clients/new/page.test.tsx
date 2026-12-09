@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NewClientPage from "./page";
 
@@ -11,7 +11,11 @@ const {
   uploadClientAvatar,
   uploadDocumentBase64,
   toastError,
+  scanProps,
 } = vi.hoisted(() => ({
+  scanProps: {
+    current: null as null | { onBirthplaceRead?: (b: string) => void },
+  },
   push: vi.fn(),
   getProfile: vi.fn(),
   createClient: vi.fn(),
@@ -52,8 +56,14 @@ vi.mock("./components/PassportScanSection", () => ({
       file: string,
       mimeType: string,
     ) => void;
+    onBirthplaceRead?: (birthplace: string) => void;
   }) => (
-    <div data-testid="passport-scan-mock">
+    <div
+      data-testid="passport-scan-mock"
+      ref={() => {
+        scanProps.current = props;
+      }}
+    >
       <button
         type="button"
         onClick={() =>
@@ -333,5 +343,80 @@ describe("NewClientPage — the status select offers what the backend accepts", 
     );
     await waitFor(() => expect(createClient).toHaveBeenCalled());
     expect(createPayload().status).toBe("prospect");
+  });
+});
+
+describe("NewClientPage — the birthplace", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProfile.mockResolvedValue({ email: "surya@balizero.com" });
+    createClient.mockResolvedValue({ id: 4242 });
+  });
+
+  const birthplaceInput = () =>
+    document.querySelector<HTMLInputElement>('input[name="birthplace"]');
+
+  async function openPersonal(): Promise<void> {
+    await userEvent.click(
+      screen.getByRole("button", { name: "Personal Details" }),
+    );
+  }
+
+  it("GUILT: a typed birthplace reaches the create payload", async () => {
+    await openManualForm();
+    await userEvent.type(
+      document.querySelector<HTMLInputElement>('input[name="full_name"]')!,
+      "Test Client",
+    );
+    await openPersonal();
+    await userEvent.type(birthplaceInput()!, "Stockholm");
+    await userEvent.click(screen.getByRole("button", { name: "CRM Settings" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: /create client/i }),
+    );
+    await waitFor(() => expect(createClient).toHaveBeenCalled());
+    expect(createPayload().birthplace).toBe("Stockholm");
+  });
+
+  it("GUILT: a birthplace read after Apply fills the empty field", async () => {
+    render(<NewClientPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /scan passport/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /mock apply jpg scan/i }),
+    );
+    act(() => scanProps.current!.onBirthplaceRead!("Utopia"));
+    await openPersonal();
+    expect(birthplaceInput()!.value).toBe("Utopia");
+  });
+
+  it("INNOCENCE: a birthplace the user typed is never overwritten by the late one", async () => {
+    render(<NewClientPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /scan passport/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /mock apply jpg scan/i }),
+    );
+    await openPersonal();
+    await userEvent.type(birthplaceInput()!, "Typed Town");
+    act(() => scanProps.current!.onBirthplaceRead!("Utopia"));
+    expect(birthplaceInput()!.value).toBe("Typed Town");
+  });
+
+  it("INNOCENCE: a birthplace the user typed and then cleared is not refilled by the late one", async () => {
+    render(<NewClientPage />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /scan passport/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /mock apply jpg scan/i }),
+    );
+    await openPersonal();
+    await userEvent.type(birthplaceInput()!, "Typed Town");
+    await userEvent.clear(birthplaceInput()!);
+    act(() => scanProps.current!.onBirthplaceRead!("Utopia"));
+    expect(birthplaceInput()!.value).toBe("");
   });
 });

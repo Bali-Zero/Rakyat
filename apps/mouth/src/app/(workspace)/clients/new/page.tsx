@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -122,6 +122,7 @@ export default function NewClientPage() {
     passport_number: "",
     passport_expiry: "",
     date_of_birth: "",
+    birthplace: "",
     gender: undefined,
     notes: "",
     status: "lead",
@@ -274,12 +275,15 @@ export default function NewClientPage() {
     }
   };
 
+  const birthplaceEditedRef = useRef(false);
+
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >,
   ) => {
     const { name, value } = e.target;
+    if (name === "birthplace") birthplaceEditedRef.current = true;
     // Prevent double "+" prefix on phone/whatsapp fields
     const cleanValue =
       (name === "phone" || name === "whatsapp") && value.startsWith("++")
@@ -382,7 +386,15 @@ export default function NewClientPage() {
     setActiveSection("basic");
   };
 
+  // The birthplace can land after the user applied the scan: fill it only
+  // if the field is still empty, never over something typed in the meantime.
+  const handleBirthplaceRead = (birthplace: string) => {
+    if (birthplaceEditedRef.current) return;
+    setFormData((prev) => (prev.birthplace ? prev : { ...prev, birthplace }));
+  };
+
   const handleOcrDiscarded = () => {
+    birthplaceEditedRef.current = false;
     setPassportFile(null);
     setOcrApplied(false);
     setEntryMode("form");
@@ -507,6 +519,7 @@ export default function NewClientPage() {
           <PassportScanSection
             onFieldsConfirmed={handleOcrFieldsConfirmed}
             onDiscarded={handleOcrDiscarded}
+            onBirthplaceRead={handleBirthplaceRead}
           />
         </div>
       )}
@@ -813,6 +826,22 @@ export default function NewClientPage() {
                       />
                     </div>
                     <FieldError field="date_of_birth" />
+                  </div>
+
+                  {/* Birthplace */}
+                  <div>
+                    <label className={labelClass}>Birthplace</label>
+                    <div className="relative">
+                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--foreground-muted)]" />
+                      <input
+                        name="birthplace"
+                        value={formData.birthplace ?? ""}
+                        onChange={handleChange}
+                        type="text"
+                        className={inputClass}
+                        placeholder="City, country"
+                      />
+                    </div>
                   </div>
 
                   {/* Passport Number */}
