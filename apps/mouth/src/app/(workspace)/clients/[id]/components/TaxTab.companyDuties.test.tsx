@@ -1,17 +1,30 @@
 // Client tax tab, "Company duties": one read per client, drawn per company and duty,
 // read only. Synthetic fixtures only (invented companies, @example.test authors).
 import React from "react";
-import { render, screen, waitFor, within, act } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  within,
+  act,
+  fireEvent,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Client } from "@/lib/api/crm/crm.types";
 import { ApiError } from "@/lib/api/error-handler";
 
-const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
+const { mockGet, mockPost } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+  mockPost: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({
   api: {
     getProfile: vi.fn().mockResolvedValue({ email: "tester@example.test" }),
     crm: { updateClient: vi.fn() },
     get: mockGet,
+    post: mockPost,
   },
 }));
 const { mockGetClientHistory, mockGetClientReceipts } = vi.hoisted(() => ({
@@ -118,6 +131,7 @@ beforeEach(() => {
   mockGetClientHistory.mockResolvedValue({ items: [] });
   mockGetClientReceipts.mockResolvedValue({ items: [] });
   mockGet.mockReset();
+  mockPost.mockReset();
 });
 
 describe("the read", () => {
@@ -407,5 +421,533 @@ describe("lifetime", () => {
     );
     expect(await screen.findByText("Example Three Ltd")).toBeTruthy();
     expect(screen.queryByText("Example One Ltd")).toBeNull();
+  });
+});
+
+describe("Resume on a stopped duty", () => {
+  const STOPPED = () =>
+    duty({
+      stopped_from: "2027-01",
+      next_due: null,
+      decisions: [
+        decision({
+          id: 2,
+          decision: "stop_from",
+          period_key: "2027-01",
+          reason: "Client left",
+        }),
+      ],
+    });
+  const RESUMED = () =>
+    duty({
+      stopped_from: null,
+      next_due: { period_key: "2027-03", period_label: "March 2027" },
+      decisions: [
+        decision({
+          id: 3,
+          decision: "resume",
+          period_key: "2027-03",
+          reason: "Back in business",
+        }),
+        decision({
+          id: 2,
+          decision: "stop_from",
+          period_key: "2027-01",
+          reason: "Client left",
+        }),
+      ],
+    });
+  const stoppedBody = () => body([company({ duties: [STOPPED()] })]);
+  const resumedBody = () => body([company({ duties: [RESUMED()] })]);
+  const BTN = "Resume Monthly tax for Example One Ltd";
+  const openIt = async () => {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: BTN }));
+    return user;
+  };
+  const why = () => screen.getByLabelText("Why is it resumed?");
+  const type = (text: string) =>
+    fireEvent.change(why(), { target: { value: text } });
+  const confirm = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Resume duty" }));
+  const gets = () => mockGet.mock.calls.filter((c) => c[0] === URL7).length;
+  const reasonsToRefuse = (status: number, detail: unknown, msg = "refused") =>
+    new ApiError(msg, status, { detail });
+
+  it("draws one named button per stopped duty of an ACTIVE company, nowhere else", async () => {
+    mockGet.mockResolvedValue(
+      body([
+        company({
+          duties: [
+            STOPPED(),
+            duty({
+              duty_key: "annual_tax",
+              duty_label: "Annual tax",
+              unit: "year",
+              claims: [],
+              stopped_from: null,
+              next_due: null,
+            }),
+          ],
+        }),
+        company({
+          company_id: 102,
+          company_name: "Example Two Ltd",
+          active: false,
+          duties: [duty({ stopped_from: "2027-01", next_due: null })],
+        }),
+      ]),
+    );
+    await mount();
+    await screen.findByRole("heading", { level: 2, name: "Company duties" });
+    const s = within(section());
+    const buttons = s.getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([BTN]);
+    expect(buttons[0]!.textContent).toBe("Resume");
+    expect(buttons[0]!.className).toContain("[@media(hover:none)]:min-h-11");
+    expect(
+      s.queryByRole("button", { name: /Stop|Not needed|Open/ }),
+    ).toBeNull();
+    // the inactive company still shows its stop line, without a button
+    const inactive = within(screen.getByTestId("company-duties-102"));
+    expect(inactive.getByText("Stopped from January 2027.")).toBeTruthy();
+    expect(inactive.queryAllByRole("button")).toEqual([]);
+    // the button sits under the stop line, not in the decisions list
+    const decisions = screen.getByText("Decisions")
+      .parentElement as HTMLElement;
+    expect(within(decisions).queryAllByRole("button")).toEqual([]);
+    expect(buttons[0]!.previousElementSibling!.textContent).toBe(
+      "Stopped from January 2027.",
+    );
+  });
+
+  it("draws no button on a duty with no stop", async () => {
+    mockGet.mockResolvedValue(TWO);
+    await mount();
+    await screen.findByRole("heading", { level: 2, name: "Company duties" });
+    expect(within(section()).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("opens its own company's dialog when two companies are stopped on the same duty", async () => {
+    mockGet.mockResolvedValue(
+      body([
+        company({ duties: [STOPPED()] }),
+        company({
+          company_id: 102,
+          company_name: "Example Two Ltd",
+          duties: [duty({ stopped_from: "2027-02", next_due: null })],
+        }),
+      ]),
+    );
+    await mount();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Resume Monthly tax for Example Two Ltd",
+      }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAccessibleDescription(
+      /^Monthly tax of Example Two Ltd is stopped from February 2027\./,
+    );
+    mockGet.mockResolvedValue(
+      body([
+        company({ duties: [STOPPED()] }),
+        company({
+          company_id: 102,
+          company_name: "Example Two Ltd",
+          duties: [duty({ stopped_from: "2027-02", next_due: null })],
+        }),
+      ]),
+    );
+    mockPost.mockResolvedValue({});
+    type("Reason two");
+    confirm();
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(mockPost.mock.calls[0]![1]).toMatchObject({
+      company_id: 102,
+      period_key: "2027-02",
+    });
+  });
+
+  it("names the consequence in the open dialog", async () => {
+    mockGet.mockResolvedValue(stoppedBody());
+    await mount();
+    await openIt();
+    expect(
+      screen.getByRole("dialog", { name: "Resume this duty?" }),
+    ).toHaveAccessibleDescription(
+      "Monthly tax of Example One Ltd is stopped from January 2027. If you resume it, it is proposed again from January 2027 onward, on the duty desk and on this page; periods that already have a practice are not proposed twice. The stop stays in the list of decisions. This opens no practice and notifies no one.",
+    );
+    expect(document.activeElement).toBe(why());
+    expect(screen.getByRole("button", { name: "Resume duty" })).toBeDisabled();
+  });
+
+  it("names a quarterly and a yearly stop by their raw key", async () => {
+    mockGet.mockResolvedValue(
+      body([
+        company({
+          duties: [
+            duty({
+              duty_key: "lkpm",
+              duty_label: "LKPM",
+              unit: "quarter",
+              claims: [],
+              stopped_from: "2027-Q1",
+              next_due: null,
+            }),
+            duty({
+              duty_key: "annual_tax",
+              duty_label: "Annual tax",
+              unit: "year",
+              claims: [],
+              stopped_from: "FY2027",
+              next_due: null,
+            }),
+          ],
+        }),
+      ]),
+    );
+    await mount();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Resume LKPM for Example One Ltd",
+      }),
+    );
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+      /^LKPM of Example One Ltd is stopped from 2027-Q1\. If you resume it, it is proposed again from 2027-Q1 onward/,
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: "Resume Annual tax for Example One Ltd",
+      }),
+    );
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+      /^Annual tax of Example One Ltd is stopped from FY2027\. If you resume it, it is proposed again from FY2027 onward/,
+    );
+  });
+
+  it("sends nothing on Cancel and puts focus back on the same Resume button", async () => {
+    mockGet.mockResolvedValue(stoppedBody());
+    await mount();
+    const user = await openIt();
+    type("Changed my mind");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(gets()).toBe(1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: BTN }),
+      ),
+    );
+  });
+
+  it("re-reads, posts once the whole contract, then reloads without blanking and focuses the duty heading", async () => {
+    const reload = (() => {
+      let resolve: (v: unknown) => void = () => {};
+      const promise = new Promise((r) => (resolve = r));
+      return { promise, resolve };
+    })();
+    mockGet
+      .mockResolvedValueOnce(stoppedBody()) // first read
+      .mockResolvedValueOnce(stoppedBody()) // the pre-read of the dialog
+      .mockReturnValueOnce(reload.promise); // the reload after the write
+    mockPost.mockResolvedValue({});
+    await mount();
+    const user = await openIt();
+    await user.type(why(), "  Back in business  ");
+    await user.click(screen.getByRole("button", { name: "Resume duty" }));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(mockPost.mock.calls[0]).toEqual([
+      "/api/crm/duties/decisions",
+      {
+        company_id: 101,
+        duty_key: "monthly_tax",
+        period_key: "2027-01",
+        decision: "resume",
+        reason: "Back in business",
+        request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      },
+    ]);
+    expect(Object.keys(mockPost.mock.calls[0]![1])).toHaveLength(6);
+    await waitFor(() => expect(gets()).toBe(3));
+    expect(toast.success).toHaveBeenCalledWith(
+      "Monthly tax resumed for Example One Ltd.",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // while the reload is pending the section is still drawn, with the old read
+    expect(heading()).toBeTruthy();
+    expect(screen.getByText("Stopped from January 2027.")).toBeTruthy();
+    await act(async () => reload.resolve(resumedBody()));
+    await waitFor(() =>
+      expect(screen.queryByText("Stopped from January 2027.")).toBeNull(),
+    );
+    const box = within(screen.getByTestId("company-duties-101"));
+    expect(box.queryAllByRole("button")).toEqual([]);
+    const rows = box
+      .getByText("Decisions")
+      .parentElement!.querySelectorAll("li");
+    expect(rows[0]!.textContent).toBe(
+      "Resume from March 2027· Back in business· staff@example.test, 10 Dec 2026",
+    );
+    expect(box.getByText("Next due: March 2027")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        box.getByRole("heading", { level: 4, name: "Monthly tax" }),
+      ),
+    );
+  });
+
+  it("never blanks the section between the write and the new read", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    mockGet
+      .mockResolvedValueOnce(stoppedBody())
+      .mockResolvedValueOnce(stoppedBody())
+      .mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    mockPost.mockResolvedValue({});
+    await mount();
+    await openIt();
+    type("Reason");
+    const seen: boolean[] = [];
+    const watch = new MutationObserver(() => seen.push(heading() !== null));
+    watch.observe(document.body, { childList: true, subtree: true });
+    confirm();
+    await waitFor(() => expect(gets()).toBe(3));
+    await act(async () => resolve(resumedBody()));
+    await waitFor(() =>
+      expect(screen.queryByText("Stopped from January 2027.")).toBeNull(),
+    );
+    watch.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(Boolean)).toBe(true);
+  });
+
+  it("keeps the old read and says so when the reload fails or fails the parser", async () => {
+    for (const bad of [
+      () => Promise.reject(new Error("net")),
+      () => Promise.resolve({ client_id: 7, companies: [{ company_id: "x" }] }),
+    ]) {
+      mockGet.mockReset();
+      mockPost.mockReset();
+      mockGet
+        .mockResolvedValueOnce(stoppedBody())
+        .mockResolvedValueOnce(stoppedBody())
+        .mockImplementationOnce(bad);
+      mockPost.mockResolvedValue({});
+      const view = await mount();
+      await openIt();
+      type("Reason");
+      confirm();
+      const note = await screen.findByText(
+        "Resumed, but the list could not be refreshed. Reload the page.",
+      );
+      expect(note.getAttribute("role")).toBe("status");
+      expect(heading()).toBeTruthy();
+      expect(screen.getByText("Stopped from January 2027.")).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  const refusals: [string, unknown, string][] = [
+    [
+      "404",
+      reasonsToRefuse(404, "Not found", "Not found"),
+      "You cannot change this duty.",
+    ],
+    [
+      "409 duty_not_found",
+      reasonsToRefuse(
+        409,
+        { code: "duty_not_found", message: "Unknown duty." },
+        "Unknown duty.",
+      ),
+      "Unknown duty.",
+    ],
+    [
+      "409 company_not_found",
+      reasonsToRefuse(
+        409,
+        { code: "company_not_found", message: "gone" },
+        "gone",
+      ),
+      "This company no longer exists.",
+    ],
+    [
+      "422",
+      reasonsToRefuse(422, [{ msg: "x" }]),
+      "The reason must be 1 to 500 characters.",
+    ],
+    [
+      "a network error",
+      new ApiError("x", 0),
+      "Could not record the decision. Check the list below before trying again.",
+    ],
+  ];
+  it.each(refusals)(
+    "a %s keeps the dialog open with its words and no toast",
+    async (_n, error, message) => {
+      mockGet.mockResolvedValue(stoppedBody());
+      mockPost.mockRejectedValue(error);
+      await mount();
+      await openIt();
+      type("Corrected stop");
+      confirm();
+      const dialog = screen.getByRole("dialog");
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        message,
+      );
+      expect(why()).toHaveValue("Corrected stop");
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("company_not_found also re-reads the section, the dialog staying", async () => {
+    mockGet.mockResolvedValue(stoppedBody());
+    mockPost.mockRejectedValue(
+      reasonsToRefuse(
+        409,
+        { code: "company_not_found", message: "gone" },
+        "gone",
+      ),
+    );
+    await mount();
+    await openIt();
+    type("Corrected stop");
+    confirm();
+    await within(screen.getByRole("dialog")).findByRole("alert");
+    await waitFor(() => expect(gets()).toBe(3));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("after an unknown outcome the stop is gone: Resumed, no second POST", async () => {
+    mockGet
+      .mockResolvedValueOnce(stoppedBody())
+      .mockResolvedValueOnce(stoppedBody()) // pre-read
+      .mockResolvedValueOnce(resumedBody()) // confirmation read
+      .mockResolvedValue(resumedBody()); // the section's reload
+    mockPost.mockRejectedValue(new ApiError("boom", 500, { detail: "x" }));
+    await mount();
+    await openIt();
+    type("Corrected stop");
+    confirm();
+    const note = await screen.findByText("Resumed.");
+    expect(note.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText("Stopped from January 2027.")).toBeNull(),
+    );
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("after an unknown outcome the stop is still there: the same id goes out again; a reopened dialog gets a new one", async () => {
+    mockGet.mockResolvedValue(stoppedBody());
+    mockPost
+      .mockRejectedValueOnce(new ApiError("boom", 500, { detail: "x" }))
+      .mockRejectedValueOnce(new ApiError("boom", 500, { detail: "x" }))
+      .mockResolvedValue({});
+    await mount();
+    const user = await openIt();
+    type("Corrected stop");
+    confirm();
+    await within(screen.getByRole("dialog")).findByRole("alert");
+    confirm();
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Resume duty" })).toBeEnabled(),
+    );
+    const [a, b] = mockPost.mock.calls.map((c) => c[1].request_id);
+    expect(b).toBe(a);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: BTN }));
+    type("Corrected stop");
+    confirm();
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(3));
+    expect(mockPost.mock.calls[2]![1].request_id).not.toBe(a);
+  });
+
+  const stale: [string, () => Json, string, boolean][] = [
+    [
+      "the stop is already gone",
+      resumedBody,
+      "This duty was already resumed. The list is up to date.",
+      true,
+    ],
+    [
+      "the stop moved",
+      () =>
+        body([
+          company({
+            duties: [duty({ stopped_from: "2027-05", next_due: null })],
+          }),
+        ]),
+      "This duty was already resumed. The list is up to date.",
+      false,
+    ],
+    [
+      "the company turned inactive",
+      () =>
+        body([
+          company({
+            active: false,
+            duties: [duty({ stopped_from: "2027-01", next_due: null })],
+          }),
+        ]),
+      "This company is inactive: nothing to resume.",
+      true,
+    ],
+  ];
+  it.each(stale)(
+    "on a stale page (%s) nothing is posted and the fresh read is drawn",
+    async (_n, freshBody, message, noButton) => {
+      mockGet
+        .mockResolvedValueOnce(stoppedBody())
+        .mockResolvedValue(freshBody());
+      await mount();
+      await openIt();
+      type("Corrected stop");
+      confirm();
+      const note = await screen.findByText(message);
+      expect(note.getAttribute("role")).toBe("status");
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(gets()).toBe(3));
+      const row = within(screen.getByTestId("company-duties-101"));
+      await waitFor(() =>
+        expect(row.queryAllByRole("button")).toHaveLength(noButton ? 0 : 1),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it("closes the dialog, with no post, when another client is opened", async () => {
+    mockGet.mockImplementation((url: string) =>
+      url === URL7 ? Promise.resolve(stoppedBody()) : new Promise(() => {}),
+    );
+    const view = await mount(7);
+    await openIt();
+    type("Corrected stop");
+    view.again(9);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(heading()).toBeNull());
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(screen.queryByText("Example One Ltd")).toBeNull();
+  });
+
+  it("does not post when the stop is read on a company the pre-read no longer lists", async () => {
+    mockGet.mockResolvedValueOnce(stoppedBody()).mockResolvedValue(body([]));
+    await mount();
+    await openIt();
+    type("Corrected stop");
+    confirm();
+    await screen.findByText("This company is inactive: nothing to resume.");
+    expect(mockPost).not.toHaveBeenCalled();
   });
 });
