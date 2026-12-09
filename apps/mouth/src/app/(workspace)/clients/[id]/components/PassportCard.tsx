@@ -113,6 +113,77 @@ export function PassportCard({
 
   const isExtractingRef = useRef(false);
 
+  // The MRZ scan answers at once; the birthplace is a slower, read-only second
+  // call whose value is only a proposal until a human saves it.
+  const [isReadingBirthplace, setIsReadingBirthplace] = useState(false);
+  const [birthplaceProposal, setBirthplaceProposal] = useState<string | null>(
+    null,
+  );
+  const [isSavingBirthplace, setIsSavingBirthplace] = useState(false);
+  const mountedRef = useRef(true);
+  const birthplaceRunRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const readBirthplace = useCallback(
+    async (run: number, imageBase64: string, mimeType: string) => {
+      setIsReadingBirthplace(true);
+      try {
+        const res = await api.crm.extractPassportBirthplace(
+          imageBase64,
+          mimeType,
+        );
+        if (
+          mountedRef.current &&
+          run === birthplaceRunRef.current &&
+          res.success &&
+          res.birthplace
+        ) {
+          setBirthplaceProposal(res.birthplace);
+        }
+      } catch (err) {
+        logger.warn("Passport birthplace read failed", {
+          metadata: { error: String(err) },
+        });
+      } finally {
+        if (mountedRef.current && run === birthplaceRunRef.current) {
+          setIsReadingBirthplace(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const dropBirthplace = () => {
+    birthplaceRunRef.current += 1;
+    setBirthplaceProposal(null);
+    setIsReadingBirthplace(false);
+  };
+
+  const handleSaveBirthplace = async () => {
+    if (!birthplaceProposal || isSavingBirthplace) return;
+    setIsSavingBirthplace(true);
+    try {
+      const user = await api.getProfile();
+      await api.crm.updateClient(
+        client.id,
+        { birthplace: birthplaceProposal },
+        user.email,
+      );
+      toast.success("Birthplace saved");
+      if (mountedRef.current) setBirthplaceProposal(null);
+      await onRefresh();
+    } catch {
+      toast.error("Could not save the birthplace");
+    } finally {
+      if (mountedRef.current) setIsSavingBirthplace(false);
+    }
+  };
+
   const blobToBase64 = async (blob: Blob): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -130,6 +201,9 @@ export function PassportCard({
     setIsExtracting(true);
     isExtractingRef.current = true;
     setOcrError(null);
+    const birthplaceRun = ++birthplaceRunRef.current;
+    setBirthplaceProposal(null);
+    setIsReadingBirthplace(false);
     try {
       const fileResponse = await fetch(passportScanUrl);
       if (!fileResponse.ok) {
@@ -147,6 +221,11 @@ export function PassportCard({
       );
 
       if (response.success) {
+        if (response.birthplace_pending && !client.birthplace) {
+          if (mountedRef.current) {
+            void readBirthplace(birthplaceRun, imageBase64, mimeType);
+          }
+        }
         const details = [];
         if (response.passport_number)
           details.push(`Passport: ${response.passport_number}`);
@@ -177,7 +256,14 @@ export function PassportCard({
       setIsExtracting(false);
       isExtractingRef.current = false;
     }
-  }, [passportScanUrl, passportIsPdf, client.id, onRefresh]);
+  }, [
+    passportScanUrl,
+    passportIsPdf,
+    client.id,
+    client.birthplace,
+    onRefresh,
+    readBirthplace,
+  ]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -206,6 +292,7 @@ export function PassportCard({
     }
 
     setIsUploading(true);
+    dropBirthplace();
     try {
       // Convert file to base64 using utility function
       const base64 = await fileToBase64(file);
@@ -242,6 +329,7 @@ export function PassportCard({
   const doDelete = async () => {
     if (!passportDoc) return;
     setIsDeleting(true);
+    dropBirthplace();
     try {
       await api.request(`/api/crm/documents/${passportDoc.id}`, {
         method: "DELETE",
@@ -387,7 +475,31 @@ export function PassportCard({
               : NOT_RECORDED}
           </Fact>
           <Fact label="Place of birth">
-            {client.birthplace || NOT_RECORDED}
+            {client.birthplace ||
+              (isReadingBirthplace ? (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1.5 text-[var(--tx-secondary)]"
+                >
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                  Reading birthplace…
+                </span>
+              ) : birthplaceProposal ? (
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  Passport reads: {birthplaceProposal}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="Save birthplace"
+                    disabled={isSavingBirthplace}
+                    onClick={handleSaveBirthplace}
+                  >
+                    Save
+                  </Button>
+                </span>
+              ) : (
+                NOT_RECORDED
+              ))}
           </Fact>
           {passportDoc?.issue_date ? (
             <Fact label="Issued">{formatDate(passportDoc.issue_date)}</Fact>

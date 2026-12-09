@@ -224,7 +224,7 @@ class ClientRepository(BaseRepository):
                         tags, custom_fields, created_by,
                         lead_source, service_interest, tax_id,
                         passport_expiry, date_of_birth, company_name,
-                        gender,
+                        gender, birthplace,
                         created_at, updated_at
                     ) VALUES (
                         $1, $2, $3, $4, $5,
@@ -233,7 +233,7 @@ class ClientRepository(BaseRepository):
                         $13, $14, $15,
                         $16, $17, $18,
                         $19, $20, $21,
-                        $22,
+                        $22, $23,
                         NOW(), NOW()
                     )
                     RETURNING *
@@ -286,6 +286,7 @@ class ClientRepository(BaseRepository):
                     _parse_date(client_data.get("date_of_birth")),
                     client_data.get("company_name"),
                     client_data.get("gender"),
+                    client_data.get("birthplace"),
                 )
 
                 # Inserimento opzionale della Compagnia e collegamento (Multi-tabella)

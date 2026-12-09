@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -122,6 +122,7 @@ export default function NewClientPage() {
     passport_number: "",
     passport_expiry: "",
     date_of_birth: "",
+    birthplace: "",
     gender: undefined,
     notes: "",
     status: "lead",
@@ -274,12 +275,17 @@ export default function NewClientPage() {
     }
   };
 
+  const birthplaceEditedRef = useRef(false);
+  const scanFlowRef = useRef(0);
+  const appliedFlowRef = useRef(-1);
+
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >,
   ) => {
     const { name, value } = e.target;
+    if (name === "birthplace") birthplaceEditedRef.current = true;
     // Prevent double "+" prefix on phone/whatsapp fields
     const cleanValue =
       (name === "phone" || name === "whatsapp") && value.startsWith("++")
@@ -369,6 +375,7 @@ export default function NewClientPage() {
     setPassportFile(file);
     setPassportMimeType(mimeType);
     setOcrApplied(true);
+    appliedFlowRef.current = scanFlowRef.current;
     // Clear field errors for OCR-filled fields
     setFieldErrors((prev) => {
       const next = { ...prev };
@@ -382,7 +389,17 @@ export default function NewClientPage() {
     setActiveSection("basic");
   };
 
+  // The birthplace can land after the user applied the scan: fill it only
+  // if the field is still empty, never over something typed in the meantime.
+  const handleBirthplaceRead = (birthplace: string) => {
+    if (birthplaceEditedRef.current) return;
+    if (appliedFlowRef.current !== scanFlowRef.current) return;
+    setFormData((prev) => (prev.birthplace ? prev : { ...prev, birthplace }));
+  };
+
   const handleOcrDiscarded = () => {
+    birthplaceEditedRef.current = false;
+    scanFlowRef.current += 1;
     setPassportFile(null);
     setOcrApplied(false);
     setEntryMode("form");
@@ -463,7 +480,11 @@ export default function NewClientPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
           <button
             type="button"
-            onClick={() => setEntryMode("scan")}
+            onClick={() => {
+              scanFlowRef.current += 1;
+              birthplaceEditedRef.current = false;
+              setEntryMode("scan");
+            }}
             className="group rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--background-secondary)] p-8 text-center hover:border-[var(--accent)] hover:bg-[var(--accent)]/5 transition-all"
           >
             <Camera className="w-12 h-12 mx-auto mb-4 text-[var(--accent)] group-hover:scale-110 transition-transform" />
@@ -507,6 +528,7 @@ export default function NewClientPage() {
           <PassportScanSection
             onFieldsConfirmed={handleOcrFieldsConfirmed}
             onDiscarded={handleOcrDiscarded}
+            onBirthplaceRead={handleBirthplaceRead}
           />
         </div>
       )}
@@ -813,6 +835,22 @@ export default function NewClientPage() {
                       />
                     </div>
                     <FieldError field="date_of_birth" />
+                  </div>
+
+                  {/* Birthplace */}
+                  <div>
+                    <label className={labelClass}>Birthplace</label>
+                    <div className="relative">
+                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--foreground-muted)]" />
+                      <input
+                        name="birthplace"
+                        value={formData.birthplace ?? ""}
+                        onChange={handleChange}
+                        type="text"
+                        className={inputClass}
+                        placeholder="City, country"
+                      />
+                    </div>
                   </div>
 
                   {/* Passport Number */}

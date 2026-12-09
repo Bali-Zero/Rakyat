@@ -86,11 +86,19 @@ class ClientValidator(BaseModel):
     date_of_birth: str | None = None
     company_name: str | None = None
     gender: str | None = None
+    birthplace: str | None = Field(None, max_length=255)
 
     @field_validator("gender", mode="before")
     @classmethod
     def _normalize_gender(cls, v: Any) -> str | None:
         return normalize_gender(v)
+
+    @field_validator("birthplace", mode="before")
+    @classmethod
+    def _trim_birthplace(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
 
     @field_validator("full_name")
     @classmethod

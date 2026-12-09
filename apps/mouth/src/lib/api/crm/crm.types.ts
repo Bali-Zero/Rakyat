@@ -743,7 +743,15 @@ export interface PassportOcrResult {
   issuing_country: string | null;
   birthplace: string | null;
   name_match?: boolean | null;
+  /** True when the MRZ was read but the birthplace still has to be fetched. */
+  birthplace_pending?: boolean;
   warnings: string[];
+  message: string | null;
+}
+
+export interface PassportBirthplaceResult {
+  success: boolean;
+  birthplace: string | null;
   message: string | null;
 }
 
