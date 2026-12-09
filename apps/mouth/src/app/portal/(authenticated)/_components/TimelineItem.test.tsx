@@ -221,6 +221,49 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
       expect(screen.getByText("Due in 1 day")).toBeInTheDocument();
     });
 
+    it("a persisted event typed deadline keeps its copy and relative pill", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={
+            {
+              ...baseEntry,
+              id: "event-42",
+              type: "deadline",
+              title: "Invoice sent",
+              description: "Invoice INV-SYN-0001",
+              occurredAt: "2026-12-09T04:00:00Z",
+            } as TimelineEntry
+          }
+          isLast={false}
+        />,
+      );
+      const text = container.textContent ?? "";
+      expect(text).toContain("Invoice INV-SYN-0001");
+      expect(text).toContain("1d ago");
+      expect(text).not.toContain("Overdue");
+      expect(text).not.toContain("Upcoming");
+    });
+
+    it("a future persisted appointment keeps its description and is Upcoming", () => {
+      const { container } = render(
+        <TimelineItem
+          entry={
+            {
+              ...baseEntry,
+              id: "event-7",
+              type: "deadline",
+              title: "Meeting",
+              description: "Office visit",
+              occurredAt: "2026-12-13T04:00:00Z",
+            } as TimelineEntry
+          }
+          isLast={false}
+        />,
+      );
+      expect(container.textContent).toContain("Office visit");
+      expect(container.textContent).toContain("Upcoming");
+    });
+
     it("it and id: localised date next to the English phrase", () => {
       mockLang = "it";
       const it = render(
