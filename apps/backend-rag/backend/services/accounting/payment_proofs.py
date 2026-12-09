@@ -12,10 +12,12 @@ import binascii
 import hashlib
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from backend.services.accounting.companies import statement_company
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +200,7 @@ INLINE_MIMES = frozenset(EXT)
 _LIST_SQL = """
 SELECT p.id, p.group_key, p.posted_at, p.poster_name, p.poster_phone, p.poster_email, p.caption,
        p.file_mime, (p.drive_file_id IS NOT NULL) AS has_file, p.link_invoice_id, p.link_bank_txn_id,
-       i.invoice_number, c.full_name AS client_name,
+       p.link_version, i.invoice_number, c.full_name AS client_name,
        bt.txn_date, bt.amount_idr, bs.account_number
 FROM payment_proofs p
 LEFT JOIN invoices i ON i.id = p.link_invoice_id
@@ -232,8 +234,6 @@ def _sender(row: Any, team: list[Any]) -> str | None:
 def _link_summary(row: Any) -> dict[str, Any] | None:
     if row["link_invoice_id"] is None and row["link_bank_txn_id"] is None:
         return None
-    from backend.services.accounting.companies import statement_company
-
     company = statement_company(row["account_number"]) if row["txn_date"] else None
     return {
         "invoice": (
@@ -254,7 +254,11 @@ def _link_summary(row: Any) -> dict[str, Any] | None:
 
 
 async def list_proofs(conn: Any, state: Literal["to_link", "linked"]) -> list[dict[str, Any]]:
-    rows = await conn.fetch(_LIST_SQL.format(where=_TO_LINK if state == "to_link" else _LINKED))
+    return await _cards(conn, _TO_LINK if state == "to_link" else _LINKED)
+
+
+async def _cards(conn: Any, where: str, *args: Any) -> list[dict[str, Any]]:
+    rows = await conn.fetch(_LIST_SQL.format(where=where), *args)
     team = await conn.fetch(
         "SELECT email, whatsapp, full_name, name FROM team_members WHERE COALESCE(active, true) = true"
     )
@@ -274,6 +278,7 @@ async def list_proofs(conn: Any, state: Literal["to_link", "linked"]) -> list[di
                 "has_file": row["has_file"],
                 "file_type": "pdf" if row["file_mime"] == "application/pdf" else "image",
                 "link": _link_summary(row),
+                "version": row["link_version"],
             }
         )
     return out
@@ -301,3 +306,179 @@ async def read_file(conn: Any, get_drive: Any, proof_id: int) -> tuple[bytes, st
         logger.error("payment_proof_read outcome=hash_mismatch proof_id=%s", proof_id)
         return None
     return data, row["file_mime"]
+
+
+# --- Attaching by hand (U2b-2). Evidence only: the two link columns of the proof and its own append-only
+# history are the ONLY things written here. Nothing below touches an invoice, a bank transaction, the
+# reconciliation log, the cash-out log, a case or a payment state, and nothing reads the proof. ---
+
+
+class ProofNotFound(Exception):
+    """The proof, the invoice or the bank transaction does not exist (the code says which)."""
+
+
+class ProofChanged(Exception):
+    """The proof moved since the page read it (a stale version, or the place is already taken)."""
+
+
+class AttachRefused(Exception):
+    """The request names nothing to attach, or the transaction is not money received."""
+
+
+def _like(term: str) -> str:
+    return "%" + re.sub(r"([\\%_])", r"\\\1", term.strip()) + "%"
+
+
+async def search_invoices(conn: Any, term: str) -> list[dict[str, Any]]:
+    """Invoices by number or client name, open and already paid: a proof often follows the payment."""
+    rows = await conn.fetch(
+        """SELECT i.id, i.invoice_number, i.amount_idr, (i.paid_date IS NOT NULL) AS paid,
+                  COALESCE(i.generated_at, i.created_at)::date AS day, c.full_name AS client_name
+           FROM invoices i
+           LEFT JOIN practices pr ON pr.id = i.practice_id
+           LEFT JOIN clients c ON c.id = pr.client_id
+           WHERE i.invoice_number ILIKE $1 OR c.full_name ILIKE $1
+           ORDER BY i.id DESC LIMIT 20""",
+        _like(term),
+    )
+    return [
+        {
+            "id": r["id"],
+            "number": r["invoice_number"],
+            "client": r["client_name"],
+            "amount_idr": int(r["amount_idr"] or 0),
+            "paid": r["paid"],
+            "day": r["day"].isoformat() if r["day"] else None,
+        }
+        for r in rows
+    ]
+
+
+async def search_credits(
+    conn: Any, day_from: date, day_to: date, amount_idr: int | None
+) -> list[dict[str, Any]]:
+    """Money received on any company's account in the days she types, reconciled ones included."""
+    rows = await conn.fetch(
+        """SELECT bt.id, bt.txn_date, bt.amount_idr, bs.account_number
+           FROM bank_transactions bt
+           JOIN bank_statements bs ON bs.id = bt.statement_id
+           WHERE bt.direction = 'credit' AND bt.txn_date BETWEEN $1 AND $2
+             AND ($3::bigint IS NULL OR bt.amount_idr = $3)
+           ORDER BY bt.txn_date DESC, bt.id DESC LIMIT 50""",
+        day_from,
+        day_to,
+        amount_idr,
+    )
+    out = []
+    for r in rows:
+        company = statement_company(r["account_number"])
+        out.append(
+            {
+                "id": r["id"],
+                "day": r["txn_date"].isoformat(),
+                "amount_idr": int(r["amount_idr"]),
+                "account": company["name"] if company else "Another account",
+            }
+        )
+    return out
+
+
+async def proofs_for_transfer(conn: Any, txn_id: int) -> list[dict[str, Any]]:
+    """Who sent each proof attached to this transfer and when (read-only, for the opened transfer)."""
+    rows = await conn.fetch(_LIST_SQL.format(where="p.link_bank_txn_id = $1"), txn_id)
+    team = await conn.fetch(
+        "SELECT email, whatsapp, full_name, name FROM team_members WHERE COALESCE(active, true) = true"
+    )
+    return [
+        {"id": r["id"], "sender": _sender(r, team), "posted_at": r["posted_at"].isoformat()}
+        for r in rows
+    ]
+
+
+async def _locked(conn: Any, proof_id: int, version: int) -> Any:
+    row = await conn.fetchrow(
+        "SELECT link_invoice_id, link_bank_txn_id, link_version FROM payment_proofs"
+        " WHERE id = $1 AND capture_section = 'proof' FOR UPDATE",
+        proof_id,
+    )
+    if row is None:
+        raise ProofNotFound("proof")
+    if row["link_version"] != version:
+        raise ProofChanged("proof_changed")
+    return row
+
+
+async def link_proof(
+    conn: Any,
+    proof_id: int,
+    invoice_id: int | None,
+    bank_txn_id: int | None,
+    version: int,
+    actor: str,
+) -> dict[str, Any]:
+    """Attach the proof to an invoice and/or a bank credit. Writes the proof's link columns and one history row."""
+    if invoice_id is None and bank_txn_id is None:
+        raise AttachRefused("nothing_to_attach")
+    async with conn.transaction():
+        row = await _locked(conn, proof_id, version)
+        if (invoice_id is not None and row["link_invoice_id"] is not None) or (
+            bank_txn_id is not None and row["link_bank_txn_id"] is not None
+        ):
+            raise ProofChanged("already_attached")
+        if invoice_id is not None and not await conn.fetchval(
+            "SELECT 1 FROM invoices WHERE id = $1", invoice_id
+        ):
+            raise ProofNotFound("invoice")
+        if bank_txn_id is not None:
+            direction = await conn.fetchval(
+                "SELECT direction FROM bank_transactions WHERE id = $1 FOR KEY SHARE", bank_txn_id
+            )
+            if direction is None:
+                raise ProofNotFound("bank_txn")
+            if direction != "credit":
+                raise AttachRefused("not_a_credit")
+        await conn.execute(
+            """UPDATE payment_proofs SET link_invoice_id = COALESCE($2::bigint, link_invoice_id),
+                   link_bank_txn_id = COALESCE($3::bigint, link_bank_txn_id),
+                   linked_by = $4, linked_at = now(), link_version = link_version + 1
+               WHERE id = $1""",
+            proof_id, invoice_id, bank_txn_id, actor,
+        )  # fmt: skip
+        await conn.execute(
+            "INSERT INTO payment_proof_link_events (proof_id, action, invoice_id, bank_txn_id, actor)"
+            " VALUES ($1, 'link', $2, $3, $4)",
+            proof_id, invoice_id, bank_txn_id, actor,
+        )  # fmt: skip
+    logger.info("payment_proof_link outcome=linked proof_id=%s", proof_id)
+    return (await _cards(conn, "p.id = $1", proof_id))[0]
+
+
+async def unlink_proof(
+    conn: Any, proof_id: int, what: Literal["invoice", "bank_txn"], version: int, actor: str
+) -> dict[str, Any]:
+    """Take one attachment back; with none left the proof is under "to link" again."""
+    column = "link_invoice_id" if what == "invoice" else "link_bank_txn_id"
+    async with conn.transaction():
+        row = await _locked(conn, proof_id, version)
+        removed = row[column]
+        if removed is None:
+            raise ProofChanged("nothing_to_undo")
+        other = row["link_bank_txn_id" if what == "invoice" else "link_invoice_id"]
+        await conn.execute(
+            f"""UPDATE payment_proofs SET {column} = NULL,
+                    linked_by = CASE WHEN $2::bigint IS NULL THEN NULL ELSE linked_by END,
+                    linked_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE linked_at END,
+                    link_version = link_version + 1
+                WHERE id = $1""",
+            proof_id, other,
+        )  # fmt: skip
+        await conn.execute(
+            "INSERT INTO payment_proof_link_events (proof_id, action, invoice_id, bank_txn_id, actor)"
+            " VALUES ($1, 'unlink', $2, $3, $4)",
+            proof_id,
+            removed if what == "invoice" else None,
+            removed if what == "bank_txn" else None,
+            actor,
+        )
+    logger.info("payment_proof_link outcome=unlinked proof_id=%s", proof_id)
+    return (await _cards(conn, "p.id = $1", proof_id))[0]
