@@ -38,6 +38,27 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
     expect(container.innerHTML).toContain("bg-[var(--bz-copper)]");
   });
 
+  it("reads the backend timeline direction: received shows Reply, sent gets the client dot", () => {
+    const received: TimelineEntry = {
+      ...baseEntry,
+      id: "t-received",
+      status: "received",
+    };
+    const { container: receivedBox } = render(
+      <TimelineItem entry={received} isLast={false} />,
+    );
+    expect(screen.getByText("Reply")).toBeInTheDocument();
+    expect(receivedBox.innerHTML).toContain("border-[var(--state-info)]");
+    expect(receivedBox.innerHTML).not.toContain("bg-[var(--bz-copper)]");
+
+    const sent: TimelineEntry = { ...baseEntry, id: "t-sent", status: "sent" };
+    const { container: sentBox } = render(
+      <TimelineItem entry={sent} isLast={false} />,
+    );
+    expect(sentBox.innerHTML).toContain("bg-[var(--bz-copper)]");
+    expect(sentBox.textContent).not.toContain("Reply");
+  });
+
   it("keeps deadlines on the spine without any danger fill", () => {
     const entry: TimelineEntry = { ...baseEntry, id: "t4", type: "deadline" };
     const { container } = render(<TimelineItem entry={entry} isLast={false} />);

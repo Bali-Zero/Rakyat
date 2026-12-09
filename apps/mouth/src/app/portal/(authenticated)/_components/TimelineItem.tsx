@@ -22,10 +22,28 @@ import {
   legacyProfileFields,
 } from "@/lib/portal/legacy-profile-event";
 
+/**
+ * Message direction as the portal timeline reports it. The backend sends
+ * "sent" (client -> team) and "received" (team -> client); the older
+ * "client_to_team" / "team_to_client" values are still accepted.
+ */
+const CLIENT_SENT_STATUSES = new Set(["sent", "client_to_team"]);
+const TEAM_SENT_STATUSES = new Set(["received", "team_to_client"]);
+
+function isMessageFromClient(entry: TimelineEntry): boolean {
+  return (
+    entry.type === "message" && CLIENT_SENT_STATUSES.has(entry.status ?? "")
+  );
+}
+
+function isMessageFromTeam(entry: TimelineEntry): boolean {
+  return entry.type === "message" && TEAM_SENT_STATUSES.has(entry.status ?? "");
+}
+
 /** Events the client themself produced: uploads and messages they sent. */
 function isClientEvent(entry: TimelineEntry): boolean {
   if (entry.type === "document") return true;
-  return entry.type === "message" && entry.status === "client_to_team";
+  return isMessageFromClient(entry);
 }
 
 function relativeLabel(occurredAt: string): string | null {
@@ -103,7 +121,7 @@ export function TimelineItem({
         </p>
       )}
 
-      {entry.type === "message" && entry.status === "team_to_client" && (
+      {isMessageFromTeam(entry) && (
         <button
           type="button"
           onClick={() => {
