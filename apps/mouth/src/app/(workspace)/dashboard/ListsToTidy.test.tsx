@@ -1116,7 +1116,7 @@ describe("Release", () => {
     await act(async () => {
       await lastClient.invalidateQueries();
     });
-    expect(screen.queryByTestId("to-review-row")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("to-review-row")).toBeNull());
     await act(async () => release(OK));
     expect(mocks.success).toHaveBeenCalledWith("Period released", {
       description: "Monthly tax · October 2026 · practice #13",
