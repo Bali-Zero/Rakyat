@@ -99,7 +99,7 @@ def _code(sql: str) -> str:
 
 async def _world(conn: asyncpg.Connection, *, codes: tuple[str, ...] = ALL_CODES) -> None:
     """Everything 468 needs, the forward half not yet run (the cases put their practices first)."""
-    await build(conn, only_codes=codes)
+    await build(conn, only_codes=codes, duty_kinds=False)
     await conn.execute("ALTER TABLE practice_types ADD COLUMN category text")
     await conn.execute(
         "UPDATE practice_types SET category = CASE "

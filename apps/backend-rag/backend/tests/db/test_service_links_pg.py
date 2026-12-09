@@ -102,14 +102,21 @@ async def build(
     only_codes: tuple[str, ...] | None = None,
     decisions: bool = True,
     openings: bool = False,
+    duty_kinds: bool = True,
 ) -> None:
     """The scratch schema with the cards, the situation and the links (the seed is in it) and,
     unless ``decisions`` is False, the decisions on links of 442 and, when ``openings`` is True, the
-    openings of 443."""
+    openings of 443. An empty ``duty_kinds`` of its own (unless 468 is to create it) keeps the reads of the
+    period links from finding the public one on the search path."""
     await conn.execute(f"CREATE SCHEMA {SCHEMA}")
     await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
     for ddl in DDL:
         await conn.execute(ddl)
+    if duty_kinds:
+        await conn.execute(
+            f"CREATE TABLE {SCHEMA}.duty_kinds "
+            "(key varchar(40) PRIMARY KEY, unit text NOT NULL, rule_ids text[] NOT NULL)"
+        )
     await conn.executemany(
         f"INSERT INTO {SCHEMA}.practice_types (code, name, is_active) VALUES ($1::varchar, $1::text, true)",
         [

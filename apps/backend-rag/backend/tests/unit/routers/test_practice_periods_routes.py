@@ -222,9 +222,10 @@ def test_the_company_is_optional_on_a_claim(world: World) -> None:
         {**PUT_BODY, "duty_key": ""},
         {**PUT_BODY, "duty_key": "x" * 41},
         {**PUT_BODY, "duty_key": 3},
+        {**PUT_BODY, "duty_key": "monthly_tax\x00"},
         *[
             {**PUT_BODY, "period_key": bad}
-            for bad in ("2026-13", "2026-1", "2026-Q5", "FY26", "", "2026-11 ", "x")
+            for bad in ("2026-13", "2026-1", "2026-Q5", "FY26", "", "2026-11 ", "x", "2026-11\x00")
         ],
         [PUT_BODY],
     ],
@@ -276,6 +277,7 @@ def test_the_discharge_reaches_the_service_with_a_date_the_receipts_and_the_acto
         {**PATCH_BODY, "discharge_references": ["x" * 81]},
         {**PATCH_BODY, "discharge_references": [1]},
         {**PATCH_BODY, "discharge_references": "LK1"},
+        {**PATCH_BODY, "discharge_references": ["LK1", "LK\x002"]},
     ],
 )
 def test_422_on_a_malformed_discharge_body(world: World, body: Any) -> None:

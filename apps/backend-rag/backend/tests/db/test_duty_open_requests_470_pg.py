@@ -214,3 +214,7 @@ async def test_the_grant_is_guarded_and_read_only_consumers_see_the_table(db_tx)
     assert "GRANT SELECT ON TABLE duty_open_requests TO nuzantara_readonly" in FORWARD
     await _scratch(db_tx)
     await db_tx.execute(FORWARD)  # runs whether or not the role exists here
+    if await db_tx.fetchval("SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly'"):
+        assert await db_tx.fetchval(
+            f"SELECT has_table_privilege('nuzantara_readonly', '{SCHEMA}.duty_open_requests', 'SELECT')"
+        )

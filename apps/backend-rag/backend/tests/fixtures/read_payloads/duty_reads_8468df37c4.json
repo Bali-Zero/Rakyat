@@ -1,0 +1,1186 @@
+{
+ "desk": {
+  "as_of": "2026-12-09",
+  "duties": [
+   {
+    "key": "annual_company_tax",
+    "label": "Annual company tax",
+    "look_back": 1,
+    "open_types": [
+     {
+      "code": "tax_annual_company",
+      "name": "Annual company tax",
+      "practice_type_id": 3
+     },
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_end",
+    "unit": "year"
+   },
+   {
+    "key": "investment_report",
+    "label": "Investment activity report (LKPM)",
+    "look_back": 2,
+    "open_types": [
+     {
+      "code": "tax_lkpm_yearly",
+      "name": "LKPM yearly",
+      "practice_type_id": 2
+     },
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_end",
+    "unit": "quarter"
+   },
+   {
+    "key": "monthly_tax",
+    "label": "Monthly tax",
+    "look_back": 3,
+    "open_types": [
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_start",
+    "unit": "month"
+   }
+  ],
+  "inactive_company_open_duty": [
+   {
+    "assigned_to": "a@example.test",
+    "claims": [
+     {
+      "claim_id": 5,
+      "duty_key": "monthly_tax",
+      "period_key": "2026-10"
+     }
+    ],
+    "client_id": 1,
+    "company_id": 4,
+    "company_name": "Test Company D",
+    "practice_id": 7,
+    "practice_type_code": "tax_monthly_bundled_0_50",
+    "status": "in_progress"
+   }
+  ],
+  "practices_without_period": [
+   {
+    "assigned_to": "a@example.test",
+    "client_id": 1,
+    "client_name": "Client One",
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "created_at": "2026-02-01T12:00:00+00:00",
+    "duty_keys": [
+     "annual_company_tax",
+     "investment_report",
+     "monthly_tax"
+    ],
+    "practice_id": 4,
+    "practice_type_code": "tax_monthly_bundled_0_50",
+    "practice_type_id": 1,
+    "practice_type_name": "Monthly bundled 0-50",
+    "status": "in_progress",
+    "suggested_period_key": "2026-02"
+   },
+   {
+    "assigned_to": null,
+    "client_id": 1,
+    "client_name": "Client One",
+    "company_id": 2,
+    "company_name": "Test Company B",
+    "created_at": "2026-02-02T12:00:00+00:00",
+    "duty_keys": [
+     "investment_report"
+    ],
+    "practice_id": 5,
+    "practice_type_code": "tax_lkpm_yearly",
+    "practice_type_id": 2,
+    "practice_type_name": "LKPM yearly",
+    "status": "in_progress",
+    "suggested_period_key": null
+   }
+  ],
+  "proposals": [
+   {
+    "add_to": null,
+    "client_id": 2,
+    "clients": [
+     {
+      "client_id": 2,
+      "client_name": "Client Two"
+     }
+    ],
+    "closure_on_file": [],
+    "company_id": 3,
+    "company_name": "Test Company C",
+    "consultant": null,
+    "dates": [
+     {
+      "condition": null,
+      "due_date": "2026-04-30",
+      "needs_review_reason": null,
+      "overdue": true,
+      "rule_id": "spt_tahunan_badan",
+      "rule_name": "SPT Tahunan PPh Badan, annual corporate income tax return",
+      "verified": true
+     }
+    ],
+    "due_date": "2026-04-30",
+    "duty_key": "annual_company_tax",
+    "duty_label": "Annual company tax",
+    "earlier_without_practice": 0,
+    "latest_claim": {
+     "claim_id": 3,
+     "period_key": "FY2024",
+     "practice": {
+      "practice_id": 3
+     },
+     "practice_type_code": "tax_annual_company",
+     "practice_type_id": 3
+    },
+    "overdue": true,
+    "period_key": "FY2025",
+    "period_label": "FY2025",
+    "set_period_of": [],
+    "title": "Annual company tax \u00b7 FY2025",
+    "unit": "year"
+   },
+   {
+    "add_to": {
+     "practice_id": 1
+    },
+    "client_id": 1,
+    "clients": [
+     {
+      "client_id": 1,
+      "client_name": "Client One"
+     }
+    ],
+    "closure_on_file": [],
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "consultant": {
+     "email": "a@example.test",
+     "name": "Consultant A"
+    },
+    "dates": [
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2026-12-15",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "pph21_payment",
+      "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-15",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "pph23_26_payment",
+      "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-15",
+      "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+      "overdue": false,
+      "rule_id": "pph25_installment",
+      "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2026-12-21",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_pph21",
+      "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-21",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "spt_masa_pph23_26",
+      "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "pkp"
+       ],
+       "label": "if PKP"
+      },
+      "due_date": "2026-12-31",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_ppn",
+      "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+      "verified": true
+     }
+    ],
+    "due_date": "2026-12-15",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "earlier_without_practice": 0,
+    "latest_claim": {
+     "claim_id": 1,
+     "period_key": "2026-09",
+     "practice": {
+      "practice_id": 1
+     },
+     "practice_type_code": "tax_monthly_bundled_0_50",
+     "practice_type_id": 1
+    },
+    "overdue": false,
+    "period_key": "2026-11",
+    "period_label": "November 2026",
+    "set_period_of": [
+     {
+      "practice_id": 4
+     }
+    ],
+    "title": "Monthly tax \u00b7 November 2026",
+    "unit": "month"
+   },
+   {
+    "add_to": {
+     "practice_id": 1
+    },
+    "client_id": 1,
+    "clients": [
+     {
+      "client_id": 1,
+      "client_name": "Client One"
+     }
+    ],
+    "closure_on_file": [],
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "consultant": {
+     "email": "a@example.test",
+     "name": "Consultant A"
+    },
+    "dates": [
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2027-01-15",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "pph21_payment",
+      "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-15",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "pph23_26_payment",
+      "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-15",
+      "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+      "overdue": false,
+      "rule_id": "pph25_installment",
+      "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2027-01-20",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_pph21",
+      "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-20",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "spt_masa_pph23_26",
+      "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "pkp"
+       ],
+       "label": "if PKP"
+      },
+      "due_date": "2027-02-01",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_ppn",
+      "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+      "verified": true
+     }
+    ],
+    "due_date": "2027-01-15",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "earlier_without_practice": 0,
+    "latest_claim": {
+     "claim_id": 1,
+     "period_key": "2026-09",
+     "practice": {
+      "practice_id": 1
+     },
+     "practice_type_code": "tax_monthly_bundled_0_50",
+     "practice_type_id": 1
+    },
+    "overdue": false,
+    "period_key": "2026-12",
+    "period_label": "December 2026",
+    "set_period_of": [
+     {
+      "practice_id": 4
+     }
+    ],
+    "title": "Monthly tax \u00b7 December 2026",
+    "unit": "month"
+   }
+  ],
+  "to_review": [
+   {
+    "assigned_to": "a@example.test",
+    "claim_id": 4,
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "period_key": "2026-08",
+    "practice_id": 6,
+    "practice_type_code": "zz_other_type",
+    "reason": "type_not_claimer",
+    "state": "open",
+    "status": "in_progress"
+   }
+  ]
+ },
+ "desk_own": {
+  "as_of": "2026-12-09",
+  "duties": [
+   {
+    "key": "annual_company_tax",
+    "label": "Annual company tax",
+    "look_back": 1,
+    "open_types": [
+     {
+      "code": "tax_annual_company",
+      "name": "Annual company tax",
+      "practice_type_id": 3
+     },
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_end",
+    "unit": "year"
+   },
+   {
+    "key": "investment_report",
+    "label": "Investment activity report (LKPM)",
+    "look_back": 2,
+    "open_types": [
+     {
+      "code": "tax_lkpm_yearly",
+      "name": "LKPM yearly",
+      "practice_type_id": 2
+     },
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_end",
+    "unit": "quarter"
+   },
+   {
+    "key": "monthly_tax",
+    "label": "Monthly tax",
+    "look_back": 3,
+    "open_types": [
+     {
+      "code": "tax_monthly_bundled_0_50",
+      "name": "Monthly bundled 0-50",
+      "practice_type_id": 1
+     }
+    ],
+    "opens": "period_start",
+    "unit": "month"
+   }
+  ],
+  "inactive_company_open_duty": [
+   {
+    "assigned_to": "a@example.test",
+    "claims": [
+     {
+      "claim_id": 5,
+      "duty_key": "monthly_tax",
+      "period_key": "2026-10"
+     }
+    ],
+    "client_id": 1,
+    "company_id": 4,
+    "company_name": "Test Company D",
+    "practice_id": 7,
+    "practice_type_code": "tax_monthly_bundled_0_50",
+    "status": "in_progress"
+   }
+  ],
+  "practices_without_period": [
+   {
+    "assigned_to": "a@example.test",
+    "client_id": 1,
+    "client_name": "Client One",
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "created_at": "2026-02-01T12:00:00+00:00",
+    "duty_keys": [
+     "annual_company_tax",
+     "investment_report",
+     "monthly_tax"
+    ],
+    "practice_id": 4,
+    "practice_type_code": "tax_monthly_bundled_0_50",
+    "practice_type_id": 1,
+    "practice_type_name": "Monthly bundled 0-50",
+    "status": "in_progress",
+    "suggested_period_key": "2026-02"
+   }
+  ],
+  "proposals": [
+   {
+    "add_to": {
+     "practice_id": 1
+    },
+    "client_id": 1,
+    "clients": [
+     {
+      "client_id": 1,
+      "client_name": "Client One"
+     }
+    ],
+    "closure_on_file": [],
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "consultant": {
+     "email": "a@example.test",
+     "name": "Consultant A"
+    },
+    "dates": [
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2026-12-15",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "pph21_payment",
+      "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-15",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "pph23_26_payment",
+      "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-15",
+      "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+      "overdue": false,
+      "rule_id": "pph25_installment",
+      "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2026-12-21",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_pph21",
+      "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2026-12-21",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "spt_masa_pph23_26",
+      "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "pkp"
+       ],
+       "label": "if PKP"
+      },
+      "due_date": "2026-12-31",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_ppn",
+      "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+      "verified": true
+     }
+    ],
+    "due_date": "2026-12-15",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "earlier_without_practice": 0,
+    "latest_claim": {
+     "claim_id": 1,
+     "period_key": "2026-09",
+     "practice": {
+      "practice_id": 1
+     },
+     "practice_type_code": "tax_monthly_bundled_0_50",
+     "practice_type_id": 1
+    },
+    "overdue": false,
+    "period_key": "2026-11",
+    "period_label": "November 2026",
+    "set_period_of": [
+     {
+      "practice_id": 4
+     }
+    ],
+    "title": "Monthly tax \u00b7 November 2026",
+    "unit": "month"
+   },
+   {
+    "add_to": {
+     "practice_id": 1
+    },
+    "client_id": 1,
+    "clients": [
+     {
+      "client_id": 1,
+      "client_name": "Client One"
+     }
+    ],
+    "closure_on_file": [],
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "consultant": {
+     "email": "a@example.test",
+     "name": "Consultant A"
+    },
+    "dates": [
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2027-01-15",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "pph21_payment",
+      "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-15",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "pph23_26_payment",
+      "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-15",
+      "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+      "overdue": false,
+      "rule_id": "pph25_installment",
+      "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "has_employees"
+       ],
+       "label": "if the company has employees"
+      },
+      "due_date": "2027-01-20",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_pph21",
+      "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": null,
+      "due_date": "2027-01-20",
+      "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+      "overdue": false,
+      "rule_id": "spt_masa_pph23_26",
+      "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+      "verified": true
+     },
+     {
+      "condition": {
+       "attrs": [
+        "pkp"
+       ],
+       "label": "if PKP"
+      },
+      "due_date": "2027-02-01",
+      "needs_review_reason": null,
+      "overdue": false,
+      "rule_id": "spt_masa_ppn",
+      "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+      "verified": true
+     }
+    ],
+    "due_date": "2027-01-15",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "earlier_without_practice": 0,
+    "latest_claim": {
+     "claim_id": 1,
+     "period_key": "2026-09",
+     "practice": {
+      "practice_id": 1
+     },
+     "practice_type_code": "tax_monthly_bundled_0_50",
+     "practice_type_id": 1
+    },
+    "overdue": false,
+    "period_key": "2026-12",
+    "period_label": "December 2026",
+    "set_period_of": [
+     {
+      "practice_id": 4
+     }
+    ],
+    "title": "Monthly tax \u00b7 December 2026",
+    "unit": "month"
+   }
+  ],
+  "to_review": [
+   {
+    "assigned_to": "a@example.test",
+    "claim_id": 4,
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "duty_key": "monthly_tax",
+    "duty_label": "Monthly tax",
+    "period_key": "2026-08",
+    "practice_id": 6,
+    "practice_type_code": "zz_other_type",
+    "reason": "type_not_claimer",
+    "state": "open",
+    "status": "in_progress"
+   }
+  ]
+ },
+ "history": {
+  "as_of": "2026-12-09",
+  "client_id": 1,
+  "companies": [
+   {
+    "active": true,
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "company_type": "PT PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 1,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-09",
+        "period_label": "September 2026",
+        "practice": {
+         "practice_id": 1,
+         "practice_type_code": "tax_monthly_bundled_0_50",
+         "state": "open",
+         "status": "in_progress"
+        },
+        "recorded_at": "2026-09-03T12:00:00+00:00"
+       }
+      ],
+      "decisions": [
+       {
+        "decided_at": "2026-10-05T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "not_needed",
+        "id": 1,
+        "period_key": "2026-10",
+        "reason": "because"
+       }
+      ],
+      "duty_key": "monthly_tax",
+      "duty_label": "Monthly tax",
+      "next_due": {
+       "dates": [
+        {
+         "condition": {
+          "attrs": [
+           "has_employees"
+          ],
+          "label": "if the company has employees"
+         },
+         "due_date": "2026-12-15",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "pph21_payment",
+         "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-15",
+         "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+         "overdue": false,
+         "rule_id": "pph23_26_payment",
+         "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-15",
+         "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+         "overdue": false,
+         "rule_id": "pph25_installment",
+         "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": {
+          "attrs": [
+           "has_employees"
+          ],
+          "label": "if the company has employees"
+         },
+         "due_date": "2026-12-21",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "spt_masa_pph21",
+         "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-21",
+         "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+         "overdue": false,
+         "rule_id": "spt_masa_pph23_26",
+         "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": {
+          "attrs": [
+           "pkp"
+          ],
+          "label": "if PKP"
+         },
+         "due_date": "2026-12-31",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "spt_masa_ppn",
+         "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+         "verified": true
+        }
+       ],
+       "due_date": "2026-12-15",
+       "overdue": false,
+       "period_key": "2026-11",
+       "period_label": "November 2026"
+      },
+      "stopped_from": null,
+      "unit": "month"
+     }
+    ]
+   },
+   {
+    "active": true,
+    "company_id": 2,
+    "company_name": "Test Company B",
+    "company_type": "PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 2,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-Q2",
+        "period_label": "2026-Q2",
+        "practice": {
+         "practice_id": 2,
+         "practice_type_code": "tax_lkpm_yearly",
+         "state": "open",
+         "status": "in_progress"
+        },
+        "recorded_at": "2026-07-02T12:00:00+00:00"
+       }
+      ],
+      "decisions": [
+       {
+        "decided_at": "2026-10-07T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "resume",
+        "id": 3,
+        "period_key": "2026-Q4",
+        "reason": "because"
+       },
+       {
+        "decided_at": "2026-10-06T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "stop_from",
+        "id": 2,
+        "period_key": "2026-Q4",
+        "reason": "because"
+       }
+      ],
+      "duty_key": "investment_report",
+      "duty_label": "Investment activity report (LKPM)",
+      "next_due": {
+       "dates": [
+        {
+         "condition": null,
+         "due_date": "2027-01-15",
+         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
+         "overdue": false,
+         "rule_id": "lkpm_quarterly",
+         "rule_name": "LKPM (Laporan Kegiatan Penanaman Modal), quarterly",
+         "verified": true
+        }
+       ],
+       "due_date": "2027-01-15",
+       "overdue": false,
+       "period_key": "2026-Q4",
+       "period_label": "2026-Q4"
+      },
+      "stopped_from": null,
+      "unit": "quarter"
+     }
+    ]
+   },
+   {
+    "active": false,
+    "company_id": 4,
+    "company_name": "Test Company D",
+    "company_type": "PT PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 5,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-10",
+        "period_label": "October 2026",
+        "practice": {
+         "practice_id": 7,
+         "practice_type_code": "tax_monthly_bundled_0_50",
+         "state": "open",
+         "status": "in_progress"
+        },
+        "recorded_at": "2026-10-03T12:00:00+00:00"
+       }
+      ],
+      "decisions": [],
+      "duty_key": "monthly_tax",
+      "duty_label": "Monthly tax",
+      "next_due": null,
+      "stopped_from": null,
+      "unit": "month"
+     }
+    ]
+   }
+  ]
+ },
+ "history_own": {
+  "as_of": "2026-12-09",
+  "client_id": 1,
+  "companies": [
+   {
+    "active": true,
+    "company_id": 1,
+    "company_name": "Test Company A",
+    "company_type": "PT PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 1,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-09",
+        "period_label": "September 2026",
+        "practice": {
+         "practice_id": 1,
+         "practice_type_code": "tax_monthly_bundled_0_50",
+         "state": "open",
+         "status": "in_progress"
+        },
+        "recorded_at": "2026-09-03T12:00:00+00:00"
+       }
+      ],
+      "decisions": [
+       {
+        "decided_at": "2026-10-05T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "not_needed",
+        "id": 1,
+        "period_key": "2026-10",
+        "reason": "because"
+       }
+      ],
+      "duty_key": "monthly_tax",
+      "duty_label": "Monthly tax",
+      "next_due": {
+       "dates": [
+        {
+         "condition": {
+          "attrs": [
+           "has_employees"
+          ],
+          "label": "if the company has employees"
+         },
+         "due_date": "2026-12-15",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "pph21_payment",
+         "rule_name": "PPh 21/26 on salaries, payment (by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-15",
+         "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+         "overdue": false,
+         "rule_id": "pph23_26_payment",
+         "rule_name": "PPh 23 and 26 withholding, payment (by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-15",
+         "needs_review_reason": "final-tax regime PP 55/2022 is not modelled: reject for clients on the final regime",
+         "overdue": false,
+         "rule_id": "pph25_installment",
+         "rule_name": "PPh 25 monthly corporate income tax instalment (payment by the 15th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": {
+          "attrs": [
+           "has_employees"
+          ],
+          "label": "if the company has employees"
+         },
+         "due_date": "2026-12-21",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "spt_masa_pph21",
+         "rule_name": "SPT Masa PPh 21/26 on salaries, return (report by the 20th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": null,
+         "due_date": "2026-12-21",
+         "needs_review_reason": "payments to third parties (services, rent, royalties, dividends, interest) are not modelled: reject when none were made in the period",
+         "overdue": false,
+         "rule_id": "spt_masa_pph23_26",
+         "rule_name": "SPT Masa PPh Unifikasi, PPh 23 and 26, return (report by the 20th of the following month)",
+         "verified": true
+        },
+        {
+         "condition": {
+          "attrs": [
+           "pkp"
+          ],
+          "label": "if PKP"
+         },
+         "due_date": "2026-12-31",
+         "needs_review_reason": null,
+         "overdue": false,
+         "rule_id": "spt_masa_ppn",
+         "rule_name": "SPT Masa PPN, monthly VAT return (payment and report by the last day of the following month)",
+         "verified": true
+        }
+       ],
+       "due_date": "2026-12-15",
+       "overdue": false,
+       "period_key": "2026-11",
+       "period_label": "November 2026"
+      },
+      "stopped_from": null,
+      "unit": "month"
+     }
+    ]
+   },
+   {
+    "active": true,
+    "company_id": 2,
+    "company_name": "Test Company B",
+    "company_type": "PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 2,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-Q2",
+        "period_label": "2026-Q2",
+        "practice": {
+         "hidden": true
+        },
+        "recorded_at": "2026-07-02T12:00:00+00:00"
+       }
+      ],
+      "decisions": [
+       {
+        "decided_at": "2026-10-07T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "resume",
+        "id": 3,
+        "period_key": "2026-Q4",
+        "reason": "because"
+       },
+       {
+        "decided_at": "2026-10-06T12:00:00+00:00",
+        "decided_by": "me@example.test",
+        "decision": "stop_from",
+        "id": 2,
+        "period_key": "2026-Q4",
+        "reason": "because"
+       }
+      ],
+      "duty_key": "investment_report",
+      "duty_label": "Investment activity report (LKPM)",
+      "next_due": {
+       "dates": [
+        {
+         "condition": null,
+         "due_date": "2027-01-15",
+         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
+         "overdue": false,
+         "rule_id": "lkpm_quarterly",
+         "rule_name": "LKPM (Laporan Kegiatan Penanaman Modal), quarterly",
+         "verified": true
+        }
+       ],
+       "due_date": "2027-01-15",
+       "overdue": false,
+       "period_key": "2026-Q4",
+       "period_label": "2026-Q4"
+      },
+      "stopped_from": null,
+      "unit": "quarter"
+     }
+    ]
+   },
+   {
+    "active": false,
+    "company_id": 4,
+    "company_name": "Test Company D",
+    "company_type": "PT PMA",
+    "duties": [
+     {
+      "carried": true,
+      "claims": [
+       {
+        "claim_id": 5,
+        "discharge_references": null,
+        "discharged_on": null,
+        "period_key": "2026-10",
+        "period_label": "October 2026",
+        "practice": {
+         "practice_id": 7,
+         "practice_type_code": "tax_monthly_bundled_0_50",
+         "state": "open",
+         "status": "in_progress"
+        },
+        "recorded_at": "2026-10-03T12:00:00+00:00"
+       }
+      ],
+      "decisions": [],
+      "duty_key": "monthly_tax",
+      "duty_label": "Monthly tax",
+      "next_due": null,
+      "stopped_from": null,
+      "unit": "month"
+     }
+    ]
+   }
+  ]
+ }
+}

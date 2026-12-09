@@ -12,7 +12,7 @@ from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.app.deps.process_access import (
@@ -33,6 +33,13 @@ router = APIRouter(prefix="/api/crm/duties", tags=["crm-duties"])
 PERIOD_KEY = r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$"  # as PracticePeriodClaim
 
 
+def _no_nul(value: str | None, info: ValidationInfo) -> str | None:
+    """Postgres cannot store U+0000 in a text: refuse it in the body, not as a database error."""
+    if value is not None and "\x00" in value:
+        raise ValueError(f"the {info.field_name.replace('_', ' ')} cannot contain a NUL character")
+    return value
+
+
 class DutyOpening(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -43,6 +50,8 @@ class DutyOpening(BaseModel):
     practice_type_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
     assigned_to: Annotated[str, Field(strict=True, min_length=3, max_length=255)] | None = None
     request_id: UUID
+
+    _nul = field_validator("duty_key", "assigned_to")(_no_nul)
 
 
 class DutyDecision(BaseModel):
@@ -55,9 +64,13 @@ class DutyDecision(BaseModel):
     reason: Annotated[str, Field(strict=True)]
     request_id: UUID
 
+    _nul = field_validator("duty_key")(_no_nul)
+
     @field_validator("reason")
     @classmethod
     def _reason(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("the reason cannot contain a NUL character")
         value = value.strip()
         if not 1 <= len(value) <= 500:
             raise ValueError("a reason of 1 to 500 characters is required")
