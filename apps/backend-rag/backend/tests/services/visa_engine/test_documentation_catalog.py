@@ -263,13 +263,32 @@ def test_b1_and_c1_tourist_document_branches_match_their_official_pages() -> Non
     assert len(b1["requirements"]) == 4 and not b1["checklist"]
     passport, photo, ticket, voucher = b1["requirements"]
     assert "12 months" in passport["en"] and "12 bulan" in passport["id"]
-    assert "applying and paying before arrival" in passport["en"]
-    assert "mengajukan dan membayar sebelum kedatangan" in passport["id"]
-    assert "other than a national passport" in passport["en"]
-    assert "selain paspor kebangsaan" in passport["id"]
+    assert "emergency or temporary passport" in passport["en"]
+    assert "paspor darurat atau sementara" in passport["id"]
+    assert "upload" in passport["en"].lower() and "unggah" in passport["id"].lower()
+    assert "arrival bank counter" in passport["en"] and "konter bank saat kedatangan" in passport["id"]
     for online_item in [photo, ticket]:
         assert "online" in online_item["en"] and "daring" in online_item["id"]
     assert "on arrival" in voucher["en"] and "saat kedatangan" in voucher["id"]
+
+    b1_excerpt = _norm((_REPO_ROOT / b1["text_file"]).read_text(encoding="utf-8"))
+    passport_clause = _norm(
+        "paspor yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis"
+    )
+    twelve_month_clause = _norm(
+        "untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat "
+        "(emergency passport) atau paspor sementara (temporary passport) dll harus berlaku selama 12 bulan"
+    )
+    assert b1_excerpt.count(passport_clause) == 3
+    assert b1_excerpt.count(twelve_month_clause) == 3
+    assert _norm(
+        "paspor sementara (temporary passport) dan paspor darurat (emergency passport) "
+        "diizinkan mengajukan visa kunjungan saat kedatangan"
+    ) in b1_excerpt
+    assert _norm(
+        "titre du voyage, certificate of identity, laissez passer , atau dokumen sejenis lainnya "
+        "tidak diizinkan mengajukan visa kunjungan saat kedatangan"
+    ) in b1_excerpt
 
     assert len(c1["requirements"]) == 4
     assert not c1["checklist"]
