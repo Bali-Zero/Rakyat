@@ -8,7 +8,7 @@ import {
   articleLanguageAlternates,
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
-import { getAllCodes, getSections } from "@/lib/kbli-data.server";
+import { getGoldCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
 import fs from "fs";
@@ -22,7 +22,7 @@ import path from "path";
  * - Service pages (4 main services)
  * - News categories
  * - Blog articles (all published articles)
- * - KBLI 2025 codes (1,559 pages)
+ * - KBLI 2025 codes with certified gold content only (getGoldCodes)
  * - KBLI sectors index + individual sector pages (~22)
  *
  * Signal discipline (GSC clean-window investigation 2026-07-03):
@@ -143,13 +143,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     );
   }
 
-  // 5. KBLI Codes (1,559 pages) — lastmod comes from the committed dataset
-  // version sidecar (data/kbli-dataset-version.json), NOT the file mtime:
-  // git/Vercel checkouts stamp clone time on every file, so mtime would
-  // claim all 1,559 pages "modified today" on every deploy — exactly the
-  // fabricated freshness signal this sitemap must not send.
+  // 5. KBLI Codes — only codes with certified gold content (getGoldCodes,
+  // decision 10 Dec 2026). The other /kbli/<code> pages stay live and
+  // indexable; they are just not advertised here. lastmod comes from the
+  // committed dataset version sidecar (data/kbli-dataset-version.json), NOT
+  // the file mtime: git/Vercel checkouts stamp clone time on every file, so
+  // mtime would claim every page "modified today" on every deploy — exactly
+  // the fabricated freshness signal this sitemap must not send.
   try {
-    const codes = getAllCodes();
+    const codes = getGoldCodes();
     let kbliLastModified: Date;
     try {
       const version = JSON.parse(
@@ -162,8 +164,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     } catch {
       kbliLastModified = new Date("2026-06-19");
     }
-    const kbliPages = codes.map((c) => ({
-      url: `${baseUrl}/kbli/${c.code}`,
+    const kbliPages = codes.map((code) => ({
+      url: `${baseUrl}/kbli/${code}`,
       lastModified: kbliLastModified,
     }));
     routes.push(...kbliPages);

@@ -41,6 +41,7 @@ vi.mock("@/lib/blog/articles", () => ({
 }));
 vi.mock("@/lib/kbli-data.server", () => ({
   getAllCodes: vi.fn(() => []),
+  getGoldCodes: vi.fn(() => []),
   getSections: vi.fn(() => []),
 }));
 vi.mock("@/lib/logger", () => ({
@@ -678,5 +679,61 @@ describe("sitemap lists HTML pages only", () => {
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();
     }
+  });
+});
+
+describe("sitemap lists only KBLI codes with certified gold content", () => {
+  // Fixture codes, not real dataset entries: the sitemap must follow
+  // getGoldCodes(), whatever the dataset holds.
+  const GOLD = ["11111", "22222"];
+  const NON_GOLD = "33333";
+  const kbliCodeUrls = (urls: string[]) =>
+    urls.filter((u) => /\/kbli\/\d{5}$/.test(u));
+
+  afterEach(async () => {
+    const kbli = await import("@/lib/kbli-data.server");
+    vi.mocked(kbli.getAllCodes).mockReturnValue([]);
+    vi.mocked(kbli.getGoldCodes).mockReturnValue([]);
+    vi.mocked(kbli.getSections).mockReturnValue([]);
+  });
+
+  async function run() {
+    const kbli = await import("@/lib/kbli-data.server");
+    vi.mocked(kbli.getAllCodes).mockReturnValue(
+      [...GOLD, NON_GOLD].map((code) => ({ code })) as unknown as ReturnType<
+        typeof kbli.getAllCodes
+      >,
+    );
+    vi.mocked(kbli.getGoldCodes).mockReturnValue(GOLD);
+    return {
+      urls: (await sitemap()).map((e) => e.url),
+      gold: kbli.getGoldCodes(),
+    };
+  }
+
+  it("lists every gold code", async () => {
+    const { urls } = await run();
+    for (const code of GOLD) expect(urls).toContain(`${BASE}/kbli/${code}`);
+  });
+
+  it("does not list a code without gold content", async () => {
+    const { urls } = await run();
+    expect(urls).not.toContain(`${BASE}/kbli/${NON_GOLD}`);
+  });
+
+  it("lists exactly as many /kbli/<code> URLs as getGoldCodes() returns", async () => {
+    const { urls, gold } = await run();
+    expect(kbliCodeUrls(urls)).toHaveLength(gold.length);
+  });
+
+  it("keeps /kbli and the sector pages", async () => {
+    const kbli = await import("@/lib/kbli-data.server");
+    vi.mocked(kbli.getSections).mockReturnValue([
+      { id: "A", codeCount: 3 },
+    ] as unknown as ReturnType<typeof kbli.getSections>);
+    const { urls } = await run();
+    expect(urls).toContain(`${BASE}/kbli`);
+    expect(urls).toContain(`${BASE}/kbli/sectors`);
+    expect(urls).toContain(`${BASE}/kbli/sectors/A`);
   });
 });
