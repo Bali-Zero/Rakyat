@@ -69,7 +69,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/tax-audit-indonesia"
 ogImage: "/static/insights/tax/tax-audit.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "3b1a59fc4b5b0cb816d7f778e669d7d415813900d3c054d233a27f10e23fef65"
+source_sha256: "df7eef6156d0d99102329797a09c5eeeb9d856f8103d4777fcee7f820decacd8"
 ---
 
 import {
@@ -80,45 +80,45 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Audit Fiscale Indonesia 2026: Cosa Devono Sapere le Imprese
+# Controllo fiscale Indonesia 2026: cosa devono sapere le aziende
 
-Gli audit fiscali (pemeriksaan pajak) sono una realtà del fare impresa in Indonesia. Ecco come gestirli con successo.
+I controlli fiscali (pemeriksaan pajak) sono una realtà per chi fa impresa in Indonesia. Ecco come affrontarli con successo.
 
-## Tipi di Audit Fiscali
+## Tipi di controlli fiscali
 
 <ComparisonTable
-  title="Tipologie di Accertamento Fiscale"
-  description="Diversi livelli di audit"
+  title="Tax Examination Types"
+  description="Different audit levels"
   items={[
     {
-      name: "Audit Documentale",
+      name: "Desk Audit",
       subtitle: "Pemeriksaan Kantor",
       values: {
-        Luogo: "Ufficio delle tasse",
-        Ambito: "Limitato, voci specifiche",
-        Durata: "4-6 mesi",
-        Intensità: "Minore",
+        Location: "Tax office",
+        Scope: "Limited, specific items",
+        Duration: "4-6 months",
+        Intensity: "Lower",
       },
     },
     {
-      name: "Audit sul Campo",
+      name: "Field Audit",
       subtitle: "Pemeriksaan Lapangan",
       values: {
-        Luogo: "Tua sede",
-        Ambito: "Completo",
-        Durata: "6-12 mesi",
-        Intensità: "Maggiore",
+        Location: "Your premises",
+        Scope: "Comprehensive",
+        Duration: "6-12 months",
+        Intensity: "Higher",
       },
       highlight: true,
     },
     {
-      name: "Audit Speciale",
+      name: "Special Audit",
       subtitle: "Pemeriksaan Khusus",
       values: {
-        Luogo: "Entrambi",
-        Ambito: "Questioni mirate",
-        Durata: "Variabile",
-        Intensità: "Variabile",
+        Location: "Both",
+        Scope: "Targeted issues",
+        Duration: "Varies",
+        Intensity: "Varies",
       },
     },
   ]}
@@ -126,131 +126,131 @@ Gli audit fiscali (pemeriksaan pajak) sono una realtà del fare impresa in Indon
 
 ---
 
-## Fattori Scatenanti Comuni
+## Cause comuni di controllo
 
-<InfoCard variant="warning" title="Cosa Scatena gli Audit">
-**Indicatori di alto rischio:**
+<InfoCard variant="warning" title="What Triggers Audits">
+**Indicatori di rischio elevato:**
 
-- Grandi richieste di rimborso IVA (PPN)
+- Richieste di rimborso IVA di importo elevato
 - Perdite significative dichiarate
-- Questioni legate ai prezzi di trasferimento (Transfer Pricing)
-- Campagne di audit a livello di settore
+- Dubbi sul transfer pricing
+- Campagne di controllo estese a un intero settore
 - Selezione casuale
-- Segnalazioni di whistleblower
-- Discrepanze negli incroci dei dati
+- Segnalazioni da whistleblower
+- Discrepanze nei controlli incrociati
 - Dichiarazioni tardive o errate
 
-Più sono i campanelli d'allarme, maggiore è il rischio di audit.
+Più segnali d'allarme sono presenti, maggiore è il rischio di controllo.
 
 </InfoCard>
 
-### Fattori Specifici
+### Cause specifiche
 
-| Fattore Scatenante          | Livello di Rischio |
-| --------------------------- | ------------------ |
-| Richiesta rimborso IVA      | Alto               |
-| Perdite costanti            | Alto               |
-| Transazioni parti correlate | Alto               |
-| Deduzioni con ratio elevato | Medio              |
-| Campagna di settore         | Medio              |
-| Selezione casuale           | Basso              |
-| Routine (ogni pochi anni)   | Basso              |
+| Causa                      | Livello di rischio |
+| -------------------------- | ------------------ |
+| Richiesta di rimborso IVA  | Alto               |
+| Perdite costanti           | Alto               |
+| Operazioni tra parti correlate | Alto            |
+| Elevato rapporto di deduzioni | Medio           |
+| Campagna di settore        | Medio              |
+| Selezione casuale          | Basso              |
+| Ordinario (ogni pochi anni) | Basso             |
 
 ---
 
-## Il Processo di Audit
+## Il processo di controllo
 
 <JourneyMap
-  title="Cronologia dell'Audit Fiscale"
-  description="Cosa aspettarsi durante un audit"
-  estimatedTotal="6-12 mesi"
+  title="Tax Audit Timeline"
+  description="What to expect during an audit"
+  estimatedTotal="6-12 months"
   steps={[
     {
       id: "notification",
-      title: "Notifica di Audit",
-      description: "Ricezione della lettera ufficiale",
-      duration: "Giorno 1",
+      title: "Audit Notification",
+      description: "Official letter received",
+      duration: "Day 1",
       status: "required",
       tips: [
         "Surat Perintah Pemeriksaan (SP2)",
-        "Indica ambito e periodo",
-        "Elenca gli auditor assegnati",
+        "States scope and period",
+        "Lists auditors assigned",
       ],
     },
     {
       id: "opening",
-      title: "Riunione di Apertura",
-      description: "Gli auditor presentano il processo",
-      duration: "Settimana 1",
+      title: "Opening Meeting",
+      description: "Auditors introduce process",
+      duration: "Week 1",
       status: "required",
       tips: [
-        "Discussione sull'ambito dell'audit",
-        "Emissione delle richieste di documenti",
-        "Definizione dei canali di comunicazione",
+        "Discuss audit scope",
+        "Document requests issued",
+        "Set communication channels",
       ],
     },
     {
       id: "documents",
-      title: "Consegna Documenti",
-      description: "Fornitura dei registri richiesti",
-      duration: "2-4 settimane",
+      title: "Document Submission",
+      description: "Provide requested records",
+      duration: "2-4 weeks",
       status: "required",
       documents: [
-        "Libro giornale",
-        "Bilanci d'esercizio",
-        "Dichiarazioni fiscali (SPT)",
-        "Fatture di supporto",
-        "Contratti",
-        "Estratti conto bancari",
+        "General ledger",
+        "Financial statements",
+        "Tax returns (SPT)",
+        "Supporting invoices",
+        "Contracts",
+        "Bank statements",
       ],
     },
     {
       id: "examination",
-      title: "Processo di Esame",
-      description: "Gli auditor rivedono e verificano",
-      duration: "3-6 mesi",
+      title: "Examination Process",
+      description: "Auditors review and verify",
+      duration: "3-6 months",
       status: "required",
       tips: [
-        "Revisione dei documenti",
-        "Domande e chiarimenti",
-        "Visite in loco se audit sul campo",
-        "Conferme da terze parti",
+        "Document review",
+        "Questions and clarifications",
+        "Site visits if field audit",
+        "Third-party confirmations",
       ],
     },
     {
       id: "findings",
-      title: "Risultati Preliminari",
-      description: "Emissione dell'SPHP",
-      duration: "Dopo l'esame",
+      title: "Preliminary Findings",
+      description: "SPHP issued",
+      duration: "After examination",
       status: "required",
       tips: [
         "Surat Pemberitahuan Hasil Pemeriksaan",
-        "Elenca le rettifiche proposte",
-        "Hai 7 giorni per rispondere",
+        "Lists proposed adjustments",
+        "You have 7 days to respond",
       ],
     },
     {
       id: "closing",
-      title: "Riunione di Chiusura",
-      description: "Discussione dei risultati",
-      duration: "1-2 settimane",
+      title: "Closing Meeting",
+      description: "Discuss findings",
+      duration: "1-2 weeks",
       status: "required",
       tips: [
-        "Presentazione della tua risposta",
-        "Negoziazione se possibile",
-        "Discussioni finali",
+        "Present your response",
+        "Negotiate if possible",
+        "Final discussions",
       ],
     },
     {
       id: "assessment",
-      title: "Accertamento Fiscale",
-      description: "Emissione dell'SKP",
-      duration: "Finale",
+      title: "Tax Assessment",
+      description: "SKP issued",
+      duration: "Final",
       status: "final",
       tips: [
         "Surat Ketetapan Pajak",
-        "Debito fiscale finale",
-        "Possibilità di ricorso se in disaccordo",
+        "Final tax liability",
+        "Can appeal if disagree",
       ],
     },
   ]}
@@ -258,324 +258,330 @@ Più sono i campanelli d'allarme, maggiore è il rischio di audit.
 
 ---
 
-## Documenti Tipicamente Richiesti
+## Documenti richiesti di norma
 
 <Checklist
-  title="Richieste di Documenti Comuni"
-  description="Prepara questi documenti in anticipo"
+  title="Common Document Requests"
+  description="Prepare these in advance"
   persistKey="audit-docs-checklist"
   items={[
     {
       id: "gl",
-      label: "Libro giornale",
-      description: "Tutti i conti per il periodo di audit",
+      label: "General ledger",
+      description: "All accounts for audit period",
       required: true,
       category: "accounting",
     },
     {
       id: "fs",
-      label: "Bilanci d'esercizio",
-      description: "Certificati, se disponibili",
+      label: "Financial statements",
+      description: "Audited if available",
       required: true,
       category: "accounting",
     },
     {
       id: "tb",
-      label: "Bilancio di verifica",
-      description: "Mensile, se possibile",
+      label: "Trial balance",
+      description: "Monthly if possible",
       required: true,
       category: "accounting",
     },
     {
       id: "spt",
-      label: "Dichiarazioni fiscali (SPT)",
-      description: "Tutte le tipologie per il periodo",
+      label: "Tax returns (SPT)",
+      description: "All types for period",
       required: true,
       category: "tax",
     },
     {
       id: "efaktur",
-      label: "Dati e-Faktur",
-      description: "Registri delle fatture IVA",
+      label: "E-Faktur data",
+      description: "VAT invoice records",
       required: true,
       category: "tax",
     },
     {
       id: "withholding",
-      label: "Registri ritenute d'acconto",
-      description: "Bukti potong, pagamenti",
+      label: "Withholding tax records",
+      description: "Bukti potong, payments",
       required: true,
       category: "tax",
     },
     {
       id: "invoices",
-      label: "Fatture vendita/acquisto",
-      description: "Documentazione di supporto",
+      label: "Sales/purchase invoices",
+      description: "Supporting documents",
       required: true,
       category: "documents",
     },
     {
       id: "contracts",
-      label: "Contratti chiave",
-      description: "Clienti, fornitori, dipendenti",
+      label: "Key contracts",
+      description: "Customer, vendor, employee",
       required: true,
       category: "documents",
     },
     {
       id: "bank",
-      label: "Estratti conto bancari",
-      description: "Tutti i conti",
+      label: "Bank statements",
+      description: "All accounts",
       required: true,
       category: "financial",
     },
     {
       id: "fixed-assets",
-      label: "Registro cespiti",
-      description: "Prospetti di ammortamento",
+      label: "Fixed asset register",
+      description: "Depreciation schedules",
       required: true,
       category: "accounting",
     },
   ]}
   categories={[
-    { id: "accounting", label: "Contabilità", color: "blue" },
-    { id: "tax", label: "Fisco", color: "green" },
-    { id: "documents", label: "Documenti", color: "amber" },
-    { id: "financial", label: "Finanza", color: "purple" },
+    { id: "accounting", label: "Accounting", color: "blue" },
+    { id: "tax", label: "Tax", color: "green" },
+    { id: "documents", label: "Documents", color: "amber" },
+    { id: "financial", label: "Financial", color: "purple" },
   ]}
   showProgress={true}
 />
 
 ---
 
-## Aree di Focus dell'Audit
+## Aree di attenzione del controllo
 
-### Punti di Esame Comuni
+### Punti di verifica comuni
 
-| Area            | Cosa Controllano                  |
-| --------------- | --------------------------------- |
-| Ricavi          | Completezza, tempistica, classif. |
-| Spese           | Deducibilità, documentazione      |
-| IVA (PPN)       | Incrocio acquisti/vendite, tempi  |
-| Ritenute        | Aliquote corrette, versamenti     |
-| Parti correlate | Prezzi di libera concorrenza      |
-| Asset           | Ammortamenti, alienazioni         |
-| Payroll         | Calcoli, rendicontazione          |
+| Area               | Cosa viene controllato                    |
+| ------------------ | ------------------------------------------ |
+| Ricavi             | Completezza, tempistica, classificazione   |
+| Costi              | Deducibilità, documentazione               |
+| IVA                | Corrispondenza input/output, tempistica    |
+| Ritenute           | Aliquote corrette, versamento appropriato  |
+| Parti correlate    | Prezzi a condizioni di libera concorrenza  |
+| Attività           | Ammortamento, dismissioni                  |
+| Personale          | Calcoli, rendicontazione                   |
 
-### Focus sul Transfer Pricing
+### Focus sul transfer pricing
 
-<InfoCard variant="warning" title="Scrutinio sui Prezzi di Trasferimento">
-Le transazioni con parti correlate sono oggetto di severi controlli:
+<InfoCard variant="warning" title="Transfer Pricing Scrutiny">
+Le operazioni tra parti correlate sono sottoposte a un esame approfondito:
 
-**Cosa esaminano gli auditor:**
+**Cosa esaminano i revisori:**
 
 - Metodologia di determinazione dei prezzi infragruppo
 - Studi di benchmarking
 - Documentazione (TP Doc)
-- Giustificazione delle management fees
+- Giustificazione delle commissioni di gestione
 - Pagamenti di royalty
 - Tassi di interesse sui prestiti
 
-**Se hai transazioni con parti correlate:**
+**Se avete operazioni tra parti correlate:**
 
-- Prepara in anticipo la documentazione TP
-- Assicurati che i prezzi siano \"arm's length\"
-- Documenta tutto meticolosamente
+- Preparate in anticipo la documentazione TP
+- Assicurate prezzi a condizioni di libera concorrenza
+- Documentate tutto in modo approfondito
 </InfoCard>
 
 ---
 
-## I Tuoi Diritti Durante l'Audit
+## I vostri diritti durante il controllo
 
-### Diritti del Contribuente
+### Diritti del contribuente
 
-| Diritto                  | Descrizione                            |
-| ------------------------ | -------------------------------------- |
-| Conoscere l'ambito       | L'audit deve restare nell'ambito dich. |
-| Ricevere la notifica     | Preavviso adeguato prima dell'audit    |
-| Assistenza professionale | Incaricare un consulente fiscale       |
-| Tempo per rispondere     | Periodi minimi previsti per legge      |
-| Riservatezza             | Gli auditor devono proteggere i dati   |
-| Ricorso                  | Possibilità di contestare i risultati  |
+| Diritto                    | Descrizione                                  |
+| -------------------------- | -------------------------------------------- |
+| Conoscere l'ambito         | Il controllo deve restare nell'ambito indicato |
+| Ricevere una notifica      | Avviso adeguato prima del controllo          |
+| Assistenza professionale   | Incaricare un consulente fiscale             |
+| Tempo per rispondere       | Periodi minimi previsti                      |
+| Riservatezza               | I revisori devono proteggere i dati          |
+| Ricorso                    | È possibile contestare le risultanze         |
 
-### Scadenze dell'Audit
+### Scadenze del controllo
 
-| Fase                  | Scadenza                             |
-| --------------------- | ------------------------------------ |
-| Consegna documenti    | Come richiesto (solitamente 7-14 gg) |
-| Risposta all'SPHP     | 7 giorni lavorativi                  |
-| Completamento audit   | Massimo 12 mesi                      |
-| Pagamento dopo SKP    | 1 mese                               |
-| Presentazione reclamo | 3 mesi dall'SKP                      |
+| Fase                    | Scadenza                              |
+| ----------------------- | ------------------------------------- |
+| Presentazione documenti | Come richiesto (di norma 7-14 giorni) |
+| Risposta allo SPHP      | 7 giorni lavorativi                   |
+| Completamento controllo | Massimo 12 mesi                       |
+| Pagamento dopo SKP      | 1 mese                                |
+| Presentazione obiezione | 3 mesi da SKP                         |
 
 ---
 
-## Gestione dei Risultati dell'Audit
+## Gestire le risultanze del controllo
 
-### Strategie di Risposta
+### Strategie di risposta
 
-| Situazione         | Approccio                         |
-| ------------------ | --------------------------------- |
-| Accordo sui risul. | Accettazione e pagamento          |
-| Accordo parziale   | Negoziare, accettare punti validi |
-| Disaccordo totale  | Risposta formale con prove        |
-| Carenza doc.       | Raccolta di supporto aggiuntivo   |
+| Situazione                | Approccio                                  |
+| ------------------------- | ------------------------------------------ |
+| Si concorda con le risultanze | Accettare e pagare                    |
+| Si concorda parzialmente  | Negoziare, accettare i punti validi        |
+| Si è totalmente in disaccordo | Rispondere formalmente con prove       |
+| Lacuna documentale        | Raccogliere ulteriore documentazione       |
 
-<InfoCard variant="tip" title="Consigli per la Negoziazione">
-**Durante il processo di audit:**
+<InfoCard variant="tip" title="Negotiation Tips">
+**Durante il processo di controllo:**
 
-1. **Sii cooperativo** - L'ostilità è controproducente
-2. **Documenta tutto** - Tieni traccia di tutte le interazioni
-3. **Rispondi prontamente** - Non mancare le scadenze
-4. **Coinvolgi esperti** - I consulenti conoscono il processo
-5. **Fornisci il contesto** - Aiuta gli auditor a capire il tuo business
-6. **Sii organizzato** - Una documentazione chiara aiuta
-7. **Conosci i tuoi diritti** - Ma esercitali con diplomazia
+1. **Siate collaborativi** - L'ostilità si ritorce contro di voi
+2. **Documentate tutto** - Conservate traccia di tutte le interazioni
+3. **Rispondete tempestivamente** - Non mancate le scadenze
+4. **Coinvolgete esperti** - I consulenti fiscali conoscono il processo
+5. **Fornite contesto** - Aiutate i revisori a comprendere la vostra attività
+6. **Siate organizzati** - Una documentazione chiara è utile
+7. **Conoscete i vostri diritti** - Ma esercitateli con diplomazia
 </InfoCard>
 
 ---
 
-## Contestazione degli Accertamenti
+## Contestare gli accertamenti
 
-### Processo di Reclamo (Objection)
+### Procedura di obiezione
 
-| Passaggio        | Tempistica             |
-| ---------------- | ---------------------- |
-| Invio reclamo    | Entro 3 mesi dall'SKP  |
-| Revisione DJP    | Fino a 12 mesi         |
-| Decisione emessa | Accettazione o ricorso |
+| Passaggio             | Tempistica                          |
+| --------------------- | ----------------------------------- |
+| Presentare obiezione  | Entro 3 mesi da SKP                 |
+| Revisione DJP         | Fino a 12 mesi                      |
+| Decisione emessa      | Accettare o presentare ulteriore ricorso |
 
-### Opzioni di Ricorso
+### Opzioni di ricorso
 
-| Livello         | Sede                             |
-| --------------- | -------------------------------- |
-| Reclamo         | Kanwil DJP                       |
-| Ricorso         | Corte Fiscale (Pengadilan Pajak) |
-| Revisione Giud. | Corte Suprema                    |
+| Livello               | Sede                         |
+| --------------------- | ---------------------------- |
+| Obiezione             | Kanwil DJP                   |
+| Ricorso               | Corte Tributaria (Pengadilan Pajak) |
+| Revisione giudiziaria | Corte Suprema                |
 
-<InfoCard variant="note" title="Pagamento in Pendenza di Ricorso">
-**Importante:** Potrebbe essere necessario pagare l'imposta accertata anche durante il ricorso.
+<InfoCard variant="note" title="Payment Pending Appeal">
+**Importante:** potreste dover pagare l'imposta accertata anche durante il ricorso.
 
-Tuttavia, se presenti un reclamo:
+Tuttavia, se presentate un'obiezione:
 
-- Puoi richiedere il pagamento rateale
+- Potete richiedere un pagamento rateale
 - Le sanzioni possono essere annullate se il ricorso ha successo
 - Gli interessi maturano durante il periodo di ricorso
 </InfoCard>
 
 ---
 
-## Penali e Sanzioni
+## Sanzioni e penalità
 
-### Sanzioni Amministrative
+### Sanzioni amministrative
 
-| Violazione                  | Sanzione                       |
-| --------------------------- | ------------------------------ |
-| Sotto-pagam. (autocorretto) | 2% mensile (max 24 mesi)       |
-| Sotto-pagam. (da audit)     | 50% o 100% dell'imposta dovuta |
-| Ritardo pagamento           | 2% mensile                     |
-| Ritardata dichiarazione     | Sanzioni fisse + interessi     |
+| Violazione                       | Sanzione                            |
+| -------------------------------- | ----------------------------------- |
+| Omesso versamento (autocorretto) | 2% al mese (massimo 24 mesi)        |
+| Omesso versamento (da controllo) | 50% o 100% dell'imposta non versata |
+| Pagamento tardivo                | 2% al mese                          |
+| Presentazione tardiva            | Sanzioni fisse + interessi          |
 
-### Sanzioni Penali
+### Sanzioni penali
 
-| Reato            | Sanzione                      |
-| ---------------- | ----------------------------- |
-| Negligenza       | Sanzioni amministrative       |
-| Evasione fiscale | Possibile procedimento penale |
-| Frode            | Reclusione + multe            |
-| Documenti falsi  | Sanzioni severe               |
+| Reato               | Sanzione                              |
+| ------------------- | ------------------------------------- |
+| Negligenza          | Sanzioni amministrative               |
+| Evasione fiscale    | Possibile procedimento penale         |
+| Frode               | Reclusione + multe                    |
+| Documenti falsi     | Sanzioni severe                       |
 
 ---
 
-## Consigli per la Preparazione all'Audit
+## Suggerimenti per prepararsi a un controllo
 
-### Pratiche Costanti
+### Pratiche continuative
 
-| Pratica                        | Beneficio                          |
-| ------------------------------ | ---------------------------------- |
-| Mantenere registri ordinati    | Risposta più rapida alle richieste |
-| Riconciliare regolarmente      | Individuazione precoce problemi    |
-| Documentare le ragioni aziend. | Supporto per le deduzioni          |
-| Tenere registri contemporanei  | Prove migliori                     |
-| Incaricare un consulente       | Conformità continua                |
-| Effettuare auto-audit          | Identificazione proattiva rischi   |
+| Pratica                         | Vantaggio                              |
+| ------------------------------- | -------------------------------------- |
+| Mantenere registri ordinati     | Risposta più rapida alle richieste     |
+| Riconciliare regolarmente       | Individuare tempestivamente i problemi |
+| Documentare la motivazione commerciale | Supportare le deduzioni          |
+| Conservare registri contemporanei | Migliori prove                       |
+| Coinvolgere un consulente fiscale | Conformità continuativa              |
+| Condurre autocontrolli          | Identificare proattivamente i rischi   |
 
-### Quando viene Annunciato un Audit
+### Quando viene annunciato un controllo
 
 <Checklist
-  title="Azioni Immediate"
-  description="Cosa fare quando ricevi la notifica di audit"
+  title="Immediate Actions"
+  description="When you receive audit notification"
   persistKey="audit-immediate-checklist"
   items={[
     {
       id: "notify",
-      label: "Informa il consulente fiscale",
-      description: "Coinvolgi un aiuto professionale",
+      label: "Notify tax consultant",
+      description: "Engage professional help",
       required: true,
       category: "immediate",
     },
     {
       id: "review",
-      label: "Rivedi l'ambito della notifica",
-      description: "Capisci cosa viene controllato",
+      label: "Review notification scope",
+      description: "Understand what's being audited",
       required: true,
       category: "immediate",
     },
     {
       id: "gather",
-      label: "Inizia a raccogliere i documenti",
-      description: "Non aspettare la richiesta formale",
+      label: "Start gathering documents",
+      description: "Don't wait for formal request",
       required: true,
       category: "preparation",
     },
     {
       id: "reconcile",
-      label: "Riconcilia i conti chiave",
-      description: "Individua eventuali discrepanze",
+      label: "Reconcile key accounts",
+      description: "Identify any discrepancies",
       required: true,
       category: "preparation",
     },
     {
       id: "designate",
-      label: "Designa una persona di contatto",
-      description: "Punto di riferimento unico per gli auditor",
+      label: "Designate contact person",
+      description: "Single point for auditors",
       required: true,
       category: "organization",
     },
     {
       id: "brief",
-      label: "Istruisci il personale rilevante",
-      description: "Cosa fare se interpellati",
+      label: "Brief relevant staff",
+      description: "What to do if approached",
       required: true,
       category: "organization",
     },
   ]}
   categories={[
-    { id: "immediate", label: "Immediato", color: "red" },
-    { id: "preparation", label: "Preparazione", color: "amber" },
-    { id: "organization", label: "Organizzazione", color: "blue" },
+    { id: "immediate", label: "Immediate", color: "red" },
+    { id: "preparation", label: "Preparation", color: "amber" },
+    { id: "organization", label: "Organization", color: "blue" },
   ]}
   showProgress={true}
 />
 
+<InfoCard variant="tip" title="Received an audit letter?">
+
+Preparare i documenti e rispondere all'ufficio delle imposte durante un controllo rientra nel nostro lavoro fiscale. [Scopri come Bali Zero gestisce la registrazione e la dichiarazione fiscale](/services/tax).
+
+</InfoCard>
+
 ---
 
-## Domande Comuni
+## Domande comuni
 
 <AskZantara
-  context="Audit fiscale Indonesia, accertamento DJP, pemeriksaan pajak, controversia fiscale"
-  placeholder="Chiedi sugli audit fiscali..."
+  context="Tax audit Indonesia, DJP examination, pemeriksaan pajak, tax dispute"
+  placeholder="Ask about tax audits..."
   suggestedQuestions={[
-    "Come posso ridurre il rischio di audit?",
-    "Posso rifiutare un audit fiscale?",
-    "Cosa succede se non trovo i documenti richiesti?",
-    "Dovrei incaricare un consulente per gli audit?",
+    "How can I reduce my audit risk?",
+    "Can I refuse a tax audit?",
+    "What if I can't find requested documents?",
+    "Should I engage a tax consultant for audits?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Imposta sul Reddito delle Società](/insights/tax-legal/corporate-income-tax)
-- [Guida all'IVA (PPN)](/insights/tax-legal/vat-ppn-guide)
-- [Calendario Fiscale Indonesia](/insights/tax-legal/tax-calendar-indonesia)
+- [Imposta sul reddito delle società](/insights/tax-legal/corporate-income-tax)
+- [Guida IVA (PPN)](/insights/tax-legal/vat-ppn-guide)
+- [Calendario fiscale Indonesia](/insights/tax-legal/tax-calendar-indonesia)

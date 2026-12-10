@@ -69,7 +69,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/tax-audit-indonesia"
 ogImage: "/static/insights/tax/tax-audit.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "3b1a59fc4b5b0cb816d7f778e669d7d415813900d3c054d233a27f10e23fef65"
+source_sha256: "df7eef6156d0d99102329797a09c5eeeb9d856f8103d4777fcee7f820decacd8"
 ---
 
 import {
@@ -80,45 +80,45 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Audit Pajak Indonesia 2026: Apa yang Perlu Diketahui Bisnis
+# Audit Pajak Indonesia 2026: Hal yang Perlu Diketahui Bisnis
 
-Audit pajak (pemeriksaan pajak) adalah realitas dalam berbisnis di Indonesia. Inilah cara menghadapinya dengan sukses.
+Audit pajak (pemeriksaan pajak) merupakan realitas dalam menjalankan bisnis di Indonesia. Berikut cara menghadapinya dengan sukses.
 
-## Jenis Pemeriksaan Pajak
+## Jenis Audit Pajak
 
 <ComparisonTable
-  title="Jenis Pemeriksaan Pajak"
-  description="Tingkatan audit yang berbeda"
+  title="Tax Examination Types"
+  description="Different audit levels"
   items={[
     {
-      name: "Pemeriksaan Kantor",
-      subtitle: "Desk Audit",
+      name: "Desk Audit",
+      subtitle: "Pemeriksaan Kantor",
       values: {
-        Lokasi: "Kantor pajak",
-        Cakupan: "Terbatas, item spesifik",
-        Durasi: "4-6 bulan",
-        Intensitas: "Lebih rendah",
+        Location: "Tax office",
+        Scope: "Limited, specific items",
+        Duration: "4-6 months",
+        Intensity: "Lower",
       },
     },
     {
-      name: "Pemeriksaan Lapangan",
-      subtitle: "Field Audit",
+      name: "Field Audit",
+      subtitle: "Pemeriksaan Lapangan",
       values: {
-        Lokasi: "Tempat Anda",
-        Cakupan: "Komprehensif",
-        Durasi: "6-12 bulan",
-        Intensitas: "Lebih tinggi",
+        Location: "Your premises",
+        Scope: "Comprehensive",
+        Duration: "6-12 months",
+        Intensity: "Higher",
       },
       highlight: true,
     },
     {
-      name: "Pemeriksaan Khusus",
-      subtitle: "Special Audit",
+      name: "Special Audit",
+      subtitle: "Pemeriksaan Khusus",
       values: {
-        Lokasi: "Keduanya",
-        Cakupan: "Masalah target",
-        Durasi: "Bervariasi",
-        Intensitas: "Bervariasi",
+        Location: "Both",
+        Scope: "Targeted issues",
+        Duration: "Varies",
+        Intensity: "Varies",
       },
     },
   ]}
@@ -128,19 +128,19 @@ Audit pajak (pemeriksaan pajak) adalah realitas dalam berbisnis di Indonesia. In
 
 ## Pemicu Audit yang Umum
 
-<InfoCard variant="warning" title="Apa yang Memicu Audit">
-**Indikator risiko tinggi:**
+<InfoCard variant="warning" title="What Triggers Audits">
+**Indikator berisiko tinggi:**
 
-- Klaim restitusi PPN yang besar
-- Melaporkan kerugian signifikan
-- Masalah transfer pricing
-- Kampanye audit seluruh industri
+- Klaim pengembalian PPN dalam jumlah besar
+- Kerugian signifikan yang dilaporkan
+- Isu transfer pricing
+- Kampanye audit di seluruh industri
 - Pemilihan acak
-- Laporan whistleblower
-- Ketidaksesuaian data (cross-matching)
-- Pelaporan telat atau salah
+- Laporan pelapor
+- Ketidaksesuaian dalam pencocokan silang
+- Pelaporan yang terlambat atau tidak benar
 
-Semakin banyak bendera merah, semakin tinggi risiko audit.
+Semakin banyak tanda bahaya, semakin tinggi risiko audit.
 
 </InfoCard>
 
@@ -148,109 +148,109 @@ Semakin banyak bendera merah, semakin tinggi risiko audit.
 
 | Pemicu                    | Tingkat Risiko |
 | ------------------------- | -------------- |
-| Permintaan restitusi PPN  | Tinggi         |
-| Kerugian konsisten        | Tinggi         |
-| Transaksi pihak afiliasi  | Tinggi         |
-| Deduksi rasio tinggi      | Sedang         |
+| Permohonan restitusi PPN  | Tinggi         |
+| Kerugian yang konsisten   | Tinggi         |
+| Transaksi pihak berelasi  | Tinggi         |
+| Rasio pengurangan tinggi  | Sedang         |
 | Kampanye industri         | Sedang         |
 | Pemilihan acak            | Rendah         |
-| Rutin (tiap beberapa thn) | Rendah         |
+| Rutin (setiap beberapa tahun) | Rendah     |
 
 ---
 
-## Proses Pemeriksaan
+## Proses Audit
 
 <JourneyMap
-  title="Lini Masa Audit Pajak"
-  description="Apa yang diharapkan selama audit"
-  estimatedTotal="6-12 bulan"
+  title="Tax Audit Timeline"
+  description="What to expect during an audit"
+  estimatedTotal="6-12 months"
   steps={[
     {
       id: "notification",
-      title: "Notifikasi Audit",
-      description: "Surat resmi diterima",
-      duration: "Hari ke-1",
+      title: "Audit Notification",
+      description: "Official letter received",
+      duration: "Day 1",
       status: "required",
       tips: [
         "Surat Perintah Pemeriksaan (SP2)",
-        "Menyatakan cakupan dan masa pajak",
-        "Daftar pemeriksa yang ditugaskan",
+        "States scope and period",
+        "Lists auditors assigned",
       ],
     },
     {
       id: "opening",
-      title: "Pertemuan Pembukaan",
-      description: "Pemeriksa mengenalkan proses",
-      duration: "Minggu ke-1",
+      title: "Opening Meeting",
+      description: "Auditors introduce process",
+      duration: "Week 1",
       status: "required",
       tips: [
-        "Diskusi cakupan audit",
-        "Permintaan dokumen diterbitkan",
-        "Menetapkan saluran komunikasi",
+        "Discuss audit scope",
+        "Document requests issued",
+        "Set communication channels",
       ],
     },
     {
       id: "documents",
-      title: "Penyerahan Dokumen",
-      description: "Berikan catatan yang diminta",
-      duration: "2-4 minggu",
+      title: "Document Submission",
+      description: "Provide requested records",
+      duration: "2-4 weeks",
       status: "required",
       documents: [
-        "Buku besar (general ledger)",
-        "Laporan keuangan",
-        "Pelaporan SPT",
-        "Faktur pendukung",
-        "Kontrak-kontrak",
-        "Rekening koran",
+        "General ledger",
+        "Financial statements",
+        "Tax returns (SPT)",
+        "Supporting invoices",
+        "Contracts",
+        "Bank statements",
       ],
     },
     {
       id: "examination",
-      title: "Proses Pemeriksaan",
-      description: "Pemeriksa meninjau dan verifikasi",
-      duration: "3-6 bulan",
+      title: "Examination Process",
+      description: "Auditors review and verify",
+      duration: "3-6 months",
       status: "required",
       tips: [
-        "Peninjauan dokumen",
-        "Pertanyaan dan klarifikasi",
-        "Kunjungan lokasi jika audit lapangan",
-        "Konfirmasi pihak ketiga",
+        "Document review",
+        "Questions and clarifications",
+        "Site visits if field audit",
+        "Third-party confirmations",
       ],
     },
     {
       id: "findings",
-      title: "Temuan Awal",
-      description: "SPHP diterbitkan",
-      duration: "Setelah pemeriksaan",
+      title: "Preliminary Findings",
+      description: "SPHP issued",
+      duration: "After examination",
       status: "required",
       tips: [
         "Surat Pemberitahuan Hasil Pemeriksaan",
-        "Daftar usulan penyesuaian",
-        "Anda punya 7 hari untuk menanggapi",
+        "Lists proposed adjustments",
+        "You have 7 days to respond",
       ],
     },
     {
       id: "closing",
-      title: "Pertemuan Penutup",
-      description: "Pembahasan temuan",
-      duration: "1-2 minggu",
+      title: "Closing Meeting",
+      description: "Discuss findings",
+      duration: "1-2 weeks",
       status: "required",
       tips: [
-        "Sampaikan tanggapan Anda",
-        "Negosiasi jika memungkinkan",
-        "Diskusi final",
+        "Present your response",
+        "Negotiate if possible",
+        "Final discussions",
       ],
     },
     {
       id: "assessment",
-      title: "Ketetapan Pajak",
-      description: "SKP diterbitkan",
+      title: "Tax Assessment",
+      description: "SKP issued",
       duration: "Final",
       status: "final",
       tips: [
         "Surat Ketetapan Pajak",
-        "Kewajiban pajak final",
-        "Bisa banding jika tidak setuju",
+        "Final tax liability",
+        "Can appeal if disagree",
       ],
     },
   ]}
@@ -258,89 +258,89 @@ Semakin banyak bendera merah, semakin tinggi risiko audit.
 
 ---
 
-## Dokumen yang Biasanya Diminta
+## Dokumen yang Umumnya Diminta
 
 <Checklist
-  title="Permintaan Dokumen Umum"
-  description="Siapkan ini di muka"
+  title="Common Document Requests"
+  description="Prepare these in advance"
   persistKey="audit-docs-checklist"
   items={[
     {
       id: "gl",
-      label: "Buku besar (general ledger)",
-      description: "Semua akun untuk masa audit",
+      label: "General ledger",
+      description: "All accounts for audit period",
       required: true,
       category: "accounting",
     },
     {
       id: "fs",
-      label: "Laporan keuangan",
-      description: "Sudah diaudit jika tersedia",
+      label: "Financial statements",
+      description: "Audited if available",
       required: true,
       category: "accounting",
     },
     {
       id: "tb",
-      label: "Neraca saldo (trial balance)",
-      description: "Bulanan jika memungkinkan",
+      label: "Trial balance",
+      description: "Monthly if possible",
       required: true,
       category: "accounting",
     },
     {
       id: "spt",
-      label: "Pelaporan SPT",
-      description: "Semua jenis untuk masa pajak terkait",
+      label: "Tax returns (SPT)",
+      description: "All types for period",
       required: true,
       category: "tax",
     },
     {
       id: "efaktur",
-      label: "Data e-Faktur",
-      description: "Catatan faktur PPN",
+      label: "E-Faktur data",
+      description: "VAT invoice records",
       required: true,
       category: "tax",
     },
     {
       id: "withholding",
-      label: "Catatan pajak pemotongan",
-      description: "Bukti potong, pembayaran",
+      label: "Withholding tax records",
+      description: "Bukti potong, payments",
       required: true,
       category: "tax",
     },
     {
       id: "invoices",
-      label: "Faktur penjualan/pembelian",
-      description: "Dokumen pendukung",
+      label: "Sales/purchase invoices",
+      description: "Supporting documents",
       required: true,
       category: "documents",
     },
     {
       id: "contracts",
-      label: "Kontrak-kontrak utama",
-      description: "Pelanggan, vendor, karyawan",
+      label: "Key contracts",
+      description: "Customer, vendor, employee",
       required: true,
       category: "documents",
     },
     {
       id: "bank",
-      label: "Rekening koran",
-      description: "Semua rekening",
+      label: "Bank statements",
+      description: "All accounts",
       required: true,
       category: "financial",
     },
     {
       id: "fixed-assets",
-      label: "Daftar aset tetap",
-      description: "Jadwal penyusutan",
+      label: "Fixed asset register",
+      description: "Depreciation schedules",
       required: true,
       category: "accounting",
     },
   ]}
   categories={[
-    { id: "accounting", label: "Akuntansi", color: "blue" },
-    { id: "tax", label: "Pajak", color: "green" },
-    { id: "documents", label: "Dokumen", color: "amber" },
-    { id: "financial", label: "Keuangan", color: "purple" },
+    { id: "accounting", label: "Accounting", color: "blue" },
+    { id: "tax", label: "Tax", color: "green" },
+    { id: "documents", label: "Documents", color: "amber" },
+    { id: "financial", label: "Financial", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -351,34 +351,34 @@ Semakin banyak bendera merah, semakin tinggi risiko audit.
 
 ### Poin Pemeriksaan Umum
 
-| Area              | Apa yang Mereka Cek                  |
-| ----------------- | ------------------------------------ |
-| Pendapatan        | Kelengkapan, waktu, klasifikasi      |
-| Biaya             | Pengurang pajak, dokumentasi         |
-| PPN               | Kecocokan masukan/keluaran, waktu    |
-| Pemotongan        | Tarif yang benar, penyetoran tepat   |
-| Pihak terafiliasi | Penentuan harga wajar (arm's length) |
-| Aset              | Penyusutan, pelepasan                |
-| Payroll           | Perhitungan, pelaporan               |
+| Area            | Yang Diperiksa                       |
+| --------------- | ------------------------------------ |
+| Pendapatan      | Kelengkapan, waktu, klasifikasi      |
+| Beban           | Dapat dikurangkan, dokumentasi       |
+| PPN             | Pencocokan masukan/keluaran, waktu   |
+| Pemotongan      | Tarif yang tepat, penyetoran yang benar |
+| Pihak berelasi  | Harga wajar                          |
+| Aset            | Penyusutan, pelepasan                |
+| Penggajian      | Perhitungan, pelaporan               |
 
 ### Fokus Transfer Pricing
 
-<InfoCard variant="warning" title="Pemeriksaan Transfer Pricing">
-Transaksi pihak terafiliasi mendapat pemeriksaan ketat:
+<InfoCard variant="warning" title="Transfer Pricing Scrutiny">
+Transaksi pihak berelasi mendapat pengawasan ketat:
 
-**Apa yang diperiksa pemeriksa:**
+**Hal yang diperiksa auditor:**
 
-- Metodologi penentuan harga antarperusahaan
-- Studi benchmarking
+- Metodologi harga antarperusahaan
+- Studi pembanding
 - Dokumentasi (TP Doc)
 - Justifikasi biaya manajemen
 - Pembayaran royalti
 - Suku bunga pinjaman
 
-**Jika Anda punya transaksi pihak terafiliasi:**
+**Jika Anda memiliki transaksi pihak berelasi:**
 
-- Siapkan dokumentasi TP di muka
-- Pastikan harga wajar (arm's length)
+- Siapkan dokumentasi TP terlebih dahulu
+- Pastikan harga wajar
 - Dokumentasikan semuanya secara menyeluruh
 </InfoCard>
 
@@ -388,48 +388,48 @@ Transaksi pihak terafiliasi mendapat pemeriksaan ketat:
 
 ### Hak Wajib Pajak
 
-| Hak                  | Deskripsi                         |
-| -------------------- | --------------------------------- |
-| Mengetahui cakupan   | Audit harus sesuai cakupan awal   |
-| Menerima notifikasi  | Pemberitahuan layak sebelum audit |
-| Bantuan profesional  | Gunakan jasa konsultan pajak      |
-| Waktu untuk menjawab | Periode minimum yang diamanatkan  |
-| Kerahasiaan          | Pemeriksa harus melindungi data   |
-| Banding              | Bisa menyanggah temuan            |
+| Hak                     | Deskripsi                              |
+| ----------------------- | -------------------------------------- |
+| Mengetahui ruang lingkup | Audit harus tetap dalam ruang lingkup yang dinyatakan |
+| Menerima pemberitahuan  | Pemberitahuan yang layak sebelum audit |
+| Bantuan profesional     | Menggunakan jasa konsultan pajak       |
+| Waktu untuk merespons   | Jangka waktu minimum yang diwajibkan   |
+| Kerahasiaan             | Auditor harus melindungi data          |
+| Banding                 | Dapat menyanggah temuan                |
 
-### Batas Waktu Audit
+### Tenggat Waktu Audit
 
-| Tahap               | Batas Waktu                            |
-| ------------------- | -------------------------------------- |
+| Tahap               | Tenggat Waktu                      |
+| ------------------- | ---------------------------------- |
 | Penyerahan dokumen  | Sesuai permintaan (biasanya 7-14 hari) |
-| Tanggapan SPHP      | 7 hari kerja                           |
-| Penyelesaian audit  | Maksimal 12 bulan                      |
-| Pembayaran usai SKP | 1 bulan                                |
-| Ajukan keberatan    | 3 bulan dari SKP                       |
+| Respons terhadap SPHP | 7 hari kerja                     |
+| Penyelesaian audit  | Maksimum 12 bulan                  |
+| Pembayaran setelah SKP | 1 bulan                         |
+| Mengajukan keberatan | 3 bulan sejak SKP                 |
 
 ---
 
 ## Menangani Temuan Audit
 
-### Strategi Tanggapan
+### Strategi Respons
 
-| Situasi            | Pendekatan                   |
-| ------------------ | ---------------------------- |
-| Setuju temuan      | Terima dan bayar             |
-| Setuju sebagian    | Negosiasi, terima poin valid |
-| Tidak setuju total | Tanggapi resmi dengan bukti  |
-| Celah dokumentasi  | Kumpulkan dukungan tambahan  |
+| Situasi             | Pendekatan                         |
+| ------------------- | ---------------------------------- |
+| Setuju dengan temuan | Terima dan bayar                  |
+| Setuju sebagian     | Negosiasikan, terima poin yang valid |
+| Tidak setuju sepenuhnya | Tanggapi secara resmi dengan bukti |
+| Kesenjangan dokumentasi | Kumpulkan dukungan tambahan    |
 
-<InfoCard variant="tip" title="Tips Negosiasi">
+<InfoCard variant="tip" title="Negotiation Tips">
 **Selama proses audit:**
 
-1. **Kooperatif** - Sikap bermusuhan merugikan diri sendiri
-2. **Dokumentasikan semuanya** - Catat semua interaksi
-3. **Tanggapi segera** - Jangan lewatkan batas waktu
-4. **Gunakan tenaga ahli** - Konsultan pajak tahu prosedurnya
-5. **Berikan konteks** - Bantu pemeriksa paham bisnis Anda
-6. **Terorganisir** - Dokumentasi yang jelas sangat membantu
-7. **Tahu hak Anda** - Tapi gunakan secara diplomatis
+1. **Bersikap kooperatif** - Sikap bermusuhan akan merugikan
+2. **Dokumentasikan semuanya** - Simpan catatan semua interaksi
+3. **Respons dengan cepat** - Jangan melewatkan tenggat waktu
+4. **Gunakan ahli** - Konsultan pajak memahami prosesnya
+5. **Berikan konteks** - Bantu auditor memahami bisnis Anda
+6. **Tetap terorganisasi** - Dokumentasi yang jelas membantu
+7. **Ketahui hak Anda** - Namun gunakan secara diplomatis
 </InfoCard>
 
 ---
@@ -438,28 +438,28 @@ Transaksi pihak terafiliasi mendapat pemeriksaan ketat:
 
 ### Proses Keberatan
 
-| Langkah          | Linimasa                 |
-| ---------------- | ------------------------ |
-| Ajukan keberatan | Dalam 3 bulan sejak SKP  |
-| Peninjauan DJP   | Hingga 12 bulan          |
-| Keputusan terbit | Terima atau banding lagi |
+| Langkah             | Linimasa                         |
+| ------------------- | -------------------------------- |
+| Mengajukan keberatan | Dalam 3 bulan sejak SKP         |
+| Peninjauan DJP      | Hingga 12 bulan                  |
+| Keputusan diterbitkan | Terima atau ajukan banding lebih lanjut |
 
 ### Opsi Banding
 
-| Tingkat            | Forum            |
-| ------------------ | ---------------- |
-| Keberatan          | Kanwil DJP       |
-| Banding            | Pengadilan Pajak |
-| Peninjauan Kembali | Mahkamah Agung   |
+| Tingkat           | Forum                        |
+| ----------------- | ---------------------------- |
+| Keberatan         | Kanwil DJP                   |
+| Banding           | Pengadilan Pajak             |
+| Peninjauan Kembali | Mahkamah Agung               |
 
-<InfoCard variant="note" title="Pembayaran Selama Banding">
-**Penting:** Anda mungkin perlu membayar pajak ketetapan meskipun sedang banding.
+<InfoCard variant="note" title="Payment Pending Appeal">
+**Penting:** Anda mungkin perlu membayar pajak yang ditetapkan meskipun sedang mengajukan banding.
 
 Namun, jika Anda mengajukan keberatan:
 
-- Bisa minta pembayaran angsuran
-- Denda bisa dihapus jika banding menang
-- Bunga berjalan selama periode banding
+- Dapat meminta pembayaran secara angsuran
+- Sanksi dapat dibebaskan jika banding berhasil
+- Bunga terus berjalan selama periode banding
 </InfoCard>
 
 ---
@@ -468,21 +468,21 @@ Namun, jika Anda mengajukan keberatan:
 
 ### Sanksi Administratif
 
-| Pelanggaran               | Denda                                 |
-| ------------------------- | ------------------------------------- |
-| Kurang bayar (pembetulan) | 2% per bulan (maks 24 bulan)          |
-| Kurang bayar (dari audit) | 50% atau 100% dari pajak kurang bayar |
-| Terlambat bayar           | 2% per bulan                          |
-| Terlambat lapor           | Denda tetap + bunga                   |
+| Pelanggaran                   | Sanksi                         |
+| ----------------------------- | ------------------------------ |
+| Kurang bayar (dikoreksi sendiri) | 2% per bulan (maks. 24 bulan) |
+| Kurang bayar (dari audit)     | 50% atau 100% dari pajak kurang bayar |
+| Keterlambatan pembayaran      | 2% per bulan                   |
+| Keterlambatan pelaporan       | Denda tetap + bunga            |
 
 ### Sanksi Pidana
 
-| Pelanggaran       | Sanksi                    |
-| ----------------- | ------------------------- |
-| Kealpaan          | Sanksi administratif      |
-| Penggelapan pajak | Potensi penuntutan pidana |
-| Penipuan          | Penjara + denda           |
-| Dokumen palsu     | Sanksi berat              |
+| Pelanggaran       | Sanksi                          |
+| ----------------- | ------------------------------- |
+| Kelalaian         | Sanksi administratif            |
+| Penggelapan pajak | Penuntutan pidana dimungkinkan  |
+| Penipuan          | Pidana penjara + denda          |
+| Dokumen palsu     | Sanksi berat                    |
 
 ---
 
@@ -490,85 +490,91 @@ Namun, jika Anda mengajukan keberatan:
 
 ### Praktik Berkelanjutan
 
-| Praktik                        | Manfaat                          |
-| ------------------------------ | -------------------------------- |
-| Jaga catatan terorganisir      | Tanggapan permintaan lebih cepat |
-| Rekonsiliasi rutin             | Temukan masalah lebih awal       |
-| Dokumentasikan rasional bisnis | Dukungan untuk pengurang pajak   |
-| Jaga catatan kontemporer       | Bukti yang lebih baik            |
-| Gunakan penasihat pajak        | Kepatuhan berkelanjutan          |
-| Lakukan audit mandiri          | Identifikasi risiko proaktif     |
+| Praktik                    | Manfaat                           |
+| -------------------------- | --------------------------------- |
+| Menjaga catatan terorganisasi | Respons lebih cepat terhadap permintaan |
+| Rekonsiliasi secara rutin  | Menemukan masalah lebih awal      |
+| Mendokumentasikan alasan bisnis | Mendukung pengurangan          |
+| Menyimpan catatan kontemporer | Bukti yang lebih baik          |
+| Menggunakan penasihat pajak | Kepatuhan berkelanjutan          |
+| Melakukan audit mandiri    | Mengidentifikasi risiko secara proaktif |
 
 ### Saat Audit Diumumkan
 
 <Checklist
-  title="Tindakan Segera"
-  description="Saat Anda menerima notifikasi audit"
+  title="Immediate Actions"
+  description="When you receive audit notification"
   persistKey="audit-immediate-checklist"
   items={[
     {
       id: "notify",
-      label: "Hubungi konsultan pajak",
-      description: "Gunakan bantuan profesional",
+      label: "Notify tax consultant",
+      description: "Engage professional help",
       required: true,
       category: "immediate",
     },
     {
       id: "review",
-      label: "Tinjau cakupan notifikasi",
-      description: "Pahami apa yang diaudit",
+      label: "Review notification scope",
+      description: "Understand what's being audited",
       required: true,
       category: "immediate",
     },
     {
       id: "gather",
-      label: "Mulai kumpulkan dokumen",
-      description: "Jangan tunggu permintaan resmi",
+      label: "Start gathering documents",
+      description: "Don't wait for formal request",
       required: true,
       category: "preparation",
     },
     {
       id: "reconcile",
-      label: "Rekonsiliasi akun utama",
-      description: "Identifikasi ketidaksesuaian",
+      label: "Reconcile key accounts",
+      description: "Identify any discrepancies",
       required: true,
       category: "preparation",
     },
     {
       id: "designate",
-      label: "Tunjuk orang penghubung",
-      description: "Satu pintu untuk pemeriksa",
+      label: "Designate contact person",
+      description: "Single point for auditors",
       required: true,
       category: "organization",
     },
     {
       id: "brief",
-      label: "Brief staf terkait",
-      description: "Apa yang dilakukan jika didekati pemeriksa",
+      label: "Brief relevant staff",
+      description: "What to do if approached",
       required: true,
       category: "organization",
     },
   ]}
   categories={[
-    { id: "immediate", label: "Segera", color: "red" },
-    { id: "preparation", label: "Persiapan", color: "amber" },
-    { id: "organization", label: "Organisasi", color: "blue" },
+    { id: "immediate", label: "Immediate", color: "red" },
+    { id: "preparation", label: "Preparation", color: "amber" },
+    { id: "organization", label: "Organization", color: "blue" },
   ]}
   showProgress={true}
 />
+
+<InfoCard variant="tip" title="Received an audit letter?">
+
+Menyiapkan dokumen dan menjawab kantor pajak selama audit merupakan bagian dari pekerjaan pajak kami. [Lihat bagaimana Bali Zero menangani pendaftaran dan pelaporan pajak](/services/tax).
+
+</InfoCard>
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Audit pajak Indonesia, pemeriksaan DJP, pemeriksaan pajak, sengketa pajak"
-  placeholder="Tanya tentang audit pajak..."
+  context="Tax audit Indonesia, DJP examination, pemeriksaan pajak, tax dispute"
+  placeholder="Ask about tax audits..."
   suggestedQuestions={[
-    "Bagaimana cara mengurangi risiko audit saya?",
-    "Bisakah saya menolak pemeriksaan pajak?",
-    "Bagaimana jika saya tidak menemukan dokumen yang diminta?",
-    "Haruskah saya pakai konsultan pajak untuk audit?",
+    "How can I reduce my audit risk?",
+    "Can I refuse a tax audit?",
+    "What if I can't find requested documents?",
+    "Should I engage a tax consultant for audits?",
   ]}
 />
 
