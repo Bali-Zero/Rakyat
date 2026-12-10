@@ -59,6 +59,14 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/pph-29-annual-settlement-guide.mdx", "restitusi"],
   ["tax/double-taxation-treaties.mdx", "DGT-1"],
   ["tax/coretax-npwp16-vs-npwp15-foreigners.mdx", "NIK"],
+  // Five deduction, reporting, audit, withholding and allowance guides (10 Dec
+  // 2026). Their topic word is one the card itself does not contain. No twin
+  // is pinned by a test, so only the English files change.
+  ["tax/tax-deductions-expats-indonesia.mdx", "PTKP"],
+  ["tax/quarterly-tax-reporting-indonesia.mdx", "SPT Masa"],
+  ["tax/tax-audit-indonesia.mdx", "SPHP"],
+  ["tax/withholding-tax-guide.mdx", "PPh 26"],
+  ["tax/tax-allowance-30-investment-deduction-guide.mdx", "BKPM"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
