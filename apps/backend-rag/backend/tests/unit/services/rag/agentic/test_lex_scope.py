@@ -35,6 +35,8 @@ def fresh(monkeypatch):
     monkeypatch.setattr(lex_scope, "_supersedes", None)
     monkeypatch.setattr(lex_scope, "_bad_mode_logged", False)
     monkeypatch.setattr(lex_scope, "_bad_rule_logged", False)
+    monkeypatch.setattr(lex_scope, "_bad_extra_logged", False)
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", "0")
     monkeypatch.setattr(settings, "legal_lex_v1_federated", "merge")
     monkeypatch.setattr(lex_served, "_ready_ok", False)
     monkeypatch.setattr(lex_served, "_db", None)
@@ -1306,3 +1308,161 @@ def test_share_positions_fills_the_second_slot_from_the_longer_lex_list():
     assert heads(got) == ["a", same[0]["text"], "L1"]
     got, _, _ = lex_scope.share_positions(base, 8, [*same, new], frozenset())
     assert heads(got) == ["a", same[0]["text"], new["text"]]
+
+
+# --- LEGAL_LEX_V1_SHARE_EXTRA ---------------------------------------------------------------
+
+
+def extra_base():
+    return [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("b", "tax_genius"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+        chunk("c", "visa_oracle"),
+    ]
+
+
+def lex_list(*names):
+    return [chunk(name, "legal_lex_v1", "UU-1-2099") for name in names]
+
+
+@pytest.mark.parametrize("hits", [[], ["x"], ["x", "y"], ["x", "y", "z", "w"]])
+def test_extra_zero_equals_the_call_without_it(hits):
+    lex = lex_list(*hits)
+    assert lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 0) == (
+        lex_scope.share_positions(extra_base(), 8, lex, frozenset())
+    )
+
+
+def test_a_negative_extra_adds_nothing():
+    lex = lex_list("x", "y", "z", "w", "v")
+    want = lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 0)
+    assert lex_scope.share_positions(extra_base(), 8, lex, frozenset(), -5) == want
+
+
+def test_extra_zero_keeps_todays_positions():
+    got, slots, _ = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z"), frozenset(), 0
+    )
+    assert (heads(got), slots) == (["a", "x", "b", "y", "c"], 2)
+
+
+@pytest.mark.parametrize(
+    "extra,want",
+    [
+        (1, ["a", "x", "b", "y", "z", "c"]),
+        (2, ["a", "x", "b", "y", "z", "w", "c"]),
+    ],
+)
+def test_extra_lands_right_after_the_last_legal_position_in_lex_order(extra, want):
+    got, slots, dropped = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z", "w", "v"), frozenset(), extra
+    )
+    assert (heads(got), slots, dropped) == (want, 2, 0)
+
+
+def test_extra_follows_the_last_legal_position_not_the_end_of_the_top():
+    base = [chunk("L1", "legal_unified", "PP_9_2099"), *[chunk(n, "visa_oracle") for n in "abc"]]
+    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 1)
+    assert (heads(got), slots) == (["x", "y", "a", "b", "c"], 1)
+
+
+def test_no_legal_position_adds_nothing():
+    base = [chunk("a", "visa_oracle"), chunk("b", "tax_genius")]
+    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 3)
+    assert (heads(got), slots) == (["a", "b"], 0)
+
+
+def test_fewer_lex_hits_than_slots_plus_extra_adds_only_what_exists():
+    got, slots, _ = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z"), frozenset(), 3
+    )
+    assert (heads(got), slots) == (["a", "x", "b", "y", "z", "c"], 2)
+
+
+def test_extra_never_takes_a_legal_unified_leftover():
+    base = [*extra_base(), chunk("L3", "legal_unified", "PP_7_2099")]
+    got, slots, _ = lex_scope.share_positions(base, 5, lex_list("x"), frozenset(), 2)
+    # One lex hit, two slots: the second slot takes a leftover as today, the extras stay empty.
+    assert (heads(got), slots) == (["a", "x", "b", "L1", "c"], 2)
+
+
+def test_a_lex_hit_with_a_head_already_in_the_list_is_not_added_as_extra():
+    base = [*extra_base()]
+    lex = [
+        *lex_list("x", "y"),
+        chunk("a", "legal_lex_v1", "UU-1-2099"),
+        chunk("x", "legal_lex_v1", "UU-1-2099"),
+        *lex_list("z"),
+    ]
+    got, _, _ = lex_scope.share_positions(base, 8, lex, frozenset(), 1)
+    assert heads(got) == ["a", "x", "b", "y", "z", "c"]
+
+
+def test_the_annex_cap_holds_across_slots_and_extras():
+    annex = [
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 22222 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 33333 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+    ]
+    lex = [annex[0], annex[1], *lex_list("x", "y", "z"), annex[2]]
+    got, _, _ = lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 2)
+    assert heads(got) == ["a", annex[0]["text"], "b", "x", "y", "z", "c"]
+    assert sum(1 for c in got if lex_scope._is_annex_row(c)) == 1
+
+
+def test_a_second_band_of_the_capped_annex_row_still_passes_as_extra():
+    band1 = annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 1]", "PP-28-2099-LAMPIRAN-IA")
+    band2 = annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 2]", "PP-28-2099-LAMPIRAN-IA")
+    got, _, _ = lex_scope.share_positions(
+        extra_base(), 8, [band1, *lex_list("x"), band2], frozenset(), 1
+    )
+    assert heads(got) == ["a", band1["text"], "b", "x", band2["text"], "c"]
+
+
+@pytest.mark.parametrize("raw,want", [(0, 0), (1, 1), (3, 3), ("2", 2), (" 2 ", 2)])
+def test_share_extra_reads_an_integer_in_range(monkeypatch, caplog, raw, want):
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", raw)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert lex_scope.share_extra() == want
+    assert not lines(caplog, "legal_lex_v1: bad share_extra")
+
+
+def test_share_extra_is_zero_when_unset():
+    field = type(settings).model_fields["legal_lex_v1_share_extra"]
+    assert field.default == "0"
+    # A str, so a non-numeric env value must not fail Settings validation and stop the boot.
+    assert field.annotation is str
+    assert lex_scope.share_extra() == 0
+
+
+@pytest.mark.parametrize("raw", [-1, 4, 99, "abc-ZZQX7", "1.5", 1.5, None, True, ""])
+def test_a_bad_or_out_of_range_share_extra_serves_zero_and_logs_once(monkeypatch, caplog, raw):
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", raw)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert lex_scope.share_extra() == 0
+        assert lex_scope.share_extra() == 0
+    warned = [r.getMessage() for r in lines(caplog, "legal_lex_v1: bad share_extra")]
+    assert warned == ["legal_lex_v1: bad share_extra, serving 0"]
+    assert "ZZQX7" not in caplog.text
+
+
+async def test_the_tool_passes_the_setting_to_the_share_rule(monkeypatch, lex_on, caplog):
+    hits = [
+        lex_hit("UU-1-2099", "lex one", 0.51),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+        lex_hit("UU-7-2099", "lex three", 0.5),
+    ]
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = ("lex one", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    want.insert(7, ("lex three", "legal_lex_v1"))
+    assert sources(got) == want
+    assert len(sources(got)) == len(sources(off)) + 1
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=3 dropped=0 lead=0 kept=3 fallback=none slots=2"
+    ]

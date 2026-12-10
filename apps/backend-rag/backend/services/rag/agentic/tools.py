@@ -296,7 +296,7 @@ class VectorSearchTool(BaseTool):
             share_slots = None
             if share:
                 chunks, share_slots, lex_dropped = lex_scope.share_positions(
-                    all_chunks, top_k, lex_hits, lex_old
+                    all_chunks, top_k, lex_hits, lex_old, lex_scope.share_extra()
                 )
             else:
                 chunks = all_chunks[:top_k]

@@ -31,11 +31,14 @@ SHARE_LIMIT = 100
 # the bands of one row count as that one row (2026-12-04).
 ANNEX_DOMAIN = "kbli"
 ANNEX_CAP = 1
+# Lex hits the `share` rule may add right after the legal positions, on top of those positions.
+SHARE_EXTRA_MAX = 3
 _ANNEX_CODE = re.compile(r"KBLI (\d{5})")
 
 _allowed: ContextVar[bool] = ContextVar("legal_lex_v1_allowed", default=False)
 _bad_mode_logged = False
 _bad_rule_logged = False
+_bad_extra_logged = False
 _supersedes: Mapping[str, frozenset[str]] | None = None
 
 
@@ -60,6 +63,21 @@ def federated_rule() -> Rule:
         _bad_rule_logged = True
         logger.warning("legal_lex_v1: unknown federated rule, serving merge")
     return "merge"
+
+
+def share_extra() -> int:
+    """`LEGAL_LEX_V1_SHARE_EXTRA`: an integer in 0..3; anything else serves 0, logged once."""
+    global _bad_extra_logged
+    try:
+        value = int(str(settings.legal_lex_v1_share_extra).strip())
+    except ValueError:
+        value = -1
+    if 0 <= value <= SHARE_EXTRA_MAX:
+        return value
+    if not _bad_extra_logged:
+        _bad_extra_logged = True
+        logger.warning("legal_lex_v1: bad share_extra, serving 0")
+    return 0
 
 
 @contextmanager
@@ -223,12 +241,12 @@ def _is_legal_unified(chunk: object) -> bool:
     )
 
 
+def _is_lex(chunk: object) -> bool:
+    return isinstance(chunk, dict) and chunk.get("_source_collection") == "legal_lex_v1"
+
+
 def _is_annex_row(chunk: object) -> bool:
-    return (
-        isinstance(chunk, dict)
-        and chunk.get("_source_collection") == "legal_lex_v1"
-        and (chunk.get("metadata") or {}).get("domain") == ANNEX_DOMAIN
-    )
+    return _is_lex(chunk) and (chunk.get("metadata") or {}).get("domain") == ANNEX_DOMAIN
 
 
 def _annex_key(chunk: dict) -> tuple[str, str] | None:
@@ -240,7 +258,7 @@ def _annex_key(chunk: dict) -> tuple[str, str] | None:
 
 
 def share_positions(
-    base: list, top_k: int, lex_hits: list[dict], old: frozenset[str]
+    base: list, top_k: int, lex_hits: list[dict], old: frozenset[str], extra: int = 0
 ) -> tuple[list, int, int]:
     """The `share` rule: the `legal_unified` positions of `base[:top_k]` go to the lex hits.
 
@@ -248,7 +266,9 @@ def share_positions(
     position keeps its chunk; a position left when nothing can fill it is removed. Lex annex
     chunks of at most `ANNEX_CAP` rows fill positions: a further band of a row already in passes,
     a chunk of any other row (or one whose head names no code) is skipped for the next candidate.
-    Returns (chunks, slots, dropped).
+    With `extra` > 0, up to that many further lex hits (never a `legal_unified` leftover) follow
+    the last legal position, under the same dedupe and annex cap, so the list may reach
+    `top_k + extra`. Returns (chunks, slots, dropped); `slots` counts the legal positions.
     """
     top = base[:top_k]
     dropped = sum(1 for chunk in base if is_old_copy(chunk, old))
@@ -275,6 +295,7 @@ def share_positions(
                 rows.append(row)
         seen.add(head)
         fill.append(item)
+    extras = [item for item in fill[len(slots) : len(slots) + max(extra, 0)] if _is_lex(item)]
     chunks, taken = [], 0
     for i, chunk in enumerate(top):
         if i not in at_slot:
@@ -282,6 +303,8 @@ def share_positions(
         elif taken < len(fill):
             chunks.append(fill[taken])
             taken += 1
+        if i == slots[-1]:
+            chunks.extend(extras)
     return chunks, len(slots), dropped
 
 
