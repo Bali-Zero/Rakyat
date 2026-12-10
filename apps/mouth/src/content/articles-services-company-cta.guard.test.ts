@@ -101,6 +101,19 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/kbli-2025-hospitality-villa-hotel-bali-investment-guide.mdx",
     "TDUP",
   ],
+  // Three KBLI 2025 strategy guides and the next two longest business guides
+  // without a link (10 Dec 2026). Their topic word is one the card itself does
+  // not contain. Their twins carry a source_sha256 that no test pins, so only
+  // the English files change. The KBLI guides are editorial content, not the
+  // KBLI data model.
+  ["business/kbli-2025-future-proofing-flexibility.mdx", "umbrella code"],
+  ["business/kbli-2025-environmental-permits-amdal.mdx", "UKL-UPL"],
+  ["business/kbli-2025-great-transition.mdx", "risk-based"],
+  [
+    "business/kbli-2025-wholesale-consumer-goods-pharma-cosmetics-bali.mdx",
+    "BPOM",
+  ],
+  ["business/kbli-2025-it-tech-software-cloud-bali-2026.mdx", "E33G"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
