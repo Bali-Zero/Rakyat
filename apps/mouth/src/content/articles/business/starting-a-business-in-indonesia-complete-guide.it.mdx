@@ -85,14 +85,27 @@ ogImage: "/static/insights/business/starting-a-business-in-indonesia-complete-gu
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "9a4f2d10db9461842e3fc0e1dcd438c8244c0c2d674dfdadf0a9dfe60dd4d64e"
+source_sha256: "381e3464d62cd8b440e82548840806d6a3a20b00f1dee8359231fb0a195c115f"
 ---
 
-# Avviare un'attività in Indonesia: La Guida Completa 2026
+import {
+  DecisionTree,
+  Calculator,
+  ComparisonTable,
+  JourneyMap,
+  Checklist,
+  InfoCard,
+  GlossaryTerm,
+  ConfidenceMeter,
+  AskZantara,
+  LegalDecoder,
+} from "@/components/insights/interactive";
 
-L'economia dell'Indonesia è una delle più veloci in crescita del Sud-est asiatico, con un PIL di oltre 1,3 trilioni di dollari e una popolazione di 275 milioni di abitanti. Per gli imprenditori stranieri, l'opportunità è enorme — ma così come la complessità nell'istituire un'entità legale.
+# Avviare un'impresa in Indonesia: la guida completa 2026
 
-Questa guida ti accompagnerà attraverso tutto ciò che devi sapere per avviare un'attività in Indonesia, dalla scelta della struttura aziendale corretta all'ottenimento delle tue autorizzazioni operative.
+L'economia dell'Indonesia è tra quelle a più rapida crescita nel Sud-est asiatico, con un PIL di oltre 1,3 trilioni di dollari e una popolazione di 275 milioni di persone. Per gli imprenditori stranieri, l'opportunità è enorme, ma lo è anche la complessità della costituzione di un'entità aziendale legale.
+
+Questa guida illustrerà tutto ciò che devi sapere per avviare un'impresa in Indonesia, dalla scelta della giusta struttura societaria all'ottenimento dei permessi operativi.
 
 <ConfidenceMeter
   title="Information Confidence"
@@ -123,9 +136,9 @@ Questa guida ti accompagnerà attraverso tutto ciò che devi sapere per avviare 
 
 ---
 
-## Quale Struttura Aziendale fa per Te?
+## Quale struttura aziendale è adatta a te?
 
-La prima e più importante decisione è scegliere l'entità legale corretta. L'Indonesia offre diverse opzioni, ma per gli investitori stranieri le scelte sono più limitate.
+La prima e più importante decisione è scegliere l'entità giuridica corretta. L'Indonesia offre varie opzioni, ma per gli investitori stranieri le possibilità sono più limitate.
 
 <DecisionTree
   title="Find Your Ideal Business Structure"
@@ -338,7 +351,7 @@ La prima e più importante decisione è scegliere l'entità legale corretta. L'I
 
 ---
 
-## Comprendere i Tipi di Azienda Indonesiana
+## Comprendere i tipi di società indonesiane
 
 <ComparisonTable
   title="Company Structure Comparison"
@@ -431,21 +444,22 @@ La prima e più importante decisione è scegliere l'entità legale corretta. L'I
 />
 
 <InfoCard variant="important" title="Important: The IDR 10 Billion Requirement">
-The minimum investment for PT PMA is **IDR 10 billion** (~$625,000 USD). This doesn't mean you need to deposit this amount immediately—it's the total planned investment over the life of the company, including:
-- Paid-up share capital
-- Loans to the company
-- Fixed assets and equipment
-- Working capital
+L'investimento minimo per una PT PMA è di **IDR 10 miliardi** (~625.000 USD). Questo non significa che tu debba depositare immediatamente tale importo: rappresenta l'investimento totale pianificato nel corso della vita della società, incluso:
 
-Your **paid-up capital** (actual cash deposited) must also be IDR 10 billion minimum.
+- Capitale sociale versato
+- Prestiti alla società
+- Immobilizzazioni e attrezzature
+- Capitale circolante
+
+Anche il tuo **capitale versato** (il denaro effettivamente depositato) deve essere almeno IDR 10 miliardi.
 
 </InfoCard>
 
 ---
 
-## Termini Chiave che Incontrerai
+## Termini chiave che incontrerai
 
-Prima di immergersi nel processo di registrazione, capiamo la terminologia essenziale:
+Prima di approfondire il processo di registrazione, comprendiamo la terminologia essenziale:
 
 <LegalDecoder
   title="Indonesian Business Registration Terms"
@@ -527,9 +541,9 @@ Prima di immergersi nel processo di registrazione, capiamo la terminologia essen
 
 ---
 
-## Processo di Registrazione PT PMA
+## Processo di registrazione della PT PMA
 
-Ecco il viaggio completo dalla decisione all'operazione:
+Ecco il percorso completo, dalla decisione all'operatività:
 
 <JourneyMap
   title="PT PMA Registration Journey"
@@ -720,7 +734,7 @@ Ecco il viaggio completo dalla decisione all'operazione:
 
 ---
 
-## Calcolatore dei Costi
+## Calcolatore dei costi
 
 <Calculator
   title="PT PMA Setup Cost Estimator"
@@ -833,7 +847,7 @@ ctaAction={() => window.open('/contact?service=pt-pma', '\_blank')}
 
 ---
 
-## Checklist Pre-Registrazione
+## Checklist prima della registrazione
 
 <Checklist
   title="PT PMA Document Checklist"
@@ -937,7 +951,7 @@ ctaAction={() => window.open('/contact?service=pt-pma', '\_blank')}
 
 ---
 
-## Comprendere i Codici KBLI
+## Comprendere i codici KBLI
 
 <GlossaryTerm
   term="KBLI"
@@ -945,72 +959,78 @@ ctaAction={() => window.open('/contact?service=pt-pma', '\_blank')}
   indonesian="Klasifikasi Baku Lapangan Usaha Indonesia"
   relatedTerms={["NIB", "OSS", "DNI"]}
 >
-  KBLI codes
+  Codici KBLI
 </GlossaryTerm>
-are perhaps the most important element of your PT PMA setup. They determine:
+sono forse l'elemento più importante della costituzione della tua PT PMA. Determinano:
 
-- **What activities you can legally perform**
-- **Whether foreigners can own 100%** (or less)
-- **What permits you need**
-- **Your risk classification**
+- **Quali attività puoi svolgere legalmente**
+- **Se gli stranieri possono detenere il 100%** (o una quota inferiore)
+- **Quali permessi ti occorrono**
+- **La tua classificazione del rischio**
 
 <InfoCard variant="tip" title="KBLI Selection Tips">
-  1. **Be comprehensive** - Add all activities you might do, including support
-  activities 2. **Check the DNI list** - Some codes have foreign ownership caps
-  3. **Primary vs secondary** - Your main code affects tax treatment 4.
-  **Future-proof** - Adding codes later requires amendments (cost and time)
+  1. **Sii completo** - Aggiungi tutte le attività che potresti svolgere, incluse le attività di supporto
+  2. **Controlla l'elenco DNI** - Alcuni codici prevedono limiti alla proprietà straniera
+  3. **Primario o secondario** - Il tuo codice principale influisce sul trattamento fiscale
+  4. **Pianifica per il futuro** - Aggiungere codici successivamente richiede modifiche (costi e tempo)
 </InfoCard>
 
-### Codici KBLI Più Popolari per Aziende Esterne
+### Codici KBLI popolari per società straniere
 
-| Code  | Activity                 | Foreign Ownership |
+| Codice | Attività | Proprietà straniera |
 | ----- | ------------------------ | ----------------- |
-| 62010 | Computer Programming     | 100%              |
-| 62020 | IT Consulting            | 100%              |
-| 70201 | Business Consulting      | 100%              |
-| 46100 | Wholesale Trade (agent)  | 100%              |
-| 55111 | 5-Star Hotel             | 100%              |
-| 56101 | Restaurant (large scale) | 100%              |
-| 73100 | Advertising              | 100%              |
-| 74100 | Design Activities        | 100%              |
+| 62010 | Programmazione informatica | 100% |
+| 62020 | Consulenza IT | 100% |
+| 70201 | Consulenza aziendale | 100% |
+| 46100 | Commercio all'ingrosso (agente) | 100% |
+| 55111 | Hotel a 5 stelle | 100% |
+| 56101 | Ristorante (su larga scala) | 100% |
+| 73100 | Pubblicità | 100% |
+| 74100 | Attività di design | 100% |
 
 <InfoCard variant="warning" title="Restricted Activities">
-Some activities are **closed** to foreign investment or have ownership caps:
-- Small retail (reserved for MSME)
-- Small restaurants (reserved for MSME)
-- Travel agencies (49% foreign cap)
-- Some media and broadcasting
-- Land transportation
+Alcune attività sono **chiuse** agli investimenti stranieri o prevedono limiti di proprietà:
 
-Always verify current DNI (Negative Investment List) status before finalizing KBLI codes.
+- Commercio al dettaglio su piccola scala (riservato alle MSME)
+- Ristoranti di piccole dimensioni (riservati alle MSME)
+- Agenzie di viaggio (limite del 49% per investitori stranieri)
+- Alcuni media e attività di radiodiffusione
+- Trasporto terrestre
+
+Verifica sempre lo stato attuale del DNI (Negative Investment List) prima di finalizzare i codici KBLI.
 
 </InfoCard>
 
 ---
 
-## Errori Comuni da Evitare
+## Errori comuni da evitare
 
 <InfoCard variant="error" title="Critical Mistakes">
-**1. Nominee Arrangements**
-Using an Indonesian's name to hold shares is **illegal**. The real owner can lose everything, and the nominee can claim the assets.
+**1. Accordi fiduciari**
 
-**2. Underestimating Capital**
-The IDR 10 billion isn't just a number—you need to show investment activity. Plan realistic capital deployment.
+Usare il nome di un indonesiano per detenere quote è **illegale**. Il reale proprietario può perdere tutto e il fiduciario può rivendicare gli asset.
 
-**3. Wrong KBLI Codes**
-Choosing codes without checking restrictions can limit your business or ownership percentage.
+**2. Sottovalutare il capitale**
 
-**4. Skipping Permits**
-Operating without proper licenses can result in fines, closure, or visa cancellation.
+I IDR 10 miliardi non sono solo un numero: devi dimostrare l'attività di investimento. Pianifica un impiego realistico del capitale.
 
-**5. Tax Non-Compliance**
-Indonesia tracks foreign companies closely. Late filings = penalties. No filing = big trouble.
+**3. Codici KBLI errati**
+
+Scegliere codici senza verificarne le restrizioni può limitare la tua attività o la percentuale di proprietà.
+
+**4. Omettere i permessi**
+
+Operare senza le licenze appropriate può comportare sanzioni, chiusura o cancellazione del visto.
+
+**5. Inadempienza fiscale**
+
+L'Indonesia monitora attentamente le società straniere. Dichiarazioni tardive = sanzioni. Nessuna dichiarazione = gravi problemi.
 
 </InfoCard>
 
 ---
 
-## Dopo la Registrazione: Compliance Continua
+## Dopo la registrazione: conformità continuativa
 
 <Checklist
   title="Monthly & Annual Compliance"
@@ -1084,9 +1104,9 @@ Indonesia tracks foreign companies closely. Late filings = penalties. No filing 
 
 ---
 
-## Hai Bisogno di Aiuto?
+## Hai bisogno di aiuto?
 
-Avviare un'attività in Indonesia è complesso, ma è assolutamente raggiungibile con la giusta guida. Se hai domande specifiche sulla tua situazione:
+Avviare un'impresa in Indonesia è complesso, ma è assolutamente realizzabile con la giusta assistenza. Se hai domande specifiche sulla tua situazione:
 
 <AskZantara
   context="PT PMA company formation, KBLI codes, OSS registration, foreign investment in Indonesia"
@@ -1102,20 +1122,24 @@ Avviare un'attività in Indonesia è complesso, ma è assolutamente raggiungibil
 
 ---
 
-## Articoli Correlati
+<InfoCard variant="tip" title="Ready to set up your company?">
 
-- [PT PMA vs PT PMDN: Which Is Right for You?](/insights/business/pt-pma-vs-pt-pmdn-comparison)
-- [KBLI Codes Explained: Complete Reference](/kbli)
-- [Investor KITAS: Visa for Business Owners](/insights/immigration/investor-kitas-guide)
-- [Corporate Tax in Indonesia: What Foreign Companies Pay](/taxes/corporate-income-tax)
-- [Hiring Employees in Indonesia](/business/hiring-indonesian-employees)
+La scelta della struttura, delle attività aziendali e delle licenze per una nuova società fa parte del nostro lavoro societario. [Scopri come Bali Zero gestisce la PT PMA e la costituzione di società](/services/company).
+
+</InfoCard>
+
+## Articoli correlati
+
+- [PT PMA vs PT PMDN: qual è adatta a te?](/insights/business/pt-pma-vs-pt-pmdn-comparison)
+- [Codici KBLI spiegati: riferimento completo](/kbli)
+- [KITAS per investitori: visto per titolari d'impresa](/insights/immigration/investor-kitas-guide)
+- [Imposta societaria in Indonesia: cosa pagano le società straniere](/taxes/corporate-income-tax)
+- [Assumere dipendenti in Indonesia](/business/hiring-indonesian-employees)
 
 ---
 
 <InfoCard variant="note" title="Disclaimer">
 
-This guide is for informational purposes only and does not constitute legal or
-tax advice. Regulations change frequently—always verify current requirements
-with official sources or qualified professionals. Last updated: January 2026.
+Questa guida ha esclusivamente finalità informative e non costituisce consulenza legale o fiscale. Le normative cambiano frequentemente: verifica sempre i requisiti attuali presso fonti ufficiali o professionisti qualificati. Ultimo aggiornamento: gennaio 2026.
 
 </InfoCard>
