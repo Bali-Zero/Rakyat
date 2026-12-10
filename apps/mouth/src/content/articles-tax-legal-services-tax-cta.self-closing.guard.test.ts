@@ -9,13 +9,19 @@ import { describe, expect, it } from "vitest";
  * to the next closing tag, so here a card is an InfoCard that is opened and
  * closed, never a self-closing one.
  *
- * Declared limits: reads the MDX as text, English file only. No twin is pinned
- * by a test.
+ * Declared limits: reads the MDX as text, English files only. No twin is
+ * pinned by a test.
  */
 const ARTICLES: [file: string, topic: string][] = [
   [
     "tax-legal/indonesia-0-5-percent-tax-december-31-djp-faq.mdx",
     "PT Perorangan",
+  ],
+  // Bali tourist levy guide (10 Dec 2026): same self-closing Quick Summary.
+  // Its .id/.it twins carry a source_sha256 that no test pins.
+  [
+    "tax-legal/balis-rp150000-tourist-levy-conservation-fee-or-revenue-play.mdx",
+    "levy",
   ],
 ];
 const CARD = /<InfoCard\b(?:[^>/]|\/(?!>))*>[\s\S]*?<\/InfoCard>/g;

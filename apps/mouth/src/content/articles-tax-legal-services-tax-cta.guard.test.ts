@@ -90,6 +90,27 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/imf-pushes-for-higher-income-taxes-as-indonesia-holds-the-line.mdx",
     "IMF",
   ],
+  // Four tax-legal news guides with no service link (10 Dec 2026), same rule:
+  // a topic word the card itself does not contain. Their .id/.it twins carry a
+  // source_sha256 that no test pins, so only the English files change. The
+  // fifth, the Bali tourist levy, opens with a self-closing InfoCard and is
+  // guarded in articles-tax-legal-services-tax-cta.self-closing.guard.test.ts.
+  [
+    "tax-legal/indonesia-marketplace-tax-goes-live-november-1-four-platforms-to-withhold-pph-22.mdx",
+    "Tokopedia",
+  ],
+  [
+    "tax-legal/indonesia-tax-authority-settles-cv-debate-22-corporate-rate-is-final.mdx",
+    "Wajib Pajak Badan",
+  ],
+  [
+    "tax-legal/indonesias-15-global-minimum-tax-the-end-of-the-tax-holiday-era.mdx",
+    "QDMTT",
+  ],
+  [
+    "tax-legal/indonesias-tax-holiday-trap-gmt-threatens-to-hollow-out-pph-incentives.mdx",
+    "pioneer",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
