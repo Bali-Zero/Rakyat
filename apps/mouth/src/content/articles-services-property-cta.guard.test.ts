@@ -59,6 +59,15 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/bali-criminalizes-rice-paddy-to-villa-conversions-under-new-perda.mdx",
     "Perda",
   ],
+  // Five construction, management, title, market and PT PMA guides (10 Dec
+  // 2026). Their topic word is one the card itself does not contain. No twin is
+  // pinned by a test. property-via-pt-pma-indonesia also carries the company
+  // card (articles-services-company-cta); the two cards link to different pages.
+  ["property/construction-costs-bali-2026.mdx", "PBG"],
+  ["property/property-management-bali.mdx", "caretaker"],
+  ["property/title-insurance-indonesia.mdx", "escrow"],
+  ["property/bali-property-market-trends-2026.mdx", "Pondok Wisata"],
+  ["property/property-via-pt-pma-indonesia.mdx", "HGB"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/property)";
