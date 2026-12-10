@@ -156,6 +156,17 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   ],
   ["immigration/stm-exit-reentry-permit-guide.mdx", "re-entry"],
   ["immigration/kitap-permanent-residence-guide.mdx", "KITAP"],
+  // Five long document-check, border-run, blacklist, passport-renewal and
+  // RPTKA guides (10 Dec 2026). A topic word the card itself does not contain.
+  // No twin is pinned by a test, so only the English files change.
+  [
+    "immigration/immigration-checks-documents-carry-indonesia.mdx",
+    "Kantor Imigrasi",
+  ],
+  ["immigration/border-runs-indonesia-reality-check-2026.mdx", "SIMKIM"],
+  ["immigration/indonesia-immigration-blacklist-guide.mdx", "Cekal"],
+  ["immigration/passport-renewal-active-kitas-guide.mdx", "new passport"],
+  ["immigration/rptka-foreign-worker-plan-guide.mdx", "DKP-TKA"],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
