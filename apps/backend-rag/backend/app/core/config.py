@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     legal_lex_v1_supersedes_sha256: str | None = None
     legal_lex_v1_federated: str = "merge"  # merge | share (env LEGAL_LEX_V1_FEDERATED)
     legal_lex_v1_rerank: str = "off"  # off | on (env LEGAL_LEX_V1_RERANK)
+    # 0..3 more lex hits after the legal positions of a `share` answer (env LEGAL_LEX_V1_SHARE_EXTRA)
+    legal_lex_v1_share_extra: str = "0"
     embedding_dimensions: int = 1536  # Matches migrated collections
 
     @field_validator("openai_api_key", mode="before")
