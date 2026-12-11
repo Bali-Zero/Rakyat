@@ -266,7 +266,10 @@ export function PracticeSubjectLine({
                 being created. It becomes the subject once its record exists.
               </span>
               {clientId ? (
-                <Link className={styles.note} href={`/clients/${clientId}`}>
+                <Link
+                  className={`${styles.note} ${styles.link}`}
+                  href={`/clients/${clientId}`}
+                >
                   Open the client page
                 </Link>
               ) : null}

@@ -1227,6 +1227,7 @@ describe("the proposal of the subject company", () => {
       expect(text()).toContain(BEING_CREATED);
       const link = screen.getByRole("link", { name: "Open the client page" });
       expect(link.getAttribute("href")).toBe("/clients/7");
+      expect(link.className).toContain(styles.link);
       noButton("Confirm");
       expect(text()).not.toContain("About company: Example One Ltd");
       expect(select().value).toBe("");
