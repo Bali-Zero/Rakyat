@@ -168,6 +168,39 @@ def test_png_declared_pdf_is_422(rig):
     refused(rig, rig(payload(file_mime="application/pdf")), 422)
 
 
+def _file(data: bytes, mime: str = "application/pdf") -> dict:
+    return payload(
+        source_sha256=hashlib.sha256(data).hexdigest(),
+        file_content=base64.b64encode(data).decode(),
+        file_mime=mime,
+    )
+
+
+@pytest.mark.parametrize("before", [0, 170, 1019])
+def test_pdf_header_within_the_first_1024_bytes_is_accepted_unchanged(rig, before):
+    data = b"#" * before + b"%PDF-1.4 synthetic"
+    assert rig(_file(data)).status_code == 200
+    assert rig.ingest.await_args.args[4] == data
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"#Report synthetic text, no header at all",
+        b"#" * 1020 + b"%PDF-1.4 synthetic",
+        PNG + b"%PDF-1.4",
+        b"\xff\xd8\xff" + b"%PDF-1.4",
+        b"RIFF\x00\x00\x00\x00WEBP" + b"%PDF-1.4",
+    ],
+)
+def test_what_is_not_a_pdf_is_still_refused_as_one(rig, data):
+    refused(rig, rig(_file(data)), 422)
+
+
+def test_an_image_type_gains_no_tolerance(rig):
+    refused(rig, rig(_file(b"#Report " + PNG, "image/png")), 422)
+
+
 def test_unsupported_type_is_422(rig):
     refused(rig, rig(payload(file_mime="image/gif")), 422)
 
