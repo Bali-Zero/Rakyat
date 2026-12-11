@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, memo } from "react";
+import { useEffect, useId, useRef, useState, memo } from "react";
 import Link from "next/link";
 import {
   FileText,
@@ -46,6 +46,9 @@ import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import styles from "./RequiredDocumentsCard.module.css";
 import {
   CardDocumentOffer,
+  CompanyConfirmedSlot,
+  CompanyPaperOption,
+  CompanyProposalGroup,
   ReuseProposal,
   RequiredDocument,
   WaitingSlot,
@@ -72,6 +75,9 @@ interface RequiredDocumentsCardProps {
   clientName?: string;
   /** True when the client's portal does not list this practice's slots. */
   portalHidden?: boolean;
+  /** A number the page raises when something outside the card changed what it offers (the
+   * subject company). Each rise reads the documents again, quietly; the first value reads nothing. */
+  refreshToken?: number;
 }
 
 // Status Badge Component
@@ -386,6 +392,173 @@ function ReuseProposalLine({
   );
 }
 
+const COMPANY_PAPER_LABELS: Record<string, string> = {
+  akta_pendirian: "Deed of establishment",
+  akta_perubahan: "Deed of amendment",
+  nib: "NIB",
+  npwp: "NPWP",
+  sk_decree: "Establishment decree",
+  sk_menhumkam: "Establishment decree",
+};
+
+/** A readable name for a company paper type; an unknown type shows its key, never nothing. */
+function companyPaperLabel(type: string | null): string {
+  if (type === null || type === "") return "Company paper";
+  return COMPANY_PAPER_LABELS[type] ?? type;
+}
+
+function companyPaperText(option: CompanyPaperOption): string {
+  return [
+    companyPaperLabel(option.company_document_type),
+    option.file_name,
+    option.fiscal_year !== null ? `FY ${option.fiscal_year}` : null,
+    option.expiry_date ? `expires ${option.expiry_date}` : null,
+  ]
+    .filter((part): part is string => !!part)
+    .join(" · ");
+}
+
+/**
+ * The papers typed on the practice's subject company, offered for a slot. Nothing is chosen for
+ * the person: with several papers the buttons wait until one is picked, and then act on that one.
+ */
+function CompanyProposalLine({
+  group,
+  cockpit,
+  canDecide,
+  decidingSlot,
+  decision,
+  onDecision,
+}: {
+  group: CompanyProposalGroup;
+  cockpit: boolean;
+  canDecide: boolean;
+  decidingSlot: number | null;
+  decision: "confirm" | "decline" | null;
+  onDecision: (
+    group: CompanyProposalGroup,
+    paper: number,
+    decision: "confirm" | "decline",
+  ) => void;
+}) {
+  const selectId = useId();
+  const [picked, setPicked] = useState("");
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+  const single = group.options.length === 1 && group.total === 1;
+  // A choice that is no longer among the options (the list was read again) is the placeholder
+  const chosen = single
+    ? group.options[0]
+    : group.options.find((o) => String(o.company_document_id) === picked);
+  const active = decidingSlot === group.slot_id;
+  const act = (choice: "confirm" | "decline") =>
+    chosen && onDecision(group, chosen.company_document_id, choice);
+  return (
+    <div
+      className={cx(
+        styles.reuse,
+        "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]",
+      )}
+      data-testid="company-proposal"
+    >
+      {single ? (
+        <span>{`Proposed by Kita · from the company file · ${companyPaperText(group.options[0])}`}</span>
+      ) : !canDecide ? (
+        <span>{`Proposed by Kita · from the company file · ${group.total} papers to pick from`}</span>
+      ) : (
+        <>
+          <label htmlFor={selectId}>
+            {"Proposed by Kita · from the company file · pick the paper"}
+          </label>
+          <select
+            id={selectId}
+            data-testid="company-paper-select"
+            className={cx(
+              styles.reuseSelect,
+              "mt-1 block w-full max-w-md rounded-md border bg-background px-2 py-1 text-xs",
+            )}
+            value={chosen ? picked : ""}
+            disabled={decidingSlot !== null}
+            onChange={(event) => setPicked(event.target.value)}
+          >
+            <option value="">Choose a paper</option>
+            {group.options.map((o) => (
+              <option
+                key={o.company_document_id}
+                value={String(o.company_document_id)}
+              >
+                {companyPaperText(o)}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+      {canDecide && !single && group.total > group.options.length && (
+        <div>{`Showing the newest ${group.options.length} of ${group.total}.`}</div>
+      )}
+      {group.amendments.length > 0 && (
+        <div data-testid="company-amendments">
+          {`Not offered, they are not the deed: ${group.amendments
+            .map(companyPaperText)
+            .join("; ")}.`}
+        </div>
+      )}
+      {canDecide && (
+        <div className={cx(styles.reuseActions, "flex flex-wrap gap-2 mt-2")}>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="company-confirm"
+            disabled={decidingSlot !== null || !chosen}
+            aria-busy={active && decision === "confirm" ? true : undefined}
+            aria-label={`${active && decision === "confirm" ? "Using" : "Use"} the company paper for ${group.label}`}
+            onClick={() => act("confirm")}
+          >
+            {active && decision === "confirm" ? "Using…" : "Use it"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="company-decline"
+            disabled={decidingSlot !== null || !chosen}
+            aria-busy={active && decision === "decline" ? true : undefined}
+            aria-label={`${active && decision === "decline" ? "Declining" : "Decline"} the company paper for ${group.label}`}
+            onClick={() => act("decline")}
+          >
+            {active && decision === "decline" ? "Declining…" : "Not this one"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Which company paper filled a verified slot; no control, the slot is not touched here. */
+function CompanyConfirmedLine({
+  slot,
+  cockpit,
+}: {
+  slot: CompanyConfirmedSlot;
+  cockpit: boolean;
+}) {
+  const named = [companyPaperLabel(slot.company_document_type), slot.file_name]
+    .filter((part): part is string => !!part)
+    .join(", ");
+  return (
+    <div
+      className={
+        cockpit
+          ? styles.reuse
+          : "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      }
+      data-testid="company-confirmed"
+    >
+      {slot.removed
+        ? "The company paper was removed."
+        : `From the company file: ${named}`}
+    </div>
+  );
+}
+
 /** The practice of the case whose result is the paper of this slot; a link to it. */
 function ComesFromLine({
   slot,
@@ -416,6 +589,8 @@ function ComesFromLine({
 }
 
 const NO_REUSE_PROPOSALS: ReuseProposal[] = [];
+const NO_COMPANY_PROPOSALS: CompanyProposalGroup[] = [];
+const NO_COMPANY_CONFIRMED: CompanyConfirmedSlot[] = [];
 const NO_WAITING_SLOTS: WaitingSlot[] = [];
 const NO_OFFERS: CardDocumentOffer[] = [];
 const NO_QUESTIONS: SituationQuestion[] = [];
@@ -800,6 +975,7 @@ export function RequiredDocumentsCard({
   cockpit = false,
   clientName,
   portalHidden = false,
+  refreshToken,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
@@ -817,6 +993,10 @@ export function RequiredDocumentsCard({
     reuseProposals: reuseProposalsOrAbsent,
     confirmReuse: confirmReuseOrAbsent,
     declineReuse: declineReuseOrAbsent,
+    companyProposals: companyProposalsOrAbsent,
+    companyConfirmed: companyConfirmedOrAbsent,
+    confirmCompanyReuse: confirmCompanyReuseOrAbsent,
+    declineCompanyReuse: declineCompanyReuseOrAbsent,
     waitingSlots: waitingSlotsOrAbsent,
     situationQuestions: situationQuestionsOrAbsent,
     answerSituation: answerSituationOrAbsent,
@@ -844,6 +1024,12 @@ export function RequiredDocumentsCard({
     typeof confirmReuseOrAbsent | undefined;
   const declineReuse = declineReuseOrAbsent as
     typeof declineReuseOrAbsent | undefined;
+  const companyProposals = companyProposalsOrAbsent ?? NO_COMPANY_PROPOSALS;
+  const companyConfirmed = companyConfirmedOrAbsent ?? NO_COMPANY_CONFIRMED;
+  const confirmCompanyReuse = confirmCompanyReuseOrAbsent as
+    typeof confirmCompanyReuseOrAbsent | undefined;
+  const declineCompanyReuse = declineCompanyReuseOrAbsent as
+    typeof declineCompanyReuseOrAbsent | undefined;
   const waitingSlots = waitingSlotsOrAbsent ?? NO_WAITING_SLOTS;
   const [decidingSlot, setDecidingSlot] = useState<number | null>(null);
   const [decision, setDecision] = useState<"confirm" | "decline" | null>(null);
@@ -875,10 +1061,52 @@ export function RequiredDocumentsCard({
       setDecision(null);
     }
   };
+  // The same one-at-a-time rule and the same wording of failures, for the company papers.
+  const decideCompany = async (
+    group: CompanyProposalGroup,
+    paper: number,
+    choice: "confirm" | "decline",
+  ) => {
+    if (reuseBusy.current || !confirmCompanyReuse || !declineCompanyReuse)
+      return;
+    reuseBusy.current = true;
+    setDecidingSlot(group.slot_id);
+    setDecision(choice);
+    try {
+      if (choice === "confirm") {
+        await confirmCompanyReuse(group, paper);
+        toast.success(
+          `${group.label}: verified with the paper on the company file`,
+        );
+      } else await declineCompanyReuse(group, paper);
+    } catch (err) {
+      toast.error(reuseErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409)
+        await refreshQuietly?.();
+    } finally {
+      reuseBusy.current = false;
+      setDecidingSlot(null);
+      setDecision(null);
+    }
+  };
+  // A change made outside the card (the subject company) reads the documents again, quietly:
+  // no spinner, no remount. The value the card first sees reads nothing.
+  const seenToken = useRef(refreshToken);
+  useEffect(() => {
+    if (refreshToken === seenToken.current) return;
+    seenToken.current = refreshToken;
+    void refreshQuietly?.();
+  }, [refreshToken, refreshQuietly]);
   // A proposal is drawn on the row of its slot, and only while that row is pending.
   // Without one, a pending slot whose paper comes out of another practice of the case
   // names that practice: a proposed paper is checked before anything is waited for.
   const slotLine = (doc: RequiredDocument) => {
+    if (doc.status === "verified") {
+      const filled = companyConfirmed.find((c) => c.slot_id === doc.id);
+      return filled ? (
+        <CompanyConfirmedLine slot={filled} cockpit={cockpit} />
+      ) : null;
+    }
     if (doc.status !== "pending") return null;
     const proposal = reuseProposals.find((p) => p.slot_id === doc.id);
     if (proposal)
@@ -890,6 +1118,20 @@ export function RequiredDocumentsCard({
           decidingSlot={decidingSlot}
           decision={decision}
           onDecision={decideReuse}
+        />
+      );
+    const company = companyProposals.find((g) => g.slot_id === doc.id);
+    if (company)
+      return (
+        <CompanyProposalLine
+          group={company}
+          cockpit={cockpit}
+          canDecide={
+            !readOnly && !!confirmCompanyReuse && !!declineCompanyReuse
+          }
+          decidingSlot={decidingSlot}
+          decision={decision}
+          onDecision={decideCompany}
         />
       );
     const waiting = waitingSlots.find((s) => s.slot_id === doc.id);

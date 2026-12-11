@@ -20,6 +20,9 @@ import {
   DocumentRequestTextCorrection,
   CardDocumentOffer,
   CardDocumentsResult,
+  CompanyConfirmedSlot,
+  CompanyPaperOption,
+  CompanyProposalGroup,
   ReuseProposal,
   ReuseProposalsResult,
   ReuseSource,
@@ -106,6 +109,89 @@ function parseReuseProposals(
 }
 
 const NO_PROPOSALS: ReuseProposal[] = [];
+const NO_COMPANY_PROPOSALS: CompanyProposalGroup[] = [];
+const NO_COMPANY_CONFIRMED: CompanyConfirmedSlot[] = [];
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function isCompanyPaperOption(entry: unknown): entry is CompanyPaperOption {
+  if (!isPlainObject(entry)) return false;
+  return (
+    positiveInteger(entry.company_document_id) &&
+    isNonEmptyString(entry.company_document_type) &&
+    (entry.file_name === null || typeof entry.file_name === "string") &&
+    (entry.fiscal_year === null || Number.isInteger(entry.fiscal_year)) &&
+    (entry.expiry_date === null || typeof entry.expiry_date === "string")
+  );
+}
+
+function isCompanyProposalGroup(entry: unknown): entry is CompanyProposalGroup {
+  if (!isPlainObject(entry)) return false;
+  const { options, amendments } = entry;
+  if (!Array.isArray(options) || !Array.isArray(amendments)) return false;
+  return (
+    positiveInteger(entry.slot_id) &&
+    isNonEmptyString(entry.document_type) &&
+    isNonEmptyString(entry.label) &&
+    positiveInteger(entry.company_id) &&
+    options.length > 0 &&
+    options.every(isCompanyPaperOption) &&
+    new Set(options.map((o) => o.company_document_id)).size ===
+      options.length &&
+    positiveInteger(entry.total) &&
+    entry.total >= options.length &&
+    amendments.every(isCompanyPaperOption)
+  );
+}
+
+/** The company proposals of a body: none if the key is absent, any entry is bad or a slot repeats. */
+function parseCompanyProposals(
+  result: ReuseProposalsResult | undefined,
+): CompanyProposalGroup[] {
+  const list: unknown = result?.company_proposals;
+  if (result?.available !== true || !Array.isArray(list))
+    return NO_COMPANY_PROPOSALS;
+  if (!list.every(isCompanyProposalGroup)) return NO_COMPANY_PROPOSALS;
+  return new Set(list.map((g) => g.slot_id)).size === list.length
+    ? list
+    : NO_COMPANY_PROPOSALS;
+}
+
+function isCompanyConfirmed(entry: unknown): entry is CompanyConfirmedSlot {
+  if (!isPlainObject(entry)) return false;
+  return (
+    positiveInteger(entry.slot_id) &&
+    isNonEmptyString(entry.document_type) &&
+    (entry.company_document_type === null ||
+      typeof entry.company_document_type === "string") &&
+    (entry.file_name === null || typeof entry.file_name === "string") &&
+    typeof entry.removed === "boolean"
+  );
+}
+
+/** The slots filled from the company file: none if the key is absent, any entry is bad or a slot repeats. */
+function parseCompanyConfirmed(
+  result: ReuseProposalsResult | undefined,
+): CompanyConfirmedSlot[] {
+  const list: unknown = result?.company_confirmed;
+  if (result?.available !== true || !Array.isArray(list))
+    return NO_COMPANY_CONFIRMED;
+  if (!list.every(isCompanyConfirmed)) return NO_COMPANY_CONFIRMED;
+  return new Set(list.map((c) => c.slot_id)).size === list.length
+    ? list
+    : NO_COMPANY_CONFIRMED;
+}
+
+/** True when the body carried the company keys, even empty: only then is the company side known. */
+function carriesCompanyKeys(result: unknown): boolean {
+  return (
+    isPlainObject(result) &&
+    (result.company_proposals !== undefined ||
+      result.company_confirmed !== undefined)
+  );
+}
 
 function isWaitingSlot(entry: unknown): entry is WaitingSlot {
   if (!isPlainObject(entry)) return false;
@@ -250,11 +336,35 @@ export function useRequiredDocuments(
   const [reuse, setReuse] = useState<{
     practiceId: number;
     proposals: ReuseProposal[];
+    companyProposals: CompanyProposalGroup[];
+    companyConfirmed: CompanyConfirmedSlot[];
+    /** Whether the last read carried the company keys. */
+    carriesCompany: boolean;
   } | null>(null);
-  const reuseProposals =
-    reuse !== null && reuse.practiceId === practiceId
-      ? reuse.proposals
-      : NO_PROPOSALS;
+  const current = reuse !== null && reuse.practiceId === practiceId;
+  const companyConfirmed = current
+    ? reuse.companyConfirmed
+    : NO_COMPANY_CONFIRMED;
+  // One line per slot, decided once here: a case proposal beats a company one, and a company
+  // proposal beats an intake one, so the card never has to choose.
+  const companyProposals = useMemo(() => {
+    if (!current) return NO_COMPANY_PROPOSALS;
+    const cased = new Set(
+      reuse.proposals.filter((p) => p.source === "case").map((p) => p.slot_id),
+    );
+    return reuse.companyProposals.filter((g) => !cased.has(g.slot_id));
+  }, [current, reuse]);
+  const reuseProposals = useMemo(() => {
+    if (!current) return NO_PROPOSALS;
+    const company = new Set(companyProposals.map((g) => g.slot_id));
+    return reuse.proposals.filter(
+      (p) => p.source === "case" || !company.has(p.slot_id),
+    );
+  }, [current, reuse, companyProposals]);
+  const reuseRef = useRef(reuse);
+  useEffect(() => {
+    reuseRef.current = reuse;
+  }, [reuse]);
   const [waits, setWaits] = useState<{
     practiceId: number;
     slots: WaitingSlot[];
@@ -333,18 +443,28 @@ export function useRequiredDocuments(
   const fetchReuseProposals = useCallback(async () => {
     if (!practiceId || livePractice.current !== practiceId) return;
     const generation = ++proposalsGeneration.current;
-    let proposals: ReuseProposal[] = [];
+    let state = {
+      proposals: NO_PROPOSALS,
+      companyProposals: NO_COMPANY_PROPOSALS,
+      companyConfirmed: NO_COMPANY_CONFIRMED,
+      carriesCompany: false,
+    };
     try {
-      proposals = parseReuseProposals(
-        await api.get<ReuseProposalsResult>(
-          `/api/crm/practices/${practiceId}/reuse-proposals`,
-        ),
+      const result = await api.get<ReuseProposalsResult>(
+        `/api/crm/practices/${practiceId}/reuse-proposals`,
       );
+      // Each list stands or falls alone: a bad company list never empties the case ones
+      state = {
+        proposals: parseReuseProposals(result),
+        companyProposals: parseCompanyProposals(result),
+        companyConfirmed: parseCompanyConfirmed(result),
+        carriesCompany: carriesCompanyKeys(result),
+      };
     } catch {
       // A failed read leaves the documents visible.
     }
     if (generation === proposalsGeneration.current)
-      setReuse({ practiceId, proposals });
+      setReuse({ practiceId, ...state });
   }, [practiceId]);
 
   // The slots whose paper comes out of another practice of the case. Same rules as the
@@ -731,7 +851,83 @@ export function useRequiredDocuments(
       if (epoch !== practiceEpoch.current) return result;
       // An older read still in flight must not overwrite this answer
       proposalsGeneration.current += 1;
-      setReuse({ practiceId, proposals: parseReuseProposals(result) });
+      const proposals = parseReuseProposals(result);
+      if (carriesCompanyKeys(result)) {
+        setReuse({
+          practiceId,
+          proposals,
+          companyProposals: parseCompanyProposals(result),
+          companyConfirmed: parseCompanyConfirmed(result),
+          carriesCompany: true,
+        });
+        return result;
+      }
+      const last = reuseRef.current;
+      if (last?.practiceId === practiceId && last.carriesCompany) {
+        // This route answers without the company keys: keeping the company lists is right for
+        // now, and the read again brings the company paper that the declined slot now offers.
+        setReuse({ ...last, proposals });
+        void fetchReuseProposals();
+      } else {
+        setReuse({
+          practiceId,
+          proposals,
+          companyProposals: NO_COMPANY_PROPOSALS,
+          companyConfirmed: NO_COMPANY_CONFIRMED,
+          carriesCompany: false,
+        });
+      }
+      return result;
+    },
+    [practiceId, fetchReuseProposals],
+  );
+
+  // Fill a slot with the company paper the person picked. Same rules as confirmReuse.
+  const confirmCompanyReuse = useCallback(
+    async (group: CompanyProposalGroup, companyDocumentId: number) => {
+      if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
+      const epoch = practiceEpoch.current;
+      const result = await api.post<ReuseProposalsResult>(
+        `/api/crm/practices/${practiceId}/company-reuse/${encodeURIComponent(group.document_type)}/confirm`,
+        {
+          company_id: group.company_id,
+          company_document_id: companyDocumentId,
+        },
+      );
+      if (epoch !== practiceEpoch.current) return result;
+      await loadPracticeDocuments(true, true);
+      if (epoch !== practiceEpoch.current) return result;
+      onDocumentsChanged?.();
+      return result;
+    },
+    [practiceId, loadPracticeDocuments, onDocumentsChanged],
+  );
+
+  // Say this company paper is not wanted for the slot; the state is the answer of the write.
+  const declineCompanyReuse = useCallback(
+    async (group: CompanyProposalGroup, companyDocumentId: number) => {
+      if (!practiceId) throw new Error("Practice ID required");
+      if (livePractice.current !== practiceId)
+        throw new Error(PRACTICE_CHANGED);
+      const epoch = practiceEpoch.current;
+      const result = await api.post<ReuseProposalsResult>(
+        `/api/crm/practices/${practiceId}/company-reuse/${encodeURIComponent(group.document_type)}/decline`,
+        {
+          company_id: group.company_id,
+          company_document_id: companyDocumentId,
+        },
+      );
+      if (epoch !== practiceEpoch.current) return result;
+      proposalsGeneration.current += 1;
+      setReuse({
+        practiceId,
+        proposals: parseReuseProposals(result),
+        companyProposals: parseCompanyProposals(result),
+        companyConfirmed: parseCompanyConfirmed(result),
+        carriesCompany: true,
+      });
       return result;
     },
     [practiceId],
@@ -830,6 +1026,10 @@ export function useRequiredDocuments(
     reuseProposals,
     confirmReuse,
     declineReuse,
+    companyProposals,
+    companyConfirmed,
+    confirmCompanyReuse,
+    declineCompanyReuse,
     waitingSlots,
     situationQuestions,
     answerSituation,

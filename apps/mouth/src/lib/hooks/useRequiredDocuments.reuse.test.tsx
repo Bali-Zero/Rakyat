@@ -457,3 +457,217 @@ describe("reuse proposals", () => {
     await waitFor(() => expect(reads()).toBe(before + 2));
   });
 });
+
+const option = (id: number, extra: Record<string, unknown> = {}) => ({
+  company_document_id: id,
+  company_document_type: "akta_pendirian",
+  file_name: `Zz deed ${id}`,
+  fiscal_year: null,
+  expiry_date: null,
+  ...extra,
+});
+const group = (slot: number, extra: Record<string, unknown> = {}) => ({
+  slot_id: slot,
+  document_type: "zz type/1",
+  label: "Zz paper",
+  company_id: 9,
+  options: [option(5), option(6)],
+  total: 2,
+  amendments: [],
+  ...extra,
+});
+const confirmed = (slot: number, extra: Record<string, unknown> = {}) => ({
+  slot_id: slot,
+  document_type: "zz type/1",
+  company_id: 9,
+  company_document_id: 5,
+  company_document_type: "akta_pendirian",
+  file_name: "Zz deed 5",
+  removed: false,
+  ...extra,
+});
+const withCompany = (
+  proposals: unknown[],
+  company_proposals: unknown,
+  company_confirmed: unknown = [],
+) => ({ available: true, proposals, company_proposals, company_confirmed });
+
+describe("company file", () => {
+  it("reads a body with no company keys as none, and does not let a bad company list touch the case proposals", async () => {
+    serve(body([proposal]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([proposal]),
+    );
+    expect(result.current.companyProposals).toEqual([]);
+    expect(result.current.companyConfirmed).toEqual([]);
+    serve(withCompany([proposal], [group(2), null], [confirmed(3)]));
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.reuseProposals).toEqual([proposal]);
+    expect(result.current.companyProposals).toEqual([]);
+    expect(result.current.companyConfirmed).toEqual([confirmed(3)]);
+  });
+  it.each([
+    ["a repeated slot", [group(2), group(2)]],
+    ["an empty options list", [group(2, { options: [] })]],
+    ["a bad option", [group(2, { options: [option(5, { file_name: 3 })] })]],
+    ["a repeated paper", [group(2, { options: [option(5), option(5)] })]],
+    ["a total below the options", [group(2, { total: 1 })]],
+    ["a bad company", [group(2, { company_id: 0 })]],
+    ["a bad amendment", [group(2, { amendments: [{}] })]],
+  ])("empties the company proposals for %s", async (_name, list) => {
+    serve(withCompany([], list));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledWith(url()));
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.companyProposals).toEqual([]);
+    serve(withCompany([], [group(2)]));
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.companyProposals).toEqual([group(2)]);
+  });
+  it("empties the confirmed list on a repeated slot, and leaves the proposals alone", async () => {
+    serve(withCompany([], [group(2)], [confirmed(3), confirmed(3)]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    expect(result.current.companyConfirmed).toEqual([]);
+  });
+  it("keeps one line per slot: the case wins over the company, the company over the intake", async () => {
+    const caseTwo = { ...proposal, slot_id: 2 };
+    const intakeThree = { ...intake, slot_id: 3 };
+    const intakeFour = { ...intake, slot_id: 4 };
+    serve(
+      withCompany([caseTwo, intakeThree, intakeFour], [group(2), group(3)]),
+    );
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([caseTwo, intakeFour]),
+    );
+    expect(result.current.companyProposals).toEqual([group(3)]);
+  });
+  it("sends the company and the paper the person picked, and reads everything again", async () => {
+    serve(withCompany([], [group(2)]));
+    apiMock.post.mockResolvedValue(withCompany([], []));
+    const changed = vi.fn();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1, onDocumentsChanged: changed }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    const count = apiMock.get.mock.calls.length;
+    await act(async () => {
+      await result.current.confirmCompanyReuse(group(2) as never, 6);
+    });
+    expect(apiMock.post).toHaveBeenCalledWith(
+      `/api/crm/practices/1/company-reuse/zz%20type%2F1/confirm`,
+      { company_id: 9, company_document_id: 6 },
+    );
+    expect(apiMock.get.mock.calls.length).toBeGreaterThan(count);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("declines the paper picked and takes the state from the answer, with no other read", async () => {
+    serve(withCompany([], [group(2)]));
+    apiMock.post.mockResolvedValue(
+      withCompany([], [group(2, { options: [option(5)], total: 1 })]),
+    );
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    const count = apiMock.get.mock.calls.length;
+    await act(async () => {
+      await result.current.declineCompanyReuse(group(2) as never, 6);
+    });
+    expect(apiMock.post).toHaveBeenCalledWith(
+      `/api/crm/practices/1/company-reuse/zz%20type%2F1/decline`,
+      { company_id: 9, company_document_id: 6 },
+    );
+    expect(apiMock.get).toHaveBeenCalledTimes(count);
+    expect(result.current.companyProposals).toEqual([
+      group(2, { options: [option(5)], total: 1 }),
+    ]);
+  });
+  it("rejects a company writer called after the hook moved", async () => {
+    serve(withCompany([], [group(2)]));
+    const { result, rerender } = renderHook(
+      ({ id }) => useRequiredDocuments({ practiceId: id }),
+      { initialProps: { id: 1 } },
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    const old = result.current.confirmCompanyReuse;
+    rerender({ id: 2 });
+    await expect(old(group(2) as never, 5)).rejects.toThrow();
+    expect(apiMock.post).not.toHaveBeenCalled();
+  });
+  // P6: the old decline route answers without the two company keys.
+  it("keeps the company lists when the old decline route answers without them, then reads again", async () => {
+    let reads = 0;
+    const slow = deferred<unknown>();
+    const next = { ...proposal, from_practice_id: 3 };
+    const later = withCompany(
+      [next],
+      [group(2, { options: [option(8)] })],
+      [confirmed(3)],
+    );
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path !== url()) return [];
+      return ++reads === 1
+        ? withCompany([proposal], [group(2)], [confirmed(3)])
+        : slow.promise;
+    });
+    apiMock.post.mockResolvedValue(body([next]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    await act(async () => {
+      await result.current.declineReuse(proposal);
+    });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(result.current.reuseProposals).toEqual([next]);
+    expect(result.current.companyProposals).toEqual([group(2)]);
+    expect(result.current.companyConfirmed).toEqual([confirmed(3)]);
+    await act(async () => {
+      slow.resolve(later);
+    });
+    expect(result.current.companyProposals).toEqual(later.company_proposals);
+  });
+  it("behaves as before when the last read had no company keys: no extra read", async () => {
+    serve(body([proposal]));
+    apiMock.post.mockResolvedValue(body([]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([proposal]),
+    );
+    const count = apiMock.get.mock.calls.length;
+    await act(async () => {
+      await result.current.declineReuse(proposal);
+    });
+    expect(apiMock.get).toHaveBeenCalledTimes(count);
+    expect(result.current.reuseProposals).toEqual([]);
+  });
+});

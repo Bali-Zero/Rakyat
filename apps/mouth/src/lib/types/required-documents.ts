@@ -101,6 +101,40 @@ export interface WaitsForResult {
 export interface ReuseProposalsResult {
   available: boolean;
   proposals: ReuseProposal[];
+  /** Absent from a backend from before the company file: read as none. */
+  company_proposals?: CompanyProposalGroup[];
+  company_confirmed?: CompanyConfirmedSlot[];
+}
+
+/** One paper typed on the practice's subject company that could answer a slot. */
+export interface CompanyPaperOption {
+  company_document_id: number;
+  company_document_type: string;
+  file_name: string | null;
+  fiscal_year: number | null;
+  expiry_date: string | null;
+}
+
+/** The company papers a person can pick from for one pending slot; none is preselected. */
+export interface CompanyProposalGroup {
+  slot_id: number;
+  document_type: string;
+  label: string;
+  company_id: number;
+  /** Newest first, capped; `total` is the real count. */
+  options: CompanyPaperOption[];
+  total: number;
+  /** Listed beside the deed and never pickable: they are not the deed. */
+  amendments: CompanyPaperOption[];
+}
+
+/** A verified slot that was filled from a company paper; `removed` says the paper is gone. */
+export interface CompanyConfirmedSlot {
+  slot_id: number;
+  document_type: string;
+  company_document_type: string | null;
+  file_name: string | null;
+  removed: boolean;
 }
 
 export interface CardDocumentsResult {

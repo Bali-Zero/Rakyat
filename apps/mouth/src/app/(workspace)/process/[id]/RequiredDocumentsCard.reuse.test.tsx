@@ -315,3 +315,371 @@ describe.each([
     },
   );
 });
+
+const companyUrl = (slot: number, action: "confirm" | "decline") =>
+  `/api/crm/practices/1/company-reuse/zz_${slot}/${action}`;
+const paper = (id: number, extra: Record<string, unknown> = {}) => ({
+  company_document_id: id,
+  company_document_type: "akta_pendirian",
+  file_name: `Zz deed ${id}`,
+  fiscal_year: null,
+  expiry_date: null,
+  ...extra,
+});
+const companyGroup = (slot = 1, extra: Record<string, unknown> = {}) => ({
+  slot_id: slot,
+  document_type: `zz_${slot}`,
+  label: `Zz paper ${slot}`,
+  company_id: 9,
+  options: [paper(5), paper(6)],
+  total: 2,
+  amendments: [],
+  ...extra,
+});
+const filled = (slot = 1, extra: Record<string, unknown> = {}) => ({
+  slot_id: slot,
+  document_type: `zz_${slot}`,
+  company_document_type: "akta_pendirian",
+  file_name: "Zz deed 5",
+  removed: false,
+  ...extra,
+});
+function serveCompany(
+  docs: RequiredDocument[],
+  company: unknown[],
+  confirmed: unknown[] = [],
+  proposals: ReuseProposal[] = [],
+) {
+  apiMock.get.mockImplementation(async (url: string) =>
+    url === docsUrl
+      ? docs
+      : url === reuseUrl
+        ? {
+            available: true,
+            proposals,
+            company_proposals: company,
+            company_confirmed: confirmed,
+          }
+        : [],
+  );
+}
+
+describe.each([
+  ["cockpit", true],
+  ["classic", false],
+] as const)("company file in %s", (_look, cockpit) => {
+  const mount = (readOnly = false, refreshToken?: number) =>
+    render(
+      <RequiredDocumentsCard
+        practiceId={1}
+        cockpit={cockpit}
+        readOnly={readOnly}
+        staffUpload
+        refreshToken={refreshToken}
+      />,
+    );
+  const select = () =>
+    screen.getByLabelText(/pick the paper/) as HTMLSelectElement;
+  const use = () => screen.getByTestId("company-confirm") as HTMLButtonElement;
+  const decline = () =>
+    screen.getByTestId("company-decline") as HTMLButtonElement;
+
+  it("shows one paper as a line with Use it and Not this one, acting on that paper", async () => {
+    serveCompany([doc()], [companyGroup(1, { options: [paper(5)], total: 1 })]);
+    apiMock.post.mockResolvedValue({ available: true, proposals: [] });
+    mount();
+    const line = await screen.findByTestId("company-proposal");
+    expect(line.textContent).toContain(
+      "Proposed by Kita · from the company file · Deed of establishment · Zz deed 5",
+    );
+    expect(screen.queryByTestId("company-paper-select")).toBeNull();
+    expect(use().disabled).toBe(false);
+    fireEvent.click(use());
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith(companyUrl(1, "confirm"), {
+        company_id: 9,
+        company_document_id: 5,
+      }),
+    );
+  });
+  it("preselects nothing among several papers and keeps both buttons off until one is picked", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    mount();
+    await screen.findByTestId("company-proposal");
+    expect(select().value).toBe("");
+    expect(use().disabled).toBe(true);
+    expect(decline().disabled).toBe(true);
+    fireEvent.click(use());
+    expect(apiMock.post).not.toHaveBeenCalled();
+    fireEvent.change(select(), { target: { value: "6" } });
+    expect(use().disabled).toBe(false);
+    expect(decline().disabled).toBe(false);
+  });
+  it("confirms the paper picked, not the first one", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    apiMock.post.mockResolvedValue({ available: true, proposals: [] });
+    mount();
+    await screen.findByTestId("company-proposal");
+    fireEvent.change(select(), { target: { value: "6" } });
+    fireEvent.click(use());
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith(companyUrl(1, "confirm"), {
+        company_id: 9,
+        company_document_id: 6,
+      }),
+    );
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalled());
+  });
+  it("declines the paper picked and takes the new state from the answer", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    apiMock.post.mockResolvedValue({
+      available: true,
+      proposals: [],
+      company_proposals: [companyGroup(1, { options: [paper(5)], total: 1 })],
+      company_confirmed: [],
+    });
+    mount();
+    await screen.findByTestId("company-proposal");
+    const before = reads(reuseUrl);
+    fireEvent.change(select(), { target: { value: "6" } });
+    fireEvent.click(decline());
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith(companyUrl(1, "decline"), {
+        company_id: 9,
+        company_document_id: 6,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("company-proposal").textContent).toContain(
+        "Zz deed 5",
+      ),
+    );
+    expect(screen.queryByTestId("company-paper-select")).toBeNull();
+    expect(reads(reuseUrl)).toBe(before);
+  });
+  it("shows the year and expiry in an option, a raw key for an unknown type, and the count when capped", async () => {
+    serveCompany(
+      [doc()],
+      [
+        companyGroup(1, {
+          options: [
+            paper(5, { fiscal_year: 2025, expiry_date: "2027-03-01" }),
+            paper(6, { company_document_type: "zz_unknown", file_name: null }),
+          ],
+          total: 7,
+        }),
+      ],
+    );
+    mount();
+    await screen.findByTestId("company-proposal");
+    const options = Array.from(select().options).map((o) => o.textContent);
+    expect(options).toEqual([
+      "Choose a paper",
+      "Deed of establishment · Zz deed 5 · FY 2025 · expires 2027-03-01",
+      "zz_unknown",
+    ]);
+    expect(screen.getByTestId("company-proposal").textContent).toContain(
+      "Showing the newest 2 of 7.",
+    );
+  });
+  it("names the amendments in a note and does not let them be chosen", async () => {
+    serveCompany(
+      [doc()],
+      [
+        companyGroup(1, {
+          amendments: [
+            paper(8, {
+              company_document_type: "akta_perubahan",
+              file_name: "Zz amendment",
+            }),
+          ],
+        }),
+      ],
+    );
+    mount();
+    await screen.findByTestId("company-proposal");
+    expect(screen.getByTestId("company-amendments").textContent).toContain(
+      "Zz amendment",
+    );
+    expect(Array.from(select().options).some((o) => o.value === "8")).toBe(
+      false,
+    );
+  });
+  it("falls back to the placeholder when the picked paper is no longer offered", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    mount();
+    await screen.findByTestId("company-proposal");
+    fireEvent.change(select(), { target: { value: "6" } });
+    expect(use().disabled).toBe(false);
+    serveCompany([doc()], [companyGroup(1, { options: [paper(5), paper(7)] })]);
+    apiMock.post.mockRejectedValue(
+      new ApiError("Conflict", 409, {
+        detail: { code: "proposal_changed", message: "changed" },
+      }),
+    );
+    fireEvent.click(use());
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(Array.from(select().options).some((o) => o.value === "7")).toBe(
+        true,
+      ),
+    );
+    expect(select().value).toBe("");
+    expect(use().disabled).toBe(true);
+  });
+  it("reads again quietly after a 409 and retries nothing", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    apiMock.post.mockRejectedValue(
+      new ApiError("Conflict", 409, {
+        detail: { code: "proposal_changed", message: "changed" },
+      }),
+    );
+    mount();
+    await screen.findByTestId("company-proposal");
+    const before = reads(docsUrl);
+    fireEvent.change(select(), { target: { value: "5" } });
+    fireEvent.click(use());
+    await waitFor(() => expect(reads(docsUrl)).toBe(before + 1));
+    expect(apiMock.post).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(
+      "This proposal changed. Look again.",
+    );
+  });
+  it("posts once for two presses made before the card draws again", async () => {
+    serveCompany([doc()], [companyGroup(1, { options: [paper(5)], total: 1 })]);
+    apiMock.post.mockReturnValue(new Promise(() => {}));
+    mount();
+    await screen.findByTestId("company-proposal");
+    fireEvent.click(use());
+    fireEvent.click(decline());
+    expect(apiMock.post).toHaveBeenCalledTimes(1);
+  });
+  it("draws only the company line when an intake paper is proposed for the same slot", async () => {
+    serveCompany(
+      [doc(), doc(2)],
+      [companyGroup(1, { options: [paper(5)], total: 1 })],
+      [],
+      [
+        {
+          ...proposal(1),
+          source: "whatsapp",
+          from_practice_id: 0,
+          document_id: 7,
+          from_service: null,
+        },
+        {
+          ...proposal(2),
+          source: "whatsapp",
+          from_practice_id: 0,
+          document_id: 8,
+          from_service: null,
+        },
+      ],
+    );
+    mount();
+    await screen.findByTestId("company-proposal");
+    const lines = screen.getAllByTestId("reuse-proposal");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].textContent).toContain("WhatsApp");
+  });
+  it("names the paper of a verified slot, with no comma when the file has no name", async () => {
+    serveCompany(
+      [doc(1, "verified"), doc(2, "verified")],
+      [],
+      [filled(1), filled(2, { file_name: null })],
+    );
+    mount();
+    const lines = await screen.findAllByTestId("company-confirmed");
+    expect(lines.map((l) => l.textContent)).toEqual([
+      "From the company file: Deed of establishment, Zz deed 5",
+      "From the company file: Deed of establishment",
+    ]);
+    expect(within(lines[0]).queryAllByRole("button")).toHaveLength(0);
+  });
+  it("says the company paper was removed, and not a stale name", async () => {
+    serveCompany([doc(1, "verified")], [], [filled(1, { removed: true })]);
+    mount();
+    const line = await screen.findByTestId("company-confirmed");
+    expect(line.textContent).toBe("The company paper was removed.");
+  });
+  it("draws no company line on a verified slot that is not listed, nor on a pending one's confirmed entry", async () => {
+    serveCompany([doc(1, "verified"), doc(2)], [], [filled(2)]);
+    mount();
+    await waitFor(() => expect(reads(reuseUrl)).toBeGreaterThan(0));
+    await screen.findByText("Zz paper 1");
+    expect(screen.queryByTestId("company-confirmed")).toBeNull();
+  });
+  it("gives a reader one paper by name and no control", async () => {
+    serveCompany([doc()], [companyGroup(1, { options: [paper(5)], total: 1 })]);
+    mount(true);
+    const line = await screen.findByTestId("company-proposal");
+    expect(line.textContent).toContain(
+      "Proposed by Kita · from the company file · Deed of establishment · Zz deed 5",
+    );
+    expect(screen.queryByTestId("company-paper-select")).toBeNull();
+    expect(within(line).queryAllByRole("button")).toHaveLength(0);
+  });
+  it("tells a reader only how many papers there are when there are several", async () => {
+    serveCompany([doc()], [companyGroup(1, { total: 7 })]);
+    mount(true);
+    const line = await screen.findByTestId("company-proposal");
+    expect(line.textContent).toBe(
+      "Proposed by Kita · from the company file · 7 papers to pick from",
+    );
+    expect(line.textContent).not.toContain("Zz deed");
+    expect(line.textContent).not.toContain("Showing the newest");
+    expect(screen.queryByTestId("company-paper-select")).toBeNull();
+    expect(within(line).queryAllByRole("button")).toHaveLength(0);
+  });
+  it.each([
+    ["akta_pendirian", "Deed of establishment"],
+    ["akta_perubahan", "Deed of amendment"],
+    ["nib", "NIB"],
+    ["npwp", "NPWP"],
+    ["sk_decree", "Establishment decree"],
+    ["sk_menhumkam", "Establishment decree"],
+  ])("labels the paper type %s as %s", async (type, label) => {
+    serveCompany(
+      [doc()],
+      [
+        companyGroup(1, {
+          options: [paper(5, { company_document_type: type, file_name: null })],
+          total: 1,
+        }),
+      ],
+    );
+    mount();
+    const line = await screen.findByTestId("company-proposal");
+    expect(line.textContent).toContain(`from the company file · ${label}`);
+    expect(line.textContent).not.toContain(type === "nib" ? "zzz" : type);
+  });
+  it("reads the documents again, quietly, each time the token rises, and not at first", async () => {
+    serveCompany([doc()], [companyGroup()]);
+    const view = mount(false, 0);
+    await screen.findByTestId("company-proposal");
+    await act(async () => {});
+    const first = reads(docsUrl);
+    expect(first).toBe(1);
+    const again = (token: number) =>
+      view.rerender(
+        <RequiredDocumentsCard
+          practiceId={1}
+          cockpit={cockpit}
+          staffUpload
+          refreshToken={token}
+        />,
+      );
+    again(0);
+    await act(async () => {});
+    expect(reads(docsUrl)).toBe(first);
+    again(1);
+    await waitFor(() => expect(reads(docsUrl)).toBe(first + 1));
+    // the rows stay drawn: no spinner replaces them
+    expect(screen.getByTestId("company-proposal")).toBeTruthy();
+    again(1);
+    await act(async () => {});
+    expect(reads(docsUrl)).toBe(first + 1);
+    again(2);
+    await waitFor(() => expect(reads(docsUrl)).toBe(first + 2));
+  });
+});
