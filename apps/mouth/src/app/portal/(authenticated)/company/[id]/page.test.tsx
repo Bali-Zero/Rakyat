@@ -131,6 +131,69 @@ describe("CompanyDetailPage (WS3 day pass)", () => {
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
+  it("lists tied items under Licenses and untied ones under their own heading", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [
+        {
+          ...COMPANY.licenses[0],
+          id: "t1",
+          name: "Tied Permit",
+          tied_to_company: true,
+        },
+        {
+          ...COMPANY.licenses[1],
+          id: "u1",
+          name: "Untied Permit",
+          tied_to_company: false,
+        },
+      ],
+    });
+    render(<CompanyDetailPage />);
+    const licenses = await screen.findByText("Licenses");
+    const untied = await screen.findByText("Not yet tied to a company");
+    const tiedCard = screen.getByText("Tied Permit");
+    const untiedCard = screen.getByText("Untied Permit");
+    const after = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(licenses, tiedCard)).toBe(true);
+    expect(after(tiedCard, untied)).toBe(true);
+    expect(after(untied, untiedCard)).toBe(true);
+  });
+
+  it("draws no Licenses block when every item is untied", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [{ ...COMPANY.licenses[0], tied_to_company: false }],
+    });
+    render(<CompanyDetailPage />);
+    expect(
+      await screen.findByText("Not yet tied to a company"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Licenses")).not.toBeInTheDocument();
+  });
+
+  it("draws no second heading when every item is tied", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [{ ...COMPANY.licenses[0], tied_to_company: true }],
+    });
+    render(<CompanyDetailPage />);
+    expect(await screen.findByText("Licenses")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Not yet tied to a company"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps an item without the key under Licenses (older backend)", async () => {
+    await renderLoaded();
+    expect(await screen.findByText("Licenses")).toBeInTheDocument();
+    expect(screen.getByText("NIB License")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Not yet tied to a company"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the not-found empty state for a missing company", async () => {
     mockGetCompanyDetail.mockResolvedValue(null);
     render(<CompanyDetailPage />);

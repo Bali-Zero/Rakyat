@@ -30,6 +30,11 @@ _OBLIGATION_TYPES = {
     "year": "Annual Filing",
 }
 
+# A company page lists the practices whose subject is that company and those with no subject yet.
+# The join and the predicate are shared by the three company-page reads; $2 is the company.
+_COMPANY_SCOPE_JOIN = "LEFT JOIN practice_subject_company psc ON psc.practice_id = p.id"
+_COMPANY_SCOPE_WHERE = "(psc.company_id = $2 OR psc.company_id IS NULL)"
+
 _OFFICER_ROLES = frozenset({"director", "commissioner", "president_director"})
 
 # Practice statuses that mean the client actually obtained the permit. The
@@ -808,31 +813,37 @@ class PortalDashboardMixin:
             # Get company practices (licenses, registrations)
             try:
                 practices = await conn.fetch(
-                    """
+                    f"""
                     SELECT p.id, pt.code, pt.name, p.status, p.expiry_date,
-                           p.completion_date
+                           p.completion_date, (psc.company_id IS NOT NULL) AS tied_to_company
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
+                    {_COMPANY_SCOPE_JOIN}
                     WHERE p.client_id = $1
                     AND pt.category = 'company'
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+                    AND {_COMPANY_SCOPE_WHERE}
                     ORDER BY p.expiry_date ASC NULLS LAST
                     """,
                     client_id,
+                    company_id,
                 )
             except Exception as e:
                 if self._is_undefined_column_error(e):
                     practices = await conn.fetch(
-                        """
+                        f"""
                         SELECT p.id, pt.code, pt.name, p.status, p.expiry_date,
-                               p.completion_date
+                               p.completion_date, (psc.company_id IS NOT NULL) AS tied_to_company
                         FROM practices p
                         JOIN practice_types pt ON pt.id = p.practice_type_id
+                        {_COMPANY_SCOPE_JOIN}
                         WHERE p.client_id = $1
                         AND pt.category = 'company'
+                        AND {_COMPANY_SCOPE_WHERE}
                         ORDER BY p.expiry_date ASC NULLS LAST
                         """,
                         client_id,
+                        company_id,
                     )
                 else:
                     raise
@@ -844,12 +855,15 @@ class PortalDashboardMixin:
                 FROM documents d
                 JOIN practices p ON p.id = d.practice_id
                 JOIN practice_types pt ON pt.id = p.practice_type_id
+                {_COMPANY_SCOPE_JOIN}
                 WHERE p.client_id = $1
                 AND pt.category = 'company'
                 AND {document_visibility_clause("d")}
+                AND {_COMPANY_SCOPE_WHERE}
                 ORDER BY d.created_at DESC
                 """,
                 client_id,
+                company_id,
             )
 
             # Get all directors/shareholders linked to this company
@@ -910,6 +924,7 @@ class PortalDashboardMixin:
                         "name": p["name"],
                         "status": p["status"],
                         "expiry_date": p["expiry_date"].isoformat() if p["expiry_date"] else None,
+                        "tied_to_company": p["tied_to_company"],
                     }
                     for p in practices
                 ],

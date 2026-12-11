@@ -1,0 +1,193 @@
+"""B2-5: the company page of the portal lists the practices of its own company, on a CI-built database (the real
+tables and constraints). Every name is invented."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from backend.services.portal.portal_service import PortalService
+from backend.tests.db.conftest import _DEFAULT_DB_URL as _DB_URL
+
+CTX = {"email": "person.one@example.test"}
+
+
+class Pool:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self.conn
+
+    async def __aexit__(self, *args):
+        pass
+
+
+def svc(conn) -> PortalService:
+    return PortalService(Pool(conn))
+
+
+@pytest_asyncio.fixture
+async def world(db_tx):
+    """Production has practices.client_visible; the CI-built schema lacks it, so it is added to the throwaway
+    database outside the rolled-back transaction."""
+    admin = await asyncpg.connect(_DB_URL)
+    try:
+        await admin.execute(
+            "ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible BOOLEAN DEFAULT TRUE"
+        )
+    finally:
+        await admin.close()
+    return db_tx
+
+
+async def client(c, name) -> int:
+    return await c.fetchval("INSERT INTO clients (full_name) VALUES ($1) RETURNING id", name)
+
+
+async def company(c, name) -> int:
+    return await c.fetchval(
+        "INSERT INTO companies (company_name, company_type, status, custom_fields) "
+        "VALUES ($1, 'PT PMA', 'active', $2::jsonb) RETURNING id",
+        name,
+        json.dumps({}),
+    )
+
+
+async def link(c, client_id, company_id, end_date=None) -> None:
+    await c.execute(
+        "INSERT INTO client_company_links (client_id, company_id, status, end_date, is_primary) "
+        "VALUES ($1, $2, 'active', $3, false)",
+        client_id,
+        company_id,
+        end_date,
+    )
+
+
+async def practice(c, client_id, subject=None, visible=True) -> int:
+    pid = await c.fetchval(
+        "INSERT INTO practices (client_id, practice_type_id, status, client_visible) "
+        "VALUES ($1, (SELECT id FROM practice_types WHERE category = 'company' ORDER BY id LIMIT 1), "
+        "'in_progress', $2) RETURNING id",
+        client_id,
+        visible,
+    )
+    if subject is not None:
+        await set_subject(c, pid, subject)
+    return pid
+
+
+async def set_subject(c, practice_id, company_id) -> None:
+    await c.execute(
+        "INSERT INTO practice_subject_company (practice_id, company_id, set_by) VALUES ($1, $2, 'zz@example.test') "
+        "ON CONFLICT (practice_id) DO UPDATE SET company_id = EXCLUDED.company_id",
+        practice_id,
+        company_id,
+    )
+
+
+async def document(
+    c, client_id, practice_id, name, *, archived=False, visible=True, deleted=False
+) -> int:
+    return await c.fetchval(
+        "INSERT INTO documents (client_id, practice_id, document_type, file_name, is_archived, client_visible, "
+        "deleted_at, file_url) VALUES ($1, $2, 'permit', $3, $4, $5, "
+        "CASE WHEN $6 THEN now() ELSE NULL END, 'https://files.example.test/x') RETURNING id",
+        client_id,
+        practice_id,
+        name,
+        archived,
+        visible,
+        deleted,
+    )
+
+
+async def page(c, client_id, company_id) -> dict:
+    return await svc(c).get_company_detail(
+        client_id, company_id, current_user={"client_id": client_id, **CTX}
+    )
+
+
+def licenses(result) -> dict[int, bool]:
+    return {row["id"]: row["tied_to_company"] for row in result["licenses"]}
+
+
+def doc_names(result) -> set[str]:
+    return {row["name"] for row in result["documents"]}
+
+
+@pytest.mark.asyncio
+async def test_each_company_page_lists_its_own_practices_and_the_untied_ones(world):
+    c = world
+    one, two = await client(c, "Test Client One"), await client(c, "Test Client Two")
+    a, b = await company(c, "PT Alpha Example"), await company(c, "PT Beta Example")
+    for cl, co in ((one, a), (one, b), (two, a)):
+        await link(c, cl, co)
+    p1 = await practice(c, one, subject=a)
+    p2 = await practice(c, one, subject=b)
+    p3 = await practice(c, one)
+    p4 = await practice(c, one, subject=a, visible=False)
+    p5 = await practice(c, two, subject=a)
+
+    assert licenses(await page(c, one, a)) == {p1: True, p3: False}
+    assert licenses(await page(c, one, b)) == {p2: True, p3: False}
+    assert licenses(await page(c, two, a)) == {p5: True}
+    assert p4 not in licenses(await page(c, one, a))
+
+
+@pytest.mark.asyncio
+async def test_documents_follow_the_scope_and_keep_their_own_visibility(world):
+    c = world
+    one = await client(c, "Test Client One")
+    a, b = await company(c, "PT Alpha Example"), await company(c, "PT Beta Example")
+    await link(c, one, a)
+    await link(c, one, b)
+    p1 = await practice(c, one, subject=a)
+    p2 = await practice(c, one, subject=b)
+    p3 = await practice(c, one)
+    await document(c, one, p1, "p1-visible.pdf")
+    await document(c, one, p1, "p1-hidden.pdf", visible=False)
+    await document(c, one, p1, "p1-archived.pdf", archived=True)
+    await document(c, one, p1, "p1-deleted.pdf", deleted=True)
+    await document(c, one, p2, "p2-visible.pdf")
+    await document(c, one, p3, "p3-visible.pdf")
+    await document(c, one, p3, "p3-hidden.pdf", visible=False)
+
+    assert doc_names(await page(c, one, a)) == {"p1-visible.pdf", "p3-visible.pdf"}
+    assert doc_names(await page(c, one, b)) == {"p2-visible.pdf", "p3-visible.pdf"}
+
+
+@pytest.mark.asyncio
+async def test_an_ended_link_still_refuses_the_page(world):
+    c = world
+    one = await client(c, "Test Client One")
+    a = await company(c, "PT Alpha Example")
+    await link(c, one, a, end_date=date(2026, 1, 1))
+    await practice(c, one, subject=a)
+
+    with pytest.raises(ValueError):
+        await page(c, one, a)
+
+
+@pytest.mark.asyncio
+async def test_changing_the_subject_moves_the_practice_between_pages(world):
+    c = world
+    one = await client(c, "Test Client One")
+    a, b = await company(c, "PT Alpha Example"), await company(c, "PT Beta Example")
+    await link(c, one, a)
+    await link(c, one, b)
+    p1 = await practice(c, one, subject=a)
+    assert licenses(await page(c, one, a)) == {p1: True}
+    assert licenses(await page(c, one, b)) == {}
+
+    await set_subject(c, p1, b)
+
+    assert licenses(await page(c, one, a)) == {}
+    assert licenses(await page(c, one, b)) == {p1: True}
