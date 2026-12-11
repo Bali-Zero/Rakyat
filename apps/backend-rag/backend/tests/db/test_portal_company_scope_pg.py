@@ -14,7 +14,6 @@ from backend.services.portal.portal_service import PortalService
 from backend.tests.db.conftest import _DEFAULT_DB_URL as _DB_URL
 
 CTX = {"email": "person.one@example.test"}
-LICENSE_CODE = "company_setup_pma"
 
 
 class Pool:
