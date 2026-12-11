@@ -24,6 +24,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.portal import tax_calendar
 from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
 
@@ -59,7 +60,8 @@ CREATE TABLE companies (
     nib text,
     npwp_company text,
     kbli_code text,
-    status text
+    status text,
+    custom_fields jsonb
 );
 CREATE TABLE client_company_links (
     id serial PRIMARY KEY,
@@ -68,7 +70,7 @@ CREATE TABLE client_company_links (
     role text,
     is_primary boolean NOT NULL DEFAULT false,
     ownership_percentage numeric,
-    status text NOT NULL DEFAULT 'active',
+    status text DEFAULT 'active',
     end_date date,
     created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -76,7 +78,9 @@ CREATE TABLE practice_types (id serial PRIMARY KEY, category text);
 CREATE TABLE practices (
     id serial PRIMARY KEY,
     client_id integer NOT NULL,
-    practice_type_id integer
+    practice_type_id integer,
+    status text,
+    client_visible boolean
 );
 """
 
@@ -106,7 +110,7 @@ def service(pool: asyncpg.Pool) -> PortalService:
 
 
 async def _link(
-    pool: asyncpg.Pool, status: str, end_date: date | None, *, client: int = _CLIENT
+    pool: asyncpg.Pool, status: str | None, end_date: date | None, *, client: int = _CLIENT
 ) -> None:
     async with pool.acquire() as c:
         company = await c.fetchval(
@@ -122,13 +126,23 @@ async def _link(
         )
 
 
-async def _practice(pool: asyncpg.Pool, category: str) -> None:
+async def _practice(
+    pool: asyncpg.Pool,
+    category: str,
+    status: str | None = "in_progress",
+    visible: bool | None = True,
+) -> None:
     async with pool.acquire() as c:
         kind = await c.fetchval(
             "INSERT INTO practice_types (category) VALUES ($1) RETURNING id", category
         )
         await c.execute(
-            "INSERT INTO practices (client_id, practice_type_id) VALUES ($1, $2)", _CLIENT, kind
+            "INSERT INTO practices (client_id, practice_type_id, status, client_visible) "
+            "VALUES ($1, $2, $3, $4)",
+            _CLIENT,
+            kind,
+            status,
+            visible,
         )
 
 
@@ -270,3 +284,80 @@ async def test_a_query_that_fails_still_shows_the_calendar() -> None:
     conn.fetchval.side_effect = asyncpg.PostgresError("the query failed")
 
     assert await PortalService(AsyncMock())._has_tax_footprint(conn, _CLIENT) is True
+
+
+# ---------------------------------------------------------------- B3-11: the footprint of the portal's dates
+
+
+@pytest.mark.asyncio
+async def test_a_link_with_no_status_is_a_footprint(
+    service: PortalService, pool: asyncpg.Pool
+) -> None:
+    """The link test is null-safe, as ACTIVE_LINK_SQL: a NULL status is live."""
+    await _link(pool, None, None)
+
+    assert await _footprint(service, pool) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["cancelled", "canceled"])
+async def test_a_cancelled_tax_practice_alone_is_no_footprint(
+    service: PortalService, pool: asyncpg.Pool, status: str
+) -> None:
+    await _practice(pool, "tax_monthly", status=status)
+
+    assert await _footprint(service, pool) is False
+
+
+@pytest.mark.asyncio
+async def test_a_tax_practice_hidden_from_the_client_alone_is_no_footprint(
+    service: PortalService, pool: asyncpg.Pool
+) -> None:
+    await _practice(pool, "tax_monthly", visible=False)
+
+    assert await _footprint(service, pool) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "category", ["tax", "tax_annual", "tax_monthly", "tax_monthly_bundled", "tax_standalone"]
+)
+async def test_each_of_the_five_tax_categories_is_a_footprint(
+    service: PortalService, pool: asyncpg.Pool, category: str
+) -> None:
+    await _practice(pool, category, status=None, visible=None)
+
+    assert await _footprint(service, pool) is True
+
+
+@pytest.mark.asyncio
+async def test_a_completed_tax_practice_is_still_a_footprint(
+    service: PortalService, pool: asyncpg.Pool
+) -> None:
+    await _practice(pool, "tax_annual", status="completed")
+
+    assert await _footprint(service, pool) is True
+
+
+@pytest.mark.asyncio
+async def test_the_date_reader_takes_a_link_with_no_status_as_live(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The REAL company query of the date reader, against a nullable link: the company's own dates, not the
+    personal fallback (which is what a strict `status = 'active'` would give)."""
+    await _link(pool, None, None)
+    duty = {
+        "unit": "month",
+        "opens": "period_end",
+        "look_back": 3,
+        "rule_ids": ["pph25_installment"],
+    }
+    monkeypatch.setattr(tax_calendar, "_duties", AsyncMock(return_value={"monthly_tax": duty}))
+    monkeypatch.setattr(tax_calendar, "_live_claims", AsyncMock(return_value=[]))
+    monkeypatch.setattr(tax_calendar, "_decisions", AsyncMock(return_value={}))
+
+    async with pool.acquire() as conn:
+        rows = await tax_calendar.portal_tax_dates(conn, _CLIENT, date(2026, 12, 9))
+
+    assert [r["rule_id"] for r in rows] == ["pph25_installment"]
+    assert rows[0]["company_id"] is not None and rows[0]["rule_id"] != tax_calendar.PERSONAL_RULE

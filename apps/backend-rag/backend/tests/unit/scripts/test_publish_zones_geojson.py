@@ -4,7 +4,6 @@ import hashlib
 import json
 import random
 
-import orjson
 import pytest
 
 from backend.scripts import publish_zones_geojson as cli
@@ -51,7 +50,8 @@ def feature(**props_over) -> dict:
 
 
 def collection(*features) -> bytes:
-    return orjson.dumps({"type": "FeatureCollection", "features": list(features)})
+    collection = {"type": "FeatureCollection", "features": list(features)}
+    return json.dumps(collection, separators=(",", ":")).encode()
 
 
 def with_geometry(geometry: dict) -> dict:
@@ -168,7 +168,7 @@ def test_build_applies_the_geometry_table(geometry, expected):
 
 def test_dropped_rings_leave_the_rest_of_the_geometry_untouched():
     build = build_zones_geojson([row(1, geometry=multi([RING], [SEGMENT], [RING, COLLINEAR]))])
-    geometry = orjson.loads(build.body)["features"][0]["geometry"]
+    geometry = json.loads(build.body)["features"][0]["geometry"]
     assert geometry == {"type": "MultiPolygon", "coordinates": [[RING], [RING]]}
 
 

@@ -78,6 +78,14 @@
   font-size: 13px;
 }
 
+/* The link to the client page, drawn like the links of the group strip. */
+.link {
+  color: var(--bz-copper-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.line a:focus-visible,
 .line button:focus-visible {
   outline: 2px solid var(--bz-border-accent);
   outline-offset: 2px;
