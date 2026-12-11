@@ -44,7 +44,9 @@ import {
   Send,
   MessageCircle,
   Users,
+  Search,
 } from "lucide-react";
+import ChatSearch from "@/components/portal/ChatSearch";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -91,6 +93,11 @@ export default function ChatPage() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchActiveId, setSearchActiveId] = useState<string | null>(null);
+  const [searchMatches, setSearchMatches] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [offset, setOffset] = useState(0);
   const [newMessage, setNewMessage] = useState("");
   const [activeThread, setActiveThread] = useState<number | null>(null);
@@ -577,10 +584,31 @@ export default function ChatPage() {
             className="flex items-center gap-2 text-sm"
             style={{ color: "var(--bz-text-2)" }}
           >
+            <button
+              type="button"
+              aria-label="Search messages"
+              aria-expanded={searchOpen}
+              data-testid="chat-search-toggle"
+              onClick={() => setSearchOpen((v) => !v)}
+              className="p-1.5 rounded-full hover:bg-[var(--bz-card)]"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <Users className="w-4 h-4" />
             <span>Bali Zero Team</span>
           </div>
         </div>
+        {searchOpen && (
+          <ChatSearch
+            messages={filteredMessages.filter((m) => !m.isSystem)}
+            canLoadMore={hasMore}
+            onChange={(id, ids) => {
+              setSearchActiveId(id);
+              setSearchMatches(ids);
+            }}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
         {unreadCount > 0 && (
           <div className="mt-2 flex items-center gap-2">
             <div
@@ -726,6 +754,13 @@ export default function ChatPage() {
                         i === 0 || !isSameSender(dateMessages[i - 1], message)
                       }
                       onRetry={handleRetry}
+                      searchState={
+                        searchActiveId === message.id
+                          ? "active"
+                          : searchMatches.has(message.id)
+                            ? "match"
+                            : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -796,13 +831,22 @@ function MessageBubble({
   formatTime,
   startsGroup,
   onRetry,
+  searchState,
 }: {
   message: ChatMessage;
+  /** "match" = contains the search query; "active" = the result in focus. */
+  searchState?: "match" | "active";
   formatTime: (date: string) => string;
   /** First of a run from the same sender: gets avatar, name and tail. */
   startsGroup: boolean;
   onRetry: (message: ChatMessage) => void;
 }) {
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (searchState === "active") {
+      bubbleRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [searchState]);
   const isFromTeam = message.direction === "team_to_client";
   const isUnread = isFromTeam && !message.readAt;
   const failed = message.localStatus === "failed";
@@ -835,7 +879,10 @@ function MessageBubble({
 
   return (
     <div
+      ref={bubbleRef}
       data-testid="portal-message"
+      data-message-id={message.id}
+      data-search={searchState}
       data-starts-group={startsGroup ? "true" : "false"}
       className={cn(
         "flex gap-2 first:mt-0",
@@ -873,6 +920,10 @@ function MessageBubble({
             isFromTeam && "border",
             startsGroup && (isFromTeam ? "rounded-tl-sm" : "rounded-tr-sm"),
             message.localStatus === "sending" && "opacity-80",
+            searchState === "match" &&
+              "ring-1 ring-[var(--bz-copper)] ring-offset-1",
+            searchState === "active" &&
+              "ring-2 ring-[var(--bz-copper)] ring-offset-2",
           )}
           style={
             isFromTeam
