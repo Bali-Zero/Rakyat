@@ -44,9 +44,17 @@ import {
   Send,
   MessageCircle,
   Users,
+  Pin,
   Search,
 } from "lucide-react";
 import ChatSearch from "@/components/portal/ChatSearch";
+import PinnedBar from "@/components/portal/PinnedBar";
+import {
+  loadPins,
+  savePins,
+  togglePin,
+  type PinnedRef,
+} from "@/lib/portal/pinnedMessages";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -93,6 +101,24 @@ export default function ChatPage() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [pins, setPins] = useState<PinnedRef[]>([]);
+  useEffect(() => setPins(loadPins()), []);
+  const handleTogglePin = useCallback((message: ChatMessage) => {
+    setPins((prev) => {
+      const next = togglePin(prev, message);
+      savePins(next);
+      return next;
+    });
+  }, []);
+  const jumpToMessage = useCallback((id: string) => {
+    const el = document.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(id)}"]`,
+    );
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.dataset.flash = "true";
+    window.setTimeout(() => delete el.dataset.flash, 1500);
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchActiveId, setSearchActiveId] = useState<string | null>(null);
   const [searchMatches, setSearchMatches] = useState<ReadonlySet<string>>(
@@ -609,6 +635,17 @@ export default function ChatPage() {
             onClose={() => setSearchOpen(false)}
           />
         )}
+        <PinnedBar
+          pins={pins}
+          onJump={jumpToMessage}
+          onUnpin={(id) =>
+            setPins((prev) => {
+              const next = prev.filter((p) => p.id !== id);
+              savePins(next);
+              return next;
+            })
+          }
+        />
         {unreadCount > 0 && (
           <div className="mt-2 flex items-center gap-2">
             <div
@@ -754,6 +791,8 @@ export default function ChatPage() {
                         i === 0 || !isSameSender(dateMessages[i - 1], message)
                       }
                       onRetry={handleRetry}
+                      pinned={pins.some((p) => p.id === message.id)}
+                      onTogglePin={handleTogglePin}
                       searchState={
                         searchActiveId === message.id
                           ? "active"
@@ -831,9 +870,13 @@ function MessageBubble({
   formatTime,
   startsGroup,
   onRetry,
+  pinned = false,
+  onTogglePin,
   searchState,
 }: {
   message: ChatMessage;
+  pinned?: boolean;
+  onTogglePin?: (message: ChatMessage) => void;
   /** "match" = contains the search query; "active" = the result in focus. */
   searchState?: "match" | "active";
   formatTime: (date: string) => string;
@@ -844,7 +887,10 @@ function MessageBubble({
   const bubbleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (searchState === "active") {
-      bubbleRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      bubbleRef.current?.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
     }
   }, [searchState]);
   const isFromTeam = message.direction === "team_to_client";
@@ -880,12 +926,13 @@ function MessageBubble({
   return (
     <div
       ref={bubbleRef}
+      data-pinned={pinned ? "true" : undefined}
       data-testid="portal-message"
       data-message-id={message.id}
       data-search={searchState}
       data-starts-group={startsGroup ? "true" : "false"}
       className={cn(
-        "flex gap-2 first:mt-0",
+        "group flex gap-2 first:mt-0 rounded-2xl transition-colors data-[flash=true]:bg-[color-mix(in_srgb,var(--bz-copper)_12%,transparent)]",
         startsGroup ? "mt-3" : "mt-0.5",
         isFromTeam ? "justify-start" : "justify-end",
       )}
@@ -984,10 +1031,29 @@ function MessageBubble({
               color: isFromTeam ? "var(--tx-secondary)" : "var(--bz-on-warm)",
             }}
           >
+            {pinned && (
+              <Pin aria-label="Pinned" role="img" className="w-3 h-3" />
+            )}
             {formatTime(message.createdAt)}
             {!isFromTeam && <DeliveryStatus message={message} />}
           </p>
         </div>
+
+        {onTogglePin && !message.id.startsWith("local-") && !failed && (
+          <button
+            type="button"
+            data-testid="portal-message-pin"
+            aria-label={pinned ? "Unpin message" : "Pin message"}
+            aria-pressed={pinned}
+            onClick={() => onTogglePin(message)}
+            className="mt-1 inline-flex items-center gap-1 text-xs opacity-60 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            style={{ color: "var(--tx-secondary)" }}
+          >
+            {/* Text glyph, not an icon: the bubble's only svg stays the tick. */}
+            <span aria-hidden="true">📌</span>
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+        )}
 
         {failed && (
           <button
