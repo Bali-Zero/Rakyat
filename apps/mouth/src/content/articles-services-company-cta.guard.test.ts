@@ -114,6 +114,21 @@ const ARTICLES: [file: string, topic: string][] = [
     "BPOM",
   ],
   ["business/kbli-2025-it-tech-software-cloud-bali-2026.mdx", "E33G"],
+  // The five longest KBLI 2025 sector guides still without a link (11 Dec
+  // 2026). A topic word the card itself does not contain. No twin is pinned by
+  // source_sha256 in a test, so only the English files change. Editorial
+  // content only, not the KBLI data model.
+  ["business/kbli-2025-green-economy-waste.mdx", "recycling"],
+  ["business/kbli-2025-import-export-licenses.mdx", "API-U"],
+  [
+    "business/kbli-2025-real-estate-property-investment-bali-2026.mdx",
+    "SIU-P4",
+  ],
+  ["business/kbli-2025-location-restrictions-bali.mdx", "zoning"],
+  [
+    "business/kbli-2025-health-wellness-medical-tourism-bali-2026.mdx",
+    "medical tourism",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
