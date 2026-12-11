@@ -1294,13 +1294,19 @@ describe("the proposal of the subject company", () => {
     },
   );
 
-  it("keeps today's line for a closed set-up and a closed company practice with no candidate", async () => {
-    apiMock.get.mockResolvedValue(readOf(null, []));
-    mountWith({ ...COMPANY, typeCode: "company_pt_pma", status: "completed" });
-    await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
-    await settled();
-    expect(line()).toBeNull();
-  });
+  it.each([
+    ["set-up", "company_pt_pma"],
+    ["company practice", "company_revision"],
+  ])(
+    "keeps today's line for a closed %s with no candidate",
+    async (_name, typeCode) => {
+      apiMock.get.mockResolvedValue(readOf(null, []));
+      mountWith({ ...COMPANY, typeCode, status: "completed" });
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+      await settled();
+      expect(line()).toBeNull();
+    },
+  );
 
   it("gives a reader nothing when no subject is set, in every case", async () => {
     for (const typeCode of ["company_revision", "company_pt_pma"]) {
