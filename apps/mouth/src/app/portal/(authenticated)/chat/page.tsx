@@ -45,7 +45,9 @@ import {
   MessageCircle,
   Users,
   Pin,
+  Search,
 } from "lucide-react";
+import ChatSearch from "@/components/portal/ChatSearch";
 import PinnedBar from "@/components/portal/PinnedBar";
 import {
   loadPins,
@@ -117,6 +119,11 @@ export default function ChatPage() {
     el.dataset.flash = "true";
     window.setTimeout(() => delete el.dataset.flash, 1500);
   }, []);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchActiveId, setSearchActiveId] = useState<string | null>(null);
+  const [searchMatches, setSearchMatches] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [offset, setOffset] = useState(0);
   const [newMessage, setNewMessage] = useState("");
   const [activeThread, setActiveThread] = useState<number | null>(null);
@@ -603,10 +610,31 @@ export default function ChatPage() {
             className="flex items-center gap-2 text-sm"
             style={{ color: "var(--bz-text-2)" }}
           >
+            <button
+              type="button"
+              aria-label="Search messages"
+              aria-expanded={searchOpen}
+              data-testid="chat-search-toggle"
+              onClick={() => setSearchOpen((v) => !v)}
+              className="p-1.5 rounded-full hover:bg-[var(--bz-card)]"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <Users className="w-4 h-4" />
             <span>Bali Zero Team</span>
           </div>
         </div>
+        {searchOpen && (
+          <ChatSearch
+            messages={filteredMessages.filter((m) => !m.isSystem)}
+            canLoadMore={hasMore}
+            onChange={(id, ids) => {
+              setSearchActiveId(id);
+              setSearchMatches(ids);
+            }}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
         <PinnedBar
           pins={pins}
           onJump={jumpToMessage}
@@ -765,6 +793,13 @@ export default function ChatPage() {
                       onRetry={handleRetry}
                       pinned={pins.some((p) => p.id === message.id)}
                       onTogglePin={handleTogglePin}
+                      searchState={
+                        searchActiveId === message.id
+                          ? "active"
+                          : searchMatches.has(message.id)
+                            ? "match"
+                            : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -837,15 +872,27 @@ function MessageBubble({
   onRetry,
   pinned = false,
   onTogglePin,
+  searchState,
 }: {
   message: ChatMessage;
   pinned?: boolean;
   onTogglePin?: (message: ChatMessage) => void;
+  /** "match" = contains the search query; "active" = the result in focus. */
+  searchState?: "match" | "active";
   formatTime: (date: string) => string;
   /** First of a run from the same sender: gets avatar, name and tail. */
   startsGroup: boolean;
   onRetry: (message: ChatMessage) => void;
 }) {
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (searchState === "active") {
+      bubbleRef.current?.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
+    }
+  }, [searchState]);
   const isFromTeam = message.direction === "team_to_client";
   const isUnread = isFromTeam && !message.readAt;
   const failed = message.localStatus === "failed";
@@ -878,9 +925,11 @@ function MessageBubble({
 
   return (
     <div
-      data-message-id={message.id}
+      ref={bubbleRef}
       data-pinned={pinned ? "true" : undefined}
       data-testid="portal-message"
+      data-message-id={message.id}
+      data-search={searchState}
       data-starts-group={startsGroup ? "true" : "false"}
       className={cn(
         "group flex gap-2 first:mt-0 rounded-2xl transition-colors data-[flash=true]:bg-[color-mix(in_srgb,var(--bz-copper)_12%,transparent)]",
@@ -918,6 +967,10 @@ function MessageBubble({
             isFromTeam && "border",
             startsGroup && (isFromTeam ? "rounded-tl-sm" : "rounded-tr-sm"),
             message.localStatus === "sending" && "opacity-80",
+            searchState === "match" &&
+              "ring-1 ring-[var(--bz-copper)] ring-offset-1",
+            searchState === "active" &&
+              "ring-2 ring-[var(--bz-copper)] ring-offset-2",
           )}
           style={
             isFromTeam

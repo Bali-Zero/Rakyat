@@ -25,7 +25,10 @@ import { Building2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
-import type { PortalCompany } from "@/lib/api/portal/portal.types";
+import type {
+  CompanyLicense,
+  PortalCompany,
+} from "@/lib/api/portal/portal.types";
 import {
   PortalBackButton,
   PortalEmptyState,
@@ -86,6 +89,40 @@ function formatDate(d: string): string {
   } catch {
     return d;
   }
+}
+
+function LicenseCard({ lic }: { lic: CompanyLicense }) {
+  return (
+    <div
+      className="rounded-xl border p-4"
+      style={{
+        /* WS3 slice 9: theme surface instead of the dark-only
+           rgba(30,30,35,0.7) glass + white hairline; shadow =
+           concept .panel (soft navy on paper, near-invisible on
+           dark). */
+        background: "var(--bz-card)",
+        borderColor: "var(--bz-border)",
+        boxShadow: "0 14px 34px rgba(22, 33, 58, 0.07)",
+        backdropFilter: "blur(24px)",
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="font-medium">{lic.name}</p>
+          <p className="text-xs mt-0.5" style={{ color: "var(--bz-text-2)" }}>
+            Expires {formatDate(lic.expiryDate)}
+            {typeof lic.daysRemaining === "number" &&
+              ` · ${lic.daysRemaining}d left`}
+          </p>
+        </div>
+        {/* Shared StatusBadge: active/expiring/expired are all in
+            its STATUS_MAP and render the semantic --state-* tokens
+            with the AA-verified 12% color-mix tint (was hardcoded
+            neon rgba + hex fg — 1.7-2.5:1 on paper). */}
+        <StatusBadge status={lic.status} />
+      </div>
+    </div>
+  );
 }
 
 function deriveFoundingYear(aktaDate?: string | null): number | null {
@@ -194,6 +231,10 @@ export default function CompanyDetailPage() {
     })),
   ];
 
+  const licenses = Array.isArray(company.licenses) ? company.licenses : [];
+  const untiedLicenses = licenses.filter((l) => l.tied_to_company === false);
+  const tiedLicenses = licenses.filter((l) => l.tied_to_company !== false);
+
   return (
     <div className="animate-in fade-in duration-500">
       <PortalBackButton href="/portal/companies" label="Back to Companies" />
@@ -281,45 +322,25 @@ export default function CompanyDetailPage() {
         </>
       )}
 
-      {/* Licenses (if present) */}
-      {Array.isArray(company.licenses) && company.licenses.length > 0 && (
+      {/* Licenses (if present). A practice tied to another company never
+          arrives; those with no subject yet go in a block of their own. An
+          item without the key (older backend) stays under Licenses. */}
+      {tiedLicenses.length > 0 && (
         <>
           <DividerLabel text="Licenses" />
           <section className="space-y-3 mb-10">
-            {company.licenses.map((lic) => (
-              <div
-                key={lic.id}
-                className="rounded-xl border p-4"
-                style={{
-                  /* WS3 slice 9: theme surface instead of the dark-only
-                     rgba(30,30,35,0.7) glass + white hairline; shadow =
-                     concept .panel (soft navy on paper, near-invisible on
-                     dark). */
-                  background: "var(--bz-card)",
-                  borderColor: "var(--bz-border)",
-                  boxShadow: "0 14px 34px rgba(22, 33, 58, 0.07)",
-                  backdropFilter: "blur(24px)",
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium">{lic.name}</p>
-                    <p
-                      className="text-xs mt-0.5"
-                      style={{ color: "var(--bz-text-2)" }}
-                    >
-                      Expires {formatDate(lic.expiryDate)}
-                      {typeof lic.daysRemaining === "number" &&
-                        ` · ${lic.daysRemaining}d left`}
-                    </p>
-                  </div>
-                  {/* Shared StatusBadge: active/expiring/expired are all in
-                      its STATUS_MAP and render the semantic --state-* tokens
-                      with the AA-verified 12% color-mix tint (was hardcoded
-                      neon rgba + hex fg — 1.7-2.5:1 on paper). */}
-                  <StatusBadge status={lic.status} />
-                </div>
-              </div>
+            {tiedLicenses.map((lic) => (
+              <LicenseCard key={lic.id} lic={lic} />
+            ))}
+          </section>
+        </>
+      )}
+      {untiedLicenses.length > 0 && (
+        <>
+          <DividerLabel text="Not yet tied to a company" />
+          <section className="space-y-3 mb-10">
+            {untiedLicenses.map((lic) => (
+              <LicenseCard key={lic.id} lic={lic} />
             ))}
           </section>
         </>
