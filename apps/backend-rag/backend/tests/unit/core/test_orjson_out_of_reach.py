@@ -7,6 +7,7 @@ these tests do: our code, the Qdrant library and the LangSmith tracer never call
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -70,6 +71,41 @@ def test_no_module_of_ours_imports_orjson_or_builds_its_own_qdrant_client():
             if library_client and name not in OWN_QDRANT_CLIENT:
                 found.append((name, module, what))
     assert found == []
+
+
+def test_our_code_takes_nothing_from_langsmith_that_turns_tracing_on():
+    found = []
+    for name, tree in _modules():
+        for module, what in _imports(tree):
+            langsmith = module.split(".")[0] == "langsmith" and (module, what) != (
+                "langsmith",
+                "traceable",
+            )
+            tracer = module.startswith("langchain_core.tracers") or what in {
+                "LangChainTracer",
+                "tracing_v2_enabled",
+            }
+            if langsmith or tracer:
+                found.append((name, module, what))
+    assert found == []
+
+
+def test_our_requirements_do_not_name_orjson():
+    for name in ("requirements.txt", "requirements-prod.txt"):
+        lines = (BACKEND.parent / name).read_text(encoding="utf-8").splitlines()
+        assert [line for line in lines if line.lower().startswith("orjson")] == []
+
+
+def test_the_audit_exceptions_end_on_their_date():
+    workflow = (BACKEND.parents[2] / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    dated = re.findall(
+        r'if \[\[ "\$\(date -u \+%F\)" < "([\d-]+)" \]\]; then\s+IGNORES\+=\((.*?)\)',
+        workflow,
+        re.DOTALL,
+    )
+    within = "".join(ids for until, ids in dated if until <= "2027-01-10")
+    for advisory in ("PYSEC-2026-4403", "PYSEC-2026-4405", "PYSEC-2026-4406"):
+        assert workflow.count(advisory) == within.count(advisory)
 
 
 def test_every_app_answers_with_the_plain_response_by_default():
@@ -187,12 +223,11 @@ os._exit(0)
 
 @pytest.mark.parametrize("node", ["lambda s: s", "decorated"])
 @pytest.mark.parametrize("first,traced", [("", True), ("import backend", False)])
-def test_langsmith_never_serializes_a_run_whatever_the_environment_says(first, traced, node):
+def test_the_environment_cannot_turn_langsmith_tracing_on(first, traced, node):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LANGSMITH_", "LANGCHAIN_"))}
     env |= {
         "LANGCHAIN_TRACING_V2": "true",
         "LANGSMITH_TRACING": "true",
-        "LANGCHAIN_API_KEY": "synthetic",
         "LANGCHAIN_ENDPOINT": "http://127.0.0.1:9",
         "PYTHONPATH": str(BACKEND.parent),
     }

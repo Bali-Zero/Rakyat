@@ -65,7 +65,9 @@ def _write(value: Any, default: Callable[[Any], Any]) -> str:
 
     try:
         return text(value)
-    except ValueError:  # a NaN or an infinity somewhere: rare, so only then is the document walked
+    except (
+        ValueError
+    ):  # a NaN or an infinity, so walk the document; a cycle fails again in the walk
         return text(_without_non_finite(value, default))
 
 
