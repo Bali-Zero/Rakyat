@@ -584,8 +584,10 @@ export function AddCompanyModal({
                   key={d.id}
                   type="button"
                   size="sm"
+                  variant="outline"
                   disabled={isBusy}
                   onClick={() => void linkExisting(d.id)}
+                  className="border-[var(--state-success)] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)] hover:opacity-90"
                 >
                   {linkingId === d.id ? (
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
