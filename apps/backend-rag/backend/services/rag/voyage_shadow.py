@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from qdrant_client import QdrantClient, models
+from qdrant_client import models
 
 from backend.core.bm25_vectorizer import BM25Vectorizer
+from backend.core.qdrant_library import QdrantClient
 from backend.services.rag.voyage_public import (
     DIMENSIONS,
     DOC_MODEL,

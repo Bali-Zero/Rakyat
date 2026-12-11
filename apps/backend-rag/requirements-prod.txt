@@ -110,7 +110,6 @@ rfc3339-validator>=0.1.4  # jsonschema's FormatChecker() "date-time" check is a 
 # - pandas (large, optional for this app)
 # Force rebuild 2026-02-13_00:12:41
 python-json-logger>=2.0.0
-orjson>=3.10.0  # 3-10× faster JSON serialization (FastAPI default response, hot path: pii_scanner, audit_logger, event_bus)
 aiosmtplib>=5.1.2
 apscheduler==3.11.3
 
