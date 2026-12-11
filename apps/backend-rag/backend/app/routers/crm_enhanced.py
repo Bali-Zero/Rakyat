@@ -1184,6 +1184,9 @@ async def get_client_profile(
                 fm.relationship as family_member_relationship,
                 COALESCE(pt.code, p.practice_type_code) as practice_type_code,
                 COALESCE(pt.name, p.title) as practice_type_name,
+                pt.category AS practice_category,
+                psc.company_id AS subject_company_id,
+                sc.company_name AS subject_company_name,
                 CASE
                     WHEN p.expiry_date <= CURRENT_DATE THEN 'expired'
                     WHEN p.expiry_date <= CURRENT_DATE + INTERVAL '8 months' THEN 'red'
@@ -1193,6 +1196,8 @@ async def get_client_profile(
             FROM practices p
             LEFT JOIN practice_types pt ON p.practice_type_id = pt.id
             LEFT JOIN client_family_members fm ON p.family_member_id = fm.id
+            LEFT JOIN practice_subject_company psc ON psc.practice_id = p.id
+            LEFT JOIN companies sc ON sc.id = psc.company_id
             WHERE p.client_id = $1
             ORDER BY
                 CASE p.status

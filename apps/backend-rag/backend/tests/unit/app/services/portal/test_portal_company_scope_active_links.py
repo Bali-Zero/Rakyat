@@ -143,6 +143,7 @@ async def test_dashboard_company_tile_reads_active_links_only() -> None:
         RuntimeError("practices table unavailable"),
     ]
     conn.fetchval.side_effect = RuntimeError("messages table unavailable")
+    service._tax_deadlines = AsyncMock(return_value=[])  # the tax dates read has its own link query
 
     await service.get_dashboard(1, current_user=_ctx())
 
