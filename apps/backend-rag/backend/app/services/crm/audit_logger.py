@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 import asyncpg
-import orjson
 
 from backend.app.utils.logging_utils import get_logger
+from backend.core import plain_json
 
 logger = get_logger(__name__)
 
@@ -92,17 +92,17 @@ class CRMAuditLogger:
                     entity_id,
                     change_type,
                     user_email,
-                    # orjson 3-10x faster; .decode() to text, then ::text::jsonb
+                    # JSON text, then the ::text::jsonb
                     # server-side cast. These columns ARE jsonb in prod (the old
                     # comment claiming "TEXT not JSONB" was stale/wrong — 713/713
                     # rows were jsonb string scalars, live-probe 2026-07-16). With
                     # no cast, asyncpg infers the param type from the jsonb column
                     # and the pool's jsonb codec (encoder=json.dumps) re-encodes
                     # this already-serialized string a second time.
-                    orjson.dumps(old_state, default=str).decode(),
-                    orjson.dumps(new_state, default=str).decode(),
-                    orjson.dumps(changes, default=str).decode(),
-                    orjson.dumps(metadata or {}, default=str).decode(),
+                    plain_json.dumps(old_state),
+                    plain_json.dumps(new_state),
+                    plain_json.dumps(changes),
+                    plain_json.dumps(metadata or {}),
                     datetime.now(tz=timezone.utc),
                 )
 

@@ -268,6 +268,16 @@ jobs:
             --ignore-vuln CVE-2026-4372
             --ignore-vuln PYSEC-2026-2290
           )
+          # orjson: three advisories of 2026-12-08 and 2026-12-10, no fixed release. Only the copies langgraph and
+          # langsmith bring are excused, because nothing hands them data (test_orjson_out_of_reach.py; rationale in
+          # .pip-audit-ignore.md). The excuse ends by itself: from 2027-01-10 this step is red again.
+          if [[ "$(date -u +%F)" < "2027-01-10" ]]; then
+            IGNORES+=(
+              --ignore-vuln PYSEC-2026-4403
+              --ignore-vuln PYSEC-2026-4405
+              --ignore-vuln PYSEC-2026-4406
+            )
+          fi
           # The `if` suspends `bash -e` only for that pipeline, so the second lock is
           # still audited when the first fails; any failure turns the step red via RC.
           RC=0
