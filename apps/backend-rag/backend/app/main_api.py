@@ -1143,7 +1143,6 @@ async def lifespan_light(app: FastAPI):
 
 def create_api_app() -> FastAPI:
     from fastapi import HTTPException
-    from fastapi.responses import ORJSONResponse
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
     from backend.app.core.config import settings
@@ -1155,6 +1154,7 @@ def create_api_app() -> FastAPI:
     from backend.app.setup.logging_config import configure_logging
     from backend.app.setup.middleware_config import register_middleware
     from backend.app.setup.router_registration import include_light_routers
+    from backend.core.plain_json import PlainJSONResponse
 
     configure_logging()
 
@@ -1167,7 +1167,7 @@ def create_api_app() -> FastAPI:
         if getattr(settings, "ENVIRONMENT", "production") != "production"
         else None,
         redoc_url=None,
-        default_response_class=ORJSONResponse,  # 3-10× faster JSON serialization (audit modernization 2026-05-18)
+        default_response_class=PlainJSONResponse,
     )
 
     api.add_exception_handler(HTTPException, http_exception_handler)
