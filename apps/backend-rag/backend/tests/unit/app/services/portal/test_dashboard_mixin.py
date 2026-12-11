@@ -591,6 +591,7 @@ async def test_get_company_detail_shapes_payload() -> None:
                 "status": "completed",
                 "expiry_date": expiry,
                 "completion_date": created,
+                "tied_to_company": True,
             },
         ],
         [
@@ -616,6 +617,11 @@ async def test_get_company_detail_shapes_payload() -> None:
     assert result["tax_office"] == "KPP"
     assert result["ownership"] == {"role": "director", "is_primary": True, "pct": 75.0}
     assert result["licenses"][0]["expiry_date"] == expiry.isoformat()
+    assert result["licenses"][0]["tied_to_company"] is True
+    practices_call, documents_call = conn.fetch.await_args_list[0], conn.fetch.await_args_list[1]
+    for call in (practices_call, documents_call):
+        assert "psc.company_id = $2 OR psc.company_id IS NULL" in call.args[0]
+        assert call.args[1:] == (1, 10)
     assert result["documents"][0]["downloadable"] is True
     assert result["directors"] == ["Alice"]
     assert result["shareholders"] == [
@@ -656,6 +662,7 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
                 "status": "pending",
                 "expiry_date": None,
                 "completion_date": None,
+                "tied_to_company": False,
             },
         ],
         [],
@@ -663,6 +670,10 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
     ]
 
     result = await service.get_company_detail(1, 10, current_user=_ctx())
+
+    fallback_call = conn.fetch.await_args_list[1]
+    assert "psc.company_id = $2 OR psc.company_id IS NULL" in fallback_call.args[0]
+    assert fallback_call.args[1:] == (1, 10)
 
     assert result["tax_office"] is None
     assert result["ownership"] == {"role": "director", "is_primary": False, "pct": None}
@@ -673,6 +684,7 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
             "name": "License",
             "status": "pending",
             "expiry_date": None,
+            "tied_to_company": False,
         },
     ]
 
