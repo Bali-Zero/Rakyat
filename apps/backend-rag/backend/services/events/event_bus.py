@@ -36,7 +36,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 import asyncpg
-import orjson
+
+from backend.core import plain_json
 
 logger = logging.getLogger(__name__)
 
@@ -349,8 +350,7 @@ class EventBus:
         # Lightweight size warning preserved from phase 1 — outbox.publish
         # re-serialises with _outbox_id injected, so we flag the raw size
         # before it grows further.
-        # orjson 3-10× faster; .decode() because downstream loggers expect str
-        payload_str = orjson.dumps(payload, default=str).decode()
+        payload_str = plain_json.dumps(payload)
         if len(payload_str) > 7500:
             logger.warning(
                 f"EventBus: PG payload for '{channel}' is {len(payload_str)} bytes "
@@ -467,9 +467,8 @@ class EventBus:
 
                     async def _dispatch(payload: dict[str, Any], _ch: str = pg_channel) -> None:
                         trace = await self._handle_pg_event(
-                            # orjson 3-10× faster; .decode() because _handle_pg_event expects str
                             _ch,
-                            orjson.dumps(payload, default=str).decode(),
+                            plain_json.dumps(payload),
                         )
                         if trace is None or trace.errors:
                             # replay_unconsumed only retains rows when dispatch raises.

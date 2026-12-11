@@ -132,7 +132,7 @@ _UPDATE_RE = re.compile(
 
 _DB_CALL_METHODS = {"execute", "executemany", "fetch", "fetchval", "fetchrow"}
 _SERIALIZER_CALL_NAMES = {"dumps"}  # matched against the Attribute/Name's final segment
-_SERIALIZER_MODULES = {"json", "orjson"}
+_SERIALIZER_MODULES = {"json", "orjson", "plain_json"}
 _TO_JSONB_HELPER = "to_jsonb"
 
 
