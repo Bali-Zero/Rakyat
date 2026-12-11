@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type {
@@ -39,6 +40,79 @@ import {
 } from "@/components/workspace/r19";
 import { EYEBROW, FOCUS } from "@/components/workspace/r19/tokens";
 import { expiryWording } from "./documentValidity";
+import type {
+  ClientCompanyView,
+  CompanyPracticeGroup,
+  CompanyViewPractice,
+} from "@/lib/types/client-company-view";
+import type { ClientLeadsToRow } from "@/lib/types/client-leads-to";
+import { ServiceRows } from "./ServicesStillNeeded";
+
+const EMPTY_COMPANY_VIEW: ClientCompanyView = {
+  supported: false,
+  byCompany: new Map(),
+  notLinked: [],
+  untied: { open: [], completed: [] },
+};
+
+const hasCompanyPractices = (group: CompanyPracticeGroup) =>
+  group.open.length > 0 || group.completed.length > 0;
+
+const companyPracticeName = (practice: CompanyViewPractice) =>
+  practice.practice_type_name ||
+  practice.title ||
+  humanize(practice.practice_type_code);
+
+function PracticeLinks({ practices }: { practices: CompanyViewPractice[] }) {
+  return (
+    <ul>
+      {practices.map((practice) => (
+        <li key={practice.id}>
+          <Link
+            href={`/process/${practice.id}`}
+            className={`flex min-h-11 items-center justify-between gap-3 text-[13px] text-[var(--tx-secondary)] hover:text-[var(--tx-pure)] ${FOCUS}`}
+          >
+            <span className="font-medium text-[var(--tx-pure)]">
+              {companyPracticeName(practice)} #{practice.id}
+            </span>
+            <span className="shrink-0">{humanize(practice.status)}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CompanyPracticeBody({
+  group,
+  suggestions = [],
+}: {
+  group: CompanyPracticeGroup;
+  suggestions?: ClientLeadsToRow[];
+}) {
+  if (!hasCompanyPractices(group) && suggestions.length === 0) return null;
+  return (
+    <div className="space-y-2 border-b border-[var(--bz-border)] pb-3 pl-3">
+      <PracticeLinks practices={group.open} />
+      {group.completed.length > 0 && (
+        <details>
+          <summary
+            className={`flex min-h-11 cursor-pointer list-none items-center text-[12px] font-medium text-[var(--tx-secondary)] hover:text-[var(--tx-pure)] [&::-webkit-details-marker]:hidden ${FOCUS}`}
+          >
+            {group.completed.length} completed
+          </summary>
+          <PracticeLinks practices={group.completed} />
+        </details>
+      )}
+      {suggestions.length > 0 && (
+        <div className="space-y-2 pt-1">
+          <h3 className={EYEBROW}>May still need</h3>
+          <ServiceRows rows={suggestions} />
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Whether the Needs-attention ledger renders, so the panels the page mounts
  *  after the Overview continue the numbering instead of repeating "01". */
@@ -164,6 +238,8 @@ export function OverviewTab({
   clientId,
   familyMembers = [],
   companyLinks = [],
+  companyView = EMPTY_COMPANY_VIEW,
+  companySuggestionRows = [],
   interactions = [],
   viewerEmail = null,
   onOpenTab = () => {},
@@ -198,6 +274,8 @@ export function OverviewTab({
   clientId: number;
   familyMembers?: FamilyMember[];
   companyLinks?: ClientCompanyLink[];
+  companyView?: ClientCompanyView;
+  companySuggestionRows?: ClientLeadsToRow[];
   /** The page's interaction timeline, newest logged contact feeds the brief. */
   interactions?: Interaction[];
   /** Viewer email; null while unknown, so no practice row claims "You". */
@@ -511,33 +589,64 @@ export function OverviewTab({
                 </li>
               );
             })}
-            {companyLinks.map((c) => (
-              <li key={`co-${c.link_id ?? c.company_id}`}>
-                <button
-                  type="button"
-                  onClick={() => onOpenTab("company")}
-                  className={`flex w-full items-start gap-3 border-b border-[var(--bz-border)] py-2.5 text-left hover:bg-[var(--bz-card)] ${FOCUS}`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-semibold text-[var(--tx-pure)]">
-                      {c.company_name}
+            {companyLinks.map((c) => {
+              const group = companyView.byCompany.get(c.company_id) ?? {
+                open: [],
+                completed: [],
+              };
+              const suggestions = companySuggestionRows.filter(
+                (row) => row.company?.id === c.company_id,
+              );
+              return (
+                <li key={`co-${c.link_id ?? c.company_id}`}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab("company")}
+                    className={`flex w-full items-start gap-3 border-b border-[var(--bz-border)] py-2.5 text-left hover:bg-[var(--bz-card)] ${FOCUS}`}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-semibold text-[var(--tx-pure)]">
+                        {c.company_name}
+                      </span>
+                      <span className="mt-0.5 block text-[12px] text-[var(--tx-secondary)]">
+                        {[
+                          humanize(c.role),
+                          c.company_type,
+                          typeof c.ownership_percentage === "number"
+                            ? `${c.ownership_percentage}%`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block text-[12px] text-[var(--tx-secondary)]">
-                      {[
-                        humanize(c.role),
-                        c.company_type,
-                        typeof c.ownership_percentage === "number"
-                          ? `${c.ownership_percentage}%`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  </span>
-                  {c.is_primary && <StatePill tone="wait" label="Primary" />}
-                </button>
-              </li>
-            ))}
+                    {c.is_primary && <StatePill tone="wait" label="Primary" />}
+                  </button>
+                  <CompanyPracticeBody
+                    group={group}
+                    suggestions={suggestions}
+                  />
+                </li>
+              );
+            })}
+            {companyLinks.length > 0 &&
+              companyView.notLinked.map((company) => (
+                <li key={`past-company-${company.id}`}>
+                  <p className="flex min-h-11 items-center text-[14px] font-semibold text-[var(--tx-pure)]">
+                    {company.name} (no longer linked)
+                  </p>
+                  <CompanyPracticeBody group={company} />
+                </li>
+              ))}
+            {companyLinks.length > 0 &&
+              hasCompanyPractices(companyView.untied) && (
+                <li>
+                  <h3 className="flex min-h-11 items-center text-[14px] font-semibold text-[var(--tx-pure)]">
+                    Not tied to a company
+                  </h3>
+                  <CompanyPracticeBody group={companyView.untied} />
+                </li>
+              )}
           </ul>
         )}
         {typeof stats.company_documents_count === "number" &&

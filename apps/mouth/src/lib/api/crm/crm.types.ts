@@ -631,6 +631,9 @@ export interface ClientProfile {
     title?: string;
     practice_type_code: string;
     practice_type_name: string;
+    practice_category?: string | null;
+    subject_company_id?: number | null;
+    subject_company_name?: string | null;
     alert_color?: string;
     quoted_price?: number;
     actual_price?: number;

@@ -22,12 +22,14 @@ const {
   mockRouterPush,
   mockRouterReplace,
   taxTabProps,
+  overviewProps,
 } = vi.hoisted(() => {
   const stableSearchParams = {
     get: vi.fn((_key: string): string | null => null),
   };
   return {
     taxTabProps: [] as Record<string, unknown>[],
+    overviewProps: [] as Record<string, unknown>[],
     mockUpdateClient: vi.fn(),
     mockSetClientCache: vi.fn(),
     mockInvalidateClient: vi.fn(),
@@ -126,11 +128,14 @@ vi.mock("./components/OverviewTab", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./components/OverviewTab")>()),
   // Carries the real Passport card's region id so the Documents-tab hint
   // has something to scroll to.
-  OverviewTab: () => (
-    <div data-testid="OverviewTab">
-      <section id="passport-card" aria-label="Passport" />
-    </div>
-  ),
+  OverviewTab: (props: Record<string, unknown>) => {
+    overviewProps.push(props);
+    return (
+      <div data-testid="OverviewTab">
+        <section id="passport-card" aria-label="Passport" />
+      </div>
+    );
+  },
 }));
 vi.mock("./components/DocumentsTab", () => ({
   DocumentsTab: () => <div data-testid="DocumentsTab" />,
@@ -284,6 +289,7 @@ describe("ClientDetailClient", () => {
     stableSearchParams.get.mockImplementation(() => null);
     mockUseSearchParams.mockImplementation(() => stableSearchParams);
     taxTabProps.length = 0;
+    overviewProps.length = 0;
     mockUseClientDetail.mockReturnValue({
       data: makeProfile(),
       isLoading: false,
@@ -489,6 +495,205 @@ describe("ClientDetailClient", () => {
       services.compareDocumentPosition(story) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("GUILT: moves a linked-company suggestion into Overview and keeps a no-company suggestion below", async () => {
+    const profile = makeProfile("in_progress");
+    profile.practices[0] = {
+      ...profile.practices[0],
+      practice_category: "company",
+      subject_company_id: 7001,
+      subject_company_name: "Synthetic PT Sejahtera",
+    };
+    mockUseClientDetail.mockReturnValue({
+      data: profile,
+      isLoading: false,
+      error: null,
+    });
+    const linked = {
+      company: { id: 7001, name: "Synthetic PT Sejahtera" },
+      to: { key: "zz-linked", label: "Zz Linked Suggestion" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "missing",
+      from: [],
+      has: [],
+      covered_periods: [],
+    } as const;
+    const personal = {
+      ...linked,
+      company: null,
+      to: { key: "zz-personal", label: "Zz Personal Suggestion" },
+    };
+    mockUseClientLeadsTo.mockReturnValue({
+      data: { practices: [], rows: [linked, personal] },
+      error: null,
+      isLoading: false,
+    });
+
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+    expect(
+      overviewProps[overviewProps.length - 1]?.companySuggestionRows,
+    ).toEqual([linked]);
+    expect(screen.queryByText("Zz Linked Suggestion")).toBeNull();
+    expect(screen.getByText("Zz Personal Suggestion")).toBeInTheDocument();
+  });
+
+  it("GUILT: removes the lower service section and its ordinal when every suggestion moves", async () => {
+    const profile = makeProfile("in_progress");
+    profile.practices[0] = {
+      ...profile.practices[0],
+      practice_category: "company",
+      subject_company_id: 7001,
+      subject_company_name: "Synthetic PT Sejahtera",
+    };
+    mockUseClientDetail.mockReturnValue({
+      data: profile,
+      isLoading: false,
+      error: null,
+    });
+    const linked = {
+      company: { id: 7001, name: "Synthetic PT Sejahtera" },
+      to: { key: "zz-linked", label: "Zz Linked Suggestion" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "missing",
+      from: [],
+      has: [],
+      covered_periods: [],
+    } as const;
+    mockUseClientLeadsTo.mockReturnValue({
+      data: { practices: [], rows: [linked] },
+      error: null,
+      isLoading: false,
+    });
+    mockUseBusinessStory.mockReturnValue({
+      data: [{}],
+      error: null,
+      isLoading: false,
+    });
+
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    const { overviewLedgerCount } = await import("./components/OverviewTab");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+    expect(
+      screen.queryByRole("heading", {
+        name: "Services this client may still need",
+      }),
+    ).toBeNull();
+    expect(
+      overviewProps[overviewProps.length - 1]?.companySuggestionRows,
+    ).toEqual([linked]);
+    expect(Number(screen.getByTestId("BusinessStoryPanel").textContent)).toBe(
+      overviewLedgerCount(
+        [],
+        undefined,
+        profile.practices,
+        undefined,
+        "2026-12-03",
+      ) + 1,
+    );
+  });
+
+  it("INNOCENCE: an older profile keeps its company suggestion in the lower block", async () => {
+    mockUseClientDetail.mockReturnValue({
+      data: makeProfile("in_progress"),
+      isLoading: false,
+      error: null,
+    });
+    const linked = {
+      company: { id: 7001, name: "Synthetic PT Sejahtera" },
+      to: { key: "zz-linked", label: "Zz Linked Suggestion" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "missing",
+      from: [],
+      has: [],
+      covered_periods: [],
+    } as const;
+    mockUseClientLeadsTo.mockReturnValue({
+      data: { practices: [], rows: [linked] },
+      error: null,
+      isLoading: false,
+    });
+
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+    expect(
+      overviewProps[overviewProps.length - 1]?.companySuggestionRows,
+    ).toEqual([]);
+    expect(screen.getByText("Zz Linked Suggestion")).toBeInTheDocument();
+  });
+
+  it("INNOCENCE: a covered linked-company row stays in the lower covered count", async () => {
+    const profile = makeProfile("in_progress");
+    profile.practices[0] = {
+      ...profile.practices[0],
+      practice_category: "company",
+      subject_company_id: 7001,
+      subject_company_name: "Synthetic PT Sejahtera",
+    };
+    const covered = {
+      company: { id: 7001, name: "Synthetic PT Sejahtera" },
+      to: { key: "zz-covered", label: "Zz Covered Service" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "covered",
+      from: [],
+      has: [],
+      covered_periods: [],
+    } as const;
+    mockUseClientDetail.mockReturnValue({
+      data: profile,
+      isLoading: false,
+      error: null,
+    });
+    mockUseClientLeadsTo.mockReturnValue({
+      data: {
+        practices: [
+          {
+            id: 71,
+            type: { code: "ZZ", name: "Zz Questions" },
+            completed: false,
+            company: covered.company,
+            unanswered: 1,
+            suggested: 0,
+          },
+        ],
+        rows: [covered],
+      },
+      error: null,
+      isLoading: false,
+    });
+
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+    expect(
+      overviewProps[overviewProps.length - 1]?.companySuggestionRows,
+    ).toEqual([]);
+    expect(
+      screen.getByText(
+        "1 service is already covered by a practice of this client.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: "Answers that could change this list",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows services only on Overview across the other tabs", async () => {
