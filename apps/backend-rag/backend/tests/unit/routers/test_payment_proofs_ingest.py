@@ -197,8 +197,18 @@ def test_what_is_not_a_pdf_is_still_refused_as_one(rig, data):
     refused(rig, rig(_file(data)), 422)
 
 
-def test_an_image_type_gains_no_tolerance(rig):
-    refused(rig, rig(_file(b"#Report " + PNG, "image/png")), 422)
+@pytest.mark.parametrize(
+    "start,mime",
+    [
+        (PNG, "image/png"),
+        (b"\xff\xd8\xff", "image/jpeg"),
+        (b"RIFF\x00\x00\x00\x00WEBP", "image/webp"),
+    ],
+)
+def test_an_image_type_gains_no_tolerance(rig, start, mime):
+    assert rig(_file(start + b"synthetic", mime)).status_code == 200
+    rig.ingest.reset_mock()
+    refused(rig, rig(_file(b"#Report " + start, mime)), 422)
 
 
 def test_unsupported_type_is_422(rig):

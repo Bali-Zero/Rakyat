@@ -87,17 +87,17 @@ def parse(body: bytes) -> tuple[Proof, bytes] | None:
 
 
 def magic_ok(data: bytes, mime: str) -> bool:
-    if mime == "image/jpeg":
-        return data[:3] == b"\xff\xd8\xff"
-    if mime == "image/png":
-        return data[:8] == b"\x89PNG\r\n\x1a\n"
-    if mime == "image/webp":
-        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-    # Some banks write a line before the header and readers open it: the header may start anywhere in the
-    # first 1024 bytes, as the capture reads it. A file that starts as an image is never a PDF.
-    if any(magic_ok(data, image) for image in EXT if image != "application/pdf"):
-        return False
-    return data.find(b"%PDF-", 0, 1024) >= 0
+    images = {
+        "image/jpeg": data[:3] == b"\xff\xd8\xff",
+        "image/png": data[:8] == b"\x89PNG\r\n\x1a\n",
+        "image/webp": data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+    }
+    if mime in images:
+        return images[mime]
+    # A bank's PDF can carry a line before the header and readers open it: the header may start anywhere in
+    # the first 1024 bytes, as the capture reads it. A file that starts as an image is never a PDF.
+    is_image = any(images.values())
+    return mime == "application/pdf" and not is_image and data.find(b"%PDF-", 0, 1024) >= 0
 
 
 def _same(row: Any, p: Proof, group_key: str, md5: str, size: int) -> bool:
