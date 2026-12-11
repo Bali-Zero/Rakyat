@@ -647,13 +647,15 @@ async def test_a_villa_certificate_in_the_case_of_a_set_up_loses_the_wait_and_th
 
 
 @pytest.mark.asyncio
-async def test_a_card_that_exists_is_left_as_it_is(db_tx, monkeypatch) -> None:
+@pytest.mark.parametrize("card_active", [True, False])
+async def test_a_card_that_exists_is_left_as_it_is(db_tx, monkeypatch, card_active) -> None:
     await _arm(db_tx, monkeypatch)
     a_id = await _type_id(db_tx, ALCOHOL_A)
     await db_tx.execute(
         f"INSERT INTO {SCHEMA}.service_cards (practice_type_id, block, stage, active, updated_by) "
-        f"VALUES ($1, 'company', 'new', true, 'someone')",
+        f"VALUES ($1, 'company', 'new', $2, 'someone')",
         a_id,
+        card_active,
     )
     await db_tx.execute(
         f"INSERT INTO {SCHEMA}.service_card_documents (practice_type_id, document_type, label, "
@@ -669,6 +671,8 @@ async def test_a_card_that_exists_is_left_as_it_is(db_tx, monkeypatch) -> None:
         t: r for t, r in before.items() if t != "service_links"
     }
     assert [r["document_type"] for r in await _card_rows(db_tx, ALCOHOL_A)] == ["zz_own_paper"]
+    held = await _link_active(db_tx)
+    assert [held[key] for key in sorted(HELD)] == [False, False]
 
 
 @pytest.mark.asyncio
@@ -734,7 +738,18 @@ async def test_rollback_restores_the_state_before_and_a_second_one_changes_nothi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("guard", ["fourth_row", "edited_row", "other_author", "inactive_card"])
+@pytest.mark.parametrize(
+    "guard",
+    [
+        "fourth_row",
+        "edited_row",
+        "other_author",
+        "inactive_card",
+        "same_words_other_author",
+        "row_switched_off",
+        "rows_reordered",
+    ],
+)
 async def test_rollback_keeps_a_card_somebody_changed(db_tx, monkeypatch, guard) -> None:
     await _arm(db_tx, monkeypatch, forward=True)
     a_id = await _type_id(db_tx, ALCOHOL_A)
@@ -755,6 +770,27 @@ async def test_rollback_keeps_a_card_somebody_changed(db_tx, monkeypatch, guard)
     elif guard == "other_author":
         await db_tx.execute(
             f"UPDATE {SCHEMA}.service_cards SET updated_by = 'someone' WHERE practice_type_id = $1",
+            a_id,
+        )
+    elif guard == "same_words_other_author":
+        await db_tx.execute(
+            f"UPDATE {SCHEMA}.service_card_documents SET created_by = 'someone' "
+            f"WHERE practice_type_id = $1 AND document_type = $2",
+            a_id,
+            NIB,
+        )
+    elif guard == "row_switched_off":
+        await db_tx.execute(
+            f"UPDATE {SCHEMA}.service_card_documents SET active = false "
+            f"WHERE practice_type_id = $1 AND document_type = $2",
+            a_id,
+            STANDARD,
+        )
+    elif guard == "rows_reordered":
+        await db_tx.execute(
+            f"UPDATE {SCHEMA}.service_card_documents "
+            f"SET sort_order = CASE sort_order WHEN 1 THEN 2 WHEN 2 THEN 1 ELSE sort_order END "
+            f"WHERE practice_type_id = $1",
             a_id,
         )
     else:
