@@ -1,8 +1,8 @@
 """GET /api/prime/zones-geojson: the body it serves and what it keeps in memory."""
 
+import json
 from unittest.mock import AsyncMock, patch
 
-import orjson
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -122,7 +122,7 @@ def test_body_is_byte_identical_to_the_compact_json_of_the_parsed_collection(cli
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/json"
-    assert response.content == orjson.dumps(EXPECTED)
+    assert response.content == json.dumps(EXPECTED, separators=(",", ":")).encode()
 
 
 def test_cache_holds_the_serialized_body_and_the_second_request_reuses_it(client):
