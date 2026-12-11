@@ -14,29 +14,43 @@
  * started does not overwrite it; a write sets the state from its own answer.
  */
 
+import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
+import { practiceState } from "@/lib/types/practice-periods";
 import {
   parsePracticeSubjectRead,
+  subjectCaseOf,
   type PracticeSubjectRead,
+  type SubjectCase,
 } from "@/lib/types/practice-subject";
 import styles from "./PracticeSubjectLine.module.css";
 
 const NOT_SAVED = "The company was not saved. Try again.";
 const HINT =
   "The company this practice is for. The invoice company is set separately.";
+const SETUP_HINT =
+  "Choose it only once the company being created has its record. The invoice company is set separately.";
 /** The refusals that say the list of candidates the person chose from is out of date. */
 const STALE_CODES = ["company_not_linked", "company_not_found"];
 
-type FocusTarget = "select" | "change" | "save" | "remove";
+type FocusTarget = "select" | "change" | "save" | "remove" | "confirm";
 
+/**
+ * The category, type code, status and client of the practice decide what is drawn while no
+ * subject is set. Without them the line is today's line.
+ */
 interface Props {
   practiceId: number;
   canEdit: boolean;
   cockpit: boolean;
+  category?: string | null;
+  typeCode?: string | null;
+  status?: string | null;
+  clientId?: number | null;
 }
 
 interface Refusal {
@@ -73,12 +87,25 @@ function refusalOf(err: unknown): Refusal {
   return generic;
 }
 
-function stateOf(subject: PracticeSubjectRead["subject"]) {
-  if (subject === null) return "unset";
-  return subject.linked ? "set" : "unlinked";
+function stateOf(
+  subject: PracticeSubjectRead["subject"],
+  unsetCase: SubjectCase,
+) {
+  if (subject !== null) return subject.linked ? "set" : "unlinked";
+  if (unsetCase === "proposed") return "proposed";
+  if (unsetCase === "being-created") return "being-created";
+  return "unset";
 }
 
-export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
+export function PracticeSubjectLine({
+  practiceId,
+  canEdit,
+  cockpit,
+  category,
+  typeCode,
+  status,
+  clientId,
+}: Props) {
   const url = `/api/crm/practices/${practiceId}/subject-company`;
   const selectId = useId();
   const [read, setRead] = useState<PracticeSubjectRead | null>(null);
@@ -96,7 +123,11 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     change: useRef<HTMLButtonElement>(null),
     save: useRef<HTMLButtonElement>(null),
     remove: useRef<HTMLButtonElement>(null),
+    confirm: useRef<HTMLButtonElement>(null),
   };
+  const open = practiceState(status) === "open";
+  const caseOf = (candidates: number) =>
+    subjectCaseOf({ category, typeCode, open, candidates });
 
   // A read that fails or has a wrong body draws nothing the first time; when the line is
   // read again after a refusal, it keeps what it shows.
@@ -135,17 +166,29 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
 
   if (read === null) return null;
   const { subject, candidates } = read;
-  if (subject === null && (candidates.length === 0 || !canEdit)) return null;
+  const unsetCase = subject === null ? caseOf(candidates.length) : "plain";
+  if (
+    subject === null &&
+    (!canEdit || (candidates.length === 0 && unsetCase !== "being-created"))
+  ) {
+    return null;
+  }
 
-  const state = stateOf(subject);
-  const editorOpen = canEdit && (subject === null || editing);
+  const state = stateOf(subject, unsetCase);
+  const proposed = unsetCase === "proposed";
+  const beingCreated = unsetCase === "being-created";
+  const editorOpen =
+    canEdit &&
+    (subject === null || editing) &&
+    !proposed &&
+    !(beingCreated && candidates.length === 0);
   // A choice that is no longer among the candidates (the list was read again) is the placeholder.
   const value = candidates.some((c) => String(c.company_id) === choice)
     ? choice
     : "";
   const unchanged = subject !== null && value === String(subject.company_id);
 
-  const open = () => {
+  const openEditor = () => {
     const current = subject
       ? candidates.find((c) => c.company_id === subject.company_id)
       : undefined;
@@ -160,9 +203,10 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     setChoice("");
   };
 
-  async function run(kind: "save" | "remove") {
+  async function run(kind: "save" | "remove" | "confirm") {
     if (busyRef.current) return;
     if (kind === "save" && value === "") return;
+    if (kind === "confirm" && candidates.length !== 1) return;
     busyRef.current = true;
     setBusy(true);
     // The write increments the counter, so a read that started before it loses when it answers
@@ -170,9 +214,12 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
     newest.current += 1;
     try {
       const raw =
-        kind === "save"
-          ? await api.put<unknown>(url, { company_id: Number(value) })
-          : await api.delete<unknown>(url);
+        kind === "remove"
+          ? await api.delete<unknown>(url)
+          : await api.put<unknown>(url, {
+              company_id:
+                kind === "confirm" ? candidates[0].company_id : Number(value),
+            });
       if (!mounted.current) return;
       const next = parsePracticeSubjectRead(raw);
       if (next === null) {
@@ -181,8 +228,10 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
         return;
       }
       setRead(next);
-      close(kind === "save" ? "change" : "select");
-      if (kind === "save") {
+      // After a remove that leaves the proposal, the focus goes to its Confirm.
+      const proposal = caseOf(next.candidates.length) === "proposed";
+      close(kind === "remove" ? (proposal ? "confirm" : "select") : "change");
+      if (kind !== "remove") {
         toast.success(
           "Subject company set",
           next.subject ? { description: next.subject.company_name } : undefined,
@@ -211,11 +260,46 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
       <div className={styles.row}>
         <div className={styles.text}>
           <span className={styles.label}>About company: </span>
-          <span>{subject ? subject.company_name : "not set"}</span>
+          {beingCreated && subject === null ? (
+            <>
+              <span>
+                being created. It becomes the subject once its record exists.
+              </span>
+              {clientId ? (
+                <Link className={styles.note} href={`/clients/${clientId}`}>
+                  Open the client page
+                </Link>
+              ) : null}
+            </>
+          ) : (
+            <span>
+              {subject
+                ? subject.company_name
+                : proposed
+                  ? candidates[0].company_name
+                  : unsetCase === "choose"
+                    ? "choose the company"
+                    : "not set"}
+            </span>
+          )}
+          {proposed ? (
+            <span className={styles.note}>from the client&apos;s links</span>
+          ) : null}
           {subject && !subject.linked ? (
             <span className={styles.note}>No longer linked to this client</span>
           ) : null}
         </div>
+        {canEdit && proposed ? (
+          <Button
+            ref={targets.confirm}
+            size="sm"
+            className="shrink-0"
+            disabled={busy}
+            onClick={() => void run("confirm")}
+          >
+            Confirm
+          </Button>
+        ) : null}
         {canEdit && subject && !editing ? (
           <Button
             ref={targets.change}
@@ -223,7 +307,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
             variant="outline"
             className="shrink-0"
             disabled={busy}
-            onClick={open}
+            onClick={openEditor}
           >
             Change
           </Button>
@@ -281,7 +365,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
               </Button>
             </>
           ) : null}
-          <p className={styles.hint}>{HINT}</p>
+          <p className={styles.hint}>{beingCreated ? SETUP_HINT : HINT}</p>
         </div>
       ) : null}
     </div>

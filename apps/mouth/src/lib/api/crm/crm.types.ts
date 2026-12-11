@@ -22,6 +22,7 @@ export interface Practice {
   practice_type_id: number;
   practice_type_name?: string;
   practice_type_code?: string;
+  practice_category?: string | null;
   status: string;
   priority: string;
   quoted_price?: number;
