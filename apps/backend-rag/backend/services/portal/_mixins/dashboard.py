@@ -8,18 +8,27 @@ client portal frontend. No Drive / OCR / billing side-effects live here.
 
 import json
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
 
 from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.duty_reads import today_wita
+from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.portal._document_visibility import document_visibility_clause
 from backend.services.portal._rbac import ClientContext, require_client_access
 from backend.services.portal._timeline_display import document_title, event_description
+from backend.services.portal.tax_calendar import TAX_CATEGORIES, portal_tax_dates
 
 logger = get_logger(__name__)
+
+_OBLIGATION_TYPES = {
+    "month": "Monthly Filing",
+    "quarter": "Quarterly Report",
+    "year": "Annual Filing",
+}
 
 _OFFICER_ROLES = frozenset({"director", "commissioner", "president_director"})
 
@@ -212,12 +221,7 @@ class PortalDashboardMixin:
 
             # Get upcoming tax deadlines (next 30 days) — only for a client
             # the system knows has tax obligations at all (F-05).
-            today = datetime.now(timezone.utc)
-            tax_deadlines = (
-                self._get_standard_tax_deadlines(today)
-                if await self._has_tax_footprint(conn, client_id)
-                else []
-            )
+            tax_deadlines = await self._tax_deadlines(conn, client_id, today_wita())
             next_deadline = tax_deadlines[0] if tax_deadlines else None
 
             # Get action items (practices with required documents)
@@ -1021,21 +1025,16 @@ class PortalDashboardMixin:
             # knows has tax obligations at all (F-05). Without this gate a
             # client with no company, no tax practice and no NPWP was shown
             # three dated "Pending" obligations that are not theirs.
-            today = datetime.now(timezone.utc)
-            deadlines = (
-                self._get_standard_tax_deadlines(today)
-                if await self._has_tax_footprint(conn, client_id)
-                else []
-            )
+            deadlines = await self._tax_deadlines(conn, client_id, today_wita())
 
             # Build obligations from deadlines (upcoming tax filings)
             obligations = []
-            for i, d in enumerate(deadlines):
+            for d in deadlines:
                 obligations.append(
                     {
-                        "id": f"deadline-{i}",
-                        "name": d["type"],
-                        "type": "Monthly Filing",
+                        "id": d["id"],
+                        "name": d["name"],
+                        "type": _OBLIGATION_TYPES[d["unit"]],
                         "period": d["period"],
                         "dueDate": d["due_date"],
                         "status": "overdue" if d["days_until"] < 0 else "pending",
@@ -1275,20 +1274,18 @@ class PortalDashboardMixin:
 
             # Add upcoming deadlines (future events) — same gate as the
             # dashboard and the Taxes page (F-05).
-            today = datetime.now(timezone.utc)
-            deadlines = (
-                self._get_standard_tax_deadlines(today)
-                if await self._has_tax_footprint(conn, client_id)
-                else []
-            )
+            deadlines = await self._tax_deadlines(conn, client_id, today_wita())
             for deadline in deadlines[:3]:  # Max 3 deadlines
+                days = deadline["days_until"]
                 entries.append(
                     {
-                        "id": f"deadline-{deadline['type'].lower().replace(' ', '-')}",
+                        "id": deadline["id"],
                         "type": "deadline",
                         "occurredAt": deadline["due_date"],
-                        "title": f"Tax Deadline: {deadline['type']}",
-                        "description": f"Due in {deadline['days_until']} days",
+                        "title": f"Tax Deadline: {deadline['name']}",
+                        "description": f"Due in {days} days"
+                        if days >= 0
+                        else f"Overdue by {-days} days",
                         "status": deadline["urgency"],
                         "unread": False,
                         "isFuture": True,
@@ -1311,17 +1308,13 @@ class PortalDashboardMixin:
     async def _has_tax_footprint(self, conn, client_id: int) -> bool:
         """Does this client have anything that makes a tax calendar theirs?
 
-        ``_get_standard_tax_deadlines`` is a pure calendar: it generates PPh
-        21/23/4(2), PPN and the Annual SPT from today's date and nothing else.
         Shown unconditionally, a brand-new client with no company, no tax
-        practice and no NPWP saw three dated obligations marked "Pending" on
-        their Taxes page and a live countdown on their dashboard — statutory
-        dates that are not, as far as this system knows, theirs to file
-        (portal audit finding F-05). A footprint is one live company link, one
-        tax-category practice, or an NPWP on the client record. A link is live
-        as every other reader of this mixin has it: active and not ended. A
-        company the client has left is not shown to them, so it cannot be the
-        reason for a countdown either.
+        practice and no NPWP saw dated obligations marked "Pending" on their
+        Taxes page and a live countdown on their dashboard: statutory dates
+        that are not, as far as this system knows, theirs to file (portal
+        audit finding F-05). A footprint is one live company link (null-safe,
+        as ``ACTIVE_LINK_SQL``), one non-cancelled client-visible practice of
+        a tax category, or an NPWP on the client record.
 
         FAILS OPEN on a query error (returns True, i.e. keep showing the
         calendar): hiding a real deadline from a real taxpayer is the worse
@@ -1331,18 +1324,18 @@ class PortalDashboardMixin:
         try:
             return bool(
                 await conn.fetchval(
-                    """
+                    f"""
                     SELECT
                         EXISTS (
-                            SELECT 1 FROM client_company_links
-                            WHERE client_id = $1
-                              AND status = 'active'
-                              AND end_date IS NULL
+                            SELECT 1 FROM client_company_links l
+                            WHERE l.client_id = $1 AND {ACTIVE_LINK_SQL}
                         )
                         OR EXISTS (
                             SELECT 1 FROM practices p
                             JOIN practice_types pt ON pt.id = p.practice_type_id
-                            WHERE p.client_id = $1 AND pt.category = 'tax'
+                            WHERE p.client_id = $1 AND pt.category = ANY($2::text[])
+                              AND lower(btrim(coalesce(p.status, ''))) NOT IN ('cancelled', 'canceled')
+                              AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
                         )
                         OR EXISTS (
                             SELECT 1 FROM clients
@@ -1350,92 +1343,24 @@ class PortalDashboardMixin:
                         )
                     """,
                     client_id,
+                    list(TAX_CATEGORIES),
                 ),
             )
         except Exception as e:
             logger.warning("Could not determine tax footprint for client %s: %s", client_id, e)
             return True
 
-    def _get_standard_tax_deadlines(self, today: datetime) -> list[dict[str, Any]]:
-        """Generate standard Indonesian tax deadlines."""
-        year = today.year
-        month = today.month
-
-        deadlines = []
-
-        # PPh 21/23/4(2) - 10th of following month
-        pph_date = datetime(year, month, 10, tzinfo=timezone.utc)
-        if pph_date <= today:
-            pph_date = datetime(
-                year if month < 12 else year + 1,
-                month + 1 if month < 12 else 1,
-                10,
-                tzinfo=timezone.utc,
-            )
-        days_until = (pph_date.date() - today.date()).days
-        deadlines.append(
-            {
-                "type": "PPh 21/23/4(2)",
-                "period": f"{pph_date.strftime('%b %Y')}",
-                "due_date": pph_date.isoformat(),
-                "days_until": days_until,
-                "urgency": "urgent"
-                if days_until <= 14
-                else "warning"
-                if days_until <= 30
-                else "normal",
-            },
-        )
-
-        # PPN (VAT) - End of following month
-        next_month = month + 1 if month < 12 else 1
-        next_year = year if month < 12 else year + 1
-        # Last day of next month
-        if next_month == 12:
-            ppn_date = datetime(next_year, 12, 31, tzinfo=timezone.utc)
-        else:
-            ppn_date = datetime(next_year, next_month + 1, 1, tzinfo=timezone.utc) - timedelta(
-                days=1,
-            )
-
-        days_until = (ppn_date.date() - today.date()).days
-        deadlines.append(
-            {
-                "type": "PPN (VAT)",
-                "period": f"{ppn_date.strftime('%b %Y')}",
-                "due_date": ppn_date.isoformat(),
-                "days_until": days_until,
-                "urgency": "urgent"
-                if days_until <= 14
-                else "warning"
-                if days_until <= 30
-                else "normal",
-            },
-        )
-
-        # Annual SPT - March 31
-        spt_date = datetime(year, 3, 31, tzinfo=timezone.utc)
-        if spt_date <= today:
-            spt_date = datetime(year + 1, 3, 31, tzinfo=timezone.utc)
-        days_until = (spt_date.date() - today.date()).days
-        deadlines.append(
-            {
-                "type": "Annual SPT",
-                "period": str(spt_date.year - 1),
-                "due_date": spt_date.isoformat(),
-                "days_until": days_until,
-                "urgency": "urgent"
-                if days_until <= 14
-                else "warning"
-                if days_until <= 30
-                else "normal",
-            },
-        )
-
-        # Sort by days_until
-        deadlines.sort(key=lambda x: x["days_until"])
-
-        return deadlines
+    async def _tax_deadlines(self, conn, client_id: int, today: date) -> list[dict[str, Any]]:
+        """The law's dates for this client's companies, soonest first (rule 5.12)."""
+        if not await self._has_tax_footprint(conn, client_id):
+            return []
+        try:
+            return await portal_tax_dates(conn, client_id, today)
+        except (
+            Exception
+        ) as e:  # the date read degrades to [], the footprint above already failed open
+            logger.warning("Could not read tax dates for client %s: %s", client_id, e)
+            return []
 
 
 __all__ = ["PortalDashboardMixin"]
