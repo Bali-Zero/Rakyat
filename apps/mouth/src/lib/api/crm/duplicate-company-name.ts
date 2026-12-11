@@ -19,3 +19,18 @@ export function duplicateCompanyNameWarning(error: unknown): string | null {
       : "A company with the same name already exists.";
   return `${message} Submit again to create it anyway.`;
 }
+
+/**
+ * Ids of the existing companies the same-name warning names, in the order the
+ * backend sent them; empty for any other error.
+ */
+export function duplicateCompanyIds(error: unknown): number[] {
+  if (duplicateCompanyNameWarning(error) === null) return [];
+  const ids = (
+    error as { data?: { detail?: { existing_company_ids?: unknown } } }
+  ).data?.detail?.existing_company_ids;
+  if (!Array.isArray(ids)) return [];
+  return ids.filter(
+    (id): id is number => typeof id === "number" && Number.isInteger(id),
+  );
+}
