@@ -115,6 +115,7 @@ export interface CompanyLicense {
   status: "active" | "expiring" | "expired";
   expiryDate: string;
   daysRemaining?: number;
+  tied_to_company?: boolean;
 }
 
 export interface ComplianceItem {

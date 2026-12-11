@@ -2,7 +2,14 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverviewTab } from "./OverviewTab";
 import { api } from "@/lib/api";
-import type { ClientProfile } from "@/lib/api/crm/crm.types";
+import type { ClientCompanyLink, ClientProfile } from "@/lib/api/crm/crm.types";
+import type { ClientLeadsToRow } from "@/lib/types/client-leads-to";
+import { buildClientCompanyView } from "@/lib/types/client-company-view";
+
+const { companyPush } = vi.hoisted(() => ({ companyPush: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: companyPush }),
+}));
 
 // OverviewTab also mounts AiSummaryCard / WaCaseIntelligencePanel, both of
 // which fetch on mount — stub them to their real "not generated" shape so
@@ -475,5 +482,163 @@ describe("OverviewTab — gate round 3", () => {
     );
     expect(screen.getByText("Sample recap")).toBeTruthy();
     expect(screen.queryByTestId("recap-source")).toBeNull();
+  });
+});
+
+describe("OverviewTab — company practices and suggestions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.crm.getClientAiSummary).mockResolvedValue({
+      status: "not_generated",
+    } as Awaited<ReturnType<typeof api.crm.getClientAiSummary>>);
+    vi.mocked(api.crm.getClientWaCaseIntelligence).mockResolvedValue({
+      client_id: 1,
+      status: "not_generated",
+      case_count: 0,
+      cases: [],
+    } as Awaited<ReturnType<typeof api.crm.getClientWaCaseIntelligence>>);
+  });
+
+  const links: ClientCompanyLink[] = [
+    {
+      link_id: 101,
+      company_id: 10,
+      company_name: "Zz Company A",
+      company_type: "PT PMA",
+      role: "director",
+      is_primary: true,
+      status: "active",
+    },
+    {
+      link_id: 102,
+      company_id: 20,
+      company_name: "Zz Company B",
+      company_type: "PT PMA",
+      role: "shareholder",
+      is_primary: false,
+      status: "active",
+    },
+  ];
+  const practices: ClientProfile["practices"] = [
+    {
+      id: 201,
+      status: "in_progress",
+      practice_type_code: "ZZ_A",
+      practice_type_name: "Zz Practice A",
+      practice_category: "company",
+      subject_company_id: 10,
+      subject_company_name: "Zz Company A",
+    },
+    {
+      id: 202,
+      status: "completed",
+      practice_type_code: "ZZ_B",
+      practice_type_name: "Zz Practice B",
+      practice_category: "tax",
+      subject_company_id: 20,
+      subject_company_name: "Zz Company B",
+    },
+    {
+      id: 203,
+      status: "waiting_documents",
+      practice_type_code: "ZZ_UNTIED",
+      practice_type_name: "Zz Untied Practice",
+      practice_category: "company",
+      subject_company_id: null,
+      subject_company_name: null,
+    },
+    {
+      id: 204,
+      status: "on_process",
+      practice_type_code: "ZZ_PAST",
+      practice_type_name: "Zz Past Practice",
+      practice_category: "company",
+      subject_company_id: 30,
+      subject_company_name: "Zz Company Past",
+    },
+  ];
+  const suggestion: ClientLeadsToRow = {
+    company: { id: 10, name: "Zz Company A" },
+    to: { key: "zz-next", label: "Zz Suggested Service" },
+    reason: "Zz reason",
+    earliest: null,
+    one_per: "case",
+    period: null,
+    state: "missing",
+    from: [{ practice_id: 201, type_name: "Zz Practice A", link_id: 1 }],
+    has: [],
+    covered_periods: [],
+  };
+
+  it("GUILT: reads A practice and suggestion, then B, then the untied practice", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        companySuggestionRows={[suggestion]}
+        needsViewerAction={false}
+      />,
+    );
+
+    const companyA = screen.getByText("Zz Company A").closest("li");
+    const companyB = screen.getByText("Zz Company B").closest("li");
+    const past = screen
+      .getByText("Zz Company Past (no longer linked)")
+      .closest("li");
+    const untied = screen
+      .getByRole("heading", { name: "Not tied to a company" })
+      .closest("li");
+    if (!companyA || !companyB || !past || !untied)
+      throw new Error("Company view missing");
+
+    expect(
+      within(companyA).getByRole("link", { name: /Zz Practice A #201/ }),
+    ).toHaveAttribute("href", "/process/201");
+    expect(within(companyA).getByText("Zz Suggested Service")).toBeTruthy();
+    expect(screen.getAllByText("Zz Suggested Service")).toHaveLength(1);
+    expect(
+      within(companyB).getByRole("link", { name: /Zz Practice B #202/ }),
+    ).toHaveAttribute("href", "/process/202");
+    expect(within(companyB).getByText("1 completed")).toBeTruthy();
+    expect(
+      within(past).getByRole("link", { name: /Zz Past Practice #204/ }),
+    ).toHaveAttribute("href", "/process/204");
+    expect(within(untied).getByText("Zz Untied Practice #203")).toBeTruthy();
+
+    expect(
+      companyA.compareDocumentPosition(companyB) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      companyB.compareDocumentPosition(past) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      past.compareDocumentPosition(untied) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("INNOCENCE D3: no linked company draws no untied heading", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={[]}
+        familyMembers={[
+          {
+            id: 301,
+            client_id: 42,
+            full_name: "Zz Family Member",
+            relationship: "child",
+          },
+        ]}
+        companyView={buildClientCompanyView([practices[0]!, practices[2]!], [])}
+        needsViewerAction={false}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("heading", { name: "Not tied to a company" }),
+    ).toBeNull();
+    expect(screen.queryByText(/no longer linked/)).toBeNull();
   });
 });

@@ -1396,6 +1396,10 @@ function StaffProcessDetail({
           practiceId={caseId}
           canEdit={canEdit}
           cockpit={cockpitShown}
+          category={practice.practice_category}
+          typeCode={practice.practice_type_code}
+          status={practice.status}
+          clientId={practice.client_id}
         />
       ) : null}
 

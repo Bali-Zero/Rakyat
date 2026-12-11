@@ -23,6 +23,7 @@ import pytest
 
 from scripts.company_dedup_cleanup import (
     SPEC,
+    WAVE_2_IDS,
     Abort,
     Spec,
     apply,
@@ -135,9 +136,26 @@ async def _apply(conn, tmp_path, spec=SMALL):
 
 def test_the_real_spec_passes_its_own_guards():
     assert check_spec(SPEC) == []
-    assert len(set(SPEC.delete_ids)) == 55 and len(SPEC.delete_ids) == 55
-    assert len(SPEC.keep_ids) == 11 and len(SPEC.relinks) == 9
-    assert SPEC.doc_moves == ((2483, 1584, 31), (2384, 4092, 28))
+    assert len(set(SPEC.delete_ids)) == 29 and len(SPEC.delete_ids) == 29
+    assert SPEC.expected_deletes == 29
+    assert len(SPEC.keep_ids) == 11 and len(SPEC.relinks) == 5
+    assert SPEC.doc_moves == ()
+    assert SPEC.kbli_copies == ((4052, 2641), (4162, 2372))
+
+
+# Still referenced on 7 Dec 2026 (links, Drive subfolders, invoices, LKPM, KBLI): wave 2 only.
+_STILL_REFERENCED = (
+    *(17, 2384, 2483, 4053, 4054, 4055, 4061, 4080, 4085, 4086, 4089, 4090, 4093),
+    *(4095, 4096, 4097, 4098, 4114, 4161, 4163, 4206, 4208, 4209, 4210, 4220, 4229),
+)
+
+
+def test_wave_1_deletes_none_of_the_companies_still_referenced():
+    assert len(set(_STILL_REFERENCED)) == 26
+    assert set(_STILL_REFERENCED) == WAVE_2_IDS
+    assert not set(_STILL_REFERENCED) & set(SPEC.delete_ids)
+    sources = {s for s, _, _ in SPEC.doc_moves} | {s for s, _ in SPEC.kbli_copies}
+    assert not set(_STILL_REFERENCED) & sources
 
 
 @pytest.mark.parametrize(
@@ -146,10 +164,10 @@ def test_the_real_spec_passes_its_own_guards():
         replace(SPEC, delete_ids=SPEC.delete_ids[:-1]),
         replace(SPEC, delete_ids=(*SPEC.delete_ids[:-1], SPEC.delete_ids[0])),
         replace(SPEC, delete_ids=(*SPEC.delete_ids[:-1], 1584)),
-        replace(SPEC, relinks={**SPEC.relinks, 12811: 4098}),
+        replace(SPEC, relinks={**SPEC.relinks, 12811: 4207}),
         replace(SPEC, kbli_copies=((1, 2641),)),
     ],
-    ids=["54 ids", "repeated id", "deletes a keep-target", "relinks to a deleted one", "source"],
+    ids=["28 ids", "repeated id", "deletes a keep-target", "relinks to a deleted one", "source"],
 )
 def test_a_wrong_list_is_refused(broken):
     assert check_spec(broken)

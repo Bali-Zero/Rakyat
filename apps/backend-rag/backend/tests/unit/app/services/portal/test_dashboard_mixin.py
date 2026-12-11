@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
 
 
@@ -34,6 +35,22 @@ def _service_with_conn() -> tuple[PortalService, AsyncMock]:
 
 def _ctx(client_id: int = 1) -> dict[str, Any]:
     return {"client_id": client_id, "email": f"client-{client_id}@example.com"}
+
+
+def _tax_row(rule: str = "pph25_installment", days: int = 6, unit: str = "month") -> dict[str, Any]:
+    """One canned row of ``portal_tax_dates``: the keys the three builders read."""
+    return {
+        "id": f"deadline-7-{rule}-2026-11",
+        "type": "PPh 25 instalment",
+        "name": "Zz Test Company X · PPh 25 instalment",
+        "period": "November 2026",
+        "unit": unit,
+        "due_date": f"2026-12-{9 + days:02d}T00:00:00+00:00"
+        if days >= 0
+        else "2026-12-06T00:00:00+00:00",
+        "days_until": days,
+        "urgency": "urgent" if days <= 14 else "normal",
+    }
 
 
 @pytest.mark.asyncio
@@ -574,6 +591,7 @@ async def test_get_company_detail_shapes_payload() -> None:
                 "status": "completed",
                 "expiry_date": expiry,
                 "completion_date": created,
+                "tied_to_company": True,
             },
         ],
         [
@@ -599,6 +617,11 @@ async def test_get_company_detail_shapes_payload() -> None:
     assert result["tax_office"] == "KPP"
     assert result["ownership"] == {"role": "director", "is_primary": True, "pct": 75.0}
     assert result["licenses"][0]["expiry_date"] == expiry.isoformat()
+    assert result["licenses"][0]["tied_to_company"] is True
+    practices_call, documents_call = conn.fetch.await_args_list[0], conn.fetch.await_args_list[1]
+    for call in (practices_call, documents_call):
+        assert "psc.company_id = $2 OR psc.company_id IS NULL" in call.args[0]
+        assert call.args[1:] == (1, 10)
     assert result["documents"][0]["downloadable"] is True
     assert result["directors"] == ["Alice"]
     assert result["shareholders"] == [
@@ -639,6 +662,7 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
                 "status": "pending",
                 "expiry_date": None,
                 "completion_date": None,
+                "tied_to_company": False,
             },
         ],
         [],
@@ -646,6 +670,10 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
     ]
 
     result = await service.get_company_detail(1, 10, current_user=_ctx())
+
+    fallback_call = conn.fetch.await_args_list[1]
+    assert "psc.company_id = $2 OR psc.company_id IS NULL" in fallback_call.args[0]
+    assert fallback_call.args[1:] == (1, 10)
 
     assert result["tax_office"] is None
     assert result["ownership"] == {"role": "director", "is_primary": False, "pct": None}
@@ -656,6 +684,7 @@ async def test_get_company_detail_falls_back_for_missing_client_visible_column()
             "name": "License",
             "status": "pending",
             "expiry_date": None,
+            "tied_to_company": False,
         },
     ]
 
@@ -735,6 +764,13 @@ async def test_get_tax_overview_shapes_obligations_and_history() -> None:
             "created_at": created,
         },
     ]
+    service._tax_deadlines = AsyncMock(
+        return_value=[
+            _tax_row("pph25_installment"),
+            _tax_row("pph23_26_payment"),
+            _tax_row("spt_masa_ppn"),
+        ]
+    )
 
     result = await service.get_tax_overview(1, current_user=_ctx())
 
@@ -777,15 +813,20 @@ async def test_get_tax_overview_is_empty_for_a_client_with_no_tax_footprint() ->
 
 
 @pytest.mark.asyncio
-async def test_get_tax_overview_keeps_the_calendar_when_the_footprint_query_fails() -> None:
-    """The gate fails OPEN: hiding a real deadline is the worse error."""
+async def test_get_tax_overview_keeps_the_calendar_when_the_footprint_query_fails(
+    monkeypatch,
+) -> None:
+    """The gate fails OPEN: the footprint query raising still lets the date read run."""
     service, conn = _service_with_conn()
     conn.fetch.return_value = []
     conn.fetchval.side_effect = RuntimeError("clients table unavailable")
+    read = AsyncMock(return_value=[_tax_row()])
+    monkeypatch.setattr(dashboard_module, "portal_tax_dates", read)
 
     result = await service.get_tax_overview(1, current_user=_ctx())
 
-    assert len(result["obligations"]) == 3
+    read.assert_awaited_once()
+    assert len(result["obligations"]) == 1
 
 
 @pytest.mark.asyncio
@@ -811,17 +852,7 @@ async def test_get_dashboard_shows_no_tax_countdown_without_a_tax_footprint() ->
 async def test_get_tax_overview_handles_query_failure_and_overdue_deadline() -> None:
     service, conn = _service_with_conn()
     conn.fetch.side_effect = RuntimeError("tax practices unavailable")
-    service._get_standard_tax_deadlines = MagicMock(
-        return_value=[
-            {
-                "type": "PPh",
-                "period": "May 2026",
-                "due_date": "2026-05-01T00:00:00+00:00",
-                "days_until": -3,
-                "urgency": "urgent",
-            },
-        ]
-    )
+    service._tax_deadlines = AsyncMock(return_value=[_tax_row(days=-3)])
 
     result = await service.get_tax_overview(1, current_user=_ctx())
 
@@ -833,30 +864,11 @@ async def test_get_tax_overview_handles_query_failure_and_overdue_deadline() -> 
 async def test_get_tax_overview_marks_near_deadline_attention() -> None:
     service, conn = _service_with_conn()
     conn.fetch.return_value = []
-    service._get_standard_tax_deadlines = MagicMock(
-        return_value=[
-            {
-                "type": "PPh",
-                "period": "May 2026",
-                "due_date": "2026-05-17T00:00:00+00:00",
-                "days_until": 7,
-                "urgency": "urgent",
-            },
-        ]
-    )
+    service._tax_deadlines = AsyncMock(return_value=[_tax_row(days=7)])
 
     result = await service.get_tax_overview(1, current_user=_ctx())
 
     assert result["summary"]["status"] == "attention"
-
-
-def test_get_standard_tax_deadlines_uses_december_vat_deadline() -> None:
-    service, _conn = _service_with_conn()
-
-    deadlines = service._get_standard_tax_deadlines(datetime(2026, 11, 20, tzinfo=timezone.utc))
-
-    ppn = next(deadline for deadline in deadlines if deadline["type"] == "PPN (VAT)")
-    assert ppn["due_date"].startswith("2026-12-31")
 
 
 @pytest.mark.asyncio
@@ -941,6 +953,7 @@ async def test_get_timeline_continues_when_optional_sources_fail() -> None:
         RuntimeError("documents unavailable"),
         RuntimeError("practices unavailable"),
     ]
+    service._tax_deadlines = AsyncMock(return_value=[_tax_row()])
 
     result = await service.get_timeline(1, limit=10, current_user=_ctx())
 
