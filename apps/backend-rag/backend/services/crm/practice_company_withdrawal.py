@@ -1,12 +1,13 @@
 """A change of subject ends the company-file confirmations of the company that is no longer the subject.
 
-A slot is filled from the company file when it is ``verified``, has no file and the latest unended
-``confirmed`` row of its (practice, document type) names the practice's current subject. When the
-subject changes or is cleared, the latest unended confirmation of every other company gets a
-``withdrawn`` row whatever the state of its slot, and even when the slot no longer exists: a
-confirmation left standing would come back, with its paper, the day a hand edit makes a slot
-``verified`` again and the subject returns to that company. The slot goes back to ``pending`` only
-when it is ``verified`` with no file; one that holds a file, or is not ``verified``, is left as it is.
+A slot is filled from the company file when it is ``verified``, has no file and the latest
+``confirmed`` row of its (practice, document type) is unended and names the practice's current
+subject. When the subject changes or is cleared, every unended confirmation of another company gets a
+``withdrawn`` row, also when a slot was confirmed twice, whatever the state of its slot, and even when
+the slot no longer exists: a confirmation left standing would come back, with its paper, the day a
+hand edit makes a slot ``verified`` again and the subject returns to that company. The slot goes back
+to ``pending`` only when it is ``verified`` with no file; one that holds a file, or is not
+``verified``, is left as it is.
 A slot set to ``verified`` by hand, without a file, over an unended confirmation is still the old
 company's paper by that rule, so it goes back to ``pending`` too. The decision log is never rewritten.
 
@@ -31,11 +32,8 @@ async def withdraw_other_company(
         SELECT d.id AS decision_id, d.document_type,
                (SELECT min(r.id) FROM practice_required_documents r
                 WHERE r.practice_id = $1 AND r.document_type = d.document_type) AS first_slot
-        FROM (SELECT DISTINCT ON (document_type) id, document_type, company_id
-              FROM practice_company_document_reuse_decisions
-              WHERE practice_id = $1 AND state = 'confirmed'
-              ORDER BY document_type, id DESC) d
-        WHERE d.company_id IS DISTINCT FROM $2
+        FROM practice_company_document_reuse_decisions d
+        WHERE d.practice_id = $1 AND d.state = 'confirmed' AND d.company_id IS DISTINCT FROM $2
           AND NOT EXISTS (SELECT 1 FROM practice_company_document_reuse_decisions w
                           WHERE w.ends_decision_id = d.id)
         ORDER BY first_slot NULLS LAST, d.id

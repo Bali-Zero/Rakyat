@@ -468,7 +468,15 @@ async def test_hand_edits_of_the_status(db_tx, monkeypatch) -> None:
     assert len(await company_confirmed_for_practice(db_tx, w.p)) == 1
     await set_subject(db_tx, w.p, b, WHO)
     assert (await slot_row(db_tx, w.slot_nib))["status"] == "pending"
-    assert len(await rows(db_tx, "withdrawn")) == 1
+    # both confirmations are ended, not only the latest: neither comes back with company A
+    ended = {r["id"] for r in await rows(db_tx, "confirmed")}
+    assert {r["ends_decision_id"] for r in await rows(db_tx, "withdrawn")} == ended
+    await db_tx.execute(set_status, w.slot_nib, "verified")
+    await set_subject(db_tx, w.p, w.a, WHO)
+    assert await company_confirmed_for_practice(db_tx, w.p) == []
+    await set_subject(db_tx, w.p, b, WHO)
+    assert (await slot_row(db_tx, w.slot_nib))["status"] == "verified"
+    assert len(await rows(db_tx, "withdrawn")) == len(ended) == 2
 
 
 @pytest.mark.asyncio
