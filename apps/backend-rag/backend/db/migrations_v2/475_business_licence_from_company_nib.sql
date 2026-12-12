@@ -3,9 +3,12 @@
 -- a practice's subject company can fill the card key business_licence_or_application_proof ("Business licence, or proof
 -- that you applied for it"), which the BPJS registration card asks. A person still picks the paper and confirms it.
 -- Left out on purpose: business_permit_proof (a copy of each licence the business holds): one NIB is not every licence.
--- Rollback limits: it takes out this one row, and is refused while any decision on this card key exists, whatever its state
--- and also when its paper is gone. The lock is on the map because every confirm and decline reads it inside its own
--- transaction: an open one makes the rollback fail at once, a later one waits and then finds the row gone.
+-- Rollback limits: it takes out this one row, and is refused while any decision on this card key exists, whatever its state,
+-- the state of its practice, and also when its paper is gone (as 473: a slot filled from the file keeps the record of why).
+-- A practice row deleted by hand takes its slots and its decisions with it, so nothing filled by this row is left behind.
+-- The lock is on the map because every confirm and decline reads it inside its own transaction: while one is open each
+-- attempt fails at once (NOWAIT; the runner retries it a few times, then fails naming the blocker), a later one waits and
+-- then finds the row gone.
 
 INSERT INTO service_document_company_types (document_type, company_document_type, source)
 VALUES ('business_licence_or_application_proof', 'nib', 'house')

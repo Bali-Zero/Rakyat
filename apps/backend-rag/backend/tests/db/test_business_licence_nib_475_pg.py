@@ -193,8 +193,18 @@ async def test_rollback_removes_that_row_only_and_forward_restores_it(db_tx, mon
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("used", ["confirmed", "declined", "withdrawn", "paper deleted"])
-async def test_rollback_is_refused_once_the_row_was_used(db_tx, monkeypatch, used) -> None:
+@pytest.mark.parametrize(
+    "used",
+    [
+        "confirmed",
+        "declined",
+        "withdrawn",
+        "paper deleted",
+        "practice cancelled",
+        "practice completed",
+    ],
+)
+async def test_rollback_is_refused_while_a_decision_exists(db_tx, monkeypatch, used) -> None:
     w = await build(db_tx, monkeypatch)
     await licence_world(db_tx, w)
     forward, rollback = _halves()
@@ -211,10 +221,26 @@ async def test_rollback_is_refused_once_the_row_was_used(db_tx, monkeypatch, use
     if used == "paper deleted":
         await db_tx.execute("DELETE FROM company_documents WHERE id = $1", w.nib_a)
         assert (await rows(db_tx))[0]["company_document_id"] is None
+    if used.startswith("practice "):
+        await db_tx.execute("UPDATE practices SET status = $2 WHERE id = $1", w.p, used.split()[1])
     with pytest.raises(asyncpg.RaiseError, match="preserve them before rolling back"):
         async with db_tx.transaction():
             await db_tx.execute(rollback)
     assert OURS in await the_map(db_tx)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_practice_takes_its_slots_with_its_decisions(db_tx, monkeypatch) -> None:
+    w = await build(db_tx, monkeypatch)
+    licence = await licence_world(db_tx, w)
+    forward, rollback = _halves()
+    await db_tx.execute(forward)
+    await confirm(w, w.nib_a, key=LICENCE)
+    await db_tx.execute("DELETE FROM practices WHERE id = $1", w.p)
+    assert await slot_row(db_tx, licence) is None
+    assert await rows(db_tx) == []
+    await db_tx.execute(rollback)
+    assert OURS not in await the_map(db_tx)
 
 
 @pytest.mark.asyncio
