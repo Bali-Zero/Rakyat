@@ -167,6 +167,17 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   ["immigration/indonesia-immigration-blacklist-guide.mdx", "Cekal"],
   ["immigration/passport-renewal-active-kitas-guide.mdx", "new passport"],
   ["immigration/rptka-foreign-worker-plan-guide.mdx", "DKP-TKA"],
+  // Five long reporting, overstay, conversion, sponsor-transfer and fines
+  // guides (11 Dec 2026). A topic word the card itself does not contain.
+  // Skipped: visa-free-vs-evoa and kitas-cancellation (their translations'
+  // source_sha256 is pinned by b1-guides.truth.test.ts), e33g-remote-worker
+  // (pinned by tax-accounting-prices.truth.test.ts) and second-home-visa
+  // (already ends with its own /visa/second-home call to action).
+  ["immigration/wajib-lapor-reporting-obligations-guide.mdx", "Wajib Lapor"],
+  ["immigration/visa-overstay-penalties-indonesia-guide.mdx", "detention"],
+  ["immigration/kitas-upgrade-downgrade-conversion.mdx", "downgrade"],
+  ["immigration/kitas-transfer-change-sponsor.mdx", "IMTA"],
+  ["immigration/immigration-fines-penalties-complete.mdx", "Appeals"],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
