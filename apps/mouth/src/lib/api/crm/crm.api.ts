@@ -510,6 +510,7 @@ export class CrmApi {
         description: string | null;
         base_price: number | null;
         typical_duration_days: number | null;
+        match_terms?: string[];
       }>;
     }>;
     total_services: number;
