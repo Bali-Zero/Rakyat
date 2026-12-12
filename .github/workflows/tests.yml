@@ -705,6 +705,8 @@ jobs:
   backend-tests:
     name: Backend Tests (Python)
     needs: [backend-static, backend-shard]
+    outputs:
+      shadow_scope: ${{ steps.shadow.outputs.scope }}
     # Reads what the upstream jobs actually did. Rakyat has no change map, so
     # they always run; this runs and adjudicates, including when a shard failed
     # (`!cancelled()` overrides the implicit success() that `needs` imposes).
@@ -763,6 +765,12 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+
+      # This checkout already has the history needed for a merge-base diff.
+      # Report the cohort only. No test or release decision reads this label.
+      - name: Observe editorial scope without changing test selection
+        id: shadow
+        run: python3 -I scripts/ci/editorial_shadow.py >> "$GITHUB_OUTPUT"
 
       - name: Download shard receipts
         uses: actions/download-artifact@v8
@@ -1221,31 +1229,8 @@ jobs:
           cd apps/${{ matrix.app }}
           npm run test:coverage:check
 
-      # WS4 governance: `packages/core` is the shared design-system (tokens,
-      # ThemeProvider, SystemPulse, ComplianceRadar, FactBadge, …) that every
-      # workspace/portal page renders through. It shipped 33 test files / 123
-      # tests that NO workflow ever executed: apps/mouth's vitest config scopes
-      # `include` to `src/**`, and packages/core/vitest.config.ts had no caller.
-      # Built, never armed (cicatrix-superscar #2) — a green CI was asserting
-      # nothing about the components WS2/WS3 landed.
-      #
-      # Deliberately a STEP of the already-required `Frontend Tests (Next.js)
-      # (mouth, true)` leg, NOT a new job or matrix entry: branch protection
-      # pins required contexts by NAME, so a new name would be born unrequired
-      # and would need a settings change nobody would make (W69 — required
-      # checks disarmed). Attaching here means it gates from the merge onward.
-      #
-      # `cd packages/core` resolves vitest/jsdom/@vitejs/plugin-react upward
-      # from the ROOT node_modules (verified: nothing is nested under
-      # apps/mouth, and packages/core/node_modules holds no packages), so the
-      # existing root `npm install` above is all the setup it needs. No
-      # coverage gate: packages/core has no established coverage target yet —
-      # same posture the removed admin-dashboard leg had.
-      - name: Run packages/core tests (shared design-system suite)
-        if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
-        run: |
-          cd packages/core
-          npx vitest --run
+      # The dedicated packages-core-tests job runs this suite with coverage.
+      # Test Summary requires its success alongside the frontend matrix.
 
       - name: Upload coverage
         if: ${{ matrix.coverage && env.HAS_CODECOV_TOKEN == 'true' && steps.decide.outputs.run == 'true' }}
@@ -1797,106 +1782,9 @@ jobs:
           name: playwright-report
           path: apps/mouth/playwright-report/
 
-  # `continue-on-error: true` was REMOVED here on 2026-08-29 — still non-required, still
-  # not in any `needs:` chain. The only thing that changes is this job's own check-run
-  # conclusion and, downstream of it, this WORKFLOW RUN's conclusion. If a future reader
-  # finds this job red, read ITS OWN check-run, not the run's overall conclusion — they
-  # can diverge (see the two consumers below).
-  #
-  # This job drives the ONLY test that exercises the real browser -> Next -> FastAPI ->
-  # signed TEST RulePack -> Postgres chain (e2e-tests above never reaches it: every
-  # visa-oracle spec it runs intercepts and mocks `/api/visa-oracle/evaluate`). It is
-  # opt-in (`VISA_ORACLE_FULLSTACK=1`) and owns its own disposable database via
-  # `backend/scripts/visa_engine/fullstack_smoke.py` — a separate job so it never
-  # touches the e2e-tests job's shared Postgres/Redis services or its `--grep "page
-  # Page|@offline"` filter.
-  #
-  # WHAT REMOVING `continue-on-error: true` DID NOT CHANGE: it never made this job's own
-  # check-run report success on failure — measured 2026-08-24 on its first real run (job
-  # 97222544510, PR #4709): the step failed and the check-run's `conclusion` on the
-  # commit was `failure`, same as any other red job, `gh pr checks` included. What
-  # `continue-on-error` bought before removal was that the overall WORKFLOW RUN
-  # conclusion was not dragged down by this job, and that any job which `needs:` this
-  # one still proceeded. Zero jobs in this workflow declare it in `needs:` — `needs:`
-  # can only reference a job in the same workflow file, so this is the only place such a
-  # reference could exist — and no other workflow names it by string. But a run
-  # conclusion is itself an input, and two consumers read it:
-  #
-  #   * `main-red-breaker.yml` intersects the SET OF FAILING JOB NAMES across
-  #     consecutive runs (`run0 & run1`). Because this change also renames the job, a
-  #     failure immediately before and one immediately after the rename do not intersect
-  #     — a genuinely repeated failure spanning this commit is reported one cycle late.
-  #     One-time cost of the rename: the consumer binds the name at runtime, not in
-  #     source, so no string search inside this repo finds it.
-  #   * `test-summary` needs six jobs and NOT this one, so it can still print "✅ Test
-  #     Results" inside a workflow whose conclusion is now red. That contradiction
-  #     pre-dates this change; the flip makes it louder rather than creating it. Left
-  #     alone deliberately — widening `test-summary`'s `needs:` is a different concern
-  #     with its own blast radius.
-  #
-  # It still does NOT block a merge. `main`'s branch protection `required_status_checks`
-  # lists 11 contexts (checked live 2026-08-29 via `gh api
-  # repos/.../branches/main/protection`); this job's name, old or new, is not among
-  # them, and the tracked snapshot `infra/required.d/contexts.json` (regenerated
-  # 2026-08-27) agrees. That list is a repository setting read independent of which
-  # commit is on main, so checking it pre-merge gives the same answer it will
-  # post-merge, unless someone edits the setting (which this PR does not) — but note
-  # what this does NOT establish: the old suffixed name was equally absent from that
-  # list before this PR, so absence proves the rename didn't change a merge gate, not
-  # that the flip was validated against one.
-  #
-  # The governing mechanism is CLASSIC branch protection, not a repository ruleset.
-  # Checked the wider surface too: the repo's only two active rulesets (`Copilot review
-  # for default branch`, `merge-queue-main`) were each read via `gh api
-  # .../rulesets/<id>` — neither declares a `required_status_checks` rule, so the merge
-  # queue draws its required-check list from the same classic-protection contexts above,
-  # not a separate one. A full paginated sweep of all 125 branches' `protected` flag
-  # (GitHub sets this true for classic-protection OR ruleset coverage) found only `main`
-  # protected, and both rulesets' `ref_name` conditions match only `main` anyway.
-  # DECLARED LIMIT: this did not call `branches/<name>/protection` on each of the other
-  # 124 branches individually — it relied on the aggregate `protected` flag as a proxy,
-  # not a direct per-branch read. Promoting this job to required is an operator/Zero
-  # action and is deliberately NOT taken here.
-  #
-  # LICENSING CENSUS (2026-08-29T15:37:50Z; reproducible via `gh api
-  # repos/Bali-Zero/Teman2/actions/workflows/233826362/runs` + per-run `.../jobs`,
-  # matched on job-name substring "fullstack smoke"): over the last 150 `tests.yml`
-  # runs, window 2026-08-29T07:17:24Z -> 2026-08-29T15:35:55Z (~8h18m), the job was
-  # PRESENT in all 150 (none skipped-and-uncounted). Of those: 131 success, 16
-  # cancelled, 2 still in progress at query time, and EXACTLY ONE failure — run
-  # 33254169200 / job 99104993853, 2026-08-29T13:06:21Z
-  # (https://github.com/Bali-Zero/Teman2/actions/runs/33254169200/job/99104993853). That
-  # failure was NOT the fullstack chain breaking: the failing step was "Install
-  # Playwright browsers" (an infra dependency-install step), and "Run the disposable-DB
-  # fullstack smoke" — the step this job exists for — was SKIPPED, never executed. Its
-  # own step reporting `success` on the other 131 runs is evidence THAT step executed
-  # and exited zero — not, by itself, proof of a non-empty, non-trivial Playwright test
-  # selection (a test count pulled from the uploaded Playwright report artifact would be
-  # that proof; it was not pulled here). A second, independent census over 150 runs in a
-  # slightly different window (2026-08-29T07:09:02Z -> 2026-08-29T15:18:23Z: 134
-  # success, 15 cancelled, 1 failure) found the SAME single failure, same run and job id
-  # — corroborating, not duplicating, this one. This ~8-hour window does NOT reach the
-  # ~30-hour red episode from 2026-08-24/25 (two PENDING-ARMS rows record that episode)
-  # and is not claimed to.
-  #
-  # So the flip is licensed by "present and correctly-reporting in 150/150 recent runs,
-  # one infra-flake failure out of 150" — not by a clean record. A ~1-in-150 rate on
-  # this job's setup steps means a future infra flake here now reddens this workflow's
-  # run conclusion and feeds `main-red-breaker`'s cross-run intersection: private
-  # flakiness converted into a fleet-wide red signal, with no compensating retry on that
-  # specific step. Considered and NOT added here: `main-red-breaker`'s own
-  # two-consecutive-run intersection already absorbs a single-run flake without falsely
-  # reporting a "repeated failure" (see above); adding a retry to the failing step is a
-  # CI-behavior change, out of scope for this comment-only PR — and the SIBLING
-  # `e2e-tests` job's identical "Install Playwright browsers" step, earlier in this same
-  # file, carries its own dated, measured rationale for deliberately NOT retrying it
-  # ("No retry, deliberately"). Any future retry proposal for this job has to reconcile
-  # with that one, not duplicate it blind.
-  #
-  # NAME NOTE: the job's `name:` lost its "(advisory)" suffix in the same change. The
-  # string a future branch-protection promotion must use is therefore `Visa Oracle
-  # fullstack smoke` — adding the old suffixed name would add a context that no longer
-  # exists and deadlock the queue.
+  # Test Summary requires this job. Its disposable database exercises the real
+  # browser, Next.js, FastAPI, signed test rule pack and Postgres together.
+  # The E2E job mocks the evaluation API, so it cannot substitute for this check.
   visa-oracle-fullstack-smoke:
     name: Visa Oracle fullstack smoke
     if: ${{ !cancelled() }}
@@ -2145,6 +2033,9 @@ jobs:
       - name: Install the packages the scanner tests import
         run: python -m pip install --quiet --disable-pip-version-check pytest==9.0.3 PyJWT==2.15.1 PyYAML==6.0.3
 
+      - name: Verify the editorial shadow and required summary contracts
+        run: python -m pytest -q -p no:cacheprovider scripts/ci/test_editorial_shadow.py
+
       - name: Run the repo-wide scanner tests
         working-directory: apps/backend-rag
         run: |
@@ -2170,12 +2061,7 @@ jobs:
       - name: Create test summary
         uses: actions/github-script@v9
         env:
-          # One entry per job in `needs:` — the two lists are load-bearing
-          # together. A job present in `needs:` but absent here reaches the
-          # script as `undefined`: it renders ❌ while `anyFailed` (which tests
-          # for "failure"/"cancelled") ignores it, so the summary would show a
-          # red row and still pass. That is the same class of lying gate the
-          # comment below describes, arriving through the back door.
+          SHADOW_SCOPE: ${{ needs.backend-tests.outputs.shadow_scope }}
           BACKEND_RESULT: ${{ needs.backend-tests.result }}
           FRONTEND_RESULT: ${{ needs.frontend-tests.result }}
           PACKAGES_CORE_RESULT: ${{ needs.packages-core-tests.result }}
@@ -2183,18 +2069,9 @@ jobs:
           REPO_SCANNERS_RESULT: ${{ needs.repo-scanners.result }}
           VISA_SMOKE_RESULT: ${{ needs.visa-oracle-fullstack-smoke.result }}
         with:
-          # FAIL-OPEN FIXED (Day-1 CI honesty, 2026-07-20): this job used to
-          # print a static "Passed" summary WITHOUT ever reading needs.*.result
-          # — it said "✅ Passed" even when every upstream job had failed. It
-          # also claimed an "80%" coverage target when the enforced gate
-          # (the backend-tests fan-in's "Combine shard coverage and enforce
-          # the threshold" step) is 55%. Not a
-          # required branch-protection context (verified via
-          # `gh api repos/.../branches/main/protection/required_status_checks`,
-          # 2026-07-20 — absent from the contexts list), so this failure was
-          # purely cosmetic/misleading, never blocking — but misleading is
-          # still a bug. Now: read the real results, state the real gate, and
-          # fail loudly (core.setFailed) if anything needed did not succeed.
+          # No skip reason is authorized during shadow evaluation. A future
+          # exception must bind an explicit reason to the job and event, and
+          # retain coverage for consumers that read editorial content.
           script: |
             const results = {
               "Backend (Python)": process.env.BACKEND_RESULT,
@@ -2216,17 +2093,19 @@ jobs:
               .map(([name, r]) => `- ${icon(r)} ${name}: ${r}`)
               .join("\n");
 
-            const anyFailed = Object.values(results).some(
-              (r) => r === "failure" || r === "cancelled"
-            );
+            const anyFailed = Object.values(results).some(r => r !== "success");
+            const scope = process.env.SHADOW_SCOPE === "editorial-candidate"
+              ? "editorial candidate" : "full or unclassified";
 
             const summary = `
             ## ${anyFailed ? "❌" : "✅"} Test Results
 
             ${lines}
 
+            **Editorial shadow** — ${scope}. All six groups require success. No skips are authorized.
+
             ### Coverage
-            - **Enforced gate**: 55% (\`coverage report --fail-under=55\`, backend-tests fan-in job, over the combined shard data)
+            - Backend coverage is enforced on scheduled, manual and merge-group runs. Pull requests run the full test suite without collecting backend coverage.
             - Check Codecov for the full report and trend.
 
             ### Next Steps
@@ -2235,7 +2114,7 @@ jobs:
             3. Check Codecov dashboard for trends
             `;
 
-            core.summary.addRaw(summary).write();
+            await core.summary.addRaw(summary).write();
 
             if (anyFailed) {
               core.setFailed(`One or more required jobs did not succeed: ${JSON.stringify(results)}`);
