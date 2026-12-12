@@ -58,6 +58,7 @@ export const FILE_MISSING = "File not available yet";
 /** What the opened proof offers: attach it by hand (evidence only). Absent when both places are taken. */
 export interface ViewerAttach {
   postedAt: string;
+  suggestedAmountIdr?: number | null;
   sides: Side[];
   busy: boolean;
   startOpen: boolean;
@@ -131,7 +132,7 @@ export function ProofViewer({
           <div className="mt-3 space-y-2 border-t pt-3">
             <p className="text-sm text-[var(--bz-text-2)]">{PROOF_ATTACH_NOTE}</p>
             {picking ? (
-              <ProofAttachPicker postedAt={attach.postedAt} sides={attach.sides} busy={attach.busy} onPick={attach.onPick} />
+              <ProofAttachPicker postedAt={attach.postedAt} suggestedAmountIdr={attach.suggestedAmountIdr} sides={attach.sides} busy={attach.busy} onPick={attach.onPick} />
             ) : (
               <Button size="sm" className="max-sm:min-h-11" onClick={() => setPicking(true)}>
                 Attach to…

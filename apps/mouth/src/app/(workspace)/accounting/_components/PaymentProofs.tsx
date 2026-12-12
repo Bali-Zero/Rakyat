@@ -2,8 +2,9 @@
 
 /**
  * The payment proofs the team posted in the three payment groups, as they arrived: who sent it,
- * which group, when, the message sent with it and the file. Nothing is read from the file and
- * nothing here marks anything paid. A proof not attached stays under "Proofs to attach" until it is.
+ * which group, when, the message sent with it and the file. A proof may carry one suggested amount,
+ * used only by the bank transfer search; nothing here marks anything paid. A proof not attached stays
+ * under "Proofs to attach" until it is.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,6 +26,7 @@ export interface ProofRow {
   has_file: boolean;
   file_type: "image" | "pdf";
   version: number;
+  suggested_amount_idr?: number | null;
   link: {
     invoice: { number: string | null; client: string | null } | null;
     transfer: { day: string; amount_idr: number; account: string } | null;
@@ -152,6 +154,7 @@ function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) 
             sides.length > 0
               ? {
                   postedAt: row.posted_at,
+                  suggestedAmountIdr: row.suggested_amount_idr,
                   sides,
                   busy: actions?.busy ?? false,
                   startOpen: picking,

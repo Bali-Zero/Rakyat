@@ -13,7 +13,7 @@ import pytest
 from backend.services.accounting import payment_proofs as proofs
 from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
-MIGRATION = Path(__file__).parents[2] / "db" / "migrations_v2" / "471_payment_proofs.sql"
+MIGRATIONS = Path(__file__).parents[2] / "db" / "migrations_v2"
 PNG = b"\x89PNG\r\n\x1a\n" + b"synthetic proof bytes"
 FOLDER = "folder-1"
 
@@ -87,7 +87,8 @@ async def pool():
             server_settings={"search_path": schema},
         )
         await p.execute("CREATE TABLE bank_transactions (id BIGSERIAL PRIMARY KEY)")
-        await p.execute(MIGRATION.read_text().split("-- === ROLLBACK ===")[0])
+        for name in ("471_payment_proofs.sql", "476_payment_proof_suggestion.sql"):
+            await p.execute((MIGRATIONS / name).read_text().split("-- === ROLLBACK ===")[0])
         yield p
     finally:
         if p:

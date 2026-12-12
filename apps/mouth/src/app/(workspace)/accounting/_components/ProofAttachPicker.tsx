@@ -2,11 +2,12 @@
 
 /**
  * Choosing what a payment proof is attached to, by what she types: an invoice by its number or the
- * client's name, or money received by an amount and a window of days. Nothing is proposed and
- * nothing is read from the proof: she reads it with her own eyes. Attaching is evidence only.
+ * client's name, or money received by an amount and a window of days. A proof may carry one
+ * suggested amount: the money-received search then opens filtered on it, says so, and she checks
+ * it on the image. Nothing is chosen or attached for her. Attaching is evidence only.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { Money } from "@balizero/core";
@@ -36,6 +37,11 @@ const FIRST_SPAN = 3;
 const MORE_DAYS = 7;
 const MAX_SPAN = 30;
 
+const GROUPED = new Intl.NumberFormat("id-ID");
+/** A suggestion is a whole number of rupiah above zero; anything else is no suggestion. */
+const usableSuggestion = (v: unknown) =>
+  Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : null;
+
 const around = (postedAt: string, span: number): [string, string] => {
   const [y, m, d] = DAY.format(new Date(postedAt)).split("-").map(Number);
   const at = (n: number) =>
@@ -50,16 +56,19 @@ const FIELD = "rounded border bg-transparent px-2 py-1 text-sm max-sm:min-h-11";
 
 function useSearch<T>() {
   const [found, setFound] = useState<Found<T>>({ status: "idle" });
+  const request = useRef(0);
   const run = useCallback(async (path: string) => {
+    const mine = ++request.current;
     setFound({ status: "loading" });
     try {
       const rows = await api.get<T[]>(path);
+      if (request.current !== mine) return;
       setFound(
         Array.isArray(rows) ? { status: "ok", rows } : { status: "failed" },
       );
     } catch (err) {
       logger.error("accounting proof picker search failed", {}, err as Error);
-      setFound({ status: "failed" });
+      if (request.current === mine) setFound({ status: "failed" });
     }
   }, []);
   return { found, run };
@@ -146,14 +155,19 @@ function InvoicePicker({
 
 function CreditPicker({
   postedAt,
+  suggestedAmountIdr,
   onPick,
   busy,
 }: {
   postedAt: string;
+  suggestedAmountIdr?: number | null;
   onPick: (t: AttachTarget) => void;
   busy: boolean;
 }) {
-  const [amount, setAmount] = useState("");
+  const [suggested] = useState(() => usableSuggestion(suggestedAmountIdr));
+  const prefill = suggested === null ? "" : GROUPED.format(suggested);
+  const [amount, setAmount] = useState(prefill);
+  const [filtered, setFiltered] = useState(false);
   const [span, setSpan] = useState(FIRST_SPAN);
   const { found, run } = useSearch<CreditHit>();
   const search = useCallback(
@@ -162,13 +176,14 @@ function CreditPicker({
       const digits = typed.replace(/\D/g, "");
       const money =
         digits && Number(digits) > 0 ? `&amount_idr=${Number(digits)}` : "";
+      setFiltered(money !== "");
       void run(`${BASE}/credits?day_from=${from}&day_to=${to}${money}`);
     },
     [postedAt, run],
   );
   useEffect(() => {
-    search(FIRST_SPAN, "");
-  }, [search]);
+    search(FIRST_SPAN, prefill);
+  }, [search, prefill]);
   const [from, to] = around(postedAt, span);
   return (
     <div className="space-y-2">
@@ -199,7 +214,35 @@ function CreditPicker({
           Search
         </Button>
       </form>
-      <Results found={found} empty="No money received in these days.">
+      {suggested !== null && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm" data-testid="proof-suggestion">
+            The proof seems to show <Money value={suggested} />. Check it on the
+            image.
+          </p>
+          {filtered && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-sm:min-h-11"
+              onClick={() => {
+                setAmount("");
+                search(span, "");
+              }}
+            >
+              Show every amount
+            </Button>
+          )}
+        </div>
+      )}
+      <Results
+        found={found}
+        empty={
+          filtered
+            ? "No money received of this amount in these days."
+            : "No money received in these days."
+        }
+      >
         {(c) => (
           <li key={c.id} className={ROW} data-testid="proof-credit-hit">
             <span>
@@ -237,11 +280,13 @@ function CreditPicker({
 
 export function ProofAttachPicker({
   postedAt,
+  suggestedAmountIdr,
   sides,
   busy,
   onPick,
 }: {
   postedAt: string;
+  suggestedAmountIdr?: number | null;
   sides: Side[];
   busy: boolean;
   onPick: (target: AttachTarget) => void;
@@ -282,7 +327,12 @@ export function ProofAttachPicker({
       {chosen === "invoice" ? (
         <InvoicePicker onPick={onPick} busy={busy} />
       ) : (
-        <CreditPicker postedAt={postedAt} onPick={onPick} busy={busy} />
+        <CreditPicker
+          postedAt={postedAt}
+          suggestedAmountIdr={suggestedAmountIdr}
+          onPick={onPick}
+          busy={busy}
+        />
       )}
     </div>
   );
