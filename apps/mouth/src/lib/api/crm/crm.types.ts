@@ -55,6 +55,7 @@ export interface Practice {
   completion_date?: string | null;
   expiry_date?: string | null;
   notes?: string | null;
+  title?: string | null; // Service name of a Custom practice (V8b)
   created_at: string;
   updated_at?: string;
   status_transitions?: StatusTransition[];
@@ -1186,7 +1187,8 @@ export interface CreatePracticeParams {
   practice_type_code?: string; // Omit to open an inquiry without a service
   status?: string; // inquiry, quotation_sent, in_progress, completed, etc.
   priority?: string; // normal, high, urgent
-  notes?: string; // Maps from frontend "title"
+  notes?: string;
+  title?: string; // Service name of a Custom practice (V8b)
   internal_notes?: string;
   quoted_price?: number;
   // Discount (added 2026-05-06): fixed-IDR adjustment subtracted from

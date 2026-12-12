@@ -101,7 +101,8 @@ export default function NewPracticePage() {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [selectedServiceCode, setSelectedServiceCode] = useState("");
   const [formData, setFormData] = useState({
-    title: "",
+    notes: "",
+    service_name: "",
     client_id: preselectedClientId,
     quoted_price: "",
     discount_amount: "",
@@ -168,9 +169,9 @@ export default function NewPracticePage() {
   const typeSuggestion = useMemo(
     () =>
       selectedServiceCode === "other_custom"
-        ? suggestTypes(formData.title, catalog)
+        ? suggestTypes(formData.notes, catalog)
         : { candidates: [], tooMany: null },
-    [catalog, selectedServiceCode, formData.title],
+    [catalog, selectedServiceCode, formData.notes],
   );
 
   // Load catalog on mount
@@ -443,7 +444,12 @@ export default function NewPracticePage() {
     const result = createPracticeSchema.safeParse({
       client_id: formData.client_id,
       practice_type_code: selectedServiceCode || undefined,
-      notes: formData.title,
+      notes: formData.notes,
+      // V8b: the service name travels only while the service is Custom.
+      title:
+        selectedServiceCode === "other_custom"
+          ? formData.service_name
+          : undefined,
       quoted_price: formData.quoted_price
         ? Number(formData.quoted_price)
         : undefined,
@@ -541,6 +547,7 @@ export default function NewPracticePage() {
         status: "inquiry",
         priority: formData.priority,
         notes: result.data.notes,
+        ...(result.data.title ? { title: result.data.title } : {}),
         ...(formData.quoted_price
           ? { quoted_price: Number(formData.quoted_price) }
           : {}),
@@ -884,6 +891,41 @@ export default function NewPracticePage() {
               </div>
             )}
 
+            {selectedServiceCode === "other_custom" && (
+              <div className="space-y-2">
+                <label htmlFor="service-name" className={labelClass}>
+                  Service name
+                </label>
+                <input
+                  id="service-name"
+                  type="text"
+                  value={formData.service_name}
+                  maxLength={120}
+                  disabled={isLoading}
+                  aria-required
+                  aria-invalid={fieldErrors.title ? true : undefined}
+                  aria-describedby={
+                    fieldErrors.title ? "service-name-error" : undefined
+                  }
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      service_name: e.target.value,
+                    }))
+                  }
+                  className={`${inputClass} pl-4`}
+                />
+                {fieldErrors.title && (
+                  <p
+                    id="service-name-error"
+                    className="text-xs text-[var(--state-danger)]"
+                  >
+                    {fieldErrors.title}
+                  </p>
+                )}
+              </div>
+            )}
+
             <CustomTypeSuggestion
               suggestion={typeSuggestion}
               disabled={isLoading}
@@ -1222,9 +1264,9 @@ export default function NewPracticePage() {
             <div className="relative">
               <FolderKanban className="absolute left-3 top-3 w-4 h-4 text-[var(--foreground-muted)]" />
               <textarea
-                value={formData.title}
+                value={formData.notes}
                 onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, title: e.target.value }))
+                  setFormData((prev) => ({ ...prev, notes: e.target.value }))
                 }
                 className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-[var(--border)] bg-[var(--background-elevated)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/50 transition-all resize-none"
                 placeholder="Special requirements, client requests, internal notes..."

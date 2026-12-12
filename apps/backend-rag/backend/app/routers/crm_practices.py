@@ -701,6 +701,9 @@ class PracticeCreate(BaseModel):
     assigned_to: str | None = None  # team member email
     start_date: datetime | None = None
     notes: str | None = None
+    # V8b: service name of a Custom practice (practices.title). Optional here,
+    # required by the Kita form only while the service is `other_custom`.
+    title: str | None = None
     internal_notes: str | None = None
     family_member_id: int | None = (
         None  # If practice is for a specific family member (dependent KITAS etc.)
@@ -716,6 +719,19 @@ class PracticeCreate(BaseModel):
         if self.invoice_company_id is not None and self.invoice_company_name:
             raise ValueError("send invoice_company_id or invoice_company_name, not both")
         return self
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: str | None) -> str | None:
+        """Trim; blank becomes None; over 120 characters is refused."""
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if len(v) > 120:
+            raise ValueError("title must be at most 120 characters")
+        return v
 
     @field_validator("status")
     @classmethod
@@ -1166,6 +1182,9 @@ async def create_practice_on(
     if practice.start_date is not None:
         insert_columns.append("start_date")
         insert_values.append(practice.start_date)
+    if practice.title is not None:
+        insert_columns.append("title")
+        insert_values.append(practice.title)
     if practice.family_member_id is not None:
         insert_columns.append("family_member_id")
         insert_values.append(practice.family_member_id)

@@ -95,6 +95,7 @@ import { useInvalidateClient } from "@/hooks/useClientDetail";
 import { initialsOf } from "@/lib/team-initials";
 import { AvatarWithFallback } from "@/components/ui/avatar-with-fallback";
 import { formatLongSpan } from "@/lib/utils/format-date";
+import { isCustomPractice, practiceHeading } from "./practice-heading";
 
 const invoicePickerId = "practice-invoice-picker";
 
@@ -890,9 +891,11 @@ function StaffProcessDetail({
     }
   };
 
+  const noCard = isCustomPractice(practice);
   const cockpitHeader = (
     <PracticeCockpitHeader
       title={
+        practiceHeading(practice) ||
         practice.practice_type_name?.trim() ||
         practice.practice_type_code?.toUpperCase().replace(/_/g, " ") ||
         "Process"
@@ -933,6 +936,7 @@ function StaffProcessDetail({
           <RequiredDocumentsCard
             cockpit
             practiceId={caseId}
+            noCard={noCard}
             readOnly={!canEdit}
             staffUpload
             clientName={practice.client_name?.trim() || undefined}
@@ -1022,7 +1026,7 @@ function StaffProcessDetail({
           createdAt={practice.created_at}
           startedAt={practice.start_date}
           completedAt={practice.completion_date}
-          expiryDate={practice.expiry_date}
+          expiryDate={noCard ? null : practice.expiry_date}
           canEdit={canEdit}
           isUpdatingPriority={isUpdatingPriority}
           onCyclePriority={cyclePriority}
@@ -1134,7 +1138,9 @@ function StaffProcessDetail({
               })()}
             </div>
             <p style={{ color: "var(--bz-text-2)" }}>
-              {practice.practice_type_name || "Process Details"}
+              {practiceHeading(practice) ||
+                practice.practice_type_name ||
+                "Process Details"}
             </p>
           </div>
 
@@ -1529,6 +1535,7 @@ function StaffProcessDetail({
             <RequiredDocumentsCard
               cockpit
               practiceId={caseId}
+              noCard={noCard}
               readOnly={!canEdit}
               staffUpload
               clientName={practice.client_name?.trim() || undefined}
@@ -2064,7 +2071,7 @@ function StaffProcessDetail({
                 </div>
               )}
 
-              {practice.expiry_date && (
+              {practice.expiry_date && !noCard && (
                 <div>
                   <label
                     className="text-sm mb-1 block"
@@ -2217,6 +2224,7 @@ function StaffProcessDetail({
           {caseId && !cockpitShown && (
             <RequiredDocumentsCard
               practiceId={caseId}
+              noCard={noCard}
               readOnly={!canEdit}
               staffUpload={false}
               onDocumentsChanged={undefined}
