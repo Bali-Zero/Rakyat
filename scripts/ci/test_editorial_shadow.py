@@ -1,0 +1,213 @@
+"""Exercise the hosted summary and the proposed editorial scope without contacting GitHub."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from editorial_shadow import classify
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+ARTICLE = "apps/mouth/src/content/articles/business/guide.it.mdx"
+COVER = "apps/mouth/public/static/news/guide_card.webp"
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+
+def commit(root, files):
+    for name, value in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if value is None:
+            path.unlink()
+        else:
+            path.write_text(value)
+    git(root, "add", "-A")
+    git(
+        root,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "fixture",
+    )
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def change(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"service.py": "example", ARTICLE: "first"})
+    head = commit(tmp_path, {ARTICLE: "updated", COVER: "cover"})
+    return {
+        "base": {"sha": base, "ref": "main", "repo": {"id": 1}},
+        "head": {"sha": head, "repo": {"id": 1}},
+        "changed_files": 2,
+    }
+
+
+def test_event_output_is_only_an_observation(change, tmp_path):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": change}))
+
+    def label(kind):
+        return subprocess.check_output(
+            [
+                sys.executable,
+                "-I",
+                str(Path(__file__).with_name("editorial_shadow.py")),
+            ],
+            env={
+                **os.environ,
+                "GITHUB_EVENT_NAME": kind,
+                "GITHUB_EVENT_PATH": str(event),
+            },
+            text=True,
+        )
+
+    assert label("pull_request") == "scope=editorial-candidate\n"
+    assert label("schedule") == "scope=full\n"
+    event.write_text("{")
+    assert label("pull_request") == "scope=full\n"
+
+
+def test_candidate_and_untrusted_inputs(change):
+    assert classify(change) == "editorial-candidate"
+    assert classify({}) == "full"
+    assert classify({**change, "changed_files": 1}) == "full"
+    change["head"]["repo"]["id"] = 2
+    assert classify(change) == "full"
+    change["head"]["repo"]["id"] = 1
+    change["head"]["sha"] = "0" * 40
+    assert classify(change) == "full"
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        {"service.py": "updated"},
+        {"apps/mouth/src/content/articles/business/index.ts": "editable"},
+        {"apps/mouth/public/static/news/guide.webp.js": "editable"},
+        {"apps/mouth/public/static/news/guide\nnew.webp": "editable"},
+        {"apps/backend-rag/training-data/guide.md": "runtime"},
+        {
+            "service.py": None,
+            "apps/mouth/src/content/articles/business/new.mdx": "example",
+        },
+        {ARTICLE: None},
+        {".github/workflows/tests.yml": "workflow"},
+    ],
+)
+def test_mixed_executable_deleted_or_ambiguous_changes_stay_full(
+    tmp_path, change, paths
+):
+    change["head"]["sha"] = commit(tmp_path, paths)
+    change["changed_files"] = len(
+        git(
+            tmp_path,
+            "diff",
+            "--no-renames",
+            "--name-only",
+            change["base"]["sha"],
+            change["head"]["sha"],
+        ).splitlines()
+    )
+    assert classify(change) == "full"
+
+
+def test_mode_changes_stay_full(tmp_path, change):
+    (tmp_path / COVER).unlink()
+    (tmp_path / COVER).symlink_to("example")
+    change["head"]["sha"] = commit(tmp_path, {})
+    assert classify(change) == "full"
+
+
+def workflow(name):
+    return yaml.safe_load((WORKFLOWS / name).read_text())["jobs"]
+
+
+def test_only_one_required_secrets_name_and_one_core_run():
+    jobs = workflow("tests.yml")
+    assert "cd packages/core" not in str(jobs["frontend-tests"]["steps"])
+    assert "npm run test:coverage -w packages/core" in str(
+        jobs["packages-core-tests"]["steps"]
+    )
+    assert "packages-core-tests" in jobs["test-summary"]["needs"]
+    secret = workflow("detect-secrets.yml")["detect-secrets"]
+    backstop = workflow("security.yml")["detect-secrets"]
+    assert secret["name"] == "Detect Secrets" and "if" not in secret
+    assert backstop["name"] != secret["name"]
+    assert "hotzone_changed_files.sh" in str(secret["steps"])
+    assert "event_name != 'schedule'" not in backstop["if"]
+    assert "event_name != 'workflow_dispatch'" not in backstop["if"]
+    assert "github.event_name != 'pull_request'" in backstop["if"]
+    for job in (secret, backstop):
+        assert "scripts/detect_secrets_check_unaudited.py" in str(job["steps"])
+        assert "detect-secrets scan" in str(job["steps"])
+
+
+def test_summary_rejects_every_unapproved_skip_and_missing_input():
+    jobs = workflow("tests.yml")
+    summary = jobs["test-summary"]
+    step = summary["steps"][-1]
+    needs = summary["needs"]
+    assert len(needs) == 6
+    assert all(
+        "${{ needs." + name + ".result }}" in step["env"].values() for name in needs
+    )
+    assert "editorial_shadow.py" in str(jobs["backend-tests"]["steps"])
+    assert (
+        "steps.shadow.outputs.scope" in jobs["backend-tests"]["outputs"]["shadow_scope"]
+    )
+    assert "needs.backend-tests.outputs.shadow_scope" in step["env"]["SHADOW_SCOPE"]
+    assert all("shadow" not in str(job.get("if", "")) for job in jobs.values())
+    # Execute the exact hosted JavaScript, including how it reports a failed check.
+    js = """
+    const assert = require("node:assert/strict");
+    async function check(scope, results) {
+      let failed = false, summary = "";
+      const core = {
+        setFailed: () => { failed = true },
+        summary: { addRaw: text => ({ write: () => { summary = text } }) }
+      };
+      const process = {env: {...results, SHADOW_SCOPE: scope}};
+      await (async () => { SCRIPT })();
+      assert.match(summary, /shadow/i);
+      return failed;
+    }
+    (async () => {
+      const green = Object.fromEntries(KEYS.map(k => [k, 'success']));
+      for (const scope of ["editorial-candidate", "full", ""]) {
+        assert.equal(await check(scope, green), false);
+        for (const key of Object.keys(green)) {
+          for (const result of ["skipped", "cancelled", "failure", undefined]) {
+            assert.equal(await check(scope, {...green, [key]:result}), true);
+          }
+        }
+      }
+    })().catch(err => { console.error(err); process.exit(1); });
+    """
+    keys = [key for key in step["env"] if key.endswith("_RESULT")]
+    assert len(keys) == 6
+    subprocess.run(
+        [
+            "node",
+            "-e",
+            js.replace("KEYS", json.dumps(keys)).replace(
+                "SCRIPT", step["with"]["script"]
+            ),
+        ],
+        env={"PATH": os.environ["PATH"]},
+        check=True,
+    )

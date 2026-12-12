@@ -61,6 +61,9 @@ scripts/ci/npm_audit_gate.py
 scripts/ci/shard_tests.py
 scripts/ci/test_npm_audit_gate.py
 scripts/ci/test_shard_tests.py
+# tests.yml reports an editorial cohort alongside the full suite and verifies summary behavior.
+scripts/ci/editorial_shadow.py
+scripts/ci/test_editorial_shadow.py
 # backend-static (tests.yml) runs the LLM cost-tracking check.
 scripts/check_llm_cost_tracking.py
 # Merah Putih DAY contrast context (its test lives outside apps/mouth until a later relocation PR).
