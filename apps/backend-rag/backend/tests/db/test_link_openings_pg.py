@@ -112,7 +112,13 @@ async def world(conn, monkeypatch, *, committed: bool = False, schema: str = SCH
     assignee of the source practice."""
     await (_build_committed if committed else _build)(conn, schema)
     await conn.execute(EXTRA_DDL)
-    for name in ("424_practice_cases.sql", "428_practice_subject_company.sql", M442, M443):
+    for name in (
+        "424_practice_cases.sql",
+        "428_practice_subject_company.sql",
+        M442,
+        M443,
+        "473_company_document_reuse.sql",
+    ):
         await conn.execute(_forward(name))
     found = await conn.fetchval(
         "SELECT count(*) FROM pg_tables WHERE schemaname = $1 AND tablename = ANY($2::text[])",

@@ -38,6 +38,7 @@ FORWARDS = tuple(
         "428_practice_subject_company.sql",
         "468_practice_periods.sql",
         "470_duty_open_requests.sql",
+        "473_company_document_reuse.sql",
     )
 )
 SCHEMA = "zz_periods_service"

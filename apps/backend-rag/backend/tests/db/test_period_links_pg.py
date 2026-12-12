@@ -117,6 +117,7 @@ MIGRATIONS_OF_THE_WORLD = (
     "468_practice_periods.sql",
     "469_company_duty_decisions.sql",
     "470_duty_open_requests.sql",
+    "473_company_document_reuse.sql",
 )
 
 

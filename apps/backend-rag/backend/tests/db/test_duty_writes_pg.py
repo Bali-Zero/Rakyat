@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from pathlib import Path
 
 import asyncpg
 import pytest
@@ -28,11 +29,30 @@ from backend.tests.db.test_duty_reads_pg import (
     co,
     day,
     prac,
-    world,
+)
+from backend.tests.db.test_duty_reads_pg import (
+    world as reads_world,
+)
+
+M473 = (
+    (
+        Path(__file__).resolve().parents[2]
+        / "db"
+        / "migrations_v2"
+        / "473_company_document_reuse.sql"
+    )
+    .read_text(encoding="utf-8")
+    .split("-- === ROLLBACK ===")[0]
 )
 
 ACTOR = "actor@example.test"
 TABLES = ("practices", "practice_periods", "practice_subject_company", "duty_open_requests")
+
+
+async def world(conn: asyncpg.Connection):
+    built = await reads_world(conn)
+    await conn.execute(M473)
+    return built
 
 
 class Creator:

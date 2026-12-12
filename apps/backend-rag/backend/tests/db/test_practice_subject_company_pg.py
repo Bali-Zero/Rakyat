@@ -35,6 +35,16 @@ MIGRATION = (
     / "428_practice_subject_company.sql"
 ).read_text(encoding="utf-8")
 FORWARD = MIGRATION.split("-- === ROLLBACK ===")[0]
+FORWARD += (
+    (
+        Path(__file__).resolve().parents[2]
+        / "db"
+        / "migrations_v2"
+        / "473_company_document_reuse.sql"
+    )
+    .read_text(encoding="utf-8")
+    .split("-- === ROLLBACK ===")[0]
+)
 SCHEMA = "zz_subject_service"
 CONC_SCHEMA = "zz_subject_conc"
 ME = "me@example.test"

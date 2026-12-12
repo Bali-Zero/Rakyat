@@ -10,6 +10,9 @@ write are one unit. Reads are never refused.
 
 A practice that holds a live period (``practice_periods``, B3-2) cannot change or lose its company: both writes
 refuse ``period_claimed`` until the period is released.
+
+Both writes end, as their last step, the company-file confirmations of any company but the new
+subject (``practice_company_withdrawal``), in the same transaction.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from typing import Any
 import asyncpg
 
 from backend.services.crm.practice_cases import _state, lock_practices
+from backend.services.crm.practice_company_withdrawal import withdraw_other_company
 
 # The one definition of an ACTIVE link between a client and a company, as the invoice-company code
 # decides it (``search_companies`` in services/invoicing/invoice_company.py, and the Python test in
@@ -180,6 +184,7 @@ async def set_subject(
         company_id,
         actor,
     )
+    await withdraw_other_company(conn, practice_id, company_id)
     return await _read(conn, practice_id)
 
 
@@ -189,4 +194,5 @@ async def clear_subject(conn: asyncpg.Connection, practice_id: int) -> dict[str,
     if await _holds_live_period(conn, practice_id):
         raise SubjectRefused("period_claimed", _PERIOD_CLAIMED)
     await conn.execute("DELETE FROM practice_subject_company WHERE practice_id = $1", practice_id)
+    await withdraw_other_company(conn, practice_id, None)
     return await _read(conn, practice_id)

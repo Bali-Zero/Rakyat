@@ -528,10 +528,11 @@ async def test_the_route_answers_for_an_admin_and_for_a_consultant_with_the_same
 
 
 @pytest.mark.asyncio
-async def test_the_route_sends_three_statements_for_an_admin(desk, monkeypatch):
+async def test_the_route_sends_four_statements_for_an_admin(desk, monkeypatch):
+    # Case and intake proposals, company slots, waits, desk: one each, whatever the practices.
     conn, _w = desk
     monkeypatch.setattr(route, "business_today", lambda: TODAY)
     spy = Spy(conn)
     async with http(spy, "owner@example.test", "admin") as client:
         assert (await client.get("/api/crm/practices/desk")).status_code == 200
-    assert len(spy.sql) == 3
+    assert len(spy.sql) == 4
