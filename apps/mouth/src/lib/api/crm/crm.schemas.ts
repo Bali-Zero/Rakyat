@@ -218,8 +218,7 @@ export const createPracticeSchema = z
   .refine(
     (data) =>
       data.practice_type_code !== "other_custom" ||
-      (data.title?.length ?? 0) >= 3 ||
-      (data.title?.length ?? 0) > 120,
+      (data.title?.length ?? 0) >= 3,
     { message: "Enter the name of the service", path: ["title"] },
   )
   .refine(

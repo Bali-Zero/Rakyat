@@ -127,6 +127,7 @@ describe("service name of a Custom practice on the New Process form", () => {
     const field = nameField() as HTMLInputElement;
     expect(field).toBeInTheDocument();
     expect(field.maxLength).toBe(120);
+    expect(field).toHaveAttribute("aria-required", "true");
     expect(field).not.toHaveAttribute("aria-invalid");
   });
 

@@ -902,6 +902,7 @@ export default function NewPracticePage() {
                   value={formData.service_name}
                   maxLength={120}
                   disabled={isLoading}
+                  aria-required
                   aria-invalid={fieldErrors.title ? true : undefined}
                   aria-describedby={
                     fieldErrors.title ? "service-name-error" : undefined
