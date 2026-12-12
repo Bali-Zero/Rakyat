@@ -22,7 +22,7 @@ from backend.app.routers import accounting_proofs as routes
 from backend.services.accounting import payment_proofs as proofs
 from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
-MIGRATION = Path(__file__).parents[2] / "db" / "migrations_v2" / "471_payment_proofs.sql"
+MIGRATIONS = Path(__file__).parents[2] / "db" / "migrations_v2"
 SHAPE = """
 CREATE TABLE clients (id BIGSERIAL PRIMARY KEY, full_name TEXT);
 CREATE TABLE practices (id BIGSERIAL PRIMARY KEY, client_id BIGINT);
@@ -80,7 +80,8 @@ async def pool():
             max_inactive_connection_lifetime=30.0,
         )
         await p.execute(SHAPE)
-        await p.execute(MIGRATION.read_text().split("-- === ROLLBACK ===")[0])
+        for name in ("471_payment_proofs.sql", "476_payment_proof_suggestion.sql"):
+            await p.execute((MIGRATIONS / name).read_text().split("-- === ROLLBACK ===")[0])
         await p.execute(WRITE_LOG)
         yield p
     finally:
