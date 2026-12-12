@@ -58,6 +58,9 @@ import {
 } from "@/lib/types/required-documents";
 import { CaseQuestions } from "./CaseQuestions";
 
+const NO_CARD_SENTENCE =
+  "No card for this service: the list below is what you asked for.";
+
 interface RequiredDocumentsCardProps {
   readOnly?: boolean;
   practiceId: number;
@@ -72,6 +75,8 @@ interface RequiredDocumentsCardProps {
   clientName?: string;
   /** True when the client's portal does not list this practice's slots. */
   portalHidden?: boolean;
+  /** True for a Custom practice: no service card, the list is what was asked for. */
+  noCard?: boolean;
 }
 
 // Status Badge Component
@@ -800,6 +805,7 @@ export function RequiredDocumentsCard({
   cockpit = false,
   clientName,
   portalHidden = false,
+  noCard = false,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
@@ -1029,9 +1035,11 @@ export function RequiredDocumentsCard({
           <div>
             <h2 className={styles.title}>Documents</h2>
             <p className={styles.subtitle}>
-              {name
-                ? `What this practice needs, and what we already hold for ${name}`
-                : "What this practice needs, and what we already hold"}
+              {noCard
+                ? NO_CARD_SENTENCE
+                : name
+                  ? `What this practice needs, and what we already hold for ${name}`
+                  : "What this practice needs, and what we already hold"}
             </p>
           </div>
           {!error && required.length > 0 && (
@@ -1272,6 +1280,14 @@ export function RequiredDocumentsCard({
             </Button>
           )}
         </div>
+        {noCard && (
+          <p
+            className="mt-1 text-xs text-muted-foreground"
+            data-testid="no-card-sentence"
+          >
+            {NO_CARD_SENTENCE}
+          </p>
+        )}
 
         {/* Progress Bar */}
         {stats.total > 0 && (

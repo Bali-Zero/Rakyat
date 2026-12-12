@@ -373,3 +373,47 @@ async def test_the_default_still_inherits_the_clients_assignee(db_tx, monkeypatc
     client, _ = await _world(db_tx, monkeypatch)
     inherited = await create_practice_on(db_tx, _body(client), USER)
     assert inherited["assigned_to"] == "owner@example.test"
+
+
+@pytest.mark.asyncio
+async def test_a_title_is_stored_trimmed_and_the_detail_read_returns_it_with_the_joined_type_code(
+    db_tx, monkeypatch
+) -> None:
+    client, _ = await _world(db_tx, monkeypatch)
+    body = PracticeCreate(**{**_body(client).model_dump(), "title": "  Example custom service  "})
+    assert body.title == "Example custom service"
+    created = await create_practice_on(db_tx, body, USER)
+    assert created["title"] == "Example custom service"
+    # The detail query shape: p.* then the joined type code under the same key as the column.
+    row = await db_tx.fetchrow(
+        "SELECT p.*, pt.code AS practice_type_code FROM practices p "
+        "JOIN practice_types pt ON p.practice_type_id = pt.id WHERE p.id = $1",
+        created["id"],
+    )
+    detail = dict(row)
+    assert detail["title"] == "Example custom service"
+    assert detail["practice_type_code"] == CODE  # the column practices.practice_type_code is NULL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", [None, "", "   "], ids=["absent", "empty", "blank"])
+async def test_no_title_or_a_blank_one_leaves_the_column_null(
+    db_tx, monkeypatch, given: str | None
+) -> None:
+    client, _ = await _world(db_tx, monkeypatch)
+    fields = {} if given is None else {"title": given}
+    created = await create_practice_on(
+        db_tx, PracticeCreate(**{**_body(client).model_dump(), **fields}), USER
+    )
+    assert created["title"] is None
+    assert await db_tx.fetchval("SELECT title FROM practices WHERE id = $1", created["id"]) is None
+
+
+def test_a_title_over_120_characters_is_a_422_and_120_is_accepted() -> None:
+    from pydantic import ValidationError
+
+    ok = PracticeCreate(client_id=1, title="x" * 120)
+    assert ok.title == "x" * 120
+    with pytest.raises(ValidationError) as refused:
+        PracticeCreate(client_id=1, title="x" * 121)
+    assert "title" in str(refused.value)

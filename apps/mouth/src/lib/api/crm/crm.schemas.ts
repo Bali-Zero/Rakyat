@@ -193,6 +193,15 @@ export const createPracticeSchema = z
     status: practiceStatusEnum.default("inquiry"),
     priority: practicePriorityEnum.default("normal"),
     notes: emptyToUndefined,
+    // V8b: service name of a Custom practice, trimmed; the page sends it only
+    // while the service is `other_custom` (required there, see refine below).
+    title: z
+      .string()
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v.trim() || undefined))
+      .refine((v) => v === undefined || v.length <= 120, {
+        message: "Service name is too long",
+      }),
     internal_notes: emptyToUndefined,
     quoted_price: z.number().nonnegative("Price cannot be negative").optional(),
     // Discount (added 2026-05-06, owner Q1=a/Q4=a/Q5=c). Cross-field check
@@ -206,6 +215,13 @@ export const createPracticeSchema = z
     start_date: optionalDate,
     family_member_id: z.number().positive().optional(),
   })
+  .refine(
+    (data) =>
+      data.practice_type_code !== "other_custom" ||
+      (data.title?.length ?? 0) >= 3 ||
+      (data.title?.length ?? 0) > 120,
+    { message: "Enter the name of the service", path: ["title"] },
+  )
   .refine(
     (data) =>
       !data.discount_amount ||
