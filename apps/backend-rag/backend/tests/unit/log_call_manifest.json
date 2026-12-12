@@ -276,6 +276,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "_company_reuse_write",
+   "target": "logger.error",
+   "message": "'Failed to write company document reuse: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "_create_hr_bonus_on_completed",
    "target": "logger.info",
    "message": "'HR bonus created: practice=%s, hr_employee=%s, rate_id=%s'",

@@ -51,6 +51,8 @@ interface Props {
   typeCode?: string | null;
   status?: string | null;
   clientId?: number | null;
+  /** Called once after each write the API accepted (set, change, remove): never on a read, a refusal or after unmount. */
+  onSubjectChange?: () => void;
 }
 
 interface Refusal {
@@ -105,6 +107,7 @@ export function PracticeSubjectLine({
   typeCode,
   status,
   clientId,
+  onSubjectChange,
 }: Props) {
   const url = `/api/crm/practices/${practiceId}/subject-company`;
   const selectId = useId();
@@ -238,6 +241,11 @@ export function PracticeSubjectLine({
         );
       } else {
         toast.success("Subject company removed");
+      }
+      try {
+        onSubjectChange?.();
+      } catch {
+        // A throwing listener must not make an accepted write read as a refused one.
       }
     } catch (err) {
       if (!mounted.current) return;

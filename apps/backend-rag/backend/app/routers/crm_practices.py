@@ -73,6 +73,11 @@ from backend.services.crm.card_documents import (
     card_documents_for_practice,
 )
 from backend.services.crm.client_upload_notice import notify_consultant_of_client_upload
+from backend.services.crm.company_file_reuse import (
+    confirm_company_reuse,
+    decline_company_reuse,
+    reuse_read_with_company,
+)
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -90,7 +95,6 @@ from backend.services.crm.document_reuse import (
     DocumentReuseRefused,
     confirm_reuse,
     decline_reuse,
-    reuse_proposals_for_practice,
 )
 from backend.services.crm.entity_search import (
     build_practice_search,
@@ -4764,6 +4768,15 @@ class ReuseConfirm(ReuseDecline):
     document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None
 
 
+class CompanyReuseDecline(BaseModel):
+    """The company paper the person saw offered for this slot, and the company it belongs to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    company_document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
 def _reuse_http_error(refused: DocumentReuseRefused) -> HTTPException:
     return HTTPException(
         status_code=404 if refused.code == "practice_not_found" else 409,
@@ -4778,12 +4791,13 @@ async def get_reuse_proposals(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """The papers already verified in the practice's case that could fill its open slots (staff).
-    A source practice the caller may not see is not a source."""
+    A source practice the caller may not see is not a source. ``company_proposals`` and
+    ``company_confirmed`` carry the company-file source beside ``proposals``, which is unchanged."""
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, session_user)
             await require_visible_process(conn, practice_id, session_user, owners=owners)
-            result = await reuse_proposals_for_practice(conn, practice_id, owners)
+            result = await reuse_read_with_company(conn, practice_id, owners)
             if result is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
             return result
@@ -4870,6 +4884,89 @@ async def post_decline_reuse(
     except Exception as e:
         logger.error("Failed to decline document reuse: %s", type(e).__name__)
         raise handle_database_error(e)
+
+
+async def _company_reuse_write(
+    write: Any,
+    practice_id: int,
+    document_type: str,
+    payload: CompanyReuseDecline,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    db_pool: asyncpg.Pool,
+) -> dict[str, Any]:
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await write(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.company_id,
+                        payload.company_document_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write company document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/confirm",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_confirm_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person picks a company paper for a slot: the slot becomes verified, with no file. A paper
+    or company that is no longer offered is a 409 ``proposal_changed``. Answers with the read."""
+    return await _company_reuse_write(
+        confirm_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/decline",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_decline_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person declines a company paper for a slot: it is not offered again. The slot is not
+    touched. Answers with the read."""
+    return await _company_reuse_write(
+        decline_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
 
 
 @router.get("/{practice_id}/waits-for", dependencies=[Depends(visible_process_target)])

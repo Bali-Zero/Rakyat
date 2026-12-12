@@ -27,6 +27,7 @@ from backend.services.crm.practice_subject_company import (
     set_subject,
     subject_of_practice,
 )
+from backend.tests.db.required_slots_ddl import PAPERS_DDL, SLOTS_DDL
 
 MIGRATION = (
     Path(__file__).resolve().parents[2]
@@ -35,6 +36,16 @@ MIGRATION = (
     / "428_practice_subject_company.sql"
 ).read_text(encoding="utf-8")
 FORWARD = MIGRATION.split("-- === ROLLBACK ===")[0]
+FORWARD += (
+    (
+        Path(__file__).resolve().parents[2]
+        / "db"
+        / "migrations_v2"
+        / "473_company_document_reuse.sql"
+    )
+    .read_text(encoding="utf-8")
+    .split("-- === ROLLBACK ===")[0]
+)
 SCHEMA = "zz_subject_service"
 CONC_SCHEMA = "zz_subject_conc"
 ME = "me@example.test"
@@ -105,7 +116,7 @@ class Spy:
 async def _world(conn: asyncpg.Connection) -> None:
     await conn.execute(f"CREATE SCHEMA {SCHEMA}")
     await conn.execute(f"SET LOCAL search_path TO {SCHEMA}, public")
-    await conn.execute(DDL)
+    await conn.execute(DDL + SLOTS_DDL + PAPERS_DDL)
     await conn.execute(FORWARD)
 
 
@@ -557,7 +568,7 @@ async def test_two_sessions_setting_two_companies_leave_one_row_with_the_second_
         await setup.execute(f"DROP SCHEMA IF EXISTS {CONC_SCHEMA} CASCADE")
         await setup.execute(f"CREATE SCHEMA {CONC_SCHEMA}")
         await setup.execute(f"SET search_path TO {CONC_SCHEMA}, public")
-        await setup.execute(DDL)
+        await setup.execute(DDL + SLOTS_DDL + PAPERS_DDL)
         await setup.execute(FORWARD)
         one, two = await _co(setup, "One Co"), await _co(setup, "Two Co")
         await _link(setup, one)

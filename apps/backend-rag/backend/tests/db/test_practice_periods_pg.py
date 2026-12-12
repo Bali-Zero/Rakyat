@@ -29,6 +29,7 @@ from backend.services.crm.practice_subject_company import (
     clear_subject,
     set_subject,
 )
+from backend.tests.db.required_slots_ddl import PAPERS_DDL, SLOTS_DDL
 
 BACKEND = Path(__file__).resolve().parents[2]
 MIGRATIONS = BACKEND / "db" / "migrations_v2"
@@ -38,6 +39,7 @@ FORWARDS = tuple(
         "428_practice_subject_company.sql",
         "468_practice_periods.sql",
         "470_duty_open_requests.sql",
+        "473_company_document_reuse.sql",
     )
 )
 SCHEMA = "zz_periods_service"
@@ -94,7 +96,7 @@ SEES_PEER = Viewer(owners=[PEER], can_change=lambda *_: True)
 
 
 async def build(conn: asyncpg.Connection) -> None:
-    await conn.execute(DDL)
+    await conn.execute(DDL + SLOTS_DDL + PAPERS_DDL)
     for forward in FORWARDS:
         await conn.execute(forward)
 

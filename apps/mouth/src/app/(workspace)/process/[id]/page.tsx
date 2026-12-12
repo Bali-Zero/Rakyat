@@ -207,6 +207,8 @@ function StaffProcessDetail({
   const [practiceSummary, setPracticeSummary] =
     useState<PracticeSummary | null>(null);
   const [summaryRefresh, setSummaryRefresh] = useState(0);
+  // Raised after the subject company changes: the documents card reads again, quietly
+  const [documentsRefresh, setDocumentsRefresh] = useState(0);
   const [canEditPph, setCanEditPph] = useState(false);
   const [pphDraft, setPphDraft] = useState<PphValue>(EMPTY_PPH);
 
@@ -413,6 +415,13 @@ function StaffProcessDetail({
   const refreshPracticeSummary = useCallback(() => {
     if (cockpitShown) setSummaryRefresh((current) => current + 1);
   }, [cockpitShown]);
+
+  // A change of subject can put a slot back to pending: the card reads its documents again
+  // and the summary (whose turn it is) is read again with it.
+  const refreshDocuments = useCallback(() => {
+    setDocumentsRefresh((n) => n + 1);
+    refreshPracticeSummary();
+  }, [refreshPracticeSummary]);
 
   const refreshClientAfterAnswer = useCallback(() => {
     void invalidateClient();
@@ -934,6 +943,7 @@ function StaffProcessDetail({
             portalHidden={practice.status === "cancelled"}
             onDocumentsChanged={refreshPracticeSummary}
             onSituationAnswered={refreshClientAfterAnswer}
+            refreshToken={documentsRefresh}
           />
         )}
         <PracticeNotesCard
@@ -1406,6 +1416,7 @@ function StaffProcessDetail({
           typeCode={practice.practice_type_code}
           status={practice.status}
           clientId={practice.client_id}
+          onSubjectChange={refreshDocuments}
         />
       ) : null}
 
@@ -1531,6 +1542,7 @@ function StaffProcessDetail({
               portalHidden={practice.status === "cancelled"}
               onDocumentsChanged={refreshPracticeSummary}
               onSituationAnswered={refreshClientAfterAnswer}
+              refreshToken={documentsRefresh}
             />
           )}
 
@@ -2217,6 +2229,7 @@ function StaffProcessDetail({
               staffUpload={false}
               onDocumentsChanged={undefined}
               onSituationAnswered={refreshClientAfterAnswer}
+              refreshToken={documentsRefresh}
             />
           )}
 
