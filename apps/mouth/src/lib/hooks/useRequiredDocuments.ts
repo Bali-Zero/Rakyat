@@ -175,9 +175,10 @@ function isCompanyConfirmed(entry: unknown): entry is CompanyConfirmedSlot {
 function parseCompanyConfirmed(
   result: ReuseProposalsResult | undefined,
 ): CompanyConfirmedSlot[] {
+  // Not gated on `available`: a closed practice answers false and still names the papers
+  // that filled its slots
   const list: unknown = result?.company_confirmed;
-  if (result?.available !== true || !Array.isArray(list))
-    return NO_COMPANY_CONFIRMED;
+  if (!Array.isArray(list)) return NO_COMPANY_CONFIRMED;
   if (!list.every(isCompanyConfirmed)) return NO_COMPANY_CONFIRMED;
   return new Set(list.map((c) => c.slot_id)).size === list.length
     ? list
@@ -378,6 +379,7 @@ export function useRequiredDocuments(
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
   const proposalsGeneration = useRef(0);
+  const documentsGeneration = useRef(0);
   const waitsGeneration = useRef(0);
   const situationGeneration = useRef(0);
   const practiceEpoch = useRef(0);
@@ -385,6 +387,7 @@ export function useRequiredDocuments(
     () => () => {
       offersGeneration.current += 1;
       proposalsGeneration.current += 1;
+      documentsGeneration.current += 1;
       waitsGeneration.current += 1;
       situationGeneration.current += 1;
       practiceEpoch.current += 1;
@@ -439,33 +442,37 @@ export function useRequiredDocuments(
 
   // The papers already verified in the case that could fill an open slot. Same rules as
   // the offers: only the newest read sets them, and any failure or malformed body gives
-  // none and says nothing.
-  const fetchReuseProposals = useCallback(async () => {
-    if (!practiceId || livePractice.current !== practiceId) return;
-    const generation = ++proposalsGeneration.current;
-    let state = {
-      proposals: NO_PROPOSALS,
-      companyProposals: NO_COMPANY_PROPOSALS,
-      companyConfirmed: NO_COMPANY_CONFIRMED,
-      carriesCompany: false,
-    };
-    try {
-      const result = await api.get<ReuseProposalsResult>(
-        `/api/crm/practices/${practiceId}/reuse-proposals`,
-      );
-      // Each list stands or falls alone: a bad company list never empties the case ones
-      state = {
-        proposals: parseReuseProposals(result),
-        companyProposals: parseCompanyProposals(result),
-        companyConfirmed: parseCompanyConfirmed(result),
-        carriesCompany: carriesCompanyKeys(result),
+  // none and says nothing, unless the caller asks to keep what is there.
+  const fetchReuseProposals = useCallback(
+    async (keepOnFailure = false) => {
+      if (!practiceId || livePractice.current !== practiceId) return;
+      const generation = ++proposalsGeneration.current;
+      let state = {
+        proposals: NO_PROPOSALS,
+        companyProposals: NO_COMPANY_PROPOSALS,
+        companyConfirmed: NO_COMPANY_CONFIRMED,
+        carriesCompany: false,
       };
-    } catch {
-      // A failed read leaves the documents visible.
-    }
-    if (generation === proposalsGeneration.current)
-      setReuse({ practiceId, ...state });
-  }, [practiceId]);
+      try {
+        const result = await api.get<ReuseProposalsResult>(
+          `/api/crm/practices/${practiceId}/reuse-proposals`,
+        );
+        // Each list stands or falls alone: a bad company list never empties the case ones
+        state = {
+          proposals: parseReuseProposals(result),
+          companyProposals: parseCompanyProposals(result),
+          companyConfirmed: parseCompanyConfirmed(result),
+          carriesCompany: carriesCompanyKeys(result),
+        };
+      } catch {
+        // A failed read leaves the documents visible.
+        if (keepOnFailure) return;
+      }
+      if (generation === proposalsGeneration.current)
+        setReuse({ practiceId, ...state });
+    },
+    [practiceId],
+  );
 
   // The slots whose paper comes out of another practice of the case. Same rules as the
   // offers: only the newest read sets them, and any failure or malformed body gives none.
@@ -515,13 +522,20 @@ export function useRequiredDocuments(
       setError(null);
 
       const epoch = practiceEpoch.current;
+      // A newer read of the same practice overtakes this one: it was made after whatever
+      // changed the slots, so an older answer or failure must change nothing
+      const generation = ++documentsGeneration.current;
       try {
         const result = await api.get<RequiredDocument[]>(
           `/api/crm/practices/${practiceId}/required-documents`,
         );
-        // The practice changed while this read was in flight: nothing of it is set
-        // (the `finally` below still ends the spinner this load started)
-        if (epoch !== practiceEpoch.current) return;
+        // The practice changed, or a newer read started, while this one was in flight:
+        // nothing of it is set (the `finally` below still ends the spinner this load started)
+        if (
+          epoch !== practiceEpoch.current ||
+          generation !== documentsGeneration.current
+        )
+          return;
         setDocuments(result || []);
         void fetchRequestStates();
         const offersRead = fetchCardOffers();
@@ -542,7 +556,11 @@ export function useRequiredDocuments(
           void waitsRead;
         }
       } catch (err) {
-        if (epoch !== practiceEpoch.current) return;
+        if (
+          epoch !== practiceEpoch.current ||
+          generation !== documentsGeneration.current
+        )
+          return;
         setError(
           err instanceof Error ? err.message : "Failed to load documents",
         );
@@ -844,11 +862,18 @@ export function useRequiredDocuments(
       if (livePractice.current !== practiceId)
         throw new Error(PRACTICE_CHANGED);
       const epoch = practiceEpoch.current;
+      const reads = proposalsGeneration.current;
       const result = await api.post<ReuseProposalsResult>(
         `/api/crm/practices/${practiceId}/reuse-proposals/${encodeURIComponent(proposal.document_type)}/decline`,
         { from_practice_id: proposal.from_practice_id },
       );
       if (epoch !== practiceEpoch.current) return result;
+      // A read started while the write was in flight may follow a change of subject that this
+      // answer does not know: drop the answer and read again, after both
+      if (reads !== proposalsGeneration.current) {
+        void fetchReuseProposals();
+        return result;
+      }
       // An older read still in flight must not overwrite this answer
       proposalsGeneration.current += 1;
       const proposals = parseReuseProposals(result);
@@ -867,7 +892,8 @@ export function useRequiredDocuments(
         // This route answers without the company keys: keeping the company lists is right for
         // now, and the read again brings the company paper that the declined slot now offers.
         setReuse({ ...last, proposals });
-        void fetchReuseProposals();
+        // A failure of this read says nothing about the company side: keep what is known
+        void fetchReuseProposals(true);
       } else {
         setReuse({
           practiceId,
@@ -912,6 +938,7 @@ export function useRequiredDocuments(
       if (livePractice.current !== practiceId)
         throw new Error(PRACTICE_CHANGED);
       const epoch = practiceEpoch.current;
+      const reads = proposalsGeneration.current;
       const result = await api.post<ReuseProposalsResult>(
         `/api/crm/practices/${practiceId}/company-reuse/${encodeURIComponent(group.document_type)}/decline`,
         {
@@ -920,6 +947,11 @@ export function useRequiredDocuments(
         },
       );
       if (epoch !== practiceEpoch.current) return result;
+      // Same rule as the decline of a case paper
+      if (reads !== proposalsGeneration.current) {
+        void fetchReuseProposals();
+        return result;
+      }
       proposalsGeneration.current += 1;
       setReuse({
         practiceId,
@@ -930,7 +962,7 @@ export function useRequiredDocuments(
       });
       return result;
     },
-    [practiceId],
+    [practiceId, fetchReuseProposals],
   );
 
   // Confirm one answer about the case. The slots it added, the offers and the questions

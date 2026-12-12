@@ -671,3 +671,221 @@ describe("company file", () => {
     expect(result.current.reuseProposals).toEqual([]);
   });
 });
+
+// A later read that overtakes a write or an older read, and what a failed read may drop.
+describe("company file, late answers", () => {
+  const docsUrl = (id = 1) => `/api/crm/practices/${id}/required-documents`;
+  const slot = (status: string) => ({ id: 2, status });
+  const paperOf = (company: number) =>
+    group(2, { company_id: company, options: [option(company)], total: 1 });
+  const reuseReads = () =>
+    apiMock.get.mock.calls.filter(([path]) => path === url()).length;
+  /** Serves the proposals read from `current`, which a test replaces as the subject changes. */
+  function serveLive(first: unknown) {
+    const state = { reuse: first };
+    apiMock.get.mockImplementation(async (path: string) =>
+      path === url() ? state.reuse : [],
+    );
+    return state;
+  }
+
+  it("keeps the company proposals gated on available", async () => {
+    serve({
+      available: false,
+      proposals: [],
+      company_proposals: [group(2)],
+      company_confirmed: [confirmed(3)],
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyConfirmed).toEqual([confirmed(3)]),
+    );
+    expect(result.current.companyProposals).toEqual([]);
+  });
+
+  it("drops a company decline answered after a newer read, and reads again", async () => {
+    const live = serveLive(withCompany([], [paperOf(9)]));
+    const write = deferred<unknown>();
+    apiMock.post.mockReturnValue(write.promise);
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([paperOf(9)]),
+    );
+    let declined!: Promise<unknown>;
+    act(() => {
+      declined = result.current.declineCompanyReuse(paperOf(9) as never, 9);
+    });
+    // the subject changes while the write is in flight, and its read lands first
+    live.reuse = withCompany([], [paperOf(11)]);
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    const before = reuseReads();
+    await act(async () => {
+      write.resolve(withCompany([], [paperOf(9)]));
+      await declined;
+    });
+    await waitFor(() => expect(reuseReads()).toBe(before + 1));
+    expect(result.current.companyProposals).toEqual([paperOf(11)]);
+  });
+
+  it("drops an old-route decline answered after a newer read, and reads again", async () => {
+    const live = serveLive(withCompany([proposal], [paperOf(9)]));
+    const write = deferred<unknown>();
+    apiMock.post.mockReturnValue(write.promise);
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.reuseProposals).toEqual([proposal]),
+    );
+    let declined!: Promise<unknown>;
+    act(() => {
+      declined = result.current.declineReuse(proposal);
+    });
+    const fresh = { ...proposal, from_practice_id: 4 };
+    live.reuse = withCompany([fresh], [paperOf(11)]);
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    const before = reuseReads();
+    // the read again stays open, so a stale answer that was installed would still show
+    live.reuse = new Promise(() => {});
+    await act(async () => {
+      write.resolve(body([{ ...proposal, from_practice_id: 3 }]));
+      await declined;
+    });
+    await waitFor(() => expect(reuseReads()).toBe(before + 1));
+    expect(result.current.reuseProposals).toEqual([fresh]);
+    expect(result.current.companyProposals).toEqual([paperOf(11)]);
+  });
+
+  it("ignores an older documents answer that lands after a newer one, and ends the spinner", async () => {
+    const older = deferred<unknown>();
+    let documentReads = 0;
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path === url()) return withCompany([], [paperOf(11)]);
+      if (path !== docsUrl()) return [];
+      return ++documentReads === 1 ? older.promise : [slot("pending")];
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(documentReads).toBe(1));
+    expect(result.current.isLoading).toBe(true);
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    const before = reuseReads();
+    await act(async () => {
+      older.resolve([slot("verified")]);
+    });
+    expect(result.current.documents).toEqual([slot("pending")]);
+    expect(result.current.companyProposals).toEqual([paperOf(11)]);
+    expect(reuseReads()).toBe(before);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("shows no error for an older documents failure, and ends the spinner", async () => {
+    const older = deferred<unknown>();
+    let documentReads = 0;
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path !== docsUrl()) return [];
+      return ++documentReads === 1
+        ? older.promise.then(() => Promise.reject(new Error("Zz failed")))
+        : [slot("pending")];
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(documentReads).toBe(1));
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    await act(async () => {
+      older.resolve(null);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.documents).toEqual([slot("pending")]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("keeps the company lists when the read after an old-route decline fails, and empties them when a later read fails", async () => {
+    let failing = false;
+    const read = withCompany([proposal], [group(2)], [confirmed(3)]);
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path !== url()) return [];
+      if (failing) throw new Error("offline");
+      return read;
+    });
+    apiMock.post.mockResolvedValue(body([]));
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyProposals).toEqual([group(2)]),
+    );
+    failing = true;
+    const before = reuseReads();
+    await act(async () => {
+      await result.current.declineReuse(proposal);
+    });
+    await waitFor(() => expect(reuseReads()).toBe(before + 1));
+    await act(async () => {});
+    expect(result.current.reuseProposals).toEqual([]);
+    expect(result.current.companyProposals).toEqual([group(2)]);
+    expect(result.current.companyConfirmed).toEqual([confirmed(3)]);
+    // the read after a change of subject fails: old lists would be wrong ones
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+    });
+    expect(result.current.companyProposals).toEqual([]);
+    expect(result.current.companyConfirmed).toEqual([]);
+  });
+
+  it.each(["moves to another practice", "unmounts"])(
+    "changes and reads nothing when a company decline is answered after the hook %s",
+    async (what) => {
+      apiMock.get.mockImplementation(async (path: string) =>
+        path.endsWith("/reuse-proposals")
+          ? withCompany([], [path === url() ? paperOf(9) : paperOf(11)])
+          : [],
+      );
+      const write = deferred<unknown>();
+      apiMock.post.mockReturnValue(write.promise);
+      const view = renderHook(
+        ({ id }) => useRequiredDocuments({ practiceId: id }),
+        { initialProps: { id: 1 } },
+      );
+      await waitFor(() =>
+        expect(view.result.current.companyProposals).toEqual([paperOf(9)]),
+      );
+      let declined!: Promise<unknown>;
+      act(() => {
+        declined = view.result.current.declineCompanyReuse(
+          paperOf(9) as never,
+          9,
+        );
+      });
+      if (what === "unmounts") view.unmount();
+      else {
+        view.rerender({ id: 2 });
+        await waitFor(() =>
+          expect(view.result.current.companyProposals).toEqual([paperOf(11)]),
+        );
+      }
+      const before = apiMock.get.mock.calls.length;
+      await act(async () => {
+        write.resolve(withCompany([], []));
+        await declined;
+      });
+      expect(apiMock.get).toHaveBeenCalledTimes(before);
+      if (what !== "unmounts")
+        expect(view.result.current.companyProposals).toEqual([paperOf(11)]);
+    },
+  );
+});

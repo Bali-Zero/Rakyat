@@ -1351,12 +1351,16 @@ describe("the proposal of the subject company", () => {
   ])(
     "draws nothing on a set-up or a company practice after %s",
     async (_name, arrange) => {
-      arrange();
-      mountWith({ ...COMPANY, typeCode: "company_pt_pma" });
-      await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
-      await settled();
-      expect(line()).toBeNull();
-      noWrites();
+      for (const typeCode of ["company_pt_pma", "company_revision"]) {
+        vi.clearAllMocks();
+        arrange();
+        const view = mountWith({ ...COMPANY, typeCode });
+        await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+        await settled();
+        expect(line()).toBeNull();
+        noWrites();
+        view.unmount();
+      }
     },
   );
 

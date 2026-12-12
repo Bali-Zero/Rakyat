@@ -596,6 +596,29 @@ describe.each([
     ]);
     expect(within(lines[0]).queryAllByRole("button")).toHaveLength(0);
   });
+  it.each([
+    [false, "From the company file: Deed of establishment, Zz deed 5"],
+    [true, "The company paper was removed."],
+  ])(
+    "names the paper on a closed practice, removed %s",
+    async (removed, sentence) => {
+      apiMock.get.mockImplementation(async (url: string) =>
+        url === docsUrl
+          ? [doc(1, "verified")]
+          : url === reuseUrl
+            ? {
+                available: false,
+                proposals: [],
+                company_proposals: [],
+                company_confirmed: [filled(1, { removed })],
+              }
+            : [],
+      );
+      mount(true);
+      const line = await screen.findByTestId("company-confirmed");
+      expect(line.textContent).toBe(sentence);
+    },
+  );
   it("says the company paper was removed, and not a stale name", async () => {
     serveCompany([doc(1, "verified")], [], [filled(1, { removed: true })]);
     mount();
