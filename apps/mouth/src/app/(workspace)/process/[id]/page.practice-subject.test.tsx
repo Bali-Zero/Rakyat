@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   isAdmin: vi.fn(),
   get: vi.fn(),
+  put: vi.fn(),
   updatePractice: vi.fn(),
   getInvoiceCompanySuggestion: vi.fn(),
   deletePractice: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     get: mocks.get,
-    put: vi.fn(),
+    put: mocks.put,
     delete: vi.fn(),
     getProfile: mocks.getProfile,
     requestWithCredential: mocks.request,
@@ -72,7 +73,9 @@ vi.mock("@/hooks/useClientDetail", () => ({
 }));
 vi.mock("./FinalDeliveryCard", () => ({ FinalDeliveryCard: () => null }));
 vi.mock("./RequiredDocumentsCard", () => ({
-  RequiredDocumentsCard: () => <div data-testid="documents-card" />,
+  RequiredDocumentsCard: (props: { refreshToken?: number }) => (
+    <div data-testid="documents-card" data-token={String(props.refreshToken)} />
+  ),
 }));
 
 import CaseDetailPage from "./page";
@@ -399,5 +402,93 @@ describe("what the page gives the subject company line", () => {
     expect(line.getAttribute("data-state")).toBe("unset");
     expect(within(line).queryByRole("button", { name: "Confirm" })).toBeNull();
     expect(subjectGets()).toHaveLength(1);
+  });
+});
+
+describe("a change of the subject company refreshes the documents card", () => {
+  const tokens = () =>
+    screen.getAllByTestId("documents-card").map((c) => c.dataset.token);
+
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "raises the token of every card after a Save, %s look",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      mocks.put.mockResolvedValue({
+        ...subjectRead,
+        subject: {
+          ...subjectRead.subject,
+          company_id: 2,
+          company_name: "Example Two Ltd",
+        },
+      });
+      render(<CaseDetailPage />);
+      const line = await screen.findByTestId("practice-subject-line");
+      const before = tokens();
+      expect(before.length).toBeGreaterThan(0);
+      expect(new Set(before).size).toBe(1);
+      // the first load did not raise it
+      const first = Number(before[0]);
+      const { default: userEvent } =
+        await import("@testing-library/user-event");
+      await userEvent.click(
+        within(line).getByRole("button", { name: "Change" }),
+      );
+      await userEvent.selectOptions(
+        within(line).getByLabelText("Company this practice is about"),
+        "2",
+      );
+      await userEvent.click(within(line).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(tokens()).toEqual(before.map(() => String(first + 1))),
+      );
+      expect(screen.getAllByTestId("documents-card")).toHaveLength(
+        before.length,
+      );
+    },
+  );
+
+  it("reads the practice summary again once after a Save, and not on first load", async () => {
+    showCockpit();
+    mocks.put.mockResolvedValue(subjectRead);
+    render(<CaseDetailPage />);
+    const line = await screen.findByTestId("practice-subject-line");
+    await act(async () => {});
+    const summaries = () =>
+      mocks.request.mock.calls.filter(([path]) =>
+        String(path).endsWith("/summary"),
+      ).length;
+    const before = summaries();
+    expect(before).toBeGreaterThan(0);
+    const { default: userEvent } = await import("@testing-library/user-event");
+    await userEvent.click(within(line).getByRole("button", { name: "Change" }));
+    await userEvent.selectOptions(
+      within(line).getByLabelText("Company this practice is about"),
+      "2",
+    );
+    await userEvent.click(within(line).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(summaries()).toBe(before + 1));
+    await act(async () => {});
+    expect(summaries()).toBe(before + 1);
+  });
+
+  it("does not raise it on a refused write", async () => {
+    mocks.put.mockRejectedValue(new Error("offline"));
+    render(<CaseDetailPage />);
+    const line = await screen.findByTestId("practice-subject-line");
+    const before = tokens();
+    const { default: userEvent } = await import("@testing-library/user-event");
+    await userEvent.click(within(line).getByRole("button", { name: "Change" }));
+    await userEvent.selectOptions(
+      within(line).getByLabelText("Company this practice is about"),
+      "2",
+    );
+    await userEvent.click(within(line).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(tokens()).toEqual(before);
   });
 });
