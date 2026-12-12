@@ -814,6 +814,185 @@ describe("company file, late answers", () => {
     expect(result.current.isLoading).toBe(false);
   });
 
+  /** Documents reads answered by hand, in the order they start; the other reads by `rest`. */
+  function heldDocuments(rest: (path: string) => unknown = () => []) {
+    const held: ReturnType<typeof deferred<unknown>>[] = [];
+    apiMock.get.mockImplementation(async (path: string) => {
+      if (path !== docsUrl()) return rest(path);
+      const read = deferred<unknown>();
+      held.push(read);
+      const answer = await read.promise;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    return held;
+  }
+  const offersUrl = "/api/crm/practices/1/card-documents";
+
+  it.each(["confirmReuse", "confirmCompanyReuse"] as const)(
+    "%s ends with its own rows on screen when a newer documents read is still in flight",
+    async (write) => {
+      const held = heldDocuments((path) =>
+        path === url() ? withCompany([proposal], [paperOf(9)]) : [],
+      );
+      apiMock.post.mockResolvedValue(withCompany([], []));
+      const changed = vi.fn();
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 1, onDocumentsChanged: changed }),
+      );
+      await act(async () => held[0].resolve([slot("pending")]));
+      let confirmed = false;
+      act(() => {
+        void (
+          write === "confirmReuse"
+            ? result.current.confirmReuse(proposal)
+            : result.current.confirmCompanyReuse(paperOf(9) as never, 9)
+        ).then(() => {
+          confirmed = true;
+        });
+      });
+      await waitFor(() => expect(held).toHaveLength(2));
+      act(() => void result.current.refreshQuietly());
+      await waitFor(() => expect(held).toHaveLength(3));
+      expect(confirmed).toBe(false);
+      await act(async () => held[1].resolve([slot("verified")]));
+      await waitFor(() => expect(confirmed).toBe(true));
+      expect(result.current.documents).toEqual([slot("verified")]);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await act(async () => held[2].resolve([slot("uploaded")]));
+      expect(result.current.documents).toEqual([slot("uploaded")]);
+      expect(changed).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["answers", [slot("verified")]],
+    ["fails", new Error("Zz failed")],
+  ])(
+    "a settled read that %s after a newer one waits for the reads of the newer one and launches none",
+    async (_name, late) => {
+      const offers = deferred<unknown>();
+      let offersReads = 0;
+      const held = heldDocuments((path) => {
+        if (path !== offersUrl) return [];
+        offersReads += 1;
+        return offersReads === 2 ? offers.promise : [];
+      });
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 1 }),
+      );
+      await act(async () => held[0].resolve([slot("pending")]));
+      expect(offersReads).toBe(1);
+      let settled = false;
+      act(() => {
+        void result.current.refreshQuietly(true).then(() => {
+          settled = true;
+        });
+      });
+      act(() => void result.current.refreshQuietly());
+      await waitFor(() => expect(held).toHaveLength(3));
+      await act(async () => held[2].resolve([slot("uploaded")]));
+      await act(async () => held[1].resolve(late));
+      expect(settled).toBe(false);
+      await act(async () => offers.resolve([]));
+      await waitFor(() => expect(settled).toBe(true));
+      expect(offersReads).toBe(2);
+      expect(result.current.documents).toEqual([slot("uploaded")]);
+      expect(result.current.error).toBeNull();
+    },
+  );
+
+  it("keeps the error of the newest read when an older one answers after it, and settles the caller", async () => {
+    const offers = deferred<unknown>();
+    let offersReads = 0;
+    const held = heldDocuments((path) => {
+      if (path !== offersUrl) return [];
+      offersReads += 1;
+      return offers.promise;
+    });
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    // the reads of the first answer stay open: nobody may wait for them after the failure
+    await act(async () => held[0].resolve([slot("pending")]));
+    let settled = false;
+    act(() => {
+      void result.current.refreshQuietly(true).then(() => {
+        settled = true;
+      });
+    });
+    act(() => void result.current.refreshQuietly());
+    await waitFor(() => expect(held).toHaveLength(3));
+    await act(async () => held[2].resolve(new Error("Zz newest")));
+    expect(result.current.error).toBe("Zz newest");
+    await act(async () => held[1].resolve([slot("verified")]));
+    await waitFor(() => expect(settled).toBe(true));
+    expect(result.current.error).toBe("Zz newest");
+    expect(result.current.documents).toEqual([slot("pending")]);
+    expect(offersReads).toBe(1);
+  });
+
+  it("leaves the error to the newer read when an older one fails before it", async () => {
+    const held = heldDocuments();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => void result.current.refreshQuietly());
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0].resolve(new Error("Zz older")));
+    expect(result.current.error).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+    await act(async () => held[1].resolve([slot("pending")]));
+    expect(result.current.error).toBeNull();
+    expect(result.current.documents).toEqual([slot("pending")]);
+  });
+
+  it.each([
+    ["answer", [slot("verified")]],
+    ["failure", new Error("Zz old practice")],
+  ])(
+    "never shows the late %s of the practice before, even when it lands before the new one's",
+    async (_name, late) => {
+      const held: Record<string, ReturnType<typeof deferred<unknown>>> = {};
+      apiMock.get.mockImplementation(async (path: string) => {
+        if (path !== docsUrl(1) && path !== docsUrl(2)) return [];
+        held[path] = deferred<unknown>();
+        const answer = await held[path].promise;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      });
+      const view = renderHook(
+        ({ id }) => useRequiredDocuments({ practiceId: id }),
+        { initialProps: { id: 1 } },
+      );
+      await waitFor(() => expect(held[docsUrl(1)]).toBeDefined());
+      view.rerender({ id: 2 });
+      await waitFor(() => expect(held[docsUrl(2)]).toBeDefined());
+      const before = apiMock.get.mock.calls.length;
+      await act(async () => held[docsUrl(1)].resolve(late));
+      expect(view.result.current.documents).toEqual([]);
+      expect(view.result.current.error).toBeNull();
+      expect(apiMock.get).toHaveBeenCalledTimes(before);
+      await act(async () => held[docsUrl(2)].resolve([slot("pending")]));
+      expect(view.result.current.documents).toEqual([slot("pending")]);
+      expect(view.result.current.error).toBeNull();
+    },
+  );
+
+  it("says nothing of a practice that is no longer shown, with no other in its place", async () => {
+    const held = heldDocuments();
+    const view = renderHook(
+      ({ id }: { id?: number }) => useRequiredDocuments({ practiceId: id }),
+      { initialProps: { id: 1 } as { id?: number } },
+    );
+    await waitFor(() => expect(held).toHaveLength(1));
+    view.rerender({ id: undefined });
+    await act(async () => held[0].resolve(new Error("Zz gone")));
+    expect(view.result.current.error).toBeNull();
+    expect(held).toHaveLength(1);
+  });
+
   it("keeps the company lists when the read after an old-route decline fails, and empties them when a later read fails", async () => {
     let failing = false;
     const read = withCompany([proposal], [group(2)], [confirmed(3)]);

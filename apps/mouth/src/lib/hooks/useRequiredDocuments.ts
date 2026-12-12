@@ -379,7 +379,11 @@ export function useRequiredDocuments(
   // unmount make whatever is in flight stale.
   const offersGeneration = useRef(0);
   const proposalsGeneration = useRef(0);
+  // Documents reads can land out of order: the number of the last one started, the newest
+  // that landed (with rows or with an error), and the reads that one launched
   const documentsGeneration = useRef(0);
+  const documentsLanded = useRef(0);
+  const dependentReads = useRef<Promise<unknown> | null>(null);
   const waitsGeneration = useRef(0);
   const situationGeneration = useRef(0);
   const practiceEpoch = useRef(0);
@@ -387,7 +391,6 @@ export function useRequiredDocuments(
     () => () => {
       offersGeneration.current += 1;
       proposalsGeneration.current += 1;
-      documentsGeneration.current += 1;
       waitsGeneration.current += 1;
       situationGeneration.current += 1;
       practiceEpoch.current += 1;
@@ -522,55 +525,47 @@ export function useRequiredDocuments(
       setError(null);
 
       const epoch = practiceEpoch.current;
-      // A newer read of the same practice overtakes this one: it was made after whatever
-      // changed the slots, so an older answer or failure must change nothing
       const generation = ++documentsGeneration.current;
+      // A newer read already landed: it was made after this one, so this one changes nothing,
+      // and a caller who asked to settle waits for the reads the newer one launched
+      const overtaken = () => generation < documentsLanded.current;
+      const launchReads = () =>
+        (dependentReads.current = Promise.all([
+          fetchCardOffers(),
+          fetchSituation(),
+          fetchReuseProposals(),
+          fetchWaitsFor(),
+        ]));
       try {
         const result = await api.get<RequiredDocument[]>(
           `/api/crm/practices/${practiceId}/required-documents`,
         );
-        // The practice changed, or a newer read started, while this one was in flight:
-        // nothing of it is set (the `finally` below still ends the spinner this load started)
-        if (
-          epoch !== practiceEpoch.current ||
-          generation !== documentsGeneration.current
-        )
+        // The practice changed while this read was in flight: nothing of it is set
+        // (the `finally` below still ends the spinner this load started)
+        if (epoch !== practiceEpoch.current) return;
+        if (overtaken()) {
+          if (settleOffers) await dependentReads.current;
           return;
+        }
+        documentsLanded.current = generation;
         setDocuments(result || []);
         void fetchRequestStates();
-        const offersRead = fetchCardOffers();
-        const situationRead = fetchSituation();
-        const proposalsRead = fetchReuseProposals();
-        const waitsRead = fetchWaitsFor();
-        if (settleOffers)
-          await Promise.all([
-            offersRead,
-            situationRead,
-            proposalsRead,
-            waitsRead,
-          ]);
-        else {
-          void offersRead;
-          void situationRead;
-          void proposalsRead;
-          void waitsRead;
-        }
+        const reads = launchReads();
+        if (settleOffers) await reads;
       } catch (err) {
-        if (
-          epoch !== practiceEpoch.current ||
-          generation !== documentsGeneration.current
-        )
+        if (epoch !== practiceEpoch.current) return;
+        if (overtaken()) {
+          if (settleOffers) await dependentReads.current;
           return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load documents",
-        );
-        if (settleOffers)
-          await Promise.all([
-            fetchCardOffers(),
-            fetchSituation(),
-            fetchReuseProposals(),
-            fetchWaitsFor(),
-          ]);
+        }
+        documentsLanded.current = generation;
+        dependentReads.current = null;
+        // With a newer read in flight, the error is that one's to say
+        if (generation === documentsGeneration.current)
+          setError(
+            err instanceof Error ? err.message : "Failed to load documents",
+          );
+        if (settleOffers) await launchReads();
       } finally {
         if (!quiet) setIsLoading(false);
       }
