@@ -57,6 +57,7 @@ import {
 } from "@/lib/portal/pinnedMessages";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import FileSendFlow from "@/components/portal/FileSendFlow";
 import { useQueryClient } from "@tanstack/react-query";
 import { portalUnreadKey } from "@/hooks/usePortalUnreadMessages";
 import { useToast } from "@/components/ui/toast";
@@ -385,8 +386,13 @@ export default function ChatPage() {
   const handleSendMessage = () => {
     const content = newMessage.trim();
     if (!content) return;
+    setNewMessage("");
+    sendContent(content, activeThread ?? undefined);
+  };
+
+  // Shared optimistic send: composer text and file-sent confirmations.
+  const sendContent = (content: string, practiceId?: number) => {
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const practiceId = activeThread ?? undefined;
     const pending: ChatMessage = {
       id: localId,
       content,
@@ -402,7 +408,6 @@ export default function ChatPage() {
       messagesRef.current = next;
       return next;
     });
-    setNewMessage("");
     inputRef.current?.focus();
     void deliver(localId, content, practiceId);
   };
@@ -816,6 +821,10 @@ export default function ChatPage() {
         style={{ borderColor: "var(--bz-border)" }}
       >
         <div className="flex items-end gap-2">
+          <FileSendFlow
+            practiceId={activeThread ?? undefined}
+            onSubmitMessage={sendContent}
+          />
           <textarea
             ref={inputRef}
             rows={1}
