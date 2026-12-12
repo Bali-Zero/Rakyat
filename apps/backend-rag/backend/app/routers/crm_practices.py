@@ -145,6 +145,7 @@ from backend.services.crm.practice_subject_company import (
     set_subject,
     subject_of_practice,
 )
+from backend.services.crm.practice_type_match import match_terms
 from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.crm.service_link_openings import (
     counting_openings,
@@ -1714,12 +1715,17 @@ async def get_practice_types_catalog(
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, code, name, description, category, base_price,
-                       typical_duration_days
-                FROM practice_types
-                WHERE is_active = true
-                  AND code <> $1
-                ORDER BY category, name
+                SELECT pt.id, pt.code, pt.name, pt.description, pt.category, pt.base_price,
+                       pt.typical_duration_days, card.visa_type_code AS law_code
+                FROM practice_types pt
+                LEFT JOIN LATERAL (
+                    SELECT visa_type_code FROM service_cards
+                    WHERE practice_type_id = pt.id AND active AND stage = 'new'
+                    LIMIT 1
+                ) card ON TRUE
+                WHERE pt.is_active = true
+                  AND pt.code <> $1
+                ORDER BY pt.category, pt.name
                 """,
                 OPEN_INQUIRY_TYPE_CODE,
             )
@@ -1736,6 +1742,7 @@ async def get_practice_types_catalog(
                         "description": row["description"],
                         "base_price": float(row["base_price"]) if row["base_price"] else None,
                         "typical_duration_days": row["typical_duration_days"],
+                        "match_terms": match_terms(row["code"], row["name"], row["law_code"]),
                     }
                 )
 

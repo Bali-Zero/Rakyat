@@ -660,6 +660,7 @@ class TestPracticeTypesCatalog:
                 "category": "kitas",
                 "base_price": Decimal("10000012"),
                 "typical_duration_days": 30,
+                "law_code": None,
             },
             {
                 "id": 2,
@@ -669,6 +670,7 @@ class TestPracticeTypesCatalog:
                 "category": "company",
                 "base_price": None,
                 "typical_duration_days": 60,
+                "law_code": None,
             },
         ]
         mock_db_conn.fetch = AsyncMock(return_value=rows)
@@ -680,6 +682,38 @@ class TestPracticeTypesCatalog:
         assert "categories" in result
         assert "total_services" in result
         assert result["total_services"] == 2
+
+    @pytest.mark.asyncio
+    async def test_catalog_services_carry_match_terms(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import get_practice_types_catalog
+
+        def row(i: int, code: str, name: str, law_code: str | None) -> dict:
+            return {
+                "id": i,
+                "code": code,
+                "name": name,
+                "description": "",
+                "category": "other",
+                "base_price": None,
+                "typical_duration_days": None,
+                "law_code": law_code,
+            }
+
+        mock_db_conn.fetch = AsyncMock(
+            return_value=[
+                row(1, "visa_zz_one", "ZZ One", "D12"),
+                row(2, "ext_d12", "D12 Extension", "D12"),
+                row(3, "other_custom", "Custom", None),
+            ]
+        )
+        result = await get_practice_types_catalog(db_pool=mock_db_pool, current_user=admin_user)
+        services = {s["code"]: s for c in result["categories"] for s in c["services"]}
+        assert services["visa_zz_one"]["match_terms"] == ["zz one", "d12"]
+        assert services["ext_d12"]["match_terms"] == []
+        assert services["other_custom"]["match_terms"] == []
+        assert result["total_services"] == 3
 
     @pytest.mark.asyncio
     async def test_catalog_empty(
@@ -711,6 +745,7 @@ class TestPracticeTypesCatalog:
                 "category": None,
                 "base_price": None,
                 "typical_duration_days": None,
+                "law_code": None,
             },
         ]
         mock_db_conn.fetch = AsyncMock(return_value=rows)
