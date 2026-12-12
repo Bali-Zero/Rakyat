@@ -50,23 +50,21 @@ export function servicesStillNeededShown(
   );
 }
 
-export function ServicesStillNeeded({
-  n,
-  read,
-}: {
-  n: number;
-  read: ClientLeadsTo;
-}) {
+// Copper is a person, never a status (r19 law 1): no state of the read says
+// who acts next, so no row takes the tone "you".
+const STATUS: Record<
+  Exclude<ClientLeadsToRow["state"], "covered">,
+  { tone: "ours" | "wait"; label: string }
+> = {
+  missing: { tone: "wait", label: "Not opened" },
+  unclear: { tone: "ours", label: "To check" },
+  periodic: { tone: "wait", label: "Recurring" },
+};
+
+// A finger gets the 44px of an r19 row; a pointer keeps the sentence tight.
+function ProcessButton({ id, label }: { id: number; label: string }) {
   const router = useRouter();
-  if (!servicesStillNeededShown(read)) return null;
-  const rows = read.rows.filter((row) => row.state !== "covered");
-  const headings = rows.some((row) => row.company !== null);
-  const covered = read.rows.length - rows.length;
-  const unanswered = read.practices.filter(
-    (practice) => practice.unanswered > 0,
-  );
-  // A finger gets the 44px of an r19 row; a pointer keeps the sentence tight.
-  const button = (id: number, label: string) => (
+  return (
     <button
       type="button"
       className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)] [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center`}
@@ -76,16 +74,117 @@ export function ServicesStillNeeded({
       {label}
     </button>
   );
-  // Copper is a person, never a status (r19 law 1): no state of the read says
-  // who acts next, so no row takes the tone "you".
-  const status: Record<
-    Exclude<ClientLeadsToRow["state"], "covered">,
-    { tone: "ours" | "wait"; label: string }
-  > = {
-    missing: { tone: "wait", label: "Not opened" },
-    unclear: { tone: "ours", label: "To check" },
-    periodic: { tone: "wait", label: "Recurring" },
-  };
+}
+
+export function ServiceRows({ rows }: { rows: ClientLeadsToRow[] }) {
+  return (
+    <NumberedList
+      items={rows.flatMap((row) => {
+        if (row.state === "covered") return [];
+        const latest = row.has[0];
+        const oneLink = row.from.every(
+          (source) => source.link_id === row.from[0]?.link_id,
+        );
+        return [
+          {
+            id: `${row.to.key}-${row.from.map((source) => source.link_id).join("-")}`,
+            title: row.to.label,
+            tone: STATUS[row.state].tone,
+            right: <StatePill {...STATUS[row.state]} />,
+            detail: (
+              <>
+                {oneLink && row.reason && (
+                  <span className="block">{row.reason}</span>
+                )}
+                {oneLink && row.earliest && (
+                  <span className="block">Earliest: {row.earliest}</span>
+                )}
+                {oneLink && row.state === "periodic" && row.period && (
+                  <span className="block">Every {row.period}</span>
+                )}
+                {latest ? (
+                  <span className="block">
+                    Already has:{" "}
+                    <ProcessButton
+                      id={latest.practice_id}
+                      label={`${latest.type_name ?? "Practice"} #${latest.practice_id}`}
+                    />{" "}
+                    (opened {formatCardDate(latest.created_at, true)})
+                    {row.has.length > 1 && ` and ${row.has.length - 1} more`}
+                  </span>
+                ) : (
+                  row.state === "periodic" &&
+                  row.covered_periods.length === 0 && (
+                    <span className="block">None opened yet.</span>
+                  )
+                )}
+                {row.state === "periodic" && row.covered_periods.length > 0 && (
+                  <span className="block">
+                    Covered:{" "}
+                    {row.covered_periods.map(
+                      ({ period_key: key, held_by: by }, i) => (
+                        <span key={key}>
+                          {i > 0 && ", "}
+                          {"practice_id" in by ? (
+                            <ProcessButton
+                              id={by.practice_id}
+                              label={`${key} (#${by.practice_id})`}
+                            />
+                          ) : (
+                            `${key} (another practice)`
+                          )}
+                        </span>
+                      ),
+                    )}
+                  </span>
+                )}
+                {row.state === "unclear" && (
+                  <span className="block">
+                    {row.one_per === "person"
+                      ? "One per person: check whether someone else still needs it."
+                      : "It exists for another company or with no company recorded: check whether it covers this one."}
+                  </span>
+                )}
+                {!oneLink && (
+                  <span className="block">
+                    Each practice below suggests it for its own reason.
+                  </span>
+                )}
+                <span className="block">
+                  Suggested by:{" "}
+                  {row.from.map((source, i) => (
+                    <span key={`${source.practice_id}-${source.link_id}`}>
+                      {i > 0 && ", "}
+                      <ProcessButton
+                        id={source.practice_id}
+                        label={`${source.type_name ?? "Practice"} #${source.practice_id}`}
+                      />
+                    </span>
+                  ))}
+                </span>
+              </>
+            ),
+          },
+        ];
+      })}
+    />
+  );
+}
+
+export function ServicesStillNeeded({
+  n,
+  read,
+}: {
+  n: number;
+  read: ClientLeadsTo;
+}) {
+  if (!servicesStillNeededShown(read)) return null;
+  const rows = read.rows.filter((row) => row.state !== "covered");
+  const headings = rows.some((row) => row.company !== null);
+  const covered = read.rows.length - rows.length;
+  const unanswered = read.practices.filter(
+    (practice) => practice.unanswered > 0,
+  );
   return (
     <LedgerSection
       n={n}
@@ -100,100 +199,7 @@ export function ServicesStillNeeded({
                 {group.company?.name ?? "No company recorded"}
               </h3>
             )}
-            <NumberedList
-              items={group.rows.flatMap((row) => {
-                if (row.state === "covered") return [];
-                const latest = row.has[0];
-                const oneLink = row.from.every(
-                  (source) => source.link_id === row.from[0]?.link_id,
-                );
-                return [
-                  {
-                    id: `${row.to.key}-${row.from.map((source) => source.link_id).join("-")}`,
-                    title: row.to.label,
-                    tone: status[row.state].tone,
-                    right: <StatePill {...status[row.state]} />,
-                    detail: (
-                      <>
-                        {oneLink && row.reason && (
-                          <span className="block">{row.reason}</span>
-                        )}
-                        {oneLink && row.earliest && (
-                          <span className="block">
-                            Earliest: {row.earliest}
-                          </span>
-                        )}
-                        {oneLink && row.state === "periodic" && row.period && (
-                          <span className="block">Every {row.period}</span>
-                        )}
-                        {latest ? (
-                          <span className="block">
-                            Already has:{" "}
-                            {button(
-                              latest.practice_id,
-                              `${latest.type_name ?? "Practice"} #${latest.practice_id}`,
-                            )}{" "}
-                            (opened {formatCardDate(latest.created_at, true)})
-                            {row.has.length > 1 &&
-                              ` and ${row.has.length - 1} more`}
-                          </span>
-                        ) : (
-                          row.state === "periodic" &&
-                          row.covered_periods.length === 0 && (
-                            <span className="block">None opened yet.</span>
-                          )
-                        )}
-                        {row.state === "periodic" &&
-                          row.covered_periods.length > 0 && (
-                            <span className="block">
-                              Covered:{" "}
-                              {row.covered_periods.map(
-                                ({ period_key: key, held_by: by }, i) => (
-                                  <span key={key}>
-                                    {i > 0 && ", "}
-                                    {"practice_id" in by
-                                      ? button(
-                                          by.practice_id,
-                                          `${key} (#${by.practice_id})`,
-                                        )
-                                      : `${key} (another practice)`}
-                                  </span>
-                                ),
-                              )}
-                            </span>
-                          )}
-                        {row.state === "unclear" && (
-                          <span className="block">
-                            {row.one_per === "person"
-                              ? "One per person: check whether someone else still needs it."
-                              : "It exists for another company or with no company recorded: check whether it covers this one."}
-                          </span>
-                        )}
-                        {!oneLink && (
-                          <span className="block">
-                            Each practice below suggests it for its own reason.
-                          </span>
-                        )}
-                        <span className="block">
-                          Suggested by:{" "}
-                          {row.from.map((source, i) => (
-                            <span
-                              key={`${source.practice_id}-${source.link_id}`}
-                            >
-                              {i > 0 && ", "}
-                              {button(
-                                source.practice_id,
-                                `${source.type_name ?? "Practice"} #${source.practice_id}`,
-                              )}
-                            </span>
-                          ))}
-                        </span>
-                      </>
-                    ),
-                  },
-                ];
-              })}
-            />
+            <ServiceRows rows={group.rows} />
           </div>
         ))}
         {covered > 0 && (
@@ -215,10 +221,10 @@ export function ServicesStillNeeded({
             </p>
             {unanswered.map((practice) => (
               <p key={practice.id}>
-                {button(
-                  practice.id,
-                  `${practice.type.name ?? "Practice"} #${practice.id}: ${practice.unanswered} ${practice.unanswered === 1 ? "question" : "questions"} not answered`,
-                )}
+                <ProcessButton
+                  id={practice.id}
+                  label={`${practice.type.name ?? "Practice"} #${practice.id}: ${practice.unanswered} ${practice.unanswered === 1 ? "question" : "questions"} not answered`}
+                />
               </p>
             ))}
           </div>

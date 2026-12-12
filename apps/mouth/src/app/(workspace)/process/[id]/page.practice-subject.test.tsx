@@ -295,3 +295,109 @@ describe("the subject company line on the page", () => {
     expect(lines()).toHaveLength(0);
   });
 });
+
+describe("what the page gives the subject company line", () => {
+  const onlyOne = {
+    subject: null,
+    candidates: [
+      {
+        company_id: 1,
+        company_name: "Example One Ltd",
+        role: "owner",
+        is_subject: false,
+      },
+    ],
+  };
+
+  function serveSubject(read: unknown) {
+    mocks.get.mockImplementation(async (url: string) => {
+      if (url === GROUP_URL) return { case: group, proposal: null };
+      if (url === SUBJECT_URL) return read;
+      throw new Error(`unexpected ${url}`);
+    });
+  }
+
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "gives category, type code and status: a company revision is proposed, %s look",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      serve(
+        practice({
+          practice_category: "company",
+          practice_type_code: "company_revision",
+        }),
+      );
+      serveSubject(onlyOne);
+      render(<CaseDetailPage />);
+      const line = await screen.findByTestId("practice-subject-line");
+      expect(line.getAttribute("data-state")).toBe("proposed");
+      expect(
+        within(line).getByRole("button", { name: "Confirm" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "gives the type code and the client id: a set-up links to the client, %s look",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      serve(
+        practice({
+          practice_category: "company",
+          practice_type_code: "company_pt_pma",
+        }),
+      );
+      serveSubject(onlyOne);
+      render(<CaseDetailPage />);
+      const line = await screen.findByTestId("practice-subject-line");
+      expect(line.getAttribute("data-state")).toBe("being-created");
+      expect(
+        within(line)
+          .getByRole("link", { name: "Open the client page" })
+          .getAttribute("href"),
+      ).toBe("/clients/7");
+      expect(
+        within(line).queryByRole("button", { name: "Confirm" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each([
+    ["cockpit", true],
+    ["legacy", false],
+  ])(
+    "gives the status: a completed company practice has no proposal, %s look",
+    async (_look, cockpit) => {
+      if (cockpit) showCockpit();
+      serve(
+        practice({
+          status: "completed",
+          practice_category: "company",
+          practice_type_code: "company_revision",
+        }),
+      );
+      serveSubject(onlyOne);
+      render(<CaseDetailPage />);
+      const line = await screen.findByTestId("practice-subject-line");
+      expect(line.getAttribute("data-state")).toBe("unset");
+      expect(
+        within(line).queryByRole("button", { name: "Confirm" }),
+      ).toBeNull();
+    },
+  );
+
+  it("proposes nothing for a practice that came without a category", async () => {
+    serveSubject(onlyOne);
+    render(<CaseDetailPage />);
+    const line = await screen.findByTestId("practice-subject-line");
+    expect(line.getAttribute("data-state")).toBe("unset");
+    expect(within(line).queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(subjectGets()).toHaveLength(1);
+  });
+});

@@ -111,6 +111,23 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/indonesias-tax-holiday-trap-gmt-threatens-to-hollow-out-pph-incentives.mdx",
     "pioneer",
   ],
+  // Five more tax-topic news guides with no service link (11 Dec 2026), same
+  // rule. Two longer tax-legal articles about visas were skipped: they belong
+  // to the visa page, not this one. No self-closing InfoCard in any of the five.
+  ["tax-legal/indonesia-tax-objection-rules-pmk-71-2026.mdx", "PMK 71/2026"],
+  [
+    "tax-legal/tokopedia-shopee-lazada-blibli-to-withhold-seller-tax-from-november.mdx",
+    "Shopee",
+  ],
+  ["tax-legal/pajak-hiburan-tax-shock.mdx", "Pajak Hiburan"],
+  [
+    "tax-legal/indonesia-tax-objections-cross-border-data-expat-pt-pma.mdx",
+    "PMK 118/2024",
+  ],
+  [
+    "tax-legal/indonesias-vat-reverse-charge-the-hidden-tax-on-cross-border-payments.mdx",
+    "reverse-charge",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";

@@ -1056,3 +1056,309 @@ describe("parsePracticeSubjectRead", () => {
     expect(parsePracticeSubjectRead(body)).toBeNull();
   });
 });
+
+// ------------------------------------------- 8. the subject proposed by default
+
+describe("the proposal of the subject company", () => {
+  type Extra = {
+    category?: string | null;
+    typeCode?: string | null;
+    status?: string | null;
+    clientId?: number | null;
+    canEdit?: boolean;
+    cockpit?: boolean;
+  };
+  const COMPANY: Extra = {
+    category: "company",
+    typeCode: "company_revision",
+    status: "waiting_documents",
+    clientId: 7,
+  };
+  const ONLY_ONE = readOf(null, [ONE]);
+  const CHOOSE = "About company: choose the company";
+  const BEING_CREATED =
+    "About company: being created. It becomes the subject once its record exists.";
+  const SETUP_HINT =
+    "Choose it only once the company being created has its record. The invoice company is set separately.";
+
+  function mountWith(extra: Extra, strict = false) {
+    const element = (
+      <>
+        <PracticeSubjectLine
+          practiceId={10}
+          canEdit={extra.canEdit ?? true}
+          cockpit={extra.cockpit ?? false}
+          category={extra.category}
+          typeCode={extra.typeCode}
+          status={extra.status}
+          clientId={extra.clientId}
+        />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    return render(strict ? <StrictMode>{element}</StrictMode> : element);
+  }
+
+  async function drawn(read: unknown, extra: Extra) {
+    apiMock.get.mockResolvedValue(read);
+    const view = mountWith(extra);
+    await screen.findByTestId("practice-subject-line");
+    return view;
+  }
+
+  it.each([
+    ["legacy", false],
+    ["cockpit", true],
+  ])("proposes the only candidate, %s look", async (_look, cockpit) => {
+    await drawn(ONLY_ONE, { ...COMPANY, cockpit });
+    expect(stateOfLine()).toBe("proposed");
+    expect(text()).toContain("About company: Example One Ltd");
+    expect(text()).toContain("from the client's links");
+    expect(button("Confirm")).toBeTruthy();
+    expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+    noButton("Save");
+    expect(apiMock.get).toHaveBeenCalledTimes(1);
+    noWrites();
+  });
+
+  it("sends exactly one PUT with that id on a click", async () => {
+    await drawn(ONLY_ONE, COMPANY);
+    apiMock.put.mockResolvedValue(SET_ONE);
+    await userEvent.click(button("Confirm"));
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(1));
+    expect(apiMock.put).toHaveBeenCalledWith(URL, { company_id: 1 });
+    expect(apiMock.delete).not.toHaveBeenCalled();
+    expect(toastMock.success).toHaveBeenCalledWith("Subject company set", {
+      description: "Example One Ltd",
+    });
+  });
+
+  it("sends one PUT for two clicks in one tick", async () => {
+    await drawn(ONLY_ONE, COMPANY);
+    const gate = deferred<unknown>();
+    apiMock.put.mockReturnValue(gate.promise);
+    const confirm = button("Confirm");
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+    await act(async () => gate.resolve(SET_ONE));
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("is the set line after Confirm, with the focus on Change", async () => {
+    await drawn(ONLY_ONE, COMPANY);
+    apiMock.put.mockResolvedValue(SET_ONE);
+    await userEvent.click(button("Confirm"));
+    await waitFor(() => expect(stateOfLine()).toBe("set"));
+    noButton("Confirm");
+    expect(text()).not.toContain("from the client's links");
+    await waitFor(() => expect(document.activeElement).toBe(button("Change")));
+  });
+
+  it("shows the sentence of the API and keeps the focus on Confirm after a refusal", async () => {
+    await drawn(ONLY_ONE, COMPANY);
+    apiMock.put.mockRejectedValue(conflict("practice_closed", "It is closed."));
+    await userEvent.click(button("Confirm"));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith("It is closed."),
+    );
+    expect(stateOfLine()).toBe("proposed");
+    await waitFor(() => expect(document.activeElement).toBe(button("Confirm")));
+  });
+
+  it("reads the list again after a stale refusal and follows the new list", async () => {
+    await drawn(ONLY_ONE, COMPANY);
+    apiMock.put.mockRejectedValue(conflict("company_not_linked"));
+    apiMock.get.mockResolvedValue(readOf(null, [TWO, THREE]));
+    await userEvent.click(button("Confirm"));
+    await waitFor(() => expect(stateOfLine()).toBe("unset"));
+    expect(text()).toContain(CHOOSE);
+    noButton("Confirm");
+    expect(apiMock.get).toHaveBeenCalledTimes(2);
+    expect(apiMock.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("is the proposal again after a Remove that leaves one candidate, focus on Confirm", async () => {
+    await drawn(readOf(SUBJECT_ONE, [SELECTED_ONE]), COMPANY);
+    await userEvent.click(button("Change"));
+    apiMock.delete.mockResolvedValue(ONLY_ONE);
+    await userEvent.click(button("Remove"));
+    await waitFor(() => expect(stateOfLine()).toBe("proposed"));
+    await waitFor(() => expect(document.activeElement).toBe(button("Confirm")));
+    expect(apiMock.put).not.toHaveBeenCalled();
+  });
+
+  it("sends the person to the select after a Remove that leaves two candidates", async () => {
+    await drawn(SET_ONE, COMPANY);
+    await userEvent.click(button("Change"));
+    apiMock.delete.mockResolvedValue(NOT_SET);
+    await userEvent.click(button("Remove"));
+    await waitFor(() => expect(stateOfLine()).toBe("unset"));
+    await waitFor(() => expect(document.activeElement).toBe(select()));
+  });
+
+  it("asks to choose among two candidates, nothing preselected", async () => {
+    await drawn(NOT_SET, COMPANY);
+    expect(stateOfLine()).toBe("unset");
+    expect(text()).toContain(CHOOSE);
+    expect(select().value).toBe("");
+    expect(button("Save").disabled).toBe(true);
+    noButton("Confirm");
+    expect(screen.getByText(HINT)).toBeTruthy();
+    noWrites();
+  });
+
+  it("draws nothing for a company practice with no candidate", async () => {
+    apiMock.get.mockResolvedValue(readOf(null, []));
+    mountWith(COMPANY);
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(line()).toBeNull();
+    noWrites();
+  });
+
+  it.each([["company_pt_pma"], ["new_pt"]])(
+    "draws a set-up (%s) with one candidate as being created",
+    async (typeCode) => {
+      await drawn(ONLY_ONE, { ...COMPANY, typeCode });
+      expect(stateOfLine()).toBe("being-created");
+      expect(text()).toContain(BEING_CREATED);
+      const link = screen.getByRole("link", { name: "Open the client page" });
+      expect(link.getAttribute("href")).toBe("/clients/7");
+      expect(link.className).toContain(styles.link);
+      noButton("Confirm");
+      expect(text()).not.toContain("About company: Example One Ltd");
+      expect(select().value).toBe("");
+      expect(button("Save").disabled).toBe(true);
+      expect(screen.getByText(SETUP_HINT)).toBeTruthy();
+      expect(screen.queryByText(HINT)).toBeNull();
+      noWrites();
+    },
+  );
+
+  it("draws a set-up with no candidate: the line and the link, no select", async () => {
+    await drawn(readOf(null, []), { ...COMPANY, typeCode: "company_pt_pma" });
+    expect(stateOfLine()).toBe("being-created");
+    expect(text()).toContain(BEING_CREATED);
+    expect(
+      screen.getByRole("link", { name: "Open the client page" }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+    noButton("Confirm");
+    noButton("Save");
+    noWrites();
+  });
+
+  it("lets a person save on a set-up only by choosing", async () => {
+    await drawn(NOT_SET, { ...COMPANY, typeCode: "company_pt_pma" });
+    apiMock.put.mockResolvedValue(SET_TWO);
+    await userEvent.selectOptions(select(), "2");
+    await userEvent.click(button("Save"));
+    await waitFor(() =>
+      expect(apiMock.put).toHaveBeenCalledWith(URL, { company_id: 2 }),
+    );
+  });
+
+  it("draws no link on a set-up when the client is not known", async () => {
+    await drawn(readOf(null, []), {
+      ...COMPANY,
+      typeCode: "company_pt_pma",
+      clientId: null,
+    });
+    expect(text()).toContain(BEING_CREATED);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    ["a visa practice", { category: "visa", typeCode: "kitas_application" }],
+    ["a tax practice", { category: "tax", typeCode: "tax_return" }],
+    ["a null category", { category: null }],
+    ["a missing category", { category: undefined }],
+    ["a category in capitals", { category: "Company" }],
+    ["a completed company practice", { status: "completed" }],
+    ["a cancelled company practice", { status: "cancelled" }],
+    ["a canceled company practice", { status: " Canceled " }],
+  ] as [string, Extra][])(
+    "keeps today's line for %s with one candidate",
+    async (_name, extra) => {
+      await drawn(ONLY_ONE, { ...COMPANY, ...extra });
+      expect(stateOfLine()).toBe("unset");
+      expect(text()).toContain("About company: not set");
+      expect(select().value).toBe("");
+      noButton("Confirm");
+      expect(screen.getByText(HINT)).toBeTruthy();
+      expect(apiMock.get).toHaveBeenCalledTimes(1);
+      noWrites();
+    },
+  );
+
+  it("keeps today's line for a closed set-up and a closed company practice with no candidate", async () => {
+    apiMock.get.mockResolvedValue(readOf(null, []));
+    mountWith({ ...COMPANY, typeCode: "company_pt_pma", status: "completed" });
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(line()).toBeNull();
+  });
+
+  it("gives a reader nothing when no subject is set, in every case", async () => {
+    for (const typeCode of ["company_revision", "company_pt_pma"]) {
+      apiMock.get.mockReset();
+      apiMock.get.mockResolvedValue(ONLY_ONE);
+      const view = mountWith({ ...COMPANY, typeCode, canEdit: false });
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+      await settled();
+      expect(line()).toBeNull();
+      view.unmount();
+    }
+    noWrites();
+  });
+
+  it.each([
+    ["linked", SET_ONE, "set"],
+    [
+      "not linked",
+      readOf(subjectOf(1, "Example One Ltd", false), [TWO]),
+      "unlinked",
+    ],
+  ])(
+    "draws a subject that is set (%s) as today, on a set-up too",
+    async (_name, read, state) => {
+      await drawn(read, { ...COMPANY, typeCode: "company_pt_pma" });
+      expect(stateOfLine()).toBe(state);
+      expect(text()).toContain("About company: Example One Ltd");
+      expect(text()).not.toContain("being created");
+      expect(screen.queryByRole("link")).toBeNull();
+      noButton("Confirm");
+      expect(button("Change")).toBeTruthy();
+      noWrites();
+    },
+  );
+
+  it.each([
+    [
+      "a failed read",
+      () => apiMock.get.mockRejectedValue(new Error("offline")),
+    ],
+    ["a malformed read", () => apiMock.get.mockResolvedValue({ x: 1 })],
+  ])(
+    "draws nothing on a set-up or a company practice after %s",
+    async (_name, arrange) => {
+      arrange();
+      mountWith({ ...COMPANY, typeCode: "company_pt_pma" });
+      await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));
+      await settled();
+      expect(line()).toBeNull();
+      noWrites();
+    },
+  );
+
+  it("writes nothing on mount in the development double mount, nor on a re-read", async () => {
+    apiMock.get.mockResolvedValue(ONLY_ONE);
+    mountWith(COMPANY, true);
+    await screen.findByTestId("practice-subject-line");
+    await settled();
+    noWrites();
+  });
+});
