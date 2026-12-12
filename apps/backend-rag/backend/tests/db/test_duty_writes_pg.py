@@ -17,6 +17,7 @@ from backend.services.crm.duty_reads import company_duties, due_desk, routed_con
 from backend.services.crm.duty_writes import DutyRefused, decide_duty, open_duty
 from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.practice_periods import claim_period
+from backend.tests.db.required_slots_ddl import PAPERS_DDL, SLOTS_DDL
 from backend.tests.db.test_duty_reads_pg import (
     ANNUAL,
     GONE,
@@ -51,7 +52,7 @@ TABLES = ("practices", "practice_periods", "practice_subject_company", "duty_ope
 
 async def world(conn: asyncpg.Connection):
     built = await reads_world(conn)
-    await conn.execute(M473)
+    await conn.execute(SLOTS_DDL + PAPERS_DDL + M473)
     return built
 
 

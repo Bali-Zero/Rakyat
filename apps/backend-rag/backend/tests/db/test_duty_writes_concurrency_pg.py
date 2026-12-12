@@ -18,6 +18,7 @@ import pytest
 
 from backend.services.crm.duty_writes import DutyRefused, decide_duty, open_duty
 from backend.services.crm.practice_periods import claim_period
+from backend.tests.db.required_slots_ddl import PAPERS_DDL, SLOTS_DDL
 from backend.tests.db.test_duty_reads_pg import DDL, FORWARDS, MONTHLY, A, co, prac
 from backend.tests.db.test_duty_writes_pg import Creator
 from backend.tests.db.test_situation_write_pg import _url
@@ -48,7 +49,7 @@ async def committed_world():
         await setup.execute(f"CREATE SCHEMA {SCHEMA}")
         await setup.execute(f"SET search_path TO {SCHEMA}, public")
         await setup.execute(DDL)
-        for forward in (*FORWARDS, M473):
+        for forward in (SLOTS_DDL, PAPERS_DDL, *FORWARDS, M473):
             await setup.execute(forward)
         pool = await asyncpg.create_pool(
             _url(), min_size=1, max_size=5, server_settings={"search_path": f"{SCHEMA},public"}

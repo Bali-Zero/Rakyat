@@ -26,6 +26,7 @@ from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.practice_periods import PeriodRefused
 from backend.services.crm.service_links import leads_to_for_client, leads_to_for_practice
 from backend.tests.db.query_counter import CountingConnection
+from backend.tests.db.required_slots_ddl import PAPERS_DDL
 from backend.tests.db.test_create_practice_on_pg import PoolDouble
 from backend.tests.db.test_link_openings_pg import ME, ME_EMAIL, PEER, PEER_EMAIL, case_of
 from backend.tests.db.test_service_links_pg import M442, M443, group, link, type_id
@@ -219,6 +220,7 @@ async def world(conn, monkeypatch, *, committed: bool = False, schema: str = SCH
     link and a period link to a group that is no duty. ``ME`` sees everything, ``PEER`` only their own."""
     await (_build_committed if committed else _build)(conn, schema)
     await conn.execute(DDL)
+    await conn.execute(PAPERS_DDL)
     for name in MIGRATIONS_OF_THE_WORLD:
         await conn.execute(_forward(name))
     found = await conn.fetchval(

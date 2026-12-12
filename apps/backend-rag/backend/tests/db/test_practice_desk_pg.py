@@ -113,17 +113,40 @@ async def _since(conn, practice_id, status, days):
     )
 
 
+COMPANY_DDL = """
+CREATE TABLE companies (id serial PRIMARY KEY, company_name text);
+CREATE TABLE client_company_links (
+    id serial PRIMARY KEY, client_id integer, company_id integer REFERENCES companies(id),
+    role text, status text, end_date date
+);
+CREATE TABLE company_documents (
+    id serial PRIMARY KEY,
+    company_id integer NOT NULL REFERENCES companies(id),
+    document_type varchar(100) NOT NULL,
+    file_name text, fiscal_year integer, expiry_date date,
+    status text NOT NULL DEFAULT 'active',
+    deleted_at timestamptz,
+    is_archived boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+"""
+
+
 async def desk_world(conn, monkeypatch) -> dict:
     """Waits world plus one practice per row of the turn table and per filing case, and the
     practices that must not be listed. ``w['expected']`` maps a name to (column, id)."""
     w = await world(conn)
     await conn.execute(EXTRA_DDL)
     await conn.execute(FOLLOWUPS)
+    await conn.execute(COMPANY_DDL)
     for name in (
         "383_practice_delivery.sql",
         "397_practice_document_requests.sql",
+        "428_practice_subject_company.sql",
         "454_practice_document_reuse_decisions.sql",
         "459_practice_filings.sql",
+        "461_practice_stay_dates.sql",
+        "473_company_document_reuse.sql",
     ):
         await conn.execute(_forward(name))
     other_t, client = w["other_t"], w["client"]

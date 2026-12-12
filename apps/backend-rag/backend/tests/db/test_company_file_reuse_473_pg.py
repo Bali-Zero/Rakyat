@@ -100,9 +100,15 @@ CREATE TABLE practice_periods (
 """
 CHAIN = (
     "396_service_cards.sql",
+    "413_situation.sql",
+    "383_practice_delivery.sql",
     "424_practice_cases.sql",
     "428_practice_subject_company.sql",
+    "441_service_links.sql",
+    "442_practice_link_decisions.sql",
+    "443_practice_link_openings.sql",
     "454_practice_document_reuse_decisions.sql",
+    "461_practice_stay_dates.sql",
     "473_company_document_reuse.sql",
 )
 
@@ -293,14 +299,23 @@ async def test_rollback_is_refused_while_a_decision_exists(db_tx, monkeypatch) -
     with pytest.raises(asyncpg.RaiseError):
         await db_tx.execute(rollback)
     await db_tx.execute("ROLLBACK TO SAVEPOINT s")
-    assert await db_tx.fetchval("SELECT to_regclass('practice_company_document_reuse_decisions')")
+    assert await db_tx.fetchval(
+        "SELECT to_regclass('zz_company_reuse_473.practice_company_document_reuse_decisions')"
+    )
     await db_tx.execute("DELETE FROM practice_company_document_reuse_decisions")
     await db_tx.execute(rollback)
     assert (
-        await db_tx.fetchval("SELECT to_regclass('practice_company_document_reuse_decisions')")
+        await db_tx.fetchval(
+            "SELECT to_regclass('zz_company_reuse_473.practice_company_document_reuse_decisions')"
+        )
         is None
     )
-    assert await db_tx.fetchval("SELECT to_regclass('service_document_company_types')") is None
+    assert (
+        await db_tx.fetchval(
+            "SELECT to_regclass('zz_company_reuse_473.service_document_company_types')"
+        )
+        is None
+    )
 
 
 # ----------------------------------------------------------------------------- 3 to 9 life of a confirmation
@@ -309,6 +324,13 @@ async def test_rollback_is_refused_while_a_decision_exists(db_tx, monkeypatch) -
 @pytest.mark.asyncio
 async def test_confirm_fills_the_slot_without_a_file_and_logs_it(db_tx, monkeypatch) -> None:
     w = await build(db_tx, monkeypatch)
+    await db_tx.execute(
+        "INSERT INTO documents (client_id, practice_id, document_type, status) "
+        "VALUES ($1, $2, $3, 'active')",
+        CLIENT,
+        w.p,
+        NIB,
+    )
     before = await slot_row(db_tx, w.slot_nib)
     got = await groups(w)
     assert [g["document_type"] for g in got] == [NIB]
@@ -324,9 +346,16 @@ async def test_confirm_fills_the_slot_without_a_file_and_logs_it(db_tx, monkeypa
         ("confirmed", w.a, w.nib_a)
     ]
     assert result["proposals"] == [] and result["company_proposals"] == []
-    assert [
-        (c["slot_id"], c["company_document_id"], c["removed"]) for c in result["company_confirmed"]
-    ] == [(w.slot_nib, w.nib_a, False)]
+    # exactly these keys: who decided and the ids stay in the table
+    assert result["company_confirmed"] == [
+        {
+            "slot_id": w.slot_nib,
+            "document_type": "company_nib",
+            "company_document_type": "nib",
+            "file_name": "zz_file.pdf",
+            "removed": False,
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -538,33 +567,62 @@ async def test_only_the_subjects_own_papers_are_offered(db_tx, monkeypatch) -> N
     assert [o["company_document_id"] for o in got[0]["options"]] == [w.nib_a]
 
 
-@pytest.mark.asyncio
-async def test_a_slot_with_a_case_proposal_gets_no_company_proposal(db_tx, monkeypatch) -> None:
-    w = await build(db_tx, monkeypatch)
-    source = await practice(db_tx, w.typ)
-    doc = await db_tx.fetchval(
+async def verified_source(w: W) -> int:
+    """Another practice of the client whose NIB slot is verified with a live file."""
+    source = await practice(w.conn, w.typ)
+    doc = await w.conn.fetchval(
         "INSERT INTO documents (client_id, practice_id, document_type, file_name, status) "
         "VALUES ($1, $2, $3, 'zz.pdf', 'active') RETURNING id",
         CLIENT,
         source,
         NIB,
     )
-    await slot(db_tx, source, NIB, "verified", doc)
-    case = await db_tx.fetchval(
+    await slot(w.conn, source, NIB, "verified", doc)
+    return source
+
+
+async def case_source(w: W) -> None:
+    source = await verified_source(w)
+    case = await w.conn.fetchval(
         "INSERT INTO practice_cases (title, created_by) VALUES ('Zz Case', $1) RETURNING id", WHO
     )
     for member in (w.p, source):
-        await db_tx.execute(
+        await w.conn.execute(
             "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1,$2,$3)",
             case,
             member,
             WHO,
         )
+
+
+@pytest.mark.asyncio
+async def test_a_slot_with_a_case_proposal_gets_no_company_proposal(db_tx, monkeypatch) -> None:
+    w = await build(db_tx, monkeypatch)
+    await case_source(w)
     old = await reuse_proposals_for_practice(db_tx, w.p, None)
     assert [p["slot_id"] for p in old["proposals"]] == [w.slot_nib]
     assert await groups(w) == []
     await db_tx.execute("UPDATE documents SET deleted_at = now()")
     assert len(await groups(w)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_slot_carried_from_the_extended_practice_gets_no_company_proposal(
+    db_tx, monkeypatch
+) -> None:
+    w = await build(db_tx, monkeypatch)
+    opener = await verified_source(w)
+    await db_tx.execute(
+        "INSERT INTO practice_stay_dates (practice_id, entry_date, entry_source, written_by, "
+        "extension, extension_practice_id, extension_by, extension_at) "
+        "VALUES ($1, current_date, 'proposed', $2, 'opened', $3, $2, now())",
+        opener,
+        WHO,
+        w.p,
+    )
+    old = await reuse_proposals_for_practice(db_tx, w.p, None, include_intake=False)
+    assert [p["slot_id"] for p in old["proposals"]] == [w.slot_nib]
+    assert await groups(w) == []
 
 
 @pytest.mark.asyncio
@@ -618,7 +676,9 @@ async def test_decline_hides_that_paper_for_that_slot_only(db_tx, monkeypatch) -
     second = await paper(db_tx, w.a, "nib", "zz_second.pdf")
     before = await slot_row(db_tx, w.slot_nib)
     await decline_company_reuse(db_tx, w.p, NIB, w.a, second, None, WHO)
-    await decline_company_reuse(db_tx, w.p, NIB, w.a, second, None, WHO)
+    await refused(
+        decline_company_reuse(db_tx, w.p, NIB, w.a, second, None, WHO), "proposal_changed"
+    )
     assert len(await rows(db_tx, "declined")) == 1
     assert [o["company_document_id"] for o in (await groups(w))[0]["options"]] == [w.nib_a]
     assert await slot_row(db_tx, w.slot_nib) == before
@@ -948,8 +1008,12 @@ async def test_the_read_keeps_proposals_exactly_as_the_old_function_gives_them(
     db_tx, monkeypatch
 ) -> None:
     w = await build(db_tx, monkeypatch)
+    await case_source(w)
+    await paper(db_tx, w.a, "akta_pendirian")
     old = await reuse_proposals_for_practice(db_tx, w.p, None)
+    assert old["available"] and old["proposals"]
     new = await reuse_read_with_company(db_tx, w.p, None)
+    assert [g["slot_id"] for g in new["company_proposals"]] == [w.slot_deed]
     assert {k: new[k] for k in old} == old
     assert set(new) - set(old) == {"company_proposals", "company_confirmed"}
     assert await reuse_read_with_company(db_tx, 999999, None) is None

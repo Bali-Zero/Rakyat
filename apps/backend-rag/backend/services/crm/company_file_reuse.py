@@ -217,11 +217,12 @@ async def company_confirmed_for_practice(
     conn: asyncpg.Connection, practice_id: int
 ) -> list[dict[str, Any]]:
     """The slots filled from the company file now: ``verified``, no file, and the latest confirmation
-    of the slot, unended, names the practice's current subject. ``removed`` says the paper is gone."""
+    of the slot, unended, names the practice's current subject. ``removed`` says the paper is gone.
+    Who decided stays in the table: the page does not need it."""
     rows = await conn.fetch(
         """
-        SELECT r.id AS slot_id, r.document_type, d.company_id, d.company_document_id,
-               d.decided_by, d.decided_at, cd.document_type AS company_document_type, cd.file_name,
+        SELECT r.id AS slot_id, r.document_type,
+               cd.document_type AS company_document_type, cd.file_name,
                (d.company_document_id IS NULL OR cd.id IS NULL
                 OR cd.deleted_at IS NOT NULL OR cd.is_archived) AS removed
         FROM practice_required_documents r

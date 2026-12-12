@@ -26,6 +26,7 @@ from backend.app.routers.crm_practices import LinkOpening
 from backend.services.crm.practice_cases import CaseRefused, Viewer
 from backend.services.crm.practice_subject_company import SubjectRefused
 from backend.services.crm.service_links import leads_to_for_practice
+from backend.tests.db.required_slots_ddl import PAPERS_DDL
 from backend.tests.db.test_create_practice_on_pg import PoolDouble
 from backend.tests.db.test_service_links_pg import M442, M443, group, link, question, type_id
 from backend.tests.db.test_situation_write_pg import _build, _build_committed, _forward
@@ -111,7 +112,7 @@ async def world(conn, monkeypatch, *, committed: bool = False, schema: str = SCH
     and one listed link (one per case). The caller ``ME`` has the widest view and is creator and
     assignee of the source practice."""
     await (_build_committed if committed else _build)(conn, schema)
-    await conn.execute(EXTRA_DDL)
+    await conn.execute(EXTRA_DDL + PAPERS_DDL)
     for name in (
         "424_practice_cases.sql",
         "428_practice_subject_company.sql",
