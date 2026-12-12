@@ -12,13 +12,17 @@ import {
   Upload,
   Plus,
   X,
+  Link2,
   Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
-import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
+import {
+  duplicateCompanyIds,
+  duplicateCompanyNameWarning,
+} from "@/lib/api/crm/duplicate-company-name";
 import { logger } from "@/lib/logger";
 import { fileToBase64 } from "@/lib/utils";
 import {
@@ -102,6 +106,11 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
 
   // The name the same-name warning was shown for: sent again, it is confirmed.
   const [warnedName, setWarnedName] = useState<string | null>(null);
+  // The existing companies that warning named, with their names once known.
+  const [duplicates, setDuplicates] = useState<
+    Array<{ id: number; name?: string }>
+  >([]);
+  const [linkingId, setLinkingId] = useState<number | null>(null);
 
   const updateField = useCallback(
     <K extends keyof CompanyFormData>(field: K, value: CompanyFormData[K]) => {
@@ -266,6 +275,25 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     }
   }, [documents.nib, clientId]);
 
+  // Best effort: the buttons fall back to the typed name, which matched.
+  const loadDuplicateNames = useCallback(async (ids: number[]) => {
+    const names = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return (await api.crm.getCompany(id)).company_name;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    setDuplicates((prev) =>
+      prev.map((d) => {
+        const i = ids.indexOf(d.id);
+        return i >= 0 && names[i] ? { ...d, name: names[i] } : d;
+      }),
+    );
+  }, []);
+
   const submit = useCallback(async (): Promise<boolean> => {
     setSaveError(null);
     if (!validateForm()) {
@@ -343,7 +371,10 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     } catch (err) {
       const nameWarning = duplicateCompanyNameWarning(err);
       if (nameWarning) {
+        const ids = duplicateCompanyIds(err).slice(0, 5);
         setWarnedName(formData.company_name);
+        setDuplicates(ids.map((id) => ({ id })));
+        void loadDuplicateNames(ids);
         setSaveError({ message: nameWarning });
         toast.warning("Possible duplicate", { description: nameWarning });
         return false;
@@ -361,7 +392,55 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [formData, documents, clientId, onSuccess, validateForm, warnedName]);
+  }, [
+    formData,
+    documents,
+    clientId,
+    onSuccess,
+    validateForm,
+    warnedName,
+    loadDuplicateNames,
+  ]);
+
+  // Links the client to a company that already exists, with the role and
+  // ownership of the Client Association section. Nothing is created.
+  const linkExisting = useCallback(
+    async (companyId: number): Promise<boolean> => {
+      setSaveError(null);
+      if (!validateForm()) {
+        return false;
+      }
+      setLinkingId(companyId);
+      try {
+        await api.crm.linkClientToCompany(clientId, companyId, {
+          role: formData.role,
+          is_primary: formData.is_primary,
+          ownership_percentage: formData.ownership_percentage
+            ? parseFloat(formData.ownership_percentage)
+            : undefined,
+        });
+        const pending = Object.values(documents).filter(Boolean).length;
+        toast.success(`Client linked to company #${companyId}`, {
+          description:
+            pending > 0
+              ? `${pending} selected document(s) were not uploaded: upload them again from the Company tab.`
+              : undefined,
+        });
+        onSuccess();
+        return true;
+      } catch (err) {
+        logger.error("Failed to link client to company:", {}, err as Error);
+        const apiErr = err instanceof ApiError ? err : null;
+        const detail = apiErr?.detail || (err as Error).message;
+        setSaveError({ message: detail, correlationId: apiErr?.correlationId });
+        toast.error("Failed to link company", { description: detail });
+        return false;
+      } finally {
+        setLinkingId(null);
+      }
+    },
+    [clientId, documents, formData, onSuccess, validateForm],
+  );
 
   const reset = useCallback(() => {
     setFormData(INITIAL_FORM_DATA);
@@ -370,6 +449,7 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     setUploadErrors({});
     setSaveError(null);
     setWarnedName(null);
+    setDuplicates([]);
   }, []);
 
   return {
@@ -381,6 +461,10 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     isSubmitting,
     isExtractingNpwp,
     isExtractingNib,
+    // The choice holds only while the name is the one the warning was for.
+    duplicates: warnedName === formData.company_name ? duplicates : [],
+    linkingId,
+    linkExisting,
     updateField,
     updateDocument,
     validateForm,
@@ -414,6 +498,9 @@ export function AddCompanyModal({
     isSubmitting,
     isExtractingNpwp,
     isExtractingNib,
+    duplicates,
+    linkingId,
+    linkExisting,
     updateField,
     updateDocument,
     extractNpwp,
@@ -421,6 +508,8 @@ export function AddCompanyModal({
     submit,
     reset,
   } = useCompanyForm(clientId, onSuccess);
+  const isBusy = isSubmitting || linkingId !== null;
+  const pendingDocuments = Object.values(documents).filter(Boolean).length;
 
   // Handle close with cleanup
   const handleClose = useCallback(() => {
@@ -480,6 +569,52 @@ export function AddCompanyModal({
                 </p>
               )}
             </div>
+          </div>
+        )}
+
+        {duplicates.length > 0 && (
+          <div className="mb-4 space-y-2 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-surface)] px-3 py-3 text-sm">
+            <p className="text-[var(--bz-text-1)]">
+              Is it the same company? Link this client to it with the role and
+              ownership set under Client Association.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {duplicates.map((d) => (
+                <Button
+                  key={d.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isBusy}
+                  onClick={() => void linkExisting(d.id)}
+                  className="border-[var(--state-success)] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)] hover:opacity-90"
+                >
+                  {linkingId === d.id ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Link2 className="w-4 h-4 mr-2" />
+                  )}
+                  Link to existing company #{d.id}{" "}
+                  {d.name ?? formData.company_name}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBusy}
+                onClick={() => void submit()}
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Create new anyway
+              </Button>
+            </div>
+            {pendingDocuments > 0 && (
+              <p className="text-xs text-[var(--bz-text-2)]">
+                Linking does not upload the {pendingDocuments} selected
+                document(s): upload them again from the Company tab.
+              </p>
+            )}
           </div>
         )}
 
@@ -890,14 +1025,14 @@ export function AddCompanyModal({
               type="button"
               variant="outline"
               onClick={onClose}
-              disabled={isSubmitting}
+              disabled={isBusy}
             >
               Cancel
             </Button>
             <Button
               type="submit"
               variant="outline"
-              disabled={isSubmitting}
+              disabled={isBusy}
               className="border-[var(--state-success)] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)] hover:opacity-90"
             >
               {isSubmitting ? (
