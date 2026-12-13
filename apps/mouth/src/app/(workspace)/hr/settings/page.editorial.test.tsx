@@ -77,7 +77,8 @@ describe("HR settings: editorial access and rates", () => {
     render(<HRSettingsPage />);
     await screen.findByText("Bonus Rate Configuration");
     expect(screen.queryByText("Editorial Access & Default Rates")).toBeNull();
-    expect(get).toHaveBeenCalledTimes(1);
+    // The access read is issued from an effect of the child, after the heading is on screen.
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
   });
 
   it("saves only the changed toggle, and the rates as numbers", async () => {
