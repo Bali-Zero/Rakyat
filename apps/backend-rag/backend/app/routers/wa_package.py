@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.dependencies import get_orchestrator
+from backend.services.integrations.wa_agent import Style
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
@@ -68,6 +69,8 @@ class WaPackageBuildRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=4096)
     history: list[WaPackageHistoryMessage] = Field(default_factory=list, max_length=24)
     thread_epoch: int
+    # Non-authorizing style only. Neither user ids nor contact fields cross this boundary.
+    conversation_style: Style | None = None
     # G-P3 DLP gate: redact history/chunks free-text fields before the
     # package is sealed. Default False preserves the pre-G-P3 contract for
     # any other caller; the codex-bound leg (the only caller today, see
@@ -112,6 +115,12 @@ class WaPackageBuildResponse(BaseModel):
     reversal_map: dict[str, str] | None = None
 
 
+async def _verified_bot(request: Request) -> bool:
+    from backend.app.routers.agentic_rag import _verify_wa_inbox_bot_profile_key
+
+    return await _verify_wa_inbox_bot_profile_key(request)
+
+
 @router.post(
     "/build",
     response_model=WaPackageBuildResponse,
@@ -120,10 +129,11 @@ class WaPackageBuildResponse(BaseModel):
 async def build_wa_package(
     request: WaPackageBuildRequest,
     orchestrator: Any = Depends(get_orchestrator),
+    verified_bot: bool = Depends(_verified_bot),
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
     history = [{"role": m.role, "content": m.content} for m in request.history]
-
+    style = request.conversation_style if verified_bot is True and request.dlp else None
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
     # the same pure heuristic `build_context_package` runs internally — no
     # I/O, <50ms, deterministic for a given query. Duplicating the plan()
@@ -186,6 +196,7 @@ async def build_wa_package(
             retriever=orchestrator.core.retriever,
             curated_qa_block=curated_qa_block,
             dlp=request.dlp,
+            conversation_style=style,
         )
     except PackageUnbuildable as exc:
         logger.info("wa_package: unbuildable reason=%s", exc.reason)
