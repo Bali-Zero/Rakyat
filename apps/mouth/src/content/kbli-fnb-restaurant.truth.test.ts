@@ -279,7 +279,7 @@ describe("56103 and 56109 are KBLI 2020 codes, not live 2025 risk levels", () =>
   });
 
   const inference =
-    /unlikely to reach|sulit mencapai|difficilement raggiungono|atteint difficilement|вряд ли/i;
+    /unlikely to reach|sulit mencapai|difficilmente raggiungono|atteint difficilement|вряд ли/i;
   it.each(locales)("%s states only the investment threshold", (locale) => {
     const raw = read(
       "business",
@@ -291,4 +291,83 @@ describe("56103 and 56109 are KBLI 2020 codes, not live 2025 risk levels", () =>
       /^- .*(?:10 billion|10 miliar|10 miliardi|10 milliards|10 миллиардов).*$/m,
     );
   });
+});
+
+describe("mobile food is 56102, not 56101, and 56103 is not a live 2025 code", () => {
+  const foodTruckTo56101 =
+    /(?:food trucks?|фуд-трак\w*)[^.\n]{0,160}56101|56101[^.\n]{0,160}(?:food trucks?|фуд-трак\w*)|Mobile Food Service[^\n]{0,200}56101[^\n]{0,200}Menengah Tinggi/i;
+  const catchAll =
+    /catch-all code|kode serbaguna|codice generico|code fourre-tout|общий код/i;
+  const stall56103Medium =
+    /\|\s*56103\s*\|\s*(?:Medium|Menengah|Medio|Moyen|Средний)/;
+  it.each([
+    "Food trucks — Mobile food service operations carried by 56101 (Restoran)",
+    "in KBLI 2025 the 56101 code covers food trucks",
+    "Mobile Food Service: these activities are carried by 56101, Menengah Tinggi",
+    "This is the catch-all code for F&B concepts",
+    "Ini adalah kode serbaguna untuk konsep F&B",
+    "| Food Stall | 56103 | Medium | NIB + Sertifikat Standar |",
+    "| Kedai Makanan | 56103 | Menengah | NIB |",
+  ])("flags: %s", (s) =>
+    expect(
+      foodTruckTo56101.test(s) || catchAll.test(s) || stall56103Medium.test(s),
+    ).toBe(true),
+  );
+  it.each([
+    "food trucks, pop-up stands and food stands — is 56102 in KBLI 2025: confirm in OSS. Food service in a permanent building is 56101",
+    "Food service in a permanent building is 56101 (Restoran)",
+    "| Food Stall / Food Truck (KBLI 2020: 56103) | 56102 | Confirm in OSS | Confirm in OSS |",
+    "- 56210 — Event Catering",
+  ])("spares: %s", (s) =>
+    expect(
+      foodTruckTo56101.test(s) || catchAll.test(s) || stall56103Medium.test(s),
+    ).toBe(false),
+  );
+
+  const fnb = "kbli-2025-food-beverage-fnb";
+  it.each(locales)("%s F&B guide routes mobile food to 56102", (locale) => {
+    const raw = read("business", fnb, locale);
+    expect(raw).not.toMatch(foodTruckTo56101);
+    expect(raw).not.toMatch(catchAll);
+    const s109 = raw.match(/### 56109 —[\s\S]*?(?=\n\n---|\n### )/)?.[0] ?? "";
+    expect(s109).toMatch(/(?:food truck|фуд-трак)[^.]{0,200}56102/i);
+    expect(s109).toMatch(/permanent|permanen|permanente|постоянн/i);
+    const [row] = rowOf(raw, "56102").filter((l) => l.includes("**56102**"));
+    expect(row).toMatch(/SLHS/);
+    expect(row).not.toMatch(/LSPr/);
+  });
+
+  const lpr = "kbli-2025-license-permit-requirements";
+  it.each(locales)("%s license guide has no live 56103", (locale) => {
+    const raw = read("business", lpr, locale);
+    expect(raw).not.toMatch(stall56103Medium);
+    expect(raw).not.toMatch(/^- 56103\b/m);
+    expect(raw).not.toMatch(/^\|[^|]*\|\s*56103\s*\|/m);
+    const [row] = rowOf(raw, "56102");
+    expect(row).toMatch(/OSS/);
+    expect(row).not.toMatch(/LSPr/);
+  });
+
+  it.each(locales)("%s restaurant guide states the 56101 risk", (locale) => {
+    const raw = read("business", "restaurant-business-guide", locale);
+    expect(raw).not.toMatch(/Risk levels vary from low to medium/);
+    expect(raw).toMatch(
+      /56101 is Medium-Low risk at micro scale and Medium-High from small scale up/,
+    );
+  });
+
+  it.each(locales)(
+    "%s personal-services counts per Kabupaten/Kota",
+    (locale) => {
+      const raw = read(
+        "business",
+        "kbli-2025-fnb-personal-services-bali-2026",
+        locale,
+      );
+      expect(raw).not.toMatch(
+        /per KBLI\/(?:location|lokasi|località|emplacement)|на KBLI\/локацию|per KBLI per (?:location|lokasi)/,
+      );
+      expect(raw).toMatch(/Kabupaten\/Kota/);
+    },
+  );
 });
