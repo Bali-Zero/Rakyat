@@ -241,3 +241,54 @@ describe("PMA Accessibility Rule and the 56101 versus 56103 comparison", () => {
     expect(maps.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("56103 and 56109 are KBLI 2020 codes, not live 2025 risk levels", () => {
+  const live2020 =
+    /^\| \*\*56103\*\*|^### 56103|(?:Codes?|Kode|Codici|Коды)\s*:\s*56103|\(56103 (?:and|dan|e|et|и) 56210\)|(?:Codes?|Kode|Codici|Коды)\s*:\s*56109|(?:Low-risk businesses|risiko rendah|basso rischio|faible risque|низким риском)[^\n]{0,40}\(56109|^\| \*\*56109\*\*[^\n]*\|\s*Rendah|56103[^.\n|]{0,80}(?:medium risk|risiko menengah|rischio medio|risque moyen|средний риск)/im;
+  it.each([
+    "| **56103** | Food Stall | Kedai Makanan | Sedang (Medium) | Yes | HSP, SLHS, LSPr |",
+    "### 56103 — Kedai Makanan (Food Stall)",
+    "Codes: 56103, 56210.",
+    "Medium-risk F&B businesses (56103 and 56210) submit",
+    "Low-risk businesses (56109, 56290, 56302)",
+    "Kode: 56109, 56290, 56302",
+    "| **56109** | Other Restaurants | Restoran | Rendah (Low) | Yes | HSP |",
+    "a food stall (56103, medium risk)",
+  ])("flags: %s", (s) => expect(live2020.test(s)).toBe(true));
+  it.each([
+    "### 56102 — Kedai Makanan (Food Stall; KBLI 2020 code 56103)",
+    "| **56102** | Food Stall (KBLI 2020: 56103) | Kedai Makanan | Confirm in OSS | Confirm in OSS | HSP |",
+    "KBLI 2020 code 56103 no longer exists in KBLI 2025. That activity maps to 56102",
+    "Codes: 56210.",
+    "Low-risk businesses (56290, 56302, 56303)",
+    "| **56109** | Other Restaurants | Restoran | See 56101 (KBLI 2020 code) | Yes | HSP |",
+    "(56103 in KBLI 2020, now 56102)",
+  ])("spares: %s", (s) => expect(live2020.test(s)).toBe(false));
+
+  const fnb = "kbli-2025-food-beverage-fnb";
+  it.each(locales)("%s maps the 2020 codes forward", (locale) => {
+    const raw = read("business", fnb, locale);
+    expect(raw).not.toMatch(live2020);
+    const sec = raw.match(/### 56102 —[\s\S]*?(?=\n### )/)?.[0] ?? "";
+    expect(sec).toMatch(/56103/);
+    expect(sec).toMatch(/OSS/);
+    const s109 = raw.match(/### 56109 —[\s\S]*?(?=\n### )/)?.[0] ?? "";
+    expect(s109).not.toBe("");
+    expect(s109).not.toMatch(/\*\*Rendah/);
+    expect(s109).toMatch(/56101/);
+  });
+
+  const inference =
+    /unlikely to reach|sulit mencapai|difficilement raggiungono|atteint difficilement|вряд ли/i;
+  it.each(locales)("%s states only the investment threshold", (locale) => {
+    const raw = read(
+      "business",
+      "kbli-2025-fnb-personal-services-bali-2026",
+      locale,
+    );
+    expect(raw).not.toMatch(inference);
+    expect(raw).toMatch(
+      /^- .*(?:10 billion|10 miliar|10 miliardi|10 milliards|10 миллиардов).*$/m,
+    );
+  });
+});
