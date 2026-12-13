@@ -215,7 +215,7 @@ describe("CompanyDetailPage (WS3 day pass)", () => {
   });
 });
 
-// The body as dashboard.py get_company_detail sends it.
+// The body as the portal router sends it: license keys stay in snake_case.
 const API_BODY = {
   id: 42,
   name: "PT Example Nusantara",
@@ -227,13 +227,14 @@ const API_BODY = {
   address: "JALAN TEST 1, KABUPATEN BADUNG, BALI",
   email: "staff@example.test",
   phone: null,
-  akta_no: "12",
-  akta_date: "2020-03-15",
-  sk_number: "SK-TEST-01",
-  tax_office: null,
-  company_status: null,
-  investment_type: null,
-  authorized_capital: "10000000000",
+  aktaNo: "12",
+  aktaDate: "2020-03-15",
+  skNumber: "SK-TEST-01",
+  taxOffice: null,
+  companyStatus: null,
+  investmentType: null,
+  authorizedCapital: "10000000000",
+  isPrimary: true,
   ownership: { role: "Director", is_primary: true, pct: null },
   licenses: [
     {
@@ -321,7 +322,7 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
   });
 
   it("claims no founding date when the deed has none", async () => {
-    const { container } = await renderBody({ akta_date: null });
+    const { container } = await renderBody({ aktaDate: null });
     await screen.findByText("Founding documents on record");
     expect(yearOf("Founding documents on record")).toBe("—");
     expect(
@@ -332,7 +333,7 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
   });
 
   it("keeps the dated entry when only the decree has a number", async () => {
-    await renderBody({ akta_no: null });
+    await renderBody({ aktaNo: null });
     await screen.findByText("PT Example Nusantara Established");
     expect(yearOf("PT Example Nusantara Established")).toBe("2020March");
     expect(
@@ -348,7 +349,7 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
   });
 
   it("passes a free-text capital as it is", async () => {
-    await renderBody({ authorized_capital: "IDR 10 billion" });
+    await renderBody({ authorizedCapital: "IDR 10 billion" });
     expect(await screen.findByText("IDR 10 billion")).toBeInTheDocument();
   });
 });
