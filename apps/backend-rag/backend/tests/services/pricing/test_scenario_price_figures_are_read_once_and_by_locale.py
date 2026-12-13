@@ -53,6 +53,20 @@ def service() -> DynamicPricingService:
         # A currency token never starts after a letter of any script.
         ("caféRp 500", []),
         ("ÄRp 5 and USD 3", [3 * RATE]),
+        ("cafe\u0301Rp 500", []),
+        ("\u0939\u093f\u0902\u0926\u0940Rp 500", []),
+        # A numeral before a token is not a letter: read as before.
+        ("\u2461Rp 5", [5]),
+        # A mark glued between the currency and the figure reads as before.
+        ("Fee USD.1.000 total", [1000 * RATE]),
+        ("Fee USD.100 total", [100 * RATE]),
+        ("Fee USD,1.000 total", [1000 * RATE]),
+        ("Fee US$.1.000 total", [1000 * RATE]),
+        ("Fee Rp,5.000 total", [5_000]),
+        ("Fee Rp .5.000 total", [5_000]),
+        # Adjacent figures are two figures; mixed marks group only on exactly 3 digits.
+        ("Fee Rp 5.000$100", [5_000, 100 * RATE]),
+        ("Fee $1,200.5000", [1200.5 * RATE]),
     ],
 )
 def test_figures(service: DynamicPricingService, text: str, expected: list[float]) -> None:
@@ -84,3 +98,13 @@ def test_an_unreadable_shape_is_refused_and_skipped(service: DynamicPricingServi
     with pytest.raises(ValueError):
         parse_localized_number("1.234,567.89")
     assert service.extract_costs_from_text("Fee Rp 1.234,567.89 total") == []
+
+
+def test_a_figure_keeps_its_old_context_window(service: DynamicPricingService) -> None:
+    """The match keeps the old span (trailing blanks included), so the +-50 character context
+    and the category it gives are the ones the old parser gave."""
+    text = "Biaya Rp 5.000.000" + " " * 30 + "x" * 18 + " visa"
+    (item,) = service.extract_costs_from_text(text)
+    assert item.amount == 5_000_000
+    assert item.category == "Visa"
+    assert item.description == text

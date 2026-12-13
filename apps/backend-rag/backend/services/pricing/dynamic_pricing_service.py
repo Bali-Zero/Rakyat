@@ -19,6 +19,7 @@ Example: "PT PMA Restaurant in Seminyak, 3 foreign directors"
 import hashlib
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -27,11 +28,24 @@ logger = logging.getLogger(__name__)
 # is an owner question, not a parser one.
 IDR_PER_USD_ROUGH = 15_000
 
-_NUMBER = r"([0-9]+(?:[.,][0-9]+)*)"
-# A currency token never starts inside a word ("Corp", "caféRp"): no letter of any script
-# before it. What follows a currency or multiplier word is not checked, as before, so the
-# Indonesian enclitics and the plural still read ("Rp 5 jutanya", "5.000 rupiahnya").
-_START = r"(?<![^\W\d_])"
+# The figure keeps the old capture ([0-9.,]+, marks glued on either side as written, e.g.
+# "Rp.7.000.000,-", "USD.1.000"); its outer marks are dropped before it is read by locale.
+_FIGURE = r"([0-9.,]+)"
+
+
+def _inside_a_word(text: str, start: int) -> bool:
+    """A currency token never starts inside a word ("Corp", "caféRp"): the character before it
+    is not a letter or a combining mark of any script. What follows a currency or multiplier
+    word is not checked, as before, so "Rp 5 jutanya" and "5.000 rupiahnya" still read."""
+    return start > 0 and unicodedata.category(text[start - 1])[0] in "LM"
+
+
+def _read_figure(raw: str) -> float:
+    """The captured figure without its outer marks, read by locale (ValueError if no digit)."""
+    figure = raw.strip(".,")
+    if not figure:
+        raise ValueError("no digit")
+    return parse_localized_number(figure)
 
 
 def parse_localized_number(raw: str) -> float:
@@ -97,19 +111,14 @@ class DynamicPricingService:
     # (regex, is_usd), most specific first: a figure matched by an earlier pattern is
     # not counted again by a later one.
     COST_PATTERNS = [
-        # IDR formats
-        # "Rp.7.000.000" (a dot glued to the figure) is how the official visa texts write it.
-        (
-            _START + r"Rp(?:\.(?=[0-9]))?\s*" + _NUMBER + r"(?:\s*(juta|million|ribu|thousand))?",
-            False,
-        ),
-        # USD formats
-        (r"\$\s*" + _NUMBER, True),
-        (_START + r"USD\s*" + _NUMBER, True),
-        (_NUMBER + r"\s*IDR", False),
-        # Generic number + currency word
-        (_NUMBER + r"\s*rupiah", False),
-        (_NUMBER + r"\s*dollar", True),
+        # (regex, is_usd, starts_a_word): the old patterns, so every match keeps its old span and
+        # context; most specific first, a figure matched by an earlier pattern is not counted again.
+        (r"Rp\s*" + _FIGURE + r"\s*(juta|million|ribu|thousand)?", False, True),
+        (r"\$\s*" + _FIGURE, True, False),
+        (r"USD\s*" + _FIGURE, True, True),
+        (_FIGURE + r"\s*IDR", False, False),
+        (_FIGURE + r"\s*(rupiah)", False, False),
+        (_FIGURE + r"\s*(dollar)", True, False),
     ]
 
     # Known cost categories
@@ -154,18 +163,25 @@ class DynamicPricingService:
         """
         costs = []
 
-        # Gather every pattern's matches, keep a match only if its span is free.
-        accepted: list[tuple[int, int, re.Match[str], bool]] = []
-        for pattern, is_usd in self.COST_PATTERNS:
+        # Gather every pattern's readable matches; keep one only if its span is free.
+        accepted: list[tuple[int, int, re.Match[str], bool, float]] = []
+        for pattern, is_usd, starts_a_word in self.COST_PATTERNS:
             for match in re.finditer(pattern, text, re.IGNORECASE):
-                if any(match.start() < e and s < match.end() for s, e, _, _ in accepted):
+                if starts_a_word and _inside_a_word(text, match.start()):
                     continue
-                accepted.append((match.start(), match.end(), match, is_usd))
+                if any(match.start() < e and s < match.end() for s, e, *_ in accepted):
+                    continue
+                try:
+                    figure = _read_figure(match.group(1))
+                except ValueError as e:
+                    logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
+                    continue
+                accepted.append((match.start(), match.end(), match, is_usd, figure))
         accepted.sort(key=lambda a: a[0])
 
-        for _, _, match, is_usd in accepted:
+        for _, _, match, is_usd, figure in accepted:
             try:
-                amount = parse_localized_number(match.group(1))
+                amount = figure
 
                 # Handle multipliers (juta, ribu, etc.)
                 if match.lastindex and match.lastindex > 1 and match.group(2):
@@ -342,7 +358,7 @@ class DynamicPricingService:
             f"Consulted {len(synthesis_result.oracles_consulted)} Oracle collections",
             f"Based on {len(all_costs)} cost data points",
             "Costs are estimates and subject to change",
-            "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
+            f"Exchange rate: 1 USD = {IDR_PER_USD_ROUGH:,} IDR (if applicable)",
         ]
 
         if synthesis_result.risks:
