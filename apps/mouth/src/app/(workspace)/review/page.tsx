@@ -141,6 +141,48 @@ interface ApproveResponse {
 /** Mirrors backend DELIVERY_FAILED_STATUS (intake_review.py). */
 const DELIVERY_FAILED_STATUS = "committed_local_delivery_failed";
 
+/** Above the backend's delivery budget (60 s per push + one retry, crm_push.py). */
+const APPROVE_TIMEOUT_MS = 150_000;
+
+const CREATED_CLIENT_KEY = "review:created-client:";
+
+/**
+ * The client created for a document, kept per proposal_id for the life of the
+ * tab (sessionStorage; only client_id and full_name), so closing/reopening the
+ * document or reloading the page never leads to a second create for it.
+ */
+function readCreatedClient(proposalId: number): EntityCandidate | null {
+  try {
+    const raw = window.sessionStorage.getItem(CREATED_CLIENT_KEY + proposalId);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { client_id?: unknown; full_name?: unknown };
+    if (typeof v.client_id !== "number") return null;
+    return {
+      client_id: v.client_id,
+      full_name: typeof v.full_name === "string" ? v.full_name : "",
+    } as EntityCandidate;
+  } catch {
+    return null;
+  }
+}
+function writeCreatedClient(proposalId: number, c: EntityCandidate) {
+  try {
+    window.sessionStorage.setItem(
+      CREATED_CLIENT_KEY + proposalId,
+      JSON.stringify({ client_id: c.client_id, full_name: c.full_name }),
+    );
+  } catch {
+    /* storage unavailable: the in-memory map still covers this page life */
+  }
+}
+function forgetCreatedClient(proposalId: number) {
+  try {
+    window.sessionStorage.removeItem(CREATED_CLIENT_KEY + proposalId);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** What a caller may pin on an approve instead of reading (stale) state. */
 interface ApproveOverride {
   client?: EntityCandidate;
@@ -392,10 +434,27 @@ export default function ReviewPage() {
   const [noticeWarn, setNoticeWarn] = useState(false);
   // The client created for the open document: a retry must file to it, never
   // create a second one.
-  const createdClientRef = useRef<{
-    proposalId: number;
-    client: EntityCandidate;
-  } | null>(null);
+  // Kept across close/reopen of the same document (map by proposal_id) and
+  // mirrored in sessionStorage; dropped only once the document is filed/rejected.
+  const createdClientsRef = useRef<Map<number, EntityCandidate>>(new Map());
+  const getCreatedClient = useCallback((proposalId: number) => {
+    return (
+      createdClientsRef.current.get(proposalId) ?? readCreatedClient(proposalId)
+    );
+  }, []);
+  const rememberCreatedClient = useCallback(
+    (proposalId: number, c: EntityCandidate) => {
+      createdClientsRef.current.set(proposalId, c);
+      writeCreatedClient(proposalId, c);
+    },
+    [],
+  );
+  const dropCreatedClient = useCallback((proposalId: number) => {
+    createdClientsRef.current.delete(proposalId);
+    forgetCreatedClient(proposalId);
+  }, []);
+  // The open document already has a created client (shows the plain note).
+  const [createdForDoc, setCreatedForDoc] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [claimToken, setClaimToken] = useState<string | null>(null);
@@ -585,8 +644,12 @@ export default function ReviewPage() {
         // Lead with the create form ONLY when nothing matched; with a candidate
         // (even a weak one) the reviewer can still open it as a secondary option.
         const registrationNotice = kitasRegistrationNotice(d);
+        const alreadyCreated = getCreatedClient(proposalId);
+        setCreatedForDoc(alreadyCreated !== null);
         setShowCreateForm(
-          !registrationNotice && (d.entity_candidates?.length ?? 0) === 0,
+          !alreadyCreated &&
+            !registrationNotice &&
+            (d.entity_candidates?.length ?? 0) === 0,
         );
         setCreateForm(
           registrationNotice
@@ -594,7 +657,6 @@ export default function ReviewPage() {
             : prefillFromExtractedFields(d.extracted_fields ?? {}, d.doc_type),
         );
         setWarnedCompany(null);
-        createdClientRef.current = null;
         const inferredDestination = inferDestinationFromDocType(
           d.doc_type,
           categories,
@@ -607,9 +669,14 @@ export default function ReviewPage() {
           d.entity_candidates?.find((c) => c.client_id === routedId) ??
           d.entity_candidates?.[0] ??
           null;
-        setSelectedClient(seed);
+        // A client already created for this document wins over every seed: it
+        // has no practice, and approving files to it (no second create).
+        setSelectedClient(alreadyCreated ?? seed);
         setSelectedPracticeId(
-          seed && routedId === seed.client_id && d.routing?.practice_id
+          !alreadyCreated &&
+            seed &&
+            routedId === seed.client_id &&
+            d.routing?.practice_id
             ? d.routing.practice_id
             : "",
         );
@@ -626,7 +693,7 @@ export default function ReviewPage() {
         setBusy(null);
       }
     },
-    [categories],
+    [categories, getCreatedClient],
   );
 
   useEffect(() => {
@@ -722,7 +789,7 @@ export default function ReviewPage() {
     setShowCreateForm(false);
     setCreateForm({ full_name: "" });
     setWarnedCompany(null);
-    createdClientRef.current = null;
+    setCreatedForDoc(false);
   }, [detail, claimToken]);
 
   const decide = useCallback(
@@ -763,6 +830,7 @@ export default function ReviewPage() {
           const res = await api.post<ApproveResponse>(
             `/api/intake/review/${detail.proposal_id}/approve`,
             body,
+            APPROVE_TIMEOUT_MS,
           );
           if (res.dry_run) {
             setNotice(
@@ -777,7 +845,9 @@ export default function ReviewPage() {
               "Saved, but NOT delivered to Kita/Drive. Tell the tech team; do not approve it again.",
             );
             setNoticeWarn(true);
+            dropCreatedClient(detail.proposal_id);
           } else if (res.outcome === "committed") {
+            dropCreatedClient(detail.proposal_id);
             setNotice(
               `✓ Document filed to ${approveClient?.full_name ?? "client"}.`,
             );
@@ -792,6 +862,7 @@ export default function ReviewPage() {
             claim_token: claimToken,
             reason,
           });
+          dropCreatedClient(detail.proposal_id);
         }
         setDetail(null);
         setClaimToken(null);
@@ -811,8 +882,9 @@ export default function ReviewPage() {
           setNotice(
             resolved === "already_rejected"
               ? "This document was already rejected — refreshing the queue."
-              : "This document was already filed — refreshing the queue.",
+              : "This document was already approved (by you or someone else) — refreshing the queue. Check in Kita that it arrived.",
           );
+          dropCreatedClient(detail.proposal_id);
           setDetail(null);
           setClaimToken(null);
           setReadOnlyReason(null);
@@ -827,6 +899,16 @@ export default function ReviewPage() {
           e.detail
         ) {
           setError(failMsg(e.detail));
+        } else if (
+          action === "approve" &&
+          (afterCreate || getCreatedClient(detail.proposal_id)) &&
+          (e instanceof Error ? e.message : String(e)).includes(
+            "Claim lease expired",
+          )
+        ) {
+          setError(
+            "Client created; filing failed: the claim expired. Reopen the document and press Approve. No second client will be made.",
+          );
         } else {
           setError(
             afterCreate
@@ -855,6 +937,8 @@ export default function ReviewPage() {
       selectedCategoryCode,
       fieldEdits,
       loadQueue,
+      dropCreatedClient,
+      getCreatedClient,
     ],
   );
 
@@ -882,12 +966,12 @@ export default function ReviewPage() {
     try {
       // A previous attempt already created the client for THIS document and
       // only the filing failed: file to it, never create a second one.
-      const existing = createdClientRef.current;
-      if (existing && existing.proposalId === detail.proposal_id) {
-        setSelectedClient(existing.client);
+      const existing = getCreatedClient(detail.proposal_id);
+      if (existing) {
+        setSelectedClient(existing);
         setShowCreateForm(false);
         await decide("approve", {
-          client: existing.client,
+          client: existing,
           practiceId: null,
           clientJustCreated: true,
         });
@@ -928,10 +1012,8 @@ export default function ReviewPage() {
         nationality: created.nationality ?? null,
         assigned_to: created.assigned_to ?? user.email,
       };
-      createdClientRef.current = {
-        proposalId: detail.proposal_id,
-        client: newClient,
-      };
+      rememberCreatedClient(detail.proposal_id, newClient);
+      setCreatedForDoc(true);
       setSelectedClient(newClient);
       setSelectedPracticeId("");
       setShowCreateForm(false);
@@ -959,7 +1041,16 @@ export default function ReviewPage() {
     } finally {
       setCreateBusy(false);
     }
-  }, [detail, claimToken, createForm, decide, warnedCompany, fieldEdits]);
+  }, [
+    detail,
+    claimToken,
+    createForm,
+    decide,
+    warnedCompany,
+    fieldEdits,
+    getCreatedClient,
+    rememberCreatedClient,
+  ]);
 
   // ── Destination summary (the "exact flow" line) ──────────────────────────
   const selectedPractice = useMemo(
@@ -1890,6 +1981,12 @@ export default function ReviewPage() {
                   <strong>{destinationLabel}</strong>
                 </div>
 
+                {createdForDoc && !showCreateForm && (
+                  <p role="status" className="text-sm">
+                    A client was already created for this document: approve to
+                    file it to them.
+                  </p>
+                )}
                 {error && (
                   <DeskNotice tone="warn" role="alert">
                     {error}

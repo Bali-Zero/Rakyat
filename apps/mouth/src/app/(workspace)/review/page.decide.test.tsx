@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ReviewPage from "./page";
@@ -31,12 +37,19 @@ const SUMMARY = {
   decision: "AUTO_ATTACH",
   source: "whatsapp",
   status: "review_pending",
-  received_by: "adit@balizero.com",
+  received_by: "staff@example.test",
   entity_candidates: [{ client_id: 21, full_name: "Client One" }],
   extracted_fields: { name: "Client One" },
   created_at: "2026-06-15T09:00:00Z",
 };
 const DETAIL = { ...SUMMARY, routing: {} };
+const NO_CANDIDATE_DETAIL = {
+  ...SUMMARY,
+  decision: "NO_MATCH",
+  entity_candidates: [],
+  routing: {},
+  extracted_fields: { name: "New Client" },
+};
 const DETAIL_WITH_PRACTICE = {
   ...SUMMARY,
   routing: { client_id: 21, practice_id: 7 },
@@ -74,6 +87,7 @@ describe("ReviewPage approve (decide)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
     detailBody = DETAIL;
     approveImpl = async () => ({
       proposal_id: 1,
@@ -82,10 +96,10 @@ describe("ReviewPage approve (decide)", () => {
       status: "routed",
     });
     getUserProfileMock.mockReturnValue({
-      email: "adit@balizero.com",
+      email: "staff@example.test",
       role: "admin",
     });
-    getProfileMock.mockResolvedValue({ email: "adit@balizero.com" });
+    getProfileMock.mockResolvedValue({ email: "staff@example.test" });
     apiMock.get.mockImplementation(async (endpoint: string) => {
       if (endpoint.startsWith("/api/intake/review/queue"))
         return { items: [SUMMARY] };
@@ -150,8 +164,11 @@ describe("ReviewPage approve (decide)", () => {
     const before = queueGets();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(
-      await screen.findByText(/already filed — refreshing the queue/),
+      await screen.findByText(
+        /already approved \(by you or someone else\) — refreshing the queue\. Check in Kita that it arrived\./,
+      ),
     ).toBeVisible();
+    expect(screen.queryByText(/already filed/)).not.toBeInTheDocument();
     await waitFor(() => expect(queueGets()).toBeGreaterThan(before));
     expect(screen.queryByText(/failed/i)).not.toBeInTheDocument();
   });
@@ -191,7 +208,7 @@ describe("ReviewPage approve (decide)", () => {
     createClientMock.mockResolvedValue({
       id: 999,
       full_name: "New Client",
-      assigned_to: "adit@balizero.com",
+      assigned_to: "staff@example.test",
     });
     fireEvent.click(
       await screen.findByText("➕ None of these — create a new client"),
@@ -252,5 +269,121 @@ describe("ReviewPage approve (decide)", () => {
     expect(createClientMock).toHaveBeenCalledTimes(1);
     expect(approveCalls()[1].client_id).toBe(999);
     expect(approveCalls()[1]).toHaveProperty("practice_id", null);
+  });
+
+  it("(h) a practice re-selected after opening the create form still files the new client with practice_id null", async () => {
+    detailBody = DETAIL_WITH_PRACTICE;
+    await openDetail();
+    const select = () =>
+      screen.getByRole("option", { name: /archive only/ })
+        .parentElement as HTMLSelectElement;
+    await waitFor(() => expect(select().value).toBe("7"));
+    createClientMock.mockResolvedValue({
+      id: 999,
+      full_name: "New Client",
+      assigned_to: "staff@example.test",
+    });
+    fireEvent.click(
+      await screen.findByText("➕ None of these — create a new client"),
+    );
+    fireEvent.change(select(), { target: { value: "7" } });
+    expect(select().value).toBe("7");
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "➕ Create new client + file this document",
+      }),
+    );
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(approveCalls()[0].client_id).toBe(999);
+    expect(approveCalls()[0]).toHaveProperty("practice_id", null);
+  });
+
+  async function createThenLeaseExpires() {
+    detailBody = NO_CANDIDATE_DETAIL;
+    let calls = 0;
+    approveImpl = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("Claim lease expired - re-claim first.");
+      return {
+        proposal_id: 1,
+        dry_run: false,
+        outcome: "committed",
+        status: "routed",
+      };
+    };
+    createClientMock.mockResolvedValue({
+      id: 999,
+      full_name: "New Client",
+      assigned_to: "staff@example.test",
+    });
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "➕ Create new client + file this document",
+      }),
+    );
+    expect(
+      await screen.findByText(/Reopen the document and press Approve/),
+    ).toBeVisible();
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+  }
+
+  async function reopenAndApproveToFirstClient() {
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    // No create form, a plain note, and Approve is ready.
+    expect(
+      await screen.findByText(/A client was already created for this document/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "➕ Create new client + file this document",
+      }),
+    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveCalls()).toHaveLength(2));
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+    expect(approveCalls()[1].client_id).toBe(999);
+    expect(approveCalls()[1]).toHaveProperty("practice_id", null);
+  }
+
+  it("(i) close + reopen after a lease-expired 409 files to the first created client, no second create", async () => {
+    await createThenLeaseExpires();
+    fireEvent.click(screen.getByRole("button", { name: "✕" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await reopenAndApproveToFirstClient();
+  });
+
+  it("(j) a page reload (sessionStorage) does not lose the created client", async () => {
+    await createThenLeaseExpires();
+    expect(window.sessionStorage.getItem("review:created-client:1")).toBe(
+      JSON.stringify({ client_id: 999, full_name: "New Client" }),
+    );
+    cleanup();
+    await reopenAfterReload();
+  });
+
+  async function reopenAfterReload() {
+    render(<ReviewPage />);
+    await reopenAndApproveToFirstClient();
+  }
+
+  it("(k) the approve call carries a timeout above the backend delivery budget", async () => {
+    await openDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    const call = apiMock.post.mock.calls.find((c: unknown[]) =>
+      String(c[0]).endsWith("/approve"),
+    )!;
+    expect(call[2]).toBeGreaterThanOrEqual(120_000);
   });
 });

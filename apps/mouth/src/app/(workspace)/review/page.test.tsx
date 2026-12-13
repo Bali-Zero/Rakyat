@@ -59,7 +59,7 @@ describe("ReviewPage", () => {
     // NULL-received_by NO_MATCH fixture (admin-only by the backend
     // contract) still paints copper unless a test overrides the identity.
     getUserProfileMock.mockReturnValue({
-      email: "adit@balizero.com",
+      email: "staff@example.test",
       role: "admin",
     });
     apiMock.get.mockImplementation(async (endpoint: string) => {
@@ -72,7 +72,7 @@ describe("ReviewPage", () => {
               decision: "AUTO_ATTACH",
               source: "whatsapp",
               status: "review_pending",
-              received_by: "adit@balizero.com",
+              received_by: "staff@example.test",
               entity_candidates: [
                 {
                   client_id: 21,
@@ -139,12 +139,12 @@ describe("ReviewPage", () => {
     render(<ReviewPage />);
 
     const phoneCopies = await screen.findAllByText(
-      "Operator: adit@balizero.com",
+      "Operator: staff@example.test",
     );
     expect(phoneCopies).toHaveLength(1);
     expect(screen.getAllByText("Operator: unassigned")).toHaveLength(1);
 
-    const deskCopies = screen.getAllByText("adit@balizero.com");
+    const deskCopies = screen.getAllByText("staff@example.test");
     expect(deskCopies).toHaveLength(1);
     expect(screen.getAllByText("unassigned")).toHaveLength(1);
 
@@ -276,14 +276,14 @@ describe("ReviewPage", () => {
   });
 
   it("creates the new client then files the document via the existing approve flow", async () => {
-    getProfileMock.mockResolvedValue({ email: "adit@balizero.com" });
+    getProfileMock.mockResolvedValue({ email: "staff@example.test" });
     createClientMock.mockResolvedValue({
       id: 999,
       full_name: "Walter White",
       email: undefined,
       phone: undefined,
       nationality: "US",
-      assigned_to: "adit@balizero.com",
+      assigned_to: "staff@example.test",
     });
 
     render(<ReviewPage />);
@@ -305,7 +305,7 @@ describe("ReviewPage", () => {
     const [payload, createdBy] = createClientMock.mock.calls[0];
     expect(payload.full_name).toBe("Walter White");
     expect(payload.passport_number).toBe("P9900001");
-    expect(createdBy).toBe("adit@balizero.com");
+    expect(createdBy).toBe("staff@example.test");
 
     // The SAME approve path files the doc to the new client_id (999).
     await waitFor(() => {
@@ -326,7 +326,7 @@ describe("ReviewPage", () => {
     decision: "AUTO_ATTACH",
     source: "whatsapp",
     status: "routed",
-    received_by: "adit@balizero.com",
+    received_by: "staff@example.test",
     entity_candidates: [{ client_id: 21, full_name: "Client One" }],
     extracted_fields: {},
     created_at: "2026-06-15T09:00:00Z",
