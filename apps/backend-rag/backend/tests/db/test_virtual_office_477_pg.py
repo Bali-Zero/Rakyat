@@ -354,6 +354,70 @@ async def test_rollback_leaves_a_reworded_question_and_all_the_rest(
 
 
 @pytest.mark.asyncio
+async def test_rollback_leaves_both_questions_written_by_hand_with_the_same_words(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    practice = await _practice(db_tx, SETUP)
+    for key, order in ((ACTIVITY, 41), (AREA, 42)):
+        await db_tx.execute(
+            "INSERT INTO situation_questions (key, question, answers, fact_of, sort_order) "
+            "VALUES ($1, $2, $3, 'practice', $4)",
+            key,
+            WORDING[key],
+            json.dumps(CHOICES[key]),
+            order,
+        )
+    await db_tx.execute(_half(M477, 0))
+    await _say(db_tx, practice, "bali", key=AREA)
+    before = await _snapshot(db_tx)
+    await db_tx.execute(_half(M477, 1))
+    assert await _snapshot(db_tx) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "answers"),
+    [(ACTIVITY, ["services_only", "other"]), (AREA, ["bali", "outside_bali"])],
+)
+async def test_rollback_writes_nothing_after_a_condition_changed_by_hand(
+    db_tx, monkeypatch, key, answers
+) -> None:
+    await _armed(db_tx, monkeypatch)
+    practice = await _practice(db_tx, SETUP)
+    for fact, value in zip(FACTS, SUGGESTED, strict=True):
+        await answer_situation(db_tx, practice, fact, value, USER)
+    await db_tx.execute(
+        "UPDATE service_link_conditions SET answers = $1 WHERE link_id = $2 AND key = $3",
+        answers,
+        await _link_id(db_tx),
+        key,
+    )
+    before = await _snapshot(db_tx)
+    await db_tx.execute(_half(M477, 1))
+    assert await _snapshot(db_tx) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "by_hand",
+    [
+        "UPDATE service_links SET active = false WHERE to_group = 'virtual_office'",
+        "UPDATE service_links SET reason = 'Zz reworded.' WHERE to_group = 'virtual_office'",
+    ],
+    ids=["switched_off", "reworded"],
+)
+async def test_forward_keeps_a_link_someone_changed(db_tx, monkeypatch, by_hand) -> None:
+    await _world(db_tx, monkeypatch)
+    await db_tx.execute(by_hand)
+    before = await _snapshot(db_tx)
+    await db_tx.execute(_half(M477, 0))
+    after = await _snapshot(db_tx)
+    assert after["service_links"] == before["service_links"]
+    assert sum(len(after[t]) - len(before[t]) for t in ALL_TABLES) == 4
+
+
+@pytest.mark.asyncio
 async def test_rollback_writes_nothing_while_another_link_uses_a_question(
     db_tx, monkeypatch
 ) -> None:

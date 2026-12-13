@@ -9,9 +9,11 @@
 -- suggestion does not appear there. An answer nobody has confirmed suggests nothing. The reason of the link is unchanged.
 -- All or nothing: without the link of 474, or where one of the two questions already exists because someone wrote it by
 -- hand, nothing is written, nothing fails and a notice says so.
--- Rollback limits: it runs before the rollback of 474 and only where both questions carry the words below. The answers
--- given to the two questions go with them: no other link or card uses them. A later migration that uses one of them is
--- rolled back first: until then this half fails on the foreign key and writes nothing.
+-- Rollback limits: it runs before the rollback of 474 and only where both questions carry the words below AND both
+-- conditions sit on the link of 474 with the answers below: a question written by hand, which made the forward half write
+-- nothing, is left alone (a hand copy identical in every row cannot be told apart and goes too). The answers given to the
+-- two questions go with them: no other link or card uses them. A later migration that uses one of them is rolled back
+-- first: until then this half fails on the foreign key and writes nothing.
 
 DO $$
 DECLARE
@@ -43,7 +45,12 @@ DO $$
 BEGIN
     IF (SELECT count(*) FROM situation_questions
         WHERE (key = 'setup_activity_scope' AND question = 'Which activities will the company carry out?')
-           OR (key = 'setup_address_area' AND question = 'Where will the company''s registered address be?')) < 2 THEN
+           OR (key = 'setup_address_area' AND question = 'Where will the company''s registered address be?')) < 2
+       OR (SELECT count(*) FROM service_link_conditions c
+           JOIN service_links l ON l.id = c.link_id
+           WHERE l.from_group = 'company_setup' AND l.to_group = 'virtual_office'
+             AND ((c.key = 'setup_activity_scope' AND c.answers = '{services_only}')
+                  OR (c.key = 'setup_address_area' AND c.answers = '{outside_bali}'))) < 2 THEN
         RETURN;
     END IF;
     DELETE FROM service_link_conditions c
