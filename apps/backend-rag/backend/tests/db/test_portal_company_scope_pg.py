@@ -191,3 +191,82 @@ async def test_changing_the_subject_moves_the_practice_between_pages(world):
 
     assert licenses(await page(c, one, a)) == {}
     assert licenses(await page(c, one, b)) == {p1: True}
+
+
+async def practice_with_status(c, client_id, status, visible=True) -> int:
+    pid = await practice(c, client_id, visible=visible)
+    await c.execute("UPDATE practices SET status = $2 WHERE id = $1", pid, status)
+    return pid
+
+
+LISTED = ("completed", "on_process", None)
+LEFT_OUT = ("cancelled", "canceled", " Cancelled ", "rejected", "REJECTED")
+
+
+async def one_practice_per_status(c) -> tuple[int, int, set[int]]:
+    one = await client(c, "Test Client One")
+    a = await company(c, "PT Alpha Example")
+    await link(c, one, a)
+    # practices.status is nullable in production (migration 310) and NOT NULL in the CI-built schema.
+    await c.execute("ALTER TABLE practices ALTER COLUMN status DROP NOT NULL")
+    listed = {await practice_with_status(c, one, status) for status in LISTED}
+    for status in LEFT_OUT:
+        await practice_with_status(c, one, status)
+    return one, a, listed
+
+
+@pytest.mark.asyncio
+async def test_cancelled_and_rejected_practices_are_not_licenses(world):
+    c = world
+    one, a, listed = await one_practice_per_status(c)
+
+    assert set(licenses(await page(c, one, a))) == listed
+
+
+@pytest.mark.asyncio
+async def test_a_practice_with_no_visibility_flag_is_listed_and_a_hidden_one_is_not(world):
+    c = world
+    one = await client(c, "Test Client One")
+    a = await company(c, "PT Alpha Example")
+    await link(c, one, a)
+    unset = await practice(c, one, visible=None)
+    await practice(c, one, visible=False)
+
+    assert set(licenses(await page(c, one, a))) == {unset}
+
+
+class SavepointConn:
+    """A failed statement aborts a PostgreSQL transaction. The service reads in autocommit and goes on after
+    the undefined column, so each read gets its own savepoint inside the test's rolled-back transaction."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.answered: list[str] = []
+
+    async def _run(self, method, sql, *args):
+        async with self.conn.transaction():
+            result = await getattr(self.conn, method)(sql, *args)
+        self.answered.append(sql)
+        return result
+
+    async def fetch(self, sql, *args):
+        return await self._run("fetch", sql, *args)
+
+    async def fetchrow(self, sql, *args):
+        return await self._run("fetchrow", sql, *args)
+
+
+@pytest.mark.asyncio
+async def test_without_the_visibility_column_the_fallback_keeps_the_scope_and_status_rule(world):
+    c = world
+    one, a, listed = await one_practice_per_status(c)
+    b = await company(c, "PT Beta Example")
+    await link(c, one, b)
+    await practice(c, one, subject=b)
+    await c.execute("ALTER TABLE practices DROP COLUMN client_visible")
+    conn = SavepointConn(c)
+
+    assert set(licenses(await page(conn, one, a))) == listed
+
+    (query,) = [sql for sql in conn.answered if "p.completion_date" in sql]
+    assert "client_visible" not in query
