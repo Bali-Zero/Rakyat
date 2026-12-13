@@ -651,22 +651,35 @@ async def update_partner(
             # A field that was not sent is left as it is; one sent as null is emptied.
             fields = body.model_dump(exclude_unset=True)
             # A request that changes only one of kind/value is bounded against the
-            # stored other half, so the pair that lands is never out of range.
-            if ("default_commission_type" in fields) != ("default_commission_value" in fields):
-                current = await verify_partner_access_with_role(
+            # stored other half, so the pair that lands is never out of range. A
+            # request that sends both needs no lock: its UPDATE takes the row lock
+            # and the pair it writes was validated by the model.
+            half_commission = ("default_commission_type" in fields) != (
+                "default_commission_value" in fields
+            )
+            if half_commission:
+                # Access first: a caller who may not touch this partner gets
+                # 403/404 before any 422.
+                await verify_partner_access_with_role(
                     svc,
                     str(user["user_id"]),
                     user.get("role"),
                     partner_id,
                 )
-                problem = _commission_violation(
-                    fields.get("default_commission_type", current.default_commission_type),
-                    fields.get("default_commission_value", current.default_commission_value),
-                )
-                if problem:
-                    raise HTTPException(status_code=422, detail=problem)
             # The change and its audit row are written together or not at all.
             async with conn.transaction():
+                if half_commission:
+                    # Read the stored pair under a row lock, in the transaction
+                    # that writes, so a concurrent PATCH cannot change the other
+                    # half between this check and the write.
+                    stored = await svc.repo.get_commission_pair_for_update(partner_id)
+                    if stored is not None:
+                        problem = _commission_violation(
+                            fields.get("default_commission_type", stored[0]),
+                            fields.get("default_commission_value", stored[1]),
+                        )
+                        if problem:
+                            raise HTTPException(status_code=422, detail=problem)
                 # CATA-5: actor_user is team_members.id string — no UUID wrapping
                 await svc.update_partner(
                     partner_id,
