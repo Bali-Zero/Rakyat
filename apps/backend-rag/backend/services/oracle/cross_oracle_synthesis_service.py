@@ -284,14 +284,18 @@ class CrossOracleSynthesisService:
                 collection_override=oracle_query.collection,
             )
 
-            return {
+            answer = {
                 "collection": oracle_query.collection,
                 "priority": oracle_query.priority,
                 "rationale": oracle_query.rationale,
                 "results": results.get("results", []),
                 "result_count": len(results.get("results", [])),
                 "success": len(results.get("results", [])) > 0,
+                "collection_substituted": bool(results.get("collection_substituted")),
             }
+            if results.get("error"):
+                answer["error"] = results["error"]
+            return answer
 
         except Exception as e:
             logger.error(f"❌ Error querying {oracle_query.collection}: {e}")

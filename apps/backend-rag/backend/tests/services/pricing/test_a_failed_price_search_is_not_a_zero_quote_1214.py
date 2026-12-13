@@ -74,7 +74,8 @@ async def test_search_error_with_no_sources_at_all_raises() -> None:
 @pytest.mark.asyncio
 async def test_genuine_empty_is_a_200_marked_not_a_quote_with_zero_confidence() -> None:
     sources = {"kbli": {"collection": "kbli", "results": [{"text": "no figures"}], "success": True}}
-    service = _service(sources, {"results": []})
+    # The direct search worked (one result, not substituted) and holds no figure.
+    service = _service(sources, {"results": [{"id": "p1", "text": "no figures here"}]})
     result = await service.calculate_pricing("Contoh scenario")
 
     assert result.cost_items == []
@@ -120,6 +121,154 @@ async def test_partial_data_with_one_failed_source_is_unchanged() -> None:
         "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
     ]
     assert result.confidence == pytest.approx(0.5 * 0.4 + (1 / 10) * 0.3 + (1 / 6) * 0.3)
+
+
+LEGAL_CHUNK = {"id": "l1", "text": "Legal filing fee: Rp 5.000.000 one time."}
+OTHER_CHUNK = {"id": "o1", "text": "Notary fee for incorporation: Rp 2.000.000 one time."}
+
+
+def _pricing_source(results: list, **extra) -> dict:
+    return {
+        "collection": PRICING,
+        "results": results,
+        "result_count": len(results),
+        "success": bool(results),
+        **extra,
+    }
+
+
+@pytest.mark.asyncio
+async def test_empty_direct_search_without_error_is_an_outage() -> None:
+    # B1: a Qdrant refusal or exhausted retry comes back as empty results, no error key.
+    service = _service({"kbli": _failed("kbli")}, {"results": []})
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
+
+
+@pytest.mark.asyncio
+async def test_substituted_direct_search_extracts_nothing_and_is_an_outage() -> None:
+    # B2: results of another collection must never be read as pricing figures.
+    answer = {"results": [LEGAL_CHUNK], "collection_substituted": True}
+    service = _service({"kbli": _failed("kbli")}, answer)
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
+
+
+@pytest.mark.asyncio
+async def test_substituted_direct_search_keeps_only_the_other_oracle_item() -> None:
+    sources = {
+        "legal": {
+            "collection": "legal",
+            "results": [OTHER_CHUNK],
+            "result_count": 1,
+            "success": True,
+        }
+    }
+    answer = {"results": [LEGAL_CHUNK], "collection_substituted": True}
+    service = _service(sources, answer)
+    result = await service.calculate_pricing("Contoh scenario")
+
+    assert [item.amount for item in result.cost_items] == [2_000_000]
+    assert {item.source_oracle for item in result.cost_items} == {"legal"}
+    assert result.total_setup_cost == 2_000_000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("direct", "raises"),
+    [
+        ({"results": [OTHER_CHUNK]}, False),
+        ({"results": []}, True),
+        ({"results": [], "error": "Search service temporarily unavailable"}, True),
+        ({"results": [OTHER_CHUNK], "collection_substituted": True}, True),
+        ({"results": [OTHER_CHUNK], "error": "boom"}, False),
+    ],
+)
+async def test_substituted_synthesis_pricing_source_counts_no_figure_and_direct_runs(
+    direct: dict, raises: bool
+) -> None:
+    substituted = _pricing_source([LEGAL_CHUNK], collection_substituted=True)
+    service = _service({PRICING: substituted}, direct)
+
+    if raises:
+        with pytest.raises(PricingDataUnavailable):
+            await service.calculate_pricing("Contoh scenario")
+    else:
+        result = await service.calculate_pricing("Contoh scenario")
+        assert [item.amount for item in result.cost_items] == [2_000_000]
+    service.search.search.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_verified_synthesis_pricing_source_skips_the_direct_search_and_counts_once() -> None:
+    service = _service({PRICING: _pricing_source([CHUNK])}, SEARCH_ERROR)
+    result = await service.calculate_pricing("Contoh scenario")
+
+    service.search.search.assert_not_awaited()
+    assert [item.amount for item in result.cost_items] == [5_000_000]
+
+
+@pytest.mark.asyncio
+async def test_synthesis_pricing_source_with_an_error_key_is_not_verified() -> None:
+    errored = _pricing_source([CHUNK], error="boom")
+    service = _service({PRICING: errored}, {"results": []})
+    # Its figure is still counted (it is not substituted); the direct search ran.
+    result = await service.calculate_pricing("Contoh scenario")
+
+    service.search.search.assert_awaited_once()
+    assert result.total_setup_cost == 5_000_000
+
+
+@pytest.mark.asyncio
+async def test_verified_direct_read_with_no_figure_is_a_marked_zero_confidence_answer() -> None:
+    service = _service({"kbli": _failed("kbli")}, {"results": [{"id": "p", "text": "no figures"}]})
+    result = await service.calculate_pricing("Contoh scenario")
+
+    assert result.cost_items == []
+    assert result.confidence == 0.0
+    assert result.key_assumptions[0] == NO_PRICE_DATA_ASSUMPTION
+
+
+@pytest.mark.asyncio
+async def test_query_oracle_carries_the_substitution_and_the_search_error() -> None:
+    from backend.services.oracle.cross_oracle_synthesis_service import (
+        CrossOracleSynthesisService,
+        OracleQuery,
+    )
+
+    answers = iter(
+        [
+            {"results": [LEGAL_CHUNK], "collection_substituted": True},
+            {"results": [], "error": "Search service temporarily unavailable"},
+            {"results": [LEGAL_CHUNK]},
+        ]
+    )
+    search = MagicMock()
+    search.search = AsyncMock(side_effect=lambda **_: next(answers))
+    service = CrossOracleSynthesisService(search_service=search, zantara_ai_client=MagicMock())
+
+    query = OracleQuery(collection=PRICING, query="q")
+    substituted = await service.query_oracle(query)
+    errored = await service.query_oracle(query)
+    plain = await service.query_oracle(query)
+
+    assert substituted["collection_substituted"] is True
+    assert substituted["success"] is True
+    assert "error" not in substituted
+    assert errored["error"] == "Search service temporarily unavailable"
+    assert errored["success"] is False
+    assert plain["collection_substituted"] is False
+    assert "error" not in plain
+    assert set(plain) == {
+        "collection",
+        "priority",
+        "rationale",
+        "results",
+        "result_count",
+        "success",
+        "collection_substituted",
+    }
+    assert search.search.await_args.kwargs["limit"] == 3
 
 
 @pytest.fixture

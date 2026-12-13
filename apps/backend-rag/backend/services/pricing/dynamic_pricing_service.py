@@ -21,7 +21,6 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +248,19 @@ class DynamicPricingService:
     PRICING_COLLECTION = "bali_zero_pricing_hybrid"
 
     @staticmethod
+    def _is_verified_read(answer: dict | None) -> bool:
+        """True when ``answer`` is a real read of the collection it was asked for.
+
+        A verified read is not substituted (``collection_substituted`` falsy),
+        carries no truthy ``error`` and holds at least one result.
+        """
+        if not answer:
+            return False
+        if answer.get("collection_substituted") or answer.get("error"):
+            return False
+        return bool(answer.get("results"))
+
+    @staticmethod
     def _chunk_key(result: dict) -> str:
         """Identity of a retrieved chunk: its id, else a hash of its text."""
         for field in ("id", "chunk_id", "doc_id"):
@@ -309,13 +321,15 @@ class DynamicPricingService:
             before, even if one source failed.
 
         Raises:
-            PricingDataUnavailable: no cost item was extracted AND the price
-                data could not be read: the direct search of the pricing
-                collection returned a truthy ``error`` key (the search service
-                never raises, it answers ``{"results": [], "error": ...}``).
-                The direct search is skipped only when the synthesis already
-                read the pricing collection successfully, which is not an
-                outage; nor is a direct search that worked and found nothing.
+            PricingDataUnavailable: no cost item was extracted AND the pricing
+                collection was not read. A read counts only when it is
+                verified: not substituted by another collection, no truthy
+                ``error`` and at least one result (see ``_is_verified_read``),
+                either from the synthesis source or from the direct search.
+                An error, an empty answer or a substituted one is an outage.
+                A verified read without any price figure is not: it answers a
+                marked confidence 0.0 result. Exceptions raised by the search
+                service propagate unchanged.
         """
         self.pricing_stats["total_calculations"] += 1
 
@@ -331,8 +345,13 @@ class DynamicPricingService:
         # Step 2: Extract costs from all Oracle results
         tagged_costs: list[tuple[str, int, CostItem]] = []
 
+        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
+        pricing_verified = self._is_verified_read(pricing_source)
+
         for oracle_name, oracle_data in synthesis_result.sources.items():
             if not oracle_data.get("success"):
+                continue
+            if oracle_name == self.PRICING_COLLECTION and oracle_data.get("collection_substituted"):
                 continue
 
             for result in oracle_data.get("results", []):
@@ -342,10 +361,8 @@ class DynamicPricingService:
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
-        # synthesis already carried that collection successfully.
-        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
-        direct_search_error: Any = None
-        if not pricing_source.get("success"):
+        # synthesis already carried that collection as a verified read.
+        if not pricing_verified:
             pricing_results = await self.search.search(
                 query=scenario,
                 user_level=user_level,
@@ -353,21 +370,24 @@ class DynamicPricingService:
                 collection_override=self.PRICING_COLLECTION,
             )
 
-            direct_search_error = pricing_results.get("error")
-            for result in pricing_results.get("results", []):
-                text = result.get("text", "")
-                chunk_key = self._chunk_key(result)
-                costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
-                for position, cost in enumerate(costs):
-                    tagged_costs.append((chunk_key, position, cost))
+            pricing_verified = self._is_verified_read(pricing_results)
+            if not pricing_results.get("collection_substituted"):
+                for result in pricing_results.get("results", []):
+                    text = result.get("text", "")
+                    chunk_key = self._chunk_key(result)
+                    costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
+                    for position, cost in enumerate(costs):
+                        tagged_costs.append((chunk_key, position, cost))
 
         # Step 4: Deduplicate (same chunk, same amount) and aggregate
         all_costs = self._dedupe_cost_items(tagged_costs)
 
         logger.info(f"   Extracted {len(all_costs)} cost items from Oracles")
 
-        if not all_costs and direct_search_error:
-            logger.warning("Pricing data unavailable for scenario: the price search failed")
+        if not all_costs and not pricing_verified:
+            logger.warning(
+                "Pricing data unavailable for scenario: the pricing collection was not read"
+            )
             raise PricingDataUnavailable("Pricing data could not be read")
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
