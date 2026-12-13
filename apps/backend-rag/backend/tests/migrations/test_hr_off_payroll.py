@@ -206,6 +206,42 @@ async def test_list_employees_carries_the_flag(env: Env) -> None:
 
 
 @pytest.mark.asyncio
+async def test_list_employees_inactive_is_opt_in_and_keeps_its_data(env: Env) -> None:
+    async with env.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE hr_employees SET is_active = FALSE, bank_name = 'Bank Contoh',"
+            " npwp = '00.000.000.0-000.000' WHERE id = $1",
+            env.off_id,
+        )
+    default_ids = {r["id"] for r in await env.svc.list_employees()}
+    assert default_ids == {env.on_id}
+    full = {r["id"]: r for r in await env.svc.list_employees(include_inactive=True)}
+    assert set(full) == {env.on_id, env.off_id}
+    assert full[env.off_id]["is_active"] is False
+    assert full[env.off_id]["bank_name"] == "Bank Contoh"
+    assert full[env.off_id]["npwp"] == "00.000.000.0-000.000"
+
+
+@pytest.mark.asyncio
+async def test_upsert_on_an_inactive_row_does_not_reactivate_it(env: Env) -> None:
+    async with env.pool.acquire() as conn:
+        await conn.execute("UPDATE hr_employees SET is_active = FALSE WHERE id = $1", env.off_id)
+    await env.svc.upsert_employee(
+        {
+            "team_member_id": "tm-off",
+            "hire_date": date(2025, 1, 1),
+            "base_salary_idr": 6000000,
+            "bank_name": "Bank Contoh",
+        }
+    )
+    async with env.pool.acquire() as conn:
+        assert (
+            await conn.fetchval("SELECT is_active FROM hr_employees WHERE id = $1", env.off_id)
+            is False
+        )
+
+
+@pytest.mark.asyncio
 async def test_my_dashboard_omits_payroll_for_off_payroll_and_keeps_it_for_the_rest(
     env: Env,
 ) -> None:

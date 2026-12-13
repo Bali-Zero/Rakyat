@@ -504,17 +504,20 @@ class HRService:
 
     # ─── EMPLOYEES ───────────────────────────────────────────────────
 
-    async def list_employees(self) -> list[dict[str, Any]]:
-        """List all HR employees with team member info."""
+    async def list_employees(self, include_inactive: bool = False) -> list[dict[str, Any]]:
+        """List HR employees with team member info (active only unless asked)."""
         async with self.db_pool.acquire() as conn:
-            rows = await conn.fetch(f"""
+            rows = await conn.fetch(
+                f"""
                 SELECT e.*, {payroll_set_sql()} AS on_payroll,
                        tm.full_name, tm.email, tm.role, tm.department
                 FROM hr_employees e
                 JOIN team_members tm ON tm.id = e.team_member_id
-                WHERE e.is_active = TRUE
+                WHERE ($1::bool OR e.is_active = TRUE)
                 ORDER BY tm.full_name
-            """)
+            """,
+                include_inactive,
+            )
             out = []
             for r in rows:
                 row = self._legacy_row(r)
