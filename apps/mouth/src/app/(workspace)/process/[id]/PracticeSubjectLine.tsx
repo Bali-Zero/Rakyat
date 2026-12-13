@@ -126,8 +126,11 @@ export function PracticeSubjectLine({
   // Where the focus was when the target was asked for.
   const focusFrom = useRef<Element | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
-  const ask = (target: FocusTarget | null) => {
+  // `keep`: a closing gesture set it, so it waits while the focus rests in the editor that is about to leave.
+  const keepFocus = useRef(false);
+  const ask = (target: FocusTarget | null, keep = false) => {
     focusNext.current = target;
+    keepFocus.current = keep;
     focusFrom.current = document.activeElement;
   };
   const targets = {
@@ -175,6 +178,7 @@ export function PracticeSubjectLine({
     const active = document.activeElement;
     // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
     if (
+      keepFocus.current &&
       active &&
       active !== document.body &&
       active === focusFrom.current &&
@@ -225,7 +229,7 @@ export function PracticeSubjectLine({
   };
 
   const close = (next: FocusTarget | null) => {
-    ask(next);
+    ask(next, true);
     setEditing(false);
     setChoice("");
   };

@@ -479,6 +479,24 @@ describe("a Cancel right after a refusal committed", () => {
 });
 
 describe("the focus after a refusal, from where the person has gone", () => {
+  it("does not keep the focus request of a refused Save once the person let go of Save", async () => {
+    await shown(UNSET_READ);
+    await userEvent.click(button("Set period"));
+    apiMock.put.mockRejectedValue(conflict("period_not_allowed"));
+    await userEvent.click(button("Save"));
+    await screen.findByRole("alert");
+    await settled();
+    expect(document.activeElement).toBe(button("Save"));
+    act(() => button("Save").blur());
+    const period = field("Period");
+    const other = [...period.options]
+      .map((o) => o.value)
+      .find((v) => v !== "" && v !== period.value)!;
+    fireEvent.change(period, { target: { value: other } });
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("does not move it when the person went to another control of the editor, nor on a later render", async () => {
     await shown(UNSET_READ);
     await userEvent.click(button("Set period"));

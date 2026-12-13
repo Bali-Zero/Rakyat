@@ -947,6 +947,27 @@ describe("where the focus goes", () => {
     expect(focused()).toBe(document.body);
   });
 
+  it("does not keep the focus request of a refused Save once the person let go of Save", async () => {
+    const user = userEvent.setup();
+    const view = await shown(SET_ONE);
+    await user.click(button("Change"));
+    await user.selectOptions(select(), "2");
+    apiMock.put.mockRejectedValue(conflict("practice_closed"));
+    await user.click(button("Save"));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+    await settled();
+    expect(focused()).toBe(button("Save"));
+    act(() => button("Save").blur());
+    view.rerender(
+      <>
+        <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />
+        {null}
+      </>,
+    );
+    await settled();
+    expect(focused()).toBe(document.body);
+  });
+
   it("goes to Change when Cancel lands before the effects of a refused Save ran", async () => {
     await shown(SET_ONE);
     fireEvent.click(button("Change"));

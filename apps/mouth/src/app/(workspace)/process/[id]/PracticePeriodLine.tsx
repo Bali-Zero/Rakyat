@@ -187,12 +187,15 @@ export function PracticePeriodLine({
   const focusNext = useRef<{
     key: string;
     force: boolean;
+    keep: boolean;
     from: Element | null;
   } | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
-  const target = (key: string, force: boolean) => ({
+  // `keep`: a closing gesture set it, so it waits while the focus rests in the editor that is about to leave.
+  const target = (key: string, force: boolean, keep = false) => ({
     key,
     force,
+    keep,
     from: document.activeElement,
   });
   const reg = (key: string) => (element: HTMLElement | null) => {
@@ -234,6 +237,7 @@ export function PracticePeriodLine({
     // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
     if (
       !wanted.force &&
+      wanted.keep &&
       active &&
       active !== document.body &&
       active === wanted.from &&
@@ -326,7 +330,7 @@ export function PracticePeriodLine({
   };
 
   const cancel = () => {
-    if (editor) focusNext.current = target(editor.opener, false);
+    if (editor) focusNext.current = target(editor.opener, false, true);
     setRefusal(null);
     setEditor(null);
   };
@@ -388,7 +392,7 @@ export function PracticePeriodLine({
       }
       setRead(next);
       setEditor(null);
-      focusNext.current = target(from, false);
+      focusNext.current = target(from, false, true);
       if (kind === "delete") {
         toast.success("Period released");
       } else if (kind === "patch") {
