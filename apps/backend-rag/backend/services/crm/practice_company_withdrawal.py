@@ -11,14 +11,19 @@ to ``pending`` only when it is ``verified`` with no file; one that holds a file,
 A slot set to ``verified`` by hand, without a file, over an unended confirmation is still the old
 company's paper by that rule, so it goes back to ``pending`` too. The decision log is never rewritten.
 
-It runs inside the caller's transaction, after the caller locked the practice, and opens none of its
-own: a failure here rolls back the subject write. It locks the slots in ascending id and no company
-paper, a subset of what a confirmation locks and in the same order.
+Deleting a company cascades its subject rows away, so the delete route ends its confirmations first
+(``withdraw_for_deleted_company``). Nothing here opens a transaction: both run inside the caller's, and
+a failure rolls back the subject write or the deletion. Practices are locked first, in ascending id:
+by the caller of a subject write, and by ``withdraw_for_deleted_company`` itself for a deletion. Then
+the slots in ascending id and no company paper, a subset of what a confirmation locks and in the same
+order.
 """
 
 from __future__ import annotations
 
 import asyncpg
+
+from backend.services.crm.practice_cases import lock_practices
 
 SUBJECT_CHANGE = "subject_change"
 
@@ -66,3 +71,29 @@ async def withdraw_other_company(
             SUBJECT_CHANGE,
         )
     return len(candidates)
+
+
+async def withdraw_for_deleted_company(conn: asyncpg.Connection, company_id: int) -> int:
+    """End the unended confirmations of a company about to be deleted; return how many. It locks the
+    practices that hold one. A practice whose subject is another company keeps that one's."""
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT d.practice_id
+        FROM practice_company_document_reuse_decisions d
+        WHERE d.company_id = $1 AND d.state = 'confirmed'
+          AND NOT EXISTS (SELECT 1 FROM practice_company_document_reuse_decisions w
+                          WHERE w.ends_decision_id = d.id)
+        ORDER BY d.practice_id
+        """,
+        company_id,
+    )
+    practice_ids = [row["practice_id"] for row in rows]
+    await lock_practices(conn, practice_ids)
+    ended = 0
+    for practice_id in practice_ids:
+        subject = await conn.fetchval(
+            "SELECT company_id FROM practice_subject_company WHERE practice_id = $1", practice_id
+        )
+        keep = subject if subject != company_id else None
+        ended += await withdraw_other_company(conn, practice_id, keep)
+    return ended
