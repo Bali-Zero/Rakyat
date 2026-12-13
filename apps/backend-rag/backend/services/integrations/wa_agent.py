@@ -67,8 +67,8 @@ async def sender_style(phone: str | None, pool: Any) -> Style:
     aliases = [number, "+" + number]
     if number.startswith("628") and len(number) >= 11:
         aliases.extend([number[2:], "0" + number[2:]])
-    # A dedicated greeting override has no effect on the privileged WA
-    # identity resolver, the user database, or access to internal tools.
+    # The owner's preference applies to welcome, recognition and conversational
+    # tone. It never enters the privileged resolver or grants access to tools.
     welcome = os.getenv("WA_OWNER_WELCOME_SHA256", "").strip().lower()
     if re.fullmatch("[0-9a-f]{64}", welcome) and hmac.compare_digest(
         welcome, hashlib.sha256(number.encode("ascii")).hexdigest()
@@ -109,7 +109,6 @@ _SERVICES = frozenset(
         "NIB",
         "OSS",
         "KBLI",
-        "PPh",
         "PPN",
         "SPT",
         "Hak Pakai",
@@ -117,6 +116,17 @@ _SERVICES = frozenset(
         "Hak Milik",
     }
 )
+
+
+def _label(name: str) -> str:
+    tax = re.fullmatch(r"pph\s*([0-9]{1,2})", name, re.I)
+    return f"PPh {tax[1]}" if tax else name
+
+
+def _supported(name: str) -> bool:
+    return name in _SERVICES or bool(re.fullmatch(r"PPh [0-9]{1,2}", name))
+
+
 _RESET = re.compile(
     r"\b(?:cambi\w* (?:tema|argomento)|parliamo di altro|altra (?:domanda|cosa)|nuov[oa] (?:domanda|argomento)|"
     r"unrelated|different (?:topic|question)|new (?:topic|question)|something else|"
@@ -136,15 +146,19 @@ def _recent_topic(history: list[dict[str, str]], planner: QueryPlanner) -> str |
         if wa_dialogue._active_request(turns):
             return "KITAS" if required in (None, "KITAS") else None
         user, reply = pair
-        if _RESET.search(user) or wa_dialogue._negative(user) or wa_dialogue._negative(reply):
+        if _RESET.search(user) or wa_dialogue._negative(user):
+            return None
+        if wa_dialogue._NO_PERMIT.search(reply) or wa_dialogue._SWITCH.search(reply):
             return None
         before, after = planner.plan(user), planner.plan(reply)
-        subjects = {e.name for e in before.entities}
-        confirmed = {e.name for e in after.entities}
+        subjects = {_label(e.name) for e in before.entities}
+        confirmed = {_label(e.name) for e in after.entities}
+        if "KITAS" in confirmed and wa_dialogue._PAPERWORK.search(reply):
+            confirmed -= {"NIB", "RPTKA", "IMTA", "CV"}
         if not subjects and before.domain == QueryDomain.TAX and confirmed == {"NPWP"}:
             subjects = {"NPWP"}
         if not subjects and before.domain == QueryDomain.GENERAL:
-            if len(confirmed) == 1 and confirmed <= _SERVICES:
+            if len(confirmed) == 1 and all(_supported(item) for item in confirmed):
                 candidate = next(iter(confirmed))
                 if required and candidate != required:
                     return None
@@ -155,7 +169,7 @@ def _recent_topic(history: list[dict[str, str]], planner: QueryPlanner) -> str |
         if len(subjects) != 1:
             return None
         topic = next(iter(subjects))
-        if topic not in _SERVICES:
+        if not _supported(topic):
             code = exact_catalogue_code(user)
             if code is not None and code == exact_catalogue_code(reply) and not required:
                 return f"KBLI {code}"
@@ -165,6 +179,12 @@ def _recent_topic(history: list[dict[str, str]], planner: QueryPlanner) -> str |
         if not confirmed and "?" in reply and after.domain == QueryDomain.GENERAL:
             return topic
         if topic == "KITAS":
+            if confirmed == subjects and not (
+                wa_dialogue._OTHER.search(reply)
+                or wa_dialogue._ALTERNATIVE.search(reply)
+                or wa_dialogue._ALTERNATIVE.search(user)
+            ):
+                return topic
             return wa_dialogue._topic(user, reply)
         if confirmed == subjects or (topic == "NIB" and confirmed == {"NIB", "OSS"}):
             return topic

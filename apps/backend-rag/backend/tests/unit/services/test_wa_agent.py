@@ -304,6 +304,35 @@ def test_unrelated_or_self_identifying_history_cannot_supply_a_new_topic():
     )
 
 
+@pytest.mark.parametrize(
+    "first,reply,expected",
+    [
+        ("Richiesta KITAS", "Per il KITAS non devi ancora inviare il passaporto.", "KITAS"),
+        ("Come ottengo un KITAS?", "Per il KITAS si verificano RPTKA e NIB.", "KITAS"),
+        ("KITAS", "Il KITAS non ti serve.", ""),
+        ("KITAS", "Passiamo invece al NIB della società.", ""),
+        ("NPWP", "Per NPWP non devi presentarti subito.", "NPWP"),
+        ("PPh 21", "PPh21 riguarda la ritenuta.", "PPh 21"),
+        ("PPh 21", "Passiamo al PPh 23.", ""),
+    ],
+)
+def test_topic_corroboration_handles_qualifications_and_numbered_tax(first, reply, expected):
+    q = "È possibile farlo anche online?"
+    resolved = wa_agent.plan_question(q, pair(first, reply))
+    if expected:
+        assert expected in resolved
+    else:
+        assert resolved == q
+
+
+def test_supporting_documents_are_not_a_topic_change_in_an_open_followup():
+    h = pair("Quali documenti per il KITAS?", "Per il KITAS inizia dal passaporto.")
+    h += pair("E dal datore?", "Per il KITAS controlla anche RPTKA, CV e NIB.")
+    assert "KITAS" in wa_agent.plan_question("Ci sono altre formalità?", h)
+    h += pair("E poi?", "Per il KITAS ci sono documenti. Ora passiamo al NIB.")
+    assert wa_agent.plan_question("E le scadenze?", h) == "E le scadenze?"
+
+
 @pytest.mark.asyncio
 async def test_profile_dependency_requires_the_existing_dedicated_credential(monkeypatch):
     from starlette.requests import Request
