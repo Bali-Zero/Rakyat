@@ -17,7 +17,9 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 import httpx
 from qdrant_client.http import exceptions as qdrant_exceptions
@@ -449,6 +451,33 @@ class SearchService:
 
         return get_hybrid_search_service()
 
+    @cached_property
+    def _embedding_locks(self) -> WeakValueDictionary[str, asyncio.Lock]:
+        # A lock lives only while a caller holds or waits for it. Never
+        # retain an unbounded second index of past queries alongside the LRU.
+        return WeakValueDictionary()
+
+    async def _query_embedding(self, expanded_query: str) -> list[float]:
+        key = expanded_query.strip().lower()
+        if key in self._embedding_cache:
+            self._embedding_cache.move_to_end(key)
+            return self._embedding_cache[key]
+
+        # Parallel collection searches miss the same cold key together.
+        # Recheck after acquiring it, including when the first caller failed
+        # or was cancelled. Other questions and vector searches run freely.
+        async with self._embedding_locks.setdefault(key, asyncio.Lock()):
+            if key in self._embedding_cache:
+                self._embedding_cache.move_to_end(key)
+                return self._embedding_cache[key]
+            embedding = await self.embedder.generate_query_embedding(expanded_query)
+            if not embedding:
+                raise ValueError("Failed to generate query embedding")
+            if len(self._embedding_cache) >= self._embedding_cache_max:
+                self._embedding_cache.popitem(last=False)
+            self._embedding_cache[key] = embedding
+            return embedding
+
     async def _prepare_search_context(
         self,
         query: str,
@@ -504,24 +533,7 @@ class SearchService:
                 len(expanded_query),
             )
 
-        # Generate query embedding — check process-level LRU cache first
-        # This avoids redundant OpenAI calls for: (a) repeated queries, (b) federated search
-        # where the same query is sent to 8 collections in parallel.
-        cache_key = expanded_query.strip().lower()
-        if cache_key in self._embedding_cache:
-            query_embedding = self._embedding_cache[cache_key]
-            self._embedding_cache.move_to_end(cache_key)
-            logger.debug("⚡ Embedding cache HIT — skipped OpenAI call")
-        else:
-            query_embedding = await self.embedder.generate_query_embedding(expanded_query)
-            # LRU eviction
-            if len(self._embedding_cache) >= self._embedding_cache_max:
-                self._embedding_cache.popitem(last=False)
-            self._embedding_cache[cache_key] = query_embedding
-
-        # Validate embedding was generated
-        if not query_embedding or len(query_embedding) == 0:
-            raise ValueError("Failed to generate query embedding")
+        query_embedding = await self._query_embedding(expanded_query)
 
         # Route to appropriate collection
         routing_info = await self._route_search_query(

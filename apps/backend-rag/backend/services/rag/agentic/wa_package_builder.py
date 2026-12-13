@@ -40,6 +40,7 @@ phone, no `wa:` subject, no CRM fields, no source paths.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -698,9 +699,15 @@ async def build_context_package(
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
         chunks.append(curated_chunk)
 
-    retrieved: list[dict[str, Any]] = []
-    for collection in ordered_collections:
-        retrieved.extend(await _search_collection_chunks(retriever, collection, query))
+    # The planner selects a bounded set of collections. SearchService shares
+    # their query embedding, and each lookup handles its own search failure.
+    # Keep the tasks scoped to this build so cancellation stops all lookups.
+    async with asyncio.TaskGroup() as group:
+        searches = [
+            group.create_task(_search_collection_chunks(retriever, collection, query))
+            for collection in ordered_collections
+        ]
+    retrieved = [chunk for task in searches for chunk in task.result()]
     # Deterministic total order BEFORE the cap (S2 cross-family review,
     # finding 6): QueryPlanner merges cross-domain collections through a
     # set, whose iteration order varies per process (PYTHONHASHSEED) — two

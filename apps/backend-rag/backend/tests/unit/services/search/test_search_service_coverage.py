@@ -6,6 +6,7 @@ Covers: _uses_named_vectors, SearchService (search, search_with_reranking,
         _init_bm25_with_retry, _alert_bm25_failure, property accessors).
 """
 
+import asyncio
 import logging
 from collections import OrderedDict
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -188,6 +189,66 @@ class TestPrepareSearchContext:
             search_service.embedder.generate_query_embedding.reset_mock()
             await search_service._prepare_search_context("test query", 1, None, None, None)
             search_service.embedder.generate_query_embedding.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_parallel_collections_share_a_cold_embedding_per_query(self, search_service):
+        started = set()
+        both = asyncio.Event()
+
+        async def embed(text):
+            started.add(text)
+            if len(started) == 2:
+                both.set()
+            await both.wait()
+            return [float(len(text))]
+
+        service = search_service
+        generate = service.embedder.generate_query_embedding
+        generate.side_effect = embed
+        with patch("backend.services.search.keyword_translator.get_keyword_translator") as kt:
+            kt.return_value.translate.side_effect = lambda query: query
+            async with asyncio.timeout(3):
+                results = await asyncio.gather(
+                    *(
+                        service._prepare_search_context(query, 1, None, None, None)
+                        for query in ("first", "first", "second", "second")
+                    )
+                )
+        assert generate.await_count == 2
+        assert [result[0] for result in results] == [[5.0], [5.0], [6.0], [6.0]]
+
+    @pytest.mark.asyncio
+    async def test_cancelled_embedding_owner_releases_the_waiter(self, search_service):
+        started = asyncio.Event()
+
+        async def embed(text):
+            if not started.is_set():
+                started.set()
+                await asyncio.Event().wait()
+            return [1.0]
+
+        search_service.embedder.generate_query_embedding.side_effect = embed
+        async with asyncio.timeout(3):
+            owner = asyncio.create_task(search_service._query_embedding("same query"))
+            await started.wait()
+            waiter = asyncio.create_task(search_service._query_embedding("same query"))
+            await asyncio.sleep(0)
+            assert not waiter.done()
+            owner.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await owner
+            assert await waiter == [1.0]
+        assert await search_service._query_embedding("same query") == [1.0]
+        assert search_service.embedder.generate_query_embedding.await_count == 2
+        assert not search_service._embedding_locks
+
+    @pytest.mark.asyncio
+    async def test_an_empty_embedding_does_not_poison_the_next_search(self, search_service):
+        search_service.embedder.generate_query_embedding.side_effect = [[], [1.0]]
+        with pytest.raises(ValueError, match="Failed to generate"):
+            await search_service._prepare_search_context("test", 1, None, None, None)
+        result = await search_service._prepare_search_context("test", 1, None, None, None)
+        assert result[0] == [1.0]
 
     @pytest.mark.asyncio
     async def test_embedding_fails_raises(self, search_service):
