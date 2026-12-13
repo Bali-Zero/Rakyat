@@ -54,6 +54,10 @@ async def test_the_frontend_company_setup_codes_are_the_members_of_the_group(db_
     )
     members = {row["code"] for row in rows}
     assert members, "the group company_setup has no members"
+    assert RETIRED <= _frontend_codes(), (
+        "COMPANY_SETUP_TYPE_CODES in apps/mouth/src/lib/types/practice-subject.ts lost the retired "
+        f"type(s) {sorted(RETIRED - _frontend_codes())}: old practices of that type still count"
+    )
     mirrored = _frontend_codes() - RETIRED
     assert mirrored == members, (
         "Edit COMPANY_SETUP_TYPE_CODES in apps/mouth/src/lib/types/practice-subject.ts: "
