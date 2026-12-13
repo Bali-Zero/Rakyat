@@ -45,6 +45,13 @@ and `count_undrained` below has no non-test caller, so the queue's state is not
 visible from outside the process at all. Both gaps are ledgered, neither is
 fixed here.
 
+RETRIES ARE SPREAD OVER TIME. A row is claimable only once `created_at +
+RETRY_SCHEDULE_SECONDS[attempts]` has passed on the database clock: immediately
+for the first try, then 1 min, 5 min, 30 min, 2 h and 6 h after creation, so the
+last of the six attempts lands about six hours in and a deploy-length outage of
+the sender no longer exhausts a customer's payment confirmation in seconds. The
+schedule is derived from `created_at` and `attempts` alone (no extra column).
+
 WHY THE LOCK IS HELD ACROSS THE HANDLER (the one design decision that matters).
 `UNIQUE (journal_event_id, job_type)` makes "email once" structural on the WRITE
 side; nothing makes it structural on the DISPATCH side. If this consumer bumped
@@ -96,7 +103,14 @@ logger = logging.getLogger("garuda.orders.outbox_consumer")
 OUTBOX_TABLE = "garuda_order_outbox"
 
 DEFAULT_BATCH_SIZE = 20
-DEFAULT_MAX_ATTEMPTS = 5
+
+# Cumulative retry schedule: element i is how many seconds after the row's
+# `created_at` the (i+1)-th attempt becomes claimable, i.e. the delay indexed by
+# the attempts ALREADY made. First try immediate, then 1 min, 5 min, 30 min,
+# 2 h and 6 h after creation. The sender posts to the app's own endpoint, which
+# is unavailable during a deploy, so the schedule has to outlast one.
+RETRY_SCHEDULE_SECONDS: tuple[int, ...] = (0, 60, 300, 1800, 7200, 21600)
+DEFAULT_MAX_ATTEMPTS = len(RETRY_SCHEDULE_SECONDS)
 
 KILL_SWITCH_ENV = "GARUDA_OUTBOX_CONSUMER_ENABLED"
 
@@ -180,6 +194,10 @@ async def _claim_one(
     every slot in the batch, starving every other job behind it. Measured on the
     first run of this module's own suite: 5 attempts consumed in 0.03s, and 20
     claims of one unroutable row in a batch of 20.
+
+    The time spreading itself is the `created_at + RETRY_SCHEDULE_SECONDS[attempts]
+    <= now()` predicate (database clock): a failed row is not claimable again
+    before its next scheduled moment, whichever pass or worker looks at it.
     """
 
     return await conn.fetchrow(
@@ -191,6 +209,9 @@ async def _claim_one(
                   FROM {OUTBOX_TABLE} AS c
                  WHERE c.dispatched_at IS NULL
                    AND c.attempts < $1
+                   AND c.created_at + make_interval(
+                         secs => ($4::int[])[LEAST(c.attempts + 1, cardinality($4::int[]))]
+                       ) <= now()
                    AND NOT (c.id = ANY($2::bigint[]))
                    AND NOT (c.job_type = ANY($3::text[]))
                  ORDER BY c.created_at ASC, c.id ASC
@@ -203,6 +224,7 @@ async def _claim_one(
         max_attempts,
         exclude_ids,
         list(RETIRED_TELEGRAM_JOB_TYPES) if telegram_is_retired() else [],
+        list(RETRY_SCHEDULE_SECONDS),
     )
 
 
