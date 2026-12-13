@@ -45,6 +45,8 @@ async def test_fast_answer_happy_path_builds_grounded_prompt(monkeypatch) -> Non
 
     prompt = complete.await_args.args[0]
     assert "Reply in the language of the question." in prompt
+    assert "plain digits without Markdown or commentary" in prompt
+    assert "If the reference is ambiguous, ask" in prompt
     assert "DOCUMENTS:\nSynthetic legal document" in prompt
     assert "QUESTION:\nWhat does the synthetic document require?" in prompt
     assert result is not None
@@ -294,3 +296,172 @@ async def test_history_keeps_six_roles_and_truncates_content(monkeypatch) -> Non
     assert len(lines) == 6
     assert lines[0].startswith("USER: 1")
     assert all(len(line.split(": ", 1)[1]) == 600 for line in lines)
+
+
+def _turns(*texts: str) -> list[dict]:
+    return [{"role": "user", "content": text} for text in texts]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,history,codes,category",
+    [
+        ("Quanto viene aprire una PT PMA?", [], [], "business_setup"),
+        ("Quanto costa?", _turns("Mi serve un KITAS investitore."), [], "kitas"),
+        ("E quanto viene con Bali Zero, in tutto?", _turns("Un KITAS di due anni"), [], "kitas"),
+        ("How much does it cost?", _turns("I need a KITAS"), [], "kitas"),
+        ("Berapa biayanya?", _turns("Saya perlu PT PMA"), [], "business_setup"),
+        ("Prezzo della PT PMA?", _turns("Vorrei un KITAS"), [], "business_setup"),
+        ("Quanto costa?", _turns("Vorrei un KITAS", "Nuovo tema: patente"), [], "all"),
+        ("Quanto costa?", _turns("KITAS o PT PMA?"), [], "all"),
+        ("Quanto costa?", [{"role": "assistant", "content": "KITAS"}], [], "all"),
+        ("What is the cost of a laptop?", _turns("Get a KITAS"), [], "all"),
+        ("Quali interventi tutelano la costa di Kuta?", [], [], None),
+        ("Which KBLI applies to a coffee shop?", [], [], None),
+        ("Pada kemiringan berapa kegiatan usaha dikendalikan?", [], [], None),
+        ("What is the government PNBP fee?", [], [], None),
+        ("Il codice postale 80361 è in questa zona?", [], [], None),
+        ("Ho 25000 euro.", [], [], None),
+        ("How about KBLI 56303 in postal code 80361 for EUR 25000?", [], ["56303"], None),
+        ("How about KBLI 56303 and 56101?", [], ["56303", "56101"], None),
+        ("56101", [], ["56101"], None),
+        ("KBLI 00000?", [], ["00000"], None),
+        ("My KBLI is 56101. What is its title?", [], ["56101"], None),
+        ("KBLI 2025: 56303", [], ["56303"], None),
+        ("KBLI 56101 and 25000 euro", [], ["56101"], None),
+        ("Qual è quel codice postale?", _turns("KBLI 56101"), [], None),
+        ("Title of that code?", _turns("KBLI 56101", "Please check the postal code"), [], None),
+        ("Title of that code?", _turns("KBLI 56101", "No, ignore that code"), [], None),
+        ("How much does a KITAS visa cost?", [], [], "kitas"),
+        ("How much?", _turns("Not a KITAS"), [], "all"),
+        ("Quanto costa un visto?", _turns("KITAS investitore"), [], "visa"),
+        ("Berapa lama pengurusan KITAS?", [], [], None),
+        ("What is the tax rate?", [], [], None),
+        ("Usa il codice precedente con 56101.", _turns("KBLI 56303"), ["56101"], None),
+        ("Quel codice?", _turns("KBLI 56303", "Il codice precedente con 56101."), ["56101"], None),
+        (
+            "Title of that code?",
+            _turns("KBLI 56101", "List the latest activity code"),
+            ["56101"],
+            None,
+        ),
+        ("Apa judul kode itu?", _turns("KBLI 56101"), ["56101"], None),
+        ("What is its price?", _turns("PT PMA with KBLI 56303"), [], "business_setup"),
+        ("Title of that code?", _turns("KBLI 56303 and 56101"), [], None),
+        ("Title of that code?", _turns("KBLI 56101", "Now let's discuss visas"), [], None),
+        ("Title of that code?", _turns("KBLI 56101", "Forget that code"), [], None),
+        (
+            "Title of that code?",
+            _turns("KBLI 56101", "Change topic to a new classification"),
+            [],
+            None,
+        ),
+        ("Title of that code?", _turns("KBLI 56101, updated to 56303"), [], None),
+        (
+            "Title of that code?",
+            _turns("KBLI 56101 " + "x " * 310 + "Correction: KBLI 56303"),
+            [],
+            None,
+        ),
+        ("Title of that code?", _turns("Not KBLI 56303"), [], None),
+        ("Title of that code?", [{"role": "assistant", "content": "KBLI 56101"}], [], None),
+        ("Title of that code?", _turns("x" * 602 + " KBLI 56101"), [], None),
+        (
+            "Title of that code?",
+            _turns("KBLI 56303", "one", "two", "three", "four", "five", "six"),
+            [],
+            None,
+        ),
+        ("Title of KBLI 56101?", _turns("KBLI 56303"), ["56101"], None),
+        ("What documents are needed?", _turns("KBLI 56303"), [], None),
+        (
+            "Per questa attività, titolo ufficiale e prezzo per aprire la società?",
+            _turns("PT PMA con codice KBLI 56303"),
+            ["56303"],
+            "business_setup",
+        ),
+    ],
+)
+async def test_fast_answer_resolves_only_relevant_recent_user_turns(
+    monkeypatch,
+    query,
+    history,
+    codes,
+    category,
+) -> None:
+    lookup = AsyncMock(
+        side_effect=lambda code: json.dumps(
+            {"code": code, "found": True, "title": "catalogue title"}
+        )
+    )
+    pricing = AsyncMock(side_effect=lambda service_type: json.dumps({"category": service_type}))
+    monkeypatch.setattr(
+        fast_answer, "KBLICanonicalLookupTool", lambda: SimpleNamespace(execute=lookup)
+    )
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: SimpleNamespace(execute=pricing))
+    complete = AsyncMock(return_value="Synthetic answer")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    result = await fast_answer.try_fast_answer(
+        query=query, conversation_history=history, vector_tool=_vector(), start_time=time.time()
+    )
+    assert result is not None
+    assert lookup.await_args_list == [call(code=code) for code in codes]
+    assert pricing.await_args_list == ([call(service_type=category)] if category else [])
+    expected = ["vector_search"]
+    if codes:
+        expected.append("kbli_lookup")
+    if category:
+        expected.append("get_pricing")
+    assert result.tools_called == expected
+    prompt = complete.await_args.args[0]
+    assert prompt.count("KBLI CATALOGUE:") == len(codes)
+    assert prompt.count("PRICING:\n") == int(category is not None)
+    if category:
+        assert json.dumps({"category": category}) in prompt
+    if codes:
+        assert "catalogue title" in prompt
+    assert prompt.endswith("QUESTION:\n" + query)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raises", [True, False])
+async def test_failed_tools_produce_neither_success_names_nor_context(monkeypatch, raises):
+    lookup = AsyncMock(return_value='{"found":false,"error":"DATASET_UNAVAILABLE"}')
+    pricing = AsyncMock(return_value="{'error': True, 'message': 'Pricing lookup failed'}")
+    if raises:
+        lookup.side_effect = pricing.side_effect = TimeoutError()
+    monkeypatch.setattr(
+        fast_answer, "KBLICanonicalLookupTool", lambda: SimpleNamespace(execute=lookup)
+    )
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: SimpleNamespace(execute=pricing))
+    complete = AsyncMock(return_value="Synthetic answer")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    result = await fast_answer.try_fast_answer(
+        query="Prezzo per KBLI 56303",
+        conversation_history=None,
+        vector_tool=_vector(),
+        start_time=time.time(),
+    )
+    assert result.tools_called == ["vector_search"]
+    assert lookup.await_count == pricing.await_count == 1
+    prompt = complete.await_args.args[0]
+    assert "KBLI CATALOGUE:" not in prompt and "PRICING:\n" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_one_failed_lookup_does_not_discard_a_valid_catalogue_miss(monkeypatch):
+    missing = '{"code":"00000","found":false,"reason":"CODE_NOT_IN_KBLI_2025_CANONICAL"}'
+    lookup = AsyncMock(side_effect=[TimeoutError(), missing])
+    monkeypatch.setattr(
+        fast_answer, "KBLICanonicalLookupTool", lambda: SimpleNamespace(execute=lookup)
+    )
+    complete = AsyncMock(return_value="Unknown code")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    result = await fast_answer.try_fast_answer(
+        query="KBLI 56101, 00000?",
+        conversation_history=None,
+        vector_tool=_vector(),
+        start_time=time.time(),
+    )
+    assert result.tools_called == ["vector_search", "kbli_lookup"]
+    assert "KBLI CATALOGUE:\n" + missing in complete.await_args.args[0]

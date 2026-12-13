@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from backend.app.core.config import settings
 from backend.llm.claude_oauth_client import complete_async
+from backend.services.rag.agentic.fast_answer_inputs import resolve_inputs, visible_history
 from backend.services.rag.agentic.schema import CoreResult
 from backend.services.rag.agentic.tools import KBLICanonicalLookupTool, PricingTool
 
@@ -21,11 +22,7 @@ logger = logging.getLogger(__name__)
 _CONCURRENCY = asyncio.Semaphore(4)
 _BACKOFF_SECONDS = 120.0
 _backoff_until = 0.0
-_KBLI_CODE = re.compile(r"\b\d{5}\b")
-_PRICING_QUERY = re.compile(
-    r"price|cost|fee|harga|biaya|prezzo|costo|\$|juta|cicil|bayar|pay",
-    re.I,
-)
+_PRICING_ERROR = re.compile(r"""^\s*\{\s*['"]error['"]\s*:""")
 _RULES = """You are ZANTARA, the assistant of Bali Zero, a consultancy in Bali for visas and KITAS, company setup (PT PMA), tax and legal matters in Indonesia. Today is {today}.
 
 Rules:
@@ -35,6 +32,8 @@ Rules:
 - Prices of Bali Zero services: use only the PRICING block. If it is absent or does not list the service, say the team will confirm the quote.
 - Bali Zero quotes ONE all-inclusive price. When the question asks what a service costs (a visa, a KITAS, a company setup or anything else Bali Zero offers), the answer is the Bali Zero price and nothing beside it: never state, list or cite a government fee, PNBP, levy or retribusi figure from the DOCUMENTS, never split the price into a government part and a Bali Zero part, and never give a government figure in place of a price the PRICING block does not list.
 - A question that asks for a government tariff itself (a PNBP rate, a retribusi, a levy, a tax rate) is a legal question: answer it from the DOCUMENTS, with no Bali Zero price beside the figure.
+- For an official KBLI title, quote the exact Indonesian title from KBLI CATALOGUE, including when asked alongside a service quote. For prices, retain the IDR formatting in PRICING and show each applicable variant if the user did not choose one.
+- Honor a request for only a number when it is known and no citation is required: return plain digits without Markdown or commentary. If the reference is ambiguous, ask which code or service the user means. Never infer a choice solely from an earlier assistant suggestion.
 - Never help to break the law; explain the legal route instead.
 - Be concise: lead with the direct answer, then the key details, at most about 300 words unless the question asks for a list or verbatim text.
 - When you refer the client to the team, give info@balizero.com; never give a personal email address.
@@ -42,20 +41,9 @@ Rules:
 
 
 def _history_block(conversation_history: list[dict] | None) -> str:
-    eligible = [
-        item for item in conversation_history or [] if item.get("role") in {"user", "assistant"}
-    ][-6:]
     return "\n".join(
-        f"{item['role'].upper()}: {str(item.get('content', ''))[:600]}" for item in eligible
+        f"{role.upper()}: {text}" for role, text in visible_history(conversation_history)
     )
-
-
-def _pricing_service_type(query_lower: str) -> str:
-    if "kitas" in query_lower:
-        return "kitas"
-    if "pt pma" in query_lower or "company" in query_lower:
-        return "business_setup"
-    return "all"
 
 
 async def try_fast_answer(
@@ -90,6 +78,7 @@ async def try_fast_answer(
     await _CONCURRENCY.acquire()
     try:
         tools_started = time.perf_counter()
+        codes, service_type = resolve_inputs(query, conversation_history)
         search_started = time.perf_counter()
         payload = json.loads(await vector_tool.execute(query=query))
         search_duration = time.perf_counter() - search_started
@@ -99,24 +88,30 @@ async def try_fast_answer(
 
         blocks: list[tuple[str, str]] = []
         tools_called = ["vector_search"]
-        codes = list(dict.fromkeys(_KBLI_CODE.findall(query)))[:3]
-        if codes:
-            tools_called.append("kbli_lookup")
         for code in codes:
             try:
                 output = await KBLICanonicalLookupTool().execute(code=code)
+                # A canonical no-match is useful evidence. Unavailable data is not.
+                if output.strip() in {"", "{}", "[]", "None"} or (
+                    output.lstrip().startswith("{") and json.loads(output).get("error")
+                ):
+                    logger.warning("Fast answer KBLI catalogue unavailable")
+                    continue
                 blocks.append(("KBLI CATALOGUE", output[:4000]))
+                if "kbli_lookup" not in tools_called:
+                    tools_called.append("kbli_lookup")
             except Exception as exc:
                 logger.warning("Fast answer KBLI tool failed: %s", type(exc).__name__)
 
-        query_lower = query.lower()
-        if _PRICING_QUERY.search(query):
-            tools_called.append("get_pricing")
+        if service_type:
             try:
-                output = await PricingTool().execute(
-                    service_type=_pricing_service_type(query_lower)
-                )
-                blocks.append(("PRICING", output[:6000]))
+                output = await PricingTool().execute(service_type=service_type)
+                # PricingTool also returns failures as a stringified error dict.
+                if output.strip() in {"", "{}", "[]", "None"} or _PRICING_ERROR.match(output):
+                    logger.warning("Fast answer pricing unavailable")
+                else:
+                    blocks.append(("PRICING", output[:6000]))
+                    tools_called.append("get_pricing")
             except Exception as exc:
                 logger.warning("Fast answer pricing tool failed: %s", type(exc).__name__)
 
