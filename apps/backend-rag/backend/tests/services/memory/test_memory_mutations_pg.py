@@ -112,3 +112,76 @@ async def test_failed_write_does_not_publish_an_increment_to_cache(workers):
     assert not await a.increment_counter("subject", "conversations")
     assert (await a.get_memory("subject")).counters["conversations"] == 1
     assert await db.fetchval("SELECT conversations_count FROM user_stats") == 1
+
+
+@pytest.mark.parametrize("duplicate", [False, True])
+async def test_fact_refresh_keeps_fallback_through_failed_reads(workers, duplicate):
+    a, b, db = workers
+    assert await a.update_summary("subject", "saved summary")
+    assert await a.increment_counter("subject", "searches")
+    assert await a.add_fact("subject", "first")
+    if duplicate:
+        assert await b.add_fact("subject", "second")
+    assert await a.add_fact("subject", "second") is not duplicate
+    await db.execute("ALTER TABLE memory_facts RENAME TO unavailable")
+    try:
+        fallback = await a.get_memory("subject", force_refresh=True)
+        assert fallback.profile_facts == ["second", "first"]
+        assert fallback.summary == "saved summary"
+        assert fallback.counters["searches"] == 1
+        assert not await a.increment_counter("subject", "searches")
+        assert not await a.update_summary("subject", "discard")
+    finally:
+        await db.execute("ALTER TABLE unavailable RENAME TO memory_facts")
+    assert await a.increment_counter("subject", "searches")
+    healed = await a.get_memory("subject")
+    assert healed.counters["searches"] == 2
+    assert healed.summary == "saved summary"
+
+
+async def test_release_delay_cannot_publish_old_stats_or_block_other_owners(workers):
+    from contextlib import asynccontextmanager
+
+    a, _, _ = workers
+    pool = a.pool
+    released = asyncio.Event()
+    resume = asyncio.Event()
+
+    class DelayedPool:
+        @asynccontextmanager
+        async def acquire(self):
+            async with pool.acquire() as conn:
+                yield conn
+            if not released.is_set():
+                released.set()
+                await resume.wait()
+
+    a.pool = DelayedPool()
+    first = asyncio.create_task(a.increment_counter("subject", "conversations"))
+    try:
+        await asyncio.wait_for(released.wait(), timeout=5)
+        second = asyncio.create_task(a.increment_counter("subject", "conversations"))
+        third = asyncio.create_task(a.update_summary("subject", "new"))
+        assert await asyncio.wait_for(a.increment_counter("another", "searches"), timeout=5)
+        assert not second.done() and not third.done()
+    finally:
+        resume.set()
+        a.pool = pool
+    assert all(await asyncio.gather(first, second, third))
+    current = await a.get_memory("subject")
+    assert current.counters["conversations"] == 2
+    assert current.summary == "new"
+    assert not a._owner_locks
+
+
+async def test_disconnected_after_a_cold_fact_write_keeps_that_fact(workers, monkeypatch):
+    a, _, _ = workers
+    assert await a.add_fact("cold", "retained")
+
+    def unavailable(_pool):
+        raise ConnectionRefusedError("synthetic outage")
+
+    monkeypatch.setattr(type(a.pool), "acquire", unavailable)
+    fallback = await a.get_memory("cold", force_refresh=True)
+    assert fallback.profile_facts == ["retained"]
+    assert not await a.increment_counter("cold", "searches")

@@ -5,11 +5,13 @@ Manages user memory (profile facts, conversation summary, counters) with Postgre
 Replaces Firestore with PostgreSQL for Fly.io deployment.
 """
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from weakref import WeakValueDictionary
 
 import asyncpg
 
@@ -78,6 +80,9 @@ class MemoryServicePostgres:
         self.pool: asyncpg.Pool | None = None
         self.memory_cache: dict[str, UserMemory] = {}  # In-memory fallback
         self.use_postgres = bool(self.database_url)
+        # Keep each owner's reads and incremental cache updates in order.
+        # Idle owners retain no lock. Separate workers coordinate via PostgreSQL.
+        self._owner_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
         logger.info("✅ MemoryServicePostgres initialized")
 
@@ -105,7 +110,30 @@ class MemoryServicePostgres:
             await self.pool.close()
             logger.info("PostgreSQL connection pool closed")
 
+    def _owner_lock(self, user_id: str) -> asyncio.Lock:
+        return self._owner_locks.setdefault(user_id, asyncio.Lock())
+
+    async def _latest_facts(self, conn: asyncpg.Connection, user_id: str) -> list[str]:
+        rows = await conn.fetch(
+            """
+            SELECT content FROM memory_facts
+            WHERE user_id = $1
+            ORDER BY created_at DESC, id DESC
+            LIMIT $2
+            """,
+            user_id,
+            self.MAX_FACTS,
+        )
+        return [row["content"] for row in rows if row["content"]]
+
     async def get_memory(self, user_id: str, force_refresh: bool = False) -> UserMemory:
+        """Load a profile, retaining its last good snapshot on refresh failure."""
+        if self.use_postgres and self.pool:
+            async with self._owner_lock(user_id):
+                return await self._load_memory(user_id, force_refresh)
+        return await self._load_memory(user_id, force_refresh)
+
+    async def _load_memory(self, user_id: str, force_refresh: bool) -> UserMemory:
         """
         Retrieve user memory.
 
@@ -136,18 +164,7 @@ class MemoryServicePostgres:
         if self.use_postgres and self.pool:
             try:
                 async with self.pool.acquire() as conn:
-                    # Get all memory facts for user
-                    rows = await conn.fetch(
-                        """
-                        SELECT content, confidence, source, metadata, created_at
-                        FROM memory_facts
-                        WHERE user_id = $1
-                        ORDER BY created_at DESC, id DESC
-                        LIMIT $2
-                        """,
-                        user_id,
-                        self.MAX_FACTS,
-                    )
+                    profile_facts = await self._latest_facts(conn, user_id)
 
                     # Get user stats
                     stats_row = await conn.fetchrow(
@@ -160,8 +177,6 @@ class MemoryServicePostgres:
                     )
 
                     # Build UserMemory
-                    profile_facts = [row["content"] for row in rows if row["content"]]
-
                     counters = {
                         "conversations": stats_row["conversations_count"] if stats_row else 0,
                         "searches": stats_row["searches_count"] if stats_row else 0,
@@ -189,6 +204,7 @@ class MemoryServicePostgres:
             except (
                 asyncpg.PostgresError,
                 asyncpg.InterfaceError,
+                OSError,
                 json.JSONDecodeError,
                 KeyError,
             ) as e:
@@ -287,9 +303,12 @@ class MemoryServicePostgres:
             return False
 
         key = _fact_key(fact)
+        memory = await self.get_memory(user_id)
         if self.use_postgres and self.pool:
             try:
-                async with self.pool.acquire() as conn:
+                async with self._owner_lock(user_id), self.pool.acquire() as conn:
+                    if user_id in self._failed_memory_loads:
+                        return False
                     # The owner lock covers all writers through this service. The
                     # following statement must see the prior holder's commit.
                     async with conn.transaction(isolation="read_committed"):
@@ -322,9 +341,12 @@ class MemoryServicePostgres:
                             )
                             inserted = True
 
-                # A duplicate may have been inserted by another worker. Let
-                # PostgreSQL choose the newest ten on the next read either way.
-                self.memory_cache.pop(user_id, None)
+                        # Even a duplicate may have been inserted by another worker.
+                        # A failed refresh rolls back the insert and keeps the last
+                        # good fallback. Publish only once this transaction commits.
+                        recent = await self._latest_facts(conn, user_id)
+                    if cached := self.memory_cache.get(user_id):
+                        cached.profile_facts = recent
                 return inserted
             except (asyncpg.PostgresError, asyncpg.InterfaceError, ValueError, OSError) as e:
                 logger.error(
@@ -334,7 +356,6 @@ class MemoryServicePostgres:
                 )
                 return False
 
-        memory = await self.get_memory(user_id)
         if any(_fact_key(existing) == key for existing in memory.profile_facts):
             return False
         memory.profile_facts.append(fact)
@@ -343,6 +364,13 @@ class MemoryServicePostgres:
 
     async def _write_stats_change(
         self, user_id: str, *, counter: str | None = None, summary: str | None = None
+    ) -> bool:
+        """Hold the owner lock through pool release and cache publication."""
+        async with self._owner_lock(user_id):
+            return await self._write_stats_locked(user_id, counter, summary)
+
+    async def _write_stats_locked(
+        self, user_id: str, counter: str | None, summary: str | None
     ) -> bool:
         """Merge one change into the current row, never a cached snapshot."""
         if not self.pool or user_id in self._failed_memory_loads:
