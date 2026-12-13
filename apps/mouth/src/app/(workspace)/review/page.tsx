@@ -437,6 +437,11 @@ export default function ReviewPage() {
   // so a manual Profile-group / Category change is never clobbered by the
   // doc_type re-inference. Keyed by proposal_id; re-seeds for a new document.
   const destinationSeededRef = useRef<number | null>(null);
+  // The proposal open on screen right now. A create/approve starts for one
+  // document but resolves later; if the reviewer has moved to another
+  // document meanwhile, the late result must never paint on that document's
+  // panel. Checked after every await that precedes a page-state update.
+  const openProposalIdRef = useRef<number | null>(null);
 
   // ── Decision-panel state ────────────────────────────────────────────────
   const [selectedClient, setSelectedClient] = useState<EntityCandidate | null>(
@@ -610,6 +615,7 @@ export default function ReviewPage() {
         setClaimToken(token);
         setReadOnlyReason(roReason);
         setDetail(d);
+        openProposalIdRef.current = d.proposal_id;
         setPreviewFailed(false);
         setShowOcr(false);
         setSearch("");
@@ -752,6 +758,7 @@ export default function ReviewPage() {
     }
     setError(null);
     setDetail(null);
+    openProposalIdRef.current = null;
     setClaimToken(null);
     setReadOnlyReason(null);
     setSelectedClient(null);
@@ -772,13 +779,16 @@ export default function ReviewPage() {
       override?: ApproveOverride,
     ): Promise<boolean> => {
       if (!detail || !claimToken) return false;
+      // The document this action started for: after every await below, page
+      // state is updated only while this is still the document on screen.
+      const startedFor = detail.proposal_id;
       // A just-created client is passed explicitly: React state (selectedClient)
       // has not flushed yet, so the approve body must read the override.
       const approveClient = override?.client ?? selectedClient;
       const afterCreate = override?.clientJustCreated === true;
       const failMsg = (msg: string) =>
         afterCreate ? `Client created; filing failed: ${msg}` : msg;
-      setBusy(detail.proposal_id);
+      setBusy(startedFor);
       setError(null);
       setNotice(null);
       setNoticeWarn(false);
@@ -806,6 +816,9 @@ export default function ReviewPage() {
             body,
             APPROVE_TIMEOUT_MS,
           );
+          // The reviewer moved to another document while the approve was in
+          // flight: its outcome must not paint on that document's panel.
+          if (openProposalIdRef.current !== startedFor) return false;
           if (res.dry_run) {
             setNotice(
               "✓ Approved in dry-run mode: the destination was recorded in the audit, but nothing was written to the CRM yet (INTAKE_WRITER_ENABLED is off).",
@@ -836,15 +849,20 @@ export default function ReviewPage() {
             claim_token: claimToken,
             reason,
           });
+          if (openProposalIdRef.current !== startedFor) return false;
           dropCreatedClient(detail.proposal_id);
         }
         setDetail(null);
+        openProposalIdRef.current = null;
         setClaimToken(null);
         setReadOnlyReason(null);
         setSelectedClient(null);
         await loadQueue();
         return true;
       } catch (e) {
+        // A late failure belongs to the document it started on: never paint
+        // its notice or error on the document now open.
+        if (openProposalIdRef.current !== startedFor) return false;
         // Idempotent path: a transient blip may have hidden a response whose
         // write already committed. Retrying then hits the backend 409 guard
         // (status=routed/rejected). Surface that as an informational refresh,
@@ -860,6 +878,7 @@ export default function ReviewPage() {
           );
           dropCreatedClient(detail.proposal_id);
           setDetail(null);
+          openProposalIdRef.current = null;
           setClaimToken(null);
           setReadOnlyReason(null);
           setSelectedClient(null);
@@ -886,7 +905,7 @@ export default function ReviewPage() {
         } else {
           setError(
             afterCreate && isUnknownOutcome(e)
-              ? "Client created; filing not confirmed: no answer arrived. Press Approve: it files to the created client (no second client is made), or tells you the document is already filed."
+              ? "Client created; filing not confirmed. Press Approve: it files to the created client (no second client is made); if the document was already filed, the page says it was already approved."
               : afterCreate
                 ? failMsg(
                     "the document was not filed. Press Approve to retry: it files to the created client, no second client is made.",
@@ -901,7 +920,9 @@ export default function ReviewPage() {
         }
         return false;
       } finally {
-        setBusy(null);
+        // Clear only the busy flag this action set: a document opened
+        // meanwhile owns the flag now.
+        setBusy((b) => (b === startedFor ? null : b));
       }
     },
     [
@@ -928,6 +949,9 @@ export default function ReviewPage() {
       kitasRegistrationNotice(detail, fieldEdits, createForm.passport_number)
     )
       return;
+    // The document this create started for: after every await below, page
+    // state is updated only while this is still the document on screen.
+    const startedFor = detail.proposal_id;
     const name = (createForm.full_name ?? "").trim();
     if (name.length < 2) {
       setError(
@@ -943,7 +967,7 @@ export default function ReviewPage() {
     try {
       // A previous attempt already created the client for THIS document and
       // only the filing failed: file to it, never create a second one.
-      const existing = getCreatedClient(detail.proposal_id);
+      const existing = getCreatedClient(startedFor);
       if (existing) {
         setSelectedClient(existing);
         setShowCreateForm(false);
@@ -955,6 +979,8 @@ export default function ReviewPage() {
         return;
       }
       const user = await api.getProfile();
+      // The reviewer moved to another document while the profile loaded.
+      if (openProposalIdRef.current !== startedFor) return;
       if (!user?.email) {
         setError("Could not identify you — please re-login, then retry.");
         return;
@@ -991,7 +1017,13 @@ export default function ReviewPage() {
         nationality: created.nationality ?? null,
         assigned_to: created.assigned_to ?? user.email,
       };
-      rememberCreatedClient(detail.proposal_id, newClient);
+      // The record is always kept for the proposal the create was for, even
+      // when the reviewer has moved on: reopening that document files to it.
+      rememberCreatedClient(startedFor, newClient);
+      // But nothing about the late create may paint on another document's
+      // panel, and the automatic approve only runs while the document the
+      // create belongs to is still open.
+      if (openProposalIdRef.current !== startedFor) return;
       setCreatedForDoc(true);
       setSelectedClient(newClient);
       setSelectedPracticeId("");
@@ -1005,6 +1037,9 @@ export default function ReviewPage() {
         clientJustCreated: true,
       });
     } catch (e) {
+      // A late create failure belongs to the document it started on: never
+      // paint its error on the document now open.
+      if (openProposalIdRef.current !== startedFor) return;
       const nameWarning = duplicateCompanyNameWarning(e);
       if (nameWarning) {
         setWarnedCompany((createForm.company_name ?? "").trim());
@@ -1030,6 +1065,8 @@ export default function ReviewPage() {
         e instanceof Error ? e : new Error(String(e)),
       );
     } finally {
+      // Cleared even after the reviewer moved on: the create IS finished, and
+      // leaving the flag up would wedge the open document's create form.
       setCreateBusy(false);
     }
   }, [
