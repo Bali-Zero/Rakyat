@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { candidate } from "./fixtures";
@@ -94,9 +94,31 @@ describe("evidence in the opened transfer", () => {
     const { rerender } = render(panel());
     open();
     rerender(panel(12));
-    get.mockResolvedValueOnce(evidence);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    get.mockResolvedValueOnce({
+      ...evidence,
+      invoice_id: 12,
+      issued: "2026-02-14",
+      related: [],
+    });
     open();
-    accept(evidence);
+    expect(await screen.findByText(/First issued/)).toHaveTextContent(
+      "14 Feb 2026",
+    );
+    await act(async () => {
+      accept(evidence);
+    });
+    expect(screen.getByText(/First issued/)).toHaveTextContent("14 Feb 2026");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Different family member/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("rejects records returned for a different selection", async () => {
+    get.mockResolvedValueOnce(evidence);
+    render(panel(12));
+    open();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Could not load",
     );
