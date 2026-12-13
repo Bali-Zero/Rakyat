@@ -21,6 +21,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,17 @@ def parse_localized_number(raw: str) -> float:
     if decimal:
         raw = raw.replace(decimal, ".")
     return float(raw)
+
+
+NO_PRICE_DATA_ASSUMPTION = "No price data found for this scenario: this is not a quote"
+
+
+class PricingDataUnavailable(RuntimeError):
+    """The price data of a scenario could not be read (search failed or was rejected).
+
+    Raised instead of answering a quote of zero: the caller must treat it as
+    a temporary outage, never as a price.
+    """
 
 
 @dataclass
@@ -290,7 +302,20 @@ class DynamicPricingService:
             user_level: User access level
 
         Returns:
-            PricingResult with detailed cost breakdown
+            PricingResult with detailed cost breakdown. When no cost item at
+            all was extracted but every search worked, the result is a
+            confidence 0.0 answer whose first key assumption says it is not a
+            quote. When items were extracted, the result is the same as
+            before, even if one source failed.
+
+        Raises:
+            PricingDataUnavailable: no cost item was extracted AND the price
+                data could not be read: the direct search of the pricing
+                collection returned a truthy ``error`` key (the search service
+                never raises, it answers ``{"results": [], "error": ...}``).
+                The direct search is skipped only when the synthesis already
+                read the pricing collection successfully, which is not an
+                outage; nor is a direct search that worked and found nothing.
         """
         self.pricing_stats["total_calculations"] += 1
 
@@ -319,6 +344,7 @@ class DynamicPricingService:
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
         # synthesis already carried that collection successfully.
         pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
+        direct_search_error: Any = None
         if not pricing_source.get("success"):
             pricing_results = await self.search.search(
                 query=scenario,
@@ -327,6 +353,7 @@ class DynamicPricingService:
                 collection_override=self.PRICING_COLLECTION,
             )
 
+            direct_search_error = pricing_results.get("error")
             for result in pricing_results.get("results", []):
                 text = result.get("text", "")
                 chunk_key = self._chunk_key(result)
@@ -338,6 +365,10 @@ class DynamicPricingService:
         all_costs = self._dedupe_cost_items(tagged_costs)
 
         logger.info(f"   Extracted {len(all_costs)} cost items from Oracles")
+
+        if not all_costs and direct_search_error:
+            logger.warning("Pricing data unavailable for scenario: the price search failed")
+            raise PricingDataUnavailable("Pricing data could not be read")
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]
@@ -364,6 +395,10 @@ class DynamicPricingService:
         if synthesis_result.risks:
             assumptions.append(f"Identified {len(synthesis_result.risks)} potential risks")
 
+        if not all_costs:
+            # Every search worked and no price figure was found: say so first.
+            assumptions.insert(0, NO_PRICE_DATA_ASSUMPTION)
+
         # Step 8: Calculate confidence
         # Base on: number of cost items, Oracle coverage, synthesis confidence
         confidence = min(
@@ -372,6 +407,8 @@ class DynamicPricingService:
             + (len(synthesis_result.oracles_consulted) / 6) * 0.3,  # Oracle coverage
             1.0,
         )
+        if not all_costs:
+            confidence = 0.0
 
         result = PricingResult(
             scenario=scenario,
