@@ -188,3 +188,56 @@ describe("KBLI 56102 PT PMA eligibility is confirm-in-OSS", () => {
     expect(raw).toMatch(/56102 covers food stalls[^.]*confirm in OSS/);
   });
 });
+
+describe("PMA Accessibility Rule and the 56101 versus 56103 comparison", () => {
+  const umkmReserved =
+    /(?:reserved|dikhususkan|riservat[eoi]|réservées?|зарезервирован\w*)[^\n]{0,40}UMKM|(?:for Indonesian entrepreneurs|untuk pengusaha Indonesia|per imprenditori indonesiani|aux entrepreneurs indonésiens|для индонезийских предпринимателей)/i;
+  it.each([
+    "**micro and small-scale activities are reserved for Indonesian UMKM**.",
+    "**aktivitas skala mikro dan kecil dikhususkan untuk UMKM Indonesia**.",
+    "- Un singolo caffè o una lavanderia sono per imprenditori indonesiani.",
+    "- Un seul café ou une seule laverie est destiné aux entrepreneurs indonésiens",
+    "- Отдельное кафе или прачечная предназначены для индонезийских предпринимателей",
+  ])("flags: %s", (s) => expect(umkmReserved.test(s)).toBe(true));
+  it.each([
+    "The consumer-facing laundry model is UMKM territory.",
+    "**a PT PMA is by law a large enterprise (Usaha Besar)**",
+    "- A single café or laundry is unlikely to reach the large-enterprise threshold on its own",
+  ])("spares: %s", (s) => expect(umkmReserved.test(s)).toBe(false));
+
+  const fps = "kbli-2025-fnb-personal-services-bali-2026";
+  it.each(locales)("%s states the PMA rule from the data", (locale) => {
+    const raw = read("business", fps, locale);
+    expect(raw).not.toMatch(umkmReserved);
+    expect(raw).toMatch(
+      /^(?=.*Usaha Besar)(?=.*56101)(?=.*56102)(?=.*OSS).*$/m,
+    );
+  });
+
+  const lowerOrBetter =
+    /56103[^.\n]{0,80}(?:medium[- ]risk|risiko menengah|rischio medio|a medio rischio|risque moyen|средн[а-яё]* риск)|(?:better choice|pilihan yang lebih baik|scelta migliore|meilleur choix|лучшим выбором)|no advantage to registering|Tidak ada keuntungan dari mendaftarkan|Non esiste alcun vantaggio nel registrarsi|aucun avantage à s'enregistrer|Нет никаких преимуществ в регистрации|(?:additional|tambahan|aggiuntiva) LSPr|LSPr (?:additional|tambahan|aggiuntiva)|additional LSPr certification/i;
+  it.each([
+    "while 56103 (Kedai Makanan/Food Stall) is medium risk requiring additional LSPr certification.",
+    "the medium-risk classification makes 56101 the better choice for most formal restaurant concepts",
+    "not a food stall (56103, medium risk). Choosing 56103 unnecessarily subjects you",
+    "bukan kedai makanan (56103, risiko menengah)",
+    "Non esiste alcun vantaggio nel registrarsi con una classificazione di rischio più alta.",
+    "а не продуктовый ларек (56103, средний риск)",
+  ])("flags: %s", (s) => expect(lowerOrBetter.test(s)).toBe(true));
+  it.each([
+    "Medium-risk F&B businesses (56103 and 56210) submit a self-assessment",
+    "Codes: 56103, 56210.",
+    "(56103 in KBLI 2020, now 56102). The two codes cover different activities",
+    "| **56103** | Food Stall | Kedai Makanan | Sedang (Medium) | Yes | HSP, SLHS, LSPr |",
+  ])("spares: %s", (s) => expect(lowerOrBetter.test(s)).toBe(false));
+
+  const fnb = "kbli-2025-food-beverage-fnb";
+  it.each(locales)("%s never ranks 56101 against a 56103 stall", (locale) => {
+    const raw = read("business", fnb, locale);
+    expect(raw).not.toMatch(lowerOrBetter);
+    const maps = raw
+      .split("\n")
+      .filter((l) => /56103[^\n]{0,200}56102/.test(l));
+    expect(maps.length).toBeGreaterThanOrEqual(2);
+  });
+});
