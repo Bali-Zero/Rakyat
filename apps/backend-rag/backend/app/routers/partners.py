@@ -55,6 +55,27 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/partners", tags=["partners"])
 
 
+_MAX_PERCENTAGE = Decimal("100")
+# partners.default_commission_value is NUMERIC(14,4).
+_MAX_COMMISSION_VALUE = Decimal("9999999999.9999")
+
+
+def _commission_violation(kind: str | None, value: Decimal | None) -> str | None:
+    """Why this commission kind/value pair is out of range, or None when it is fine.
+
+    A percentage tops out at 100. When the kind is not known, the bound is the
+    largest value the column holds.
+    """
+    if value is None:
+        return None
+    if value < 0:
+        return "default_commission_value must not be negative"
+    ceiling = _MAX_PERCENTAGE if kind == "percentage" else _MAX_COMMISSION_VALUE
+    if value > ceiling:
+        return f"default_commission_value must be at most {ceiling}"
+    return None
+
+
 # ── Pydantic request models ──────────────────────────────────────────────────
 
 
@@ -87,6 +108,13 @@ class PartnerCreate(BaseModel):
     pdp_consent_version: str | None = None
     terms_version: str | None = None
 
+    @model_validator(mode="after")
+    def _bound_commission_value(self) -> PartnerCreate:
+        problem = _commission_violation(self.default_commission_type, self.default_commission_value)
+        if problem:
+            raise ValueError(problem)
+        return self
+
 
 # Every partner has a value in these: the columns that hold one for every row, the
 # language its mails are written in, and the versions of what it consented to.
@@ -102,10 +130,6 @@ _PARTNER_FIELDS_NEVER_EMPTIED = (
     "pdp_consent_version",
     "terms_version",
 )
-
-_MAX_PERCENTAGE = Decimal("100")
-# partners.default_commission_value is NUMERIC(14,4).
-_MAX_COMMISSION_VALUE = Decimal("9999999999.9999")
 
 
 class PartnerUpdate(BaseModel):
@@ -148,20 +172,11 @@ class PartnerUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _bound_commission_value(self) -> PartnerUpdate:
-        value = self.default_commission_value
-        if value is None:
-            return self
-        if value < 0:
-            raise ValueError("default_commission_value must not be negative")
-        # A percentage tops out at 100. When the kind is not part of this
-        # request, the bound is the largest value the column holds.
-        ceiling = (
-            _MAX_PERCENTAGE
-            if self.default_commission_type == "percentage"
-            else _MAX_COMMISSION_VALUE
-        )
-        if value > ceiling:
-            raise ValueError(f"default_commission_value must be at most {ceiling}")
+        # When the kind is not part of this request, the update route checks the
+        # value against the stored kind (see update_partner).
+        problem = _commission_violation(self.default_commission_type, self.default_commission_value)
+        if problem:
+            raise ValueError(problem)
         return self
 
 
@@ -635,6 +650,21 @@ async def update_partner(
             svc = PartnersService(conn)
             # A field that was not sent is left as it is; one sent as null is emptied.
             fields = body.model_dump(exclude_unset=True)
+            # A request that changes only one of kind/value is bounded against the
+            # stored other half, so the pair that lands is never out of range.
+            if ("default_commission_type" in fields) != ("default_commission_value" in fields):
+                current = await verify_partner_access_with_role(
+                    svc,
+                    str(user["user_id"]),
+                    user.get("role"),
+                    partner_id,
+                )
+                problem = _commission_violation(
+                    fields.get("default_commission_type", current.default_commission_type),
+                    fields.get("default_commission_value", current.default_commission_value),
+                )
+                if problem:
+                    raise HTTPException(status_code=422, detail=problem)
             # The change and its audit row are written together or not at all.
             async with conn.transaction():
                 # CATA-5: actor_user is team_members.id string — no UUID wrapping
