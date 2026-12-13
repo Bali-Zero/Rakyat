@@ -1109,6 +1109,72 @@ async def test_reconciliation_still_expires_an_order_the_provider_confirms_unpai
     assert journal_count == 0
 
 
+async def _snap_404_order(pool, repository, *, n: int, expired_ago: timedelta) -> str:
+    key_digest = scoped_key_sha256(
+        actor=f"actor-s404-{n}", operation="createOrderFromCheck", raw_key=f"idem-key-s404-{n:04d}"
+    )
+    result_id = f"result-s404-{n:010d}"
+    payload_digest = canonical_payload_sha256({"result_id": result_id, "applicant": {"e": n}})
+    body, _ = await repository.create_order_and_checkout(
+        result_id=result_id,
+        applicant=_applicant(),
+        review_confirmed=True,
+        idempotency_key_sha256=key_digest,
+        canonical_payload_sha256=payload_digest,
+    )
+    order_id = body["order_id"]
+    await pool.execute(
+        "UPDATE garuda_orders SET checkout_expires_at = now() - $2::interval WHERE order_id = $1",
+        order_id,
+        expired_ago,
+    )
+    repository._provider.charge_confirmation_override = ChargeConfirmation(
+        confirmed_unpaid=False,
+        provider_charge_id=None,
+        provider_status="not_found",
+        unpaid_once_checkout_expired=True,
+    )
+    return order_id
+
+
+@pytest.mark.asyncio
+async def test_snap_404_past_window_and_grace_expires_the_order_without_a_late_case(
+    pool, repository
+):
+    order_id = await _snap_404_order(pool, repository, n=1, expired_ago=timedelta(hours=1))
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    summary = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert summary.expired == 1
+    assert summary.late_cases_opened == 0
+
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert state == "expired"
+    assert late_open is False
+
+
+@pytest.mark.asyncio
+async def test_snap_404_inside_the_grace_margin_waits_for_the_next_sweep(pool, repository):
+    order_id = await _snap_404_order(pool, repository, n=2, expired_ago=timedelta(minutes=1))
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    summary = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert summary.expired == 0
+    assert summary.late_cases_opened == 0
+
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert state == "awaiting_payment"
+    assert late_open is False
+    # (c) a not-confirmed answer WITHOUT the flag still opens the late case:
+    # pinned by test_op_f08_opens_a_late_case_when_reconciliation_finds_a_charge_and_no_webhook_ever_came.
+
+
 @pytest.mark.asyncio
 async def test_op_f08_does_not_open_a_case_on_an_order_the_webhook_already_paid(pool, repository):
     """Guilt test for the `state = 'awaiting_payment'` predicate (Codex

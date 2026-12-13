@@ -23,8 +23,10 @@ REVISE on v1) forced, each verified against Midtrans' official docs:
   Midtrans retries any non-2xx, and every VA/QRIS checkout emits a
   pending notification first — 422 there is a retry storm by design.
 * Snap creates no transaction until the buyer picks a method, so
-  the Status API 404s while the page is still payable: 404 is
-  confirmed-unpaid ONLY after the checkout expiry recorded here.
+  the Status API 404s while the page is still payable: a 404 is
+  reported with `unpaid_once_checkout_expired`; the repository
+  expires the order only once its own recorded checkout expiry (+
+  grace) has passed, judged in SQL on the database clock.
 * API refunds do NOT support bank transfer/VA (official Refund
   doc: credit_card, e-wallets, QRIS, kredivo, akulaku only). VA
   refunds run the staff manual-disbursement path: `refund` raises
@@ -457,15 +459,18 @@ class MidtransPaymentProvider:
         status = str(tx_status) if tx_status is not None else None
         charge_id = body.get("transaction_id")
         if http_status == 404:
-            # Snap 404 = the buyer has not chosen a method yet; the
-            # page may still be payable. NEVER confirmed-unpaid from
-            # here: an in-process expiry record would flip the answer
-            # across a restart (gate finding). OP-04 then opens a
-            # late case instead of expiring — the safe direction.
+            # Snap 404 = no transaction exists (the buyer never chose a
+            # method). Never confirmed-unpaid from here: the adapter
+            # keeps no expiry memory (it would flip across a restart).
+            # It flags the answer instead; the repository expires the
+            # order only when the order row's checkout_expires_at (+
+            # grace) has passed on the database clock, else it waits
+            # for the next sweep.
             return ChargeConfirmation(
                 confirmed_unpaid=False,
                 provider_charge_id=None,
                 provider_status="not_found",
+                unpaid_once_checkout_expired=True,
             )
         return ChargeConfirmation(
             confirmed_unpaid=status in _STATUSES_WITH_NO_ACCEPTED_CHARGE,
