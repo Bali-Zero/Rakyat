@@ -141,8 +141,18 @@ interface ApproveResponse {
 /** Mirrors backend DELIVERY_FAILED_STATUS (intake_review.py). */
 const DELIVERY_FAILED_STATUS = "committed_local_delivery_failed";
 
-/** Above the backend's delivery budget (60 s per push + one retry, crm_push.py). */
-const APPROVE_TIMEOUT_MS = 150_000;
+/**
+ * Above the backend's delivery budget: a client document makes two pushes
+ * (upsert-by-phone, then upload), each up to 60 s + a wait of at most 5 s + one
+ * 60 s retry (crm_push.py), about 250 s. Kept under the 300 s maxDuration of the
+ * /api proxy (app/api/[...path]/route.ts).
+ */
+const APPROVE_TIMEOUT_MS = 280_000;
+
+/** No HTTP answer, a client timeout or a 5xx: the write may have happened. */
+function isUnknownOutcome(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+}
 
 const CREATED_CLIENT_KEY = "review:created-client:";
 const CREATE_UNKNOWN_KEY = "review:create-unknown:";
@@ -954,11 +964,13 @@ export default function ReviewPage() {
           );
         } else {
           setError(
-            afterCreate
-              ? failMsg(
-                  "the document was not filed. Press Approve to retry: it files to the created client, no second client is made.",
-                )
-              : `Action "${action}" failed. Please retry.`,
+            afterCreate && isUnknownOutcome(e)
+              ? "Client created; filing not confirmed: no answer arrived. Press Approve: it files to the created client (no second client is made), or tells you the document is already filed."
+              : afterCreate
+                ? failMsg(
+                    "the document was not filed. Press Approve to retry: it files to the created client, no second client is made.",
+                  )
+                : `Action "${action}" failed. Please retry.`,
           );
           logger.error(
             "review decide failed",
@@ -1002,12 +1014,19 @@ export default function ReviewPage() {
       );
       return;
     }
-    if (createUnknown && !getCreatedClient(detail.proposal_id)) return;
+    // Read at click time: another tab may have a create in flight or lost.
+    if (
+      !getCreatedClient(detail.proposal_id) &&
+      (createUnknown || hasCreateUnknown(detail.proposal_id))
+    ) {
+      setCreateUnknown(true);
+      return;
+    }
     setCreateBusy(true);
     setError(null);
     setNotice(null);
     setNoticeWarn(false);
-    let createAttempted = false;
+    let createPending = false;
     try {
       // A previous attempt already created the client for THIS document and
       // only the filing failed: file to it, never create a second one.
@@ -1048,8 +1067,12 @@ export default function ReviewPage() {
       if (warnedCompany !== null && warnedCompany === payload.company_name) {
         payload.allow_duplicate_company_name = true;
       }
-      createAttempted = true;
+      // Written BEFORE the call: a tab closed mid-create, or a second tab,
+      // finds the marker instead of a create form.
+      markCreateUnknown(detail.proposal_id);
+      createPending = true;
       const created = await api.crm.createClient(payload, user.email);
+      createPending = false;
       const newClient: EntityCandidate = {
         client_id: created.id,
         full_name: created.full_name,
@@ -1059,6 +1082,7 @@ export default function ReviewPage() {
         assigned_to: created.assigned_to ?? user.email,
       };
       rememberCreatedClient(detail.proposal_id, newClient);
+      clearCreateUnknown(detail.proposal_id);
       setCreatedForDoc(true);
       setSelectedClient(newClient);
       setSelectedPracticeId("");
@@ -1074,16 +1098,15 @@ export default function ReviewPage() {
     } catch (e) {
       const nameWarning = duplicateCompanyNameWarning(e);
       if (nameWarning) {
+        if (createPending) clearCreateUnknown(detail.proposal_id);
         setWarnedCompany((createForm.company_name ?? "").trim());
         setError(nameWarning);
         return;
       }
       // No HTTP answer, a timeout or a 5xx: the client may already exist, so
-      // never invite a blind retry. A clear 4xx refusal keeps the plain message.
-      const unknownOutcome =
-        createAttempted &&
-        (!(e instanceof ApiError) || e.status === 0 || e.status >= 500);
-      if (unknownOutcome) {
+      // never invite a blind retry; the marker written before the call stays.
+      // A clear 4xx refusal drops it and keeps the plain message.
+      if (createPending && isUnknownOutcome(e)) {
         markCreateUnknown(detail.proposal_id);
         setCreateUnknown(true);
         setError(null);
@@ -1094,6 +1117,7 @@ export default function ReviewPage() {
         );
         return;
       }
+      if (createPending) clearCreateUnknown(detail.proposal_id);
       setError("Could not create the client. Please retry.");
       logger.error(
         "review create-client failed",
@@ -1112,6 +1136,7 @@ export default function ReviewPage() {
     fieldEdits,
     getCreatedClient,
     rememberCreatedClient,
+    clearCreateUnknown,
     createUnknown,
   ]);
 

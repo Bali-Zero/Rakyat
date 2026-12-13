@@ -245,7 +245,7 @@ describe("ReviewPage approve (decide)", () => {
     let calls = 0;
     approveImpl = async () => {
       calls += 1;
-      if (calls === 1) throw new Error("boom");
+      if (calls === 1) throw new ApiError("boom", 422);
       return {
         proposal_id: 1,
         dry_run: false,
@@ -386,7 +386,33 @@ describe("ReviewPage approve (decide)", () => {
     const call = apiMock.post.mock.calls.find((c: unknown[]) =>
       String(c[0]).endsWith("/approve"),
     )!;
-    expect(call[2]).toBeGreaterThanOrEqual(120_000);
+    // Two pushes of up to 60 + 5 + 60 s each, under the 300 s proxy maxDuration.
+    expect(call[2]).toBeGreaterThanOrEqual(250_000);
+    expect(call[2]).toBeLessThan(300_000);
+  });
+
+  it("(g2) a timeout on approve after the create says the filing is not confirmed, never 'not filed', and the retry files to the same client", async () => {
+    let calls = 0;
+    approveImpl = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("Request timeout");
+      return {
+        proposal_id: 1,
+        dry_run: false,
+        outcome: "committed",
+        status: "routed",
+      };
+    };
+    await openDetail();
+    await createFromSecondaryLink();
+    expect(
+      await screen.findByText(/Client created; filing not confirmed/),
+    ).toBeVisible();
+    expect(screen.queryByText(/was not filed/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveCalls()).toHaveLength(2));
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+    expect(approveCalls()[1].client_id).toBe(999);
   });
 
   it("(D1) a second tab (fresh render sharing only localStorage) reuses the created client", async () => {
@@ -543,5 +569,84 @@ describe("ReviewPage approve (decide)", () => {
       screen.queryByText(/A client was already created/),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(UNKNOWN_SENTENCE)).not.toBeInTheDocument();
+  });
+
+  it("(W1) the marker is written before the create call: a tab closed mid-create reopens with create disabled", async () => {
+    createClientMock.mockReturnValue(new Promise(() => {}));
+    await openNoCandidateAndCreate();
+    await waitFor(() => expect(createClientMock).toHaveBeenCalledTimes(1));
+    expect(
+      window.localStorage.getItem("review:create-unknown:1"),
+    ).not.toBeNull();
+    cleanup();
+    window.sessionStorage.clear();
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    expect(await screen.findByText(UNKNOWN_SENTENCE)).toBeVisible();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeDisabled();
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(W2) a create that answers replaces the marker with the created-client record", async () => {
+    approveImpl = async () => ({
+      proposal_id: 1,
+      status: "review_claimed",
+      outcome: "committed",
+      dry_run: true,
+    });
+    createClientMock.mockResolvedValue({
+      id: 999,
+      full_name: "New Client",
+      assigned_to: "staff@example.test",
+    });
+    await openNoCandidateAndCreate();
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(window.localStorage.getItem("review:create-unknown:1")).toBeNull();
+    expect(window.localStorage.getItem("review:created-client:1")).toBe(
+      JSON.stringify({ client_id: 999, full_name: "New Client" }),
+    );
+  });
+
+  it("(W3) a tab opened before another tab's create reads the marker at click time and does not create", async () => {
+    detailBody = NO_CANDIDATE_DETAIL;
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    const create = await screen.findByRole("button", { name: CREATE_NAME });
+    await waitFor(() => expect(create).toBeEnabled());
+    window.localStorage.setItem("review:create-unknown:1", "1");
+    fireEvent.click(create);
+    expect(await screen.findByText(UNKNOWN_SENTENCE)).toBeVisible();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeDisabled();
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("(W4) a duplicate-company warning drops the marker, so the confirming second press creates", async () => {
+    createClientMock
+      .mockRejectedValueOnce({
+        data: {
+          detail: {
+            error: "possible_duplicate_company_name",
+            message: "A company with this name exists.",
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        id: 999,
+        full_name: "New Client",
+        assigned_to: "staff@example.test",
+      });
+    await openNoCandidateAndCreate();
+    expect(
+      await screen.findByText(/Submit again to create it anyway\./),
+    ).toBeVisible();
+    expect(window.localStorage.getItem("review:create-unknown:1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: CREATE_NAME }));
+    await waitFor(() => expect(createClientMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(approveCalls()[0].client_id).toBe(999);
   });
 });
