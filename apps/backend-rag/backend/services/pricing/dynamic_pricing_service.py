@@ -33,13 +33,16 @@ _START = r"(?<![A-Za-z])"  # token starts here
 
 
 def parse_localized_number(raw: str) -> float:
-    """Read a figure by locale: the last of "." and "," is the decimal mark when both occur,
-    several of one kind are thousands marks, a single one followed by exactly 3 digits is a
-    thousands mark and followed by any other count a decimal mark. A shape this rule cannot
-    read ("1.234,567.89") raises ValueError, and the caller skips that figure."""
+    """Read a figure by locale. A mark followed by exactly 3 digits at the end groups thousands
+    ("Rp 1,500.000" is 1,500,000; "Rp 1.500" is 1,500). Otherwise the last of "." and "," is
+    the decimal mark when both occur, several of one kind are thousands marks, and a single
+    one is a decimal mark. A shape this rule cannot read ("1.234,567.89") raises ValueError,
+    and the caller skips that figure."""
     dots, commas = raw.count("."), raw.count(",")
     if dots and commas:
         decimal = "." if raw.rfind(".") > raw.rfind(",") else ","
+        if len(raw.rsplit(decimal, 1)[1]) == 3:
+            decimal = None
     elif dots + commas == 1:
         mark = "." if dots else ","
         decimal = mark if len(raw.split(mark)[1]) != 3 else None

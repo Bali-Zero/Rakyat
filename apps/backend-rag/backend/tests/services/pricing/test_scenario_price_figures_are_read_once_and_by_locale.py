@@ -37,6 +37,9 @@ def service() -> DynamicPricingService:
         ("Masa tinggal 1 tahun: Rp.7.000.000,-", [7_000_000]),
         ("Fee Rp.5.000 total", [5_000]),
         ("Fee Rp. 5.000 total", []),
+        # Mixed marks with three digits at the end group thousands (visa D7, PPh brackets).
+        ("Biaya visa Rp 1,500.000", [1_500_000]),
+        ("Lapisan Rp 250.000,000", [250_000_000]),
         # A plural or suffixed multiplier still multiplies.
         ("Fee Rp 5 jutaan total", [5_000_000]),
         ("Fee Rp 500 ribuan total", [500_000]),
@@ -61,6 +64,8 @@ def test_figures(service: DynamicPricingService, text: str, expected: list[float
         ("1,234.56", 1234.56),
         ("2023", 2023),
         ("10.0000", 10.0),
+        ("1,500.000", 1_500_000),
+        ("1.234,567", 1_234_567),
     ],
 )
 def test_parse_localized_number(raw: str, value: float) -> None:
