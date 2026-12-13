@@ -6,6 +6,8 @@ property accessors used by the router.
 
 from __future__ import annotations
 
+import pytest
+
 from backend.services.visa_check import match_tree
 from backend.services.visa_check.catalogue import VISA_META, VisaType
 from backend.services.visa_check.match_tree import (
@@ -206,6 +208,47 @@ class TestSimpleBranches:
 
     def test_student_is_E30A(self):
         assert _call(purpose=Purpose.STUDENT).recommended_visa is VisaType.E30A
+
+
+class TestLongStayCoverage:
+    """When no visa covers the planned stay, scores tie: prefer the longer cover."""
+
+    @pytest.mark.parametrize("months", [25, 36, 60])
+    def test_work_employee_multi_year_stay_recommends_e23(self, months):
+        r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=months)
+        assert r.recommended_visa is VisaType.E23
+        assert r.ranking[0].visa is VisaType.E23
+        assert "Max stay 90 days" not in r.reason
+
+    @pytest.mark.parametrize("months", [25, 36, 60])
+    def test_student_multi_year_stay_recommends_e30a(self, months):
+        r = _call(purpose=Purpose.STUDENT, duration_months=months)
+        assert r.recommended_visa is VisaType.E30A
+        assert r.ranking[0].visa is VisaType.E30A
+
+    def test_twelve_month_stays_unchanged(self):
+        work = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=12)
+        assert work.ranking[0].visa is VisaType.E23
+        student = _call(purpose=Purpose.STUDENT, duration_months=12)
+        assert student.ranking[0].visa is VisaType.E30A
+
+    def test_tied_scores_order_by_covered_days_then_code(self):
+        r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=36)
+        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18, VisaType.C22A]
+
+    def test_long_tourism_nothing_fits_prefers_longest_stay(self):
+        # recommend_visa refers a 12-month tourist plan, so rank directly.
+        ranking = match_tree._rank_for_purpose(Purpose.LONG_TOURISM, 12, BudgetBand.MID_50_500M, 4)
+        assert ranking[0].visa is not VisaType.B1
+
+        def covered(visa):
+            meta = VISA_META[visa]
+            total = meta.duration_days + meta.extensions[0] * meta.extensions[1]
+            return min(total, 12 * 30)
+
+        for first, second in zip(ranking, ranking[1:], strict=False):
+            if first.score == second.score:
+                assert covered(first.visa) >= covered(second.visa)
 
 
 class TestPreArrivalSteps:
