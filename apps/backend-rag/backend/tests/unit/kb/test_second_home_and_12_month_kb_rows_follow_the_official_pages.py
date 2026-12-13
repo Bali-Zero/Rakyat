@@ -46,6 +46,7 @@ E33_PAGES = {
     "E33C": "8712f82e-20261013T231105Z.txt",
     "E33E": "a5785df8-20261013T231105Z.txt",
 }
+E33G_PAGE = "36b1e6a4-20261013T231107Z.txt"
 VISA_VALIDITY = "Masa berlaku visa adalah 90 hari sejak diterbitkan"
 TEN_YEAR_TOTAL = (
     "Izin Tinggal ini dapat diperpanjang dengan ketentuan keseluruhan Izin Tinggal "
@@ -197,3 +198,41 @@ def test_e32d_is_a_one_year_repatriation_stay_without_an_invented_total_cap():
     assert metadata.get("stay_max_total_days") is None
     assert "- **Max total stay (cumulative)**:" not in stay_section
     assert "5 or 10 years" not in stay_section
+
+
+def test_e33g_saved_page_and_row_state_the_one_year_stay_and_six_year_total():
+    page = (PAGES / E33G_PAGE).read_text(encoding="utf-8")
+    rule = ENRICH.RULES["E33G"]
+
+    assert "Anda dapat tinggal di Indonesia selama 1 tahun" in page
+    assert rule.initial_days == 365
+    assert rule.max_total_days == 2190
+
+
+def test_e33g_stay_section_describes_the_total_cap_without_an_extension_count():
+    stay_section = ENRICH.build_stay_section(ENRICH.RULES["E33G"])
+
+    assert "2190 days (6 years)" in stay_section
+    assert "up to 1 year" in stay_section
+    assert "730" not in stay_section
+    assert "Max extensions" not in stay_section
+    assert "renewable once" not in stay_section
+
+
+def test_e33g_notes_and_legal_basis_state_the_article_based_kitap_limit():
+    rule = ENRICH.RULES["E33G"]
+
+    assert "Pasal 113(1)" in rule.notes
+    assert "Pasal 173" in rule.notes
+    assert "Pasal 113(1)" in rule.legal_basis
+    assert "Pasal 173" in rule.legal_basis
+    for obsolete in ("Max 2 years", "After 2 years", "E28A"):
+        assert obsolete not in rule.notes
+        assert obsolete not in rule.legal_basis
+
+
+def test_e33g_metadata_omits_an_invented_zero_extension_count():
+    metadata = ENRICH.build_metadata({}, ENRICH.RULES["E33G"])
+
+    assert metadata["stay_max_total_days"] == 2190
+    assert "stay_max_extensions" not in metadata
