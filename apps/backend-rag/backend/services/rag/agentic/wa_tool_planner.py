@@ -16,7 +16,7 @@ from backend.core import score_provenance
 from backend.services.integrations.wa_identity import discovery_language
 from backend.services.misc.pricing_intent import has_pricing_intent
 from backend.services.rag.agentic import wa_package_builder as builder
-from backend.services.rag.agentic.query_plan import QueryDomain, QueryPlan
+from backend.services.rag.agentic.query_plan import QueryPlan
 from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_dlp import redact_package_fields
 from backend.services.rag.agentic.wa_sources import requested_code
@@ -74,11 +74,12 @@ _INSTRUCTIONS = (
 def planning_input(
     query: str, history: list[dict[str, str]], plan: QueryPlan
 ) -> dict[str, Any] | None:
+    domain = builder.effective_domain(query, plan)
     if (
         os.getenv("WA_MODEL_TOOLS_ENABLED", "true").strip().lower() not in {"true", "1", "on"}
         or len(history) < 2
         or not 2 <= len(query.strip()) <= 320
-        or builder.effective_domain(query, plan) != QueryDomain.GENERAL
+        or domain not in builder.PUBLIC_TOOL_DOMAINS
         or plan.entities
         or has_pricing_intent(query)
         or requested_code(query)
@@ -114,7 +115,10 @@ def planning_input(
                     _SPECIALIST[_TOPICS[subject]],
                     "legal_unified_hybrid",
                 ]
-    if not subjects:
+    # A keyword like "company" may refer to the employer in a visa
+    # discussion. If the named subjects already match the primary search,
+    # there is no competing context for the model to resolve.
+    if not any(_TOPICS[subject] != domain.value for subject in subjects):
         return None
     return {
         "subjects": subjects,

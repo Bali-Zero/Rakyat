@@ -622,6 +622,19 @@ def effective_domain(query: str, plan: QueryPlan) -> QueryDomain:
     return plan.domain
 
 
+# A keyword alone can describe a secondary aspect of a different
+# service. Pricing, classification codes and news retain their own routes.
+PUBLIC_TOOL_DOMAINS = frozenset(
+    {
+        QueryDomain.GENERAL,
+        QueryDomain.VISA,
+        QueryDomain.COMPANY,
+        QueryDomain.PROPERTY,
+        QueryDomain.TAX,
+    }
+)
+
+
 @dataclass(frozen=True)
 class PublicEvidence:
     domain: QueryDomain
@@ -887,7 +900,7 @@ def seal_evidence(
         additional
         and conversation_style
         and dlp
-        and sources.domain == QueryDomain.GENERAL
+        and sources.domain in PUBLIC_TOOL_DOMAINS
         and not sources.code_missing
         and not catalogue_query(user_query)
     ):
