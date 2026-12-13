@@ -622,6 +622,13 @@ def effective_domain(query: str, plan: QueryPlan) -> QueryDomain:
     return plan.domain
 
 
+@dataclass(frozen=True)
+class PublicEvidence:
+    domain: QueryDomain
+    chunks: list[dict[str, Any]]
+    code_missing: bool
+
+
 async def build_context_package(
     *,
     query: str,
@@ -700,6 +707,34 @@ async def build_context_package(
             distinct redacted values) — fail-closed, never a partially
             redacted package (spec G-P3 rule 7).
     """
+    sources = await collect_evidence(
+        query=query,
+        history=history,
+        retriever=retriever,
+        curated_qa_block=curated_qa_block,
+        dlp=dlp,
+        conversation_style=conversation_style,
+    )
+    return seal_evidence(
+        sources,
+        user_query=query,
+        history=history,
+        thread_epoch=thread_epoch,
+        dlp=dlp,
+        conversation_style=conversation_style,
+    )
+
+
+async def collect_evidence(
+    *,
+    query: str,
+    history: list[dict[str, str]],
+    retriever: Any,
+    curated_qa_block: str,
+    dlp: bool,
+    conversation_style: str | None,
+) -> PublicEvidence:
+    """Collect the original sources independently of any channel-level tool plan."""
     if match_greeting(query) is not None:
         raise PackageUnbuildable(reason="greeting_domain")
     if match_human_request(query) is not None:
@@ -833,10 +868,38 @@ async def build_context_package(
             if eligible:
                 chunks.append(max(eligible, key=lambda c: (float(c["score"]), c["text"])))
 
-    chunks = _cap_chunks(chunks)
+    return PublicEvidence(plan.domain, _cap_chunks(chunks), code_missing)
 
+
+def seal_evidence(
+    sources: PublicEvidence,
+    *,
+    user_query: str,
+    history: list[dict[str, str]],
+    thread_epoch: int,
+    dlp: bool,
+    conversation_style: str | None,
+    additional: list[dict[str, Any]] | None = None,
+) -> ContextPackage:
+    """Keep primary results first. All evidence must go through the same DLP, scoring and hash."""
+    chunks = list(sources.chunks)
+    if (
+        additional
+        and conversation_style
+        and dlp
+        and sources.domain == QueryDomain.GENERAL
+        and not sources.code_missing
+        and not catalogue_query(user_query)
+    ):
+        seen = {c["text"] for c in chunks}
+        for hit in _cap_chunks(additional):
+            if len(chunks) >= _MAX_CHUNKS:
+                break
+            if hit["text"] not in seen:
+                chunks.append(hit)
+                seen.add(hit["text"])
     pricing_block: dict[str, Any] | None = None
-    if not code_missing and (price_query := catalogue_query(user_query)):
+    if not sources.code_missing and (price_query := catalogue_query(user_query)):
         pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(price_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
@@ -934,7 +997,7 @@ async def build_context_package(
     evidence_inputs: dict[str, Any] = {
         "evidence_score": evidence_score,
         "context_length": len(chunks),
-        "domain": plan.domain.value,
+        "domain": sources.domain.value,
         "label_threshold": abstain_policy.label_threshold,
         "abstain": abstain_policy.label_abstains(evidence_score),
         # Kimi-7 (MINOR): inside the hash domain by design — a future
