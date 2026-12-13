@@ -358,11 +358,22 @@ _OWN_INDEX = {
 # request. Only treat a negative about the permit itself as a rejection.
 _NO_PERMIT = re.compile(
     r"\b(?:non (?:hai bisogno|(?:ti )?serve|occorre|è necessario)|niente|senza|"
-    r"no|not|without|don['’]t need|do not need|bukan|tanpa|tidak (?:perlu|membutuhkan|memerlukan))"
-    r"\s+(?:(?:del|di|il|un|a|the)\s+){0,2}K?ITAS\b"
+    r"no|not|without|do(?:es)?(?:n['’]t| not) need|bukan|tanpa|tidak (?:perlu|membutuhkan|memerlukan))"
+    r"\s+(?:(?:del|di|il|un|a|the)\s+){0,2}(?:l['’])?K?ITAS\b"
     r"|\bK?ITAS[\s,.:?!*]+(?:non (?:è |ti |mi )?(?:necessario|richiesto|"
-    r"(?:serve|occorre)(?=\s*(?:$|[,.!?;:])))|"
+    r"(?:serve|occorre)(?=\s*(?:$|[,.!?;:]|per\b)))|"
     r"is(?:n['’]t| not) (?:required|needed|necessary)|tidak (?:diperlukan|perlu))\b",
+    re.I,
+)
+# The contrast can be between the applicant and sponsor inside the same
+# checklist. Remove only that connective, never a subsequent transition.
+_SPONSOR_CONTRAST = re.compile(
+    r"\b((?:sponsor|azienda|società|datore di lavoro)\s+(?:servono|occorrono|sono richiesti))"
+    r"\s+invece(?=\s+(?:(?:i|gli|dei|degli)\s+)?(?:documenti|allegati)\b)",
+    re.I,
+)
+_SPONSOR_FILES = re.compile(
+    r"\b(?:sponsor|datore di lavoro|employer|penjamin)\b[^.!?;\n]{0,100}\b(?:NIB|RPTKA)\b",
     re.I,
 )
 
@@ -373,7 +384,7 @@ def _changes_service(reply: str, purpose: str) -> bool:
     checked = _OWN_INDEX[purpose].sub("", reply)
     return bool(
         _NO_PERMIT.search(reply)
-        or _SWITCH.search(reply)
+        or _SWITCH.search(_SPONSOR_CONTRAST.sub(r"\1", reply))
         or _COMPARE.search(reply)
         or _OTHER.search(checked)
         or re.search(r"\b(?:oppure|o|atau|or)\b[^.!?;\n]{0,45}\b(?:PT\s+PMA|NPWP)\b", reply, re.I)
@@ -428,8 +439,12 @@ def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
         # even when an answer uses ITAS or describes the permit in prose.
         content = reply.partition("📜")[0].rstrip()
         offered = any(content.endswith(options[active[0]]) for options in _SUGGEST.values())
+        # A sponsor checklist may have been sent without an offer, for
+        # example when it already asks a question. It can confirm an
+        # existing paperwork turn but cannot establish a purpose alone.
+        checklist = active[0] == 1 and _SPONSOR_FILES.search(content)
         if _changes_service(reply, active[1]) or (
-            not offered and not re.search(r"\bK?ITAS\b", reply, re.I)
+            not offered and not checklist and not re.search(r"\bK?ITAS\b", reply, re.I)
         ):
             active = None
     return active

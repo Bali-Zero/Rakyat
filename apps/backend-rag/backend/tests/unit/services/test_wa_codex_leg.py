@@ -596,6 +596,9 @@ def test_confirmed_purpose_survives_its_own_index_and_caution(selection, reply, 
         "Il KITAS non è necessario.",
         "A KITAS isn't required.",
         "KITAS tidak diperlukan.",
+        "Il KITAS non ti serve per questa attività.",
+        "Non ti serve l’ITAS.",
+        "The applicant doesn't need a KITAS.",
         "Per il KITAS passiamo all'E33G.",
         "Il KITAS è diverso dal KITAP.",
         "Ti serve il KITAS oppure vuoi aprire una PT PMA?",
@@ -608,6 +611,66 @@ def test_direct_rejection_and_product_changes_disable_inference(reply):
     history = _pair(_KITAS_OPEN, opener) + _pair("investimento", reply)
     question = "mentre per lavoro?"
     assert resolve_turn(question, history) == (None, question)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Dall’azienda sponsor servono invece documenti societari (atto e NIB) e RPTKA.",
+        "Per l'azienda occorrono invece gli allegati dello sponsor, compreso il NIB.",
+        "Il datore di lavoro presenta RPTKA e NIB. Hai il passaporto?",
+        "Il datore di lavoro presenta il contratto. Verifica il ruolo.",
+    ],
+)
+async def test_sponsor_paperwork_after_a_switch_keeps_the_timing_request(answer):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+    from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
+
+    change = "mentre per lavoro?"
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("investimento", "Investor KITAS E28A.")
+    history += _pair(change, get_localized_stub("abstain", "ENGLISH"))
+    history += _pair(change, "Il KITAS di lavoro richiede lo sponsor.")
+    _, request = resolve_turn("documenti", history)
+    result = await finalize_wa_answer(
+        data={"answer": answer + "\n\n📜 Source: example", "abstain": False},
+        query=request,
+        thread_id=1,
+        tell_a_human=AsyncMock(),
+        provider="codex",
+        price_sources=[],
+        secret_scan=True,
+    )
+    assert result.text.endswith("📜 Source: example")
+    assert result.text.count("«tempi»") == (0 if "?" in answer else 1)
+    expected = (None, "Quanto tempo ci vuole per ottenere il KITAS per lavoro?")
+    assert resolve_turn("tempi", history + _pair("documenti", result.text)) == expected
+    if "NIB" in answer:
+        # A previously sent checklist may not have a continuation.
+        assert resolve_turn("tempi", history + _pair("documenti", answer)) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "Ora passiamo al NIB.",
+        "Parliamo invece della PT PMA.",
+        "Vuoi il KITAS oppure l'NPWP?",
+        "Passiamo all'E33G.",
+        "Non ti serve l'ITAS.",
+    ],
+)
+def test_a_second_switch_after_sponsor_paperwork_still_wins(change):
+    from backend.services.integrations.wa_dialogue import next_step, resolve_turn
+
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("lavoro", "KITAS di lavoro.")
+    _, request = resolve_turn("documenti", history)
+    answer = "Dallo sponsor servono invece i documenti societari e il NIB. " + change
+    assert next_step(request, uncertain=False, answer=answer) is None
+    assert resolve_turn("tempi", history + _pair("documenti", answer)) == (None, "tempi")
 
 
 @pytest.mark.asyncio
