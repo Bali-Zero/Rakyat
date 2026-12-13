@@ -89,3 +89,37 @@ describe("KBLI 2025 five-digit total follows the dataset (1,559, about 1,560)", 
     expect(raw).toMatch(rightAbout);
   });
 });
+
+// great-transition: the count went DOWN (1789 distinct KBLI 2020 ancestor
+// codes in data[].bps_2020_ancestors.codes against 1559 in 2025), so the
+// sentence that states the 2025 total must not say granularity "increased".
+const growth =
+  /\b(?:has also increased|also increased|increased)\b|meningkat|aumentato|возросла/iu;
+const stating = new RegExp(`${num("1560")}`);
+const countSentences = (raw: string) =>
+  raw.split(/(?<=\.)\s+/).filter((s) => stating.test(s) && /KBLI/.test(s));
+
+describe("great-transition does not call the lower five-digit count an increase", () => {
+  it.each([
+    "The granularity of the system has also increased, with 5-digit KBLI codes at about 1,560.",
+    "Granularitas sistem juga meningkat, dengan kode KBLI 5 digit sekitar 1.560.",
+    "È aumentato anche il livello di dettaglio: codici KBLI a 5 cifre circa 1.560.",
+    "Детализация системы также возросла: кодов KBLI около 1560.",
+  ])("rejects growth wording: %s", (sample) =>
+    expect(countSentences(sample).some((s) => growth.test(s))).toBe(true),
+  );
+  it.each([
+    "The five-digit level was reorganised rather than enlarged: KBLI 2025 has about 1,560 five-digit codes.",
+    "Visitor numbers increased to 1,560 last year.",
+  ])("spares: %s", (sample) =>
+    expect(countSentences(sample).some((s) => growth.test(s))).toBe(false),
+  );
+  it.each([".id", ".it", "", ".ru"])(
+    "great-transition%s count sentence has no growth wording",
+    (locale) => {
+      const found = countSentences(read("kbli-2025-great-transition", locale));
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.some((s) => growth.test(s))).toBe(false);
+    },
+  );
+});
