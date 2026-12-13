@@ -1753,16 +1753,16 @@ async def upload_document_base64(
                     )
 
             # After the commit, best effort: move the demoted files in Drive. A failure
-            # here is a label drift (the Drive poll re-derives it), never a failed upload.
+            # here is never a failed upload; it leaves the Drive folder behind the
+            # database label (the Drive poll skips file ids it already knows).
             for old_visa in demoted_visas:
-                if not old_visa["file_id"] or not visa_prev_folder_id:
+                if not old_visa["file_id"] or not visa_prev_folder_id or not visa_actual_folder_id:
                     continue
                 try:
                     await drive_service.move_file(
-                        user_email=current_user.get("email", ""),
                         file_id=old_visa["file_id"],
-                        new_parent_id=visa_prev_folder_id,
-                        old_parent_id=visa_actual_folder_id,
+                        from_parent_id=visa_actual_folder_id,
+                        to_parent_id=visa_prev_folder_id,
                     )
                 except Exception as e:
                     logger.warning(

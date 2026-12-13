@@ -6,10 +6,14 @@ live rows only; its Drive file moves after the commit, best effort.  A failed up
 a failed INSERT or a rolled-back transaction demotes nothing.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
+
+from backend.services.integrations.service_account_drive_service import (
+    ServiceAccountDriveService,
+)
 
 FILE_B64 = "ZmlsZQ=="  # b"file"
 NEW_ID = 900
@@ -137,7 +141,8 @@ def _pool(world, family=None):
 
 
 def _drive(world, upload_error=None, move_error=None):
-    drive = AsyncMock()
+    # Autospec: a call with a signature the real service does not have raises TypeError.
+    drive = create_autospec(ServiceAccountDriveService, instance=True)
     drive.get_file_metadata.return_value = {
         "id": "root",
         "name": "Root",
@@ -155,7 +160,7 @@ def _drive(world, upload_error=None, move_error=None):
             raise upload_error
         return {"id": "new-file", "webViewLink": "https://d/x"}
 
-    async def move(**kw):
+    async def move(file_id, from_parent_id, to_parent_id):
         world.events.append("move")
         if move_error:
             raise move_error
@@ -263,10 +268,11 @@ async def test_success_demotes_same_member_only_inside_the_transaction():
     ev = world.events
     assert ev.index("upload") < ev.index("begin") < ev.index("insert") < ev.index("demote")
     assert ev.index("demote") < ev.index("commit") < ev.index("move")
-    drive.move_file.assert_awaited_once()
-    kw = drive.move_file.await_args.kwargs
-    assert kw["file_id"] == "old-file-10"
-    assert kw["new_parent_id"] == "folder:Previous Visa"
+    drive.move_file.assert_awaited_once_with(
+        file_id="old-file-10",
+        from_parent_id="folder:Actual Visa",
+        to_parent_id="folder:Previous Visa",
+    )
 
 
 @pytest.mark.asyncio
