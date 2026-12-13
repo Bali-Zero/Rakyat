@@ -215,7 +215,7 @@ class TestApproversAreNotHrAdmins:
     async def test_financial_endpoints_refuse_an_approver(self, email: str) -> None:
         user = {"email": email, "role": "member"}
         for call in (
-            lambda: list_employees(current_user=user, db_pool=MagicMock()),
+            lambda: list_employees(include_inactive=False, current_user=user, db_pool=MagicMock()),
             lambda: list_payroll_periods(current_user=user, db_pool=MagicMock()),
         ):
             with pytest.raises(HTTPException) as exc:
@@ -239,14 +239,31 @@ class TestDirekturHrAdminEndpoints:
         service.list_employees = AsyncMock(return_value=[])
         with patch.object(hr_router, "_get_hr_service", return_value=service):
             out = await list_employees(
-                current_user={"email": ADIT, "role": "member"}, db_pool=MagicMock()
+                include_inactive=False,
+                current_user={"email": ADIT, "role": "member"},
+                db_pool=MagicMock(),
             )
         assert out["count"] == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flag", [False, True])
+    async def test_include_inactive_reaches_the_service(self, flag: bool) -> None:
+        service = AsyncMock()
+        service.list_employees = AsyncMock(return_value=[])
+        with patch.object(hr_router, "_get_hr_service", return_value=service):
+            await list_employees(
+                include_inactive=flag,
+                current_user={"email": ADIT, "role": "member"},
+                db_pool=MagicMock(),
+            )
+        service.list_employees.assert_awaited_once_with(include_inactive=flag)
 
     @pytest.mark.asyncio
     async def test_a_setup_member_is_still_refused(self) -> None:
         with pytest.raises(HTTPException) as exc:
             await list_employees(
-                current_user={"email": KRISNA, "role": "member"}, db_pool=MagicMock()
+                include_inactive=False,
+                current_user={"email": KRISNA, "role": "member"},
+                db_pool=MagicMock(),
             )
         assert exc.value.status_code == 403
