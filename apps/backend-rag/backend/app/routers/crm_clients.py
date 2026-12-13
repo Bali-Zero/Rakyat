@@ -2473,7 +2473,7 @@ def _exposed_client_fields_only(snapshot: Any) -> Any:
         except ValueError:
             return {}
     if not isinstance(snapshot, dict):
-        return snapshot
+        return {}
     exposed = ClientResponse.model_fields
     return {key: value for key, value in snapshot.items() if key in exposed}
 
@@ -2507,9 +2507,17 @@ async def get_client_audit_trail(
     try:
         async with db_pool.acquire() as conn:
             # RBAC: verify user has access to this specific client
-            await verify_client_access(
-                client_id, current_user, conn, allow_assigned=True, write=True
-            )
+            try:
+                await verify_client_access(
+                    client_id, current_user, conn, allow_assigned=True, write=True
+                )
+            except HTTPException as denial:
+                if denial.status_code == 403:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="You do not have access to this client's change history.",
+                    ) from denial
+                raise
 
             client = await conn.fetchrow(
                 "SELECT id, full_name, assigned_to FROM clients WHERE id = $1 AND deleted_at IS NULL",

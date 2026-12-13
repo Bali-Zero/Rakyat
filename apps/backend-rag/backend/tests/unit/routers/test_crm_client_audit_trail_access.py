@@ -4,6 +4,8 @@ the admin set are doubles; ``require_process_actor`` and ``verify_client_access`
 
 from unittest.mock import AsyncMock, MagicMock
 
+import json
+
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -50,6 +52,7 @@ def world(monkeypatch):
         ]
     )
     pool = MagicMock()
+    conn.pool = pool
     pool.acquire.return_value.__aenter__.return_value = conn
     trail = AsyncMock(return_value=[dict(entry) for entry in TRAIL])
     monkeypatch.setattr(module.audit_logger, "get_audit_trail", trail)
@@ -79,6 +82,8 @@ def test_api_key_caller_is_refused(world):
     state.update(user={"email": OWNER, "role": "consultant"}, auth="api_key")
     assert _get(client).status_code == 403
     trail.assert_not_awaited()
+    conn.pool.acquire.assert_not_called()
+    conn.fetchrow.assert_not_awaited()
 
 
 def test_monitoring_caller_is_refused(world):
@@ -86,13 +91,44 @@ def test_monitoring_caller_is_refused(world):
     state.update(user={"email": "monitor@example.test", "role": "monitoring"}, auth="jwt_header")
     assert _get(client).status_code == 403
     trail.assert_not_awaited()
+    conn.pool.acquire.assert_not_called()
+    conn.fetchrow.assert_not_awaited()
 
 
 def test_human_who_neither_owns_nor_is_assigned_is_denied(world):
     client, state, conn, trail = world
     state.update(user={"email": OTHER, "role": "consultant"})
-    assert _get(client).status_code == 403
+    response = _get(client)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You do not have access to this client's change history."
     trail.assert_not_awaited()
+
+
+def test_a_missing_client_stays_404(world):
+    client, _state, conn, trail = world
+    conn.fetchrow.side_effect = [None]
+    assert _get(client).status_code == 404
+    trail.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        [{INTERNAL: "secret"}],
+        json.dumps([{INTERNAL: "secret"}]),
+        json.dumps(json.dumps({INTERNAL: "secret", "status": "x"})),
+        7,
+        None,
+    ],
+)
+def test_a_snapshot_root_that_is_not_an_object_becomes_empty(world, root):
+    client, _state, _conn, trail = world
+    trail.return_value = [{**TRAIL[0], "old_state": root, "new_state": root, "changes": root}]
+    response = _get(client)
+    assert response.status_code == 200
+    entry = response.json()["audit_trail"][0]
+    assert entry["old_state"] == {} and entry["new_state"] == {} and entry["changes"] == {}
+    assert INTERNAL not in response.text
 
 
 def test_owner_gets_the_trail_limited_to_exposed_fields(world):
