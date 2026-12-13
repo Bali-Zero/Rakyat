@@ -246,6 +246,39 @@ _GREETING_REPLIES: dict[str, str] = {
 
 _FALLBACK_LANG = "en"
 
+_WELCOME = {
+    "it": {
+        "team": "Ciao! Sono Zantara. Su quale attività operativa ti do una mano?",
+        "owner": "Ciao Zero! Da dove partiamo oggi?",
+        "client": "Ciao, che piacere risentirti! Sono Zantara. Riprendiamo una pratica o hai una nuova domanda?",
+        "lead": "Ciao! Sono Zantara di Bali Zero. Che cosa vuoi fare in Indonesia?",
+    },
+    "en": {
+        "team": "Hi! I’m Zantara. What are we working on today?",
+        "owner": "Hi Zero! What should we work on first?",
+        "client": "Welcome back! I’m Zantara. Are we continuing a case or starting something new?",
+        "lead": "Hi! I’m Zantara from Bali Zero. What are you planning to do in Indonesia?",
+    },
+    "id": {
+        "team": "Halo! Saya Zantara. Ada tugas yang bisa saya bantu hari ini?",
+        "owner": "Halo Zero! Kita mulai dari mana hari ini?",
+        "client": "Selamat datang kembali! Saya Zantara. Mau melanjutkan urusan sebelumnya atau membahas hal baru?",
+        "lead": "Halo! Saya Zantara dari Bali Zero. Apa rencana Anda di Indonesia?",
+    },
+    "ru": {
+        "team": "Привет! Я Зантара. С какой рабочей задачей помочь?",
+        "owner": "Привет, Zero! С чего начнём?",
+        "client": "Рада снова вас видеть! Продолжим работу над вашим делом или у вас новый вопрос?",
+        "lead": "Здравствуйте! Я Зантара из Bali Zero. Какие у вас планы в Индонезии?",
+    },
+    "uk": {
+        "team": "Привіт! Я Зантара. З яким робочим завданням допомогти?",
+        "owner": "Привіт, Zero! З чого почнемо?",
+        "client": "Рада знову вас бачити! Продовжимо роботу над вашою справою чи у вас нове запитання?",
+        "lead": "Вітаю! Я Зантара з Bali Zero. Які у вас плани в Індонезії?",
+    },
+}
+
 
 @dataclass(frozen=True)
 class GreetingTurn:
@@ -253,6 +286,11 @@ class GreetingTurn:
 
     language: str
     text: str
+
+    def welcome(self, style: str) -> str:
+        if self.text != _GREETING_REPLIES.get(self.language):
+            return self.text
+        return _WELCOME.get(self.language, {}).get(style, self.text)
 
 
 # Only whole phrases with a fixed, non-factual reply. In particular "ok",
