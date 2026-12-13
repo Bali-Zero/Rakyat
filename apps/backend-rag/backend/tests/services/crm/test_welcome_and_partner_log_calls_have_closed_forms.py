@@ -725,6 +725,18 @@ TABLE: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
         ),
         (
             "_send_email",
+            "logger.error",
+            "PracticeKickoff Email: endpoint reported no delivery for practice %s",
+            ("id_fact(practice_id)",),
+        ),
+        (
+            "_send_email",
+            "logger.error",
+            "PracticeKickoff Email: endpoint reported uncertain delivery for practice %s",
+            ("id_fact(practice_id)",),
+        ),
+        (
+            "_send_email",
             "logger.info",
             "PracticeKickoff Email: sent to client %s practice %s (lang=%s)",
             ("id_fact(client_id)", "id_fact(practice_id)", "choice_fact(lang, LANGUAGES)"),
@@ -926,7 +938,7 @@ def test_every_log_call_of_a_module_has_a_closed_form_and_pinned_bindings(module
 def test_the_table_reads_the_whole_of_every_module() -> None:
     assert {module: len(rows) for module, rows in TABLE.items()} == {
         "welcome_email_service": 17,
-        "welcome_practice_service": 16,
+        "welcome_practice_service": 18,
         "welcome_whatsapp_service": 8,
         "partners.emails": 15,
         "partners.repository": 3,

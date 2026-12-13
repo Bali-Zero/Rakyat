@@ -44,6 +44,10 @@ from backend.services.crm.welcome.welcome_templates import (
     PRACTICE_TIMELINES,
     get_service_name,
 )
+from backend.services.notifications.email_audit import (
+    EmailNotDelivered,
+    raise_if_not_delivered,
+)
 
 if TYPE_CHECKING:
     import asyncpg
@@ -451,17 +455,25 @@ async def _send_email(
         )
 
     if resp.status_code == 200:
-        async with db_pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO activity_log (client_id, action, details, created_at)
-                VALUES ($1, $2, $3, NOW())
-                ON CONFLICT DO NOTHING
-                """,
-                client_id,
-                ACTIVITY_ACTION_EMAIL,
-                f"lang={lang} email={email} practice_id={practice_id}",
+        marker = f"lang={lang} email={email} practice_id={practice_id}"
+        try:
+            raise_if_not_delivered(resp)
+        except EmailNotDelivered as exc:
+            if not exc.delivery_uncertain:
+                logger.error(
+                    "PracticeKickoff Email: endpoint reported no delivery for practice %s",
+                    id_fact(practice_id),
+                )
+                return False  # no marker: a later run may try again
+            logger.error(
+                "PracticeKickoff Email: endpoint reported uncertain delivery for practice %s",
+                id_fact(practice_id),
             )
+            # A possibly-delivered mail is never requeued (as in welcome_email_service):
+            # keep the marker so no automatic run sends the client a duplicate.
+            await _write_email_marker(db_pool, client_id, marker + " uncertain=1")
+            return False
+        await _write_email_marker(db_pool, client_id, marker)
         logger.info(
             "PracticeKickoff Email: sent to client %s practice %s (lang=%s)",
             id_fact(client_id),
@@ -475,6 +487,20 @@ async def _send_email(
         status_fact(resp.status_code),
     )
     return False
+
+
+async def _write_email_marker(db_pool: asyncpg.Pool, client_id: int, details: str) -> None:
+    async with db_pool.acquire() as conn:
+        await conn.execute(
+            """
+            INSERT INTO activity_log (client_id, action, details, created_at)
+            VALUES ($1, $2, $3, NOW())
+            ON CONFLICT DO NOTHING
+            """,
+            client_id,
+            ACTIVITY_ACTION_EMAIL,
+            details,
+        )
 
 
 # ─────────────────────────────────────────────────────────
