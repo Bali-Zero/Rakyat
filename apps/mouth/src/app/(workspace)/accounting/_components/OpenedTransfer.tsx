@@ -864,14 +864,6 @@ export function OpenedTransfer({
       data-testid="cc-foot"
       className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
     >
-      {ready && !formOpen && activePick && (
-        <InvoiceEvidence
-          key={`${stateKey}:${activePick.candidate.invoice_id}:${activePick.candidate.practice_id}`}
-          invoiceId={activePick.candidate.invoice_id}
-          practiceId={activePick.candidate.practice_id}
-          live={live}
-        />
-      )}
       {rowError && (
         <p role="alert" className="text-sm text-[var(--state-danger)]">
           {rowError}
@@ -955,6 +947,14 @@ export function OpenedTransfer({
           </>
         )}
       </p>
+      {ready && !formOpen && activePick && (
+        <InvoiceEvidence
+          key={`${stateKey}:${activePick.candidate.invoice_id}:${activePick.candidate.practice_id}`}
+          invoiceId={activePick.candidate.invoice_id}
+          practiceId={activePick.candidate.practice_id}
+          live={live}
+        />
+      )}
     </footer>
   );
   // What the pick asks before Confirm sits right under the picked invoice, where her eyes already
