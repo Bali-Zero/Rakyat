@@ -43,15 +43,22 @@ export function ThreadView({
   const sendingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // The failed text is back: the page can forget it
-  const restoredRef = useRef(!!restore);
+  // A failed send of this thread came back (at mount, or while the composer
+  // was already open): put its text, mode and channel in an empty composer,
+  // keep a non-empty one as is, show the alert, then let the page forget it.
+  const inputRef = useRef(input);
+  inputRef.current = input;
   const restoredId = thread?.id;
   useEffect(() => {
-    if (restoredRef.current && restoredId) {
-      restoredRef.current = false;
-      onRestored?.(String(restoredId));
+    if (!restore || !restoredId) return;
+    if (!inputRef.current) {
+      setInput(restore.content);
+      setIsNote(restore.isNote);
+      setReplyChannel(restore.channel);
     }
-  }, [restoredId, onRestored]);
+    setSendFailed(true);
+    onRestored?.(String(restoredId));
+  }, [restore, restoredId, onRestored]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {

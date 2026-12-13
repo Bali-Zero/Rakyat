@@ -612,4 +612,26 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
 
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("and more");
   });
+
+  it("GUILT (F1c): a send that fails after switching away and back is restored into the open composer", async () => {
+    await openA(["whatsapp", "email"]);
+    await click("Internal Note");
+    await send("back again", NOTE);
+    const post = pending("/threads/A/messages", "POST");
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    await click("pick A");
+    await resolve(
+      pending("/threads/A?"),
+      detail("A", "Client A", ["whatsapp", "email"]),
+    );
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
+    await reject(post);
+
+    expect(screen.getByPlaceholderText(NOTE)).toHaveValue("back again");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Not sent. Your text is kept.",
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
 });
