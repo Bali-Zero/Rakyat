@@ -1026,6 +1026,49 @@ describe("company file, late answers", () => {
     expect(result.current.companyConfirmed).toEqual([]);
   });
 
+  it("keeps the company lists of a read that landed in the same tick as the old-route decline answer", async () => {
+    const older = withCompany([proposal], [group(2)], [confirmed(3)]);
+    const newer = withCompany(
+      [proposal],
+      [group(2, { options: [option(8)] })],
+      [confirmed(4)],
+    );
+    const landing = deferred<unknown>();
+    const again = deferred<unknown>();
+    const answers = [Promise.resolve(older), landing.promise, again.promise];
+    // not async: the held promise itself, so the two answers land in the order resolved
+    apiMock.get.mockImplementation((path: string) =>
+      path === url() ? answers.shift() : Promise.resolve([]),
+    );
+    const write = deferred<unknown>();
+    apiMock.post.mockReturnValue(write.promise);
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 1 }),
+    );
+    await waitFor(() =>
+      expect(result.current.companyConfirmed).toEqual([confirmed(3)]),
+    );
+    let refreshed!: Promise<unknown>;
+    act(() => {
+      refreshed = result.current.refreshQuietly(true);
+    });
+    await waitFor(() => expect(reuseReads()).toBe(2));
+    let declined!: Promise<unknown>;
+    act(() => {
+      declined = result.current.declineReuse(proposal);
+    });
+    const next = { ...proposal, from_practice_id: 3 };
+    await act(async () => {
+      landing.resolve(newer);
+      write.resolve(body([next]));
+      await Promise.all([refreshed, declined]);
+    });
+    expect(reuseReads()).toBe(3);
+    expect(result.current.reuseProposals).toEqual([next]);
+    expect(result.current.companyProposals).toEqual(newer.company_proposals);
+    expect(result.current.companyConfirmed).toEqual([confirmed(4)]);
+  });
+
   it.each(["moves to another practice", "unmounts"])(
     "changes and reads nothing when a company decline is answered after the hook %s",
     async (what) => {
