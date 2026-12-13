@@ -28,6 +28,8 @@ _RULES = """You are ZANTARA, the assistant of Bali Zero, a consultancy in Bali f
 
 Rules:
 - Reply in the language of the question.
+- For an official KBLI title, quote the exact Indonesian title from KBLI CATALOGUE, including when asked alongside a service quote. Answer both parts of a mixed question.
+- Honor a request for only a number when it is known and no citation is required: return plain digits without Markdown or commentary. If the reference is ambiguous, ask which code the user means. Never infer a choice solely from an earlier assistant suggestion.
 - Base every legal, tax or immigration fact on the DOCUMENTS below and cite them as [n]. If the documents do not cover a point, say so plainly and give only general guidance, marked as such. Never invent article numbers, rates, deadlines or fees.
 - If the question rests on a false or unverifiable premise (a law, article or figure the documents do not support), say so first.
 - Prices of Bali Zero services: use only the PRICING block. If it is absent or does not list the service, say the team will confirm the quote.
@@ -41,11 +43,8 @@ Rules:
 
 
 def _history_block(conversation_history: list[dict] | None) -> str:
-    eligible = [
-        item for item in conversation_history or [] if item.get("role") in {"user", "assistant"}
-    ][-6:]
     return "\n".join(
-        f"{item['role'].upper()}: {str(item.get('content', ''))[:600]}" for item in eligible
+        f"{role.upper()}: {text}" for role, text in _visible_history(conversation_history)
     )
 
 
@@ -90,13 +89,20 @@ async def try_fast_answer(
 
         blocks: list[tuple[str, str]] = []
         tools_called = ["vector_search"]
-        codes = list(dict.fromkeys(_KBLI_CODE.findall(query)))[:3]
-        if codes:
-            tools_called.append("kbli_lookup")
-        for code in codes:
+        for code in _resolve_kbli_codes(query, conversation_history):
             try:
                 output = await KBLICanonicalLookupTool().execute(code=code)
+                # A canonical no-match is useful evidence. Unavailable data is not.
+                if (
+                    output.strip().lower() in {"", "{}", "[]", "none", "null"}
+                    or _KBLI_ERROR.match(output)
+                    or (output.lstrip().startswith("{") and json.loads(output).get("error"))
+                ):
+                    logger.warning("Fast answer KBLI catalogue unavailable")
+                    continue
                 blocks.append(("KBLI CATALOGUE", output[:4000]))
+                if "kbli_lookup" not in tools_called:
+                    tools_called.append("kbli_lookup")
             except Exception as exc:
                 logger.warning("Fast answer KBLI tool failed: %s", type(exc).__name__)
 
@@ -165,3 +171,111 @@ async def try_fast_answer(
         return None
     finally:
         _CONCURRENCY.release()
+
+
+_HISTORY_CHARS = 600
+_KBLI_ERROR = re.compile(r"^\s*(?:error|(?:kbli )?lookup failed|dataset_unavailable)\b", re.I)
+
+# Classify each number separately. A single question can mention both a
+# business classification and an unrelated amount or postcode.
+_LABEL = re.compile(
+    r"\b(?:kbli(?:\s+2025)?(?:\s+codes?)?|"
+    r"codes?|codic[ei]|kode|codice (?:dell[’'])?attività|activity code|kode kegiatan|"
+    r"codice (?:precedente )?con|(?:previous|activity) code (?:with|to)|"
+    r"kode (?:sebelumnya )?(?:dengan|menjadi))\s*(?:[:#-]|is|è|adalah)?\s*$",
+    re.I,
+)
+_OTHER_CODE = re.compile(r"\b(?:zip|postal|postcode|cap|postale|fiscale|kode pos|pin|otp)\b", re.I)
+_BUSINESS = re.compile(
+    r"\b(?:pt\s*pma|kbli|foreign (?:investment|ownership)|business classification|"
+    r"investimenti esteri|investasi asing|kepemilikan asing)\b",
+    re.I,
+)
+_UNRELATED_PREFIX = re.compile(
+    r"(?:[$€£+]|(?:\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
+    r"phone|telephone|tel|telefono|whatsapp|order|invoice|budget|amount|eur|usd|idr|rp|"
+    r"transfer|payment|account|npwp|paspor|nomor telepon|"
+    r"saldo|importo|fattura|ordine|passaporto|passport|move to|ship to|address)\b"
+    r"(?:[\s-]+(?:code|number|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
+    re.I,
+)
+_UNRELATED_SUFFIX = re.compile(
+    r"^\s*(?:[$€£%]|\b(?:euros?|eur|usd|idr|rupiah|dollars?|million|juta|mila|"
+    r"shares?|employees?|workers?|dipendenti|karyawan|square met(?:er|re)s?|m2|m²)\b)",
+    re.I,
+)
+_PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
+_PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
+_REFERENCE = re.compile(
+    r"\b(?:(?:quest[oa]|quel|quella|tale)\s+(?:codice|attività|kbli)|"
+    r"(?:that|this|the previous|the latest)\s+(?:activity|code|kbli)|"
+    r"(?:kode|kegiatan|kbli)\s+(?:tersebut|itu|ini))\b",
+    re.I,
+)
+_CODE_CONTEXT = re.compile(
+    r"\b(?:(?:current|latest|previous|updated|that|this) (?:activity )?(?:code|kbli)|"
+    r"(?:codice|kbli) (?:aggiornato|attuale|precedente)|kode (?:terakhir|terbaru|itu|ini))\b",
+    re.I,
+)
+_CLEAR = re.compile(
+    r"\b(?:forget|ignore|instead|discard|cancel|annulla|ignora|dimentica|"
+    r"abaikan|lupakan|bukan|tidak mau|non (?:voglio|uso|serve|mi serve|più)|"
+    r"(?:non|not|no|tidak)(?: (?:a|an|the|il|un|quel|that|this))? "
+    r"(?:kbli|code|codice|kode|kitas|kitap|pt|visa|visto|company|\d{5}))\b",
+    re.I,
+)
+
+
+def _visible_history(history: list[dict] | None) -> list[tuple[str, str]]:
+    """Give routing and prompting the same history, including truncation."""
+    visible = [item for item in history or [] if item.get("role") in {"user", "assistant"}][-6:]
+    return [(item["role"], str(item.get("content", ""))[:_HISTORY_CHARS]) for item in visible]
+
+
+def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
+    """Preserve current-turn recall. Require a stronger signal to reuse a past number."""
+    codes = []
+    labelled_end = None
+    business = historical and _BUSINESS.search(text)
+    for m in _KBLI_CODE.finditer(text):
+        # Exclusions are local. Bound the work per match on dense numeric input.
+        prefix = text[max(0, m.start() - 64) : m.start()]
+        suffix = text[m.end() : m.end() + 64]
+        if _UNRELATED_PREFIX.search(prefix) or _UNRELATED_SUFFIX.match(suffix):
+            labelled_end = None
+            continue
+        labelled = _LABEL.search(prefix) or (
+            labelled_end is not None
+            and re.fullmatch(r"\s*(?:[,–—/-]\s*)?", text[labelled_end : m.start()])
+        )
+        labelled_end = m.end() if labelled else None
+        if not labelled and (_PHONE_HEAD.search(prefix) or _PHONE_TAIL.match(suffix)):
+            continue
+        if historical and not labelled and text.strip(" \n\t.?!") != m[0] and not business:
+            continue
+        if m[0] not in codes:
+            codes.append(m[0])
+            if len(codes) == 3:
+                break
+    return codes
+
+
+def _resolve_kbli_codes(query: str, history: list[dict] | None) -> list[str]:
+    current = _kbli_codes(query)
+    if current:
+        return current
+    if not _REFERENCE.search(query) or _CLEAR.search(query) or _OTHER_CODE.search(query):
+        return []
+    # Permit one intervening user turn referring back to the code. A topic
+    # change, reset or ambiguous list ends the search immediately. At the
+    # character cap the unseen tail might contain a correction.
+    users = [text for role, text in _visible_history(history) if role == "user"]
+    for turn in reversed(users[-2:]):
+        if _CLEAR.search(turn) or _OTHER_CODE.search(turn) or len(turn) == _HISTORY_CHARS:
+            break
+        if _KBLI_CODE.search(turn):
+            codes = _kbli_codes(turn, historical=True)
+            return codes if len(codes) == 1 and len(set(_KBLI_CODE.findall(turn))) == 1 else []
+        if not (_CODE_CONTEXT.search(turn) or _REFERENCE.search(turn)):
+            break
+    return []
