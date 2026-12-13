@@ -414,6 +414,7 @@ class TestExportSheet:
         write_mock = AsyncMock(return_value={"updatedCells": 20})
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = write_mock
 
         with patch(
@@ -445,6 +446,7 @@ class TestExportSheet:
         write_mock = AsyncMock(return_value={"updatedCells": 10})
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = write_mock
 
         with patch(
@@ -466,6 +468,7 @@ class TestExportSheet:
         conn.fetch = AsyncMock(return_value=[])
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = AsyncMock(
                 side_effect=FileNotFoundError("Google credentials not found.")
             )
@@ -477,6 +480,129 @@ class TestExportSheet:
             client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
             resp = client.post("/api/crm/accounting/export-sheet")
         assert resp.status_code == 503
+
+    def _run_export(self, mock_db_pool, asya_user, monkeypatch, fetch, sheets, tab=None):
+        monkeypatch.setenv("ACCOUNTING_EXPORT_SHEET_ID", "sheet-abc-123")
+        if tab:
+            monkeypatch.setenv("ACCOUNTING_EXPORT_SHEET_TAB", tab)
+        _pool, conn = mock_db_pool
+        conn.fetch = fetch
+        with patch("backend.services.integrations.sheets_service.SheetsService", sheets):
+            client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+            return client.post("/api/crm/accounting/export-sheet")
+
+    def test_clears_the_whole_tab_then_writes_from_a1(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        calls: list[tuple] = []
+
+        class FakeSheets:
+            async def clear_range(self, spreadsheet_id, range_):
+                calls.append(("clear", spreadsheet_id, range_))
+                return {}
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                calls.append(("write", spreadsheet_id, range_))
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "Dina B"}]), FakeSheets, tab="Weekly Cashout",
+        )
+        assert resp.status_code == 200
+        assert calls == [
+            ("clear", "sheet-abc-123", "'Weekly Cashout'"),
+            ("write", "sheet-abc-123", "'Weekly Cashout'!A1"),
+        ]
+        body = resp.json()
+        assert set(body) >= {"spreadsheet_id", "rows_exported", "updated_cells", "range"}
+        assert body["range"] == "'Weekly Cashout'!A1"
+
+    def test_a_clear_failure_is_a_502_and_nothing_is_written(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        write_mock = AsyncMock(return_value={"updatedCells": 1})
+
+        class FakeSheets:
+            clear_range = AsyncMock(side_effect=RuntimeError("quota"))
+            write_range = write_mock
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch, AsyncMock(return_value=[]), FakeSheets
+        )
+        assert resp.status_code == 502
+        assert write_mock.await_count == 0
+
+    def test_more_than_1000_rows_are_all_exported(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        total = 2350
+        everything = [{"client_name": f"Client {i}", "amount_idr": i} for i in range(total)]
+
+        async def fetch(_sql, *params):
+            has_offset = "OFFSET" in _sql
+            limit, offset = (params[-2], params[-1]) if has_offset else (params[-1], 0)
+            return everything[offset : offset + limit]
+
+        written: list[list[list[str]]] = []
+
+        class FakeSheets:
+            clear_range = AsyncMock(return_value={})
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                written.append(values)
+                return {"updatedCells": len(values) * 10}
+
+        resp = self._run_export(mock_db_pool, asya_user, monkeypatch, fetch, FakeSheets)
+        assert resp.status_code == 200
+        assert resp.json()["rows_exported"] == total
+        assert len(written[0]) == total + 1  # header + every row
+        assert written[0][-1][2] == f"Client {total - 1}"
+
+    def test_past_the_row_cap_it_refuses_visibly_and_writes_nothing(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        from backend.app.routers import accounting as acc
+
+        monkeypatch.setattr(acc, "EXPORT_MAX_ROWS", 1500)
+        everything = [{"client_name": f"Client {i}"} for i in range(2000)]
+
+        async def fetch(_sql, *params):
+            has_offset = "OFFSET" in _sql
+            limit, offset = (params[-2], params[-1]) if has_offset else (params[-1], 0)
+            return everything[offset : offset + limit]
+
+        clear_mock = AsyncMock(return_value={})
+
+        class FakeSheets:
+            clear_range = clear_mock
+            write_range = AsyncMock(return_value={})
+
+        resp = self._run_export(mock_db_pool, asya_user, monkeypatch, fetch, FakeSheets)
+        assert resp.status_code == 422
+        assert "Nothing was written" in resp.json()["detail"]
+        assert clear_mock.await_count == 0
+
+    def test_a_formula_name_reaches_the_sheet_quoted(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        written: list[list[list[str]]] = []
+
+        class FakeSheets:
+            clear_range = AsyncMock(return_value={})
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                written.append(values)
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "=HYPERLINK(1)", "margin_idr": -5000}]),
+            FakeSheets,
+        )
+        assert resp.status_code == 200
+        assert written[0][1][2] == "'=HYPERLINK(1)"
+        assert written[0][1][7] == "-5000"
 
 
 class TestImportCashout:
