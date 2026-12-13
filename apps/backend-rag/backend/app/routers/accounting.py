@@ -855,6 +855,10 @@ class ConfirmRequest(BaseModel):
     other_company: bool = False
 
 
+_NO_TRANSFER_REFUSED = "A payment without a bank transfer is recorded as a cash receipt."
+_CONFIRM_REFUSED = "The payment could not be recorded: check the values entered."
+
+
 @router.post("/confirm")
 async def confirm_reconciliation(
     payload: ConfirmRequest,
@@ -869,6 +873,10 @@ async def confirm_reconciliation(
     """
     _require_accounting_access(current_user)
     confirmed_by = (current_user.get("email") or "unknown").lower()
+    if payload.bank_txn_id is None:
+        # Closed: the only writer of a payment with no transfer is the cash receipt, which keeps
+        # its own request id and ceiling. The page always sends the transfer it is reviewing.
+        raise _refusal(422, ReconcileError(_NO_TRANSFER_REFUSED))
     async with db_pool.acquire() as conn:
         try:
             result = await reconcile_service.confirm_payment(
@@ -894,6 +902,13 @@ async def confirm_reconciliation(
             )
         except ReconcileError as exc:
             raise _refusal(422, exc) from exc
+        except (asyncpg.DataError, asyncpg.IntegrityConstraintViolationError):
+            # A value the database refuses (a CHECK, a width, a range): fixed text, never the
+            # driver's own, which can quote row values.
+            logger.warning("accounting confirm refused by the database")
+            raise HTTPException(status_code=422, detail=_CONFIRM_REFUSED) from None
+        except Exception as exc:  # total: a driver's own text can quote row values
+            _fail_action(exc)
 
     await _invalidate_payment_caches()
     return {
