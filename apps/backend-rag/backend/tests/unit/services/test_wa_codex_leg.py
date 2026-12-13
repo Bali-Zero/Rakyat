@@ -383,6 +383,50 @@ async def test_a_bare_greeting_is_served_from_the_script_before_any_io(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "response"),
+    [
+        ("Grazie mille! 🙏", "Prego!"),
+        ("ok thanks!!", "You're welcome!"),
+        ("Makasih kak 🙏", "Sama-sama!"),
+        ("Спасибо большое", "Пожалуйста!"),
+        ("Дякую!", "Будь ласка!"),
+        ("Ciao, posso chiederti una cosa?", "Certo, dimmi pure!"),
+        ("Hi, can I ask a question?", "Of course! What would you like to know?"),
+        ("Halo kak, boleh tanya?", "Tentu, silakan tanya!"),
+    ],
+)
+async def test_courtesy_turn_skips_generation(
+    monkeypatch: pytest.MonkeyPatch, query: str, response: str
+) -> None:
+    stubs = _wire_stubs(monkeypatch, query=query)
+    result = await _run()
+    assert result.text == response
+    assert result.served_by == "scripted_greeting"
+    stubs.rag_client.post.assert_not_awaited()
+    stubs.offer_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Grazie, quanto costa?",
+        "Hi, can I ask a question about tax?",
+        "Makasih kak, berapa lama?",
+        "Ciaooo, come rinnovo il KITAS?",
+    ],
+)
+async def test_courtesy_with_content_still_builds(
+    monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    stubs = _wire_stubs(monkeypatch, query=query)
+    await _run()
+    stubs.rag_client.post.assert_awaited_once()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
+
+
+@pytest.mark.asyncio
 async def test_a_question_that_merely_opens_with_a_greeting_takes_the_normal_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

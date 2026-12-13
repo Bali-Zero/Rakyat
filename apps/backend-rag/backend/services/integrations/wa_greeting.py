@@ -1,4 +1,4 @@
-"""Deterministic scripted greeting turn for the WhatsApp product.
+"""Deterministic scripted greetings and courtesy turns for WhatsApp.
 
 WHY THIS EXISTS (measured, cycle 359, 2026-09-01, WhatsApp thread 30)
 ---------------------------------------------------------------------
@@ -249,10 +249,63 @@ _FALLBACK_LANG = "en"
 
 @dataclass(frozen=True)
 class GreetingTurn:
-    """A matched greeting and the scripted answer for it."""
+    """A matched social turn and the scripted answer for it."""
 
     language: str
     text: str
+
+
+# Only whole phrases with a fixed, non-factual reply. In particular "ok",
+# "yes" and "no" on their own may be answers to a previous question.
+_COURTESIES = {
+    phrase: GreetingTurn(language, reply)
+    for language, reply, phrases in (
+        ("it", "Prego!", ("grazie", "grazie mille", "mille grazie", "grazie di cuore")),
+        (
+            "en",
+            "You're welcome!",
+            ("thanks", "thank you", "thank you so much", "thanks a lot", "thx"),
+        ),
+        (
+            "id",
+            "Sama-sama!",
+            ("terima kasih", "terima kasih banyak", "terimakasih", "makasih", "makasih ya"),
+        ),
+        ("ru", "Пожалуйста!", ("спасибо", "спасибо большое", "большое спасибо")),
+        ("uk", "Будь ласка!", ("дякую", "дуже дякую")),
+        (
+            "it",
+            "Certo, dimmi pure!",
+            ("posso chiedere", "posso chiederti una cosa", "posso fare una domanda"),
+        ),
+        (
+            "en",
+            "Of course! What would you like to know?",
+            ("can i ask a question", "can i ask something", "can you help me"),
+        ),
+        (
+            "id",
+            "Tentu, silakan tanya!",
+            ("boleh tanya", "mau tanya", "saya mau tanya", "bisa bantu"),
+        ),
+        ("ru", "Конечно, спрашивайте!", ("можно спросить", "можно задать вопрос")),
+        ("uk", "Звісно, запитуйте!", ("можна запитати", "можна поставити питання")),
+    )
+    for phrase in phrases
+}
+_ADDRESS = frozenset({"kak", "pak", "bu", "ibu", "bapak", "mas", "mbak", "zantara"})
+_SOCIAL_TEXT = re.compile(r"[\w\s.,!?…！？，🙏👍👋😊🙂❤\ufe0f\U0001f3fb-\U0001f3ff]+")
+_REPEATED_END = re.compile(r"(\w)\1+$")
+
+
+def _courtesy(tokens: list[str]) -> GreetingTurn | None:
+    if tokens[0] in _GREETING_TOKENS or tokens[0] in {"ok", "okay", "oke", "sip"}:
+        tokens = tokens[1:]
+    if tokens and tokens[0] in _ADDRESS:
+        tokens = tokens[1:]
+    if tokens and tokens[-1] in _ADDRESS:
+        tokens = tokens[:-1]
+    return _COURTESIES.get(" ".join(tokens))
 
 
 def _normalize(text: str) -> str:
@@ -267,12 +320,13 @@ def _normalize(text: str) -> str:
 
 
 def match_greeting(text: str | None) -> GreetingTurn | None:
-    """Return the scripted turn when `text` is a bare greeting, else None.
+    """Return the scripted turn for a bare greeting or courtesy, else None.
 
     Never raises, never performs I/O. `None` is the safe answer and means
     "not my business" — the caller runs the normal generation route.
 
-    The message is consumed left to right: a multi-word greeting phrase, then
+    Try a whole courtesy phrase first. For greetings, consume the message
+    left to right: a multi-word greeting phrase, then
     a single-word greeting, then an allowed vocative. ANY token that is none
     of those ends the match immediately, and at least one real greeting must
     have been consumed. So "selamat pagi kak" is a greeting, "bali zero" is
@@ -291,7 +345,17 @@ def match_greeting(text: str | None) -> GreetingTurn | None:
     if not normalized:
         return None
 
+    # Restrict new matches to social punctuation and emoji. A currency
+    # symbol, for instance, would otherwise disappear during normalization.
     tokens = normalized.split()
+    if _SOCIAL_TEXT.fullmatch(text):
+        for index, token in enumerate(tokens):
+            short = _REPEATED_END.sub(r"\1", token)
+            if short in _GREETING_TOKENS or short in _COURTESIES:
+                tokens[index] = short
+        courtesy = _courtesy(tokens)
+        if courtesy is not None:
+            return courtesy
     if not tokens or len(tokens) > _MAX_GREETING_TOKENS:
         return None
 
