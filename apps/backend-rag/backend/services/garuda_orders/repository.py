@@ -89,6 +89,10 @@ class ExpiryOutcome:
 
 _CHECKOUT_TTL_MINUTES = 60
 
+# Grace after `checkout_expires_at` before a provider "no transaction exists" answer
+# (Snap 404) may expire an order: absorbs clock skew between this database and Midtrans.
+_PROVIDER_NOT_FOUND_GRACE_MINUTES = 5
+
 
 async def _quarantine(
     conn: asyncpg.Connection,
@@ -1048,7 +1052,10 @@ class GarudaOrderRepository:
         confirmation = await self.provider_for(
             await self.provider_name_for_order(order_id)
         ).confirm_no_successful_charge(provider_session_id=provider_session_id)
-        if not confirmation.confirmed_unpaid:
+        # A provider "no transaction exists" answer is unpaid only once the order's own
+        # recorded expiry (+ grace) has passed, judged in SQL on the database clock.
+        guarded = not confirmation.confirmed_unpaid and confirmation.unpaid_once_checkout_expired
+        if not confirmation.confirmed_unpaid and not guarded:
             late_case_opened = await self._open_late_case_from_reconciliation(
                 order_id=order_id,
                 provider_charge_id=confirmation.provider_charge_id,
@@ -1059,12 +1066,20 @@ class GarudaOrderRepository:
                 late_case_opened=late_case_opened,
             )
         async with self._pool.acquire() as conn, conn.transaction():
+            window_guard = (
+                f" AND checkout_expires_at IS NOT NULL AND checkout_expires_at < statement_timestamp() - interval '{_PROVIDER_NOT_FOUND_GRACE_MINUTES} minutes'"
+                if guarded
+                else ""
+            )
             updated = await conn.fetchrow(
-                "UPDATE garuda_orders SET state = 'expired' WHERE order_id = $1 AND state = 'awaiting_payment' RETURNING order_id",
+                "UPDATE garuda_orders SET state = 'expired' WHERE order_id = $1 AND state = 'awaiting_payment'"
+                + window_guard
+                + " RETURNING order_id",
                 order_id,
             )
             if updated is None:
-                # already moved on (webhook won the race) — not an error
+                # already moved on (webhook won the race), or still inside
+                # window + grace (next sweep asks again) — not an error
                 return ExpiryOutcome(expired=False, late_case_opened=False)
             event_id = await journal.append_event(
                 conn,

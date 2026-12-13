@@ -18,6 +18,7 @@ import {
   PROOF_EMPTY_AMOUNT,
   PROOF_EMPTY_DAYS,
   PROOF_FIRST_50,
+  PROOF_FIRST_50_OF_AMOUNT,
   PROOF_NO_FILE,
   PROOF_NOT_READ,
   PROOF_SPAN_LEAD,
@@ -79,15 +80,13 @@ const isSpan = (v: unknown): v is SpanRow[] =>
   );
 
 // The days are printed as the server sends them: a Date would move them by the reader's time zone.
+const spanOf = ({ account, first_day, last_day }: SpanRow) => {
+  if (first_day && last_day) return `${account} ${first_day} to ${last_day}`;
+  if (first_day) return `${account} from ${first_day}`;
+  return last_day ? `${account} to ${last_day}` : `${account} none`;
+};
 const spanLine = (rows: SpanRow[]) =>
-  PROOF_SPAN_LEAD +
-  rows
-    .map((r) =>
-      r.first_day && r.last_day
-        ? `${r.account} ${r.first_day} to ${r.last_day}`
-        : `${r.account} none`,
-    )
-    .join("; ");
+  PROOF_SPAN_LEAD + rows.map(spanOf).join("; ");
 
 /** Asked once, the first time it is wanted. */
 function useMovementSpan(wanted: boolean): Span {
@@ -353,11 +352,11 @@ function CreditPicker({
           </li>
         )}
       </Results>
-      {!filtered &&
-        found.status === "ok" &&
-        found.rows.length === CREDIT_LIMIT && (
-          <p className={HINT}>{PROOF_FIRST_50}</p>
-        )}
+      {found.status === "ok" && found.rows.length === CREDIT_LIMIT && (
+        <p className={HINT}>
+          {filtered ? PROOF_FIRST_50_OF_AMOUNT : PROOF_FIRST_50}
+        </p>
+      )}
       <div aria-live="polite" className={HINT}>
         {found.status === "ok" &&
           (Array.isArray(movementSpan) ? (

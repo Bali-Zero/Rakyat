@@ -233,6 +233,31 @@ async def test_snap_404_inside_window_is_not_confirmed_unpaid():
 
 
 @pytest.mark.asyncio
+async def test_snap_404_asks_the_caller_to_judge_the_window_on_the_order_row():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"status_code": "404"})
+
+    provider = _provider(handler)
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_unknown")
+    assert result.confirmed_unpaid is False
+    assert result.provider_charge_id is None
+    assert result.provider_status == "not_found"
+    assert result.unpaid_once_checkout_expired is True
+
+
+@pytest.mark.asyncio
+async def test_non_404_answers_never_carry_the_window_flag():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"transaction_status": "expire", "transaction_id": "txn_test_2"}
+        )
+
+    provider = _provider(handler)
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_2")
+    assert result.unpaid_once_checkout_expired is False
+
+
+@pytest.mark.asyncio
 async def test_confirm_allow_list_only():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

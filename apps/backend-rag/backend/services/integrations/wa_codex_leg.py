@@ -103,6 +103,7 @@ only — never query, history or result text.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -118,6 +119,7 @@ import httpx
 from backend.app.core.config import settings
 from backend.services.communication import detect_language
 from backend.services.integrations import wa_broker
+from backend.services.integrations.wa_agent import recognition, sender_style
 from backend.services.integrations.wa_completion_envelope import decode_completion
 from backend.services.integrations.wa_dialogue import resolve_turn
 from backend.services.integrations.wa_finalize import (
@@ -804,7 +806,10 @@ async def _attempt(
     if not _window_margin_ok(thread, margin_s=margin_s):
         return CodexLegResult(reason="window_margin")
 
-    bound = await _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id)
+    bound, style = await asyncio.gather(
+        _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id),
+        sender_style(thread["counterpart_phone"], pool),
+    )
     query, history = bound.query, bound.history
     # B2.5 (ruling a/b): log WHICH inbound this attempt is bound to — an
     # integer id only, never the body — so a retry's context can be told
@@ -906,7 +911,7 @@ async def _attempt(
             outbox_id,
             greeting.language,
         )
-        return CodexLegResult(text=greeting.text, served_by="scripted_greeting")
+        return CodexLegResult(text=greeting.welcome(style), served_by="scripted_greeting")
 
     # Deterministic human-handoff turn (B2.5-2), THIRD authority, checked
     # BEFORE identity and AFTER greeting: this order is deliberate and
@@ -983,6 +988,10 @@ async def _attempt(
         )
         return CodexLegResult(text=identity.text, served_by="scripted_identity")
 
+    recognized = recognition(query, style)
+    if recognized:
+        return CodexLegResult(text=recognized, served_by="scripted_identity")
+
     clarification, question = resolve_turn(query, history)
     if clarification:
         return CodexLegResult(text=clarification, served_by="scripted_clarification")
@@ -997,7 +1006,13 @@ async def _attempt(
             # endpoint (grep-verified) and is the ONE route that hands
             # customer text to an external generator — the DLP gate applies
             # here and only here, never on the Gemini leg.
-            json={"query": question, "history": history, "thread_epoch": epoch, "dlp": True},
+            json={
+                "query": question,
+                "history": history,
+                "thread_epoch": epoch,
+                "dlp": True,
+                "conversation_style": style,
+            },
             timeout=_BUILD_TIMEOUT,
         )
         resp.raise_for_status()

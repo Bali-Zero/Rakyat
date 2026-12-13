@@ -176,20 +176,23 @@ class TestConfirm:
 
     def test_invoice_changed_returns_the_stable_code(self, mock_db_pool, asya_user) -> None:
         _, conn = mock_db_pool
+        conn.fetchval.return_value = 0  # the transfer's applied amount
         conn.fetchrow.side_effect = [
+            {"direction": "credit", "reconciled_status": "unmatched", "amount_idr": 1000},
             {"payment_status": "partial", "paid_amount": 20, "status": "inquiry"},
             {"practice_id": 1, "amount_idr": 120, "issuer_entity_key": None, "paid_date": None,
              "paid_amount_idr": None, "paid_idr": 20},
         ]
         client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
         resp = client.post("/api/crm/accounting/confirm", json={
-            "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100, "seen_balance_idr": 101,
+            "bank_txn_id": 3, "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100,
+            "seen_balance_idr": 101,
         })
         assert resp.status_code == 422
         assert resp.json() == {
             "detail": "The invoice balance changed since you opened the list.", "code": "invoice_changed",
         }
-        practice_read, invoice_read = conn.fetchrow.await_args_list
+        _bank_read, practice_read, invoice_read = conn.fetchrow.await_args_list
         assert "FOR UPDATE" in practice_read.args[0]
         assert "FOR SHARE" in invoice_read.args[0]
         conn.execute.assert_not_awaited()
@@ -288,7 +291,7 @@ class TestConfirm:
             client = TestClient(_build_app(mock_db_pool, mixed), raise_server_exceptions=False)
             resp = client.post(
                 "/api/crm/accounting/confirm",
-                json={"practice_id": 1, "amount_applied_idr": 100, "new_status": "paid"},
+                json={"bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100, "new_status": "paid"},
             )
         assert resp.status_code == 200
         assert confirm_mock.await_args.kwargs["confirmed_by"] == "admin@example.test"
@@ -310,11 +313,68 @@ class TestConfirm:
             client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
             resp = client.post(
                 "/api/crm/accounting/confirm",
-                json={"practice_id": 10, "invoice_id": 5, "amount_applied_idr": 100, "new_status": "paid"},
+                json={"bank_txn_id": 3, "practice_id": 10, "invoice_id": 5, "amount_applied_idr": 100,
+                      "new_status": "paid"},
             )
         assert resp.status_code == 200
         invalidated = {c.args[0] for c in cache_mock.await_args_list}
         assert "zantara:crm_practices_revenue_growth:*" in invalidated
+
+    def _post(self, mock_db_pool, user, confirm_mock, body):
+        with patch(
+            "backend.app.routers.accounting.reconcile_service.confirm_payment", confirm_mock
+        ), patch("backend.core.cache.invalidate_cache", AsyncMock()):
+            client = TestClient(_build_app(mock_db_pool, user), raise_server_exceptions=False)
+            return client.post("/api/crm/accounting/confirm", json=body)
+
+    @pytest.mark.parametrize("extra", [{}, {"invoice_id": 5, "seen_balance_idr": 100}])
+    def test_a_confirmation_without_a_transfer_is_closed(self, mock_db_pool, asya_user, extra) -> None:
+        confirm_mock = AsyncMock()
+        resp = self._post(
+            mock_db_pool, asya_user, confirm_mock, {"practice_id": 1, "amount_applied_idr": 100, **extra}
+        )
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "A payment without a bank transfer is recorded as a cash receipt."
+        confirm_mock.assert_not_awaited()
+
+    @pytest.mark.parametrize("body", [
+        {"payment_method": "crypto"},
+        {"amount_applied_idr": 10**19},
+        {"amount_applied_idr": 0},
+        {"pph_withheld_idr": -1},
+    ])
+    def test_a_bad_value_is_a_422_with_fixed_text_not_a_500(self, mock_db_pool, asya_user, body) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.post("/api/crm/accounting/confirm", json={
+            "bank_txn_id": 3, "practice_id": 1, "invoice_id": 5, "amount_applied_idr": 100, **body,
+        })
+        assert resp.status_code == 422
+        assert isinstance(resp.json()["detail"], str)
+        _, conn = mock_db_pool
+        conn.execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("error", [
+        "DataError", "CheckViolationError", "NumericValueOutOfRangeError", "StringDataRightTruncationError",
+    ])
+    def test_a_database_refusal_is_a_422_with_fixed_text_and_leaks_nothing(
+        self, mock_db_pool, asya_user, error
+    ) -> None:
+        import asyncpg
+
+        failure = getattr(asyncpg, error)("secret-row-value 12345")
+        resp = self._post(mock_db_pool, asya_user, AsyncMock(side_effect=failure), {
+            "bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100,
+        })
+        assert resp.status_code == 422
+        assert resp.json() == {"detail": "The payment could not be recorded: check the values entered."}
+        assert "secret" not in resp.text
+
+    def test_an_unexpected_failure_is_a_fixed_500_that_leaks_nothing(self, mock_db_pool, asya_user) -> None:
+        resp = self._post(mock_db_pool, asya_user, AsyncMock(side_effect=RuntimeError("secret-row-value")), {
+            "bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100,
+        })
+        assert resp.status_code == 500
+        assert "secret" not in resp.text
 
 
 class TestExportSheet:

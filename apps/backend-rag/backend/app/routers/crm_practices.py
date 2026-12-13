@@ -47,6 +47,7 @@ from backend.app.deps.process_access import (
     process_assignees,
     process_session,
     process_view_grant,
+    require_process_actor,
     require_visible_process,
     visible_process_target,
 )
@@ -1362,7 +1363,9 @@ async def create_practice_on(
     return new_practice
 
 
-@router.post("/", response_model=PracticeResponse)
+@router.post(
+    "/", response_model=PracticeResponse, dependencies=[Depends(require_process_actor)]
+)
 async def create_practice(
     request: Request,
     practice: PracticeCreate,

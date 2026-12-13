@@ -35,7 +35,9 @@ export const PROOF_EMPTY_DAYS =
 export const PROOF_SPAN_LEAD = "Bank movements in Kita, first and last day: ";
 export const PROOF_SPAN_UNKNOWN = "Some statements may not be in Kita.";
 export const PROOF_FIRST_50 =
-  "Only the latest 50 are shown: type the amount to search them all.";
+  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
+export const PROOF_FIRST_50_OF_AMOUNT =
+  "Only the latest 50 of this amount are shown; there may be more in these days.";
 export const PROOF_CENTS = "Type the amount in whole rupiah.";
 
 /** The sentence for a refused attach or undo, by what the server answered (409, 404, 422), else the generic one. */
@@ -232,6 +234,36 @@ const BY_TEXT: Array<[RegExp, string]> = [
     /invoice is already paid: this payment would exceed/i,
     "This invoice is already paid, and this transfer would go over its amount. Reload the page and pick another invoice, or leave this transfer for now.",
   ],
+  // the guards of a confirmation (POST /confirm)
+  [
+    /^A payment without a bank transfer is recorded as a cash receipt\.$/,
+    'A payment that did not come by bank transfer is recorded as cash: use "Record cash receipt".',
+  ],
+  [
+    /^The case is already paid\.$/,
+    "This case is already paid, so nothing was recorded. Reload the page to see where it stands.",
+  ],
+  [
+    /^The amount exceeds the current invoice balance\.$/,
+    "The amount is more than what is still owed on this invoice, so nothing was recorded. Reload the page to see the current balance.",
+  ],
+  [
+    /^The amount to apply must be more than zero\.$/,
+    "The amount to apply must be more than zero. Check the amount you typed.",
+  ],
+  [
+    /^Withholding, fee and price parts cannot be negative\.$/,
+    "Withholding, fee and price parts cannot be below zero. Check the numbers you typed.",
+  ],
+  [
+    /^An amount is larger than the system accepts\.$/,
+    "An amount is far too large to be right. Check the numbers you typed.",
+  ],
+  [
+    /^The payment could not be recorded: check the values entered\.$/,
+    "The payment could not be recorded, so nothing changed. Check the numbers you typed and try again.",
+  ],
+  [/^payment_method must be one of/i, BY_CODE.bad_request],
   [
     /has only .* left to apply/i,
     "This transfer has less money left to match than the amount you tried. Reload the page and check what remains.",

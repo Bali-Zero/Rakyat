@@ -263,7 +263,7 @@ RULES: dict[str, StayRule] = {
     "C22": StayRule(
         code="C22", visa_family="visit_single",
         initial_days=180, extension_days=180, max_extensions=1,
-        max_total_days=365,
+        max_total_days=360,
         legal_basis="Permenkumham 11/2024 Pasal 81(4) + Pasal 95(6)",
         notes="Internship (pemagangan) generic — EXCEPTION: 180 days initial, extendable once for 180 days = 12 months total. Sub-categories C22A/C22B follow standard 60+60+60=180 rule.",
     ),
@@ -295,7 +295,7 @@ RULES: dict[str, StayRule] = {
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
         visa_validity="1 or 2 years",
-        initial_days=180, extension_days=180, max_extensions=1, max_total_days=365,
+        initial_days=180, extension_days=180, max_extensions=1, max_total_days=360,
         legal_basis="Permenkumham 11/2024 Pasal 81(4) + Pasal 95(4)",
         notes="Multi-entry pre-investment — SPECIAL: 180 days per entry, extendable once onshore to 360d total (12 months continuous). Longer per-entry stay than D1/D2.",
     ),
@@ -535,55 +535,58 @@ RULES: dict[str, StayRule] = {
     ),
     "E32D": StayRule(
         code="E32D", visa_family="kitas",
-        visa_validity="5 or 10 years (no penjamin)",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=365, extension_days=None, max_extensions="renewable",
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
         kitap_eligible=True, kitap_years_required=3,
-        notes="2nd-degree descendants of ex-WNI without penjamin.",
+        notes="Repatriation visa (ex-WNI), stay up to 1 year; extendable and convertible to another stay permit (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
         code="E33", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
         kitap_eligible=True, kitap_years_required=3,
         notes="Second Home Visa. Requires USD 130,000 bank deposit at BUMN bank OR property. Property min: Rp 2 billion national, Rp 5 billion Bali (Perda Bali 2/2025).",
     ),
     "E33A": StayRule(
         code="E33A", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="Special Skills with sponsor (penjamin required).",
     ),
     "E33B": StayRule(
         code="E33B", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="Special Skills WITHOUT sponsor. Requires top-100 university degree or equivalent + government cooperation agreement, documented within 90 days.",
     ),
     "E33C": StayRule(
         code="E33C", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="World Figure (Tokoh Dunia) — exclusively on formal Indonesian government invitation.",
     ),
     "E33E": StayRule(
         code="E33E", visa_family="kitas",
-        visa_validity="5 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
         notes="Silver Hair Retiree. Age 60+. Requires ~USD 50,000 deposit at BUMN bank. NO agency sponsor required (bank acts as guarantor). NO work or business allowed.",
@@ -762,8 +765,9 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
     if found_heading:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
-        next_h = rest.find("\n## ", 1)
-        after = rest[next_h:] if next_h != -1 else ""
+        # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
+        ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
+        after = rest[min(ends):] if ends else ""
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -771,7 +775,9 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         for anchor in ("## Base Legale", "\n---\n"):
             idx = text.find(anchor)
             if idx != -1:
-                text = text[:idx] + stay_block + "\n" + text[idx:]
+                # same shape the replace branch yields, so a second pass changes nothing
+                tail = text[idx:]
+                text = text[:idx].rstrip() + "\n\n" + stay_block + ("" if tail.startswith("\n") else "\n") + tail
                 inserted = True
                 break
         if not inserted:
