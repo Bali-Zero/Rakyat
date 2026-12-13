@@ -1109,7 +1109,7 @@ async def test_reconciliation_still_expires_an_order_the_provider_confirms_unpai
     assert journal_count == 0
 
 
-async def _snap_404_order(pool, repository, *, n: int, expired_ago: str) -> str:
+async def _snap_404_order(pool, repository, *, n: int, expired_ago: timedelta) -> str:
     key_digest = scoped_key_sha256(
         actor=f"actor-s404-{n}", operation="createOrderFromCheck", raw_key=f"idem-key-s404-{n:04d}"
     )
@@ -1141,7 +1141,7 @@ async def _snap_404_order(pool, repository, *, n: int, expired_ago: str) -> str:
 async def test_snap_404_past_window_and_grace_expires_the_order_without_a_late_case(
     pool, repository
 ):
-    order_id = await _snap_404_order(pool, repository, n=1, expired_ago="1 hour")
+    order_id = await _snap_404_order(pool, repository, n=1, expired_ago=timedelta(hours=1))
 
     from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
 
@@ -1158,7 +1158,7 @@ async def test_snap_404_past_window_and_grace_expires_the_order_without_a_late_c
 
 @pytest.mark.asyncio
 async def test_snap_404_inside_the_grace_margin_waits_for_the_next_sweep(pool, repository):
-    order_id = await _snap_404_order(pool, repository, n=2, expired_ago="1 minute")
+    order_id = await _snap_404_order(pool, repository, n=2, expired_ago=timedelta(minutes=1))
 
     from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
 
