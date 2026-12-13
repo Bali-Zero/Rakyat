@@ -143,3 +143,44 @@ def test_sentry_url_fields_redact_the_capability_path():
     assert out["breadcrumbs"]["values"][0]["data"]["url"] == redacted
     assert out["contexts"]["x"]["http.url"] == redacted
     assert TOKEN not in json.dumps(out)
+
+
+def test_sentry_transaction_name_and_network_path_reference():
+    from backend.app.setup.sentry_config import _before_send_impl, _path_only_url
+
+    redacted = "/api/funnel_email/unsubscribe/[REDACTED]"
+    out = _before_send_impl({"transaction": f"http://testserver{PATH}"}, {})
+    assert out["transaction"] == f"http://testserver{redacted}"
+    assert _before_send_impl({"transaction": PATH}, {})["transaction"] == redacted
+    for template in ("/api/visa/{id}", "/api/funnel_email/fire-due", "tasks.run_job"):
+        assert _before_send_impl({"transaction": template}, {})["transaction"] == template
+    assert _path_only_url(f"//host{PATH}") == f"//host{redacted}"
+    assert _path_only_url(f"//api//funnel_email//unsubscribe//{TOKEN}") == redacted
+
+
+@pytest.mark.parametrize("level", ["error", "critical"])
+def test_token_is_absent_when_a_middleware_errors_before_routing(sentry_events, level):
+    import logging as _logging
+
+    import sentry_sdk
+
+    app = _make_app()
+
+    @app.middleware("http")
+    async def failing_before_routing(request, call_next):
+        getattr(_logging.getLogger("backend.middleware.probe"), level)("middleware failure")
+        return await call_next(request)
+
+    client = TestClient(app, raise_server_exceptions=False)
+    client.get(PATH)
+    sentry_sdk.flush()
+    blob = "".join(
+        json.dumps(
+            item.payload.json if item.payload.json is not None else str(item.payload.bytes),
+            default=str,
+        )
+        for env in sentry_events
+        for item in env.items
+    )
+    assert "middleware failure" in blob
+    assert TOKEN not in blob

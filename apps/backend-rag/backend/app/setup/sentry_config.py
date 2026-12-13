@@ -347,7 +347,12 @@ def _path_only_url(value: str) -> str:
     # the unsubscribe token) must not reach Sentry through `request.url` or a breadcrumb URL.
     if value.startswith("/"):
         # A relative path, read as such: "//api/..." is a path here, not a host.
-        return sanitize_log_path(re.split(r"[?#]", value, maxsplit=1)[0])
+        path_only = re.split(r"[?#]", value, maxsplit=1)[0]
+        relative = sanitize_log_path(path_only)
+        if relative != path_only or not value.startswith("//"):
+            return relative
+        # "//host/api/...": the relative reading changed nothing, so read it as a
+        # network-path reference (host + path).
     try:
         parts = urlsplit(value)
     except ValueError:
@@ -653,6 +658,12 @@ def _before_send_impl(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, 
     `cron_notifiers.py`) in a follow-up before a dedup filter can land here.
     """
     event = _scrub_url_fields(event)
+    # Before routing the ASGI integration names the transaction with the raw absolute URL, and
+    # it stays so when a middleware errors before a route matches. A route template ("/x/{id}")
+    # or a non-URL name (a task name) passes through unchanged.
+    transaction = event.get("transaction")
+    if isinstance(transaction, str) and ("/" in transaction[:1] or "://" in transaction):
+        event = {**event, "transaction": _path_only_url(transaction)}
     if _is_hr_route_event(event):
         event = _drop_hr_request_payload(event)
     return _scrub(event)
