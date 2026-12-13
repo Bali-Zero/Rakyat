@@ -230,6 +230,10 @@ describe("which bank movements are in Kita", () => {
           super(...args);
           parsed.push(...args);
         }
+        static parse(text: string) {
+          parsed.push(text);
+          return Real.parse(text);
+        }
       },
     );
     spanAnswer = async () => [
