@@ -36,6 +36,8 @@ export const PROOF_SPAN_LEAD = "Bank movements in Kita, first and last day: ";
 export const PROOF_SPAN_UNKNOWN = "Some statements may not be in Kita.";
 export const PROOF_FIRST_50 =
   "Only the latest 50 are shown: type the amount to search them all.";
+export const PROOF_FIRST_50_OF_AMOUNT =
+  "Only the latest 50 of this amount are shown: choose fewer days to see the rest.";
 export const PROOF_CENTS = "Type the amount in whole rupiah.";
 
 /** The sentence for a refused attach or undo, by what the server answered (409, 404, 422), else the generic one. */

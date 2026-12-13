@@ -38,6 +38,8 @@ const EMPTY_DAYS = "Nothing in the bank statements in Kita for these days.";
 const UNKNOWN = "Some statements may not be in Kita.";
 const FIRST_50 =
   "Only the latest 50 are shown: type the amount to search them all.";
+const FIRST_50_OF_AMOUNT =
+  "Only the latest 50 of this amount are shown: choose fewer days to see the rest.";
 const CENTS = "Type the amount in whole rupiah.";
 
 const span = (
@@ -173,6 +175,11 @@ describe("which bank movements are in Kita", () => {
   it("lists every account under the results, in a polite live region, asked once per dialog", async () => {
     const d = await openTransfers();
     expect(line(d)).toBe(LINE);
+    const results = d.getByTestId("proof-credit-hit").closest("ul") as Element;
+    expect(
+      results.compareDocumentPosition(d.getByTestId("proof-span")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(d.getByTestId("proof-span").closest("[aria-live]")).toBe(
       screen
         .getByTestId("proof-attach-picker")
@@ -185,6 +192,23 @@ describe("which bank movements are in Kita", () => {
     await act(async () => {});
     expect(line(d)).toBe(LINE);
     expect(calls("/movement-span")).toEqual([BASE + "/movement-span"]);
+  });
+
+  it("prints whichever day of a row is known", async () => {
+    spanAnswer = async () => [
+      span("PT BAYU BALI NOL", "2026-10-01", "2026-12-01"),
+      span("PT BALI NOL IMPRESARIAT", "2026-11-01", null),
+      span("PT BALI NOL KONSULTAN", null, "2026-11-30"),
+      span("CV BAYU SANTERO", null, null),
+    ];
+    const d = await openTransfers();
+    expect(line(d)).toBe(
+      "Bank movements in Kita, first and last day: " +
+        "PT BAYU BALI NOL 2026-10-01 to 2026-12-01; " +
+        "PT BALI NOL IMPRESARIAT from 2026-11-01; " +
+        "PT BALI NOL KONSULTAN to 2026-11-30; " +
+        "CV BAYU SANTERO none",
+    );
   });
 
   it("is not asked for on the invoice side", async () => {
@@ -316,14 +340,19 @@ describe("an answer cut at 50 rows", () => {
     const d = await openTransfers();
     expect(d.getAllByTestId("proof-credit-hit")).toHaveLength(n);
     expect(d.queryByText(FIRST_50) !== null).toBe(shown);
+    expect(d.queryByText(FIRST_50_OF_AMOUNT)).toBeNull();
     cleanup();
   });
 
-  it("says nothing of it under a filtered search", async () => {
-    creditAnswer = async () => credits(50);
+  it.each([
+    [50, true],
+    [49, false],
+  ])("%i filtered rows: the note of this amount is %s", async (n, shown) => {
+    creditAnswer = async () => credits(n);
     const d = await openTransfers();
     await type(d, "1500000");
-    expect(d.getAllByTestId("proof-credit-hit")).toHaveLength(50);
+    expect(d.getAllByTestId("proof-credit-hit")).toHaveLength(n);
+    expect(d.queryByText(FIRST_50_OF_AMOUNT) !== null).toBe(shown);
     expect(d.queryByText(FIRST_50)).toBeNull();
   });
 });
