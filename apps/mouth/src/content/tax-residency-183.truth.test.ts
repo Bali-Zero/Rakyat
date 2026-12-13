@@ -1,0 +1,88 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// Source of record: UU 36/2008 (UU PPh) art. 2(3)(a): an individual is a
+// domestic taxpayer if domiciled in Indonesia, OR present in Indonesia MORE
+// THAN 183 days within ANY 12-month period, OR present in a tax year with the
+// intention to reside. It is not a calendar-year, tax-year or per-year count,
+// and the threshold is "more than 183", never "183 or more".
+const root = path.join(process.cwd(), "src/content/articles");
+const locales = ["", ".id", ".it", ".fr", ".ru"];
+// [folder/slug, locales that exist, minimum lines naming 183 AND a 12-month window]
+const targets: [string, string[], number][] = [
+  ["immigration/second-home-visa-indonesia", locales, 1],
+  ["immigration/e23-employee-kitas-guide", ["", ".id", ".it"], 1],
+  ["immigration/e31b-spouse-dependent-kitas-guide", locales, 1],
+  ["immigration/kitap-permanent-residence-guide", locales, 3],
+  ["immigration/kitas-for-digital-nomads-reality", locales, 1],
+  [
+    "immigration/balis-informal-economy-crackdown-what-tighter-rules-mean-for-expats",
+    locales,
+    1,
+  ],
+  [
+    "tax-legal/us-expats-get-higher-tax-exclusion-in-2026-what-it-means-abroad",
+    ["", ".id", ".it"],
+    1,
+  ],
+  ["tax/tax-deductions-expats-indonesia", ["", ".id", ".it"], 3],
+];
+
+// Entity: a line that names 183 days. Within it, a year-bound or "or more" framing is wrong.
+const names183 = /(?<![\d.])183(?![\d])/;
+const wrongFraming = new RegExp(
+  [
+    "183\\+",
+    "calendar year|tax year|fiscal year|per year|/year|a year(?![\\p{L}])",
+    "across the year",
+    "année civile|année fiscale|jours/an|par an(?![\\p{L}])|sur l[’']année",
+    "anno solare|anno fiscale|giorni/anno|all'anno|nell'arco dell'anno",
+    "tahun kalender|tahun kalendar|tahun pajak|per tahun|hari/tahun|selama satu tahun|dalam satu tahun",
+    "календарном году|налоговом году|в году(?![\\p{L}])|в год(?![\\p{L}])|дней/год|за год(?![\\p{L}])",
+    "(?<![\\p{L}])(?:or more|atau lebih|ou plus|o più|или более)",
+  ].join("|"),
+  "iu",
+);
+const twelveMonths =
+  /12[- ]month|12 bulan|12 mois|12 mesi|12-месячн|12 месяц/iu;
+const wrongLine = (line: string) =>
+  names183.test(line) && wrongFraming.test(line);
+const rightLine = (line: string) =>
+  names183.test(line) && twelveMonths.test(line) && !wrongFraming.test(line);
+
+describe("183-day tax residency is more than 183 days in any 12-month period", () => {
+  it.each([
+    "If you spend more than 183 days in a calendar year in Indonesia, you become a tax resident.",
+    "defined as 183 days or more in a tax year",
+    "Present 183+ days in a calendar year = tax resident",
+    "Se trascorri più di 183 giorni in un anno solare in Indonesia",
+    "plus de 183 jours au cours d’une année civile en Indonesia",
+    "lebih dari 183 hari dalam satu tahun kalender di Indonesia",
+    "более 183 дней в календарном году",
+    "Sponsor doesn't exceed 183 days outside Indonesia per year",
+  ])("rejects the wrong framing: %s", (sample) =>
+    expect(wrongLine(sample)).toBe(true),
+  );
+  it.each([
+    "more than 183 days in any 12-month period",
+    "dopo più di 183 giorni di presenza in un qualsiasi periodo di 12 mesi",
+    "plus de 183 jours sur une période de 12 mois quelconque",
+    "oltre 183 giorni in un qualsiasi periodo di 12 mesi",
+    "lebih dari 183 hari dalam periode 12 bulan mana pun",
+    "более 183 дней в течение любого 12-месячного периода",
+    "Filing is due by March 31 of the following year.",
+    "A calendar year ends on 31 December.",
+    "Stay up to 5 years and keep your NPWP active.",
+  ])("spares: %s", (sample) => expect(wrongLine(sample)).toBe(false));
+
+  describe.each(targets)("%s", (slug, langs, minRight) => {
+    it.each(langs)("%s states the test per the law", (locale) => {
+      const lines = fs
+        .readFileSync(path.join(root, `${slug}${locale}.mdx`), "utf8")
+        .split("\n");
+      expect(lines.filter(wrongLine)).toEqual([]);
+      expect(lines.filter(rightLine).length).toBeGreaterThanOrEqual(minRight);
+    });
+  });
+});
