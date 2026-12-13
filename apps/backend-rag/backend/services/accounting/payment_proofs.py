@@ -18,7 +18,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from backend.services.accounting.companies import statement_company
+from backend.services.accounting.companies import company_key_for_account, statement_company
+from backend.services.invoicing.entities import ENTITIES
 
 logger = logging.getLogger(__name__)
 
@@ -447,6 +448,42 @@ async def search_credits(
             }
         )
     return out
+
+
+async def movement_span(conn: Any) -> list[dict[str, Any]]:
+    """The day of the first and of the last bank movement in Kita, per account.
+
+    A statement's two dates are the days of its own first and last movement, so nothing is claimed
+    about the days between them. One row per issuing company, then one per account outside them.
+    """
+    rows = await conn.fetch(
+        """SELECT account_number, MIN(period_start) AS first_day, MAX(period_end) AS last_day
+           FROM bank_statements GROUP BY account_number"""
+    )
+    days: dict[str, tuple[list[date], list[date]]] = {key: ([], []) for key in ENTITIES}
+    outside: dict[str, tuple[list[date], list[date]]] = {}
+    for r in rows:
+        number = r["account_number"]
+        key = company_key_for_account(number)
+        # One account written with dashes or a currency suffix is still that one account.
+        firsts, lasts = (
+            days[key] if key else outside.setdefault(_digits(number) or str(number), ([], []))
+        )
+        if r["first_day"]:
+            firsts.append(r["first_day"])
+        if r["last_day"]:
+            lasts.append(r["last_day"])
+
+    def span(account: str, firsts: list[date], lasts: list[date]) -> dict[str, Any]:
+        return {
+            "account": account,
+            "first_day": min(firsts).isoformat() if firsts else None,
+            "last_day": max(lasts).isoformat() if lasts else None,
+        }
+
+    return [span(entity.company_name, *days[key]) for key, entity in ENTITIES.items()] + [
+        span("Unassigned bank account", *outside[number]) for number in sorted(outside)
+    ]
 
 
 async def proofs_for_transfer(conn: Any, txn_id: int) -> list[dict[str, Any]]:

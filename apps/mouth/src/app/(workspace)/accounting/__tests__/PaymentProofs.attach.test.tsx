@@ -86,6 +86,7 @@ beforeEach(() => {
           day: "2026-12-01",
         },
       ];
+    if (path.endsWith("/movement-span")) return [];
     if (path.includes("/credits?"))
       return [
         {
@@ -177,7 +178,7 @@ describe("attaching a payment proof", () => {
       ),
     );
     fireEvent.change(
-      within(dialog).getByLabelText("Amount received (optional)"),
+      within(dialog).getByLabelText("Amount received in rupiah"),
       { target: { value: "1.500.000" } },
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));

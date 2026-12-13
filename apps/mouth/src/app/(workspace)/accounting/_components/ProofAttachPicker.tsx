@@ -4,14 +4,25 @@
  * Choosing what a payment proof is attached to, by what she types: an invoice by its number or the
  * client's name, or money received by an amount and a window of days. A proof may carry one
  * suggested amount: the money-received search then opens filtered on it, says so, and she checks
- * it on the image. Nothing is chosen or attached for her. Attaching is evidence only.
+ * it on the image. Without one the page says why, and under the results it says which bank
+ * movements are in Kita. Nothing is chosen or attached for her. Attaching is evidence only.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { Money } from "@balizero/core";
 import { logger } from "@/lib/logger";
+import {
+  PROOF_CENTS,
+  PROOF_EMPTY_AMOUNT,
+  PROOF_EMPTY_DAYS,
+  PROOF_FIRST_50,
+  PROOF_NO_FILE,
+  PROOF_NOT_READ,
+  PROOF_SPAN_LEAD,
+  PROOF_SPAN_UNKNOWN,
+} from "./accountingMessages";
 
 export type AttachTarget = { invoice_id: number } | { bank_txn_id: number };
 export type Side = "invoice" | "bank_txn";
@@ -30,17 +41,74 @@ interface CreditHit {
   amount_idr: number;
   account: string;
 }
+interface SpanRow {
+  account: string;
+  first_day: string | null;
+  last_day: string | null;
+}
+type Span = SpanRow[] | "loading" | "failed";
 
 const BASE = "/api/crm/accounting/payment-proofs";
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar" });
 const FIRST_SPAN = 3;
 const MORE_DAYS = 7;
 const MAX_SPAN = 30;
+// The most rows the money-received search answers with.
+const CREDIT_LIMIT = 50;
 
 const GROUPED = new Intl.NumberFormat("id-ID");
 /** A suggestion is a whole number of rupiah above zero; anything else is no suggestion. */
 const usableSuggestion = (v: unknown) =>
   Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : null;
+
+/** The typed amount in whole rupiah, null for none, "cents" when it has cents above zero. */
+const rupiah = (typed: string): number | null | "cents" => {
+  const text = typed.trim();
+  const tail = /[.,](\d{1,2})$/.exec(text);
+  if (tail && Number(tail[1]) !== 0) return "cents";
+  const digits = (tail ? text.slice(0, tail.index) : text).replace(/\D/g, "");
+  return Number(digits) > 0 ? Number(digits) : null;
+};
+
+const isDay = (v: unknown) => v === null || typeof v === "string";
+const isSpan = (v: unknown): v is SpanRow[] =>
+  Array.isArray(v) &&
+  v.every(
+    (r: Partial<SpanRow> | null) =>
+      typeof r?.account === "string" && isDay(r.first_day) && isDay(r.last_day),
+  );
+
+// The days are printed as the server sends them: a Date would move them by the reader's time zone.
+const spanLine = (rows: SpanRow[]) =>
+  PROOF_SPAN_LEAD +
+  rows
+    .map((r) =>
+      r.first_day && r.last_day
+        ? `${r.account} ${r.first_day} to ${r.last_day}`
+        : `${r.account} none`,
+    )
+    .join("; ");
+
+/** Asked once, the first time it is wanted. */
+function useMovementSpan(wanted: boolean): Span {
+  const [span, setSpan] = useState<Span>("loading");
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!wanted || asked.current) return;
+    asked.current = true;
+    const load = async () => {
+      try {
+        const rows = await api.get<unknown>(`${BASE}/movement-span`);
+        setSpan(isSpan(rows) ? rows : "failed");
+      } catch (err) {
+        logger.error("accounting movement span load failed", {}, err as Error);
+        setSpan("failed");
+      }
+    };
+    void load();
+  }, [wanted]);
+  return span;
+}
 
 const around = (postedAt: string, span: number): [string, string] => {
   const [y, m, d] = DAY.format(new Date(postedAt)).split("-").map(Number);
@@ -156,28 +224,38 @@ function InvoicePicker({
 function CreditPicker({
   postedAt,
   suggestedAmountIdr,
+  hasFile,
+  movementSpan,
   onPick,
   busy,
 }: {
   postedAt: string;
   suggestedAmountIdr?: number | null;
+  hasFile: boolean;
+  movementSpan: Span;
   onPick: (t: AttachTarget) => void;
   busy: boolean;
 }) {
   const [suggested] = useState(() => usableSuggestion(suggestedAmountIdr));
   const prefill = suggested === null ? "" : GROUPED.format(suggested);
   const [amount, setAmount] = useState(prefill);
-  const [filtered, setFiltered] = useState(false);
+  const [searched, setSearched] = useState<number | null>(null);
+  const [cents, setCents] = useState(false);
   const [span, setSpan] = useState(FIRST_SPAN);
   const { found, run } = useSearch<CreditHit>();
+  const why = useId();
+  const filtered = searched !== null;
+  /** False when the typed amount has cents, so nothing was searched. */
   const search = useCallback(
     (days: number, typed: string) => {
+      const value = rupiah(typed);
+      setCents(value === "cents");
+      if (value === "cents") return false;
       const [from, to] = around(postedAt, days);
-      const digits = typed.replace(/\D/g, "");
-      const money =
-        digits && Number(digits) > 0 ? `&amount_idr=${Number(digits)}` : "";
-      setFiltered(money !== "");
+      const money = value === null ? "" : `&amount_idr=${value}`;
+      setSearched(value);
       void run(`${BASE}/credits?day_from=${from}&day_to=${to}${money}`);
+      return true;
     },
     [postedAt, run],
   );
@@ -187,6 +265,11 @@ function CreditPicker({
   const [from, to] = around(postedAt, span);
   return (
     <div className="space-y-2">
+      {suggested === null && (
+        <p id={why} className="text-sm">
+          {hasFile ? PROOF_NOT_READ : PROOF_NO_FILE}
+        </p>
+      )}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -197,10 +280,14 @@ function CreditPicker({
         <input
           className={FIELD}
           inputMode="numeric"
-          aria-label="Amount received (optional)"
-          placeholder="Amount received (optional)"
+          aria-label="Amount received in rupiah"
+          aria-describedby={suggested === null ? why : undefined}
+          placeholder="Amount received in rupiah"
           value={amount}
-          onChange={(e) => setAmount(e.target.value)}
+          onChange={(e) => {
+            setAmount(e.target.value);
+            setCents(false);
+          }}
         />
         <span className={HINT}>
           Days {from} to {to}
@@ -214,6 +301,11 @@ function CreditPicker({
           Search
         </Button>
       </form>
+      {cents && (
+        <p role="alert" className="text-sm">
+          {PROOF_CENTS}
+        </p>
+      )}
       {suggested !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm" data-testid="proof-suggestion">
@@ -235,13 +327,14 @@ function CreditPicker({
           )}
         </div>
       )}
+      {searched !== null && found.status === "ok" && (
+        <p className={HINT} data-testid="proof-searched">
+          Searched: <Money value={searched} />
+        </p>
+      )}
       <Results
         found={found}
-        empty={
-          filtered
-            ? "No money received of this amount in these days."
-            : "No money received in these days."
-        }
+        empty={filtered ? PROOF_EMPTY_AMOUNT : PROOF_EMPTY_DAYS}
       >
         {(c) => (
           <li key={c.id} className={ROW} data-testid="proof-credit-hit">
@@ -260,6 +353,19 @@ function CreditPicker({
           </li>
         )}
       </Results>
+      {!filtered &&
+        found.status === "ok" &&
+        found.rows.length === CREDIT_LIMIT && (
+          <p className={HINT}>{PROOF_FIRST_50}</p>
+        )}
+      <div aria-live="polite" className={HINT}>
+        {found.status === "ok" &&
+          (Array.isArray(movementSpan) ? (
+            <p data-testid="proof-span">{spanLine(movementSpan)}</p>
+          ) : (
+            found.rows.length === 0 && <p>{PROOF_SPAN_UNKNOWN}</p>
+          ))}
+      </div>
       {span < MAX_SPAN && (
         <Button
           variant="outline"
@@ -267,8 +373,7 @@ function CreditPicker({
           className="max-sm:min-h-11"
           onClick={() => {
             const next = Math.min(MAX_SPAN, span + MORE_DAYS);
-            setSpan(next);
-            search(next, amount);
+            if (search(next, amount)) setSpan(next);
           }}
         >
           Show more days
@@ -281,18 +386,22 @@ function CreditPicker({
 export function ProofAttachPicker({
   postedAt,
   suggestedAmountIdr,
+  hasFile,
   sides,
   busy,
   onPick,
 }: {
   postedAt: string;
   suggestedAmountIdr?: number | null;
+  hasFile: boolean;
   sides: Side[];
   busy: boolean;
   onPick: (target: AttachTarget) => void;
 }) {
   const [side, setSide] = useState<Side>(sides[0]);
   const chosen = sides.includes(side) ? side : sides[0];
+  // Kept here so that changing side does not ask for it again.
+  const movementSpan = useMovementSpan(chosen === "bank_txn");
   return (
     <div className="space-y-2" data-testid="proof-attach-picker">
       {sides.length > 1 && (
@@ -330,6 +439,8 @@ export function ProofAttachPicker({
         <CreditPicker
           postedAt={postedAt}
           suggestedAmountIdr={suggestedAmountIdr}
+          hasFile={hasFile}
+          movementSpan={movementSpan}
           onPick={onPick}
           busy={busy}
         />

@@ -155,6 +155,7 @@ function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) 
               ? {
                   postedAt: row.posted_at,
                   suggestedAmountIdr: row.suggested_amount_idr,
+                  hasFile: row.has_file,
                   sides,
                   busy: actions?.busy ?? false,
                   startOpen: picking,

@@ -26,7 +26,7 @@ def rig(monkeypatch):
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
     for name in ("link_proof", "unlink_proof"):
         monkeypatch.setattr(proofs, name, AsyncMock(return_value=CARD))
-    for name in ("search_invoices", "search_credits", "proofs_for_transfer"):
+    for name in ("search_invoices", "search_credits", "movement_span", "proofs_for_transfer"):
         monkeypatch.setattr(proofs, name, AsyncMock(return_value=[]))
     state = {"user": ADMIN}
     app = FastAPI()
@@ -43,6 +43,7 @@ CALLS = [
     ("post", "/1/unlink", {"what": "invoice", "version": 1}),
     ("get", "/invoices?q=abc", None),
     ("get", "/credits?day_from=2026-12-01&day_to=2026-12-03", None),
+    ("get", "/movement-span", None),
     ("get", "/for-transfer/1", None),
 ]
 
@@ -57,6 +58,7 @@ def test_every_attach_route_is_for_admins_only(rig, verb, path, body):
         "unlink_proof",
         "search_invoices",
         "search_credits",
+        "movement_span",
         "proofs_for_transfer",
     ):
         getattr(proofs, name).assert_not_called()
@@ -110,6 +112,13 @@ def test_credits_search_passes_the_typed_amount_and_days(rig):
     assert proofs.search_credits.call_args.args[1:] == (
         date(2026, 12, 1), date(2026, 12, 3), 1500000,
     )  # fmt: skip
+
+
+def test_the_movement_span_answers_the_service_list(rig):
+    rows = [{"account": "Unassigned bank account", "first_day": "2026-12-01", "last_day": None}]
+    proofs.movement_span.return_value = rows
+    resp = rig.get(BASE + "/movement-span")
+    assert resp.status_code == 200 and resp.json() == rows
 
 
 def test_the_attach_code_can_reach_no_money_writer_and_writes_only_its_own_tables():
