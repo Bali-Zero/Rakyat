@@ -274,8 +274,13 @@ describe("custom type suggestion on the New Process form", () => {
   it("pressing a suggestion button sends no create", async () => {
     const user = userEvent.setup();
     await open(user, "other_custom");
+    await user.type(
+      screen.getByLabelText("Service name"),
+      "Example bespoke service",
+    );
     await user.type(note(), "D12");
     await user.click(screen.getByRole("button", { name: "ZZ D12 One Year" }));
+    await new Promise((r) => setTimeout(r, 50));
     expect(mockCreatePractice).not.toHaveBeenCalled();
   });
 
@@ -302,6 +307,9 @@ describe("custom type suggestion on the New Process form", () => {
     );
     await user.type(note(), "D12 for the client");
     await user.click(screen.getByRole("button", { name: "ZZ D12 Two Years" }));
+    expect(
+      (screen.getAllByRole("combobox")[1] as HTMLSelectElement).value,
+    ).toBe("zz_d12_2yr");
     expect(note().value).toBe("D12 for the client");
     expect(screen.getByText("Synthetic Process Client")).toBeInTheDocument();
     const selects = screen.getAllByRole("combobox") as HTMLSelectElement[];
