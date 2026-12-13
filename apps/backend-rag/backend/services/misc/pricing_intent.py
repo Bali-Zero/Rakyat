@@ -57,7 +57,9 @@ _PRICE_INTENT_RE = re.compile(
 _ITALIAN_SERVICE_QUOTE_RE = re.compile(
     r"(?:^|[.,;:!?]|\b(?:e|sapere|dirmi|dirci))\s*"
     r"quanto\s+(?:(?:mi|ci)\s+)?(?:chiede\s+bali\s*zero|chiedete)\s+per\s+"
-    r"(?!(?:iscritto|legge|favore|conto|quale|quanto)\b)\w",
+    r"(?!(?:iscritto|legge|favore|conto|quale|quanto)\b)"
+    r"[^.!?;\n]{0,100}\b(?:pt\s*pma|kitas|kitap|vist[oi]|visa|permesso|consulenza|"
+    r"servizio\s+annuale)\b",
     re.IGNORECASE,
 )
 

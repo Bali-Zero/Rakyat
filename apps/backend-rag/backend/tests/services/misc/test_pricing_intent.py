@@ -122,6 +122,12 @@ def test_italian_service_quote(query: str) -> None:
         "Quanto chiede Bali Zero per legge come capitale minimo?",
         "Quanto chiede Bali Zero per",
         "Quanto chiede Bali Zero perizia tecnica?",
+        # The shared gate only sees this utterance. It cannot resolve a
+        # pronoun to a service and otherwise supplies unrelated prices.
+        "Quanto chiede Bali Zero per quel servizio?",
+        "Quanto mi chiedete per questo?",
+        "Quanto chiede Bali Zero per la cena?",
+        "Quanto chiede Bali Zero per una stanza in hotel?",
     ],
 )
 def test_other_requests_do_not_count_as_italian_quotes(query: str) -> None:
