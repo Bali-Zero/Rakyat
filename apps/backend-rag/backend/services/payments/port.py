@@ -85,11 +85,16 @@ class ChargeConfirmation:
     `provider_charge_id` matters for the same reason it does on the OP-F05
     webhook path: `resolveLateOrder` has nothing to refund without it, so a
     late case opened from reconciliation must carry it too.
+
+    `unpaid_once_checkout_expired`: the provider says no transaction exists for
+    this session; the caller may treat it as unpaid only once the order's
+    recorded checkout expiry has passed by its own clock.
     """
 
     confirmed_unpaid: bool
     provider_charge_id: str | None = None
     provider_status: str | None = None
+    unpaid_once_checkout_expired: bool = False
 
 
 class WebhookSignatureInvalid(Exception):
