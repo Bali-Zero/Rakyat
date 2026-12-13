@@ -30,7 +30,7 @@ aiGenerated: true
 aiConfidenceScore: 0.91
 aiOptimization:
   primaryQuestion: "What KBLI code do I need for a restaurant or cafe in Bali?"
-  answerSnippet: "Under KBLI 2025, restaurants use code 56101 (low risk, 100% PMA allowed), cafes use 56303, and bars/nightclubs use 56302. All require hygiene sanitation certification (HSP). Bars additionally need an alcohol license (NPBBKC)."
+  answerSnippet: "Under KBLI 2025, restaurants use code 56101 (Medium-High risk above micro scale, 100% PMA allowed), cafes use 56303, and bars/nightclubs use 56302. All require hygiene sanitation certification (HSP). Bars additionally need an alcohol license (NPBBKC)."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "BPS (Badan Pusat Statistik)"
@@ -38,11 +38,11 @@ aiOptimization:
       name: "PP 28/2025"
 faq:
   - question: "Can foreigners open a restaurant in Bali?"
-    answer: "Yes. KBLI 56101 (Restoran) allows 100% foreign ownership through PT PMA with low risk classification. You need a health hygiene sanitation label (HSP), NIB through OSS, and minimum IDR 10 billion total investment commitment."
+    answer: "Yes. KBLI 56101 (Restoran) allows 100% foreign ownership through PT PMA; its risk classification is Medium-High for small, medium and large businesses (Medium-Low only at micro scale). You need a health hygiene sanitation label (HSP), NIB through OSS, and minimum IDR 10 billion total investment commitment."
   - question: "Do I need an alcohol license for my bar in Bali?"
     answer: "Yes. Bars (56302) and nightclubs serving alcohol need NPBBKC (alcohol distribution license) covering categories A, B, and C. Bali Zero provides this service: Golongan A only IDR 4,000,000; Golongan B + C only IDR 10,000,000; Golongan A + B + C IDR 12,000,000."
   - question: "What is the difference between KBLI 56101 and 56103?"
-    answer: "KBLI 56101 (Restoran) is low risk with straightforward licensing, while 56103 (Kedai Makanan/Food Stall) is medium risk requiring additional LSPr certification. For most foreign-owned restaurants, 56101 is the correct classification."
+    answer: "KBLI 56101 (Restoran) is Medium-High risk above micro scale (Medium-Low at micro scale) and needs a Sertifikat Standar on top of the NIB, while 56103 (Kedai Makanan/Food Stall) is medium risk requiring additional LSPr certification. For most foreign-owned restaurants, 56101 is the correct classification."
   - question: "How does the investment rule work for F&B chains in Bali?"
     answer: "Under KBLI 2025, F&B investment is calculated per Kabupaten/Kota. You can open multiple outlets in one regency (e.g., South Denpasar) under IDR 10B aggregate. Expanding to a different regency triggers a new threshold."
 contentStructure:
@@ -74,7 +74,7 @@ locale: "ru"
 
 | Code      | Название (EN)                                                  | Name (ID)                                                  | Уровень риска         | PMA (100%)          | Основные лицензии    |
 | --------- | -------------------------------------------------------------- | ---------------------------------------------------------- | --------------------- | ------------------- | -------------------- |
-| **56101** | Ресторан                                                       | Restoran                                                   | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
+| **56101** | Ресторан                                                       | Restoran                                                   | Menengah Rendah (микро) / Menengah Tinggi (малый и выше) | Yes                 | HSP, SLHS, NIB, Sertifikat Standar |
 | **56103** | Продуктовый ларек                                              | Kedai Makanan                                              | Sedang (Medium)       | Yes                 | HSP, SLHS, LSPr      |
 | **56109** | Другие рестораны (фуд-корт, фуд-трак, пекарня с обслуживанием) | Restoran dan penyediaan makanan keliling lainnya           | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
 | **56210** | Кейтеринг для мероприятий                                      | Jasa Boga Untuk Suatu Event Tertentu                       | Sedang (Medium)       | Not for small scale | HSP, SLHS, LSPr      |
@@ -93,7 +93,7 @@ locale: "ru"
 
 ### 56101 — Restoran (Ресторан)
 
-Это основной код для большинства F&B заведений, принадлежащих иностранцам на Bali. Он охватывает официальные рестораны с сидячими местами, обслуживанием столиков и фиксированным меню. Классификация риска — **Rendah (Low)**, что означает самый простой доступный путь лицензирования. Иностранное владение через PT PMA разрешено на 100%.
+Это основной код для большинства F&B заведений, принадлежащих иностранцам на Bali. Он охватывает официальные рестораны с сидячими местами, обслуживанием столиков и фиксированным меню. Классификация риска — **Menengah Rendah (Средне-Низкий)** для микропредприятий и **Menengah Tinggi (Средне-Высокий)** для малых, средних и крупных предприятий, поэтому помимо NIB требуется Sertifikat Standar (выдаётся через LSPr, вместе с SLHS, начиная с малого масштаба). Иностранное владение через PT PMA разрешено на 100%.
 
 Если вы открываете ресторан с обслуживанием столиков — будь то гриль из морепродуктов на пляже в Jimbaran, заведение высокой кухни в Seminyak или обычная закусочная в Canggu — это почти наверняка ваш код.
 
@@ -213,7 +213,7 @@ Bali Zero предоставляет помощь в получении серт
 
 ### Dokumen Penilaian Mandiri (Документ самооценки)
 
-Предприятиям F&B со средним риском (56103 и 56210) требуется представить документ самооценки через OSS в рамках процесса лицензирования. Этот документ подробно описывает ваши гигиенические протоколы, обучение персонала и систему управления безопасностью пищевых продуктов. Предприятия с низким риском (56101, 56109, 56290, 56302, 56303, 56702) освобождены от самооценки, но по-прежнему нуждаются в HSP и SLHS.
+Предприятиям F&B со средним риском (56103 и 56210) требуется представить документ самооценки через OSS в рамках процесса лицензирования. Этот документ подробно описывает ваши гигиенические протоколы, обучение персонала и систему управления безопасностью пищевых продуктов. Предприятия с низким риском (56109, 56290, 56302, 56303, 56702) освобождены от самооценки, но по-прежнему нуждаются в HSP и SLHS.
 
 ### Halal Сертификация
 
@@ -260,7 +260,7 @@ Bali имеет 9 Kabupaten/Kota. Сеть, присутствующая во в
 
 ### Ошибка 2: Использование 56103 (Продуктовый ларек), когда применим 56101 (Ресторан)
 
-Если ваше заведение имеет официальные сидячие места, полноценную кухню и обслуживание столиков, это ресторан (56101, низкий риск), а не продуктовый ларек (56103, средний риск). Выбор 56103 неоправданно подвергает вас требованиям соблюдения среднего риска, включая сертификацию LSPr и документацию самооценки. Нет никаких преимуществ в регистрации под более высокой классификацией риска.
+Если ваше заведение имеет официальные сидячие места, полноценную кухню и обслуживание столиков, это ресторан (56101), а не продуктовый ларек (56103, средний риск). Выбор 56103 неоправданно подвергает вас требованиям соблюдения среднего риска, включая сертификацию LSPr и документацию самооценки. Нет никаких преимуществ в регистрации под более высокой классификацией риска.
 
 ### Ошибка 3: Игнорирование лицензии на алкоголь
 
@@ -280,7 +280,7 @@ Bali имеет 9 Kabupaten/Kota. Сеть, присутствующая во в
 
 KBLI 2025 присваивает каждому бизнес-коду уровень риска, который напрямую определяет ваш путь лицензирования через OSS:
 
-**Rendah (Low Risk):** Вы получаете свой NIB и можете немедленно начать работу. Дополнительная сертификация или инспекция не требуются до открытия, хотя вы должны поддерживать соответствие HSP и SLHS. Коды: 56101, 56109, 56290, 56302, 56303, 56305, 56702.
+**Rendah (Low Risk):** Вы получаете свой NIB и можете немедленно начать работу. Дополнительная сертификация или инспекция не требуются до открытия, хотя вы должны поддерживать соответствие HSP и SLHS. Коды: 56109, 56290, 56302, 56303, 56305, 56702. KBLI 56101 (Restoran) в эту группу не входит: на микромасштабе он Menengah Rendah (Средне-Низкий), начиная с малого масштаба — Menengah Tinggi (Средне-Высокий), всегда с Sertifikat Standar помимо NIB.
 
 **Sedang (Medium Risk):** Вы получаете свой NIB, но также должны заполнить документ самооценки (Dokumen Penilaian Mandiri) и получить сертификацию LSPr перед началом работы. Сроки лицензирования дольше, и инспекции могут проводиться до вашего открытия. Коды: 56103, 56210.
 
@@ -328,8 +328,8 @@ KBLI 2025 присваивает каждому бизнес-коду урове
 
 ## Ключевые выводы
 
-- **Большинство ресторанов, принадлежащих иностранцам, должны использовать 56101** (Restoran) — низкий риск, 100% PMA, самый простой путь лицензирования
-- **Кафе — это 56303, а не 56101** — другой код, другие налоговые ориентиры, та же классификация низкого риска
+- **Большинство ресторанов, принадлежащих иностранцам, должны использовать 56101** (Restoran) — 100% PMA, риск Средне-Высокий выше микромасштаба (NIB плюс Sertifikat Standar)
+- **Кафе — это 56303, а не 56101** — другой код, другие налоговые ориентиры
 - **Барам и ночным клубам нужен NPBBKC** — без исключений, без льготного периода
 - **Кейтеринг для мероприятий (56210) ограничивает мелкомасштабный PMA** — рассмотрите 56290 (периодический), если ваша модель это позволяет
 - **Инвестиции рассчитываются на Kabupaten/Kota** — планируйте географию своего расширения до регистрации
