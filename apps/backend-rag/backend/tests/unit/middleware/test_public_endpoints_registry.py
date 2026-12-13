@@ -441,3 +441,64 @@ def test_path_matches_template_trailing_and_inner_slashes(
     from backend.app.auth.public_endpoints import path_matches_template
 
     assert path_matches_template(path, template) is expected
+
+
+class TestFunnelEmailUnsubscribeIsPublic:
+    """The one-click unsubscribe link carried by every funnel reminder e-mail
+    must work without login (its router documents it as public), while the
+    sibling admin cron trigger stays behind auth."""
+
+    TOKEN = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4"  # 28 chars, like the real tokens
+    PATH = f"/api/funnel_email/unsubscribe/{TOKEN}"
+
+    def test_get_on_the_template_path_is_public(self):
+        assert len(self.TOKEN) == 28
+        assert is_public_path(self.PATH, "GET")
+        entry = find_entry(self.PATH)
+        assert entry is not None
+        assert entry.prefix == "/api/funnel_email/unsubscribe/{token}"
+        assert entry.match == "template"
+        assert entry.methods == ("GET",)
+        assert not entry.requires_route_auth
+
+    def test_other_methods_are_not_public(self):
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            assert not is_public_path(self.PATH, method), method
+
+    def test_fire_due_and_lookalikes_stay_private(self):
+        for path in (
+            "/api/funnel_email/fire-due",
+            "/api/funnel_email",
+            "/api/funnel_email/unsubscribe",  # no token
+            "/api/funnel_email/unsubscribe/",  # empty token
+            f"{self.PATH}/extra",  # extra segment
+        ):
+            for method in ("GET", "POST"):
+                assert not is_public_path(path, method), (method, path)
+
+    def test_anonymous_request_reaches_the_handler_and_fire_due_is_refused(self, monkeypatch):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from backend.app.dependencies import get_database_pool
+        from backend.app.routers import funnel_email
+        from backend.middleware.hybrid_auth import HybridAuthMiddleware
+
+        class _FakeRepo:
+            def __init__(self, pool):
+                pass
+
+            async def unsubscribe_by_token(self, token):
+                return 0
+
+        monkeypatch.setattr(funnel_email, "EmailSubscriptionRepository", _FakeRepo)
+        app = FastAPI()
+        app.include_router(funnel_email.router)
+        app.dependency_overrides[get_database_pool] = lambda: object()
+        app.add_middleware(HybridAuthMiddleware)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.get(self.PATH)
+        assert resp.status_code == 200
+        assert "Unsubscribed" in resp.text
+        assert client.post("/api/funnel_email/fire-due").status_code == 401

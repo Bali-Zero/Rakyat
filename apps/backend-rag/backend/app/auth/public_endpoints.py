@@ -937,6 +937,15 @@ _VISA_ORACLE = (
         match="exact",
     ),
     PublicEndpoint(
+        "/api/funnel_email/unsubscribe/{token}",
+        Category.FUNNEL,
+        "One-click unsubscribe link carried by every funnel reminder e-mail; anonymous by "
+        "design, the handler answers the same page for an unknown token. GET on this "
+        "template only — /api/funnel_email/fire-due stays admin",
+        match="template",
+        methods=("GET",),
+    ),
+    PublicEndpoint(
         "/api/visa/match",
         Category.VISA_ORACLE,
         "Visa Check Match submission — anonymous visa recommendation, no PII",
