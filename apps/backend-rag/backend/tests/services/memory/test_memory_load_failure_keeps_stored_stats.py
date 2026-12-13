@@ -20,6 +20,21 @@ class FakeConnection:
     async def fetchrow(self, *_args: object) -> dict[str, object] | None:
         if self.fail_reads:
             raise asyncpg.InterfaceError("synthetic read failure")
+        if "INSERT INTO user_stats" in str(_args[0]):
+            self.execute_calls.append(_args)
+            current = self.row or {}
+            conversations, searches = (
+                current.get("conversations_count", 0),
+                current.get("searches_count", 0),
+            )
+            assert isinstance(conversations, int) and isinstance(searches, int)
+            assert isinstance(_args[2], int) and isinstance(_args[3], int)
+            self.row = {
+                "conversations_count": conversations + _args[2],
+                "searches_count": searches + _args[3],
+                "summary": current.get("summary", "") if _args[4] is None else _args[4],
+                "updated_at": datetime.now(tz=timezone.utc),
+            }
         return self.row
 
     async def execute(self, *args: object) -> None:
@@ -153,4 +168,10 @@ async def test_counter_after_a_transient_failure_continues_from_the_stored_value
     connection.fail_reads = False
 
     assert await service.increment_counter(user_id, "conversations") is True
-    assert connection.execute_calls[-1][1:5] == (user_id, 42, 3, "kept")
+    assert connection.execute_calls[-1][1:5] == (user_id, 1, 0, None)
+    memory = await service.get_memory(user_id)
+    assert (memory.counters["conversations"], memory.counters["searches"], memory.summary) == (
+        42,
+        3,
+        "kept",
+    )

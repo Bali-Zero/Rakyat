@@ -44,6 +44,10 @@ class UserMemory:
         }
 
 
+def _fact_key(content: str) -> str:
+    return " ".join(content.split()).casefold()
+
+
 class MemoryServicePostgres:
     """
     Service for managing persistent user memory with PostgreSQL.
@@ -138,7 +142,7 @@ class MemoryServicePostgres:
                         SELECT content, confidence, source, metadata, created_at
                         FROM memory_facts
                         WHERE user_id = $1
-                        ORDER BY created_at DESC
+                        ORDER BY created_at DESC, id DESC
                         LIMIT $2
                         """,
                         user_id,
@@ -214,7 +218,9 @@ class MemoryServicePostgres:
 
     async def save_memory(self, memory: UserMemory) -> bool:
         """
-        Save user memory to PostgreSQL and cache.
+        Replace an entire stats snapshot in PostgreSQL and cache.
+
+        Incremental writes use _write_stats_change to preserve unrelated fields.
 
         Args:
             memory: UserMemory object
@@ -276,104 +282,129 @@ class MemoryServicePostgres:
         Returns:
             True if added successfully
         """
-        memory = await self.get_memory(user_id)
-
-        # Deduplicate (case-insensitive)
         fact = fact.strip()
         if not fact:
             return False
 
-        # Check if already exists
-        existing_lower = [f.lower() for f in memory.profile_facts]
-        if fact.lower() in existing_lower:
-            logger.debug('Fact already exists for %s', redact_identifier_for_log(user_id))
-            return False
-
-        # Save to PostgreSQL memory_facts table
+        key = _fact_key(fact)
         if self.use_postgres and self.pool:
             try:
                 async with self.pool.acquire() as conn:
-                    await conn.execute(
-                        """
-                        INSERT INTO memory_facts (user_id, content, fact_type, confidence, source, created_at)
-                        VALUES ($1, $2, $3, $4, $5, $6)
-                        """,
-                        user_id,
-                        fact,
-                        fact_type,
-                        1.0,
-                        "system",
-                        datetime.now(tz=timezone.utc),
-                    )
+                    # The owner lock covers all writers through this service. The
+                    # following statement must see the prior holder's commit.
+                    async with conn.transaction(isolation="read_committed"):
+                        await conn.execute("SET LOCAL lock_timeout = '5s'")
+                        await conn.execute(
+                            "SELECT pg_advisory_xact_lock(hashtextextended('memory_facts:' || $1::text, 0))",
+                            user_id,
+                        )
+                        # Stream this owner's facts in batches. A fact can be
+                        # older than the ten cached items. Use the same Unicode
+                        # equality as the in-memory path regardless of DB locale.
+                        inserted = False
+                        async for row in conn.cursor(
+                            "SELECT content FROM memory_facts WHERE user_id = $1",
+                            user_id,
+                            prefetch=64,
+                        ):
+                            if row["content"] and _fact_key(row["content"]) == key:
+                                break
+                        else:
+                            await conn.execute(
+                                """
+                                INSERT INTO memory_facts
+                                    (user_id, content, fact_type, confidence, source, created_at)
+                                VALUES ($1, $2, $3, 1.0, 'system', clock_timestamp())
+                                """,
+                                user_id,
+                                fact,
+                                fact_type,
+                            )
+                            inserted = True
 
-                    logger.info('Added fact to PostgreSQL for %s', redact_identifier_for_log(user_id))
-
-            except (asyncpg.PostgresError, asyncpg.InterfaceError, ValueError) as e:
-                logger.error('❌ Failed to add fact for %s: %s', redact_identifier_for_log(user_id), type(e).__name__)
+                # A duplicate may have been inserted by another worker. Let
+                # PostgreSQL choose the newest ten on the next read either way.
+                self.memory_cache.pop(user_id, None)
+                return inserted
+            except (asyncpg.PostgresError, asyncpg.InterfaceError, ValueError, OSError) as e:
+                logger.error(
+                    "Failed to add fact for %s: %s",
+                    redact_identifier_for_log(user_id),
+                    type(e).__name__,
+                )
                 return False
 
-        # Add to memory and trim
+        memory = await self.get_memory(user_id)
+        if any(_fact_key(existing) == key for existing in memory.profile_facts):
+            return False
         memory.profile_facts.append(fact)
-        if len(memory.profile_facts) > self.MAX_FACTS:
-            memory.profile_facts = memory.profile_facts[-self.MAX_FACTS :]
-            logger.info(f'⚠️ Trimmed facts to {self.MAX_FACTS} for {redact_identifier_for_log(user_id)}')
-
-        # Update cache
-        if user_id not in self._failed_memory_loads:
-            self.memory_cache[user_id] = memory
-
-        logger.info('Added fact for %s', redact_identifier_for_log(user_id))
+        memory.profile_facts = memory.profile_facts[-self.MAX_FACTS :]
         return True
 
+    async def _write_stats_change(
+        self, user_id: str, *, counter: str | None = None, summary: str | None = None
+    ) -> bool:
+        """Merge one change into the current row, never a cached snapshot."""
+        if not self.pool or user_id in self._failed_memory_loads:
+            return False
+        try:
+            async with self.pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO user_stats
+                        (user_id, conversations_count, searches_count, summary, updated_at, last_activity)
+                    VALUES ($1, $2, $3, COALESCE($4::text, ''), now(), now())
+                    ON CONFLICT (user_id) DO UPDATE SET
+                        conversations_count = COALESCE(user_stats.conversations_count, 0)
+                            + EXCLUDED.conversations_count,
+                        searches_count = COALESCE(user_stats.searches_count, 0)
+                            + EXCLUDED.searches_count,
+                        summary = COALESCE($4::text, user_stats.summary),
+                        updated_at = EXCLUDED.updated_at,
+                        last_activity = EXCLUDED.last_activity
+                    RETURNING conversations_count, searches_count, summary, updated_at
+                    """,
+                    user_id,
+                    int(counter == "conversations"),
+                    int(counter == "searches"),
+                    summary,
+                )
+            if row is None:
+                return False
+            if cached := self.memory_cache.get(user_id):
+                cached.counters["conversations"] = row["conversations_count"]
+                cached.counters["searches"] = row["searches_count"]
+                cached.summary = row["summary"] or ""
+                cached.updated_at = row["updated_at"]
+            return True
+        except (asyncpg.PostgresError, asyncpg.InterfaceError, ValueError, OSError) as e:
+            logger.error(
+                "Failed to update stats for %s: %s",
+                redact_identifier_for_log(user_id),
+                type(e).__name__,
+            )
+            return False
+
     async def update_summary(self, user_id: str, summary: str) -> bool:
-        """
-        Update conversation summary (max 500 chars).
-
-        Args:
-            user_id: User/collaborator ID
-            summary: New summary text
-
-        Returns:
-            True if updated successfully
-        """
+        """Replace only the summary, subject to the existing length limit."""
         memory = await self.get_memory(user_id)
-
-        # Truncate if needed
         if len(summary) > self.MAX_SUMMARY_LENGTH:
             summary = summary[: self.MAX_SUMMARY_LENGTH - 3] + "..."
-            logger.warning(f"⚠️ Summary truncated to {self.MAX_SUMMARY_LENGTH} chars for {user_id}")
-
+        if self.use_postgres and self.pool:
+            return await self._write_stats_change(user_id, summary=summary)
         memory.summary = summary
-
-        # Save
-        success = await self.save_memory(memory)
-        if success:
-            logger.info("✅ Updated summary for %s", user_id)
-        return success
+        return await self.save_memory(memory)
 
     async def increment_counter(self, user_id: str, counter_name: str) -> bool:
-        """
-        Increment activity counter.
-
-        Args:
-            user_id: User/collaborator ID
-            counter_name: Counter name (conversations, searches, tasks)
-
-        Returns:
-            True if incremented successfully
-        """
+        """Increment a persisted activity count or a local-only custom count."""
         memory = await self.get_memory(user_id)
-
-        if counter_name not in memory.counters:
-            memory.counters[counter_name] = 0
-
-        memory.counters[counter_name] += 1
-
-        # Save
-        success = await self.save_memory(memory)
-        if success:
-            logger.debug(f'✅ Incremented {counter_name} for {redact_identifier_for_log(user_id)}: {memory.counters[counter_name]}')
-        return success
+        if user_id in self._failed_memory_loads:
+            return False
+        if self.use_postgres and self.pool and counter_name in ("conversations", "searches"):
+            return await self._write_stats_change(user_id, counter=counter_name)
+        memory.counters[counter_name] = memory.counters.get(counter_name, 0) + 1
+        memory.updated_at = datetime.now(tz=timezone.utc)
+        return True
 
     async def save_fact(self, user_id: str, content: str, fact_type: str = "general") -> bool:
         """
