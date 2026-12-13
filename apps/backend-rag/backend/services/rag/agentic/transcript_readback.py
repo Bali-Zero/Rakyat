@@ -68,9 +68,22 @@ _REVISION = re.compile(
     r"\b(?:updat\w*|chang\w*|revis\w*|replac\w*|switch\w*|supersed\w*|"
     r"aggiornat\w*|modific\w*|sostitui\w*|cambiat\w*|ganti\w*|diganti|diubah)\b"
 )
-_INFO_REQUEST = re.compile(r"^(?:tell me about|explain|parlami di|spiegami|jelaskan)\b")
-_ASSENT = re.compile(
-    r"^(?:yes|ok(?:ay)?|agreed|go ahead|go with|use that|sì|si|va bene|procedi|ya|setuju|lanjut)\b"
+_TOPIC_SWITCH = re.compile(
+    r"^(?:now a new topic|new topic|(?:ora )?cambio argomento|ganti topik)[.,:!]\s*"
+)
+_INFO_REQUEST = re.compile(
+    r"(?:what (?:is|are)|how (?:do|does)|tell me about|explain|parlami di|"
+    r"spiegami|cos[’']è|apa(?: itu)?|jelaskan) [\w '’\-]+[.?]?"
+    r"(?: (?:jawab singkat|rispondi brevemente|answer briefly)(?: dengan sumber| con fonti| with sources)?\.?)?"
+)
+_CHOICE = re.compile(
+    r"\b(?:code|classification|category|choose|select|use|pick|take|prefer|go with|"
+    r"that|other|another|one|it|codice|categoria|scel\w*|prend\w*|usar\w*|"
+    r"quell\w*|altr\w*|kode|kategori|pilih\w*|pakai|ambil|lain)\b"
+)
+_CONFIRMATION = re.compile(
+    r"^(?:sure|done|noted|yes|ok(?:ay)?|agreed|certainly|certo|fatto|va bene|"
+    r"ricevuto|sì|si|bisa|sudah|dicatat|baik|ya|setuju)\b"
 )
 
 
@@ -91,23 +104,41 @@ def _recap_number(reply: str) -> str | None:
     return fields[0] if set(_NUMBER.findall(current)) == set(fields) else None
 
 
-def _clear_since(turns: list[tuple[str, str]]) -> bool:
+def _clear_since(turns: list[tuple[str, str]], *, declaration: bool = False) -> bool:
     """Later turns can veto a copy, never supply a code by implication.
 
     A user can accept another option with a short affirmation, without ever
     typing the number again. Only skip unrelated questions and their replies.
     """
-    for role, content in turns:
+    if not turns:
+        return True
+    for _, content in turns:
         text = content.casefold()
         if _CODE.search(text) or _NUMBER.search(text) or _UNSETTLED.search(text):
             return False
         if _RESET.search(text) or _REVISION.search(text):
             return False
-        if role == "user":
-            words = _words(text)
-            if _ASSENT.match(words) or ("?" not in text and not _INFO_REQUEST.match(words)):
-                return False
-    return True
+    # Only a direct declaration can have an acknowledgement here. A recap
+    # already includes its assistant reply. Do not cross an open exchange.
+    if declaration:
+        role, ack = turns[0]
+        if role != "assistant" or len(ack) >= 600 or "?" in ack or _CHOICE.search(_words(ack)):
+            return False
+        turns = turns[1:]
+    if not turns:
+        return True
+    if len(turns) != 2 or [role for role, _ in turns] != ["user", "assistant"]:
+        return False
+    # At most one unrelated information exchange. A long explanation may
+    # end outside the visible window, but no subsequent assent can follow.
+    question = _TOPIC_SWITCH.sub("", " ".join(turns[0][1].casefold().split()))
+    reply = _words(turns[1][1])
+    return bool(
+        _INFO_REQUEST.fullmatch(question)
+        and not _CHOICE.search(question)
+        and reply
+        and not _CONFIRMATION.match(reply)
+    )
 
 
 def selected_code_readback(query: str, history: list[tuple[str, str]]) -> str | None:
@@ -123,7 +154,7 @@ def selected_code_readback(query: str, history: list[tuple[str, str]]) -> str | 
         words = _words(content)
         choice = _SELECTED.fullmatch(words)
         if choice and "?" not in content:
-            return choice[1] if _clear_since(history[index + 1 :]) else None
+            return choice[1] if _clear_since(history[index + 1 :], declaration=True) else None
         if _RECAP.search(words) and _CODE.search(words):
             if not _EXISTING.search(words) or _UNSETTLED.search(words) or index + 1 == len(history):
                 return None

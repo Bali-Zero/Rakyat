@@ -149,6 +149,34 @@ async def test_copy_only_the_recorded_number(route, history, query, expected):
         turns(SUMMARY, RECORD, "Go with that.", "OK."),
         turns(SUMMARY, RECORD, "Yes, go with that?", "OK."),
         turns("I chose KBLI 56303.", "Did you mean 56101?"),
+        turns("I chose KBLI 56101.", "Noted.", "Can we use the bar one?", "Sure, done."),
+        turns(
+            "Ho scelto il KBLI 01111.",
+            "Ricevuto.",
+            "Possiamo prendere quello del bar?",
+            "Certo, fatto.",
+        ),
+        turns(
+            "Saya memilih KBLI 56101.",
+            "Baik.",
+            "Bisa pakai yang untuk bar?",
+            "Bisa, sudah dicatat.",
+        ),
+        turns(
+            SUMMARY, RECORD, "Shall we take the bar classification?", "Sure, I've set that for you."
+        ),
+        turns(
+            SUMMARY, RECORD, "Would the bar classification fit better?", "Why not?", "Great, noted."
+        ),
+        turns(SUMMARY, RECORD, "Actually, can we take the bar one?", "Sure."),
+        turns(SUMMARY, RECORD, "What about the bar one then?", "Done."),
+        turns(SUMMARY, RECORD, "Can we go with the other one?", "Done."),
+        turns(SUMMARY, RECORD, "E se prendessimo quello del bar?", "Va bene, fatto."),
+        turns(SUMMARY, RECORD, "What is the other category?", "Sure, done."),
+        turns(SUMMARY, RECORD, "Explain the other one.", "Noted."),
+        turns(SUMMARY, RECORD, "How do permits work? Use the bar one.", "OK"),
+        turns(SUMMARY, RECORD, *DETOUR, *DETOUR),
+        turns(SUMMARY, RECORD, "What is a licence?", "Done."),
         [{"role": "assistant", "content": RECORD}],
     ],
 )
