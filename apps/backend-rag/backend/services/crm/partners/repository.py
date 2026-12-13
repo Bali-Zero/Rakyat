@@ -151,6 +151,20 @@ class PartnersRepository:
         row = await self.conn.fetchrow("SELECT * FROM partners WHERE id = $1", partner_id)
         return self._row_to_partner(row) if row else None
 
+    async def get_commission_pair_for_update(self, partner_id: UUID) -> tuple[str, Decimal] | None:
+        """The stored (kind, value) of a partner's default commission, row-locked.
+
+        Call inside the transaction that writes the partner.
+        """
+        row = await self.conn.fetchrow(
+            "SELECT default_commission_type, default_commission_value "
+            "FROM partners WHERE id = $1 FOR UPDATE",
+            partner_id,
+        )
+        if row is None:
+            return None
+        return row["default_commission_type"], row["default_commission_value"]
+
     async def list_partners(
         self,
         *,
