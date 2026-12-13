@@ -128,7 +128,26 @@ interface ApproveResponse {
   proposal_id: number;
   dry_run: boolean;
   outcome: string;
+  /**
+   * "routed" after a delivered commit; "committed_local_delivery_failed" when
+   * the local commit is final but the Kita/Drive delivery did not land (the
+   * backend still answers 200 + outcome "committed"); "review_claimed" for a
+   * dry-run or blocked plan. See intake_review.py `_delivery_aware_status`.
+   */
   status: string;
+  crm_push?: { status?: string } | null;
+}
+
+/** Mirrors backend DELIVERY_FAILED_STATUS (intake_review.py). */
+const DELIVERY_FAILED_STATUS = "committed_local_delivery_failed";
+
+/** What a caller may pin on an approve instead of reading (stale) state. */
+interface ApproveOverride {
+  client?: EntityCandidate;
+  /** null = archive only. Present (even null) wins over the picker state. */
+  practiceId?: number | null;
+  /** The client was created for this very approve a moment ago. */
+  clientJustCreated?: boolean;
 }
 
 interface ClientSearchItem {
@@ -369,6 +388,14 @@ export default function ReviewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // true = the notice is a warning (e.g. filed locally but NOT delivered).
+  const [noticeWarn, setNoticeWarn] = useState(false);
+  // The client created for the open document: a retry must file to it, never
+  // create a second one.
+  const createdClientRef = useRef<{
+    proposalId: number;
+    client: EntityCandidate;
+  } | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [claimToken, setClaimToken] = useState<string | null>(null);
@@ -475,6 +502,7 @@ export default function ReviewPage() {
       setBusy(proposalId);
       setError(null);
       setNotice(null);
+      setNoticeWarn(false);
       setClaimToken(null);
       setReadOnlyReason(null);
       // A fresh open must re-seed the destination (even re-opening the
@@ -566,6 +594,7 @@ export default function ReviewPage() {
             : prefillFromExtractedFields(d.extracted_fields ?? {}, d.doc_type),
         );
         setWarnedCompany(null);
+        createdClientRef.current = null;
         const inferredDestination = inferDestinationFromDocType(
           d.doc_type,
           categories,
@@ -693,25 +722,39 @@ export default function ReviewPage() {
     setShowCreateForm(false);
     setCreateForm({ full_name: "" });
     setWarnedCompany(null);
+    createdClientRef.current = null;
   }, [detail, claimToken]);
 
   const decide = useCallback(
-    async (action: "approve" | "reject", clientOverride?: EntityCandidate) => {
-      if (!detail || !claimToken) return;
+    async (
+      action: "approve" | "reject",
+      override?: ApproveOverride,
+    ): Promise<boolean> => {
+      if (!detail || !claimToken) return false;
       // A just-created client is passed explicitly: React state (selectedClient)
       // has not flushed yet, so the approve body must read the override.
-      const approveClient = clientOverride ?? selectedClient;
+      const approveClient = override?.client ?? selectedClient;
+      const afterCreate = override?.clientJustCreated === true;
+      const failMsg = (msg: string) =>
+        afterCreate ? `Client created; filing failed: ${msg}` : msg;
       setBusy(detail.proposal_id);
       setError(null);
       setNotice(null);
+      setNoticeWarn(false);
       try {
         if (action === "approve") {
           const body: Record<string, unknown> = { claim_token: claimToken };
           if (approveClient) body.client_id = approveClient.client_id;
           // practice_id key is ALWAYS sent on approve: an explicit null means
           // "archive only" and must not fall back to routing's hint server-side.
+          // An override pins the practice too: a brand-new client has none, and
+          // the previously selected one belongs to ANOTHER client.
           body.practice_id =
-            selectedPracticeId === "" ? null : selectedPracticeId;
+            override && "practiceId" in override
+              ? (override.practiceId ?? null)
+              : selectedPracticeId === ""
+                ? null
+                : selectedPracticeId;
           body.document_category = selectedGroup;
           if (selectedCategoryCode)
             body.document_subtype = selectedCategoryCode;
@@ -725,6 +768,15 @@ export default function ReviewPage() {
             setNotice(
               "✓ Approved in dry-run mode: the destination was recorded in the audit, but nothing was written to the CRM yet (INTAKE_WRITER_ENABLED is off).",
             );
+          } else if (res.status === DELIVERY_FAILED_STATUS) {
+            // Committed in the Pro DB, but the Kita/Drive delivery failed: the
+            // document is NOT where staff will look for it. The proposal is
+            // already routed, so a second approve is refused by the backend
+            // (409 "must be review_claimed (status=routed)").
+            setNotice(
+              "Saved, but NOT delivered to Kita/Drive. Tell the tech team; do not approve it again.",
+            );
+            setNoticeWarn(true);
           } else if (res.outcome === "committed") {
             setNotice(
               `✓ Document filed to ${approveClient?.full_name ?? "client"}.`,
@@ -735,7 +787,7 @@ export default function ReviewPage() {
         } else {
           const reason = window.prompt("Reason for rejecting (optional):");
           // Cancel backs out: a rejection is final, and the reviewer did not confirm it.
-          if (reason === null) return;
+          if (reason === null) return false;
           await api.post(`/api/intake/review/${detail.proposal_id}/reject`, {
             claim_token: claimToken,
             reason,
@@ -746,6 +798,7 @@ export default function ReviewPage() {
         setReadOnlyReason(null);
         setSelectedClient(null);
         await loadQueue();
+        return true;
       } catch (e) {
         // Idempotent path: a transient blip may have hidden a response whose
         // write already committed. Retrying then hits the backend 409 guard
@@ -765,6 +818,7 @@ export default function ReviewPage() {
           setReadOnlyReason(null);
           setSelectedClient(null);
           await loadQueue();
+          return true;
         } else if (
           action === "approve" &&
           e instanceof ApiError &&
@@ -772,15 +826,22 @@ export default function ReviewPage() {
             e.code === "kitas_holder_lookup_unavailable") &&
           e.detail
         ) {
-          setError(e.detail);
+          setError(failMsg(e.detail));
         } else {
-          setError(`Action "${action}" failed. Please retry.`);
+          setError(
+            afterCreate
+              ? failMsg(
+                  "the document was not filed. Press Approve to retry: it files to the created client, no second client is made.",
+                )
+              : `Action "${action}" failed. Please retry.`,
+          );
           logger.error(
             "review decide failed",
             { component: "ReviewPage", action },
             e instanceof Error ? e : new Error(String(e)),
           );
         }
+        return false;
       } finally {
         setBusy(null);
       }
@@ -817,7 +878,21 @@ export default function ReviewPage() {
     setCreateBusy(true);
     setError(null);
     setNotice(null);
+    setNoticeWarn(false);
     try {
+      // A previous attempt already created the client for THIS document and
+      // only the filing failed: file to it, never create a second one.
+      const existing = createdClientRef.current;
+      if (existing && existing.proposalId === detail.proposal_id) {
+        setSelectedClient(existing.client);
+        setShowCreateForm(false);
+        await decide("approve", {
+          client: existing.client,
+          practiceId: null,
+          clientJustCreated: true,
+        });
+        return;
+      }
       const user = await api.getProfile();
       if (!user?.email) {
         setError("Could not identify you — please re-login, then retry.");
@@ -853,10 +928,21 @@ export default function ReviewPage() {
         nationality: created.nationality ?? null,
         assigned_to: created.assigned_to ?? user.email,
       };
+      createdClientRef.current = {
+        proposalId: detail.proposal_id,
+        client: newClient,
+      };
       setSelectedClient(newClient);
+      setSelectedPracticeId("");
       setShowCreateForm(false);
-      // File the document to the brand-new client via the existing approve path.
-      await decide("approve", newClient);
+      // File the document to the brand-new client via the existing approve
+      // path. A new client has no practice: pass null explicitly, never the
+      // one selected for a previous candidate.
+      await decide("approve", {
+        client: newClient,
+        practiceId: null,
+        clientJustCreated: true,
+      });
     } catch (e) {
       const nameWarning = duplicateCompanyNameWarning(e);
       if (nameWarning) {
@@ -1034,11 +1120,16 @@ export default function ReviewPage() {
           {error}
         </DeskNotice>
       )}
-      {notice && (
-        <Notice tone="ok" role="status" className="mb-4">
-          {notice}
-        </Notice>
-      )}
+      {notice &&
+        (noticeWarn ? (
+          <DeskNotice tone="warn" role="alert" className="mb-4">
+            {notice}
+          </DeskNotice>
+        ) : (
+          <Notice tone="ok" role="status" className="mb-4">
+            {notice}
+          </Notice>
+        ))}
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>
@@ -1657,7 +1748,12 @@ export default function ReviewPage() {
                     !showCreateForm && (
                       <button
                         type="button"
-                        onClick={() => setShowCreateForm(true)}
+                        onClick={() => {
+                          // The new client has no practice: drop the one of
+                          // the candidate selected so far.
+                          setSelectedPracticeId("");
+                          setShowCreateForm(true);
+                        }}
                         className="mt-2 text-xs underline"
                         style={{ color: "var(--bz-accent)" }}
                       >
