@@ -4,6 +4,7 @@ const SERVICE_FIELDS = [
   "practice_type_id",
   "practice_type_code",
   "practice_type_name",
+  "practice_category",
 ] as const;
 
 function shouldTakeStatusHistory(

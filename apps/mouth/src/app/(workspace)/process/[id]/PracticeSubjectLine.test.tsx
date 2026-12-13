@@ -45,6 +45,7 @@ import styles from "./PracticeSubjectLine.module.css";
 
 const URL = "/api/crm/practices/10/subject-company";
 const NOT_SAVED = "The company was not saved. Try again.";
+const UNREADABLE = "The answer could not be read. Reload the page.";
 const HINT =
   "The company this practice is for. The invoice company is set separately.";
 const SELECT_LABEL = "Company this practice is about";
@@ -467,19 +468,6 @@ describe("a write that fails", () => {
     expect(getsOf()).toBe(1);
   });
 
-  it("a success whose body has the wrong shape is a failure", async () => {
-    const user = await openAndChooseTwo();
-    apiMock.put.mockResolvedValue({ subject: "x" });
-    await user.click(button("Save"));
-    await waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith(NOT_SAVED),
-    );
-    expect(toastMock.success).not.toHaveBeenCalled();
-    expect(select().value).toBe("2");
-    expect(text()).toContain("About company: Example One Ltd");
-    expect(getsOf()).toBe(1);
-  });
-
   it("a failed remove shows the message and keeps the editor", async () => {
     const user = userEvent.setup();
     await shown(SET_ONE);
@@ -758,12 +746,13 @@ describe("where the focus goes", () => {
   });
 
   it.each(["Save", "Remove"])(
-    "returns to %s when the answer is a wrong body",
+    "returns to %s when neither the answer nor the re-read can be read",
     async (name) => {
       const user = await openAndChooseTwo();
       const answer = deferred<unknown>();
       apiMock.put.mockReturnValue(answer.promise);
       apiMock.delete.mockReturnValue(answer.promise);
+      apiMock.get.mockResolvedValue({ x: 1 });
       button(name).focus();
       await user.keyboard("{Enter}");
       await loseFocus();
@@ -772,7 +761,7 @@ describe("where the focus goes", () => {
         answer.resolve({ x: 1 });
       });
       await waitFor(() => expect(focused()).toBe(button(name)));
-      expect(toastMock.error).toHaveBeenCalledWith(NOT_SAVED);
+      expect(toastMock.base).toHaveBeenCalledWith(UNREADABLE);
       expect(toastMock.success).not.toHaveBeenCalled();
     },
   );
@@ -1477,10 +1466,6 @@ describe("onSubjectChange", () => {
       "a network failure",
       () => apiMock.put.mockRejectedValue(new Error("offline")),
     ],
-    [
-      "an answer of the wrong shape",
-      () => apiMock.put.mockResolvedValue({ x: 1 }),
-    ],
   ])("is not called after %s", async (_name, arrange) => {
     const changed = vi.fn();
     apiMock.get.mockResolvedValue(ONLY_ONE);
@@ -1624,5 +1609,255 @@ describe("the proposal and the set-up, the cases the first tests left", () => {
     rerender(view({ practiceId: 11, status: "completed" }));
     await settled();
     noWrites();
+  });
+});
+
+// ------------------------------- a stale refusal of Confirm takes the button away
+
+describe("the focus after a refused Confirm and a new list", () => {
+  const COMPANY = {
+    category: "company",
+    typeCode: "company_revision",
+    status: "waiting_documents",
+    clientId: 7,
+  };
+  const ONLY_ONE = readOf(null, [ONE]);
+
+  async function refusedConfirm() {
+    const user = userEvent.setup();
+    const late = deferred<unknown>();
+    apiMock.get.mockResolvedValueOnce(ONLY_ONE);
+    apiMock.get.mockReturnValueOnce(late.promise);
+    apiMock.put.mockRejectedValue(conflict("company_not_linked"));
+    render(
+      <>
+        <PracticeSubjectLine
+          practiceId={10}
+          canEdit
+          cockpit={false}
+          {...COMPANY}
+        />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    await screen.findByTestId("practice-subject-line");
+    await user.click(button("Confirm"));
+    await waitFor(() => expect(getsOf()).toBe(2));
+    await settled();
+    const answer = (read: unknown) =>
+      act(async () => {
+        late.resolve(read);
+      });
+    return { answer };
+  }
+
+  it("goes to the select when the new list has two candidates", async () => {
+    const { answer } = await refusedConfirm();
+    await answer(readOf(null, [TWO, THREE]));
+    noButton("Confirm");
+    await waitFor(() => expect(document.activeElement).toBe(select()));
+  });
+
+  it("goes to the select when the new list answers at once", async () => {
+    apiMock.get.mockResolvedValue(readOf(null, [TWO, THREE]));
+    apiMock.get.mockResolvedValueOnce(ONLY_ONE);
+    apiMock.put.mockRejectedValue(conflict("company_not_linked"));
+    render(
+      <PracticeSubjectLine
+        practiceId={10}
+        canEdit
+        cockpit={false}
+        {...COMPANY}
+      />,
+    );
+    await screen.findByTestId("practice-subject-line");
+    await userEvent.click(button("Confirm"));
+    await waitFor(() => expect(stateOfLine()).toBe("unset"));
+    await waitFor(() => expect(document.activeElement).toBe(select()));
+  });
+
+  it("stays on Confirm when one candidate is still there", async () => {
+    const { answer } = await refusedConfirm();
+    await answer(readOf(null, [TWO]));
+    await waitFor(() => expect(document.activeElement).toBe(button("Confirm")));
+    expect(button("Confirm").disabled).toBe(false);
+  });
+
+  it("goes to Change when the new read has a subject and no candidate", async () => {
+    const { answer } = await refusedConfirm();
+    await answer(readOf(subjectOf(9, "Example Nine Ltd", false), []));
+    await waitFor(() => expect(document.activeElement).toBe(button("Change")));
+  });
+
+  it("goes nowhere when the line is gone", async () => {
+    const { answer } = await refusedConfirm();
+    await answer(readOf(null, []));
+    expect(line()).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("is not stolen when the person moved while the list was read", async () => {
+    const { answer } = await refusedConfirm();
+    const elsewhere = button("Elsewhere");
+    act(() => elsewhere.focus());
+    await answer(readOf(null, [TWO, THREE]));
+    await settled();
+    expect(select()).toBeTruthy();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+// ------------------------------------------- an accepted write with no readable body
+
+describe("a write that is accepted and whose body cannot be read", () => {
+  const unreadable = [
+    [
+      "a body of the wrong shape",
+      (write: typeof apiMock.put) => write.mockResolvedValue({ x: 1 }),
+    ],
+    [
+      "a body that is not JSON",
+      (write: typeof apiMock.put) =>
+        write.mockRejectedValue(new SyntaxError("Unexpected token")),
+    ],
+  ] as const;
+
+  async function save(write: (mock: typeof apiMock.put) => void) {
+    const changed = vi.fn();
+    const user = userEvent.setup();
+    apiMock.get.mockResolvedValueOnce(SET_ONE);
+    const view = render(
+      <PracticeSubjectLine
+        practiceId={10}
+        canEdit
+        cockpit={false}
+        onSubjectChange={changed}
+      />,
+    );
+    await screen.findByTestId("practice-subject-line");
+    await user.click(button("Change"));
+    await user.selectOptions(select(), "2");
+    write(apiMock.put);
+    write(apiMock.delete);
+    return { user, changed, view };
+  }
+
+  const nothingRefused = () => expect(toastMock.error).not.toHaveBeenCalled();
+
+  it.each(unreadable)(
+    "%s: the re-read shows the chosen company, so it is said to be set",
+    async (_name, write) => {
+      const { user, changed } = await save(write);
+      apiMock.get.mockResolvedValueOnce(SET_TWO);
+      await user.click(button("Save"));
+      await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(getsOf()).toBe(2);
+      expect(text()).toContain("About company: Example Two Ltd");
+      expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+      expect(toastMock.success).toHaveBeenCalledWith("Subject company set", {
+        description: "Example Two Ltd",
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(button("Change")),
+      );
+      nothingRefused();
+    },
+  );
+
+  it.each(unreadable)(
+    "%s: the re-read shows no subject after a Remove, so it is said to be removed",
+    async (_name, write) => {
+      const { user, changed } = await save(write);
+      apiMock.get.mockResolvedValueOnce(NOT_SET);
+      await user.click(button("Remove"));
+      await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(stateOfLine()).toBe("unset");
+      expect(toastMock.success).toHaveBeenCalledWith("Subject company removed");
+      await waitFor(() => expect(document.activeElement).toBe(select()));
+      nothingRefused();
+    },
+  );
+
+  it.each([
+    ["Save", SET_ONE, "Example One Ltd"],
+    [
+      "Save",
+      readOf(subjectOf(3, "Example Three Ltd"), [ONE, TWO]),
+      "Example Three Ltd",
+    ],
+    ["Save", NOT_SET, "not set"],
+    ["Remove", SET_ONE, "Example One Ltd"],
+  ])(
+    "%s: the re-read shows another value, shown with no success",
+    async (name, read, shownName) => {
+      const { user, changed } = await save((write) =>
+        write.mockResolvedValue({ x: 1 }),
+      );
+      apiMock.get.mockResolvedValueOnce(read);
+      await user.click(button(name));
+      await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(text()).toContain(`About company: ${shownName}`);
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(toastMock.base).not.toHaveBeenCalled();
+      nothingRefused();
+    },
+  );
+
+  it.each([
+    ["rejects", () => apiMock.get.mockRejectedValueOnce(new Error("offline"))],
+    ["has a wrong body", () => apiMock.get.mockResolvedValueOnce({ x: 1 })],
+  ])(
+    "says neither saved nor refused when the re-read %s",
+    async (_name, arrange) => {
+      const { user, changed } = await save((write) =>
+        write.mockResolvedValue({ x: 1 }),
+      );
+      arrange();
+      await user.click(button("Save"));
+      await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(toastMock.base).toHaveBeenCalledWith(UNREADABLE);
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(text()).toContain("About company: Example One Ltd");
+      expect(select().value).toBe("2");
+      expect(button("Save").disabled).toBe(false);
+      nothingRefused();
+    },
+  );
+
+  it("says and tells nothing when the line is gone during the re-read", async () => {
+    const { user, changed, view } = await save((write) =>
+      write.mockResolvedValue({ x: 1 }),
+    );
+    const late = deferred<unknown>();
+    apiMock.get.mockReturnValueOnce(late.promise);
+    await user.click(button("Save"));
+    await waitFor(() => expect(getsOf()).toBe(2));
+    view.unmount();
+    await act(async () => {
+      late.resolve(SET_TWO);
+    });
+    expect(changed).not.toHaveBeenCalled();
+    expect(toastMock.base).not.toHaveBeenCalled();
+    expect(toastMock.success).not.toHaveBeenCalled();
+    nothingRefused();
+  });
+
+  it("does not let an older read win over the re-read", async () => {
+    const { user, changed } = await save((write) =>
+      write.mockRejectedValueOnce(conflict("company_not_linked")),
+    );
+    const older = deferred<unknown>();
+    apiMock.get.mockReturnValueOnce(older.promise);
+    await user.click(button("Save"));
+    await waitFor(() => expect(button("Save").disabled).toBe(false));
+    apiMock.put.mockResolvedValue({ x: 1 });
+    apiMock.get.mockResolvedValueOnce(SET_TWO);
+    await user.click(button("Save"));
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      older.resolve(SET_ONE);
+    });
+    expect(text()).toContain("About company: Example Two Ltd");
+    expect(text()).not.toContain("Example One Ltd");
   });
 });
