@@ -712,3 +712,61 @@ describe("Renewal review", () => {
     await screen.findByText("No renewal dates in this window.");
   });
 });
+
+it("opens the holder's documents for a visa date conflict even without a renewal task", async () => {
+  setMode("all");
+  vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+    today: "2027-03-01",
+    through: "2027-03-30",
+    rows: [],
+    document_conflicts: [
+      {
+        client_id: 77,
+        holder: "Synthetic Holder",
+        permit_id: 96,
+        permit_date: "2027-03-05",
+        visa_id: 91,
+        profile_date: "2027-04-14",
+      },
+    ],
+  });
+  render(<PratichePage />);
+  await userEvent.click(
+    screen.getByRole("button", { name: /Renewal review/i }),
+  );
+  const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
+  expect(link).toHaveAttribute("href", "/clients/77?tab=documents");
+  for (const label of ["#96", "#91", "2027-03-05", "2027-04-14"]) {
+    expect(link).toHaveTextContent(label);
+  }
+  expect(screen.getByText(/Must be used before/)).toBeInTheDocument();
+  expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
+});
+
+it("marks missing ITK dates for inspection and keeps uploads distinct from deadlines", async () => {
+  setMode("all");
+  vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+    today: "2027-03-01",
+    through: "2027-03-30",
+    rows: [],
+    undated_permits: [
+      {
+        client_id: 55,
+        client_name: "Synthetic Client",
+        document_id: 69,
+        added_on: "2027-02-15",
+      },
+    ],
+  });
+  render(<PratichePage />);
+  await userEvent.click(
+    screen.getByRole("button", { name: /Renewal review/i }),
+  );
+  const inspect = await screen.findByText(/Recent ITK files without dates/);
+  await userEvent.click(inspect);
+  const link = await screen.findByRole("link", { name: /Synthetic Client/ });
+  expect(link).toHaveAttribute("href", "/clients/55?tab=documents");
+  expect(link).toHaveTextContent("Added 2027-02-15");
+  expect(link).toHaveTextContent("ITK #69");
+  expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
+});
