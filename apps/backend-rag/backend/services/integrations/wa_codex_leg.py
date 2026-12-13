@@ -1069,7 +1069,7 @@ async def _attempt(
         return await _stub_unsupported(
             parsed_wire=parsed_wire,
             evidence_inputs=evidence_inputs,
-            query=query,
+            query=question,
             thread_id=thread_id,
             tell_a_human=_tell,
             package_hash=package_hash,
@@ -1421,7 +1421,7 @@ async def _attempt(
         return await _stub_unsupported(
             parsed_wire=parsed_wire,
             evidence_inputs=evidence_inputs,
-            query=query,
+            query=question,
             thread_id=thread_id,
             tell_a_human=_tell,
             package_hash=package_hash,
@@ -1487,7 +1487,7 @@ async def _attempt(
             "context_length": evidence_inputs.get("context_length"),
             "evidence_score": evidence_inputs.get("evidence_score"),
         },
-        query=query,
+        query=question,
         thread_id=thread_id,
         tell_a_human=_tell,
         provider="codex",

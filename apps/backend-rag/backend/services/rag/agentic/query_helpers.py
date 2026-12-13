@@ -239,6 +239,10 @@ _LATIN_MARKERS: list[tuple[str, list[str], list[str]]] = [
             "funziona",
             "essere",
             "ottenere",
+            "richiede",
+            "lavoro",
+            "investimento",
+            "documenti",
             # Greetings and courtesies, added 2026-08-25. A WhatsApp thread
             # opens with one far more often than with a business question, and
             # the row above carried exactly ONE ("ciao") — so "Buongiorno",
