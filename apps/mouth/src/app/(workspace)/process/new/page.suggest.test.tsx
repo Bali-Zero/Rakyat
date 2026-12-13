@@ -1,12 +1,35 @@
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockGetCatalog, mockCreatePractice } = vi.hoisted(() => ({
+const {
+  mockGetCatalog,
+  mockCreatePractice,
+  mockGetProfile,
+  mockGetClient,
+  mockGetFamilyMembers,
+  mockGetClientPractices,
+  mockGetInvoiceCompanySuggestion,
+  mockSearchInvoiceCompanies,
+  mockGetClients,
+  mockToastSuccess,
+  mockToastError,
+  mockToastWarning,
+} = vi.hoisted(() => ({
   mockGetCatalog: vi.fn(),
   mockCreatePractice: vi.fn(),
+  mockGetProfile: vi.fn(),
+  mockGetClient: vi.fn(),
+  mockGetFamilyMembers: vi.fn(),
+  mockGetClientPractices: vi.fn(),
+  mockGetInvoiceCompanySuggestion: vi.fn(),
+  mockSearchInvoiceCompanies: vi.fn(),
+  mockGetClients: vi.fn(),
+  mockToastSuccess: vi.fn(),
+  mockToastError: vi.fn(),
+  mockToastWarning: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -18,29 +41,17 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/api", () => ({
   api: {
-    getProfile: vi
-      .fn()
-      .mockResolvedValue({ email: "synthetic.team@example.test" }),
+    getProfile: mockGetProfile,
     isAdmin: vi.fn(() => true),
     crm: {
       getPracticeTypesCatalog: mockGetCatalog,
-      getClient: vi.fn().mockResolvedValue({
-        id: 7,
-        full_name: "Synthetic Process Client",
-        email: "synthetic.process@example.test",
-        status: "active",
-        client_type: "individual",
-      }),
-      getFamilyMembers: vi.fn().mockResolvedValue([]),
-      getClientPractices: vi.fn().mockResolvedValue([]),
+      getClient: mockGetClient,
+      getFamilyMembers: mockGetFamilyMembers,
+      getClientPractices: mockGetClientPractices,
       createPractice: mockCreatePractice,
-      getInvoiceCompanySuggestion: vi.fn().mockResolvedValue({
-        autofill: true,
-        suggested_company_id: null,
-        companies: [],
-      }),
-      searchInvoiceCompanies: vi.fn().mockResolvedValue({ companies: [] }),
-      getClients: vi.fn().mockResolvedValue({ clients: [] }),
+      getInvoiceCompanySuggestion: mockGetInvoiceCompanySuggestion,
+      searchInvoiceCompanies: mockSearchInvoiceCompanies,
+      getClients: mockGetClients,
     },
   },
 }));
@@ -50,7 +61,11 @@ vi.mock("@/hooks/useTeamMembers", () => ({
 }));
 
 vi.mock("@/components/ui/toast", () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
+  useToast: () => ({
+    success: mockToastSuccess,
+    error: mockToastError,
+    warning: mockToastWarning,
+  }),
 }));
 
 vi.mock("@/components/partners/ReferrerDropdown", () => ({
@@ -140,6 +155,24 @@ describe("custom type suggestion on the New Process form", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetCatalog.mockResolvedValue(catalog());
+    mockGetProfile.mockResolvedValue({ email: "synthetic.team@example.test" });
+    mockGetClient.mockResolvedValue({
+      id: 7,
+      full_name: "Synthetic Process Client",
+      email: "synthetic.process@example.test",
+      status: "active",
+      client_type: "individual",
+    });
+    mockGetFamilyMembers.mockResolvedValue([]);
+    mockGetClientPractices.mockResolvedValue([]);
+    mockCreatePractice.mockResolvedValue({ id: 71 });
+    mockGetInvoiceCompanySuggestion.mockResolvedValue({
+      autofill: true,
+      suggested_company_id: null,
+      companies: [],
+    });
+    mockSearchInvoiceCompanies.mockResolvedValue({ companies: [] });
+    mockGetClients.mockResolvedValue({ clients: [] });
   });
   afterEach(cleanup);
 
@@ -238,11 +271,97 @@ describe("custom type suggestion on the New Process form", () => {
     expect(screen.getByText("Looks like one of these")).toBeInTheDocument();
   });
 
-  it("sends nothing on its own", async () => {
+  it("pressing a suggestion button sends no create", async () => {
     const user = userEvent.setup();
     await open(user, "other_custom");
     await user.type(note(), "D12");
     await user.click(screen.getByRole("button", { name: "ZZ D12 One Year" }));
     expect(mockCreatePractice).not.toHaveBeenCalled();
+  });
+
+  it("a service name typed before the pick sends no title in the create call", async () => {
+    const user = userEvent.setup();
+    await open(user, "other_custom");
+    await user.type(
+      screen.getByLabelText("Service name"),
+      "Example bespoke service",
+    );
+    await user.type(note(), "D12");
+    await user.click(screen.getByRole("button", { name: "ZZ D12 One Year" }));
+    await user.click(screen.getByRole("button", { name: "Create Process" }));
+    await waitFor(() => expect(mockCreatePractice).toHaveBeenCalled());
+    expect(mockCreatePractice.mock.calls[0][0]).not.toHaveProperty("title");
+  });
+
+  it("the button changes the selected service and nothing else: name, note and client survive", async () => {
+    const user = userEvent.setup();
+    await open(user, "other_custom");
+    await user.type(
+      screen.getByLabelText("Service name"),
+      "Example bespoke service",
+    );
+    await user.type(note(), "D12 for the client");
+    await user.click(screen.getByRole("button", { name: "ZZ D12 Two Years" }));
+    expect(note().value).toBe("D12 for the client");
+    expect(screen.getByText("Synthetic Process Client")).toBeInTheDocument();
+    const selects = screen.getAllByRole("combobox") as HTMLSelectElement[];
+    await user.selectOptions(selects[0], "other");
+    await user.selectOptions(
+      screen.getAllByRole("combobox")[1],
+      "other_custom",
+    );
+    expect(
+      (screen.getByLabelText("Service name") as HTMLInputElement).value,
+    ).toBe("Example bespoke service");
+  });
+
+  it("the note's text reaches no request before the person submits", async () => {
+    const user = userEvent.setup();
+    const marker = "zz note marker qwerty";
+    await open(user, "other_custom");
+    await user.type(note(), `D12 ${marker}`);
+    await screen.findByText("Looks like one of these");
+    expect(mockCreatePractice).not.toHaveBeenCalled();
+    const calls = [
+      mockGetProfile,
+      mockGetCatalog,
+      mockGetClient,
+      mockGetFamilyMembers,
+      mockGetClientPractices,
+      mockCreatePractice,
+      mockGetInvoiceCompanySuggestion,
+      mockSearchInvoiceCompanies,
+      mockGetClients,
+    ].flatMap((fn) => fn.mock.calls);
+    for (const call of calls) {
+      expect(JSON.stringify(call)).not.toContain(marker);
+    }
+  });
+
+  it("a catalogue that fails to load shows the empty form, says so, and suggests nothing", async () => {
+    const user = userEvent.setup();
+    mockGetCatalog.mockRejectedValue(new Error("synthetic catalogue failure"));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { default: NewPracticePage } = await import("./page");
+    render(
+      <QueryClientProvider client={queryClient}>
+        <NewPracticePage />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "New Process" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "Error",
+        "Failed to load service catalog",
+      ),
+    );
+    const selects = await screen.findAllByRole("combobox");
+    expect((selects[0] as HTMLSelectElement).options).toHaveLength(1);
+    await user.type(note(), "D12");
+    expect(screen.queryByTestId("custom-type-suggestion")).toBeNull();
   });
 });

@@ -128,6 +128,20 @@ describe("suggestTypes", () => {
     expect(suggestTypes("zz word", four).candidates).toHaveLength(4);
   });
 
+  it("narrows whole words only: a longer term that merely contains the shorter keeps both", () => {
+    const cat: SuggestCatalog[] = [
+      {
+        code: "c",
+        services: [
+          svc("zz_pma", "ZZ PMA", ["pma"]),
+          svc("zz_ptpmax", "ZZ PT Pmax", ["pt pmax"]),
+        ],
+      },
+    ];
+    const r = suggestTypes("pt pmax pma", cat);
+    expect(r.candidates.map((c) => c.code)).toEqual(["zz_ptpmax", "zz_pma"]);
+  });
+
   it("offers none and names the term when five match", () => {
     const five: SuggestCatalog[] = [
       {
@@ -139,6 +153,37 @@ describe("suggestTypes", () => {
       candidates: [],
       tooMany: "zz word",
     });
+  });
+
+  it("offers none and names the longest kept term when more than four of different lengths match", () => {
+    const five: SuggestCatalog[] = [
+      {
+        code: "c",
+        services: [
+          svc("a", "A", ["aa"]),
+          svc("b", "B", ["bbbb"]),
+          svc("c", "C", ["cccccc"]),
+          svc("d", "D", ["dddddddd"]),
+          svc("e", "E", ["eeeeeeeeee"]),
+        ],
+      },
+    ];
+    expect(suggestTypes("aa bbbb cccccc dddddddd eeeeeeeeee", five)).toEqual({
+      candidates: [],
+      tooMany: "eeeeeeeeee",
+    });
+  });
+
+  it("matches a term only once the term itself is normalised", () => {
+    const cat: SuggestCatalog[] = [
+      {
+        code: "c",
+        services: [svc("zz_norm", "ZZ Normalised", ["  Kïtás   Investör  "])],
+      },
+    ];
+    expect(
+      suggestTypes("kitas investor", cat).candidates.map((c) => c.code),
+    ).toEqual(["zz_norm"]);
   });
 
   it("offers nothing for a blank note, an empty catalogue or a catalogue without terms", () => {

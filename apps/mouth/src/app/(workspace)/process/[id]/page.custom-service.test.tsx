@@ -319,7 +319,7 @@ describe("the no-card sentence flag and the Expires cell", () => {
     expect(screen.getByText("Expiry Date")).toBeTruthy();
   });
 
-  it("a practice with no card draws no facts strip, filing window or stay clock", async () => {
+  it("a summary whose facts are null draws no facts strip, filing window or stay clock", async () => {
     await drawCockpit({
       practice: custom(),
       summary: { ...summary, facts: null },
