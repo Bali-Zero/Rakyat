@@ -13,14 +13,29 @@ from backend.services.misc.pricing_intent import has_pricing_intent
 
 _TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
 _ALTERNATIVE = re.compile(r"\b(?:or|atau|oppure|o|vs|versus|instead|invece|bukan)\b", re.I)
+# A negative customer turn is ambiguous unless the negative expression
+# explicitly refers to missing paperwork or sponsorship.
+_NEGATIVE = re.compile(
+    r"\b(?:non|senza|niente|nessun|no|not|neither|without|don['’]t|doesn['’]t|"
+    r"isn['’]t|bukan|tidak|tanpa)\b",
+    re.I,
+)
+_CONSTRAINT = re.compile(
+    r"\b(?:non (?:ho|abbiamo|ha)(?: ancora)?|senza|no|without|"
+    r"(?:don['’]t|doesn['’]t|not) have|tidak (?:punya|memiliki|ada)|tanpa)"
+    r"\s+(?:(?:un|uno|una|il|la|i|gli|le|a|an|the|any|my)\s+)?"
+    r"(?:sponsor|penjamin|document[oi]|documents?|paperwork|dokumen|passaporto|passport|paspor)\b"
+    r"|\btidak apa[- ]apa\b",
+    re.I,
+)
 _REJECT_BEFORE = re.compile(
-    r"\b(?:non|senza|no|not|neither|without|don't|don’t|bukan|tidak|tanpa)\s+"
-    r"(?:(?:mi|voglio|serve|cerco|intendo|ho|bisogno|di|per|un|il|a|the|need|want|for|"
-    r"mau|perlu|butuh)\s+){0,5}$",
+    r"\b(?:non|senza|niente|no|not|neither|without|don['’]t|bukan|tidak|tanpa)\s+"
+    r"(?:(?:mi|ti|voglio|serve|cerco|intendo|ho|bisogno|di|del|per|un|il|interessa|"
+    r"a|the|need|want|looking|interested|in|for|mau|perlu|butuh|membutuhkan|memerlukan)\s+){0,5}$",
     re.I,
 )
 _REJECT_AFTER = re.compile(
-    r"^\s+(?:non (?:mi serve|lo voglio)|is not what|tidak (?:saya |kami )?butuh)\b",
+    r"^[\s?!.,:;]+(?:non (?:mi |ti )?(?:serve|interessa|lo voglio)|is not what|tidak (?:saya |kami )?butuh)\b",
     re.I,
 )
 _OTHER = re.compile(r"\b(?:KITAP|VITAS|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
@@ -30,8 +45,8 @@ _SWITCH = re.compile(
     re.I,
 )
 _COMPARE = re.compile(
-    r"\b(?:KITAS|PT\s+PMA|NPWP)\s*(?:/|or|vs|o|atau|oppure|e|and|dan)\s*"
-    r"(?:(?:per|la|il|un|a|the|for|untuk)\s+)*(?:KITAS|PT\s+PMA|NPWP)\b",
+    r"\b(?:KITAS|PT\s+PMA|NPWP)[\s,;:]*(?:/|or|vs|o|atau|oppure|e|and|dan)\s*"
+    r"(?:(?:per|la|il|un|a|an|the|for|untuk)\s+){0,3}(?:l['’])?(?:KITAS|PT\s+PMA|NPWP)\b",
     re.I,
 )
 _PAPERWORK = re.compile(
@@ -210,13 +225,13 @@ def _topic(user: str, assistant: str) -> str | None:
 
     if _phrase(user) in _OTHER_CHOICES and assistant in _OTHER_PROMPT.values():
         return "KITAS"
-    if _ALTERNATIVE.search(user):
+    if _ALTERNATIVE.search(user) or _NEGATIVE.search(_CONSTRAINT.sub(" ", user)):
         return None
     entities = QueryPlanner().plan(user).entities
     if len(entities) != 1 or (topic := entities[0].name.upper()) not in _TOPICS:
         return None
     labels = [e.name.upper() for e in QueryPlanner().plan(assistant).entities]
-    if not labels or labels[0] != topic or _rejects(user, topic) or _rejects(assistant, topic):
+    if not labels or labels[0] != topic or _rejects(assistant, topic):
         return None
     if topic == "KITAS" and (
         _OTHER.search(assistant)
