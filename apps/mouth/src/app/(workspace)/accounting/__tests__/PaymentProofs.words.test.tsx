@@ -234,14 +234,17 @@ describe("which bank movements are in Kita", () => {
     );
     spanAnswer = async () => [
       span("PT BAYU BALI NOL", "2026-10-07", "2026-10-09"),
+      span("PT BALI NOL IMPRESARIAT", "2026-11-01", null),
+      span("PT BALI NOL KONSULTAN", null, "2026-11-30"),
     ];
     const d = await openTransfers();
     expect(line(d)).toBe(
-      "Bank movements in Kita, first and last day: PT BAYU BALI NOL 2026-10-07 to 2026-10-09",
+      "Bank movements in Kita, first and last day: PT BAYU BALI NOL 2026-10-07 to 2026-10-09; " +
+        "PT BALI NOL IMPRESARIAT from 2026-11-01; PT BALI NOL KONSULTAN to 2026-11-30",
     );
     expect(parsed).toContain("2026-12-01T02:00:00+00:00");
-    expect(parsed).not.toContain("2026-10-07");
-    expect(parsed).not.toContain("2026-10-09");
+    for (const day of ["2026-10-07", "2026-10-09", "2026-11-01", "2026-11-30"])
+      expect(parsed).not.toContain(day);
     vi.unstubAllGlobals();
   });
 
@@ -329,6 +332,38 @@ describe("a typed amount", () => {
       expect(d.queryByText(CENTS)).toBeNull();
     },
   );
+});
+
+describe("more days", () => {
+  // Posted 2026-12-01: the window is that day plus and minus 3, then 10, 17, 24 and 30 days.
+  it("shows the days it searched, step by step, until 30", async () => {
+    const d = await openTransfers();
+    expect(d.getByText("Days 2026-11-28 to 2026-12-04")).toBeTruthy();
+    fireEvent.click(d.getByRole("button", { name: "Show more days" }));
+    await act(async () => {});
+    expect(d.getByText("Days 2026-11-21 to 2026-12-11")).toBeTruthy();
+    expect(calls("/credits?")).toEqual([
+      BASE + DAYS,
+      BASE + "/credits?day_from=2026-11-21&day_to=2026-12-11",
+    ]);
+    const windows = [
+      ["2026-11-14", "2026-12-18"],
+      ["2026-11-07", "2026-12-25"],
+      ["2026-11-01", "2026-12-31"],
+    ];
+    for (const [from, to] of windows) {
+      fireEvent.click(d.getByRole("button", { name: "Show more days" }));
+      await act(async () => {});
+      expect(d.getByText(`Days ${from} to ${to}`)).toBeTruthy();
+      const sent = calls("/credits?");
+      expect(sent[sent.length - 1]).toBe(
+        `${BASE}/credits?day_from=${from}&day_to=${to}`,
+      );
+    }
+    expect(d.queryByRole("button", { name: "Show more days" })).toBeNull();
+    expect(d.getByText("Days 2026-11-01 to 2026-12-31")).toBeTruthy();
+    expect(calls("/credits?")).toHaveLength(5);
+  });
 });
 
 describe("an answer cut at 50 rows", () => {
