@@ -12,6 +12,7 @@ Meta WhatsApp Cloud API webhook: signature check, ack-first persistence to
   the persisted row is closed with an explicit reason, never retried.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -399,7 +400,12 @@ async def _apply_status_callback(conn: Any, status_obj: dict[str, Any]) -> None:
 
 
 async def _handle_meta_inbox_message(
-    conn: Any, msg: dict[str, Any], sender_name: str | None, webhook_id: int | None
+    conn: Any,
+    msg: dict[str, Any],
+    sender_name: str | None,
+    webhook_id: int | None,
+    *,
+    wakeups: tuple[asyncio.Event, ...] = (),
 ) -> None:
     """Persist one inbound customer message into the meta-inbox ledger (1 TX).
 
@@ -539,6 +545,12 @@ async def _handle_meta_inbox_message(
                 )
         # else: duplicate inbound (Meta retry) → nothing more to do, transaction
         # commits as a no-op past this point.
+
+    # Signal only after commit and before the network call for a read receipt.
+    # No message data crosses this boundary. Workers still claim through SQL.
+    if is_new_inbound and not human_handling:
+        for wakeup in wakeups:
+            wakeup.set()
 
     if is_new_inbound and _manners_enabled():
         try:
@@ -690,6 +702,8 @@ async def process_meta_inbox_payload(
     try:
         from backend.services.channels import inbound_webhook_repo
 
+        state = getattr(getattr(request, "app", None), "state", None)
+        wakeups = getattr(state, "_wa_outbox_wakeups", ())
         async with pool.acquire() as conn:
             for entry in webhook.entry:
                 for change in entry.changes:
@@ -713,7 +727,9 @@ async def process_meta_inbox_payload(
                     for msg in value.get("messages", []):
                         wamid = msg.get("id")
                         webhook_id = await _resolve_webhook_id(conn, wamid) if wamid else None
-                        await _handle_meta_inbox_message(conn, msg, sender_name, webhook_id)
+                        await _handle_meta_inbox_message(
+                            conn, msg, sender_name, webhook_id, wakeups=wakeups
+                        )
 
                         if not mark_row or not wamid:
                             continue
