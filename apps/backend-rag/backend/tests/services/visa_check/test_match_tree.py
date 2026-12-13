@@ -129,6 +129,15 @@ class TestWorkRemote:
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.OVER_500M)
         assert r.recommended_visa is VisaType.E33G
 
+    def test_mid_budget_thirty_six_month_plan_is_e33g(self):
+        r = _call(
+            purpose=Purpose.WORK_REMOTE,
+            duration_months=36,
+            budget_band=BudgetBand.MID_50_500M,
+        )
+        assert r.recommended_visa is VisaType.E33G
+        assert "Covers 2190 days total." in r.reason
+
     def test_impresariat_never_offered_from_generic_work_remote(self):
         for band in BudgetBand:
             r = _call(purpose=Purpose.WORK_REMOTE, budget_band=band)
