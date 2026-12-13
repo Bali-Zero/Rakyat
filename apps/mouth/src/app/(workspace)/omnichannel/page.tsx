@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ThreadList } from "@/components/omnichannel/ThreadList";
 import { ThreadView } from "@/components/omnichannel/ThreadView";
 import { CRMPanel } from "@/components/omnichannel/CRMPanel";
@@ -40,54 +40,97 @@ export default function OmnichannelPage() {
   const userProfile = api.getUserProfile();
   const currentUserEmail = userProfile?.email || "";
 
-  // Fetch threads
+  // Late answers must not reach the screen: the selected id and one counter
+  // per fetch kind tell a response whether it is still the one wanted.
+  const selectedIdRef = useRef<string | null>(null);
+  const threadsRequestRef = useRef(0);
+  const messagesRequestRef = useRef(0);
+  const contextRequestRef = useRef(0);
+
+  // Fetch threads (only the latest call writes)
   const fetchThreads = useCallback(async () => {
+    const requestId = ++threadsRequestRef.current;
     setIsLoadingThreads(true);
     try {
       const data = await api.request<{
         threads: Thread[];
         total: number;
       }>(`/api/omnichannel/threads?${buildQueryString(filters)}`);
+      if (requestId !== threadsRequestRef.current) return;
       setThreads(data.threads);
       setTotalThreads(data.total);
     } catch (err) {
+      if (requestId !== threadsRequestRef.current) return;
       logger.error("Failed to fetch threads", {}, err as Error);
     } finally {
-      setIsLoadingThreads(false);
+      if (requestId === threadsRequestRef.current) {
+        setIsLoadingThreads(false);
+      }
     }
   }, [filters]);
 
-  // Fetch thread detail
+  // Fetch thread detail (only for the selected thread, only the latest call)
   const fetchThread = useCallback(async (threadId: string) => {
+    if (selectedIdRef.current !== threadId) return;
+    const requestId = ++messagesRequestRef.current;
+    const isCurrent = () =>
+      selectedIdRef.current === threadId &&
+      requestId === messagesRequestRef.current;
     setIsLoadingMessages(true);
     try {
       const data = await api.request<{
         thread: Thread;
         messages: ThreadMessage[];
       }>(`/api/omnichannel/threads/${threadId}?message_limit=100`);
+      if (!isCurrent()) return;
       setSelectedThread(data.thread);
       setMessages(data.messages);
     } catch (err) {
+      if (!isCurrent()) return;
       logger.error("Failed to fetch thread", {}, err as Error);
     } finally {
-      setIsLoadingMessages(false);
+      if (isCurrent()) setIsLoadingMessages(false);
     }
   }, []);
 
-  // Fetch CRM context
+  // Fetch CRM context (only for the selected thread, only the latest call)
   const fetchContext = useCallback(async (threadId: string) => {
+    if (selectedIdRef.current !== threadId) return;
+    const requestId = ++contextRequestRef.current;
+    const isCurrent = () =>
+      selectedIdRef.current === threadId &&
+      requestId === contextRequestRef.current;
     setIsLoadingContext(true);
     try {
       const data = await api.request<CRMContext>(
         `/api/omnichannel/threads/${threadId}/context`,
       );
+      if (!isCurrent()) return;
       setCrmContext(data);
     } catch (err) {
+      if (!isCurrent()) return;
       logger.error("Failed to fetch context", {}, err as Error);
     } finally {
-      setIsLoadingContext(false);
+      if (isCurrent()) setIsLoadingContext(false);
     }
   }, []);
+
+  // Select a thread: drop the previous thread's view first, so a failed fetch
+  // of the new one never shows the old conversation.
+  const handleSelect = useCallback((id: string) => {
+    if (selectedIdRef.current === id) return;
+    selectedIdRef.current = id;
+    setSelectedThread(null);
+    setMessages([]);
+    setCrmContext(null);
+    setSelectedId(id);
+  }, []);
+
+  // The thread on screen: loaded, and the one that is selected
+  const onScreenId =
+    selectedThread && String(selectedThread.id) === selectedId
+      ? selectedId
+      : null;
 
   // Load threads on mount and filter change
   useEffect(() => {
@@ -109,9 +152,14 @@ export default function OmnichannelPage() {
 
   const handleSendMessage = useCallback(
     async (content: string, opts: { channel?: string; isNote?: boolean }) => {
-      if (!selectedId) return;
+      if (!onScreenId) {
+        logger.warn("Send skipped: no loaded thread on screen", {
+          itemId: selectedId ?? undefined,
+        });
+        return;
+      }
       try {
-        await api.request(`/api/omnichannel/threads/${selectedId}/messages`, {
+        await api.request(`/api/omnichannel/threads/${onScreenId}/messages`, {
           method: "POST",
           body: JSON.stringify({
             content,
@@ -120,48 +168,58 @@ export default function OmnichannelPage() {
           }),
         });
         // Refresh messages
-        await fetchThread(selectedId);
+        await fetchThread(onScreenId);
         // Refresh thread list (preview/activity changed)
         await fetchThreads();
       } catch (err) {
         logger.error("Failed to send message", {}, err as Error);
       }
     },
-    [selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread, fetchThreads],
   );
 
   const handleUpdateThread = useCallback(
     async (update: { status?: string; priority?: string }) => {
-      if (!selectedId) return;
+      if (!onScreenId) {
+        logger.warn("Update skipped: no loaded thread on screen", {
+          itemId: selectedId ?? undefined,
+        });
+        return;
+      }
       try {
-        await api.request(`/api/omnichannel/threads/${selectedId}`, {
+        await api.request(`/api/omnichannel/threads/${onScreenId}`, {
           method: "PATCH",
           body: JSON.stringify(update),
         });
-        await fetchThread(selectedId);
+        await fetchThread(onScreenId);
         await fetchThreads();
       } catch (err) {
         logger.error("Failed to update thread", {}, err as Error);
       }
     },
-    [selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread, fetchThreads],
   );
 
   const handleAssign = useCallback(
     async (email: string) => {
-      if (!selectedId) return;
+      if (!onScreenId) {
+        logger.warn("Assign skipped: no loaded thread on screen", {
+          itemId: selectedId ?? undefined,
+        });
+        return;
+      }
       try {
-        await api.request(`/api/omnichannel/threads/${selectedId}/assign`, {
+        await api.request(`/api/omnichannel/threads/${onScreenId}/assign`, {
           method: "POST",
           body: JSON.stringify({ assignee: email }),
         });
-        await fetchThread(selectedId);
+        await fetchThread(onScreenId);
         await fetchThreads();
       } catch (err) {
         logger.error("Failed to assign thread", {}, err as Error);
       }
     },
-    [selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread, fetchThreads],
   );
 
   return (
@@ -171,7 +229,7 @@ export default function OmnichannelPage() {
         <ThreadList
           threads={threads}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={handleSelect}
           onFilterChange={handleFilterChange}
           currentUserEmail={currentUserEmail}
         />

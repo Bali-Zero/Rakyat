@@ -1,0 +1,339 @@
+/**
+ * Omnichannel page: a late answer for a thread that is no longer selected must
+ * never reach the screen, and a reply goes to the thread that is on screen.
+ * Data is invented (Client A / Client B).
+ */
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import OmnichannelPage from "../page";
+import { api } from "@/lib/api";
+import type {
+  CRMContext,
+  Thread,
+  ThreadFilter,
+} from "@/lib/api/omnichannel/omnichannel.types";
+
+vi.mock("@/lib/logger");
+vi.mock("@/lib/api", () => ({
+  api: { request: vi.fn(), getUserProfile: vi.fn() },
+}));
+
+vi.mock("@/components/omnichannel/ThreadList", () => ({
+  ThreadList: (props: {
+    threads: Thread[];
+    onSelect: (id: string) => void;
+    onFilterChange: (f: Partial<ThreadFilter>) => void;
+  }) => (
+    <div>
+      <button type="button" onClick={() => props.onSelect("A")}>
+        pick A
+      </button>
+      <button type="button" onClick={() => props.onSelect("B")}>
+        pick B
+      </button>
+      <input
+        aria-label="search"
+        onChange={(e) => props.onFilterChange({ search: e.target.value })}
+      />
+      {props.threads.map((t) => (
+        <span key={t.id}>{`list:${t.subject}`}</span>
+      ))}
+    </div>
+  ),
+}));
+
+vi.mock("@/components/omnichannel/CRMPanel", () => ({
+  CRMPanel: (props: { context: CRMContext | null; isLoading: boolean }) => (
+    <div>
+      <div>{`ctx:${props.context?.client?.full_name ?? "none"}`}</div>
+      <div>{`ctx-loading:${props.isLoading ? "yes" : "no"}`}</div>
+    </div>
+  ),
+}));
+
+interface Call {
+  url: string;
+  init?: { method?: string; body?: string };
+  settled: boolean;
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+}
+
+let calls: Call[] = [];
+
+function thread(id: string, name: string): Thread {
+  return {
+    id,
+    client_id: null,
+    client_name: name,
+    client_email: null,
+    status: "open",
+    priority: "normal",
+    assigned_to: null,
+    subject: `subject ${id}`,
+    channels: ["whatsapp"],
+    intent: null,
+    unread_count: 0,
+    last_message_preview: null,
+    last_activity_at: null,
+    created_at: null,
+    metadata: {},
+  };
+}
+
+function detail(id: string, name: string) {
+  return {
+    thread: thread(id, name),
+    messages: [
+      {
+        id: 1,
+        channel: "whatsapp",
+        direction: "inbound",
+        sender_id: `sender-${id}`,
+        content: `hello from ${name}`,
+        metadata: {},
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ],
+  };
+}
+
+function context(name: string): CRMContext {
+  return {
+    client: { id: 1, full_name: name } as CRMContext["client"],
+    practices: [],
+    alerts: [],
+    interactions: [],
+  };
+}
+
+/** The oldest unsettled call whose URL contains `part` (and method matches). */
+function pending(part: string, method = "GET"): Call {
+  const call = calls.find(
+    (c) =>
+      !c.settled &&
+      c.url.includes(part) &&
+      (c.init?.method ?? "GET") === method,
+  );
+  if (!call) throw new Error(`no pending ${method} ${part}`);
+  return call;
+}
+
+async function resolve(call: Call, value: unknown) {
+  await act(async () => {
+    call.settled = true;
+    call.resolve(value);
+  });
+}
+
+async function reject(call: Call) {
+  await act(async () => {
+    call.settled = true;
+    call.reject(new Error("boom"));
+  });
+}
+
+async function click(label: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByText(label));
+  });
+}
+
+async function renderPage() {
+  render(<OmnichannelPage />);
+  await resolve(pending("/api/omnichannel/threads?"), {
+    threads: [],
+    total: 0,
+  });
+}
+
+async function send(text: string) {
+  const box = screen.getByPlaceholderText("Type a reply...");
+  await act(async () => {
+    fireEvent.change(box, { target: { value: text } });
+  });
+  await act(async () => {
+    fireEvent.keyDown(box, { key: "Enter" });
+  });
+}
+
+const posts = () => calls.filter((c) => c.init?.method === "POST");
+
+beforeEach(() => {
+  calls = [];
+  vi.mocked(api.getUserProfile).mockReturnValue({
+    email: "staff@example.test",
+  } as never);
+  vi.mocked(api.request).mockImplementation(
+    ((url: string, init?: Call["init"]) =>
+      new Promise((res, rej) => {
+        calls.push({ url, init, settled: false, resolve: res, reject: rej });
+      })) as never,
+  );
+});
+
+describe("omnichannel page stale answers", () => {
+  it("GUILT: A answering late after B was selected never shows A, and the reply goes to B", async () => {
+    await renderPage();
+    await click("pick A");
+    const aDetail = pending("/threads/A?");
+    const aCtx = pending("/threads/A/context");
+    await click("pick B");
+    const bDetail = pending("/threads/B?");
+    const bCtx = pending("/threads/B/context");
+
+    await resolve(aDetail, detail("A", "Client A"));
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
+    expect(screen.queryByText("hello from Client A")).not.toBeInTheDocument();
+    // A's late answer must not clear the loading flag while B is pending.
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
+    await resolve(aCtx, context("Client A"));
+    expect(screen.getByText("ctx-loading:yes")).toBeInTheDocument();
+    await resolve(bDetail, detail("B", "Client B"));
+    await resolve(bCtx, context("Client B"));
+
+    expect(screen.getByText("Client B")).toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+    expect(screen.getByText("ctx-loading:no")).toBeInTheDocument();
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
+
+    await send("reply for B");
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].url).toBe("/api/omnichannel/threads/B/messages");
+  });
+
+  it("GUILT: B answering first and A afterwards leaves B on screen", async () => {
+    await renderPage();
+    await click("pick A");
+    const aDetail = pending("/threads/A?");
+    await click("pick B");
+    const bDetail = pending("/threads/B?");
+
+    await resolve(bDetail, detail("B", "Client B"));
+    await resolve(aDetail, detail("A", "Client A"));
+
+    expect(screen.getByText("Client B")).toBeInTheDocument();
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
+  });
+
+  it("GUILT: a failed fetch of B does not bring A back, and nothing is sent from a stale view", async () => {
+    await renderPage();
+    await click("pick A");
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    await resolve(pending("/threads/A/context"), context("Client A"));
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+
+    await click("pick B");
+    await reject(pending("/threads/B?"));
+
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
+    expect(screen.queryByText("ctx:Client A")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Type a reply...")).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("GUILT: A's late context does not replace B's", async () => {
+    await renderPage();
+    await click("pick A");
+    const aCtx = pending("/threads/A/context");
+    await click("pick B");
+    const bCtx = pending("/threads/B/context");
+
+    await resolve(bCtx, context("Client B"));
+    await resolve(aCtx, context("Client A"));
+
+    expect(screen.getByText("ctx:Client B")).toBeInTheDocument();
+    expect(screen.queryByText("ctx:Client A")).not.toBeInTheDocument();
+  });
+
+  it("GUILT: an older list answer resolving last does not replace the newer list", async () => {
+    await renderPage();
+    const box = screen.getByLabelText("search");
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "old" } });
+    });
+    const oldList = pending("search=old");
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "newer" } });
+    });
+    const newList = pending("search=newer");
+
+    await resolve(newList, { threads: [thread("N", "New")], total: 1 });
+    await resolve(oldList, { threads: [thread("O", "Old")], total: 1 });
+
+    expect(screen.getByText("list:subject N")).toBeInTheDocument();
+    expect(screen.queryByText("list:subject O")).not.toBeInTheDocument();
+  });
+
+  it("GUILT: the refresh after a send on A does not show A nor stick B on Loading", async () => {
+    await renderPage();
+    await click("pick A");
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    await resolve(pending("/threads/A/context"), context("Client A"));
+    await send("reply for A");
+    const post = pending("/threads/A/messages", "POST");
+
+    await click("pick B");
+    const bDetail = pending("/threads/B?");
+    await resolve(post, {});
+    // The post-send refresh of A, if any, answers while B is still loading.
+    const refresh = calls.find(
+      (c) => !c.settled && c.url.includes("/threads/A?"),
+    );
+    if (refresh) await resolve(refresh, detail("A", "Client A"));
+    const listRefresh = calls.find(
+      (c) => !c.settled && c.url.includes("/api/omnichannel/threads?"),
+    );
+    if (listRefresh) await resolve(listRefresh, { threads: [], total: 0 });
+
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
+
+    await resolve(bDetail, detail("B", "Client B"));
+    expect(screen.getByText("Client B")).toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+  });
+
+  it("GUILT: clicking the thread that is already open issues no new GET and keeps it on screen", async () => {
+    await renderPage();
+    await click("pick A");
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    await resolve(pending("/threads/A/context"), context("Client A"));
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    const aGets = () =>
+      calls.filter(
+        (c) =>
+          (c.init?.method ?? "GET") === "GET" &&
+          (c.url.includes("/threads/A?") ||
+            c.url.includes("/threads/A/context")),
+      ).length;
+    expect(aGets()).toBe(2);
+
+    await click("pick A");
+
+    expect(aGets()).toBe(2);
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    expect(screen.getByText("hello from Client A")).toBeInTheDocument();
+    expect(screen.getByText("ctx:Client A")).toBeInTheDocument();
+  });
+
+  it("INNOCENCE: a single selection loads and a send is posted to it with the usual body", async () => {
+    await renderPage();
+    await click("pick A");
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    await resolve(pending("/threads/A/context"), context("Client A"));
+
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    expect(screen.getByText("ctx:Client A")).toBeInTheDocument();
+
+    await send("hello back");
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0].url).toBe("/api/omnichannel/threads/A/messages");
+    expect(JSON.parse(posts()[0].init?.body ?? "{}")).toEqual({
+      content: "hello back",
+      channel: "whatsapp",
+      is_internal_note: false,
+    });
+  });
+});
