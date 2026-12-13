@@ -26,11 +26,11 @@ router = APIRouter(prefix="/api/funnel_email", tags=["funnel-email"])
 
 _UNSUB_HTML = """<!doctype html>
 <html><head><meta charset=utf-8><title>Unsubscribed</title>
-<style>body{{font-family:-apple-system,sans-serif;padding:48px;max-width:520px;margin:0 auto;text-align:center}}</style>
+<style>body{font-family:-apple-system,sans-serif;padding:48px;max-width:520px;margin:0 auto;text-align:center}</style>
 </head>
 <body>
 <h1>Unsubscribed</h1>
-<p>We won't send you more Bali Zero {app} reminders. If you change your mind, message us on WhatsApp any time.</p>
+<p>We won't send you more Bali Zero reminders. If you change your mind, message us on WhatsApp any time.</p>
 <p><a href="https://balizero.com">← Back to balizero.com</a></p>
 </body></html>
 """
@@ -47,10 +47,10 @@ async def unsubscribe(
     try:
         count = await repo.unsubscribe_by_token(token)
     except (asyncpg.PostgresError, asyncpg.InterfaceError):
-        logger.exception("funnel_email.unsub: DB error token=%s", token[:8])
+        logger.exception("funnel_email.unsub: DB error")  # no token: it is a capability
         count = 0
-    app = "visa" if count > 0 else ""  # best-effort hint
-    return HTMLResponse(_UNSUB_HTML.format(app=app).replace("{app}", app))
+    del count  # one identical page whether or not the token matched
+    return HTMLResponse(_UNSUB_HTML)
 
 
 class FireDueResponse(BaseModel):

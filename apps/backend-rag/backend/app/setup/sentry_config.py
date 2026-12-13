@@ -36,6 +36,7 @@ import threading
 from typing import Any
 from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
 
+from backend.app.utils.logging_utils import sanitize_log_path
 from backend.core.secret_log_redaction import redact_url_secrets
 
 PII_REDACTION_PLACEHOLDER = "[REDACTED]"
@@ -342,13 +343,19 @@ _COMPACT_CREDENTIAL_KEYS = frozenset(
 
 
 def _path_only_url(value: str) -> str:
+    # The path goes through `sanitize_log_path` too: a capability in the path (the magic link,
+    # the unsubscribe token) must not reach Sentry through `request.url` or a breadcrumb URL.
+    if value.startswith("/"):
+        # A relative path, read as such: "//api/..." is a path here, not a host.
+        return sanitize_log_path(re.split(r"[?#]", value, maxsplit=1)[0])
     try:
         parts = urlsplit(value)
     except ValueError:
         return PII_REDACTION_PLACEHOLDER
-    if not parts.query and not parts.fragment:
+    path = sanitize_log_path(parts.path)
+    if not parts.query and not parts.fragment and path == parts.path:
         return value
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
 def _header_name(name: Any) -> str | None:
