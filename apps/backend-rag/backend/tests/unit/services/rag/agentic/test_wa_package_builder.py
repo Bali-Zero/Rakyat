@@ -731,28 +731,11 @@ class TestGreetingWordBoundary:
         # These are recognized by `wa_greeting.match_greeting` — the ONE
         # greeting authority as of B2.5 PR-3 (ruling d) — so the builder
         # still refuses them.
-        for query in ("hi", "hey", "ciao!", "hi there"):
-            with pytest.raises(PackageUnbuildable):
-                await build_context_package(
-                    query=query,
-                    history=[],
-                    thread_epoch=0,
-                    retriever=FakeRetriever(),
-                )
-
-    async def test_planner_only_greetings_now_build_with_general(self) -> None:
-        """B2.5 PR-3 (ruling d): the planner's cheap keyword heuristic still
-        scores the colloquial elongations ("hii", "heyy", "ciaooo", ...) and
-        the thanks-phrases ("thank you", "makasih", "terimakasih") as
-        GREETING — `wa_greeting.match_greeting` does not recognize any of
-        them (it has no elongation logic and is not a thanks-detector). Under
-        the OLD single-source-of-truth (planner domain alone), each of these
-        was declared unbuildable — the same failure shape D4 measured for
-        "11.  Halo", just for a different prefix. GREETING is no longer an
-        authority on its own: these now build with GENERAL's collections
-        instead of falling off the retry ladder.
-        """
         for query in (
+            "hi",
+            "hey",
+            "ciao!",
+            "hi there",
             "thank you",
             "hii",
             "heyy",
@@ -761,6 +744,25 @@ class TestGreetingWordBoundary:
             "halooo",
             "makasih",
             "terimakasih",
+            "Ciao, posso chiederti una cosa?",
+        ):
+            retriever = FakeRetriever()
+            with pytest.raises(PackageUnbuildable, match="greeting_domain"):
+                await build_context_package(
+                    query=query,
+                    history=[],
+                    thread_epoch=0,
+                    retriever=retriever,
+                )
+            assert not retriever.calls
+
+    async def test_planner_only_greetings_now_build_with_general(self) -> None:
+        """Politeness plus a real question still reaches retrieval."""
+        for query in (
+            "Thank you, what documents do I need?",
+            "Hii, where is your office?",
+            "Ciaooo, quali documenti servono?",
+            "Makasih, bisa kirim formulir?",
         ):
             package = await build_context_package(
                 query=query,
