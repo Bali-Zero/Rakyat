@@ -197,6 +197,15 @@ async def test_a_database_without_the_code_gets_no_member_and_lists_nothing(
         )
         == 0
     )
+    assert await db_tx.fetchval("SELECT question FROM situation_questions WHERE key = $1", KEY) == (
+        QUESTION
+    )
+    assert await db_tx.fetchval("SELECT label FROM service_groups WHERE key = $1", GROUP)
+    assert await db_tx.fetchval(
+        "SELECT answers FROM service_link_conditions WHERE link_id = $1 AND key = $2",
+        await _link_id(db_tx),
+        KEY,
+    ) == ["no"]
     links, questions = await _read(db_tx, await _practice(db_tx, SETUP))
     assert "investor_permit" in links
     assert GROUP not in links
@@ -375,6 +384,8 @@ async def test_rollback_switches_off_a_link_a_practice_has_used(db_tx, monkeypat
         if link["id"] == link_id:
             link["active"] = False
     await db_tx.execute(_half(M474, 1))
+    assert await _snapshot(db_tx) == expected
+    await db_tx.execute(_half(M474, 0))
     assert await _snapshot(db_tx) == expected
 
 
