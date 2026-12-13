@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import asyncpg
@@ -856,6 +857,9 @@ def _url() -> str:
     )
 
 
+_IDENTITY = "SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()"
+
+
 async def _waiting(setup: asyncpg.Connection, pids: list[int], tasks: list) -> None:
     """Wait (bounded) until every pid waits on a lock; fail when a task ended without waiting."""
     for _ in range(200):
@@ -878,7 +882,8 @@ class Race:
     """A committed scratch world and real connections. Nothing here waits for ever: a stuck session
     fails the test, and the schema is dropped also then, and when the build stops half way."""
 
-    job_timeout = 30.0  # seconds, for one query, for the wait on a lock and for the jobs to end
+    job_timeout = 30.0  # seconds, for one query and for the wait on a lock
+    end_timeout = 30.0  # seconds, for the jobs to end once the lock is released
     cleanup_timeout = 30.0  # seconds, for each cleanup step
 
     def __init__(self, monkeypatch) -> None:
@@ -888,6 +893,7 @@ class Race:
     async def __aenter__(self) -> Race:
         self.conns: list[asyncpg.Connection] = []
         self.tasks: list = []
+        self.sessions: list[tuple] = []  # (pid, backend_start) of each session we opened
         self.setup = await self._connect()
         try:
             self.w = await build(self.setup, self.monkeypatch, self.schema)
@@ -900,7 +906,9 @@ class Race:
         return self
 
     async def _connect(self) -> asyncpg.Connection:
-        return await asyncpg.connect(_url(), command_timeout=self.job_timeout)
+        c = await asyncpg.connect(_url(), command_timeout=self.job_timeout)
+        self.sessions.append(tuple(await c.fetchrow(_IDENTITY)))
+        return c
 
     async def conn(self) -> asyncpg.Connection:
         c = await self._connect()
@@ -931,9 +939,9 @@ class Race:
                 await holder.rollback()
             raise
         await holder.commit()
-        _, stuck = await asyncio.wait(self.tasks, timeout=self.job_timeout)
+        _, stuck = await asyncio.wait(self.tasks, timeout=self.end_timeout)
         if stuck:
-            raise AssertionError(f"{len(stuck)} job(s) still running after {self.job_timeout} s")
+            raise AssertionError(f"{len(stuck)} job(s) still running after {self.end_timeout} s")
         return await asyncio.gather(*self.tasks, return_exceptions=True)
 
     async def _stop_jobs(self) -> None:
@@ -947,11 +955,17 @@ class Race:
 
     async def _end_sessions(self) -> None:
         """Drop our sockets, then end on the server a session still busy or holding a lock."""
-        ours = [self.setup, *self.conns]
-        pids = [c.get_server_pid() for c in ours if not c.is_closed()]
-        for c in ours:
+        for c in [self.setup, *self.conns]:
             c.terminate()
-        await _once("SELECT pg_terminate_backend(p) FROM unnest($1::int[]) AS t(p)", pids)
+        # A pid alone can be reused by now: end only the very session we opened, in this database.
+        await _once(
+            "SELECT count(pg_terminate_backend(a.pid)) FROM pg_stat_activity a "
+            "JOIN unnest($1::int[], $2::timestamptz[]) AS t(pid, started) "
+            "ON a.pid = t.pid AND a.backend_start = t.started "
+            "WHERE a.datname = current_database()",
+            [pid for pid, _ in self.sessions],
+            [started for _, started in self.sessions],
+        )
 
     async def _drop_schema(self) -> None:
         await _once(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
@@ -973,11 +987,11 @@ class Race:
 
 async def _once(sql: str, *args):
     """One statement on a connection of its own, so a broken session cannot stop it."""
-    conn = await asyncpg.connect(_url())
+    conn = await asyncpg.connect(_url(), command_timeout=Race.cleanup_timeout)
     try:
         return await conn.fetchval(sql, *args)
     finally:
-        await conn.close()
+        await conn.close(timeout=Race.cleanup_timeout)
 
 
 def _lock_practice(r: Race) -> str:
@@ -1112,8 +1126,15 @@ async def test_race_helper_a_build_that_stops_half_way_leaves_nothing(monkeypatc
 
 @pytest.mark.asyncio
 async def test_race_helper_a_job_that_never_ends_fails_and_the_schema_goes(monkeypatch) -> None:
+    real = _waiting
+
+    async def seen_late(*args) -> None:  # a loaded runner: slower than the wait for the jobs
+        await asyncio.sleep(1.5)
+        await real(*args)
+
     async with Race(monkeypatch) as r:
-        r.job_timeout = 1.0
+        r.end_timeout = 1.0
+        monkeypatch.setitem(globals(), "_waiting", seen_late)
 
         async def job(conn):
             async with conn.transaction():
@@ -1143,6 +1164,55 @@ async def test_race_helper_a_failed_cleanup_step_hides_nothing_and_stops_nothing
         async with r:
             r._stop_jobs = boom
     assert not await _schema_exists(r.schema)
+
+
+@pytest.mark.asyncio
+async def test_race_helper_a_query_that_never_returns_is_cut(monkeypatch) -> None:
+    async with Race(monkeypatch) as r:
+        r.job_timeout = 1.0
+        conn = await r.conn()
+        with pytest.raises(asyncio.TimeoutError):
+            await conn.execute("SELECT pg_sleep(5)")
+
+
+@pytest.mark.asyncio
+async def test_race_helper_a_wait_on_a_lock_that_is_never_seen_fails(monkeypatch) -> None:
+    async def never(*_args) -> None:
+        await asyncio.sleep(3600)
+
+    async def job(_conn):
+        await asyncio.sleep(3600)
+
+    async with Race(monkeypatch) as r:
+        r.job_timeout = 1.0
+        monkeypatch.setitem(globals(), "_waiting", never)
+        with pytest.raises(AssertionError, match="was not seen in 1.0 s"):
+            await asyncio.wait_for(r.run(_lock_practice(r), job), 10)
+
+
+@pytest.mark.asyncio
+async def test_race_helper_ends_only_its_own_sessions(monkeypatch) -> None:
+    near = await asyncpg.connect(_url(), command_timeout=30)
+    far = await asyncpg.connect(_url(), database="postgres", command_timeout=30)
+    try:
+        async with Race(monkeypatch) as r:
+            left = await r._connect()  # ours, and only the server can end it
+            pid, started = await near.fetchrow(_IDENTITY)
+            r.sessions.append((pid, started - timedelta(seconds=1)))  # a reused pid
+            r.sessions.append(tuple(await far.fetchrow(_IDENTITY)))  # another database
+        for _ in range(100):
+            if not await near.fetchval(
+                "SELECT count(*) FROM pg_stat_activity WHERE pid = $1", left.get_server_pid()
+            ):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("our own session was not ended")
+        assert await near.fetchval("SELECT 1") == 1
+        assert await far.fetchval("SELECT 1") == 1
+    finally:
+        await near.close(timeout=30)
+        await far.close(timeout=30)
 
 
 # ----------------------------------------------------------------------------- the read keeps its old keys
