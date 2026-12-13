@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from itertools import pairwise
 
 from backend.services.misc.pricing_intent import has_pricing_intent
 
@@ -12,8 +11,6 @@ _HISTORY_CHARS = 600
 # Classify each number separately. A single question can mention both a
 # business classification and an unrelated amount or postcode.
 _NUMBER = re.compile(r"\b[0-9]{5}\b")
-_LIST_START = re.compile(r"\s*(?:(?:compare|confronta|bandingkan)\s+)?", re.I)
-_JOIN = re.compile(r"\s*(?:[,;/&]|(?:,\s*)?(?:and|or|vs\.?|e|o|dan|atau))\s*", re.I)
 _LABEL = re.compile(
     r"\b(?:kbli(?:\s+2025)?(?:\s+codes?)?|"
     r"codes?|codic[ei]|kode|codice (?:dell[’'])?attività|activity code|kode kegiatan|"
@@ -28,14 +25,19 @@ _BUSINESS = re.compile(
     re.I,
 )
 _UNRELATED_PREFIX = re.compile(
-    r"(?:[$€£+]|\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
-    r"phone|telephone|tel|telefono|whatsapp|order|invoice|budget|amount|eur|usd|idr|rp)"
-    r"\b(?:\s+(?:code|number|no|n))?(?:\s+(?:is|è|adalah|of|di))?[\s.:#-]*|"
-    r"\d{5}[\s.-]+)$",
+    r"(?:[$€£+]|(?:\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
+    r"phone|telephone|tel|telefono|whatsapp|order|invoice|budget|amount|eur|usd|idr|rp|"
+    r"saldo|importo|fattura|ordine|passaporto|passport|move to|ship to|address)\b"
+    r"(?:\s+(?:code|number|no|n))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
     re.I,
 )
+_UNRELATED_SUFFIX = re.compile(
+    r"^\s*(?:[$€£%]|\b(?:euros?|eur|usd|idr|rupiah|dollars?|million|juta|mila|"
+    r"shares?|employees|dipendenti|karyawan|square met(?:er|re)s?|m2|m²)\b)",
+    re.I,
+)
+_PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
-_CURRENCY = re.compile(r"^\s*(?:[$€£]|\b(?:euro|eur|usd|idr|rupiah|dollars?)\b)", re.I)
 _REFERENCE = re.compile(
     r"\b(?:(?:quest[oa]|quel|quella|tale)\s+(?:codice|attività|kbli)|"
     r"(?:that|this|the previous|the latest)\s+(?:activity|code|kbli)|"
@@ -61,15 +63,21 @@ _SERVICE = {
     "visa": re.compile(r"\b(?:visa|visti|visto)\b", re.I),
 }
 _PRICE_FOLLOWUP = re.compile(
-    r"(?:(?:e|and|dan)\s+)?(?:quanto (?:viene|costa)|(?:il )?prezzo|"
-    r"(?:the )?(?:price|cost|fee)|what does (?:it|that|this) cost|"
-    r"how much(?: (?:is (?:it|that|this)|does (?:it|that|this) cost))?|"
+    r"(?:(?:e|and|dan)\s+)?(?:quanto(?: (?:viene|costa))?|(?:il )?prezzo|"
+    r"(?:what about )?(?:the )?(?:prices?|costs?|fees?)(?: for (?:it|that|this))?|"
+    r"what does (?:it|that|this) cost|"
+    r"how much(?: (?:is (?:it|that|this)|does (?:it|that|this) cost|would (?:it|that|this) be))?|"
     r"what(?:'s| is) (?:its|the) (?:price|cost|fee)|"
-    r"berapa(?: (?:harga|biaya)(?:nya)?)?|(?:harga|biaya)nya berapa)"
+    r"berapa(?: (?:harga|biaya)(?:nya)?)?|(?:harga|biaya)nya(?: berapa)?)"
     r"(?: (?:con|with|di) bali zero)?(?: (?:in tutto|in total|total))?",
     re.I,
 )
-_PRICE_EXTRA = re.compile(r"[$€]|\b(?:juta|cicil|bayar|pay|biayanya|harganya|preventivo)\b", re.I)
+_PRICE_EXTRA = re.compile(
+    r"[$€]|\b(?:juta|cicil|bayar|pay|payments?|biayanya|harganya|preventiv[oi]|"
+    r"prices|charges|costing|costano|costare|coster(?:à|ebbe|anno|ebbero)|"
+    r"quanto (?:mi |ti |ci |vi |le )?(?:costa|viene)|quanto si spende)\b",
+    re.I,
+)
 _PUBLIC = re.compile(
     r"\b(?:pnbp|retribusi|government fees?|(?:tax|exchange|interest) rates?|levy|tarif pajak)\b",
     re.I,
@@ -90,34 +98,30 @@ def visible_history(history: list[dict] | None) -> list[tuple[str, str]]:
     ][-6:]
 
 
-def _codes(text: str) -> list[str]:
-    """All distinct candidates, so an ambiguous prior turn cannot supply just one."""
-    matches = list(_NUMBER.finditer(text))
-    if not matches:
-        return []
-    # Require the whole turn to be a list before accepting unlabelled numbers.
-    bare = (
-        _LIST_START.fullmatch(text[: matches[0].start()])
-        and not text[matches[-1].end() :].strip(" \t\n.,?!")
-        and all(_JOIN.fullmatch(text[a.end() : b.start()]) for a, b in pairwise(matches))
-    )
+def _codes(text: str, *, historical: bool = False) -> list[str]:
+    """Preserve current-turn recall. Require a stronger signal to reuse a past number."""
     codes = []
-    business = _BUSINESS.search(text)
-    last = None
-    for m in matches:
+    labelled_end = None
+    for m in _NUMBER.finditer(text):
         prefix = text[: m.start()]
         suffix = text[m.end() :]
-        joined = last is not None and _JOIN.fullmatch(text[last : m.start()])
+        if _UNRELATED_PREFIX.search(prefix) or _UNRELATED_SUFFIX.match(suffix):
+            labelled_end = None
+            continue
+        labelled = _LABEL.search(prefix) or (
+            labelled_end is not None and text[labelled_end : m.start()].isspace()
+        )
+        labelled_end = m.end() if labelled else None
+        if not labelled and (_PHONE_HEAD.search(prefix) or _PHONE_TAIL.match(suffix)):
+            continue
         if (
-            (bare or _LABEL.search(prefix) or joined or business)
-            and not _CURRENCY.match(suffix)
-            and not _UNRELATED_PREFIX.search(prefix)
-            and not _PHONE_TAIL.match(suffix)
+            historical
+            and not labelled
+            and text.strip(" \n\t.?!") != m[0]
+            and not _BUSINESS.search(text)
         ):
-            codes.append(m[0])
-            last = m.end()
-        else:
-            last = None
+            continue
+        codes.append(m[0])
     return list(dict.fromkeys(codes))
 
 
@@ -134,7 +138,7 @@ def _resolve_codes(query: str, users: list[str]) -> list[str]:
         if _CLEAR.search(turn) or _OTHER_CODE.search(turn) or len(turn) == _HISTORY_CHARS:
             break
         if _NUMBER.search(turn):
-            codes = _codes(turn)
+            codes = _codes(turn, historical=True)
             return codes if len(codes) == 1 and len(set(_NUMBER.findall(turn))) == 1 else []
         if not (_CODE_CONTEXT.search(turn) or _REFERENCE.search(turn)):
             break
