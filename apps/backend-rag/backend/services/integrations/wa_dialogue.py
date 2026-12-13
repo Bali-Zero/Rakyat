@@ -1,4 +1,4 @@
-"""Resolve short WhatsApp turns using only the preceding exchange.
+"""Resolve short WhatsApp turns using the current sequence of exchanges.
 
 An assistant can list examples without changing the customer's subject.
 Only fixed labels and questions may be inferred. No history text is copied
@@ -306,18 +306,218 @@ def _question(lang: str, kind: int, purpose: str) -> str:
     return _QUESTIONS[lang][kind].format(label)
 
 
+_ASKED = {text: key for key, text in _PROMPTS.items()}
+_REQUESTS = {
+    _question(lang, kind, purpose): (lang, kind, purpose)
+    for lang in _LANGS
+    for kind in range(3)
+    for purpose in _PURPOSES
+}
+_MORE = {
+    "documenti": ("it", 1),
+    "tempi": ("it", 2),
+    "documents": ("en", 1),
+    "timeline": ("en", 2),
+    "dokumen": ("id", 1),
+    "waktu": ("id", 2),
+}
+_PIVOTS = {
+    "it": ("e per ", "mentre per ", "invece per ", "e invece per ", "per ", "e quello per "),
+    "en": ("what about ", "how about ", "and for ", "and ", "for "),
+    "id": ("kalau untuk ", "kalau ", "bagaimana dengan ", "untuk "),
+}
+
+
+def _pivot(text: str) -> tuple[str, str] | None:
+    """Require a whole choice. Never drop a qualifier or second question."""
+    phrase = _phrase(text)
+    for lang, prefixes in _PIVOTS.items():
+        for prefix in prefixes:
+            if phrase.startswith(prefix):
+                rest = phrase[len(prefix) :]
+                if lang == "it":
+                    rest = re.sub(
+                        r"^(?:(?:il |la |l['’])?kitas (?:per |di )?|il |la |l['’])", "", rest
+                    )
+                elif lang == "en":
+                    rest = rest.removeprefix("a ").removesuffix(" kitas")
+                else:
+                    rest = rest.removeprefix("kitas ")
+                if rest in _CHOICES:
+                    return lang, _CHOICES[rest]
+    return None
+
+
+_OWN_INDEX = {
+    "investment": re.compile(r"\bE28A\b", re.I),
+    "work": re.compile(r"\bE23[A-Z]?\b", re.I),
+    "family": re.compile(r"\bE31[A-HJ]?\b", re.I),
+    "retirement": re.compile(r"\bE33[EF]\b", re.I),
+}
+# A caution about paperwork or confidence does not cancel a confirmed
+# request. Only treat a negative about the permit itself as a rejection.
+_NO_PERMIT = re.compile(
+    r"\b(?:non (?:hai bisogno|(?:ti )?serve|occorre|è necessario)|niente|senza|"
+    r"no|not|without|don['’]t need|do not need|bukan|tanpa|tidak (?:perlu|membutuhkan|memerlukan))"
+    r"\s+(?:(?:del|di|il|un|a|the)\s+){0,2}K?ITAS\b"
+    r"|\bK?ITAS[\s,.:?!*]+(?:non (?:è |ti |mi )?(?:necessario|richiesto|"
+    r"(?:serve|occorre)(?=\s*(?:$|[,.!?;:])))|"
+    r"is(?:n['’]t| not) (?:required|needed|necessary)|tidak (?:diperlukan|perlu))\b",
+    re.I,
+)
+
+
+def _changes_service(reply: str, purpose: str) -> bool:
+    # Ignore the index belonging to an already selected category. An
+    # unrelated code or a switch to a different service still ends it.
+    checked = _OWN_INDEX[purpose].sub("", reply)
+    return bool(
+        _NO_PERMIT.search(reply)
+        or _SWITCH.search(reply)
+        or _COMPARE.search(reply)
+        or _OTHER.search(checked)
+        or re.search(r"\b(?:oppure|o|atau|or)\b[^.!?;\n]{0,45}\b(?:PT\s+PMA|NPWP)\b", reply, re.I)
+    )
+
+
+def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
+    """Reconstruct a confirmed choice, stopping at any unrelated exchange.
+
+    The customer owns the choice. A reply can mention a visa code, company
+    and other roles without replacing it. Never infer a choice from them.
+    """
+    from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
+
+    active = None
+    # Align to the newest complete pair even if the bounded history
+    # starts midway through an exchange. Never skip an intervening turn.
+    for end in reversed(range(len(history), max(1, len(history) - 12), -2)):
+        pair = _pair(history[:end])
+        previous = _pair(history[: end - 2])
+        if not pair:
+            active = None
+            continue
+        user, reply = pair
+        asked = _ASKED.get(previous[1]) if previous else None
+        choice = _choice(user)
+        pivot = _pivot(user)
+        intent = _MORE.get(_phrase(user)) or _INTENTS.get(_phrase(user))
+        selected = _explicit_purpose(user)
+        if asked and pivot:
+            active = (asked[1], pivot[1])
+        elif asked and choice:
+            active = (asked[1], choice)
+        elif user in _REQUESTS:
+            active = _REQUESTS[user][1:]
+        elif selected:
+            active = (0, selected)
+        elif active and pivot:
+            active = (active[0], pivot[1])
+        elif active and intent and intent[1] != 0:
+            active = (intent[1], active[1])
+        else:
+            active = None
+        if not active:
+            continue
+        if reply in STUB_MESSAGES["abstain"].values() or any(
+            reply == replies[active[1]] for replies in _UNCERTAIN.values()
+        ):
+            # A failed lookup alone must not erase a confirmed purpose.
+            continue
+        # A localized continuation emitted by the finalizer is a signal
+        # even when an answer uses ITAS or describes the permit in prose.
+        content = reply.partition("📜")[0].rstrip()
+        offered = any(content.endswith(options[active[0]]) for options in _SUGGEST.values())
+        if _changes_service(reply, active[1]) or (
+            not offered and not re.search(r"\bK?ITAS\b", reply, re.I)
+        ):
+            active = None
+    return active
+
+
+def next_step(question: str, *, uncertain: bool, answer: str = "") -> str | None:
+    """An actionable follow-up, only for a known, single-purpose request."""
+    request = _REQUESTS.get(question)
+    if not request:
+        return None
+    lang, kind, purpose = request
+    if uncertain:
+        return _UNCERTAIN[lang][purpose]
+    if (
+        _changes_service(answer, purpose)
+        or len(answer) > 3500
+        or any(suggestion in answer for suggestion in _SUGGEST[lang])
+    ):
+        return None
+    return _SUGGEST[lang][kind]
+
+
+_SUGGEST = {
+    "it": (
+        "Vuoi approfondire? Scrivi «documenti» o «tempi».",
+        "Per i tempi della pratica, scrivi «tempi».",
+        "Per la lista dei documenti, scrivi «documenti».",
+    ),
+    "en": (
+        "What would help next? Reply “documents” or “timeline”.",
+        "Reply “timeline” for the next steps and timing.",
+        "Reply “documents” for the checklist.",
+    ),
+    "id": (
+        "Mau lanjut? Balas “dokumen” atau “waktu”.",
+        "Balas “waktu” untuk membahas lama prosesnya.",
+        "Balas “dokumen” untuk melihat daftar persyaratan.",
+    ),
+}
+_UNCERTAIN = {
+    "it": {
+        "work": "Non ho abbastanza riscontri per confermare la procedura del KITAS di lavoro. Ti assumerebbe un’azienda indonesiana o lavoreresti da remoto per un’azienda estera?",
+        "investment": "Non ho abbastanza riscontri per confermare il percorso del KITAS per investimento. Hai già una quota nella società indonesiana o devi ancora costituirla?",
+        "family": "Per verificare il KITAS familiare mi manca un dettaglio. Chi sarebbe il familiare di riferimento e quale permesso o cittadinanza ha?",
+        "retirement": "Non ho dati sufficienti per confermare il percorso del KITAS per pensione. Stai valutando una prima domanda o un rinnovo?",
+    },
+    "en": {
+        "work": "I can't confirm the work KITAS route yet. Would your employer be in Indonesia or would you work remotely for a company abroad?",
+        "investment": "I can't confirm the investor KITAS route yet. Do you already hold shares in the Indonesian company or are you setting it up?",
+        "family": "I need more context for the family KITAS. Which family member would sponsor you and what is their status in Indonesia?",
+        "retirement": "I can't confirm the retirement KITAS route yet. Is this your first application or a renewal?",
+    },
+    "id": {
+        "work": "Saya belum bisa memastikan jalur KITAS kerja. Apakah Anda akan bekerja untuk perusahaan Indonesia atau bekerja jarak jauh untuk perusahaan asing?",
+        "investment": "Saya belum bisa memastikan jalur KITAS investor. Apakah Anda sudah memiliki saham di perusahaan Indonesia atau baru akan mendirikannya?",
+        "family": "Saya perlu informasi untuk KITAS keluarga. Siapa anggota keluarga yang akan menjadi penjamin dan apa statusnya di Indonesia?",
+        "retirement": "Saya belum bisa memastikan jalur KITAS pensiun. Apakah ini permohonan pertama atau perpanjangan?",
+    },
+}
+
+
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
     """Return a clarification or a self-contained question for grounded generation.
 
     A fragment like "lavoro" can only complete a known clarification. Keep
-    the raw ledger and finalization input intact. The support judge reads
+    the raw ledger intact. The support judge reads
     just the final question, so search alone cannot resolve these turns.
     """
     intent = _INTENTS.get(_phrase(query))
+    followup = _MORE.get(_phrase(query)) or intent
+    pivot = _pivot(query)
     choice = _choice(query)
     other = _phrase(query) in _OTHER_CHOICES
-    if not (intent or choice or other) or has_pricing_intent(query):
+    if not (followup or choice or other or pivot) or has_pricing_intent(query):
         return None, query
+    if pivot or (followup and followup[1] != 0):
+        active = _active_request(history)
+        if active and pivot:
+            return None, _question(pivot[0], active[0], pivot[1])
+        if active and followup:
+            return None, _question(*followup, active[1])
+        if pivot and not choice:
+            previous = _pair(history)
+            if previous and previous[1] in _ASKED:
+                return None, _question(pivot[0], _ASKED[previous[1]][1], pivot[1])
+            return None, query
+        if not intent and not choice:
+            intent = followup
     pair = _pair(history)
     if not pair:
         if intent and intent[1] == 0:
@@ -356,7 +556,17 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         and _topic("KITAS", assistant) == "KITAS"
     ):
         return None, _question(*intent, selected)
-    if _topic(user, assistant) != "KITAS":
+    subject = _topic(user, assistant)
+    if subject and subject != "KITAS" and intent[1] in (1, 2):
+        # Use fixed subjects for short requests across services. Never
+        # forward a previous answer as a fact to the support checker.
+        templates = {
+            "it": ("Quali documenti servono per {}?", "Quali sono i tempi per {}?"),
+            "en": ("What documents do I need for {}?", "How long does {} take?"),
+            "id": ("Apa saja syarat dokumen untuk {}?", "Berapa lama proses {}?"),
+        }
+        return None, templates[intent[0]][intent[1] - 1].format(subject)
+    if subject != "KITAS":
         return (_PROMPTS[intent] if intent[1] == 0 else None), query
     purpose = _explicit_purpose(user)
     if purpose:
