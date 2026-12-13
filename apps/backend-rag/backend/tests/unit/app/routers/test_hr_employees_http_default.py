@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers import hr as hr_router
 
-ADMIN = {"user_id": "tm-admin", "email": "Asya@balizero.com", "role": "member"}
+ADMIN = {"user_id": "tm-admin", "email": "hr-admin@example.test", "role": "member"}
 
 
 @pytest.fixture
@@ -26,8 +26,30 @@ def client(service):
     app.include_router(hr_router.router)
     app.dependency_overrides[get_current_user] = lambda: ADMIN
     app.dependency_overrides[get_database_pool] = lambda: MagicMock()
-    with patch.object(hr_router, "_get_hr_service", return_value=service):
+    # HR-admin status is granted by a stub, not by a real staff address.
+    with (
+        patch.object(hr_router, "_get_hr_service", return_value=service),
+        patch.object(hr_router, "is_hr_admin", side_effect=lambda u: u is ADMIN),
+    ):
         yield TestClient(app)
+
+
+def test_a_non_admin_is_refused_before_the_service(service: Any):
+    app = FastAPI()
+    app.include_router(hr_router.router)
+    app.dependency_overrides[get_current_user] = lambda: {
+        "user_id": "tm-x",
+        "email": "staff@example.test",
+        "role": "member",
+    }
+    app.dependency_overrides[get_database_pool] = lambda: MagicMock()
+    with (
+        patch.object(hr_router, "_get_hr_service", return_value=service),
+        patch.object(hr_router, "is_hr_admin", return_value=False),
+    ):
+        res = TestClient(app).get("/api/hr/employees?include_inactive=true")
+    assert res.status_code == 403
+    service.list_employees.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
