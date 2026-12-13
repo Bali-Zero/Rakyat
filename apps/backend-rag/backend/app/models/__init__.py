@@ -124,7 +124,7 @@ class HealthResponse(BaseModel):
     build_sha: str = "unknown"
     database: dict[str, Any]
     embeddings: dict[str, Any]
-    # api process only: cached view of the rag worker's own /health.
+    # api process only: cached view of the rag worker's /health/ready.
     rag_worker: dict[str, Any] | None = None
 
 

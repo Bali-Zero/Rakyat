@@ -177,18 +177,28 @@ def _check_worker_defect(app) -> dict[str, Any] | None:
     return {"status": reason, "error": reason}
 
 
-# api process: cached, single-flight view of the rag worker's own /health.
+def _worker_not_ready_reason(app) -> str | None:
+    """Why the worker cannot serve, as a code; None for a healthy worker or a warm-up in time."""
+    for check in (_check_startup_failed, _check_warmup_timeout, _check_worker_defect):
+        err = check(app)
+        if err is not None:
+            return str(err["status"])
+    return None
+
+
+# api process: cached, single-flight view of the rag worker's /health/ready. Not its /health:
+# that one walks every Qdrant collection on each request and can outlast the time-out.
 _RAG_WORKER_TTL_S = 20.0
 _RAG_WORKER_TIMEOUT_S = 2.0
 _rag_worker_cache: tuple[float, dict[str, str]] | None = None
 _rag_worker_lock = asyncio.Lock()
 
 
-async def _fetch_rag_worker_health() -> tuple[int, Any]:
+async def _fetch_rag_worker_ready() -> tuple[int, Any]:
     from backend.app.rag_proxy import get_proxy_client
 
     client = await get_proxy_client()
-    resp = await client.get("/health", timeout=httpx.Timeout(_RAG_WORKER_TIMEOUT_S))
+    resp = await client.get("/health/ready", timeout=httpx.Timeout(_RAG_WORKER_TIMEOUT_S))
     try:
         body = resp.json()
     except Exception:
@@ -197,25 +207,22 @@ async def _fetch_rag_worker_health() -> tuple[int, Any]:
 
 
 def _map_rag_worker_answer(code: int, body: Any) -> dict[str, str]:
-    status = body.get("status") if isinstance(body, dict) else None
-    if code == 200 and status in ("healthy", "ok"):
-        return {"status": "healthy", "message": "ok"}
-    if code == 200 and status == "initializing":
+    if code == 200 and isinstance(body, dict) and body.get("ready") is True:
+        return {"status": "healthy", "message": "ready"}
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if code == 200 or not isinstance(detail, dict):
+        return {"status": "unhealthy", "message": f"http_{code}"}
+    reason = detail.get("reason")
+    if isinstance(reason, str) and reason:
+        return {"status": "unhealthy", "message": reason[:64]}
+    if detail.get("startup_complete") is False:
+        # A warm-up in time: the worker names a reason once it has failed or run late.
         return {"status": "ok", "message": "starting"}
-    message = f"http_{code}"
-    if isinstance(body, dict):
-        emb = body.get("embeddings")
-        reason = emb.get("message") if isinstance(emb, dict) else None
-        if isinstance(reason, str) and reason:
-            message = reason
-    if code == 200 and isinstance(status, str) and status:
-        # e.g. "degraded": the worker's own word, not a failure it did not declare.
-        return {"status": status, "message": message}
-    return {"status": "unhealthy", "message": message}
+    return {"status": "unhealthy", "message": "not_ready"}
 
 
 async def _rag_worker_view() -> dict[str, str] | None:
-    """Worker health as seen from the api. Never raises; None when no worker URL."""
+    """Worker readiness as seen from the api. Never raises; None when no worker URL."""
     global _rag_worker_cache
     try:
         if not os.getenv("RAG_WORKER_URL", "").strip():
@@ -229,7 +236,7 @@ async def _rag_worker_view() -> dict[str, str] | None:
                 return cached[1]
             try:
                 code, body = await asyncio.wait_for(
-                    _fetch_rag_worker_health(), timeout=_RAG_WORKER_TIMEOUT_S
+                    _fetch_rag_worker_ready(), timeout=_RAG_WORKER_TIMEOUT_S
                 )
                 view = _map_rag_worker_answer(code, body)
             except Exception as exc:  # incl. timeout and connection errors
@@ -927,10 +934,10 @@ async def readiness_check(request: Request) -> dict[str, Any]:
 
     # `is False`: only the lifespan that initialises in the background sets the flag.
     startup_pending = getattr(request.app.state, "startup_complete", None) is False
-    worker_err = _check_worker_defect(request.app)
+    reason = _worker_not_ready_reason(request.app)
 
     is_ready = search_ready and ai_ready and services_initialized
-    if not is_ready or startup_pending or worker_err is not None:
+    if not is_ready or startup_pending or reason is not None:
         from fastapi import HTTPException
 
         detail: dict[str, Any] = {
@@ -942,8 +949,8 @@ async def readiness_check(request: Request) -> dict[str, Any]:
         }
         if startup_pending:
             detail["startup_complete"] = False
-        if worker_err is not None:
-            detail["reason"] = worker_err["status"]
+        if reason is not None:
+            detail["reason"] = reason
         raise HTTPException(status_code=503, detail=detail)
 
     return {
