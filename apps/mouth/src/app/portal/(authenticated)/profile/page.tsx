@@ -529,7 +529,12 @@ export default function ProfilePage() {
           className="space-y-4 pt-4 border-t"
           style={{ borderColor: "var(--bz-border)" }}
         >
-          <ProfileField icon={Mail} label="Email" value={profile.email} />
+          <ProfileField
+            icon={Mail}
+            label="Email"
+            value={profile.email || "Not provided"}
+            muted={!profile.email}
+          />
           <ProfileField
             icon={Phone}
             label="Phone"

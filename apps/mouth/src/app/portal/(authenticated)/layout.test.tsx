@@ -46,7 +46,7 @@ vi.mock("@/components/workspace/AppSidebar", () => ({
     onLogout,
     navigationConfig,
   }: {
-    user: { name: string; role: string; team: string };
+    user: { name: string; email: string; role: string; team: string };
     onLogout: () => void;
     navigationConfig: Array<{ items: Array<{ href: string }> }>;
   }) => {
@@ -57,6 +57,7 @@ vi.mock("@/components/workspace/AppSidebar", () => ({
       <div
         data-testid="app-sidebar"
         data-role={user.role}
+        data-email={user.email}
         data-team={user.team}
         data-first-href={navigationConfig[0]?.items[0]?.href}
       >
@@ -220,6 +221,64 @@ describe("PortalLayout", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument();
     expect(screen.queryByText("Test Content")).not.toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("accepts a cookie profile that has an id and no e-mail address", async () => {
+    mockGetToken.mockReturnValue(null);
+    mockGetProfile.mockResolvedValue({
+      id: 7,
+      fullName: "Test Client",
+      email: null,
+    });
+
+    render(
+      <PortalLayout>
+        <div>Client Content</div>
+      </PortalLayout>,
+    );
+
+    expect(await screen.findByText("Client Content")).toBeInTheDocument();
+    expect(screen.getByText("User: Test Client")).toBeInTheDocument();
+    expect(screen.getByTestId("app-sidebar")).toHaveAttribute("data-email", "");
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("app-sidebar")).toHaveAttribute(
+      "data-role",
+      "client",
+    );
+  });
+
+  it('names a cookie profile without name and e-mail "User"', async () => {
+    mockGetToken.mockReturnValue(null);
+    mockGetProfile.mockResolvedValue({ id: 7, fullName: null, email: null });
+
+    render(
+      <PortalLayout>
+        <div>Client Content</div>
+      </PortalLayout>,
+    );
+
+    expect(await screen.findByText("User: User")).toBeInTheDocument();
+  });
+
+  it("sends a cookie profile without an id to login", async () => {
+    mockGetToken.mockReturnValue(null);
+    mockGetProfile.mockResolvedValue({
+      fullName: "Test Client",
+      email: "client@example.test",
+    });
+
+    render(
+      <PortalLayout>
+        <div>Client Content</div>
+      </PortalLayout>,
+    );
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith(
+        "/portal/login-upgraded?redirect=%2Fportal",
+      );
+    });
+    expect(screen.queryByText("Client Content")).not.toBeInTheDocument();
   });
 
   it("renders a cookie-only superuser instead of redirecting to login", async () => {

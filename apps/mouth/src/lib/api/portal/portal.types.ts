@@ -235,7 +235,7 @@ export interface AssignedTeamMember {
 export interface PortalProfile {
   id: number;
   fullName: string;
-  email: string;
+  email: string | null;
   phone?: string;
   whatsapp?: string;
   nationality?: string;
