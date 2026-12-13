@@ -1350,6 +1350,9 @@ class TestClawbackAmountThroughTheRoute:
             async def get_commission_for_update(self, commission_id: Any) -> PartnerCommission:
                 return paid
 
+            async def transaction_isolation(self) -> str:
+                return "read committed"
+
             async def sum_active_clawbacks(self, commission_id: Any) -> Decimal:
                 return Decimal("0")
 

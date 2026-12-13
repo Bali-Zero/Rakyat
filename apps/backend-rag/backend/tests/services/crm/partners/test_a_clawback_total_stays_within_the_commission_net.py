@@ -35,9 +35,12 @@ class _Conn:
 
 
 class _Repo:
-    def __init__(self, events: list[str], already: Decimal) -> None:
+    def __init__(
+        self, events: list[str], already: Decimal, isolation: str = "read committed"
+    ) -> None:
         self.events = events
         self.already = already
+        self.isolation = isolation
         self.inserted: list[dict] = []
         self.orig = SimpleNamespace(
             id=uuid.uuid4(),
@@ -62,6 +65,10 @@ class _Repo:
         self.events.append("lock")
         return self.orig
 
+    async def transaction_isolation(self):
+        self.events.append("isolation")
+        return self.isolation
+
     async def sum_active_clawbacks(self, commission_id):
         self.events.append("sum")
         return self.already
@@ -72,10 +79,10 @@ class _Repo:
         return uuid.uuid4()
 
 
-def _engine(already: Decimal):
+def _engine(already: Decimal, isolation: str = "read committed"):
     events: list[str] = []
     engine = CommissionEngine(_Conn(events))
-    repo = _Repo(events, already)
+    repo = _Repo(events, already, isolation)
     engine.repo = repo
 
     async def _no_threshold(key, default):
@@ -89,7 +96,20 @@ def _engine(already: Decimal):
 async def test_the_row_is_locked_then_summed_then_inserted_inside_one_transaction():
     engine, repo, events = _engine(Decimal("0"))
     await engine.clawback(repo.orig.id, actor="a", reason="refund", amount_idr=Decimal("400000"))
-    assert events == ["begin", "lock", "sum", "insert", "commit"]
+    assert events == ["begin", "lock", "isolation", "sum", "insert", "commit"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["repeatable read", "serializable"])
+async def test_a_stricter_isolation_level_is_refused_as_misuse_and_nothing_is_inserted(level):
+    engine, repo, events = _engine(Decimal("0"), level)
+    with pytest.raises(RuntimeError) as exc:
+        await engine.clawback(
+            repo.orig.id, actor="a", reason="refund", amount_idr=Decimal("400000")
+        )
+    assert not isinstance(exc.value, ValueError)
+    assert repo.inserted == []
+    assert events == ["begin", "lock", "isolation", "rollback"]
 
 
 @pytest.mark.asyncio
@@ -171,3 +191,17 @@ async def test_on_the_database_the_total_is_capped_and_a_waived_clawback_does_no
         original,
     )
     assert live == 2
+
+
+@pytest.mark.asyncio
+async def test_on_the_database_a_repeatable_read_transaction_is_refused(
+    engine, partner_factory, admin, db_conn
+):
+    original = await _paid(engine, partner_factory)
+    with pytest.raises(RuntimeError):
+        async with db_conn.transaction(isolation="repeatable_read"):
+            await engine.clawback(original, actor=admin, reason="r", amount_idr=Decimal("1"))
+    count = await db_conn.fetchval(
+        "SELECT count(*) FROM partner_commissions WHERE related_commission_id = $1", original
+    )
+    assert count == 0

@@ -429,6 +429,11 @@ class CommissionEngine:
             raise ValueError(refusal) from None
         if not magnitude.is_finite() or magnitude <= 0 or magnitude > net:
             raise ValueError(refusal)
+        # The lock-then-sum is only snapshot-safe under READ COMMITTED: under a stricter
+        # level the sum would read the snapshot taken before the lock wait. Caller misuse.
+        isolation = await self.repo.transaction_isolation()
+        if isolation != "read committed":
+            raise RuntimeError(f"clawback requires a READ COMMITTED transaction, got {isolation!r}")
         already = await self.repo.sum_active_clawbacks(orig.id)
         if ctx.add(already, magnitude) > net:
             raise ValueError(

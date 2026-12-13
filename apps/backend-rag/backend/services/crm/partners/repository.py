@@ -391,6 +391,10 @@ class PartnersRepository:
         )
         return self._row_to_commission(row) if row else None
 
+    async def transaction_isolation(self) -> str:
+        """Isolation level of the transaction the connection is currently in."""
+        return await self.conn.fetchval("SELECT current_setting('transaction_isolation')")
+
     async def sum_active_clawbacks(self, commission_id: UUID) -> Decimal:
         """Total magnitude (positive) of the clawbacks issued against a commission.
 
