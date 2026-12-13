@@ -1,6 +1,10 @@
 """
 WA codex-route package-build endpoint (BOT-V4 S2, D2).
 
+Eligible channel follow-ups may request extra public sources in parallel.
+The optional model controls only which read-only tools and search terms
+to try. The deterministic builder still owns primary evidence and sealing.
+
 ``POST /api/wa-package/build`` — internal-only, RAG process group. Builds
 the deterministic ``ContextPackage`` (D1, ``wa_package_builder.py``) for one
 WA turn, or reports the query as unbuildable so the caller routes it to the
@@ -19,6 +23,7 @@ identity (X-Internal-Key) or an ``admin`` may call it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -30,6 +35,7 @@ from backend.services.integrations.wa_agent import Style
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.rag.agentic import wa_tool_planner
 from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
@@ -121,6 +127,11 @@ async def _verified_bot(request: Request) -> bool:
     return await _verify_wa_inbox_bot_profile_key(request)
 
 
+async def _channel_client(request: Request) -> Any:
+    # Reuse the existing ZantaraAIClient for channel routing.
+    return getattr(request.app.state, "ai_client", None)
+
+
 @router.post(
     "/build",
     response_model=WaPackageBuildResponse,
@@ -130,8 +141,10 @@ async def build_wa_package(
     request: WaPackageBuildRequest,
     orchestrator: Any = Depends(get_orchestrator),
     verified_bot: bool = Depends(_verified_bot),
+    planner_client: Any = Depends(_channel_client),
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
+    optional_deadline = asyncio.get_running_loop().time() + wa_tool_planner.TOTAL_BUDGET
     history = [{"role": m.role, "content": m.content} for m in request.history]
     style = request.conversation_style if verified_bot is True and request.dlp else None
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
@@ -178,6 +191,7 @@ async def build_wa_package(
     # evidence for it would spend an embedding + Qdrant search on hits the
     # builder can never use.
     curated_qa_block = ""
+    inputs = None
     if (
         match_greeting(request.query) is None
         and match_human_request(request.query) is None
@@ -187,17 +201,32 @@ async def build_wa_package(
             lookup,
             {"domain": effective_domain(lookup, plan).value},
         )
+        if (
+            style
+            and lookup == request.query
+            and callable(getattr(planner_client, "chat_async", None))
+        ):
+            try:
+                inputs = wa_tool_planner.planning_input(request.query, history, plan)
+            except Exception:
+                logger.info("wa_agent: skipping optional routing")
 
     try:
-        package = await build_context_package(
-            query=request.query,
-            history=history,
-            thread_epoch=request.thread_epoch,
-            retriever=orchestrator.core.retriever,
-            curated_qa_block=curated_qa_block,
-            dlp=request.dlp,
-            conversation_style=style,
-        )
+        kwargs = {
+            "query": request.query,
+            "history": history,
+            "thread_epoch": request.thread_epoch,
+            "retriever": orchestrator.core.retriever,
+            "curated_qa_block": curated_qa_block,
+            "dlp": request.dlp,
+            "conversation_style": style,
+        }
+        if inputs:
+            package = await wa_tool_planner.with_tools(
+                planner_client, orchestrator.core, inputs, optional_deadline, **kwargs
+            )
+        else:
+            package = await build_context_package(**kwargs)
     except PackageUnbuildable as exc:
         logger.info("wa_package: unbuildable reason=%s", exc.reason)
         return WaPackageBuildResponse(unbuildable=exc.reason)
