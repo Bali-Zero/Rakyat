@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -16,8 +17,14 @@ import pytest
 from backend.services.crm.card_documents import CardDocumentRefused
 from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.practice_situation import answer_situation
-from backend.services.crm.service_links import leads_to_for_client
-from backend.tests.db.test_alcohol_a_card_472_pg import USER, _half, _practice, _slots
+from backend.services.crm.service_links import decide_link, leads_to_for_client
+from backend.tests.db.test_alcohol_a_card_472_pg import (
+    MIGRATIONS,
+    USER,
+    _half,
+    _practice,
+    _slots,
+)
 from backend.tests.db.test_virtual_office_474_pg import (
     ALL_TABLES,
     GROUP,
@@ -185,7 +192,62 @@ async def _applies(conn, practice: int) -> str:
     return links[GROUP]["applies"]
 
 
+async def _decisions_and_openings(conn) -> dict[str, list[dict]]:
+    snapshot = await _snapshot(conn)
+    return {key: snapshot[key] for key in ("practice_link_decisions", "practice_link_openings")}
+
+
 # ------------------------------------------------------------------ forward
+
+
+def test_the_first_line_of_the_file_declares_477() -> None:
+    assert (MIGRATIONS / M478).read_text().splitlines()[0] == "-- depends: 477"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answered", [False, True])
+async def test_decisions_and_openings_survive_forward_rollback_and_forward(
+    db_tx, monkeypatch, answered
+) -> None:
+    await _base(db_tx, monkeypatch)
+    other_link = await db_tx.fetchval(
+        "SELECT id FROM service_links "
+        "WHERE from_group = 'company_setup' AND to_group = 'investor_permit'"
+    )
+    for link_id in (await _link_id(db_tx), other_link):
+        practice = await _practice(db_tx, SETUP)
+        await decide_link(db_tx, practice, link_id, "not_needed", "Zz reason.", USER)
+        await db_tx.execute(
+            "INSERT INTO practice_link_openings "
+            "(practice_id, link_id, request_id, opened_practice_id, opened_by) "
+            "VALUES ($1, $2, $3, $4, $5)",
+            practice,
+            link_id,
+            uuid4(),
+            await _practice(db_tx, SETUP),
+            USER,
+        )
+    before = await _decisions_and_openings(db_tx)
+    assert [len(rows) for rows in before.values()] == [2, 2]
+
+    await db_tx.execute(_half(M478, 0))
+    assert await _decisions_and_openings(db_tx) == before
+    if answered:
+        await answer_situation(db_tx, practice, OSS, "bali", USER)
+    await db_tx.execute(_half(M478, 1))
+    assert await _conditions(db_tx) == {
+        KEY: ["no"],
+        ACTIVITY: ["services_only"],
+        AREA: ["outside_bali"],
+    }
+    assert await _decisions_and_openings(db_tx) == before
+    await db_tx.execute(_half(M478, 0))
+    assert await _conditions(db_tx) == {
+        KEY: ["no"],
+        ACTIVITY: ["services_only"],
+        OSS: OSS_PASSES,
+    }
+    assert await _decisions_and_openings(db_tx) == before
 
 
 @pytest.mark.asyncio
