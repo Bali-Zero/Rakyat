@@ -20,7 +20,7 @@ from backend.services.crm.company_file_reuse import (
     decline_company_reuse,
     reuse_read_with_company,
 )
-from backend.services.crm.practice_subject_company import set_subject
+from backend.services.crm.practice_subject_company import clear_subject, set_subject
 from backend.tests.db.test_company_file_reuse_473_pg import (
     MARK,
     MIGRATIONS,
@@ -202,11 +202,13 @@ async def test_rollback_removes_that_row_only_and_forward_restores_it(db_tx, mon
         "paper deleted",
         "practice cancelled",
         "practice completed",
+        "slot deleted",
+        "subject cleared",
     ],
 )
 async def test_rollback_is_refused_while_a_decision_exists(db_tx, monkeypatch, used) -> None:
     w = await build(db_tx, monkeypatch)
-    await licence_world(db_tx, w)
+    licence = await licence_world(db_tx, w)
     forward, rollback = _halves()
     await db_tx.execute(forward)
     if used == "declined":
@@ -223,6 +225,22 @@ async def test_rollback_is_refused_while_a_decision_exists(db_tx, monkeypatch, u
         assert (await rows(db_tx))[0]["company_document_id"] is None
     if used.startswith("practice "):
         await db_tx.execute("UPDATE practices SET status = $2 WHERE id = $1", w.p, used.split()[1])
+    if used == "slot deleted":
+        # the statement of the staff route that deletes one slot of a practice
+        await db_tx.execute(
+            "DELETE FROM practice_required_documents WHERE id = $1 AND practice_id = $2",
+            licence,
+            w.p,
+        )
+        assert await slot_row(db_tx, licence) is None
+    if used == "subject cleared":
+        await clear_subject(db_tx, w.p)
+        assert (
+            await db_tx.fetchval(
+                "SELECT count(*) FROM practice_subject_company WHERE practice_id = $1", w.p
+            )
+            == 0
+        )
     with pytest.raises(asyncpg.RaiseError, match="preserve them before rolling back"):
         async with db_tx.transaction():
             await db_tx.execute(rollback)
@@ -279,6 +297,24 @@ async def test_race_an_open_confirm_makes_the_rollback_fail_at_once(monkeypatch)
             async with undoing.transaction():
                 await undoing.execute(rollback)
         assert OURS in await the_map(r.setup)
+
+
+@pytest.mark.asyncio
+async def test_race_the_rollback_takes_its_lock_before_it_reads_the_decisions(monkeypatch) -> None:
+    """A committed decision would make the guard raise, and an open confirm refuses the lock: the
+    error says which of the two the rollback met first."""
+    forward, rollback = _halves()
+    async with Race(monkeypatch) as r:
+        await licence_world(r.setup, r.w)
+        await r.setup.execute(forward)
+        deciding, undoing = await r.conn(), await r.conn()
+        async with deciding.transaction():
+            await _confirm_licence(deciding, r)
+        async with deciding.transaction():
+            await confirm_company_reuse(deciding, r.w.p, NIB, r.w.a, r.w.nib_a, None, WHO)
+            with pytest.raises(asyncpg.LockNotAvailableError):
+                async with undoing.transaction():
+                    await undoing.execute(rollback, timeout=10)
 
 
 @pytest.mark.asyncio
