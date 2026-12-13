@@ -179,10 +179,68 @@ async def test_lifespan_light_spawns_k_workers(monkeypatch: pytest.MonkeyPatch) 
     async with main_api.lifespan_light(app):
         await app.state._init_task
         assert len(app.state._wa_outbox_scheduler_tasks) == 2
+        assert len(set(app.state._wa_outbox_wakeups)) == 2
         # let the (no-op) spawned tasks run to completion
         await asyncio.gather(*app.state._wa_outbox_scheduler_tasks)
 
     assert sorted(calls) == [0, 1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("during_poll", [True, False])
+async def test_local_enqueue_interrupts_idle_wait_without_lost_wakeup(monkeypatch, during_poll):
+    from backend.services.integrations import wa_outbox_worker
+
+    event = asyncio.Event()
+    idle = asyncio.Event()
+    polled_again = asyncio.Event()
+    app = SimpleNamespace(state=SimpleNamespace(db_pool=object(), _wa_outbox_wakeups=(event,)))
+
+    async def process(*args):
+        if not idle.is_set():
+            idle.set()
+            if during_poll:
+                event.set()
+        else:
+            polled_again.set()
+        return "idle"
+
+    monkeypatch.setattr(wa_outbox_worker, "process_outbox_once", process)
+    monkeypatch.setenv("WA_OUTBOX_POLL_SECONDS", "60")
+    task = asyncio.create_task(main_api._run_wa_outbox_scheduler(app))
+    try:
+        async with asyncio.timeout(2):
+            await idle.wait()
+            if not during_poll:
+                event.set()
+            await polled_again.wait()
+            assert not event.is_set()
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.asyncio
+async def test_idle_timeout_still_checks_durable_queue(monkeypatch):
+    from backend.services.integrations import wa_outbox_worker
+
+    wakeups = (asyncio.Event(),)
+    app = SimpleNamespace(state=SimpleNamespace(db_pool=object(), _wa_outbox_wakeups=wakeups))
+    ticks = []
+
+    async def process(*args):
+        ticks.append(asyncio.get_running_loop().time())
+        if len(ticks) == 2:
+            raise asyncio.CancelledError
+        return "idle"
+
+    monkeypatch.setattr(wa_outbox_worker, "process_outbox_once", process)
+    monkeypatch.setenv("WA_OUTBOX_POLL_SECONDS", "0.05")
+    async with asyncio.timeout(2):
+        with pytest.raises(asyncio.CancelledError):
+            await main_api._run_wa_outbox_scheduler(app)
+    assert ticks[1] - ticks[0] >= 0.04
 
 
 @pytest.mark.asyncio

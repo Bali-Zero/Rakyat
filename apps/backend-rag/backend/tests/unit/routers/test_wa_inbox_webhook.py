@@ -29,6 +29,7 @@ test_read_receipt_disabled_by_default_flag_explicit_false).
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -364,7 +365,7 @@ async def test_scope_other_phone_number_id_ignored(monkeypatch: pytest.MonkeyPat
     """The background task must ignore changes for non-target phone_number_ids."""
     handled: list[dict[str, Any]] = []
 
-    async def _fake_handle(conn, msg, sender_name, webhook_id):  # type: ignore[no-untyped-def]
+    async def _fake_handle(conn, msg, sender_name, webhook_id, **kwargs):  # type: ignore[no-untyped-def]
         handled.append(msg)
 
     monkeypatch.setattr(whatsapp_chat, "_handle_meta_inbox_message", _fake_handle)
@@ -416,7 +417,7 @@ async def test_scope_other_phone_number_id_ignored(monkeypatch: pytest.MonkeyPat
 async def test_scope_target_phone_number_id_handled(monkeypatch: pytest.MonkeyPatch) -> None:
     handled: list[dict[str, Any]] = []
 
-    async def _fake_handle(conn, msg, sender_name, webhook_id):  # type: ignore[no-untyped-def]
+    async def _fake_handle(conn, msg, sender_name, webhook_id, **kwargs):  # type: ignore[no-untyped-def]
         handled.append(msg)
 
     monkeypatch.setattr(whatsapp_chat, "_handle_meta_inbox_message", _fake_handle)
@@ -454,3 +455,51 @@ async def test_scope_target_phone_number_id_handled(monkeypatch: pytest.MonkeyPa
 
     assert len(handled) == 1
     assert handled[0]["id"] == "wamid.TARGET"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["new", "duplicate", "human", "rollback"])
+async def test_wakeup_only_after_bot_enqueue_commit_and_before_mark_read(monkeypatch, case):
+    events = (asyncio.Event(), asyncio.Event())
+    conn = RecordingConn(
+        fetchrow_results=[
+            {"thread_id": 7, "human_handling": case == "human"},
+            None if case == "duplicate" else {"id": 100},
+            {"id": 101},
+        ],
+        fetchval_results=[whatsapp_chat.WAMID_CLAIMANT_META_INBOX],
+    )
+    committed = []
+
+    @asynccontextmanager
+    async def transaction():
+        yield
+        committed.append(tuple(event.is_set() for event in events))
+        if case == "rollback":
+            raise RuntimeError("commit failed")
+
+    seen_at_read = []
+
+    async def read(wamid):
+        seen_at_read.append(tuple(event.is_set() for event in events))
+
+    monkeypatch.setattr(conn, "transaction", transaction)
+    monkeypatch.setattr(whatsapp_chat, "_manners_enabled", lambda: True)
+    monkeypatch.setattr(whatsapp_chat.whatsapp_service, "mark_message_read", read)
+    request = MagicMock()
+    request.app.state._wa_outbox_wakeups = events
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    monkeypatch.setattr(whatsapp_chat, "_resolve_webhook_id", AsyncMock(return_value=None))
+    value = {"metadata": {"phone_number_id": META_INBOX_PHONE_NUMBER_ID}, "messages": [_msg()]}
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [{"id": "WABA", "changes": [{"field": "messages", "value": value}]}],
+    }
+    ok = await whatsapp_chat.process_meta_inbox_payload(
+        payload, request, db_pool=pool, mark_row=False
+    )
+    assert ok == (case != "rollback")
+    assert committed == [(False, False)]
+    assert all(event.is_set() == (case == "new") for event in events)
+    assert seen_at_read == {"new": [(True, True)], "human": [(False, False)]}.get(case, [])
