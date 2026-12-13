@@ -670,6 +670,51 @@ describe("company file", () => {
     expect(apiMock.get).toHaveBeenCalledTimes(count);
     expect(result.current.reuseProposals).toEqual([]);
   });
+  it.each([
+    "a failed read",
+    "a keyless read",
+    "an old-route decline answer",
+    "a company decline answer",
+  ])(
+    "does not bring the company lists back after %s emptied them",
+    async (how) => {
+      const failed = () => {
+        throw new Error("offline");
+      };
+      let answer: () => unknown = () =>
+        withCompany([proposal], [group(2)], [confirmed(3)]);
+      apiMock.get.mockImplementation(async (path: string) =>
+        path === url() ? answer() : [],
+      );
+      const { result } = renderHook(() =>
+        useRequiredDocuments({ practiceId: 1 }),
+      );
+      await waitFor(() =>
+        expect(result.current.companyProposals).toEqual([group(2)]),
+      );
+      apiMock.post.mockResolvedValue(withCompany([proposal], [], []));
+      await act(async () => {
+        if (how.startsWith("an old-route")) {
+          await result.current.declineReuse(proposal);
+        } else if (how.startsWith("a company")) {
+          await result.current.declineCompanyReuse(group(2) as never, 6);
+        } else {
+          answer = how === "a failed read" ? failed : () => body([proposal]);
+          await result.current.refreshQuietly(true);
+        }
+      });
+      expect(result.current.companyProposals).toEqual([]);
+      expect(result.current.companyConfirmed).toEqual([]);
+      // from here reads fail, so none of them can cover what the decline sets
+      answer = failed;
+      apiMock.post.mockResolvedValue(body([]));
+      await act(async () => {
+        await result.current.declineReuse(proposal);
+      });
+      expect(result.current.companyProposals).toEqual([]);
+      expect(result.current.companyConfirmed).toEqual([]);
+    },
+  );
 });
 
 // A later read that overtakes a write or an older read, and what a failed read may drop.
