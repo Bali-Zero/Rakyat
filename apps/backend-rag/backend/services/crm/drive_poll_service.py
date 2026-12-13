@@ -664,7 +664,8 @@ async def _do_poll_drive_changes(
                     old_actual = await conn.fetchrow(
                         """SELECT id FROM documents
                            WHERE client_id = $1 AND subfolder = 'Actual Visa'
-                             AND (is_archived IS NOT TRUE)
+                             AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
+                             AND family_member_id IS NULL
                            ORDER BY created_at DESC LIMIT 1""",
                         client_id,
                     )
