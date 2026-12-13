@@ -608,6 +608,42 @@ async def test_no_choice_inferred_for_competing_or_negated_services(monkeypatch,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Come si richiede il KITAS per mia moglie? Io lavoro a Bali.",
+        "Mi serve il KITAS. Sono in pensione ma vorrei lavorare.",
+        "Come si richiede il KITAS per lavoro da remoto?",
+        "My spouse needs a KITAS. I work here.",
+        "Istri saya perlu KITAS. Saya kerja di sini.",
+        "I need a KITAS for remote work",
+    ],
+)
+async def test_never_turn_incidental_words_into_a_visa_category(monkeypatch, message):
+    history = _pair(message, "Parliamo del KITAS.")
+    stubs = _wire_stubs(monkeypatch, query="E quali documenti servono?", history=history)
+    result = await _run()
+    assert result.served_by == "scripted_clarification"
+    assert "KITAS" in result.text
+    stubs.rag_client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", ["lavoro", "per lavoro", "per il lavoro"])
+async def test_purpose_choice_also_applies_to_a_repeated_opener(monkeypatch, reply):
+    _wire_stubs(monkeypatch, query=_KITAS_OPEN)
+    prompt = (await _run()).text
+    history = _pair(_KITAS_OPEN, prompt)
+    stubs = _wire_stubs(monkeypatch, query=reply, history=history)
+    await _run()
+    resolved = stubs.rag_client.post.await_args.kwargs["json"]["query"]
+    assert "lavoro" in resolved
+    stubs = _wire_stubs(monkeypatch, query=_KITAS_OPEN, history=history + _pair(reply, "Il KITAS di lavoro..."))
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == resolved
+
+
+@pytest.mark.asyncio
 async def test_an_identity_question_is_served_from_the_script_before_any_io(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

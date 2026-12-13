@@ -155,7 +155,17 @@ def _pair(history: list[dict[str, str]]) -> tuple[str, str] | None:
 
 
 def _choice(text: str) -> str | None:
-    return _CHOICES.get(re.sub(r"^(?:per |per il |for |untuk )", "", _phrase(text)))
+    return _CHOICES.get(re.sub(r"^(?:per (?:il |la )?|for |untuk )", "", _phrase(text)))
+
+
+def _explicit_purpose(text: str) -> str | None:
+    # A word such as "work" in a free sentence can describe the sponsor
+    # instead of the applicant. Only accept a complete service request.
+    phrase = _phrase(text)
+    for prefix in ("kitas", *[item for items in _OPENERS.values() for item in items]):
+        if phrase.startswith(prefix + " "):
+            return _choice(phrase[len(prefix) + 1 :])
+    return None
 
 
 def _topic(user: str, assistant: str) -> str | None:
@@ -224,12 +234,9 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     if not (intent or choice or other) or has_pricing_intent(query):
         return None, query
     pair = _pair(history)
-    if intent and intent[1] == 0:
-        if pair and pair[1] == _PROMPTS[intent]:
-            return None, query
-        return _PROMPTS[intent], query
-
     if not pair:
+        if intent and intent[1] == 0:
+            return _PROMPTS[intent], query
         return None, query
     user, assistant = pair
     asked = next((key for key, value in _PROMPTS.items() if assistant == value), None)
@@ -246,7 +253,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     if asked == intent:
         # Repeating the same question is not a category selection. Try
         # grounded general guidance instead of sending the same menu again.
-        return None, f"KITAS — {query}"
+        return None, query if intent[1] == 0 else f"KITAS — {query}"
     if asked:
         return _PROMPTS[intent], query
 
@@ -262,8 +269,8 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     ):
         return None, _question(*intent, selected)
     if _topic(user, assistant) != "KITAS":
-        return None, query
-    purposes = {_CHOICES[m.group().lower()] for m in _PURPOSE_RE.finditer(user)}
-    if len(purposes) == 1:
-        return None, _question(*intent, purposes.pop())
+        return (_PROMPTS[intent] if intent[1] == 0 else None), query
+    purpose = _explicit_purpose(user)
+    if purpose:
+        return None, _question(*intent, purpose)
     return _PROMPTS[intent], query
