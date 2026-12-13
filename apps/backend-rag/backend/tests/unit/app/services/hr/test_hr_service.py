@@ -81,6 +81,20 @@ class TestListEmployees:
         result = await hr_service.list_employees()
         assert result == []
 
+    @pytest.mark.asyncio
+    async def test_list_employees_default_excludes_inactive(self, hr_service, mock_db_pool):
+        mock_db_pool._mock_conn.fetch = AsyncMock(return_value=[])
+        await hr_service.list_employees()
+        args = mock_db_pool._mock_conn.fetch.call_args.args
+        assert "e.is_active = TRUE" in args[0]
+        assert args[1] is False
+
+    @pytest.mark.asyncio
+    async def test_list_employees_include_inactive(self, hr_service, mock_db_pool):
+        mock_db_pool._mock_conn.fetch = AsyncMock(return_value=[])
+        await hr_service.list_employees(include_inactive=True)
+        assert mock_db_pool._mock_conn.fetch.call_args.args[1] is True
+
 
 class TestGetEmployee:
     @pytest.mark.asyncio

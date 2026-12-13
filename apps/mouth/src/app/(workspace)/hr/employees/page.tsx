@@ -113,7 +113,7 @@ export default function EmployeesPage() {
   const fetchEmployees = useCallback(async () => {
     try {
       setError(null);
-      const data = await hrApi.listEmployees();
+      const data = await hrApi.listEmployees({ includeInactive: true });
       setEmployees(data.employees || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load employees");
@@ -130,6 +130,12 @@ export default function EmployeesPage() {
   // For a person who already has a record the form therefore starts from what is
   // stored: saved untouched it changes nothing, where the blanks of an empty form
   // would replace their bank, tax and BPJS data.
+  // The list carries inactive records too, so the form can find and prefill them;
+  // the table and the counter show active people only, as before.
+  const activeEmployees = useMemo(
+    () => employees.filter((e) => e.is_active),
+    [employees],
+  );
   const existingRecord = useMemo(
     () => employees.find((e) => e.team_member_id === form.team_member_id),
     [employees, form.team_member_id],
@@ -182,18 +188,23 @@ export default function EmployeesPage() {
         }
       }
       const result = await hrApi.upsertEmployee(payload);
-      if (result.employee) {
-        setEmployees((prev) => {
-          const idx = prev.findIndex((e) => e.id === result.employee.id);
-          if (idx >= 0) {
-            const updated = [...prev];
-            updated[idx] = result.employee;
-            return updated;
-          }
-          return [...prev, result.employee];
-        });
+      // The save answer is the bare stored row (no name, e-mail, role, department,
+      // payroll flag): the table needs the joined list, so read it again.
+      // A failed refresh must not turn a saved record into the page-level error
+      // screen: keep the rows already shown and say the list is stale.
+      let refreshed = true;
+      try {
+        const data = await hrApi.listEmployees({ includeInactive: true });
+        setEmployees(data.employees || []);
+      } catch {
+        refreshed = false;
       }
       toast.success("Employee saved successfully");
+      if (!refreshed) {
+        toast.error(
+          "Saved. The list could not be refreshed; reload the page to see the latest.",
+        );
+      }
       setForm({ ...INITIAL_FORM });
       setShowForm(false);
     } catch (err) {
@@ -254,7 +265,7 @@ export default function EmployeesPage() {
             style={{ color: "var(--bz-text-2)" }}
           >
             <Users size={16} />
-            {employees.length} total
+            {activeEmployees.length} total
           </div>
           {canWrite && (
             <button
@@ -284,6 +295,8 @@ export default function EmployeesPage() {
             <p className="text-xs" style={{ color: "var(--bz-text-2)" }}>
               This person already has a record. The form shows what is stored;
               saving replaces it with what the form shows.
+              {!existingRecord.is_active &&
+                " This record is inactive. Saving updates its data but does not reactivate it; reactivate it from the person's card."}
             </p>
           )}
 
@@ -542,7 +555,7 @@ export default function EmployeesPage() {
         </form>
       )}
 
-      {employees.length === 0 ? (
+      {activeEmployees.length === 0 ? (
         <div
           className="border rounded-xl p-8 text-center"
           style={{ ...PANEL, color: "var(--bz-text-2)" }}
@@ -571,7 +584,7 @@ export default function EmployeesPage() {
               </tr>
             </thead>
             <tbody>
-              {employees.map((emp) => {
+              {activeEmployees.map((emp) => {
                 const hasBpjs = !!(
                   emp.bpjs_kesehatan_number && emp.bpjs_ketenagakerjaan_number
                 );

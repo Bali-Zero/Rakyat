@@ -275,8 +275,10 @@ export const getMyDashboard = () =>
   api.get<PersonalDashboard>(`${BASE}/my-dashboard`);
 
 // Employees
-export const listEmployees = () =>
-  api.get<{ employees: HREmployee[]; count: number }>(`${BASE}/employees`);
+export const listEmployees = (opts?: { includeInactive?: boolean }) =>
+  api.get<{ employees: HREmployee[]; count: number }>(
+    `${BASE}/employees${opts?.includeInactive ? "?include_inactive=true" : ""}`,
+  );
 export const getEmployee = (id: number) =>
   api.get<HREmployee>(`${BASE}/employees/${id}`);
 export const upsertEmployee = (data: EmployeeCreatePayload) =>
