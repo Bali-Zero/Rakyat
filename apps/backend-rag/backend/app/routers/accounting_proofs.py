@@ -14,11 +14,20 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers.accounting import _require_accounting_access
 from backend.app.routers.payment_proofs_internal import get_proofs_drive_service
 from backend.services.accounting import payment_proofs as proofs
-from backend.services.accounting.invoice_evidence import invoice_evidence
+from backend.services.accounting.invoice_evidence import invoice_evidence, paid_invoice_review
 
 router = APIRouter(prefix="/api/crm/accounting", tags=["crm-accounting"])
 Pool = Annotated[asyncpg.Pool, Depends(get_database_pool)]
 User = Annotated[dict[str, Any], Depends(get_current_user)]
+
+
+@router.get("/paid-invoice-review")
+async def get_paid_invoice_review(pool: Pool, user: User, response: Response) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            return await paid_invoice_review(conn)
 
 
 @router.get("/invoice-evidence/{invoice_id}")
