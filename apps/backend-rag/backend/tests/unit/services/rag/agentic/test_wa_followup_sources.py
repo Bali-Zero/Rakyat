@@ -17,6 +17,44 @@ def _exchange(question, answer):
 
 
 @pytest.mark.parametrize(
+    "reply",
+    [
+        "Per il KITAS di lavoro si parla di RPTKA, CV e NIB. Per l’Investor KITAS servono invece "
+        "i documenti della PT PMA. Quale KITAS vuoi: lavoro, investimento, coniuge o pensione? "
+        "Fonte: regolamento No. 11/2024.",
+        "Per il KITAS investitore occorrono invece i documenti della PT PMA.",
+        "Per il KITAS sono richiesti invece gli allegati della PT PMA.",
+    ],
+)
+def test_contrasting_kitas_paperwork_retains_subject_through_choice(reply):
+    q = "E quali documenti servono?"
+    history = _exchange("Come si richiede il KITAS?", reply)
+    assert retrieval_query(q, history) == f"KITAS {q}"
+    clarification, _ = resolve_turn(q, history)
+    assert clarification and "KITAS" in clarification and "documenti" in clarification
+    prompt, resolved = resolve_turn("lavoro", history + _exchange(q, clarification))
+    assert prompt is None and "lavoro" in resolved and "documenti" in resolved
+    assert "PT PMA" not in resolved
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Per il KITAS abbiamo finito. Parliamo invece dei documenti della PT PMA.",
+        "Per il KITAS servono invece i documenti. Passiamo alla PT PMA.",
+        "Per il KITAS servono invece i documenti. Vuoi parlare del KITAS o della PT PMA?",
+        "Per il KITAS non servono invece i documenti della PT PMA.",
+        "Prima il KITAS. Per il resto servono invece i documenti della PT PMA.",
+    ],
+)
+def test_paperwork_exception_cannot_erase_a_product_switch(reply):
+    q = "E quali documenti servono?"
+    history = _exchange("Come si richiede il KITAS?", reply)
+    assert retrieval_query(q, history) == q
+    assert resolve_turn(q, history) == (None, q)
+
+
+@pytest.mark.parametrize(
     "prior",
     [
         "Mi serve il KITAS ma non ho ancora uno sponsor",
