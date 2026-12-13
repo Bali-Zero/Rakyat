@@ -76,6 +76,25 @@ describe("mergePracticeUpdate", () => {
     expect(picked.practice_type_code).toBe("tax");
   });
 
+  it("moves the category with the service: held for an unrelated save, taken from the picker's", () => {
+    const company = {
+      ...base,
+      practice_type_code: "company_revision",
+      practice_category: "company",
+    };
+    const older = {
+      ...base,
+      practice_type_code: "tax",
+      practice_category: "tax",
+    };
+    expect(mergePracticeUpdate(company, older).practice_category).toBe(
+      "company",
+    );
+    expect(
+      mergePracticeUpdate(company, older, { service: true }).practice_category,
+    ).toBe("tax");
+  });
+
   it("takes newer and equal status histories, but holds a newer one against an older response", () => {
     const held = {
       ...base,

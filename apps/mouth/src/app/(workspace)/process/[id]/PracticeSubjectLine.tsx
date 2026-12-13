@@ -11,7 +11,8 @@
  * development double mount); after every await a line that is gone sets no state, says nothing
  * and sends nothing. `newest` numbers every request the line starts. A read that is not the
  * newest request any more when it answers is dropped, so a read that answers after a later write
- * started does not overwrite it; a write sets the state from its own answer.
+ * started does not overwrite it; a write sets the state from its own answer, or from a new
+ * read when the server accepted it and that answer cannot be read.
  */
 
 import Link from "next/link";
@@ -30,6 +31,7 @@ import {
 import styles from "./PracticeSubjectLine.module.css";
 
 const NOT_SAVED = "The company was not saved. Try again.";
+const UNREADABLE = "The answer could not be read. Reload the page.";
 const HINT =
   "The company this practice is for. The invoice company is set separately.";
 const SETUP_HINT =
@@ -143,8 +145,9 @@ export function PracticeSubjectLine({
       } catch {
         next = null;
       }
-      if (!mounted.current || mine !== newest.current) return;
+      if (!mounted.current || mine !== newest.current) return null;
       if (first || next !== null) setRead(next);
+      return next;
     },
     [url],
   );
@@ -161,7 +164,13 @@ export function PracticeSubjectLine({
   // A target that is not drawn (the line is gone) gets nothing.
   useEffect(() => {
     if (busy || focusNext.current === null) return;
-    const element = targets[focusNext.current].current;
+    const wanted = focusNext.current;
+    // A refused Confirm whose new list proposes nothing: the control that took its place.
+    const element =
+      targets[wanted].current ??
+      (wanted === "confirm"
+        ? (targets.select.current ?? targets.change.current)
+        : null);
     focusNext.current = null;
     const active = document.activeElement;
     if (!active || active === document.body) element?.focus();
@@ -206,6 +215,14 @@ export function PracticeSubjectLine({
     setChoice("");
   };
 
+  const changed = () => {
+    try {
+      onSubjectChange?.();
+    } catch {
+      // A throwing listener must not make an accepted write read as a refused one.
+    }
+  };
+
   async function run(kind: "save" | "remove" | "confirm") {
     if (busyRef.current) return;
     if (kind === "save" && value === "") return;
@@ -216,43 +233,58 @@ export function PracticeSubjectLine({
     // later.
     newest.current += 1;
     try {
-      const raw =
+      const asked =
         kind === "remove"
-          ? await api.delete<unknown>(url)
-          : await api.put<unknown>(url, {
-              company_id:
-                kind === "confirm" ? candidates[0].company_id : Number(value),
-            });
-      if (!mounted.current) return;
-      const next = parsePracticeSubjectRead(raw);
-      if (next === null) {
-        focusNext.current = kind;
-        toast.error(NOT_SAVED);
-        return;
+          ? null
+          : kind === "confirm"
+            ? candidates[0].company_id
+            : Number(value);
+      let raw: unknown = null;
+      try {
+        raw =
+          asked === null
+            ? await api.delete<unknown>(url)
+            : await api.put<unknown>(url, { company_id: asked });
+      } catch (err) {
+        // The client throws this only for an accepted response whose body is not JSON.
+        if (!(err instanceof SyntaxError)) throw err;
       }
-      setRead(next);
-      // After a remove that leaves the proposal, the focus goes to its Confirm.
+      if (!mounted.current) return;
+      let next = parsePracticeSubjectRead(raw);
+      let done = true;
+      if (next !== null) {
+        setRead(next);
+      } else {
+        next = await load(false);
+        if (!mounted.current) return;
+        if (next === null) {
+          focusNext.current = kind;
+          toast(UNREADABLE);
+          changed();
+          return;
+        }
+        done = (next.subject?.company_id ?? null) === asked;
+      }
+      // With no subject left, the focus goes to the proposal's Confirm or to the select.
       const proposal = caseOf(next.candidates.length) === "proposed";
-      close(kind === "remove" ? (proposal ? "confirm" : "select") : "change");
-      if (kind !== "remove") {
+      close(next.subject ? "change" : proposal ? "confirm" : "select");
+      if (done && asked !== null) {
         toast.success(
           "Subject company set",
           next.subject ? { description: next.subject.company_name } : undefined,
         );
-      } else {
+      } else if (done) {
         toast.success("Subject company removed");
       }
-      try {
-        onSubjectChange?.();
-      } catch {
-        // A throwing listener must not make an accepted write read as a refused one.
-      }
+      changed();
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
       focusNext.current = kind;
       toast.error(refusal.message);
-      if (refusal.reread) void load(false);
+      // A new list may take Confirm away: the focus is placed once that list is in.
+      if (refusal.reread && kind === "confirm") await load(false);
+      else if (refusal.reread) void load(false);
     } finally {
       busyRef.current = false;
       if (mounted.current) setBusy(false);

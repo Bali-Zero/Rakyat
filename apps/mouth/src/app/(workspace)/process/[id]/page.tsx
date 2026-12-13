@@ -1531,21 +1531,6 @@ function StaffProcessDetail({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
-          {cockpitShown && caseId && (
-            <RequiredDocumentsCard
-              cockpit
-              practiceId={caseId}
-              noCard={noCard}
-              readOnly={!canEdit}
-              staffUpload
-              clientName={practice.client_name?.trim() || undefined}
-              portalHidden={practice.status === "cancelled"}
-              onDocumentsChanged={refreshPracticeSummary}
-              onSituationAnswered={refreshClientAfterAnswer}
-              refreshToken={documentsRefresh}
-            />
-          )}
-
           {/* Client Information */}
           <div
             className="rounded-xl p-6"
