@@ -34,6 +34,11 @@ _OBLIGATION_TYPES = {
 # The join and the predicate are shared by the three company-page reads; $2 is the company.
 _COMPANY_SCOPE_JOIN = "LEFT JOIN practice_subject_company psc ON psc.practice_id = p.id"
 _COMPANY_SCOPE_WHERE = "(psc.company_id = $2 OR psc.company_id IS NULL)"
+# A cancelled or rejected practice is no licence of the company (its papers stay: the documents
+# query does not use this). status is nullable and NOT IN alone would drop a NULL one.
+_COMPANY_LIVE_PRACTICE_WHERE = (
+    "(p.status IS NULL OR lower(btrim(p.status)) NOT IN ('cancelled', 'canceled', 'rejected'))"
+)
 
 _OFFICER_ROLES = frozenset({"director", "commissioner", "president_director"})
 
@@ -823,6 +828,7 @@ class PortalDashboardMixin:
                     AND pt.category = 'company'
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
                     AND {_COMPANY_SCOPE_WHERE}
+                    AND {_COMPANY_LIVE_PRACTICE_WHERE}
                     ORDER BY p.expiry_date ASC NULLS LAST
                     """,
                     client_id,
@@ -840,6 +846,7 @@ class PortalDashboardMixin:
                         WHERE p.client_id = $1
                         AND pt.category = 'company'
                         AND {_COMPANY_SCOPE_WHERE}
+                        AND {_COMPANY_LIVE_PRACTICE_WHERE}
                         ORDER BY p.expiry_date ASC NULLS LAST
                         """,
                         client_id,
