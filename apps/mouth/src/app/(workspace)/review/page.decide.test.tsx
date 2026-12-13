@@ -701,4 +701,39 @@ describe("ReviewPage across two documents", () => {
     expect(approveCallsFor(1)[0]).toHaveProperty("practice_id", null);
     expect(createClientMock).toHaveBeenCalledTimes(1);
   });
+  it("a late delivery-failed approve of doc 1 is reported at page level naming it, never on doc 2's panel", async () => {
+    let release!: (v: unknown) => void;
+    approveImpl = (id) =>
+      id === 1
+        ? new Promise((r) => {
+            release = r;
+          })
+        : Promise.resolve({ proposal_id: id, ...OK });
+    render(<ReviewPage />);
+    await openRow(0);
+    fireEvent.click(await screen.findByRole("button", { name: CREATE_BUTTON }));
+    await waitFor(() => expect(approveCallsFor(1)).toHaveLength(1));
+    await closeOpenDoc();
+    // Doc 1's row is busy while its approve is in flight: open doc 2, the last row.
+    const rows = await screen.findAllByRole("button", { name: "Review" });
+    fireEvent.click(rows[rows.length - 1]);
+    // Doc 2 is open with its own form while doc 1's create+approve is in flight.
+    await screen.findByRole("button", { name: "Creating…" });
+    release({
+      proposal_id: 1,
+      dry_run: false,
+      outcome: "committed",
+      status: "committed_local_delivery_failed",
+    });
+    expect(
+      await screen.findByText(
+        /Saved, but NOT delivered to Kita\/Drive: the passport document you approved before switching\./,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Document filed to/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/A client was already created for this document/),
+    ).not.toBeInTheDocument();
+    expect(approveCallsFor(2)).toHaveLength(0);
+  });
 });

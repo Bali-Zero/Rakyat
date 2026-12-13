@@ -782,6 +782,8 @@ export default function ReviewPage() {
       // The document this action started for: after every await below, page
       // state is updated only while this is still the document on screen.
       const startedFor = detail.proposal_id;
+      const startedDocType =
+        (detail.doc_type || "").replace(/_/g, " ") || "previous";
       // A just-created client is passed explicitly: React state (selectedClient)
       // has not flushed yet, so the approve body must read the override.
       const approveClient = override?.client ?? selectedClient;
@@ -817,8 +819,22 @@ export default function ReviewPage() {
             APPROVE_TIMEOUT_MS,
           );
           // The reviewer moved to another document while the approve was in
-          // flight: its outcome must not paint on that document's panel.
-          if (openProposalIdRef.current !== startedFor) return false;
+          // flight: its outcome must not paint on that document's panel, but
+          // the record still follows it, and an outcome that needs action is
+          // reported at page level naming the document it belongs to.
+          if (openProposalIdRef.current !== startedFor) {
+            if (res.status === DELIVERY_FAILED_STATUS) {
+              dropCreatedClient(startedFor);
+              setNotice(
+                `Saved, but NOT delivered to Kita/Drive: the ${startedDocType} document you approved before switching. Tell the tech team; do not approve it again.`,
+              );
+              setNoticeWarn(true);
+            } else if (res.outcome === "committed" && !res.dry_run) {
+              dropCreatedClient(startedFor);
+            }
+            void loadQueue();
+            return false;
+          }
           if (res.dry_run) {
             setNotice(
               "✓ Approved in dry-run mode: the destination was recorded in the audit, but nothing was written to the CRM yet (INTAKE_WRITER_ENABLED is off).",
