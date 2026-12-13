@@ -106,7 +106,7 @@ function CompanyPracticeBody({
       )}
       {suggestions.length > 0 && (
         <div className="space-y-2 pt-1">
-          <h3 className={EYEBROW}>May still need</h3>
+          <h4 className={EYEBROW}>May still need</h4>
           <ServiceRows rows={suggestions} />
         </div>
       )}
@@ -599,29 +599,33 @@ export function OverviewTab({
               );
               return (
                 <li key={`co-${c.link_id ?? c.company_id}`}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab("company")}
-                    className={`flex w-full items-start gap-3 border-b border-[var(--bz-border)] py-2.5 text-left hover:bg-[var(--bz-card)] ${FOCUS}`}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-semibold text-[var(--tx-pure)]">
-                        {c.company_name}
+                  <h3>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab("company")}
+                      className={`flex w-full items-start gap-3 border-b border-[var(--bz-border)] py-2.5 text-left hover:bg-[var(--bz-card)] ${FOCUS}`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-semibold text-[var(--tx-pure)]">
+                          {c.company_name}
+                        </span>
+                        <span className="mt-0.5 block text-[12px] text-[var(--tx-secondary)]">
+                          {[
+                            humanize(c.role),
+                            c.company_type,
+                            typeof c.ownership_percentage === "number"
+                              ? `${c.ownership_percentage}%`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block text-[12px] text-[var(--tx-secondary)]">
-                        {[
-                          humanize(c.role),
-                          c.company_type,
-                          typeof c.ownership_percentage === "number"
-                            ? `${c.ownership_percentage}%`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                    {c.is_primary && <StatePill tone="wait" label="Primary" />}
-                  </button>
+                      {c.is_primary && (
+                        <StatePill tone="wait" label="Primary" />
+                      )}
+                    </button>
+                  </h3>
                   <CompanyPracticeBody
                     group={group}
                     suggestions={suggestions}
@@ -632,9 +636,9 @@ export function OverviewTab({
             {companyLinks.length > 0 &&
               companyView.notLinked.map((company) => (
                 <li key={`past-company-${company.id}`}>
-                  <p className="flex min-h-11 items-center text-[14px] font-semibold text-[var(--tx-pure)]">
+                  <h3 className="flex min-h-11 items-center text-[14px] font-semibold text-[var(--tx-pure)]">
                     {company.name} (no longer linked)
-                  </p>
+                  </h3>
                   <CompanyPracticeBody group={company} />
                 </li>
               ))}

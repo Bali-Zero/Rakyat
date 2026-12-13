@@ -67,7 +67,7 @@ function ProcessButton({ id, label }: { id: number; label: string }) {
   return (
     <button
       type="button"
-      className={`${FOCUS} underline underline-offset-4 hover:text-[var(--tx-pure)] [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center`}
+      className={`${FOCUS} text-left underline underline-offset-4 hover:text-[var(--tx-pure)] [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center`}
       onClick={() => router.push(`/process/${id}`)}
       aria-label={`Go to ${label}`}
     >

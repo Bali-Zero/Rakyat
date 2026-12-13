@@ -8,6 +8,7 @@ import type {
   ClientDocument,
   ClientProfile,
 } from "@/lib/api/crm/crm.types";
+import type { ClientCompanyView } from "@/lib/types/client-company-view";
 
 const {
   mockUpdateClient,
@@ -542,6 +543,42 @@ describe("ClientDetailClient", () => {
     expect(screen.queryByText("Zz Linked Suggestion")).toBeNull();
     expect(screen.getByText("Zz Personal Suggestion")).toBeInTheDocument();
   });
+
+  it.each(["loading", "failed"])(
+    "hands Overview the company practices and no suggestion for a %s read",
+    async (kind) => {
+      const profile = makeProfile("in_progress");
+      profile.practices[0] = {
+        ...profile.practices[0],
+        practice_category: "company",
+        subject_company_id: 7001,
+        subject_company_name: "Synthetic PT Sejahtera",
+      };
+      mockUseClientDetail.mockReturnValue({
+        data: profile,
+        isLoading: false,
+        error: null,
+      });
+      mockUseClientLeadsTo.mockReturnValue({
+        data: undefined,
+        error: kind === "failed" ? new Error("Zz failure") : null,
+        isLoading: kind === "loading",
+      });
+
+      const { ClientDetailClient } = await import("./ClientDetailClient");
+      render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+      const props = overviewProps[overviewProps.length - 1];
+      expect(props?.companySuggestionRows).toEqual([]);
+      const view = props?.companyView as ClientCompanyView;
+      expect(view.byCompany.get(7001)?.open.map(({ id }) => id)).toEqual([71]);
+      expect(
+        screen.queryByRole("heading", {
+          name: "Services this client may still need",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("GUILT: removes the lower service section and its ordinal when every suggestion moves", async () => {
     const profile = makeProfile("in_progress");

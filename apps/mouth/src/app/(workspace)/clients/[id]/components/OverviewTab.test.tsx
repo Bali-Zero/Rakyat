@@ -618,6 +618,99 @@ describe("OverviewTab — company practices and suggestions", () => {
     ).toBeTruthy();
   });
 
+  it("names every company group with a level 3 heading, button name unchanged", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        needsViewerAction={false}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", {
+      level: 3,
+      name: /^Zz Company A/,
+    });
+    expect(within(heading).getByRole("button")).toHaveAccessibleName(
+      /^Zz Company A\s*Director · PT PMA\s*Primary$/,
+    );
+    expect(
+      screen.getByRole("heading", { level: 3, name: /^Zz Company B/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        level: 3,
+        name: "Zz Company Past (no longer linked)",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the practice list outside the company button", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        needsViewerAction={false}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: /^Zz Company A/ });
+    expect(button.querySelector("a, button, ul, details")).toBeNull();
+    expect(
+      button.contains(screen.getByRole("link", { name: /Zz Practice A #201/ })),
+    ).toBe(false);
+    const heading = screen.getByRole("heading", {
+      level: 3,
+      name: /^Zz Company A/,
+    });
+    expect(
+      heading.contains(
+        screen.getByRole("link", { name: /Zz Practice A #201/ }),
+      ),
+    ).toBe(false);
+  });
+
+  it("puts the suggestion label one level under its company", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        companySuggestionRows={[suggestion]}
+        needsViewerAction={false}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("heading", { level: 4, name: "May still need" }),
+    ).not.toHaveLength(0);
+    expect(
+      screen.queryByRole("heading", { level: 3, name: "May still need" }),
+    ).toBeNull();
+  });
+
+  // The page passes no suggestion row while the read is loading or after it
+  // failed (pinned in ../ClientDetailClient.test.tsx).
+  it("draws the practices and no suggestion heading with no suggestion rows", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        companySuggestionRows={[]}
+        needsViewerAction={false}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: /Zz Practice A #201/ }),
+    ).toHaveAttribute("href", "/process/201");
+    expect(screen.getByText("1 completed")).toBeTruthy();
+    expect(screen.queryByText("May still need")).toBeNull();
+  });
+
   it("INNOCENCE D3: no linked company draws no untied heading", () => {
     render(
       <OverviewTab
