@@ -1207,6 +1207,11 @@ async def complete_async(
                 proc.communicate(),
                 timeout=max(0.0, seat_deadline - time.monotonic()),
             )
+        except asyncio.CancelledError:
+            # A caller can abandon a speculative tool plan before the
+            # per-seat deadline. Do not leave its CLI running in the worker.
+            await asyncio.shield(_kill_and_reap(proc))
+            raise
         except asyncio.TimeoutError:
             await _kill_and_reap(proc)
             if time.monotonic() >= deadline:
