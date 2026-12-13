@@ -254,8 +254,20 @@ async def send_thread_message(
     if not thread_row:
         raise HTTPException(status_code=404, detail="Thread not found")
 
+    # No delivery path to the client exists from this inbox yet: storing an outbound
+    # reply would show staff a "sent" answer the client never received. Refuse it
+    # before anything is written; only internal notes are accepted.
+    if not body.is_internal_note:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Replies from this inbox are not delivered to the client yet; nothing was "
+                "saved. Use an internal note, or answer from the channel itself."
+            ),
+        )
+
     channel = body.channel or "internal"
-    direction = "internal" if body.is_internal_note else "outbound"
+    direction = "internal"
 
     # Persist message
     msg_id = await db_pool.fetchval(
@@ -288,10 +300,6 @@ async def send_thread_message(
         preview=body.content[:200],
         direction=direction,
     )
-
-    # If outbound reply (not internal note), send via channel adapter
-    if not body.is_internal_note and body.channel:
-        await _send_via_channel(request, thread_row, body.channel, body.content)
 
     # Emit WebSocket event
     await _emit_thread_event(request, thread_id, "new_message", user)
@@ -501,28 +509,3 @@ async def _emit_thread_event(
             )
     except Exception as e:
         logger.debug("WebSocket emit failed (non-fatal): %s", e)
-
-
-async def _send_via_channel(
-    request: Request,
-    thread_row: Any,
-    channel: str,
-    content: str,
-) -> None:
-    """Send outbound message via the appropriate channel adapter."""
-    try:
-        channel_router = getattr(request.app.state, "channel_router", None)
-        if not channel_router:
-            logger.warning("ChannelRouter not available for outbound send")
-            return
-
-        adapter = channel_router.adapters.get(channel)
-        if not adapter:
-            logger.warning("No adapter registered for the requested outbound channel")
-            return
-
-        # Extract channel_id from thread metadata
-        # For now, we log a warning — full outbound routing needs channel_id
-        logger.info("Outbound reply via %s: %d chars", channel, len(content or ""))
-    except Exception as e:
-        logger.warning("Outbound send failed: %s", e)
