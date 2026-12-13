@@ -765,8 +765,9 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
     if found_heading:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
-        next_h = rest.find("\n## ", 1)
-        after = rest[next_h:] if next_h != -1 else ""
+        # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
+        ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
+        after = rest[min(ends):] if ends else ""
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -774,7 +775,9 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         for anchor in ("## Base Legale", "\n---\n"):
             idx = text.find(anchor)
             if idx != -1:
-                text = text[:idx] + stay_block + "\n" + text[idx:]
+                # same shape the replace branch yields, so a second pass changes nothing
+                tail = text[idx:]
+                text = text[:idx].rstrip() + "\n\n" + stay_block + ("" if tail.startswith("\n") else "\n") + tail
                 inserted = True
                 break
         if not inserted:
