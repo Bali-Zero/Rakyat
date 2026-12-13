@@ -45,6 +45,14 @@ def service() -> DynamicPricingService:
         ("Fee Rp 500 ribuan total", [500_000]),
         ("Fee Rp 5 millions total", [5_000_000]),
         ("Fee Rp 2 thousands total", [2_000]),
+        # Indonesian enclitics after a multiplier or currency word read as before.
+        ("Biaya Rp 500 ribunya", [500_000]),
+        ("Biaya Rp 5 jutanya", [5_000_000]),
+        ("Biaya 5.000 rupiahnya", [5_000]),
+        ("Biaya 100 dollarnya", [100 * RATE]),
+        # A currency token never starts after a letter of any script.
+        ("caféRp 500", []),
+        ("ÄRp 5 and USD 3", [3 * RATE]),
     ],
 )
 def test_figures(service: DynamicPricingService, text: str, expected: list[float]) -> None:

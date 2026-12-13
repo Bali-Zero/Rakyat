@@ -28,8 +28,10 @@ logger = logging.getLogger(__name__)
 IDR_PER_USD_ROUGH = 15_000
 
 _NUMBER = r"([0-9]+(?:[.,][0-9]+)*)"
-_SEP = r"(?![A-Za-z])"  # token ends here
-_START = r"(?<![A-Za-z])"  # token starts here
+# A currency token never starts inside a word ("Corp", "caféRp"): no letter of any script
+# before it. What follows a currency or multiplier word is not checked, as before, so the
+# Indonesian enclitics and the plural still read ("Rp 5 jutanya", "5.000 rupiahnya").
+_START = r"(?<![^\W\d_])"
 
 
 def parse_localized_number(raw: str) -> float:
@@ -98,21 +100,16 @@ class DynamicPricingService:
         # IDR formats
         # "Rp.7.000.000" (a dot glued to the figure) is how the official visa texts write it.
         (
-            _START
-            + r"Rp(?:\.(?=[0-9]))?\s*"
-            + _NUMBER
-            + r"(?:\s*(juta|million|ribu|thousand)(?:an|s)?"
-            + _SEP
-            + r")?",
+            _START + r"Rp(?:\.(?=[0-9]))?\s*" + _NUMBER + r"(?:\s*(juta|million|ribu|thousand))?",
             False,
         ),
         # USD formats
         (r"\$\s*" + _NUMBER, True),
         (_START + r"USD\s*" + _NUMBER, True),
-        (_NUMBER + r"\s*IDR" + _SEP, False),
+        (_NUMBER + r"\s*IDR", False),
         # Generic number + currency word
-        (_NUMBER + r"\s*rupiah" + _SEP, False),
-        (_NUMBER + r"\s*dollars?" + _SEP, True),
+        (_NUMBER + r"\s*rupiah", False),
+        (_NUMBER + r"\s*dollar", True),
     ]
 
     # Known cost categories
