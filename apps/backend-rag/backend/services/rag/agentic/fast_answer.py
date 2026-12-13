@@ -8,6 +8,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -203,10 +204,10 @@ _BUSINESS = re.compile(
 )
 _UNRELATED_PREFIX = re.compile(
     r"(?:[$€£+]|(?:\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
-    r"phone|telephone|tel|telefono|whatsapp|order|invoice|budget|amount|eur|usd|idr|rp|"
+    r"phone|telephone|tel|telefono|whatsapp|order|invoice|faktur|receipt|ricevuta|kuitansi|struk|budget|amount|eur|usd|idr|rp|"
     r"transfer|payment|account|npwp|paspor|nomor telepon|"
     r"saldo|importo|fattura|ordine|passaporto|passport|move to|ship to|address)\b"
-    r"(?:[\s-]+(?:code|number|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
+    r"(?:[\s-]+(?:code|number(?:ed)?|numero|(?:ber)?nomor|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
     re.I,
 )
 _UNRELATED_SUFFIX = re.compile(
@@ -214,11 +215,39 @@ _UNRELATED_SUFFIX = re.compile(
     r"shares?|employees?|workers?|dipendenti|karyawan|square met(?:er|re)s?|m2|m²)\b)",
     re.I,
 )
+# Address and billing labels can be separated from the number by a
+# short noun phrase. Stop at sentence boundaries and respect explicit KBLI labels.
+_DOCUMENT_NUMBER = re.compile(
+    r"\b(?:(?:fattura|faktur|invoice)(?:\s+(?!(?:kbli|codice|code|kode)\b)\w+){0,3}"
+    r"\s+\(?(?:n|numero|(?:ber)?nomor|number(?:ed)?|terpisah)|"
+    r"kode\s+pos(?:nya)?(?:\s+(?!(?:kbli|kode|dan|untuk|atau)\b)[^\W\d_]+){0,4})[\s.:#-]*$",
+    re.I,
+)
+_ADDRESS_FIELD = re.compile(
+    r"\b(?:campo (?:il )?[«'\"]?cap|il cap\b|cap (?:del|della|di|non correlato)|codice postale|"
+    r"kolom (?:berlabel )?[“'\"]?kode pos(?:nya)?)\b",
+    re.I,
+)
+_POSTCODE_AFTER = re.compile(
+    r"^\s+(?:(?:as|is)\s+)?(?:(?:the|a|my|our)\s+)?(?:postal code|zip code|postcode)\b",
+    re.I,
+)
+_BILL = re.compile(r"\b(?:invoice|fattura|faktur|receipt|ricevuta|kuitansi|struk)\b", re.I)
+_BILL_REF = re.compile(
+    r"\b(?:ref(?:erence)?(?: number)?|riferimento|referensi(?:nya)?|"
+    r"number(?:ed)?|numero|nomor)(?:\s+(?:is|adalah))?[\s.:#-]*$",
+    re.I,
+)
+_RECEIPT_LABEL = re.compile(r"\bnomor kuitansi(?:\s+(?!kbli\b)\w+){1,4}\s*$", re.I)
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
 _REFERENCE = re.compile(
     r"\b(?:(?:quest[oa]|quel|quella|tale)\s+(?:codice|attività|kbli)|"
-    r"(?:that|this|the previous|the latest)\s+(?:activity|code|kbli)|"
+    r"codice\s+(?:che\s+ho\s+(?:appena\s+)?(?:citato|indicato|menzionato|scelto|selezionato)|"
+    r"riportato\s+nel\s+fascicolo|(?:appena\s+)?(?:scelto|selezionato))|"
+    r"(?:the\s+)?code\s+(?:that\s+)?(?:i|we)\s+(?:picked|chose|selected|mentioned)|"
+    r"(?:that|this|the previous|the latest)\s+(?:(?:same|the right)\s+)?(?:activity|code|kbli)|"
+    r"kode\s+(?:pilihan|yang\s+(?:saya|kami)\s+pilih|(?:yang\s+(?:\w+\s+){0,3})?tadi)|"
     r"(?:kode|kegiatan|kbli)\s+(?:tersebut|itu|ini))\b",
     re.I,
 )
@@ -242,6 +271,33 @@ def _visible_history(history: list[dict] | None) -> list[tuple[str, str]]:
     return [(item["role"], str(item.get("content", ""))[:_HISTORY_CHARS]) for item in visible]
 
 
+def _in_address_field(prefix: str, suffix: str) -> bool:
+    """Look only in the same clause, with no other five-digit candidate."""
+    left = re.split(r"[.!?;\n]", prefix)[-1]
+    right = re.split(r"[.!?;\n]", suffix, maxsplit=1)[0]
+    fragment = left + " " + right
+    if (
+        _LABEL.search(prefix)
+        or _KBLI_CODE.search(fragment)
+        or re.search(r"\bkbli\b", fragment, re.I)
+    ):
+        return False
+    return bool(_ADDRESS_FIELD.search(fragment) or _POSTCODE_AFTER.match(suffix))
+
+
+def _billing_reference(prefix: str) -> bool:
+    """Keep a reference attached to its bill, never to a later classification."""
+    if _LABEL.search(prefix):
+        return False
+    if _RECEIPT_LABEL.search(prefix):
+        return True
+    marker = _BILL_REF.search(prefix)
+    if not marker:
+        return False
+    clause = re.split(r"[.!?;\n]", prefix[: marker.start()])[-1]
+    return bool(_BILL.search(clause) and not re.search(r"\bkbli\b", clause, re.I))
+
+
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
     """Preserve current-turn recall. Require a stronger signal to reuse a past number."""
     codes = []
@@ -251,7 +307,13 @@ def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
         # Exclusions are local. Bound the work per match on dense numeric input.
         prefix = text[max(0, m.start() - 64) : m.start()]
         suffix = text[m.end() : m.end() + 64]
-        if _UNRELATED_PREFIX.search(prefix) or _UNRELATED_SUFFIX.match(suffix):
+        if (
+            _UNRELATED_PREFIX.search(prefix)
+            or _UNRELATED_SUFFIX.match(suffix)
+            or _DOCUMENT_NUMBER.search(prefix)
+            or _in_address_field(prefix, suffix)
+            or _billing_reference(text[max(0, m.start() - 128) : m.start()])
+        ):
             labelled_end = None
             continue
         labelled = _LABEL.search(prefix) or (
@@ -270,16 +332,58 @@ def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
     return codes
 
 
+def _same_activity_check(query: str, last: str) -> bool:
+    """Require a selected code and a repeated activity when the noun is omitted."""
+    subject = re.search(
+        r"\b(?:va bene per|è adatto per|is (?:it|that) suitable for|cocok untuk)\b", query, re.I
+    )
+    if not subject:
+        return False
+    if not re.search(
+        r"\b(?:scelto|selezionato|chose|selected|picked|memilih|pilih)\s+"
+        r"(?:(?:il|the|codice|code|kode)\s+){0,2}kbli\s+\d{5}\b",
+        last,
+        re.I,
+    ):
+        return False
+
+    # Two consecutive content words must be shared. A pronoun, a single
+    # matching word or a change of activity is not enough.
+    def pairs(text: str) -> set[tuple[str, str]]:
+        words = re.findall(r"[^\W\d_]+", text.casefold())
+        return {
+            (a, b)
+            for a, b in pairwise(words)
+            if len(a) >= 4
+            and len(b) >= 4
+            and a not in {"that", "this", "nostro", "your", "codice", "kbli", "bali", "company"}
+        }
+
+    return bool(pairs(query[subject.end() :]) & pairs(last))
+
+
 def _resolve_kbli_codes(query: str, history: list[dict] | None) -> list[str]:
     current = _kbli_codes(query)
     if current:
         return current
-    if not _REFERENCE.search(query) or _CLEAR.search(query) or _OTHER_CODE.search(query):
+    users = [text for role, text in _visible_history(history) if role == "user"]
+    if (
+        not users
+        or _CLEAR.search(query)
+        or _OTHER_CODE.search(query)
+        or (
+            not re.search(r"\bkbli\b", query, re.I)
+            and (
+                _BILL.search(query) or re.search(r"\b(?:coupon|kupon|voucher|promo)\b", query, re.I)
+            )
+        )
+    ):
         return []
     # Permit one intervening user turn referring back to the code. A topic
     # change, reset or ambiguous list ends the search immediately. At the
     # character cap the unseen tail might contain a correction.
-    users = [text for role, text in _visible_history(history) if role == "user"]
+    if not _REFERENCE.search(query) and not _same_activity_check(query, users[-1]):
+        return []
     for turn in reversed(users[-2:]):
         if _CLEAR.search(turn) or _OTHER_CODE.search(turn) or len(turn) == _HISTORY_CHARS:
             break
