@@ -271,6 +271,64 @@ class TestZeroLLMAcceptanceCriterion:
 # ============================================================================
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("legal_status", "dicabut"),
+        ("legal_status", " DICABUT "),
+        ("status_vigensi", "Dicabut"),
+        ("retrieval_scope", "historical_only"),
+    ],
+)
+@pytest.mark.parametrize("nested", [True, False])
+async def test_invalid_sources_never_reach_whatsapp_evidence(field, value, nested):
+    from backend.services.rag.agentic._support_signal import support_inputs_from_wire
+
+    hit = _hit("Obsolete passport instruction.", 1.0)
+    target = hit["metadata"] if nested else hit
+    target[field] = value
+    current = _hit("Current sponsor requirements.", 0.55, legal_status="berlaku")
+    unmarked = _hit("The term dicabut describes a repeal.", 0.41)
+    unmarked["metadata"] = None
+
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"legal_unified_hybrid": rows}),
+            dlp=True,
+        )
+
+    mixed = await build([hit, current, unmarked])
+    clean = await build([current, unmarked])
+    assert mixed.evidence_inputs["context_length"] == 2
+    assert mixed.wire_text() == clean.wire_text()
+    assert mixed.package_hash == clean.package_hash
+    _, context = support_inputs_from_wire(mixed.wire_text())
+    assert "Obsolete" not in str(context)
+    assert "Current sponsor" in str(context)
+    assert target[field] == value
+
+
+async def test_repealed_results_alone_cannot_raise_the_evidence_score():
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"visa_oracle": rows}),
+        )
+
+    old = _hit("Withdrawn instruction.", 1.0, legal_status="dicabut", status_vigensi="berlaku")
+    old["legal_status"] = "berlaku"
+    obsolete = await build([old])
+    empty = await build([])
+    assert not obsolete.chunks
+    assert obsolete.evidence_inputs == empty.evidence_inputs
+    assert obsolete.package_hash == empty.package_hash
+
+
 class TestAllowlistSchema:
     async def test_to_payload_has_exactly_the_seven_keys(self) -> None:
         package = await build_context_package(

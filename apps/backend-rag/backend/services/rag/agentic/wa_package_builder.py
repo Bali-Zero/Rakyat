@@ -248,6 +248,27 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
     return "\n\n".join(parts)
 
 
+def _excluded_evidence(hit: dict[str, Any]) -> bool:
+    """Check fresh and cached results before the wire allowlist drops metadata.
+
+    Some legal collections use legal_status instead of status_vigensi.
+    An explicit exclusion in either location takes precedence. Do not
+    infer legal status from a date or from words in the source text.
+    """
+    for fields in (hit, hit.get("metadata")):
+        if not isinstance(fields, dict):
+            continue
+        for key, excluded in (
+            ("legal_status", "dicabut"),
+            ("status_vigensi", "dicabut"),
+            ("retrieval_scope", "historical_only"),
+        ):
+            value = fields.get(key)
+            if isinstance(value, str) and value.strip().casefold() == excluded:
+                return True
+    return False
+
+
 async def _search_collection_chunks(
     retriever: Any,
     collection: str,
@@ -294,7 +315,7 @@ async def _search_collection_chunks(
 
     chunks: list[dict[str, Any]] = []
     for hit in result.get("results", []):
-        if not isinstance(hit, dict):
+        if not isinstance(hit, dict) or _excluded_evidence(hit):
             continue
         text = hit.get("text")
         if not text:
