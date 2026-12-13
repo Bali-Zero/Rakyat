@@ -138,6 +138,7 @@ def test_italian_service_quote(query: str) -> None:
         "Quanto chiedete per   iscritto per un visto?",
         "Quanto mi chiedete per la cena con il consulente KITAS?",
         "Quanto chiede Bali Zero per una stanza in hotel?",
+        "Quanto chiede Bali Zero per la PT PMA come capitale minimo?",
     ],
 )
 def test_other_requests_do_not_count_as_italian_quotes(query: str) -> None:
