@@ -34,22 +34,30 @@ const names183 = /(?<![\d.])183(?![\d])/;
 const wrongFraming = new RegExp(
   [
     "183\\+",
-    "calendar year|tax year|fiscal year|per year|/year|a year(?![\\p{L}])",
+    "calendar year|fiscal year|per year|/year|a year(?![\\p{L}])",
     "across the year",
-    "année civile|année fiscale|jours/an|par an(?![\\p{L}])|sur l[’']année",
-    "anno solare|anno fiscale|giorni/anno|all'anno|nell'arco dell'anno",
-    "tahun kalender|tahun kalendar|tahun pajak|per tahun|hari/tahun|selama satu tahun|dalam satu tahun",
-    "календарном году|налоговом году|в году(?![\\p{L}])|в год(?![\\p{L}])|дней/год|за год(?![\\p{L}])",
+    "année civile|jours/an|par an(?![\\p{L}])|sur l[’']année",
+    "anno solare|giorni/anno|all'anno|nell'arco dell'anno",
+    "tahun kalender|tahun kalendar|per tahun|hari/tahun|selama satu tahun|dalam satu tahun",
+    "календарном году|в году(?![\\p{L}])|в год(?![\\p{L}])|дней/год|за год(?![\\p{L}])",
     "(?<![\\p{L}])(?:or more|atau lebih|ou plus|o più|или более)",
   ].join("|"),
   "iu",
 );
+// "Tax year" is wrong as the test itself, but Pasal 2(3)(a) names it in the
+// third limb (present in a tax year WITH THE INTENTION to reside), so the year
+// words only count against a line that does not name that intention.
+const taxYearWords =
+  /tax year|année fiscale|anno fiscale|tahun pajak|налоговом году/iu;
+const intentionLimb = /intention|niat|intenzione|намерен/iu;
 const twelveMonths =
   /12[- ]month|12 bulan|12 mois|12 mesi|12-месячн|12 месяц/iu;
 const wrongLine = (line: string) =>
-  names183.test(line) && wrongFraming.test(line);
+  names183.test(line) &&
+  (wrongFraming.test(line) ||
+    (taxYearWords.test(line) && !intentionLimb.test(line)));
 const rightLine = (line: string) =>
-  names183.test(line) && twelveMonths.test(line) && !wrongFraming.test(line);
+  names183.test(line) && twelveMonths.test(line) && !wrongLine(line);
 
 describe("183-day tax residency is more than 183 days in any 12-month period", () => {
   it.each([
@@ -66,6 +74,8 @@ describe("183-day tax residency is more than 183 days in any 12-month period", (
   );
   it.each([
     "more than 183 days in any 12-month period",
+    "more than 183 days in any 12-month period, or present in a tax year with the intention to reside",
+    "lebih dari 183 hari dalam jangka waktu 12 bulan, atau dalam suatu tahun pajak berada di Indonesia dan mempunyai niat untuk bertempat tinggal di Indonesia",
     "dopo più di 183 giorni di presenza in un qualsiasi periodo di 12 mesi",
     "plus de 183 jours sur une période de 12 mois quelconque",
     "oltre 183 giorni in un qualsiasi periodo di 12 mesi",
