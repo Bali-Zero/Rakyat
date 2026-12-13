@@ -67,28 +67,223 @@ ogImage: "/static/insights/tech/cybersecurity-indonesia-expats.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
+source_sha256: "feb4ec81c6d4883cf55a8946cfdcf020657068f6d9a97784487d31d27fa4a754"
 ---
 
 ## Le paysage des menaces pour les expatriés en Indonesia
 
-Les étrangers vivant en Indonesia sont confrontés à un ensemble distinct de risques en matière de sécurité numérique. Vous gérez des finances dans plusieurs pays, utilisez des cartes SIM locales liées à des applications bancaires, partagez des documents personnels (passeport, KITAS) avec divers fournisseurs de services, et opérez sur des réseaux que vous ne contrôlez pas. Chacun de ces éléments crée une surface d'attaque que les criminels exploitent activement.
+Les étrangers vivant en Indonesia font face à un ensemble distinct de risques de sécurité numérique. Vous gérez des finances dans plusieurs pays, utilisez des cartes SIM locales liées à des applications bancaires, partagez des documents personnels (passeport, KITAS) avec divers prestataires de services et opérez sur des réseaux que vous ne contrôlez pas. Chacun de ces éléments crée une surface d’attaque que les criminels exploitent activement.
 
-L'Indonesia figure parmi les principales cibles de la cybercriminalité en Asie du Sud-Est. Selon le BSSN (Badan Siber dan Sandi Negara, l'Agence nationale de cyber et de cryptographie), l'Indonesia a enregistré plus de 400 millions d'anomalies cybernétiques en 2025. La plupart de ces anomalies ciblaient les comptes financiers et les données d'identité personnelles.
+Indonesia figure parmi les principales cibles de la cybercriminalité en Asie du Sud-Est. Selon BSSN (Badan Siber dan Sandi Negara, l’Agence nationale de cybersécurité et de cryptographie), Indonesia a enregistré plus de 400 millions d’anomalies cybernétiques en 2025. La plupart d’entre elles visaient des comptes financiers et des données d’identité personnelle.
 
-Ce guide couvre les menaces spécifiques auxquelles vous êtes confronté en tant qu'expatrié et les mesures pratiques pour les atténuer.
+Ce guide couvre les menaces spécifiques auxquelles vous êtes confronté en tant qu’expatrié, ainsi que les mesures pratiques permettant de les atténuer.
 
-## Fraude par échange de carte SIM : le risque numéro un
+## Fraude au SIM swap : le risque numéro un
 
-La fraude par échange de carte SIM est la cybermenace la plus dangereuse pour les expatriés en Indonesia, et elle est malheureusement courante. Voici comment cela fonctionne :
+La fraude au SIM swap est la cybermenace la plus dangereuse pour les expatriés en Indonesia, et elle est alarmante de fréquence. Voici comment elle fonctionne :
 
-1.  Un criminel obtient vos données personnelles (nom, numéro de téléphone, numéro d'identification) – souvent à partir de fuites de données ou d'ingénierie sociale
-2.  Il se rend dans un magasin d'opérateur de téléphonie mobile (Telkomsel, XL, Indosat) et prétend être vous, demandant un remplacement de carte SIM
-3.  Avec différents niveaux d'ingénierie sociale, il convainc le personnel d'émettre une nouvelle carte SIM avec votre numéro
-4.  Votre téléphone perd le signal. Leur téléphone reçoit désormais tous vos appels et SMS
-5.  Ils utilisent l'authentification à deux facteurs basée sur les SMS pour accéder à vos comptes bancaires, e-mails et plateformes d'échange de crypto-monnaies
+1. Un criminel obtient vos informations personnelles (nom, numéro de téléphone, numéro d’identité) -- souvent à partir de fuites de données ou d’ingénierie sociale
+2. Il se rend dans une boutique d’un opérateur mobile (Telkomsel, XL, Indosat) et prétend être vous, en demandant une carte SIM de remplacement
+3. Avec différents degrés d’ingénierie sociale, il convainc le personnel d’émettre une nouvelle carte SIM associée à votre numéro
+4. Votre téléphone perd son réseau. Son téléphone reçoit alors tous vos appels et SMS
+5. Il utilise l’authentification à deux facteurs par SMS pour accéder à vos comptes bancaires, e-mails et plateformes d’échange de cryptomonnaies
 
 ### Pourquoi les expatriés sont particulièrement vulnérables
 
-- Votre numéro de téléphone indonésien est lié à des applications bancaires (BCA Mobile, Mandiri Livin, JAGO), des portefeuilles numériques (GoPay, OVO), et potentiellement à des plateformes d'échange de crypto-monnaies
-- Les employés des magasins d'opérateurs peuvent ne pas vérifier minutieusement l'identité des clients étrangers
-- Votre numéro de passeport et vos détails KITAS existent dans de nombreuses
+- Votre numéro de téléphone indonésien est lié à des applications bancaires (BCA Mobile, Mandiri Livin, JAGO), à des portefeuilles numériques (GoPay, OVO) et potentiellement à des plateformes d’échange de cryptomonnaies
+- Les employés des boutiques d’opérateurs peuvent ne pas vérifier rigoureusement l’identité des clients étrangers
+- Votre numéro de passeport et les détails de votre KITAS figurent dans de nombreuses bases de données (hôtels, immigration, enregistrement téléphonique)
+- Vous pouvez ne pas comprendre immédiatement ce qui se passe en raison des barrières linguistiques
+
+### Comment vous protéger
+
+| Action                                                                              | Priorité | Difficulté |
+| ----------------------------------------------------------------------------------- | -------- | ---------- |
+| Passer tous les comptes de la 2FA par SMS à une application d’authentification (Google Authenticator, Authy) | Critique | Facile       |
+| Définir un code PIN/mot de passe sur votre compte opérateur (visitez Grapari pour Telkomsel)            | Critique | Facile       |
+| Vous enregistrer avec vérification biométrique auprès de votre opérateur                                | Élevée     | Moyenne     |
+| Utiliser un numéro de téléphone distinct pour les opérations bancaires et l’usage général                              | Élevée     | Moyenne     |
+| Activer les notifications de transactions sur tous les comptes bancaires                               | Élevée     | Facile       |
+| Définir des plafonds de virement par défaut faibles sur la banque mobile                                   | Moyenne   | Facile       |
+
+L’action la plus importante : **supprimez la 2FA par SMS de chaque compte qui prend en charge une solution alternative**. Utilisez plutôt Google Authenticator, Authy ou une clé matérielle (YubiKey).
+
+## Phishing : attaques ciblées contre les étrangers
+
+Les attaques de phishing en Indonesia ciblent de plus en plus les expatriés par des canaux familiers :
+
+### Phishing sur WhatsApp
+
+C’est le vecteur le plus courant. Vous recevez des messages prétendant provenir de :
+
+- L’immigration (imigrasi) -- « Votre KITAS nécessite une vérification urgente »
+- L’administration fiscale indonésienne (DJP) -- « Notification de pénalité fiscale »
+- Votre banque -- « Activité suspecte détectée, vérifiez maintenant »
+- Services de livraison (JNE, J&T) -- « Colis retenu, payez les frais de douane »
+
+Ces messages contiennent des liens vers de faux sites web convaincants qui récupèrent vos identifiants.
+
+### Phishing par SMS (smishing)
+
+Des SMS de masse prétendant que vous avez gagné un prix, que vous avez une facture impayée ou que vous devez vérifier votre identité. Ils sont moins sophistiqués, mais restent efficaces, en particulier lorsqu’ils font référence à de véritables services indonésiens.
+
+### Phishing par e-mail
+
+Des attaques plus ciblées arrivent par e-mail, souvent en usurpant l’identité de :
+
+- Agents de visa ou consultants en immigration
+- Banques indonésiennes
+- Agents immobiliers (en particulier lors des renouvellements de bail)
+- Organismes gouvernementaux
+
+### Comment repérer et éviter le phishing
+
+- **Aucun organisme gouvernemental indonésien légitime ne vous contacte via WhatsApp** pour demander des données personnelles ou des paiements
+- **Les banques ne demandent jamais votre code PIN ou votre mot de passe** par quelque canal que ce soit
+- **Vérifiez attentivement les URL** : les sites gouvernementaux se terminent par `.go.id`, les sites bancaires utilisent leurs domaines officiels
+- **Appelez directement l’organisation** en utilisant le numéro figurant sur son site web officiel, et non celui indiqué dans le message
+- **Ne cliquez jamais sur les liens** contenus dans des messages inattendus ; accédez au site manuellement
+
+## Banque en ligne sécurisée en Indonesia
+
+La plupart des expatriés en Indonesia utilisent des applications bancaires mobiles pour les transactions quotidiennes. Voici comment les sécuriser :
+
+### Paramètres de sécurité des applications bancaires
+
+| Banque              | Connexion biométrique | 2FA via application     | Plafonds de transaction | Options de notification |
+| ----------------- | --------------- | ----------------- | ------------------ | -------------------- |
+| BCA (m-BCA/myBCA) | Oui             | Oui (BCA OneKlik) | Personnalisables       | Push, SMS, e-mail     |
+| Mandiri (Livin)   | Oui             | Oui               | Personnalisables       | Push, SMS            |
+| BNI Mobile        | Oui             | Oui               | Personnalisables       | Push, SMS            |
+| JAGO              | Oui             | Oui (dans l’application)      | Personnalisables       | Push                 |
+| CIMB Niaga (OCTO) | Oui             | Oui               | Personnalisables       | Push, SMS            |
+
+### Bonnes pratiques
+
+1. **Activez la connexion biométrique** (empreinte digitale/visage) sur toutes les applications bancaires
+2. **Définissez des plafonds de virement quotidiens** inférieurs au maximum. Vous pourrez les augmenter temporairement si nécessaire.
+3. **Activez toutes les notifications** : notifications push, alertes SMS et alertes e-mail pour chaque transaction
+4. **Utilisez des mots de passe distincts** pour chaque application bancaire
+5. **N’accédez jamais à vos services bancaires sur un WiFi public** sans VPN
+6. **Déconnectez-vous des applications bancaires** lorsque vous ne les utilisez pas ; ne vous fiez pas uniquement au verrouillage automatique
+7. **Maintenez le système d’exploitation de votre téléphone à jour** : les correctifs de sécurité corrigent les vulnérabilités exploitées par les chevaux de Troie bancaires
+
+### Que faire si votre compte est compromis
+
+1. Appelez immédiatement la ligne d’assistance 24 heures sur 24 de votre banque (BCA : 1500888, Mandiri : 14000, BNI : 1500046)
+2. Demandez le gel immédiat de votre compte
+3. Rendez-vous dans une agence avec votre passeport et votre KITAS pour réinitialiser vos identifiants
+4. Déposez une plainte auprès du Polsek le plus proche (requis pour l’enquête bancaire)
+5. Changez les mots de passe de tous les comptes partageant l’e-mail ou le numéro de téléphone compromis
+
+## Utilisation d’un VPN : statut légal et recommandations
+
+### Statut légal
+
+L’utilisation d’un VPN est légale en Indonesia. Cela ne laisse aucune ambiguïté. Aucune loi n’interdit aux particuliers d’utiliser des VPN à des fins personnelles ou professionnelles. Le filtrage des contenus internet par le gouvernement (opéré par le ministère de la Communication et de l’Informatique / Kominfo) bloque des sites web au niveau des FAI, mais il n’existe aucun mécanisme d’application à l’encontre des particuliers qui contournent ces blocages.
+
+### Pourquoi les expatriés ont besoin d’un VPN
+
+- **Accéder à des contenus bloqués** : certains sites web sont bloqués en Indonesia, notamment Reddit
+- **Sécuriser le WiFi public** : les cafés, espaces de coworking et villas disposant de réseaux partagés ne sont pas chiffrés par défaut
+- **Exigences de l’entreprise** : de nombreux employeurs exigent des connexions VPN aux réseaux d’entreprise
+- **Opérations bancaires depuis l’étranger** : certaines banques de votre pays d’origine signalent les adresses IP indonésiennes ; un VPN évite le gel des comptes
+- **Confidentialité** : votre FAI peut voir votre activité de navigation sans VPN
+
+### Considérations relatives aux VPN en Indonesia
+
+- Certains protocoles VPN sont ralentis par les FAI. WireGuard et OpenVPN fonctionnent généralement bien. PPTP est parfois bloqué.
+- Les connexions VPN à des serveurs indonésiens sont utiles pour accéder aux services locaux tout en apparaissant comme un utilisateur local
+- Maintenez votre application VPN à jour ; le système de filtrage de Indonesia évolue
+- Disposez d’un VPN de secours. Si votre fournisseur principal rencontre des problèmes, un second assure la continuité
+
+## UU PDP : la loi indonésienne sur la confidentialité des données
+
+UU PDP (Undang-Undang Pelindungan Data Pribadi), ou loi n° 27 de 2022, est la loi complète de Indonesia sur la protection des données. Elle est devenue pleinement applicable en octobre 2024, après une période de transition de deux ans.
+
+### Principales dispositions affectant les expatriés
+
+| Droit                     | Ce que cela signifie                                                      | Comment l’exercer                     |
+| ------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
+| Droit d’accès           | Vous pouvez demander une copie de vos données personnelles à toute organisation | Demande écrite au responsable du traitement |
+| Droit de rectification       | Vous pouvez exiger la rectification de données personnelles inexactes              | Demande écrite avec preuves          |
+| Droit à l’effacement         | Vous pouvez demander la suppression de vos données lorsqu’elles ne sont plus nécessaires     | Demande écrite ; certaines exceptions s’appliquent |
+| Droit de retirer son consentement | Vous pouvez retirer votre consentement au traitement des données à tout moment             | Notification écrite au responsable du traitement  |
+| Droit d’opposition           | Vous pouvez vous opposer à la prise de décision automatisée                        | Demande écrite                        |
+
+### Implications pratiques
+
+- **Enregistrement téléphonique** : les données d’enregistrement de votre carte SIM (passeport, biométrie) sont protégées par UU PDP. Les opérateurs doivent les traiter conformément à la loi.
+- **Locations immobilières** : les propriétaires et agents qui collectent des copies de votre passeport et de votre KITAS doivent protéger ces données et ne peuvent pas les partager sans consentement.
+- **Emploi** : votre employeur doit respecter UU PDP lors du traitement de vos données personnelles, y compris les détails de votre KITAS et les informations salariales.
+- **Notification de violation de données** : les organisations doivent vous notifier dans les 72 heures suivant la découverte d’une violation de données affectant vos données personnelles.
+
+### Application
+
+Les violations de UU PDP peuvent entraîner des amendes allant jusqu’à 2 % du chiffre d’affaires annuel pour les organisations ainsi que des sanctions pénales, y compris l’emprisonnement. Un organe de supervision dédié est en cours de création, bien que l’application de la loi soit encore en phase de maturation.
+
+## Sécurité du WiFi public
+
+Le WiFi public à Bali -- dans les cafés, restaurants, espaces de coworking et hôtels -- est en grande partie non chiffré et non sécurisé. Cela crée des opportunités pour les attaques de l’homme du milieu et l’interception du trafic.
+
+### Règles pour le WiFi public
+
+1. **Utilisez toujours un VPN** lorsque vous êtes connecté à un WiFi public
+2. **Vérifiez le nom du réseau** auprès du personnel ; les faux points d’accès imitant les réseaux légitimes sont fréquents
+3. **Désactivez la connexion automatique** aux réseaux ouverts sur vos appareils
+4. **Utilisez le mode HTTPS uniquement** dans votre navigateur (intégré à Chrome et Firefox)
+5. **Évitez les transactions sensibles** (opérations bancaires, trading de cryptomonnaies) sur un WiFi public, même avec un VPN
+6. **Oubliez le réseau** après vous être déconnecté ; ne laissez pas votre appareil se reconnecter automatiquement
+
+## Sécurité physique des appareils
+
+La sécurité numérique commence par la sécurité physique. À Bali, le vol d’appareils est une préoccupation réelle :
+
+- **Arrachage de sac** : des motocyclistes arrachent sacs ou téléphones aux piétons, particulièrement dans les zones animées comme Canggu et Seminyak
+- **Cambriolages de villas** : sécurisez les ordinateurs portables dans une pièce verrouillée ou un coffre-fort lorsque vous partez
+- **Vol dans les cafés** : ne laissez jamais vos appareils sans surveillance, même brièvement
+
+### Paramètres de sécurité des appareils
+
+- **Activez Find My Device** (iPhone : Find My ; Android : Find My Device ; ordinateur portable : Prey ou fonctionnalité intégrée)
+- **Réglez le verrouillage automatique** sur 30 secondes ou moins
+- **Activez le chiffrement complet du disque** (FileVault sur Mac, BitLocker sur Windows)
+- **Utilisez un code PIN/mot de passe robuste**, et non un simple schéma de verrouillage
+- **Effectuez une sauvegarde dans le cloud** chaque jour ; si un appareil est volé, vos données ne sont pas perdues
+
+## Liste de contrôle complète de sécurité pour les expatriés
+
+| Catégorie       | Action                                                         | Terminé ? |
+| -------------- | -------------------------------------------------------------- | ----- |
+| Authentification | Passer tous les comptes à la 2FA par application d’authentification                   |       |
+| Authentification | Utiliser des mots de passe uniques pour chaque service (utilisez un gestionnaire de mots de passe) |       |
+| Authentification | Définir un code PIN opérateur chez Grapari/dans une boutique d’opérateur                        |       |
+| Opérations bancaires        | Activer la connexion biométrique sur toutes les applications bancaires                     |       |
+| Opérations bancaires        | Définir les plafonds de virement quotidiens                                      |       |
+| Opérations bancaires        | Activer tous les canaux de notification                               |       |
+| Appareils        | Activer le chiffrement complet du disque                                    |       |
+| Appareils        | Activer Find My Device sur tous les appareils                           |       |
+| Appareils        | Régler le verrouillage automatique sur 30 secondes                                    |       |
+| Réseau        | Installer et configurer un VPN                                    |       |
+| Réseau        | Désactiver la connexion automatique au WiFi ouvert                              |       |
+| Données           | Effectuer une sauvegarde dans le cloud chaque jour                                         |       |
+| Données           | Stocker les copies de passeport/KITAS dans un stockage chiffré               |       |
+| Sensibilisation      | Apprendre à reconnaître le phishing sur WhatsApp et SMS                |       |
+| Physique       | Sécuriser les appareils dans le coffre-fort de la villa en votre absence                         |       |
+
+## Lorsqu’un incident survient
+
+Si vous soupçonnez une violation de sécurité :
+
+1. **Changez immédiatement les mots de passe** des comptes concernés depuis un appareil sécurisé
+2. **Contactez votre banque** afin de geler les comptes si des données financières sont compromises
+3. **Signalez-le à la police** : déposez une plainte auprès du Polsek local ; vous en aurez besoin pour les enquêtes bancaires et les demandes d’indemnisation auprès de l’assurance
+4. **Contactez votre opérateur** : si vous soupçonnez un SIM swap, rendez-vous immédiatement dans un Grapari ou une boutique d’opérateur avec votre passeport
+5. **Informez votre ambassade** : en cas de vol d’identité grave, votre ambassade peut vous guider
+6. **Documentez tout** : captures d’écran, relevés de transactions et communications pour toute enquête
+
+Les signalements de cybercriminalité en Indonesia peuvent également être effectués via le portail Kominfo à l’adresse [aduankonten.id](https://aduankonten.id) pour les fraudes et escroqueries en ligne.
+
+---
+
+**Besoin d’aide concernant la conformité en matière de visa, la création d’entreprise ou la vie en Indonesia ?** Bali Zero fournit des services de conseil complets aux expatriés. Contactez-nous à [hello@balizero.com](mailto:hello@balizero.com) ou sur WhatsApp [+62 821-3454-721](https://wa.me/628213454721).
