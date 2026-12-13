@@ -366,6 +366,8 @@ async def _maybe_send_ack(
     claim_token: uuid.UUID,
     thread: asyncpg.Record,
     whatsapp_service: Any,
+    *,
+    pool: asyncpg.Pool | None = None,
 ) -> None:
     """Best-effort "checking…" pre-message so the client isn't staring at
     silence for the 10-50s the RAG loop can take (item C3). Fires right
@@ -385,11 +387,9 @@ async def _maybe_send_ack(
     (prefers a rare missed ack over any risk of a duplicate one — this
     sends a real WhatsApp message, so idempotency beats completeness).
 
-    Takeover-aware: relies on the caller's already-fresh `thread` (loaded
-    at the top of _process_claimed_row and re-verified human_handling=false
-    immediately before the 'generating' transition — no new DB read here,
-    the race window between that check and this call is a handful of
-    already-awaited statements, not a genuine takeover opportunity).
+    The atomic claim rechecks takeover, the reply window and whether
+    another inbound arrived. A short continuation is eligible only when
+    the row's bound context resolves it to a real lookup.
 
     Window-aware: skips if the Meta 24h customer-care window is closed —
     checked locally (thread['last_customer_at'] is already in hand).
@@ -405,17 +405,44 @@ async def _maybe_send_ack(
     try:
         from backend.services import whatsapp_ack
         from backend.services.communication import detect_language
+        from backend.services.integrations import wa_dialogue
+        from backend.services.integrations.wa_inbox_bot import _load_bound_thread_context
 
         if not _manners_enabled():
             return
         if not whatsapp_ack.ack_enabled():
             return
-        if not _window_open_locally(thread):
+        if thread["human_handling"] or not _window_open_locally(thread):
             return
 
         phone = thread["counterpart_phone"]
         latest_inbound = await _latest_inbound_text(conn, thread["thread_id"])
-        if not whatsapp_ack.should_send_ack(latest_inbound, phone):
+        receipt = None
+        check = latest_inbound
+        if wa_dialogue.is_followup_cue(latest_inbound):
+            if (
+                pool is None
+                or not wa_codex_leg.provider_is_codex()
+                or not wa_codex_leg.is_bot_autoreply_enabled()
+            ):
+                return
+            # Reuse the generation anchor. Never infer this row's intent
+            # from a later message, including during a retry.
+            async with asyncio.timeout(0.75):
+                bound = await _load_bound_thread_context(
+                    pool, thread_id=thread["thread_id"], outbox_id=outbox_id
+                )
+            if (
+                not bound.inbound_message_id
+                or bound.query != latest_inbound
+                or bound.media_type not in (None, "text")
+            ):
+                return
+            progress = wa_dialogue.lookup_progress(bound.query, bound.history)
+            if not progress:
+                return
+            check, receipt = progress
+        if not whatsapp_ack.should_send_ack(check, phone):
             return
 
         claimed = await conn.fetchrow(
@@ -423,18 +450,28 @@ async def _maybe_send_ack(
             UPDATE wa_outbox SET ack_sent_at = NOW()
             WHERE id = $1 AND claim_token = $2 AND status = 'generating'
               AND ack_sent_at IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM meta_inbox_threads t
+                  WHERE t.thread_id = wa_outbox.thread_id AND t.human_handling IS FALSE
+                    AND t.last_customer_at > NOW() - ($3 * INTERVAL '1 hour')
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM meta_inbox_messages m
+                  WHERE m.thread_id = wa_outbox.thread_id AND m.direction = 'inbound'
+                    AND m.id > COALESCE(wa_outbox.inbound_message_id, wa_outbox.message_id)
+              )
             RETURNING id
             """,
             outbox_id,
             claim_token,
+            CUSTOMER_WINDOW_HOURS,
         )
         if claimed is None:
             return  # already acked (retry) or lease already lost
 
-        detected_language = detect_language(latest_inbound)
         await whatsapp_service.send_message(
             phone=phone,
-            text=whatsapp_ack.ack_text(detected_language),
+            text=receipt or whatsapp_ack.ack_text(detect_language(latest_inbound)),
         )
         whatsapp_ack.mark_acked(phone)
         logger.info(
@@ -443,9 +480,7 @@ async def _maybe_send_ack(
             thread["thread_id"],
         )
     except Exception:
-        logger.exception(
-            "wa_outbox: concierge ack failed (non-blocking, outbox=%s)", outbox_id
-        )
+        logger.exception("wa_outbox: concierge ack failed (non-blocking, outbox=%s)", outbox_id)
 
 
 async def _maybe_send_apology(
@@ -986,7 +1021,7 @@ async def _process_claimed_row(
         # Concierge ack (C3) — fire right as generation starts, before the
         # potentially slow codex-leg call below. Fully self-contained
         # (idempotent, takeover/window-aware, never raises) — see docstring.
-        await _maybe_send_ack(conn, outbox_id, claim_token, thread, whatsapp_service)
+        await _maybe_send_ack(conn, outbox_id, claim_token, thread, whatsapp_service, pool=pool)
 
         # The generation step below may raise (transient RAG/broker error,
         # a standing condition, or — with Gemini cut — a fall-off/fail from
