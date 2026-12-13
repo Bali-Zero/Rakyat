@@ -17,6 +17,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html import escape as _esc
 from typing import Any, Literal
 
 import asyncpg
@@ -581,11 +582,11 @@ class InvoiceAutomationService:
         # rendered by invoice_generator.py), NOT in the email body — Antonello
         # 2026-06-17: "hai fatto html sul messaggio email, non su allegato".
         body_html = (
-            f"<p>Dear {client_name},</p>"
+            f"<p>Dear {_esc(client_name, quote=True)},</p>"
             f"<p>Thank you for choosing Bali Zero for your business in Indonesia.</p>"
             f"<p>Please find your invoice attached to this email.</p>"
             f"<p><b>Invoice Details:</b><br>"
-            f"Invoice Number: {invoice_number}<br>"
+            f"Invoice Number: {_esc(invoice_number, quote=True)}<br>"
             f"Amount Due: IDR {amount:,.0f}<br>"
             f"Payment Terms: Net 2 days</p>"
             f"<p>Payment can be made via bank transfer to the details provided on the invoice.</p>"
@@ -648,9 +649,10 @@ class InvoiceAutomationService:
         """
         subject = f"[TEAM] New Invoice {invoice_number} - {client_data['full_name']}"
         name = client_data["full_name"]
+        name_html = _esc(name, quote=True)
         if client_email_status == "no_email":
             intro = (
-                f"Hi Asya — a new invoice has been generated for {name}. The client has NO email "
+                f"Hi Asya — a new invoice has been generated for {name_html}. The client has NO email "
                 "address on file, so the invoice was NOT emailed to them. PDF attached."
             )
             first_step = (
@@ -659,7 +661,7 @@ class InvoiceAutomationService:
             )
         elif client_email_status == "failed":
             intro = (
-                f"Hi Asya — a new invoice has been generated for {name}, but the email to the "
+                f"Hi Asya — a new invoice has been generated for {name_html}, but the email to the "
                 "client FAILED, so they have NOT received it. PDF attached."
             )
             first_step = (
@@ -667,17 +669,22 @@ class InvoiceAutomationService:
                 "(the automatic email failed) and follow up on payment"
             )
         else:
-            intro = f"Hi Asya — a new invoice has been generated and sent to {name}. PDF attached."
+            intro = (
+                f"Hi Asya — a new invoice has been generated and sent to {name_html}. PDF attached."
+            )
             first_step = "Reach out to the client via WhatsApp for payment follow-up"
         body_html = team_email_html(
-            title=f"New Invoice {invoice_number}",
+            title=f"New Invoice {_esc(invoice_number, quote=True)}",
             intro=intro,
             meta_rows=[
-                ("Client", client_data["full_name"]),
-                ("Email", client_data.get("email") or "— (no email on file)"),
-                ("Practice", f"#{practice_data['id']}"),
-                ("Issuing Company", entity.company_name),
-                ("Bank Name", entity.bank_name),
+                ("Client", name_html),
+                (
+                    "Email",
+                    _esc(client_data.get("email") or "— (no email on file)", quote=True),
+                ),
+                ("Practice", _esc(f"#{practice_data['id']}", quote=True)),
+                ("Issuing Company", _esc(str(entity.company_name), quote=True)),
+                ("Bank Name", _esc(str(entity.bank_name), quote=True)),
                 ("Amount", f"IDR {amount:,.0f}"),
             ],
             body_html=(
