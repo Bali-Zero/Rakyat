@@ -32,7 +32,12 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
 from backend.app.deps.crm_service_write import verify_crm_write_key
-from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
+from backend.app.deps.process_access import (
+    assignment_clause,
+    process_assignees,
+    process_session,
+    require_process_actor,
+)
 from backend.app.services.crm.audit_logger import audit_change, audit_logger
 from backend.app.services.crm.metrics import metrics_collector, track_client_creation
 from backend.app.utils.client_pools import caller_pool_peers
@@ -2460,13 +2465,34 @@ async def get_clients_stats(
         raise handle_database_error(e) from e
 
 
+def _exposed_client_fields_only(snapshot: Any) -> Any:
+    """Keep only the keys ``ClientResponse`` exposes; audit snapshots are ``SELECT *`` rows."""
+    if isinstance(snapshot, str):
+        try:
+            snapshot = json.loads(snapshot)
+        except ValueError:
+            return {}
+    if not isinstance(snapshot, dict):
+        return snapshot
+    exposed = ClientResponse.model_fields
+    return {key: value for key, value in snapshot.items() if key in exposed}
+
+
+def _client_audit_entry_for_response(entry: dict[str, Any]) -> dict[str, Any]:
+    out = dict(entry)
+    for key in ("old_state", "new_state", "changes"):
+        if key in out:
+            out[key] = _exposed_client_fields_only(out[key])
+    return out
+
+
 @router.get("/{client_id}/audit-trail")
 async def get_client_audit_trail(
     _request: Request,
     client_id: int = Path(..., gt=0, description="Client ID"),
     limit: int = Query(50, ge=1, le=200, description="Max audit entries to return"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_process_actor),
 ) -> dict[str, Any]:
     """
     Get audit trail for a specific client.
@@ -2474,11 +2500,16 @@ async def get_client_audit_trail(
     Access Control:
     - Admin users: Can view audit trail for any client
     - Team members: Can only view audit trail of clients assigned to them
+      (or created by them, or by a pool peer)
+    - Machine keys, service roles and non-human sessions: 403
+    Snapshots and changes are limited to the fields the client API exposes.
     """
     try:
         async with db_pool.acquire() as conn:
             # RBAC: verify user has access to this specific client
-            await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+            await verify_client_access(
+                client_id, current_user, conn, allow_assigned=True, write=True
+            )
 
             client = await conn.fetchrow(
                 "SELECT id, full_name, assigned_to FROM clients WHERE id = $1 AND deleted_at IS NULL",
@@ -2501,7 +2532,7 @@ async def get_client_audit_trail(
                 "full_name": client["full_name"],
                 "assigned_to": client["assigned_to"],
             },
-            "audit_trail": trail,
+            "audit_trail": [_client_audit_entry_for_response(entry) for entry in trail],
             "total_entries": len(trail),
         }
 
