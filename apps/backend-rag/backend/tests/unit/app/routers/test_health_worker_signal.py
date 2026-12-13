@@ -2,8 +2,10 @@
 
 Worker states: S1 search service missing after start-up, S2 start-up flag still
 False, S3 cached orchestrator whose vector tool has no retriever. The api reads
-the worker's /health/ready, so every failure there carries a reason code and a
-warm-up in time is the only 503 without one.
+the worker's /health/ready, so every failure there carries a reason code. A 503
+without a reason is either a warm-up in time (startup_complete false, read by the
+api as ok/starting) or a critical flag missing after start-up (read as
+unhealthy/not_ready).
 """
 
 from __future__ import annotations
@@ -26,11 +28,13 @@ from backend.app.setup.exception_handlers import http_exception_handler
 
 @pytest.fixture(autouse=True)
 def _reset():
+    saved_lock = health_mod._rag_worker_lock
     orchestrator_deps._agentic_rag_orchestrator = None
     health_mod._rag_worker_cache = None
     yield
     orchestrator_deps._agentic_rag_orchestrator = None
     health_mod._rag_worker_cache = None
+    health_mod._rag_worker_lock = saved_lock
 
 
 def _make(mode: str, **state) -> tuple[FastAPI, TestClient]:
@@ -323,7 +327,7 @@ def test_api_concurrent_callers_share_one_request(monkeypatch) -> None:
         return READY
 
     async def run():
-        health_mod._rag_worker_lock = asyncio.Lock()
+        monkeypatch.setattr(health_mod, "_rag_worker_lock", asyncio.Lock())
         with patch.object(health_mod, "_fetch_rag_worker_ready", AsyncMock(side_effect=slow)) as s:
             views = await asyncio.gather(*(health_mod._rag_worker_view() for _ in range(5)))
             return s.await_count, views
@@ -335,15 +339,82 @@ def test_api_concurrent_callers_share_one_request(monkeypatch) -> None:
 
 def test_api_hard_timeout_is_unreachable(monkeypatch) -> None:
     monkeypatch.setattr(health_mod, "_RAG_WORKER_TIMEOUT_S", 0.05)
-    _, client = _api(monkeypatch)
 
-    async def hang():
+    async def late_ready():
         await asyncio.sleep(5)
+        return READY
 
-    with patch.object(health_mod, "_fetch_rag_worker_ready", hang):
-        r = client.get("/health")
-    assert r.status_code == 200
-    assert r.json()["rag_worker"]["status"] == "unreachable"
+    async def run():
+        with patch.object(health_mod, "_fetch_rag_worker_ready", late_ready):
+            started = time.monotonic()
+            view = await health_mod._rag_worker_view()
+            return view, time.monotonic() - started
+
+    monkeypatch.setenv("RAG_WORKER_URL", "http://worker.test:8080")
+    view, elapsed = asyncio.run(run())
+    assert view == {"status": "unreachable", "message": "TimeoutError"}
+    assert elapsed < 2.0
+
+
+def test_api_failures_are_cached(monkeypatch) -> None:
+    _, client = _api(monkeypatch)
+    with _stub_worker(httpx.ConnectError("x")) as stub:
+        first = client.get("/health").json()["rag_worker"]
+        second = client.get("/health").json()["rag_worker"]
+        assert stub.await_count == 1
+        assert first == second == {"status": "unreachable", "message": "ConnectError"}
+        health_mod._rag_worker_cache = (0.0, health_mod._rag_worker_cache[1])  # expired
+        client.get("/health")
+        assert stub.await_count == 2
+
+
+def test_api_cancelled_read_is_not_cached_and_frees_the_lock(monkeypatch) -> None:
+    monkeypatch.setenv("RAG_WORKER_URL", "http://worker.test:8080")
+    calls = 0
+
+    async def run():
+        nonlocal calls
+        monkeypatch.setattr(health_mod, "_rag_worker_lock", asyncio.Lock())
+        first_started = asyncio.Event()
+
+        async def fetch():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                first_started.set()
+                await asyncio.Event().wait()  # hangs until cancelled
+            return READY
+
+        with patch.object(health_mod, "_fetch_rag_worker_ready", fetch):
+            first = asyncio.create_task(health_mod._rag_worker_view())
+            await first_started.wait()
+            second = asyncio.create_task(health_mod._rag_worker_view())
+            for _ in range(5):  # let the second caller reach the lock
+                await asyncio.sleep(0)
+            assert health_mod._rag_worker_lock.locked() and calls == 1
+            first.cancel()
+            second_view = await asyncio.wait_for(second, timeout=5)
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            return first, second_view, health_mod._rag_worker_lock.locked()
+
+    first, second_view, locked = asyncio.run(run())
+    assert first.cancelled()
+    assert calls == 2
+    assert second_view == {"status": "healthy", "message": "ready"}
+    assert locked is False
+
+
+def test_light_process_ignores_a_blind_orchestrator(monkeypatch) -> None:
+    _, client = _api(monkeypatch)
+    client.app.state.db_pool = SimpleNamespace()
+    orchestrator_deps._agentic_rag_orchestrator = _blind_orchestrator(None)
+    assert health_mod._check_worker_defect(client.app) is None
+    with _stub_worker(READY):
+        h = client.get("/health")
+        ready = client.get("/health/ready")
+    assert h.status_code == 200 and h.json()["status"] == "healthy"
+    assert ready.status_code == 200
 
 
 def test_api_status_and_ready_unaffected_by_bad_worker(monkeypatch) -> None:
