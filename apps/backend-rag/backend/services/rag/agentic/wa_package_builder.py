@@ -45,6 +45,7 @@ import copy
 import hashlib
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -548,6 +549,65 @@ def _package_hash(
     return hashlib.sha256(_canonical_wire(payload).encode("utf-8")).hexdigest()
 
 
+# This is a search hint only. Never use a previous turn as evidence, a
+# price lookup, or a replacement for the question sent to the support judge.
+_FOLLOW_UPS = frozenset(
+    {
+        "e quali documenti servono",
+        "quali documenti servono",
+        "che documenti servono",
+        "quanto tempo ci vuole",
+        "e quanto tempo ci vuole",
+        "quanto ci vuole",
+        "how long does that take",
+        "how long does it take",
+        "what documents do i need",
+        "what documents are required",
+        "and what documents do i need",
+        "syaratnya apa",
+        "apa saja syaratnya",
+        "dokumen apa saja yang diperlukan",
+        "berapa lama prosesnya",
+        "berapa lama",
+    }
+)
+_SEARCH_TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
+# A comparison may mention a second product outside the planner's vocabulary.
+_ALTERNATIVE = re.compile(r"\b(?:or|atau|oppure|o|vs|versus|instead|invece|bukan)\b", re.I)
+
+
+def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
+    """Resolve a standalone documents or duration question for search only.
+
+    Require the same single named topic on both sides of the immediately
+    preceding exchange. Only a fixed service label can leave that exchange.
+    Never search with arbitrary history text, even before DLP runs.
+    """
+    if len(history) < 2 or len(query) > 80:
+        return query
+    phrase = " ".join(query.casefold().split()).rstrip("?! .")
+    if phrase not in _FOLLOW_UPS or has_pricing_intent(query):
+        return query
+
+    topic = None
+    for turn, role in zip(history[-2:], ("user", "assistant"), strict=True):
+        if not isinstance(turn, dict) or turn.get("role") != role:
+            return query
+        text = turn.get("content")
+        if not isinstance(text, str) or len(text) > _MAX_HISTORY_CONTENT_CHARS:
+            return query
+        if _ALTERNATIVE.search(text):
+            return query
+        entities = QueryPlanner().plan(text).entities
+        if len(entities) != 1:
+            return query
+        label = entities[0].name.upper()
+        if label not in _SEARCH_TOPICS or (topic and topic != label):
+            return query
+        topic = label
+    return f"{topic} {query}"
+
+
 def effective_domain(query: str, plan: QueryPlan) -> QueryDomain:
     """The domain this pipeline actually treats `query` as.
 
@@ -656,14 +716,15 @@ async def build_context_package(
             distinct redacted values) — fail-closed, never a partially
             redacted package (spec G-P3 rule 7).
     """
-    plan = QueryPlanner().plan(query)
-
     if match_greeting(query) is not None:
         raise PackageUnbuildable(reason="greeting_domain")
     if match_human_request(query) is not None:
         raise PackageUnbuildable(reason="human_handoff_domain")
     if match_identity_question(query) is not None:
         raise PackageUnbuildable(reason="identity_domain")
+    user_query = query
+    query = retrieval_query(user_query, history)
+    plan = QueryPlanner().plan(query)
     corrected_domain = effective_domain(query, plan)
     if corrected_domain != plan.domain:
         # The planner called this GREETING (empty collections by design —
@@ -721,8 +782,8 @@ async def build_context_package(
     chunks = _cap_chunks(chunks)
 
     pricing_block: dict[str, Any] | None = None
-    if has_pricing_intent(query):
-        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(query))
+    if has_pricing_intent(user_query):
+        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(user_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
         # for one of the eight slots. Added before the cap it would be the
@@ -731,7 +792,7 @@ async def build_context_package(
         # chunk on pricing turns only, already length-capped by the helper.
         _append_pricing_evidence_chunk(chunks, pricing_block)
 
-    payload_history = _sanitize_history(history, query)
+    payload_history = _sanitize_history(history, user_query)
 
     # G-P3 DLP gate — runs AFTER chunks are capped and history sanitized,
     # BEFORE evidence_inputs/package_hash are computed: everything hashed
@@ -792,7 +853,7 @@ async def build_context_package(
     #     whenever it must abstain (a real NOT_SUPPORTED/UNKNOWN verdict
     #     from the broker, or a package with no visible question) without
     #     ever recomputing the scorer itself.
-    abstain_policy = build_abstain_policy(query)
+    abstain_policy = build_abstain_policy(user_query)
     scorer_sources = [
         {
             "score": chunk["score"],
@@ -805,13 +866,13 @@ async def build_context_package(
     evidence_score = calculate_evidence_score(
         sources=scorer_sources,
         context_gathered=scorer_context,
-        query=query,
+        query=user_query,
         support=None,
     )
     evidence_score_unsupported = calculate_evidence_score(
         sources=scorer_sources,
         context_gathered=scorer_context,
-        query=query,
+        query=user_query,
         support=SupportVerdict.NOT_SUPPORTED,
     )
     evidence_inputs: dict[str, Any] = {
