@@ -47,7 +47,7 @@ async def unsubscribe(
     try:
         count = await repo.unsubscribe_by_token(token)
     except (asyncpg.PostgresError, asyncpg.InterfaceError):
-        logger.exception("funnel_email.unsub: DB error token=%s", token[:8])
+        logger.exception("funnel_email.unsub: DB error")  # no token: it is a capability
         count = 0
     del count  # one identical page whether or not the token matched
     return HTMLResponse(_UNSUB_HTML)

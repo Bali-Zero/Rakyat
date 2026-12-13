@@ -545,6 +545,53 @@ class TestFunnelEmailUnsubscribeIsPublic:
             assert self.TOKEN not in record.getMessage()
             assert self.TOKEN not in str(getattr(record, "endpoint", ""))
 
+    KBLI_TOKEN = "kbli" + "x" * 24  # 28 chars; "kbli" triggers the KBLI diagnostic log
+
+    def test_a_token_containing_kbli_is_never_logged(self, monkeypatch, caplog):
+        import logging
+
+        client = self._client(monkeypatch, 1)
+        path = f"/api/funnel_email/unsubscribe/{self.KBLI_TOKEN}"
+        with caplog.at_level(logging.DEBUG):
+            assert client.get(path).status_code == 200
+        backend_records = [r for r in caplog.records if r.name.startswith("backend")]
+        assert any("KBLI endpoint check" in r.getMessage() for r in backend_records)
+        for record in backend_records:
+            assert self.KBLI_TOKEN not in record.getMessage()
+            assert all(self.KBLI_TOKEN not in str(v) for v in vars(record).values())
+
+    def test_a_database_error_logs_no_part_of_the_token(self, monkeypatch, caplog):
+        import logging
+
+        import asyncpg
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from backend.app.dependencies import get_database_pool
+        from backend.app.routers import funnel_email
+        from backend.middleware.hybrid_auth import HybridAuthMiddleware
+
+        class _BrokenRepo:
+            def __init__(self, pool):
+                pass
+
+            async def unsubscribe_by_token(self, token):
+                raise asyncpg.PostgresError("synthetic")
+
+        monkeypatch.setattr(funnel_email, "EmailSubscriptionRepository", _BrokenRepo)
+        app = FastAPI()
+        app.include_router(funnel_email.router)
+        app.dependency_overrides[get_database_pool] = lambda: object()
+        app.add_middleware(HybridAuthMiddleware)
+        client = TestClient(app, raise_server_exceptions=False)
+        with caplog.at_level(logging.DEBUG):
+            resp = client.get(f"/api/funnel_email/unsubscribe/{self.KBLI_TOKEN}")
+        assert resp.status_code == 200
+        backend_records = [r for r in caplog.records if r.name.startswith("backend")]
+        assert any("DB error" in r.getMessage() for r in backend_records)
+        for record in backend_records:
+            assert self.KBLI_TOKEN[:8] not in record.getMessage()
+
     def test_two_tokens_share_one_metric_label(self, monkeypatch):
         from backend.app.metrics import public_endpoint_access_total
 
