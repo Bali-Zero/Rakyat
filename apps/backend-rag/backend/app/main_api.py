@@ -80,9 +80,9 @@ async def _run_wa_outbox_scheduler(app: FastAPI, worker_id: int = 0) -> None:
     the 'api' process group — safe because wa_outbox_worker.process_outbox_once
     now holds a per-thread advisory lock across the whole claim→send lifetime
     (P3), so two workers can never process the same thread simultaneously even
-    when they claim different rows. `worker_id` is purely for log correlation.
-    Tight-loops while draining (status == 'sent'), backs off to
-    WA_OUTBOX_POLL_SECONDS when idle. Never crashes the app: per-tick exceptions
+    when they claim different rows. Each worker has its own local wakeup.
+    A committed webhook can interrupt an idle wait. Polling remains the
+    fallback for other processes, recovery and retries. Per-tick exceptions
     are logged and the loop continues after a backoff.
     """
     from backend.services.integrations.wa_outbox_worker import process_outbox_once
@@ -90,11 +90,24 @@ async def _run_wa_outbox_scheduler(app: FastAPI, worker_id: int = 0) -> None:
 
     interval = float(os.getenv("WA_OUTBOX_POLL_SECONDS", "3"))
     pool = app.state.db_pool
+    wakeups = getattr(app.state, "_wa_outbox_wakeups", ())
+    wakeup = wakeups[worker_id] if wakeups else None
     bot_generate_fn = _make_wa_bot_generate(app)
     logger.info("✅ WA outbox scheduler started (worker=%d poll=%ss)", worker_id, interval)
     while True:
         try:
+            # Clear before polling so an enqueue during the query is visible
+            # even when the query returns an empty queue.
+            if wakeup is not None:
+                wakeup.clear()
             status = await process_outbox_once(pool, whatsapp_service, bot_generate_fn)
+            if status == "idle" and wakeup is not None:
+                try:
+                    async with asyncio.timeout(interval):
+                        await wakeup.wait()
+                except TimeoutError:
+                    pass
+                continue
             # Drain fast while sending, but always yield the loop (sleep(0)
             # would not starve asyncio, but a tiny throttle is safer under a
             # full queue per panel 2026-06-04). Back off fully when idle.
@@ -980,6 +993,7 @@ async def lifespan_light(app: FastAPI):
                 )
             elif getattr(app.state, "db_pool", None) is not None:
                 worker_count = _wa_outbox_worker_count()
+                app.state._wa_outbox_wakeups = tuple(asyncio.Event() for _ in range(worker_count))
                 app.state._wa_outbox_scheduler_tasks = [
                     asyncio.create_task(_run_wa_outbox_scheduler(app, worker_id=i))
                     for i in range(worker_count)
