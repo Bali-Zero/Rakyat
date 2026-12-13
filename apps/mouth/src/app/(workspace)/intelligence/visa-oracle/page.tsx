@@ -108,7 +108,12 @@ export default function VisaOraclePage() {
     () => filteredAndSortedItems.filter((i) => selectedItems.has(i.id)),
     [filteredAndSortedItems, selectedItems],
   );
-  const hiddenSelected = selectedItems.size - bulkTargets.length;
+  // Selected ids that are still in the queue (a row that left it is not counted).
+  const liveSelected = useMemo(
+    () => items.filter((i) => selectedItems.has(i.id)),
+    [items, selectedItems],
+  );
+  const hiddenSelected = liveSelected.length - bulkTargets.length;
 
   useEffect(() => {
     logger.componentMount("VisaOraclePage");
@@ -227,6 +232,7 @@ export default function VisaOraclePage() {
         "Item has been ingested into visa_oracle collection successfully.",
       );
       setItems((prev) => prev.filter((i) => i.id !== id));
+      dropSelection(new Set([id]));
       if (previewId === id) {
         setPreviewId(null);
         setPreviewContent("");
@@ -456,6 +462,7 @@ export default function VisaOraclePage() {
       await intelligenceApi.rejectItem("visa", id);
       toast.success("Update rejected", "Item has been archived as rejected.");
       setItems((prev) => prev.filter((i) => i.id !== id));
+      dropSelection(new Set([id]));
       if (previewId === id) {
         setPreviewId(null);
         setPreviewContent("");
@@ -608,7 +615,7 @@ export default function VisaOraclePage() {
             }{" "}
             updated
           </span>
-          {selectedItems.size > 0 && (
+          {liveSelected.length > 0 && (
             <>
               <div
                 className="h-3 w-px"
@@ -729,7 +736,7 @@ export default function VisaOraclePage() {
         </Select>
 
         {/* Bulk actions inline */}
-        {selectedItems.size > 0 && (
+        {liveSelected.length > 0 && (
           <div className="flex gap-2 ml-auto">
             <button
               onClick={toggleSelectAll}

@@ -250,3 +250,136 @@ describe("Visa Oracle detection kinds and empty filters", () => {
     expect(screen.getByText("Alpha notice")).toBeInTheDocument();
   });
 });
+
+describe("Visa Oracle selection and bulk outcomes", () => {
+  it("leaves no stale selection after a single approve", async () => {
+    await open(THREE);
+    await pick("Alpha notice");
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    const approve = screen.getAllByRole("button", { name: /^Approve/ });
+    // the per-row Approve buttons are the ones without a count
+    await userEvent.click(
+      approve.find((b) => !/\(\d+\)/.test(b.textContent ?? ""))!,
+    );
+    await act(async () => confirmAction().onClick());
+
+    expect(intelligenceApi.approveItem).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/hidden by the filter/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/selected/i)).not.toBeInTheDocument();
+  });
+
+  it("leaves no stale selection after a refresh that drops the selected row", async () => {
+    await open(THREE);
+    await pick("Alpha notice");
+    vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
+      items: THREE.slice(1),
+      count: 2,
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() =>
+      expect(screen.queryByText("Alpha notice")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/hidden by the filter/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/selected/i)).not.toBeInTheDocument();
+  });
+
+  it("does not count a refreshed-away row as hidden while another row is selected", async () => {
+    await open(THREE);
+    await pick("Alpha notice", "Beta notice");
+    vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
+      items: THREE.slice(1),
+      count: 2,
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() =>
+      expect(screen.queryByText("Alpha notice")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(screen.queryByText(/hidden by the filter/i)).not.toBeInTheDocument();
+  });
+
+  it("an approved row that is listed again does not come back selected", async () => {
+    await open(THREE);
+    await pick("Alpha notice");
+    const rowApprove = screen
+      .getAllByRole("button", { name: /^Approve/ })
+      .find((b) => !/\(\d+\)/.test(b.textContent ?? ""))!;
+    await userEvent.click(rowApprove);
+    await act(async () => confirmAction().onClick());
+    vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
+      items: THREE,
+      count: 3,
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Alpha notice")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/selected/i)).not.toBeInTheDocument();
+  });
+
+  it("a mixed bulk approve is an error toast and keeps the failed row selected", async () => {
+    vi.mocked(intelligenceApi.approveItem)
+      .mockResolvedValueOnce({ success: true, message: "ok", id: "v-a" })
+      .mockRejectedValueOnce(new Error("boom"));
+    await open(THREE);
+    await pick("Alpha notice", "Beta notice");
+    await userEvent.click(
+      screen.getByRole("button", { name: /Approve \(2\)/ }),
+    );
+    await act(async () => confirmAction().onClick());
+
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk approval partly failed",
+      "1 approved, 1 failed.",
+    );
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+  });
+
+  it("an all-succeeded bulk approve is a success toast", async () => {
+    await open(THREE);
+    await pick("Alpha notice", "Beta notice");
+    await userEvent.click(
+      screen.getByRole("button", { name: /Approve \(2\)/ }),
+    );
+    await act(async () => confirmAction().onClick());
+
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).toHaveBeenCalledWith(
+      "Bulk approval completed",
+      "2 approved, 0 failed.",
+    );
+  });
+
+  it("an all-failed bulk reject is an error toast and keeps the rows selected", async () => {
+    vi.mocked(intelligenceApi.rejectItem).mockRejectedValue(new Error("boom"));
+    await open(THREE);
+    await pick("Alpha notice", "Beta notice");
+    await userEvent.click(screen.getByRole("button", { name: /Reject \(2\)/ }));
+    await act(async () => confirmAction().onClick());
+
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk rejection failed",
+      "0 rejected, 2 failed.",
+    );
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+  });
+
+  it("Deselect All with a search active leaves hidden selections alone", async () => {
+    await open(THREE);
+    await pick("Alpha notice", "Gamma update");
+    await search("Gamma");
+    await userEvent.click(screen.getByRole("button", { name: /Deselect All/ }));
+    await userEvent.clear(screen.getByLabelText("Search visa oracle"));
+
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Select Gamma update" }),
+    ).toBeInTheDocument();
+    // Alpha is still the selected one: Select All is offered, not Deselect All
+    expect(
+      screen.getByRole("button", { name: /Select All/ }),
+    ).toBeInTheDocument();
+  });
+});
