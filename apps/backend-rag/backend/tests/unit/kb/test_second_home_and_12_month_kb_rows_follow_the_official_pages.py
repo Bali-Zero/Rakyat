@@ -2,7 +2,8 @@
 
 The E33 family is capped at ten cumulative years.  E33A/B/C let the applicant
 choose five or ten years from Tanda Masuk, while the pages do not state an
-extension length.  D12 and C22 are 180 + 180 days, not 365 days.
+extension length. E32D is a one-year repatriation visa with no stated total
+cap. D12 and C22 are 180 + 180 days, not 365 days.
 """
 
 from __future__ import annotations
@@ -43,7 +44,9 @@ E33_PAGES = {
     "E33A": "1bedd93f-20261013T231104Z.txt",
     "E33B": "d276549e-20261013T231104Z.txt",
     "E33C": "8712f82e-20261013T231105Z.txt",
+    "E33E": "a5785df8-20261013T231105Z.txt",
 }
+VISA_VALIDITY = "Masa berlaku visa adalah 90 hari sejak diterbitkan"
 TEN_YEAR_TOTAL = (
     "Izin Tinggal ini dapat diperpanjang dengan ketentuan keseluruhan Izin Tinggal "
     "di Wilayah Indonesia tidak lebih dari 10 (sepuluh) tahun"
@@ -61,7 +64,13 @@ EXPECTED_TIERED_INITIAL_STAY = "5 or 10 years from Tanda Masuk (date of entry), 
 def test_saved_e33_pages_still_state_the_official_stay_sentences(code):
     page = (PAGES / E33_PAGES[code]).read_text(encoding="utf-8")
     assert TEN_YEAR_TOTAL in page
-    assert (E33_INITIAL_STAY if code == "E33" else E33_TIERED_STAY) in page
+    assert (E33_INITIAL_STAY if code in ("E33", "E33E") else E33_TIERED_STAY) in page
+
+
+@pytest.mark.parametrize("code", E33_PAGES)
+def test_saved_e33_pages_still_state_the_ninety_day_visa_validity(code):
+    page = (PAGES / E33_PAGES[code]).read_text(encoding="utf-8")
+    assert VISA_VALIDITY in page
 
 
 @pytest.mark.parametrize("code", E33_PAGES)
@@ -80,6 +89,16 @@ def test_e33_rows_have_a_ten_year_total_and_no_zero_extension_length(code):
     assert "- **Max total stay (cumulative)**: 3650 days (10 years)" in stay_section
 
 
+@pytest.mark.parametrize("code", E33_PAGES)
+def test_e33_rows_render_the_ninety_day_entry_window_not_a_five_or_ten_year_one(code):
+    rule = ENRICH.RULES[code]
+    stay_section = ENRICH.build_stay_section(rule)
+
+    assert rule.visa_validity == "90 days from issuance"
+    assert "- **Visa validity (entry window)**: 90 days from issuance" in stay_section
+    assert "- **Visa validity (entry window)**: 5 or 10 years" not in stay_section
+
+
 @pytest.mark.parametrize("code", ("E33A", "E33B", "E33C"))
 def test_e33_tiered_rows_match_the_five_or_ten_year_choice(code):
     rule = ENRICH.RULES[code]
@@ -93,3 +112,23 @@ def test_e33_tiered_rows_match_the_five_or_ten_year_choice(code):
 @pytest.mark.parametrize("code", ("D12", "C22"))
 def test_twelve_month_rows_are_exactly_two_180_day_periods(code):
     assert ENRICH.RULES[code].max_total_days == 360
+
+
+def test_e32d_is_a_one_year_repatriation_stay_without_an_invented_total_cap():
+    # Official E32D page, retrieved 2026-12-14:
+    # https://www.imigrasi.go.id/wna/daftar-visa-indonesia/E32D
+    rule = ENRICH.RULES["E32D"]
+    metadata = ENRICH.build_metadata(
+        {"stay_extension_days": 0, "stay_max_total_days": 1825}, rule
+    )
+    stay_section = ENRICH.build_stay_section(rule)
+
+    assert rule.initial_days == 365
+    assert rule.extension_days is None
+    assert rule.max_total_days is None
+    assert rule.visa_validity == "90 days from issuance"
+    assert metadata["stay_initial_days"] == 365
+    assert metadata.get("stay_extension_days") != 0
+    assert metadata.get("stay_max_total_days") is None
+    assert "- **Max total stay (cumulative)**:" not in stay_section
+    assert "5 or 10 years" not in stay_section
