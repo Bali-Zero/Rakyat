@@ -106,7 +106,7 @@ function CompanyPracticeBody({
       )}
       {suggestions.length > 0 && (
         <div className="space-y-2 pt-1">
-          <h3 className={EYEBROW}>May still need</h3>
+          <h4 className={EYEBROW}>May still need</h4>
           <ServiceRows rows={suggestions} />
         </div>
       )}

@@ -661,6 +661,34 @@ describe("OverviewTab — company practices and suggestions", () => {
     expect(
       button.contains(screen.getByRole("link", { name: /Zz Practice A #201/ })),
     ).toBe(false);
+    const heading = screen.getByRole("heading", {
+      level: 3,
+      name: /^Zz Company A/,
+    });
+    expect(
+      heading.contains(
+        screen.getByRole("link", { name: /Zz Practice A #201/ }),
+      ),
+    ).toBe(false);
+  });
+
+  it("puts the suggestion label one level under its company", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        companySuggestionRows={[suggestion]}
+        needsViewerAction={false}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("heading", { level: 4, name: "May still need" }),
+    ).not.toHaveLength(0);
+    expect(
+      screen.queryByRole("heading", { level: 3, name: "May still need" }),
+    ).toBeNull();
   });
 
   // The page passes no suggestion row while the read is loading or after it
