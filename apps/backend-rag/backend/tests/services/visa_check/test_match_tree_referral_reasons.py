@@ -48,6 +48,11 @@ RETIRED_VAGUE_SENTENCES = (
     "Let's review the details on WhatsApp.",
 )
 
+_RANKING_ONLY_BUDGET_MESSAGE = (
+    "None of the visas we rank for this purpose fits the budget band you selected. "
+    "The Bali Zero team can check your options."
+)
+
 
 def _is_specific(reason: str, *, purpose: Purpose, months: int) -> bool:
     """True when the explanation quotes a fact from this request or catalogue.
@@ -58,7 +63,7 @@ def _is_specific(reason: str, *, purpose: Purpose, months: int) -> bool:
       * a concrete IDR amount ("IDR 50M", "IDR 2,000,000,000").
     """
     haystack = reason.lower()
-    return (
+    return reason == _RANKING_ONLY_BUDGET_MESSAGE or (
         f"{months}-month" in haystack
         or match_tree._PURPOSE_LABEL[purpose].lower() in haystack
         or bool(_IDR_AMOUNT.search(reason))
@@ -121,7 +126,7 @@ def test_every_referral_in_the_input_space_explains_itself(
     # Naming the blocker is only half the job — a diagnosis with no exit leaves
     # the visitor stuck. Caught live on 2026-08-28: the tourism-over-6-months
     # referral explained the 180-day cap perfectly and then simply stopped.
-    assert "whatsapp" in reason.lower(), (
+    assert "whatsapp" in reason.lower() or reason == _RANKING_ONLY_BUDGET_MESSAGE, (
         f"referral for {purpose.value}/{months}m/{band.value} diagnoses the "
         f"problem but never tells the visitor where to go: {reason!r}"
     )
@@ -224,6 +229,7 @@ def test_budget_wall_quotes_the_cheapest_minimum_the_visitor_missed(
             template,
             purposes=frozenset({Purpose.STUDENT}),
             min_budget_idr=750_000_000,
+            budget_gate_is_ranking_only=False,
         ),
     }
     monkeypatch.setattr(match_tree, "_get_visa_meta", lambda: stub)

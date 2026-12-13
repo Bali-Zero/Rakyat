@@ -874,6 +874,11 @@ def _explain_empty_ranking(purpose: Purpose, months: int, band: BudgetBand) -> s
         # `_budget_fits` returns True whenever `min_budget_idr is None`, so if
         # nothing fit then every tagged visa carries a minimum — `min()` below
         # can never run over an empty sequence.
+        if all(meta.budget_gate_is_ranking_only for meta in tagged):
+            return (
+                "None of the visas we rank for this purpose fits the budget band you "
+                "selected. The Bali Zero team can check your options."
+            )
         cheapest = min(meta.min_budget_idr for meta in tagged if meta.min_budget_idr is not None)
         return (
             f"Every {_PURPOSE_LABEL[purpose]} visa we rank carries a minimum-budget "

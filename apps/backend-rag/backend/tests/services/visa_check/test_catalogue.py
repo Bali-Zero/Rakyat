@@ -256,6 +256,24 @@ class TestE33Notes:
 class TestNormativeCatalogueAlignment:
     """Surgical fixes for P19, P20, P21, and C7 visit-visa rules."""
 
+    def test_d2_extensions_match_rulepack_prod_037(self):
+        pack_path = PACKS_DIR / "rulepack-prod-037.signed.json"
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        product = _find_dict(pack["payload"], lambda d: d.get("product_code") == "D2")
+        assert product is not None, "D2 product missing from rulepack-prod-037"
+        extension_policy = product["extension_policy"]
+        assert extension_policy == {
+            "allowed": True,
+            "days_per_extension": 60,
+            "maximum_extensions": 2,
+            "reason_code": None,
+            "status": "VERIFIED",
+        }
+        assert VISA_META[VisaType.D2].extensions == (
+            extension_policy["maximum_extensions"],
+            extension_policy["days_per_extension"],
+        )
+
     def test_visit_visas_forbid_work_remote(self):
         for vt in (VisaType.C1, VisaType.C2, VisaType.D2):
             assert Purpose.WORK_REMOTE not in VISA_META[vt].purposes, (
