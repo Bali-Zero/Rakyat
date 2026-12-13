@@ -1441,8 +1441,12 @@ class TestPriceListCountsAsEvidence:
         assert package.evidence_inputs["abstain"] is False
 
     @pytest.mark.asyncio
-    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(self) -> None:
-        query = "berapa harga PT PMA"
+    @pytest.mark.parametrize(
+        "query", ["berapa harga PT PMA", "Quanto chiede Bali Zero per aprire una PT PMA?"]
+    )
+    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(
+        self, query: str
+    ) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(

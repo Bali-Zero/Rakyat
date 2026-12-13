@@ -51,6 +51,16 @@ _PRICE_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# An Italian client may ask what the firm charges without using a price noun.
+# Require a direct question or a request for that information, a provider and
+# a service. Bare "chiede" asks for many things, including documents.
+_ITALIAN_SERVICE_QUOTE_RE = re.compile(
+    r"(?:^|[.,;:!?]|\b(?:e|sapere|dirmi|dirci))\s*"
+    r"quanto\s+(?:(?:mi|ci)\s+)?(?:chiede\s+bali\s*zero|chiedete)\s+per\s+"
+    r"(?!(?:iscritto|legge|favore|conto|quale|quanto)\b)\w",
+    re.IGNORECASE,
+)
+
 # `berapa` alone is the weak link in the list above, and the only term there
 # that is not about money in its own language: in Indonesian it is the bare
 # interrogative "how many / how much", so "berapa lama" is "how LONG" and
@@ -98,4 +108,7 @@ def has_pricing_intent(query: str) -> bool:
         return False
     # Strip the non-monetary `berapa <unit>` phrases BEFORE the search, so what
     # remains is judged normally: this removes a phrase, never a sentence.
-    return bool(_PRICE_INTENT_RE.search(_NON_PRICE_BERAPA_RE.sub(" ", query)))
+    return bool(
+        _PRICE_INTENT_RE.search(_NON_PRICE_BERAPA_RE.sub(" ", query))
+        or _ITALIAN_SERVICE_QUOTE_RE.search(query)
+    )

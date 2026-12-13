@@ -93,3 +93,36 @@ class TestBerapaIsNotAlwaysAboutMoney:
     )
     def test_innocence_a_real_price_question_still_matches(self, query: str) -> None:
         assert has_pricing_intent(query) is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto chiede Bali Zero per costituire una PT PMA?",
+        "Ho un locale a Bali, quanto mi chiede Bali Zero per il KITAS?",
+        "Vorrei sapere quanto ci chiede BaliZero per la consulenza.",
+        "Puoi dirmi quanto chiede BALI   ZERO per un visto?",
+        "Quanto chiedete per rinnovare il permesso?",
+        "E quanto mi chiedete per il servizio annuale?",
+    ],
+)
+def test_italian_service_quote(query: str) -> None:
+    assert has_pricing_intent(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto tempo chiede Bali Zero per il permesso?",
+        "Che documenti chiede Bali Zero per una PT PMA?",
+        "Quanto chiede il proprietario per il locale?",
+        "Ogni quanto chiede Bali Zero per iscritto i documenti?",
+        "Da quanto chiedete per iscritto la conferma?",
+        "Quanto chiede Bali Zero per iscritto?",
+        "Quanto chiede Bali Zero per legge come capitale minimo?",
+        "Quanto chiede Bali Zero per",
+        "Quanto chiede Bali Zero perizia tecnica?",
+    ],
+)
+def test_other_requests_do_not_count_as_italian_quotes(query: str) -> None:
+    assert not has_pricing_intent(query)
