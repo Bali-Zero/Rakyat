@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api/error-handler";
 import {
   cleanup,
   render,
@@ -88,6 +89,7 @@ describe("ReviewPage approve (decide)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     detailBody = DETAIL;
     approveImpl = async () => ({
       proposal_id: 1,
@@ -363,9 +365,9 @@ describe("ReviewPage approve (decide)", () => {
     await reopenAndApproveToFirstClient();
   });
 
-  it("(j) a page reload (sessionStorage) does not lose the created client", async () => {
+  it("(j) a page reload (localStorage) does not lose the created client", async () => {
     await createThenLeaseExpires();
-    expect(window.sessionStorage.getItem("review:created-client:1")).toBe(
+    expect(window.localStorage.getItem("review:created-client:1")).toBe(
       JSON.stringify({ client_id: 999, full_name: "New Client" }),
     );
     cleanup();
@@ -385,5 +387,161 @@ describe("ReviewPage approve (decide)", () => {
       String(c[0]).endsWith("/approve"),
     )!;
     expect(call[2]).toBeGreaterThanOrEqual(120_000);
+  });
+
+  it("(D1) a second tab (fresh render sharing only localStorage) reuses the created client", async () => {
+    await createThenLeaseExpires();
+    window.sessionStorage.clear(); // a new tab has its own sessionStorage
+    cleanup();
+    await reopenAfterReload();
+  });
+
+  it("(D1b) after closeDetail, a fresh render in a new tab still reuses it", async () => {
+    await createThenLeaseExpires();
+    fireEvent.click(screen.getByRole("button", { name: "✕" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    window.sessionStorage.clear();
+    cleanup();
+    await reopenAfterReload();
+  });
+
+  async function openNoCandidateAndCreate() {
+    detailBody = NO_CANDIDATE_DETAIL;
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "➕ Create new client + file this document",
+      }),
+    );
+  }
+  const CREATE_NAME = "➕ Create new client + file this document";
+  const UNKNOWN_SENTENCE =
+    /The client may have been created\. Search for them in the client picker before creating a new one\./;
+
+  it("(F1b) a timeout on create invites no retry, disables create (also in a fresh render), and picking a client lets Approve proceed", async () => {
+    createClientMock.mockRejectedValue(new Error("Request timeout"));
+    await openNoCandidateAndCreate();
+    expect(await screen.findByText(UNKNOWN_SENTENCE)).toBeVisible();
+    expect(screen.queryByText(/Please retry/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeDisabled();
+    expect(
+      window.localStorage.getItem("review:create-unknown:1"),
+    ).not.toBeNull();
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    window.sessionStorage.clear();
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    expect(await screen.findByText(UNKNOWN_SENTENCE)).toBeVisible();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeDisabled();
+
+    // Pick an existing client from the picker.
+    const baseGet = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (endpoint: string) => {
+      if (endpoint.startsWith("/api/intake/review/clients/search"))
+        return {
+          items: [{ client_id: 55, full_name: "Found Client", score: 1 }],
+        };
+      return baseGet(endpoint);
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText("Search client by name, phone or email…"),
+      { target: { value: "Found" } },
+    );
+    fireEvent.click(await screen.findByText("Found Client"));
+    expect(window.localStorage.getItem("review:create-unknown:1")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(approveCalls()[0].client_id).toBe(55);
+    expect(createClientMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(F1b) a 5xx on create is also an unknown outcome", async () => {
+    createClientMock.mockRejectedValue(new ApiError("boom", 503));
+    await openNoCandidateAndCreate();
+    expect(await screen.findByText(UNKNOWN_SENTENCE)).toBeVisible();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeDisabled();
+  });
+
+  it("(F1b) a clear 4xx refusal keeps the plain retry message and no marker", async () => {
+    createClientMock.mockRejectedValue(new ApiError("bad", 422));
+    await openNoCandidateAndCreate();
+    expect(
+      await screen.findByText("Could not create the client. Please retry."),
+    ).toBeVisible();
+    expect(screen.queryByText(UNKNOWN_SENTENCE)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("review:create-unknown:1")).toBeNull();
+    expect(screen.getByRole("button", { name: CREATE_NAME })).toBeEnabled();
+  });
+
+  it("(terminal) opening an already-terminal document drops both keys", async () => {
+    window.localStorage.setItem(
+      "review:created-client:1",
+      JSON.stringify({ client_id: 999, full_name: "New Client" }),
+    );
+    window.localStorage.setItem("review:create-unknown:1", "1");
+    detailBody = { ...DETAIL, status: "routed" };
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    await screen.findAllByText(/This proposal is .* — view only\./);
+    expect(window.localStorage.getItem("review:created-client:1")).toBeNull();
+    expect(window.localStorage.getItem("review:create-unknown:1")).toBeNull();
+  });
+
+  it.each([
+    ["D3 a 200 outcome blocked", { outcome: "blocked", dry_run: false }],
+    ["D4 a dry run", { outcome: "committed", dry_run: true }],
+  ])("(%s) keeps the created-client record", async (_n, resp) => {
+    approveImpl = async () => ({
+      proposal_id: 1,
+      status: "review_claimed",
+      ...resp,
+    });
+    createClientMock.mockResolvedValue({
+      id: 999,
+      full_name: "New Client",
+      assigned_to: "staff@example.test",
+    });
+    await openNoCandidateAndCreate();
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(window.localStorage.getItem("review:created-client:1")).toBe(
+      JSON.stringify({ client_id: 999, full_name: "New Client" }),
+    );
+  });
+
+  it("(D6) a record for another proposal id is never applied to this one", async () => {
+    window.localStorage.setItem(
+      "review:created-client:2",
+      JSON.stringify({ client_id: 999, full_name: "New Client" }),
+    );
+    window.localStorage.setItem("review:create-unknown:2", "1");
+    detailBody = NO_CANDIDATE_DETAIL;
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    expect(
+      await screen.findByRole("button", { name: CREATE_NAME }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText(/A client was already created/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(UNKNOWN_SENTENCE)).not.toBeInTheDocument();
   });
 });

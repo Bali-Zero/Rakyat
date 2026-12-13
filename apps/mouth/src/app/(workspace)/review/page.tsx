@@ -145,15 +145,22 @@ const DELIVERY_FAILED_STATUS = "committed_local_delivery_failed";
 const APPROVE_TIMEOUT_MS = 150_000;
 
 const CREATED_CLIENT_KEY = "review:created-client:";
+const CREATE_UNKNOWN_KEY = "review:create-unknown:";
+
+const CREATE_UNKNOWN_SENTENCE =
+  "The client may have been created. Search for them in the client picker before creating a new one.";
 
 /**
- * The client created for a document, kept per proposal_id for the life of the
- * tab (sessionStorage; only client_id and full_name), so closing/reopening the
- * document or reloading the page never leads to a second create for it.
+ * The client created for a document, kept per proposal_id in localStorage
+ * (shared by the tabs of this browser, survives closing; only client_id and
+ * full_name), so closing/reopening the document, a second tab or a reload never
+ * leads to a second create for it.
+ * Declared limit: another browser or another reviewer can still create a second
+ * client; that needs a backend idempotent create keyed by proposal (separate change).
  */
 function readCreatedClient(proposalId: number): EntityCandidate | null {
   try {
-    const raw = window.sessionStorage.getItem(CREATED_CLIENT_KEY + proposalId);
+    const raw = window.localStorage.getItem(CREATED_CLIENT_KEY + proposalId);
     if (!raw) return null;
     const v = JSON.parse(raw) as { client_id?: unknown; full_name?: unknown };
     if (typeof v.client_id !== "number") return null;
@@ -165,19 +172,37 @@ function readCreatedClient(proposalId: number): EntityCandidate | null {
     return null;
   }
 }
-function writeCreatedClient(proposalId: number, c: EntityCandidate) {
+/** false when storage is unavailable (the caller falls back to memory). */
+function writeCreatedClient(proposalId: number, c: EntityCandidate): boolean {
   try {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       CREATED_CLIENT_KEY + proposalId,
       JSON.stringify({ client_id: c.client_id, full_name: c.full_name }),
     );
+    return true;
   } catch {
-    /* storage unavailable: the in-memory map still covers this page life */
+    return false;
   }
 }
-function forgetCreatedClient(proposalId: number) {
+function storageRemove(key: string) {
   try {
-    window.sessionStorage.removeItem(CREATED_CLIENT_KEY + proposalId);
+    window.localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+function hasCreateUnknown(proposalId: number): boolean {
+  try {
+    return (
+      window.localStorage.getItem(CREATE_UNKNOWN_KEY + proposalId) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+function markCreateUnknown(proposalId: number) {
+  try {
+    window.localStorage.setItem(CREATE_UNKNOWN_KEY + proposalId, "1");
   } catch {
     /* ignore */
   }
@@ -435,23 +460,37 @@ export default function ReviewPage() {
   // The client created for the open document: a retry must file to it, never
   // create a second one.
   // Kept across close/reopen of the same document (map by proposal_id) and
-  // mirrored in sessionStorage; dropped only once the document is filed/rejected.
+  // mirrored in localStorage; dropped only once the document is filed/rejected.
   const createdClientsRef = useRef<Map<number, EntityCandidate>>(new Map());
   const getCreatedClient = useCallback((proposalId: number) => {
     return (
-      createdClientsRef.current.get(proposalId) ?? readCreatedClient(proposalId)
+      readCreatedClient(proposalId) ??
+      createdClientsRef.current.get(proposalId) ??
+      null
     );
   }, []);
   const rememberCreatedClient = useCallback(
     (proposalId: number, c: EntityCandidate) => {
-      createdClientsRef.current.set(proposalId, c);
-      writeCreatedClient(proposalId, c);
+      // Memory only as the fallback for unavailable storage: a stale in-memory
+      // copy must never outlive another tab's drop.
+      if (!writeCreatedClient(proposalId, c))
+        createdClientsRef.current.set(proposalId, c);
     },
     [],
   );
+  // A create that may or may not have reached the CRM (timeout, network, 5xx):
+  // the create button stays disabled for this document until it ends or the
+  // reviewer picks a client.
+  const [createUnknown, setCreateUnknown] = useState(false);
   const dropCreatedClient = useCallback((proposalId: number) => {
     createdClientsRef.current.delete(proposalId);
-    forgetCreatedClient(proposalId);
+    storageRemove(CREATED_CLIENT_KEY + proposalId);
+    storageRemove(CREATE_UNKNOWN_KEY + proposalId);
+    setCreateUnknown(false);
+  }, []);
+  const clearCreateUnknown = useCallback((proposalId: number) => {
+    storageRemove(CREATE_UNKNOWN_KEY + proposalId);
+    setCreateUnknown(false);
   }, []);
   // The open document already has a created client (shows the plain note).
   const [createdForDoc, setCreatedForDoc] = useState(false);
@@ -581,6 +620,8 @@ export default function ReviewPage() {
         let roReason: string | null = null;
         if (TERMINAL_STATUSES.has(d.status)) {
           roReason = `This proposal is ${terminalLabel(d.status)} — view only.`;
+          // The document ended elsewhere: its created-client record is spent.
+          dropCreatedClient(proposalId);
           // Prune the now-terminal row from the in-memory list. A proposal can
           // turn terminal because ANOTHER operator decided it while this page
           // was open — loadQueue() only re-runs after *our* own decide, so the
@@ -646,6 +687,7 @@ export default function ReviewPage() {
         const registrationNotice = kitasRegistrationNotice(d);
         const alreadyCreated = getCreatedClient(proposalId);
         setCreatedForDoc(alreadyCreated !== null);
+        setCreateUnknown(!alreadyCreated && hasCreateUnknown(proposalId));
         setShowCreateForm(
           !alreadyCreated &&
             !registrationNotice &&
@@ -693,7 +735,7 @@ export default function ReviewPage() {
         setBusy(null);
       }
     },
-    [categories, getCreatedClient],
+    [categories, getCreatedClient, dropCreatedClient],
   );
 
   useEffect(() => {
@@ -790,6 +832,7 @@ export default function ReviewPage() {
     setCreateForm({ full_name: "" });
     setWarnedCompany(null);
     setCreatedForDoc(false);
+    setCreateUnknown(false);
   }, [detail, claimToken]);
 
   const decide = useCallback(
@@ -959,10 +1002,12 @@ export default function ReviewPage() {
       );
       return;
     }
+    if (createUnknown && !getCreatedClient(detail.proposal_id)) return;
     setCreateBusy(true);
     setError(null);
     setNotice(null);
     setNoticeWarn(false);
+    let createAttempted = false;
     try {
       // A previous attempt already created the client for THIS document and
       // only the filing failed: file to it, never create a second one.
@@ -1003,6 +1048,7 @@ export default function ReviewPage() {
       if (warnedCompany !== null && warnedCompany === payload.company_name) {
         payload.allow_duplicate_company_name = true;
       }
+      createAttempted = true;
       const created = await api.crm.createClient(payload, user.email);
       const newClient: EntityCandidate = {
         client_id: created.id,
@@ -1032,6 +1078,22 @@ export default function ReviewPage() {
         setError(nameWarning);
         return;
       }
+      // No HTTP answer, a timeout or a 5xx: the client may already exist, so
+      // never invite a blind retry. A clear 4xx refusal keeps the plain message.
+      const unknownOutcome =
+        createAttempted &&
+        (!(e instanceof ApiError) || e.status === 0 || e.status >= 500);
+      if (unknownOutcome) {
+        markCreateUnknown(detail.proposal_id);
+        setCreateUnknown(true);
+        setError(null);
+        logger.error(
+          "review create-client outcome unknown",
+          { component: "ReviewPage", action: "createAndApprove" },
+          e instanceof Error ? e : new Error(String(e)),
+        );
+        return;
+      }
       setError("Could not create the client. Please retry.");
       logger.error(
         "review create-client failed",
@@ -1050,6 +1112,7 @@ export default function ReviewPage() {
     fieldEdits,
     getCreatedClient,
     rememberCreatedClient,
+    createUnknown,
   ]);
 
   // ── Destination summary (the "exact flow" line) ──────────────────────────
@@ -1668,6 +1731,11 @@ export default function ReviewPage() {
                         </label>
                       ))}
                     </div>
+                    {createUnknown && (
+                      <p role="status" className="text-sm">
+                        {CREATE_UNKNOWN_SENTENCE}
+                      </p>
+                    )}
                     {formNotice && (
                       <p role="status" className="text-sm">
                         {formNotice}
@@ -1677,6 +1745,7 @@ export default function ReviewPage() {
                       type="button"
                       disabled={
                         !!formNotice ||
+                        createUnknown ||
                         createBusy ||
                         busy === detail.proposal_id ||
                         !claimToken ||
@@ -1730,6 +1799,8 @@ export default function ReviewPage() {
                             name="client"
                             checked={selectedClient?.client_id === c.client_id}
                             onChange={() => {
+                              clearCreateUnknown(detail.proposal_id);
+                              if (createUnknown) setShowCreateForm(false);
                               setSelectedClient(c);
                               setSelectedPracticeId(
                                 detail.routing?.client_id === c.client_id &&
@@ -1794,6 +1865,8 @@ export default function ReviewPage() {
                             className="w-full px-2 py-1.5 text-left hover:opacity-80"
                             style={{ color: "var(--bz-text-1)" }}
                             onClick={() => {
+                              clearCreateUnknown(detail.proposal_id);
+                              if (createUnknown) setShowCreateForm(false);
                               setSelectedClient({
                                 client_id: r.client_id,
                                 full_name: r.full_name,
