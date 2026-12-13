@@ -28,16 +28,26 @@ _SERVICE_REFERENCE = re.compile(
     r"(?:what|how much) (?:would|does) (?:that|this)(?: service)? cost|"
     r"(?:charge|fee) (?:\w+ ){0,3}(?:for|to handle) (?:handling |just )?(?:that|this)"
     r"(?=$| (?:for|at|with|through|please)\b)|"
-    r"quanto (?:\w+ ){1,6}(?:quel|questo|il|questa|la|della) (?:vostro )?(?:servizio|pratica)|"
-    r"quanto (?:mi|ci) (?:verrebbe a costare|costa)(?: in tutto| se .{1,60})?$|"
-    r"(?:layanan|jasa|pengurusan)(?:nya| (?:itu|ini|tadi|yang tadi|pengurusannya))|"
+    r"quanto (?:\w+ ){1,6}(?:quel|questo|il|questa|la|della) (?:(?:tuo|vostro) )?(?:servizio|pratica)|"
+    r"quanto (?:mi|ci) (?:verrebbe a costare|costa|costerebbe)"
+    r"(?: in tutto| indicativamente| quindi| se .{1,60})?$|"
+    r"(?:(?:how much|what) (?:that would cost|would it cost to (?:go through you|"
+    r"(?:get|have) (?:you )?(?:handle )?(?:that|the application)(?: sorted| set up)?)|"
+    r"would it cost if you handled that for me)|"
+    r"(?:charge|cost) to (?:set that up|help with that|sort that out|handle (?:that|the) application)|"
+    r"your help with that would cost)$|"
+    r"(?:preventivo|quanto prendete|che cifra) (?:\w+ ){0,6}(?:questa|la) pratica|"
+    r"quanto (?:mi chiederesti per occupartene|spenderei)$|"
+    r"(?:urus|ngurus|pengurusan|jasa|pengurusannya) (?:\w+ ){0,5}(?:kena|habis) berapa|"
+    r"(?:kena|habis) berapa (?:\w+ ){0,4}(?:ngurus|pengurusannya|urus)\b|"
+    r"(?:layanan|jasa|pengurusan|urus)(?:nya| (?:itu|ini|tadi|yang tadi|pengurusannya))|"
     r"(?:berapa|total) (?:biayanya|harganya)|(?:biaya|harga|ongkos)(?: jasa)? pengurusannya|"
     r"biayanya (?:\w+ ){0,6}berapa|berapa biaya jasa untuk (?:\w+ ){0,6}tadi"
     r")\b"
 )
 _SERVICE_PRICE = re.compile(
-    r"\b(?:quanto (?:(?:mi|ci) )?(?:chiede(?:te|reste)?|verrebbe|costerebbe|pagherei)|"
-    r"berapa (?:ongkos|biayanya)|(?:biaya|harga|ongkos)nya berapa|jasanya kena berapa)\b",
+    r"\b(?:quanto (?:(?:mi|ci) )?(?:chiede(?:te|reste|resti)?|verrebbe a costare|costerebbe|pagherei|spenderei|prendete)|"
+    r"berapa (?:ongkos|biayanya)|(?:biaya|harga|ongkos)nya berapa|(?:kena|habis) berapa|che cifra)\b",
     re.I,
 )
 # An accounting question can contain a currency symbol or a reference to
@@ -110,12 +120,18 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     """Use explicit categories first and inherit only on a short price continuation."""
     normalized = " ".join(re.findall(r"[\w']+", query.casefold().replace("’", "'")))
     followup = _FOLLOWUP.fullmatch(normalized)
+    # Price cues introduced here must not turn a duration or count into
+    # a quote. Preserve any independent price question in the same turn.
+    reference_terms = re.sub(
+        r"\bberapa (?:lama|hari|minggu|bulan|tahun|orang|kali)\b", " ", normalized
+    )
     referring = (
         len(normalized) <= 140
-        and not re.search(r"[?!;.]\s*\w", query)
+        and not re.search(r"[?!;.]\s*\w", re.sub(r"^thanks[.!]\s*", "", query, flags=re.I))
         and _SERVICE_REFERENCE.search(normalized)
         and not _NEGATED.search(normalized)
         and not _PUBLIC_FEE.search(normalized)
+        and not re.search(r"\b(?:durare|durata|tempo|how long|berapa lama)\b", normalized)
         and not re.search(
             r"\b(?:instead|rather than|not that|not this|non quel|bukan yang)\b", normalized
         )
@@ -123,6 +139,10 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     terms = _NON_QUOTE.sub(" ", _PUBLIC_FEE.sub(" ", " ".join(query.split())))
     if (
         _BOOKKEEPING.search(query)
+        and (
+            not _SERVICE["business_setup"].search(query)
+            or re.search(r"\b(?:record|ledger|bookkeeping|registrare|mencatat)\b", query, re.I)
+        )
         and _AMOUNT.search(query)
         and not re.search(
             r"\b(?:visa|kitas|kitap|pt\s*pma|instalments?|installments?)\b", query, re.I
@@ -133,8 +153,15 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
         followup
         or has_pricing_intent(terms)
         or _EXTRA_PRICE_TERMS.search(terms)
-        or (referring and _SERVICE_PRICE.search(query))
+        or (referring and _SERVICE_PRICE.search(reference_terms))
         or re.search(r"\b(?:commercial quote|penawaran (?:komersial|resmi))\b", terms, re.I)
+        or (
+            re.search(
+                r"\bquanto (?:mi |ci )?chied(?:i|e|ete|esti|eresti|erete|erebbe|ereste) per\b",
+                reference_terms,
+            )
+            and any(matcher.search(query) for matcher in _SERVICE.values())
+        )
     ):
         return None
     for key, matcher in _SERVICE.items():
