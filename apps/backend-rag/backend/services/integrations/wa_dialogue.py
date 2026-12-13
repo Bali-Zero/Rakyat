@@ -348,13 +348,32 @@ def _pivot(text: str) -> tuple[str, str] | None:
     return None
 
 
+_OWN_INDEX = {
+    "investment": re.compile(r"\bE28A\b", re.I),
+    "work": re.compile(r"\bE23[A-Z]?\b", re.I),
+    "family": re.compile(r"\bE31[A-HJ]?\b", re.I),
+    "retirement": re.compile(r"\bE33[EF]\b", re.I),
+}
+# A caution about paperwork or confidence does not cancel a confirmed
+# request. Only treat a negative about the permit itself as a rejection.
+_NO_PERMIT = re.compile(
+    r"\b(?:non (?:hai bisogno|(?:ti )?serve|occorre|è necessario)|niente|senza|"
+    r"no|not|without|don['’]t need|do not need|bukan|tanpa|tidak (?:perlu|membutuhkan|memerlukan))"
+    r"\s+(?:(?:del|di|il|un|a|the)\s+){0,2}K?ITAS\b"
+    r"|\bK?ITAS[\s,.:?!*]+(?:non (?:è |ti |mi )?(?:necessario|richiesto|"
+    r"(?:serve|occorre)(?=\s*(?:$|[,.!?;:])))|"
+    r"is(?:n['’]t| not) (?:required|needed|necessary)|tidak (?:diperlukan|perlu))\b",
+    re.I,
+)
+
+
 def _changes_service(reply: str, purpose: str) -> bool:
     # Ignore the index belonging to an already selected category. An
     # unrelated code or a switch to a different service still ends it.
-    index = {"investment": r"\bE28A\b", "work": r"\bE23[A-Z]?\b"}.get(purpose)
-    checked = re.sub(index, "", reply, flags=re.I) if index else reply
+    checked = _OWN_INDEX[purpose].sub("", reply)
     return bool(
-        _SWITCH.search(reply)
+        _NO_PERMIT.search(reply)
+        or _SWITCH.search(reply)
         or _COMPARE.search(reply)
         or _OTHER.search(checked)
         or re.search(r"\b(?:oppure|o|atau|or)\b[^.!?;\n]{0,45}\b(?:PT\s+PMA|NPWP)\b", reply, re.I)
@@ -410,7 +429,7 @@ def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
         content = reply.partition("📜")[0].rstrip()
         offered = any(content.endswith(options[active[0]]) for options in _SUGGEST.values())
         if _changes_service(reply, active[1]) or (
-            not offered and (not re.search(r"\bKITAS\b", reply, re.I) or _negative(reply))
+            not offered and not re.search(r"\bK?ITAS\b", reply, re.I)
         ):
             active = None
     return active

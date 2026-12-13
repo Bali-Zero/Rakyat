@@ -552,6 +552,64 @@ def test_old_abstention_is_recoverable_but_unrelated_exchanges_end_the_topic():
     assert resolve_turn(q, _pair("investimento", "Investor KITAS")) == (None, q)
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Qual o investimento mínimo para o KITAS de investidor?",
+        "Quero fazer um investimento em Bali",
+    ],
+)
+def test_investment_alone_does_not_force_portuguese_into_italian(query):
+    from backend.services.rag.agentic.query_helpers import detect_query_language
+
+    assert detect_query_language(query) != "ITALIAN"
+
+
+@pytest.mark.parametrize(
+    "selection,reply,expected",
+    [
+        ("investimento", "Per l'ITAS E28A, hai già lo sponsor?", "investimento"),
+        ("investimento", "Per il KITAS E28A non serve inviare documenti qui.", "investimento"),
+        ("famiglia", "Per il KITAS E31A occorrono verifiche.", "famiglia"),
+        ("famiglia", "Per il KITAS E31B occorrono verifiche.", "famiglia"),
+        ("pensione", "Procedura per il KITAS E33F.", "pensione"),
+        ("pensione", "Per l'ITAS E33E ecco i passaggi.", "pensione"),
+        ("lavoro", "Per il KITAS di lavoro (E23) conferma il ruolo.", "lavoro"),
+    ],
+)
+def test_confirmed_purpose_survives_its_own_index_and_caution(selection, reply, expected):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
+
+    opener = resolve_turn(_KITAS_OPEN, [])[0]
+    for suffix in ("", get_localized_stub("low_confidence_note", "ITALIAN")):
+        history = _pair(_KITAS_OPEN, opener) + _pair(selection, reply + suffix)
+        clarify, resolved = resolve_turn("documenti", history)
+        assert clarify is None
+        assert expected in resolved and "KITAS" in resolved
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Non hai bisogno del KITAS.",
+        "Il KITAS non è necessario.",
+        "A KITAS isn't required.",
+        "KITAS tidak diperlukan.",
+        "Per il KITAS passiamo all'E33G.",
+        "Il KITAS è diverso dal KITAP.",
+        "Ti serve il KITAS oppure vuoi aprire una PT PMA?",
+    ],
+)
+def test_direct_rejection_and_product_changes_disable_inference(reply):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+
+    opener = resolve_turn(_KITAS_OPEN, [])[0]
+    history = _pair(_KITAS_OPEN, opener) + _pair("investimento", reply)
+    question = "mentre per lavoro?"
+    assert resolve_turn(question, history) == (None, question)
+
+
 @pytest.mark.asyncio
 async def test_real_finalizer_suggestions_are_actionable_without_kitas_in_the_answer():
     from backend.services.integrations.wa_dialogue import resolve_turn
