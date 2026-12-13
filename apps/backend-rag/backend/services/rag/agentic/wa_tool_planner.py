@@ -137,6 +137,22 @@ def _allowed(items: Any, offered: list[str], maximum: int) -> bool:
     )
 
 
+def _search_terms(subject: str, terms: Any) -> list[str] | None:
+    """The search already prefixes the subject. Ignore one redundant copy."""
+    if not isinstance(terms, list) or len(terms) > 6:
+        return None
+    concepts = []
+    repeated = False
+    for term in terms:
+        if isinstance(term, str) and term.strip().casefold() == subject.casefold():
+            if repeated:
+                return None
+            repeated = True
+        else:
+            concepts.append(term)
+    return concepts if _allowed(concepts, _TERMS, 5) else None
+
+
 async def _read(core: Any, tool: str, search: str, domain: str) -> dict[str, Any] | None:
     try:
         if tool == "curated":
@@ -181,13 +197,14 @@ async def _run(
                 return
             subject = selection["subject"]
             tools = selection["tools"]
-            terms = selection["terms"]
             if (
                 not isinstance(subject, str)
                 or subject not in inputs["subjects"]
                 or not _allowed(tools, inputs["subjects"][subject], 2)
-                or not _allowed(terms, _TERMS, 5)
             ):
+                return
+            terms = _search_terms(subject, selection["terms"])
+            if terms is None:
                 return
             search = " ".join([subject, *terms])
 

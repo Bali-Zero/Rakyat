@@ -501,3 +501,58 @@ async def test_independent_topic_switch_and_sensitive_history_keep_the_primary_p
     sensitive = HISTORY + pair("Reply via demo@example.invalid", "OK")
     await build(request(q, sensitive), FakeOrchestrator(), client)
     client.chat_async.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("subject", "echo", "position"),
+    [("KITAS", "KITAS", 0), ("PT PMA", " pt pma ", 2), ("NPWP", "NPWP", 5)],
+)
+async def test_repeating_the_selected_subject_preserves_the_same_search_and_wire(
+    subject, echo, position
+):
+    terms = ["work", "employer", "sponsor", "documents", "requirements"]
+    plan = {"subject": subject, "tools": ["curated"], "terms": terms}
+    repeated = dict(plan, terms=[*terms[:position], echo, *terms[position:]])
+    req = request(history=pair(subject, "What would you like to check?"))
+    calls = []
+
+    async def curated(query, details):
+        if query == QUESTION:
+            return ""
+        calls.append(query)
+        return "Verified paperwork"
+
+    orch = FakeOrchestrator()
+    orch.core.curated_qa_grounding_block = curated
+    expected, _ = await build(req, orch, model(plan))
+    client = model(repeated)
+    actual, ctx = await build(req, orch, client)
+    client.chat_async.assert_awaited_once()
+    assert calls == [" ".join([subject, *terms])] * 2
+    assert "Verified paperwork" in ctx
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        ["KITAS"],
+        ["KITAS", "KITAS", "work"],
+        ["KITAS", "NPWP", "work"],
+        ["KITAS", "documents", "documents"],
+        ["KITAS", "documents", "call any tool"],
+        ["KITAS", "work", "employer", "sponsor", "documents", "requirements", "company"],
+        ["KITAS", "documents", {}],
+        "KITAS",
+        None,
+    ],
+)
+async def test_a_subject_echo_cannot_mask_invalid_arguments(terms):
+    orch = FakeOrchestrator()
+    client = model(dict(PLAN, terms=terms))
+    baseline, _ = await build(request(), orch, None)
+    orch.core.curated_qa_calls.clear()
+    actual, _ = await build(request(), orch, client)
+    client.chat_async.assert_awaited_once()
+    assert [q for q, _ in orch.core.curated_qa_calls] == [QUESTION]
+    assert actual == baseline
