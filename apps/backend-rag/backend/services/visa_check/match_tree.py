@@ -874,12 +874,20 @@ def _explain_empty_ranking(purpose: Purpose, months: int, band: BudgetBand) -> s
         # `_budget_fits` returns True whenever `min_budget_idr is None`, so if
         # nothing fit then every tagged visa carries a minimum — `min()` below
         # can never run over an empty sequence.
-        if all(meta.budget_gate_is_ranking_only for meta in tagged):
+        # A ranking-only gate is an internal band boundary, never a requirement
+        # we may print: only visas with a real gate can supply the figure.
+        real_minimums = [
+            meta.min_budget_idr
+            for meta in tagged
+            if not meta.budget_gate_is_ranking_only and meta.min_budget_idr is not None
+        ]
+        if not real_minimums:
             return (
-                "None of the visas we rank for this purpose fits the budget band you "
-                "selected. The Bali Zero team can check your options."
+                f"None of the {_PURPOSE_LABEL[purpose]} visas we rank fits the budget "
+                "band you selected. Tell us on WhatsApp what you have and the Bali Zero "
+                "team will check your options."
             )
-        cheapest = min(meta.min_budget_idr for meta in tagged if meta.min_budget_idr is not None)
+        cheapest = min(real_minimums)
         return (
             f"Every {_PURPOSE_LABEL[purpose]} visa we rank carries a minimum-budget "
             "requirement above the band you selected — the cheapest one starts at "

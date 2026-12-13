@@ -118,6 +118,8 @@ class TestWorkRemote:
         assert not {rv.visa for rv in r.ranking} & {VisaType.C1, VisaType.C2, VisaType.D2}
         assert "50,000,000" not in r.reason
         assert "requires" not in r.reason.lower()
+        assert "remote work" in r.reason.lower()
+        assert "whatsapp" in r.reason.lower()
 
     def test_mid_budget_is_E33G(self):
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.MID_50_500M)
