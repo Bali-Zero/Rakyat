@@ -55,7 +55,7 @@ from backend.prompts.zantara_core import (
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
-from backend.services.integrations.wa_agent import catalogue_evidence
+from backend.services.integrations.wa_agent import catalogue_evidence, exact_catalogue_code
 from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
@@ -736,16 +736,23 @@ async def build_context_package(
             ordered_collections.append(collection)
 
     chunks: list[dict[str, Any]] = []
+    exact_only = False
     if catalogue_code is not None:
-        # For a single exact code, vector neighbours are not substitutes.
-        # A missing record contributes neither text nor a synthetic score.
-        ordered_collections = []
+        # Keep the other tools in a compound question. On an outage the
+        # normal search can recover a matching record, never a neighbour.
+        mixed = any(e.entity_type != "kbli" for e in plan.entities)
         record = await catalogue_evidence(catalogue_code)
+        if record is not None:
+            ordered_collections = [
+                c for c in ordered_collections if mixed and c != "kbli_2025_final"
+            ]
+        else:
+            exact_only = not mixed
         if record:
             exact = {"collection": "kbli_lookup", "text": record, "score": 1.0}
             score_provenance.stamp(exact, score_provenance.CURATED_SYNTHETIC)
             chunks.append(exact)
-    elif curated_qa_block:
+    if curated_qa_block:
         curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
         chunks.append(curated_chunk)
@@ -759,6 +766,13 @@ async def build_context_package(
             for collection in ordered_collections
         ]
     retrieved = [chunk for task in searches for chunk in task.result()]
+    if catalogue_code is not None:
+        retrieved = [
+            c
+            for c in retrieved
+            if (not exact_only and c["collection"] != "kbli_2025_final")
+            or exact_catalogue_code(c["text"]) == catalogue_code
+        ]
     # Deterministic total order BEFORE the cap (S2 cross-family review,
     # finding 6): QueryPlanner merges cross-domain collections through a
     # set, whose iteration order varies per process (PYTHONHASHSEED) — two

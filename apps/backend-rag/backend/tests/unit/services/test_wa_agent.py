@@ -413,3 +413,75 @@ async def test_role_never_authorizes_a_private_tool_or_changes_a_customer_price(
             assert "PT PMA" in factory.return_value.search_service.call_args.args[0]
             assert json.loads(out.package_wire)["evidence_inputs"]["dlp"]
         assert factory.return_value.search_service.call_count == 4
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How much is a C1 tourist visa extension?",
+        "How much is a visa on arrival?",
+        "How much is PT Lokal?",
+        "Quanto costa BPJS?",
+        "Come rinnovo la patente?",
+        "E quanto costa una patente?",
+        "What is a B211A?",
+        "How is the weather today?",
+    ],
+)
+def test_a_new_subject_cannot_be_replaced_by_the_last_product(question):
+    for topic in ("NPWP", "PT PMA", "KBLI 56101"):
+        assert wa_agent.plan_question(question, pair(topic, topic)) == question
+
+
+def test_generic_price_never_searches_for_a_classification_number_or_prompt_tokens():
+    fees = "What are the fees?"
+    assert wa_agent.plan_question(fees, pair("KBLI 56101", "KBLI 56101")) == fees
+    assert wa_agent.plan_question(fees, pair("PT PMA", "PT PMA")) == fees + " (PT PMA)"
+
+
+@pytest.mark.asyncio
+async def test_exact_catalogue_does_not_remove_other_tools(monkeypatch):
+    from backend.services.rag.agentic._support_signal import support_inputs_from_wire
+    from backend.services.rag.agentic.tools import KBLICanonicalLookupTool
+
+    orch = FakeOrchestrator()
+    monkeypatch.setattr(
+        KBLICanonicalLookupTool,
+        "execute",
+        AsyncMock(return_value=json.dumps({"found": True, "code": "56101", "title": "Fixture"})),
+    )
+    req = WaPackageBuildRequest(
+        query="How do I open a PT PMA for KBLI 56101?",
+        thread_epoch=1,
+        dlp=True,
+        conversation_style="lead",
+    )
+    out = await build_wa_package(req, orchestrator=orch, verified_bot=True)
+    assert orch.core.curated_qa_calls
+    _, ctx = support_inputs_from_wire(out.package_wire)
+    assert "Fixture" in ctx and "sponsor letter" in ctx
+    assert any(
+        c["collection"] == "legal_unified_hybrid" for c in json.loads(out.package_wire)["chunks"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_catalogue_outage_recovers_exact_indexed_evidence_only(monkeypatch):
+    from backend.services.rag.agentic.tools import KBLICanonicalLookupTool
+
+    orch = FakeOrchestrator()
+    monkeypatch.setattr(KBLICanonicalLookupTool, "execute", AsyncMock(side_effect=TimeoutError))
+    orch.core.retriever.hybrid_search = AsyncMock(
+        return_value={
+            "results": [
+                {"text": "KBLI 56102 near match", "score": 0.97},
+                {"text": "KBLI 56101 matching record", "score": 0.71},
+            ]
+        }
+    )
+    req = WaPackageBuildRequest(
+        query="What is KBLI 56101?", thread_epoch=1, dlp=True, conversation_style="lead"
+    )
+    out = await build_wa_package(req, orchestrator=orch, verified_bot=True)
+    chunks = json.loads(out.package_wire)["chunks"]
+    assert chunks and all(c["text"] == "KBLI 56101 matching record" for c in chunks)

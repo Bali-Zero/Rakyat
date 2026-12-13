@@ -189,7 +189,7 @@ async def build_wa_package(
     # builder can never use.
     curated_qa_block = ""
     if (
-        code is None
+        (code is None or any(e.entity_type != "kbli" for e in plan.entities))
         and match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
