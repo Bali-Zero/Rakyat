@@ -334,7 +334,7 @@ export function useRequiredDocuments(
     situation !== null && situation.practiceId === practiceId
       ? situation.questions
       : NO_QUESTIONS;
-  const [reuse, setReuse] = useState<{
+  const [reuse, storeReuse] = useState<{
     practiceId: number;
     proposals: ReuseProposal[];
     companyProposals: CompanyProposalGroup[];
@@ -362,10 +362,13 @@ export function useRequiredDocuments(
       (p) => p.source === "case" || !company.has(p.slot_id),
     );
   }, [current, reuse, companyProposals]);
+  // What was last set, known at once. A decline can be answered in the same tick as a read
+  // that just landed, before React renders it, so this is not copied in an effect.
   const reuseRef = useRef(reuse);
-  useEffect(() => {
-    reuseRef.current = reuse;
-  }, [reuse]);
+  const setReuse = useCallback((next: NonNullable<typeof reuse>) => {
+    reuseRef.current = next;
+    storeReuse(next);
+  }, []);
   const [waits, setWaits] = useState<{
     practiceId: number;
     slots: WaitingSlot[];
@@ -474,7 +477,7 @@ export function useRequiredDocuments(
       if (generation === proposalsGeneration.current)
         setReuse({ practiceId, ...state });
     },
-    [practiceId],
+    [practiceId, setReuse],
   );
 
   // The slots whose paper comes out of another practice of the case. Same rules as the
@@ -900,7 +903,7 @@ export function useRequiredDocuments(
       }
       return result;
     },
-    [practiceId, fetchReuseProposals],
+    [practiceId, fetchReuseProposals, setReuse],
   );
 
   // Fill a slot with the company paper the person picked. Same rules as confirmReuse.
@@ -957,7 +960,7 @@ export function useRequiredDocuments(
       });
       return result;
     },
-    [practiceId, fetchReuseProposals],
+    [practiceId, fetchReuseProposals, setReuse],
   );
 
   // Confirm one answer about the case. The slots it added, the offers and the questions
