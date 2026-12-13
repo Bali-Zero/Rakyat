@@ -85,6 +85,19 @@ def _expect_code(point_id: str, payload: Any, code: str) -> None:
         raise RefusedError(f"point {point_id}: metadata.code is {got!r}, expected {code!r}")
 
 
+OLD_CAPS = {
+    **dict.fromkeys(("E33", "E33A", "E33B", "E33C"), "Max total stay (cumulative)**: 1825 days"),
+    **dict.fromkeys(("D12", "C22"), "Max total stay (cumulative)**: 365 days"),
+}
+# The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
+STAY_HEADINGS = (
+    "## Stay Permit & Extensions",
+    "## Stay Permit per Entry",
+    "## KITAS Duration, Renewal",
+    "## Stay Duration (Visa-Free",
+)
+
+
 def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
     """Pure: code -> its point ({"id", "payload"}) -> the writes still needed."""
     changes: list[Change] = []
@@ -95,6 +108,12 @@ def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
         rule = src.RULES[code]
         meta = payload["metadata"]
         new_text = src.replace_stay_block(payload["text"], rule)
+        if OLD_CAPS[code] in new_text:
+            raise RefusedError(
+                f"point {pid} ({code}): the old cap {OLD_CAPS[code]!r} survives outside the stay block"
+            )
+        if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
+            raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")
         new_meta = src.build_metadata(meta, rule)
         if new_text != payload["text"] or new_meta != meta:
             changes.append(Change(pid, code, {"text": new_text, "metadata": new_meta}, payload))

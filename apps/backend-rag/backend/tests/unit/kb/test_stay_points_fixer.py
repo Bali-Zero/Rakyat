@@ -57,7 +57,7 @@ def test_a_second_pass_keeps_the_footer_and_changes_nothing(src):
 # ---- the payload-only fixer against a fake Qdrant ----------------------------------
 
 CODES = ("E33", "E33A", "E33B", "E33C", "D12", "C22")
-SECRET = "sk-test-qdrant-key-DO-NOT-PRINT"
+SECRET = "sk-test-qdrant-key-DO-NOT-PRINT"  # pragma: allowlist secret
 URL = "https://qdrant.invalid:6333"
 FOOTER = "\n---\nSource: imigrasi.go.id\nContact: kanim\n"
 
@@ -234,3 +234,22 @@ def test_missing_credentials_refuse_without_a_request(fx, capsys):
     fake = FakeQdrant()
     assert fx.main([], client_factory=lambda u, k: pytest.fail("no client"), env={}) == 2
     assert fake.log == []
+
+
+@pytest.mark.parametrize("code,cap", [("E33", 1825), ("E33C", 1825), ("D12", 365), ("C22", 365)])
+def test_an_old_cap_surviving_outside_the_stay_block_refuses(fx, src, code, cap):
+    found = _found(FakeQdrant())
+    found[code]["payload"]["text"] += f"\n- Max total stay (cumulative)**: {cap} days\n"
+    with pytest.raises(fx.RefusedError, match=rf"{code}.*old cap.*survives"):
+        fx.plan_changes(src, found)
+
+
+def test_a_second_stay_heading_refuses(fx, src):
+    found = _found(FakeQdrant())
+    found["E33"]["payload"]["text"] += "\n## Stay Permit per Entry\n\n- another block\n"
+    with pytest.raises(fx.RefusedError, match="E33.*more than one stay heading"):
+        fx.plan_changes(src, found)
+
+
+def test_the_normal_case_still_plans_every_change(fx, src):
+    assert {c.label for c in fx.plan_changes(src, _found(FakeQdrant()))} == set(CODES)
