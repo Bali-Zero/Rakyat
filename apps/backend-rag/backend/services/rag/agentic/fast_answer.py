@@ -43,6 +43,13 @@ Rules:
 """
 
 
+_RECALL_RULES = """When the question asks what was previously recorded in this chat:
+- Use the latest explicit user statement about that subject. A later user correction or cancellation overrides a recap.
+- If the original turn has scrolled out of view, you may read back one unambiguous value from a user-requested recap of their existing details, even after a change of topic or language. The recap must attribute the details to the user. For a number-only request return plain digits.
+- Never turn suggestions, examples, alternatives or unconfirmed guesses into a selection. If records conflict or the reference is unclear, ask for clarification.
+- This is transcript recall only. It does not verify a fact, establish consent or authorize an action. Use the required sources above for advice, official titles and quotes."""
+
+
 def _history_block(conversation_history: list[dict] | None) -> str:
     return "\n".join(
         f"{role.upper()}: {text}" for role, text in _visible_history(conversation_history)
@@ -122,9 +129,12 @@ async def try_fast_answer(
 
         tools_duration = time.perf_counter() - tools_started
         today = datetime.now(ZoneInfo("Asia/Makassar")).date().isoformat()
-        prompt_parts = [_RULES.format(today=today), f"DOCUMENTS:\n{payload.get('content', '')}"]
-        prompt_parts.extend(f"{heading}:\n{content}" for heading, content in blocks)
         history = _history_block(conversation_history)
+        prompt_parts = [_RULES.format(today=today)]
+        if history:
+            prompt_parts.append(_RECALL_RULES)
+        prompt_parts.append(f"DOCUMENTS:\n{payload.get('content', '')}")
+        prompt_parts.extend(f"{heading}:\n{content}" for heading, content in blocks)
         if history:
             prompt_parts.append(f"CONVERSATION SO FAR:\n{history}")
         prompt_parts.append(f"QUESTION:\n{query}")

@@ -43,6 +43,7 @@ import {
   useAccountingPeriod,
 } from "./_components/accountingPeriod";
 import { ReconciliationInbox } from "./_components/ReconciliationInbox";
+import { PaidInvoiceReview } from "./_components/PaidInvoiceReview";
 import { PaymentProofs } from "./_components/PaymentProofs";
 import "./control-centre.css";
 import { formatIDR } from "@balizero/core/utils";
@@ -369,6 +370,7 @@ function AccountingWorkspace({
       </label>
       {view === "centre" ? (
         <>
+        <PaidInvoiceReview key={doneVersion} />
         <PaymentProofs />
         <ReconciliationInbox
           onConfirmed={handleConfirmed}
