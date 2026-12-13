@@ -31,8 +31,9 @@ from backend.services.compliance.lkpm_validator import LKPMValidator
 
 logger = logging.getLogger(__name__)
 
-# A report in one of these statuses is final: a validation refreshes its validation fields and
-# never changes its status (the upsert of this file treats the same three as locked).
+# A report in one of these statuses, or already approved by the client or submitted to OSS, is
+# final: a validation refreshes its validation fields and never changes its status (the upsert
+# of this file locks on the same three statuses and the same two flags).
 _LOCKED_STATUSES = [
     LKPMStatus.APPROVED.value,
     LKPMStatus.SUBMITTED.value,
@@ -664,7 +665,13 @@ class LKPMService:
                     validation_status = $1,
                     validation_alerts = $2::jsonb,
                     validated_at = NOW(),
-                    status = CASE WHEN status = ANY($5::text[]) THEN status ELSE $3 END,
+                    status = CASE
+                        WHEN status = ANY($5::text[])
+                          OR client_approved IS TRUE
+                          OR oss_submitted IS TRUE
+                        THEN status
+                        ELSE $3
+                    END,
                     updated_at = NOW()
                 WHERE id = $4
                 """,
