@@ -673,6 +673,77 @@ def test_a_second_switch_after_sponsor_paperwork_still_wins(change):
     assert resolve_turn("tempi", history + _pair("documenti", answer)) == (None, "tempi")
 
 
+@pytest.mark.parametrize(
+    "opener,selection,choice,subject,index,cue",
+    [
+        (_KITAS_OPEN, "lavoro", "azienda indonesiana", "azienda indonesiana", "E23", "tempi"),
+        (_KITAS_OPEN, "lavoro", "da remoto", "remoto", "E33G", "documenti"),
+        (
+            "How do I apply for a KITAS?",
+            "work",
+            "Indonesian employer",
+            "Indonesian employer",
+            "E23",
+            "documents",
+        ),
+        ("How do I apply for a KITAS?", "work", "remotely", "remote", "E33G", "timeline"),
+        (
+            "Bagaimana cara mengurus KITAS?",
+            "kerja",
+            "perusahaan Indonesia",
+            "perusahaan Indonesia",
+            "E23",
+            "waktu",
+        ),
+    ],
+)
+def test_confirmed_work_clarification_uses_the_answer_in_the_next_lookup(
+    opener, selection, choice, subject, index, cue
+):
+    from backend.services.integrations.wa_dialogue import lookup_progress, next_step, resolve_turn
+
+    h = _pair(opener, resolve_turn(opener, [])[0])
+    _, question = resolve_turn(selection, h)
+    prompt = next_step(question, uncertain=True)
+    h += _pair(selection, prompt)
+    _, resolved = resolve_turn(choice, h)
+    assert "KITAS" in resolved and subject in resolved
+    assert lookup_progress(choice, h)[0] == resolved
+    assert next_step(resolved, uncertain=True) != prompt
+    assert next_step(resolved, uncertain=False, answer=f"KITAS {index}")
+    _, more = resolve_turn(cue, h + _pair(choice, f"KITAS {index}"))
+    assert subject in more and "KITAS" in more and more != resolved
+    assert resolve_turn(choice, []) == (None, choice)
+    assert resolve_turn(choice, h + _pair("NPWP", "NPWP")) == (None, choice)
+    assert resolve_turn(choice, _pair("NPWP", prompt)) == (None, choice)
+
+
+@pytest.mark.asyncio
+async def test_employer_choice_preserves_document_intent_without_copying_history(monkeypatch):
+    from backend.services.integrations.wa_dialogue import next_step, resolve_turn
+
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("investimento", "Investor KITAS E28A.")
+    history += _pair("documenti", "Documenti KITAS per investimento.")
+    _, q = resolve_turn("mentre per lavoro?", history)
+    history += _pair("mentre per lavoro?", next_step(q, uncertain=True))
+    for raw in (
+        "azienda estera",
+        "non da remoto",
+        "azienda indonesiana o estera",
+        "da remoto quanto costa?",
+        "da remoto a Bali?",
+    ):
+        assert resolve_turn(raw, history) == (None, raw)
+    stubs = _wire_stubs(monkeypatch, query="un’azienda indonesiana", history=history)
+    await _run(ScriptedConn(fetchrow_results=[_thread()]))
+    data = stubs.rag_client.post.await_args.kwargs["json"]
+    assert "KITAS" in data["query"] and "documenti" in data["query"]
+    assert "azienda indonesiana" in data["query"] and "E28A" not in data["query"]
+    assert data["history"] == history and data["dlp"]
+    assert stubs.finalize.await_args.kwargs["query"] == data["query"]
+
+
 @pytest.mark.asyncio
 async def test_real_finalizer_suggestions_are_actionable_without_kitas_in_the_answer():
     from backend.services.integrations.wa_dialogue import resolve_turn

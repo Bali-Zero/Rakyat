@@ -301,7 +301,59 @@ def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
     return f"{topic} {query}" if topic else query
 
 
+_EMPLOYERS = {
+    "it": {
+        "local": (
+            "azienda indonesiana",
+            "un'azienda indonesiana",
+            "l'azienda indonesiana",
+            "datore di lavoro indonesiano",
+        ),
+        "remote": ("da remoto", "lavoro da remoto", "da remoto per un'azienda estera"),
+    },
+    "en": {
+        "local": ("indonesian employer", "indonesian company", "an indonesian company"),
+        "remote": ("remotely", "remote work", "remotely for a company abroad"),
+    },
+    "id": {
+        "local": ("perusahaan indonesia", "perusahaan di indonesia"),
+        "remote": ("jarak jauh", "kerja jarak jauh", "jarak jauh untuk perusahaan asing"),
+    },
+}
+_EMPLOYER_CUES = {
+    word: (lang, role)
+    for lang, roles in _EMPLOYERS.items()
+    for role, words in roles.items()
+    for word in words
+}
+_WORK_DETAILS = {
+    "local": (
+        "con un’azienda indonesiana",
+        "with an Indonesian employer",
+        "untuk perusahaan Indonesia",
+    ),
+    "remote": (
+        "da remoto per un’azienda estera",
+        "if I work remotely for a company abroad",
+        "jarak jauh untuk perusahaan asing",
+    ),
+}
+
+
+def _employer(text: str, previous: tuple[str, str] | None) -> tuple[str, str] | None:
+    # These fragments are meaningful only as answers to our own question.
+    cue = _EMPLOYER_CUES.get(_phrase(text).replace("’", "'"))
+    if previous and cue and previous[1] == _UNCERTAIN[cue[0]]["work"]:
+        return cue
+    return None
+
+
 def _question(lang: str, kind: int, purpose: str) -> str:
+    if purpose in _WORK_DETAILS:
+        detail = _WORK_DETAILS[purpose][_LANGS.index(lang)]
+        if lang == "it" and purpose == "local" and kind == 0:
+            return "Come si avvia la domanda di KITAS di lavoro con un’azienda indonesiana e quali documenti servono?"
+        return _question(lang, kind, "work").removesuffix("?") + f" {detail}?"
     label = _PURPOSES[purpose][_LANGS.index(lang)]
     return _QUESTIONS[lang][kind].format(label)
 
@@ -311,7 +363,7 @@ _REQUESTS = {
     _question(lang, kind, purpose): (lang, kind, purpose)
     for lang in _LANGS
     for kind in range(3)
-    for purpose in _PURPOSES
+    for purpose in (*_PURPOSES, *_WORK_DETAILS)
 }
 _MORE = {
     "documenti": ("it", 1),
@@ -349,6 +401,8 @@ def _pivot(text: str) -> tuple[str, str] | None:
 
 
 _OWN_INDEX = {
+    "local": re.compile(r"\bE23[A-Z]?\b", re.I),
+    "remote": re.compile(r"\bE33G\b", re.I),
     "investment": re.compile(r"\bE28A\b", re.I),
     "work": re.compile(r"\bE23[A-Z]?\b", re.I),
     "family": re.compile(r"\bE31[A-HJ]?\b", re.I),
@@ -380,7 +434,12 @@ _SPONSOR_FILES = re.compile(
 
 def is_followup_cue(text: str) -> bool:
     """Cheap precheck for short answers that can require a full lookup."""
-    return bool(_choice(text) or _pivot(text) or _phrase(text) in _MORE)
+    return bool(
+        _choice(text)
+        or _pivot(text)
+        or _phrase(text) in _MORE
+        or _phrase(text).replace("’", "'") in _EMPLOYER_CUES
+    )
 
 
 def lookup_progress(query: str, history: list[dict[str, str]]) -> tuple[str, str] | None:
@@ -396,11 +455,19 @@ def lookup_progress(query: str, history: list[dict[str, str]]) -> tuple[str, str
     if clarification or not request:
         return None
     lang, kind, purpose = request
-    label = _PURPOSES[purpose][_LANGS.index(lang)]
+    if purpose == "local":
+        purpose = "work"
+    labels = (
+        ("lavoro da remoto", "remote work", "kerja jarak jauh")
+        if purpose == "remote"
+        else _PURPOSES[purpose]
+    )
+    label = labels[_LANGS.index(lang)]
     if lang == "it":
         subject = ("i requisiti", "i documenti", "i tempi")[kind]
         category = {
             "work": "di lavoro",
+            "remote": "per lavoro da remoto",
             "investment": "per investitori",
             "family": "familiare",
             "retirement": "per pensionati",
@@ -459,6 +526,8 @@ def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
             active = _REQUESTS[user][1:]
         elif selected:
             active = (0, selected)
+        elif active and active[1] == "work" and (employer := _employer(user, previous)):
+            active = (active[0], employer[1])
         elif active and pivot:
             active = (active[0], pivot[1])
         elif active and intent and intent[1] != 0:
@@ -468,7 +537,7 @@ def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
         if not active:
             continue
         if reply in STUB_MESSAGES["abstain"].values() or any(
-            reply == replies[active[1]] for replies in _UNCERTAIN.values()
+            reply == replies.get(active[1]) for replies in _UNCERTAIN.values()
         ):
             # A failed lookup alone must not erase a confirmed purpose.
             continue
@@ -494,7 +563,9 @@ def next_step(question: str, *, uncertain: bool, answer: str = "") -> str | None
         return None
     lang, kind, purpose = request
     if uncertain:
-        return _UNCERTAIN[lang][purpose]
+        # Once the customer answered the employer question, use the
+        # localized handoff if evidence is still insufficient. Never loop.
+        return _UNCERTAIN[lang].get(purpose)
     if (
         _changes_service(answer, purpose)
         or len(answer) > 3500
@@ -555,6 +626,10 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     pivot = _pivot(query)
     choice = _choice(query)
     other = _phrase(query) in _OTHER_CHOICES
+    if employer := _employer(query, _pair(history)):
+        active = _active_request(history)
+        if active and active[1] == "work":
+            return None, _question(employer[0], active[0], employer[1])
     if not (followup or choice or other or pivot) or has_pricing_intent(query):
         return None, query
     if pivot or (followup and followup[1] != 0):
