@@ -1766,9 +1766,8 @@ async def upload_document_base64(
                     )
                 except Exception as e:
                     logger.warning(
-                        "visa_rotation_drive_move_failed doc_id=%s file_id=%s error=%s",
+                        "visa_rotation_drive_move_failed doc_id=%s error=%s",
                         old_visa["id"],
-                        old_visa["file_id"],
                         type(e).__name__,
                     )
 
