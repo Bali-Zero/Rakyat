@@ -22,6 +22,19 @@ from backend.services.rag.agentic.wa_package_builder import build_context_packag
         ("Ho visto il messaggio", QueryDomain.GENERAL),
         ("Quando arriva il documento?", QueryDomain.GENERAL),
         ("Come posso ottenere un rimborso?", QueryDomain.GENERAL),
+        ("Siete disponibili domani?", QueryDomain.GENERAL),
+        ("Avete disponibilità?", QueryDomain.GENERAL),
+        ("È disponibile?", QueryDomain.GENERAL),
+        ("Mohon konfirmasi jadwal", QueryDomain.GENERAL),
+        ("Can I get a confirmation?", QueryDomain.GENERAL),
+        ("Mi avvisa quando è pronto?", QueryDomain.GENERAL),
+        ("Avvisami domani", QueryDomain.GENERAL),
+        ("Is that advisable?", QueryDomain.GENERAL),
+        ("È cambiato improvvisamente", QueryDomain.GENERAL),
+        ("Is that definitely possible?", QueryDomain.GENERAL),
+        ("What does this define?", QueryDomain.GENERAL),
+        ("Possiamo definire una data?", QueryDomain.GENERAL),
+        ("Apa definisi istilah ini?", QueryDomain.GENERAL),
         ("Cosa devo fare per l'OSS?", QueryDomain.COMPANY),
         ("Bagaimana cara daftar OSS-RBA?", QueryDomain.COMPANY),
         ("What are your fees?", QueryDomain.PRICING),
@@ -30,6 +43,12 @@ from backend.services.rag.agentic.wa_package_builder import build_context_packag
         ("Is VAT included?", QueryDomain.TAX),
         ("Is this taxable?", QueryDomain.TAX),
         ("Apa itu IMB?", QueryDomain.PROPERTY),
+        ("Bagaimana dapat EFIN?", QueryDomain.TAX),
+        ("Cara dapat NIB?", QueryDomain.COMPANY),
+        ("Serve la firma?", QueryDomain.COMPANY),
+        ("Visas on arrival", QueryDomain.VISA),
+        ("Status eVisa saya", QueryDomain.VISA),
+        ("Bagaimana cara memperpanjang visanya?", QueryDomain.VISA),
         ("Come si calcola l’IVA?", QueryDomain.TAX),
         ("Can a foreigner lease land?", QueryDomain.PROPERTY),
         ("Who holds the landowner's consent?", QueryDomain.PROPERTY),
@@ -40,6 +59,7 @@ from backend.services.rag.agentic.wa_package_builder import build_context_packag
         ("Quanto costa il KITAS?", QueryDomain.VISA),
         ("Can I get a taxi to my visa appointment?", QueryDomain.VISA),
         ("Ciao, posso rinnovare il visto?", QueryDomain.VISA),
+        ("Quali visti ci sono?", QueryDomain.VISA),
         ("Quali visti sono disponibili?", QueryDomain.VISA),
         ("Visto turistico per Bali", QueryDomain.VISA),
         ("Visto per l’Indonesia", QueryDomain.VISA),
@@ -49,6 +69,42 @@ from backend.services.rag.agentic.wa_package_builder import build_context_packag
 )
 def test_domain_uses_the_intended_word(message, domain):
     assert QueryPlanner().plan(message).domain is domain
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Che visto mi serve?",
+        "Che tipo di visto serve per Bali?",
+        "Ho bisogno di visto?",
+        "Visto nomade digitale",
+        "Visto investitore",
+        "Rinnovo visto",
+        "Visto scaduto, cosa faccio?",
+    ],
+)
+def test_visa_questions_without_articles(message):
+    plan = QueryPlanner().plan(message)
+    assert plan.domain is QueryDomain.VISA
+    assert "visa_oracle" in plan.collections
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Mau bikin PT",
+        "Cara buka PT",
+        "Cara dirikan PT?",
+        "Pendirian PT",
+        "Saya mau mendirikan usaha",
+        "Mau buka bisnis",
+        "Bisa buka usahanya?",
+    ],
+)
+def test_company_setup_without_pma(message):
+    plan = QueryPlanner().plan(message)
+    assert plan.domain is QueryDomain.COMPANY
+    assert "kbli_2025_final" in plan.collections
 
 
 @pytest.mark.asyncio
