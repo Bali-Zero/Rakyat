@@ -77,9 +77,8 @@ describe("POST /api/auth/login", () => {
       req.cookies.set("bz_session", value);
       req.cookies.set("other", "ignored");
       expect((await POST(req)).status).toBe(200);
-      const headers = new Headers(
-        vi.mocked(fetch).mock.calls.at(-1)?.[1]?.headers,
-      );
+      const calls = vi.mocked(fetch).mock.calls;
+      const headers = new Headers(calls[calls.length - 1][1]?.headers);
       expect(headers.get("cookie")).toBe(
         value === sid ? "bz_session=" + sid : null,
       );
