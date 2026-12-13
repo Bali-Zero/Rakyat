@@ -16,6 +16,7 @@ from backend.llm.claude_oauth_client import complete_async
 from backend.services.rag.agentic.fast_answer_pricing import price_category
 from backend.services.rag.agentic.schema import CoreResult
 from backend.services.rag.agentic.tools import KBLICanonicalLookupTool, PricingTool
+from backend.services.rag.agentic.transcript_readback import selected_code_readback
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,17 @@ async def try_fast_answer(
         or _CONCURRENCY.locked()
     ):
         return None
+
+    # Keep the same eligibility and transcript bounds. For literal recall,
+    # unrelated search results must not be confused with conversation text.
+    recorded = selected_code_readback(query, _visible_history(conversation_history))
+    if recorded is not None:
+        return CoreResult(
+            answer=recorded,
+            model_used="transcript_readback",
+            route_used="fast_answer",
+            timings={"total": time.time() - start_time},
+        )
 
     await _CONCURRENCY.acquire()
     try:
