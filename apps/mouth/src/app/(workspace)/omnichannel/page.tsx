@@ -13,12 +13,6 @@ import type {
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
 
-interface FailedSend {
-  content: string;
-  isNote: boolean;
-  channel?: string;
-}
-
 export default function OmnichannelPage() {
   // Thread list state
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -39,10 +33,9 @@ export default function OmnichannelPage() {
   const [crmContext, setCrmContext] = useState<CRMContext | null>(null);
   const [isLoadingContext, setIsLoadingContext] = useState(false);
 
-  // A send that failed, kept per thread so its text can come back
-  const [failedSends, setFailedSends] = useState<Record<string, FailedSend>>(
-    {},
-  );
+  // One send at a time: while a POST is in flight the selection is frozen
+  const sendInFlightRef = useRef(false);
+  const [showSendWait, setShowSendWait] = useState(false);
 
   // Panel visibility
   const [showCRM, setShowCRM] = useState(true);
@@ -130,6 +123,10 @@ export default function OmnichannelPage() {
   // of the new one never shows the old conversation.
   const handleSelect = useCallback((id: string) => {
     if (selectedIdRef.current === id) return;
+    if (sendInFlightRef.current) {
+      setShowSendWait(true);
+      return;
+    }
     selectedIdRef.current = id;
     setSelectedThread(null);
     setMessages([]);
@@ -163,18 +160,6 @@ export default function OmnichannelPage() {
     }
   }, [selectedId, fetchThread, fetchContext]);
 
-  const handleRestored = useCallback((threadId: string) => {
-    setFailedSends((prev) => {
-      if (!(threadId in prev)) return prev;
-      const { [threadId]: _restored, ...rest } = prev;
-      return rest;
-    });
-  }, []);
-
-  const hasOffScreenFailure = Object.keys(failedSends).some(
-    (id) => id !== onScreenId,
-  );
-
   // Handlers
   const handleFilterChange = useCallback((partial: Partial<ThreadFilter>) => {
     setFilters((prev) => ({ ...prev, ...partial, offset: 0 }));
@@ -191,6 +176,7 @@ export default function OmnichannelPage() {
         });
         return false;
       }
+      sendInFlightRef.current = true;
       try {
         await api.request(`/api/omnichannel/threads/${onScreenId}/messages`, {
           method: "POST",
@@ -202,23 +188,13 @@ export default function OmnichannelPage() {
         });
       } catch (err) {
         logger.error("Failed to send message", {}, err as Error);
-        setFailedSends((prev) => ({
-          ...prev,
-          [onScreenId]: {
-            content,
-            isNote: opts.isNote ?? false,
-            channel: opts.channel,
-          },
-        }));
         return false;
+      } finally {
+        sendInFlightRef.current = false;
+        setShowSendWait(false);
       }
       // The message is sent: the composer is free now; the refresh goes on
       // without blocking it, and a failed refresh does not undo the send.
-      setFailedSends((prev) => {
-        if (!(onScreenId in prev)) return prev;
-        const { [onScreenId]: _sent, ...rest } = prev;
-        return rest;
-      });
       void (async () => {
         try {
           // Refresh messages
@@ -293,13 +269,12 @@ export default function OmnichannelPage() {
 
       {/* Pane B: Thread View */}
       <div className="flex-1 flex flex-col min-w-0">
-        {hasOffScreenFailure && (
+        {showSendWait && (
           <p
-            role="alert"
-            className="px-4 py-2 text-xs text-red-500 border-b border-[var(--border)]"
+            role="status"
+            className="px-4 py-2 text-xs text-[var(--foreground-muted)] border-b border-[var(--border)]"
           >
-            A message was not sent. Open its conversation: the text is back in
-            the composer.
+            Wait: a message is being sent.
           </p>
         )}
         {isLoadingMessages && selectedId && !onScreenId ? (
@@ -313,8 +288,6 @@ export default function OmnichannelPage() {
             messages={messages}
             onSendMessage={handleSendMessage}
             onUpdateThread={handleUpdateThread}
-            restore={onScreenId ? (failedSends[onScreenId] ?? null) : null}
-            onRestored={handleRestored}
           />
         )}
       </div>

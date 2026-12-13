@@ -285,9 +285,11 @@ describe("omnichannel page stale answers", () => {
     await send("reply for A");
     const post = pending("/threads/A/messages", "POST");
 
+    // The POST settles first (the selection is frozen while it is pending);
+    // B is picked while A's post-send refresh is still in flight.
+    await resolve(post, {});
     await click("pick B");
     const bDetail = pending("/threads/B?");
-    await resolve(post, {});
     // The post-send refresh of A, if any, answers while B is still loading.
     const refresh = calls.find(
       (c) => !c.settled && c.url.includes("/threads/A?"),
@@ -538,52 +540,6 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(pending("/api/omnichannel/threads?").url).toContain("search=latest");
   });
 
-  it("GUILT (F1): a send that fails after switching away raises a page alert and comes back on reopen", async () => {
-    await openA(["whatsapp", "email"]);
-    await click("Internal Note");
-    await send("lost note", NOTE);
-    const post = pending("/threads/A/messages", "POST");
-    await click("pick B");
-    await resolve(pending("/threads/B?"), detail("B", "Client B"));
-    await reject(post);
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "A message was not sent.",
-    );
-
-    await click("pick A");
-    await resolve(
-      pending("/threads/A?"),
-      detail("A", "Client A", ["whatsapp", "email"]),
-    );
-    expect(screen.getByPlaceholderText(NOTE)).toHaveValue("lost note");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Not sent. Your text is kept.",
-    );
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-  });
-
-  it("GUILT (F1b): the failed channel is restored too", async () => {
-    await openA(["whatsapp", "email"]);
-    await act(async () => {
-      fireEvent.change(screen.getByRole("combobox"), {
-        target: { value: "email" },
-      });
-    });
-    await send("via email");
-    const post = pending("/threads/A/messages", "POST");
-    await click("pick B");
-    await resolve(pending("/threads/B?"), detail("B", "Client B"));
-    await reject(post);
-    await click("pick A");
-    await resolve(
-      pending("/threads/A?"),
-      detail("A", "Client A", ["whatsapp", "email"]),
-    );
-    expect(screen.getByRole("combobox")).toHaveValue("email");
-    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("via email");
-  });
-
   it("GUILT (N1): the composer is free as soon as the POST succeeds, while the refresh is pending", async () => {
     await openA();
     await send("quick");
@@ -613,25 +569,35 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("and more");
   });
 
-  it("GUILT (F1c): a send that fails after switching away and back is restored into the open composer", async () => {
+  it("GUILT: while a POST is pending a click on another thread does not switch; the failure keeps the composer; then B opens", async () => {
     await openA(["whatsapp", "email"]);
     await click("Internal Note");
-    await send("back again", NOTE);
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(NOTE), {
+        target: { value: "stay here" },
+      });
+    });
+    await act(async () => {
+      fireEvent.keyDown(screen.getByPlaceholderText(NOTE), { key: "Enter" });
+    });
     const post = pending("/threads/A/messages", "POST");
-    await click("pick B");
-    await resolve(pending("/threads/B?"), detail("B", "Client B"));
-    await click("pick A");
-    await resolve(
-      pending("/threads/A?"),
-      detail("A", "Client A", ["whatsapp", "email"]),
-    );
-    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
-    await reject(post);
 
-    expect(screen.getByPlaceholderText(NOTE)).toHaveValue("back again");
+    await click("pick B");
+    expect(calls.some((c) => c.url.includes("/threads/B"))).toBe(false);
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Wait: a message is being sent.",
+    );
+
+    await reject(post);
+    expect(screen.getByPlaceholderText(NOTE)).toHaveValue("stay here");
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Not sent. Your text is kept.",
     );
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    expect(screen.getByText("Client B")).toBeInTheDocument();
   });
 });
