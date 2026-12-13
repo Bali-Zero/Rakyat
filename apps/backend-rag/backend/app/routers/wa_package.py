@@ -34,6 +34,7 @@ from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
     build_context_package,
     effective_domain,
+    retrieval_query,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,8 @@ async def build_wa_package(
     # call here (rather than threading a precomputed plan through
     # `build_context_package`) keeps the domain metadata used below owned
     # by the same heuristic the builder itself runs.
-    plan = QueryPlanner().plan(request.query)
+    lookup = retrieval_query(request.query, history)
+    plan = QueryPlanner().plan(lookup)
 
     # Cost guard, not a routing decision (S2 cross-family review, finding
     # 9): a scripted greeting is about to be declared unbuildable by the
@@ -172,8 +174,8 @@ async def build_wa_package(
         and match_identity_question(request.query) is None
     ):
         curated_qa_block = await orchestrator.core.curated_qa_grounding_block(
-            request.query,
-            {"domain": effective_domain(request.query, plan).value},
+            lookup,
+            {"domain": effective_domain(lookup, plan).value},
         )
 
     try:
