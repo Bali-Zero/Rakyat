@@ -55,53 +55,75 @@ class EmailSubscriptionRepository:
         payload: dict[str, Any],
         next_fire_at: datetime | None,
     ) -> EmailSubscription:
-        """Insert or update (email, app, trigger_type) subscription.
+        """Insert a subscription once per (email, app, context_hash, trigger_type).
 
-        If the same (email, app, context_hash, trigger_type) already exists
-        with unsubscribed=TRUE, we do NOT re-subscribe the user. That's the
-        one-click opt-out contract.
+        The table has no unique key on that tuple, so everything runs in one
+        transaction behind a per-(email, app) advisory lock: concurrent calls
+        for the same email+app serialize. Then, in order:
+
+        1. a row already existing for the tuple is returned unchanged (dedup;
+           an unsubscribed row is never re-activated);
+        2. otherwise, if the email+app has any unsubscribed row, the most
+           recent one is returned unchanged and nothing is inserted (the
+           one-click opt-out holds across new result hashes);
+        3. otherwise the row is inserted and returned.
         """
         ch = context_hash(payload)
         token = new_unsubscribe_token()
-
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                INSERT INTO email_subscriptions
-                    (email, app, context_hash, trigger_type,
-                     next_fire_at, unsubscribe_token, payload)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
-                ON CONFLICT DO NOTHING
-                RETURNING id, email, app, context_hash, trigger_type,
+        norm_email = email.lower().strip()
+        cols = """id, email, app, context_hash, trigger_type,
                           next_fire_at, fired_count, unsubscribed,
                           unsubscribe_token, payload,
-                          created_at, updated_at
-                """,
-                email.lower().strip(),
-                app,
-                ch,
-                trigger_type,
-                next_fire_at,
-                token,
-                json.dumps(payload),
-            )
+                          created_at, updated_at"""
 
-        if row is None:
-            async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.fetchrow(
+                    "SELECT pg_advisory_xact_lock(hashtext($1 || '|' || $2))",
+                    norm_email,
+                    app,
+                )
                 row = await conn.fetchrow(
-                    """
-                    SELECT id, email, app, context_hash, trigger_type,
-                           next_fire_at, fired_count, unsubscribed,
-                           unsubscribe_token, payload,
-                           created_at, updated_at
+                    f"""
+                    SELECT {cols}
                       FROM email_subscriptions
                      WHERE email = $1 AND app = $2 AND context_hash = $3 AND trigger_type = $4
                     """,
-                    email.lower().strip(),
+                    norm_email,
                     app,
                     ch,
                     trigger_type,
                 )
+                if row is None:
+                    row = await conn.fetchrow(
+                        f"""
+                        SELECT {cols}
+                          FROM email_subscriptions
+                         WHERE email = $1 AND app = $2 AND unsubscribed = TRUE
+                         ORDER BY id DESC
+                         LIMIT 1
+                        """,
+                        norm_email,
+                        app,
+                    )
+                if row is None:
+                    row = await conn.fetchrow(
+                        f"""
+                        INSERT INTO email_subscriptions
+                            (email, app, context_hash, trigger_type,
+                             next_fire_at, unsubscribe_token, payload)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+                        ON CONFLICT DO NOTHING
+                        RETURNING {cols}
+                        """,
+                        norm_email,
+                        app,
+                        ch,
+                        trigger_type,
+                        next_fire_at,
+                        token,
+                        json.dumps(payload),
+                    )
 
         return self._row_to_sub(row)
 

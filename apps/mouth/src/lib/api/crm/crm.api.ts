@@ -17,6 +17,7 @@ import type {
   InvoiceCompanySuggestion,
   PphSelection,
   RenewalAlert,
+  RenewalReview,
   ClientSummary,
   ClientProfile,
   FamilyMember,
@@ -281,6 +282,16 @@ export class CrmApi {
     return this.client.request<InteractionStats>(
       "/api/crm/interactions/stats/overview",
     );
+  }
+
+  async getRenewalReview(session: SessionIdentity): Promise<RenewalReview> {
+    const response = await this.client.requestWithCredential?.<RenewalReview>(
+      "/api/crm/practices/renewals/review",
+    );
+    if (!response || !acceptResponse(response, session)) {
+      throw new ApiError("Your session changed. Reload the process board.", 403);
+    }
+    return response.data;
   }
 
   /**
