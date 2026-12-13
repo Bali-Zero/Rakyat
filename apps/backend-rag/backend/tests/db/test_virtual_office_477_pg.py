@@ -402,7 +402,7 @@ async def test_the_client_read_lists_the_row_in_one_combination_only(db_tx, monk
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("answered", [False, True])
+@pytest.mark.parametrize("answered", ["none", "confirmed", "proposed"])
 async def test_rollback_restores_the_state_before_477(db_tx, monkeypatch, answered) -> None:
     await _world(db_tx, monkeypatch, forward=False)
     practice = await _practice(db_tx, SETUP)
@@ -412,9 +412,12 @@ async def test_rollback_restores_the_state_before_477(db_tx, monkeypatch, answer
     await _say(db_tx, practice, "yes", key="runs_food_outlet")
     before = await _snapshot(db_tx)
     await db_tx.execute(_half(M477, 0))
-    if answered:
+    if answered == "confirmed":
         await answer_situation(db_tx, practice, ACTIVITY, "other", USER)
         await answer_situation(db_tx, practice, AREA, "bali", USER)
+    if answered == "proposed":
+        await _say(db_tx, practice, "other", "proposed", key=ACTIVITY)
+        await _say(db_tx, practice, "bali", "proposed", key=AREA)
     for _ in range(2):
         await db_tx.execute(_half(M477, 1))
         assert await _snapshot(db_tx) == before
