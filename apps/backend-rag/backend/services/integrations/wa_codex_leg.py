@@ -132,7 +132,11 @@ from backend.services.integrations.wa_human_handoff import (
     match_human_request,
     notify_human_handoff,
 )
-from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.integrations.wa_identity import (
+    discovery_language,
+    discovery_reply,
+    match_identity_question,
+)
 
 # Same-package deliberate reuse of the bot leg's lazy-singleton RAG client,
 # notifier and kill switch: ONE persistent HTTP client per process (Golden
@@ -979,6 +983,9 @@ async def _attempt(
     # An identity question is not an unbuildable package, same as a
     # greeting: it is a turn with a scripted answer, so it never reaches
     # retrieval at all.
+    discovery = discovery_language(query)
+    if discovery:
+        return CodexLegResult(text=discovery_reply(discovery, style), served_by="scripted_identity")
     identity = match_identity_question(query)
     if identity is not None:
         logger.info(
