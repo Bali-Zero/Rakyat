@@ -161,7 +161,73 @@ describe("E33G renewal truth in the corrected articles", () => {
   it("e33g guide fr: pros line says 1 year up to 6 years", () => {
     const raw = read("immigration/e33g-remote-worker-visa-guide", ".fr");
     expect(raw).toMatch(
-      /^- Valide 1 an, renouvelable jusqu'à 6 ans au total$/m,
+      /^- Valide 1 an, renouvelable jusqu'à 6 ans au total \(Permenkumham 22\/2023, Pasal 113\(1\)\)$/m,
     );
+  });
+});
+
+// The corrected validity statements must carry their legal basis inline:
+// Permenkumham 22/2023, Pasal 113(1).
+const validityPhrase = new RegExp(
+  [
+    "up to 6 years in total",
+    "hingga total 6 tahun",
+    "fino a 6 anni in totale",
+    "jusqu.à 6 ans au total",
+    "до 6 лет в общей сложности",
+  ].join("|"),
+  "iu",
+);
+const maxStayRow =
+  /^\|\s*\*\*(?:Maximum stay|Masa tinggal maksimum|Soggiorno massimo|Séjour maximal|Максимальный срок пребывания)\*\*/;
+const isValidityStatement = (line: string) =>
+  validityPhrase.test(line) || maxStayRow.test(line);
+const lacksCitation = (line: string) =>
+  isValidityStatement(line) && !line.includes("113(1)");
+
+describe("E33G validity statements cite Pasal 113(1)", () => {
+  it.each([
+    "- Validity: 1 year, extendable up to 6 years in total",
+    "| 6 years        | 180 days |",
+    "- Validité : 1 an, renouvelable jusqu'à 6 ans au total",
+    "- Срок действия: 1 год, с возможностью продления до 6 лет в общей сложности",
+    "| **Soggiorno massimo** | 6 anni | 180 giorni |",
+  ])("flags a bare statement: %s", (sample) =>
+    expect(lacksCitation(sample)).toBe(
+      sample.startsWith("|") ? sample.includes("**") : true,
+    ),
+  );
+
+  it.each([
+    "- Validity: 1 year, extendable up to 6 years in total (Permenkumham 22/2023, Pasal 113(1))",
+    "- Validitas: 1 tahun, dapat diperpanjang hingga total 6 tahun (Permenkumham 22/2023 Pasal 113(1))",
+    "- Valide 1 an, renouvelable jusqu'à 6 ans au total (Permenkumham 22/2023, Pasal 113(1))",
+    "Digital nomads who stay 6 years in Bali",
+    "| **Maximum stay** | 6 years (Permenkumham 22/2023, Pasal 113(1)) | 180 days |",
+  ])("spares: %s", (sample) => expect(lacksCitation(sample)).toBe(false));
+
+  const cited = [
+    "immigration/business-visit-vs-work-visa-indonesia-guide",
+    "immigration/kitas-for-digital-nomads-reality",
+    "business/kbli-2025-advertising-creative-arts-bali-2026",
+  ];
+  for (const file of cited) {
+    it.each(locales)(
+      `${file}%s: every validity statement cites 113(1)`,
+      (locale) => {
+        const lines = read(file, locale).split("\n");
+        const statements = lines.filter(isValidityStatement);
+        expect(statements.length).toBeGreaterThanOrEqual(1);
+        expect(statements.filter(lacksCitation)).toEqual([]);
+      },
+    );
+  }
+
+  it("e33g guide fr: the 6-year line cites 113(1)", () => {
+    const lines = read("immigration/e33g-remote-worker-visa-guide", ".fr")
+      .split("\n")
+      .filter((l) => l.startsWith("- ") && validityPhrase.test(l));
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.filter(lacksCitation)).toEqual([]);
   });
 });
