@@ -56,6 +56,7 @@ export function ThreadView({
   }, [threadId, channelsKey]);
 
   const handleSend = useCallback(async () => {
+    const sentRaw = input;
     const text = input.trim();
     if (!text || sendingRef.current) return;
     sendingRef.current = true;
@@ -66,7 +67,8 @@ export function ThreadView({
         isNote,
       });
       if (ok) {
-        setInput("");
+        // Clear only what was sent: a draft typed meanwhile stays
+        setInput((cur) => (cur === sentRaw ? "" : cur));
         setSendFailed(false);
       } else {
         setSendFailed(true);

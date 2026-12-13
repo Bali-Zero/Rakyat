@@ -458,4 +458,17 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("GUILT: a draft typed while the send is pending survives the success", async () => {
+    await openA();
+    await send("first");
+    const box = screen.getByPlaceholderText(REPLY);
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "second" } });
+    });
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh();
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("second");
+  });
 });
