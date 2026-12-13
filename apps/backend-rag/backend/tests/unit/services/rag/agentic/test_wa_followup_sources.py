@@ -43,6 +43,8 @@ def test_negating_a_constraint_does_not_reject_the_service(prior):
         "For a KITAS, prepare a passport or travel document.",
         "Dokumen KITAS mencakup NIB atau NPWP.",
         "For the KITAS, here is the sponsor paperwork: NIB, OSS and NPWP.",
+        "Per il KITAS: CV, NIB o NPWP. Fonte: Regolamento No. 11/2024.",
+        "Il KITAS dipende dal motivo: lavoro, investimento, coniuge o pensione? Fonte: No. 11/2024.",
     ],
 )
 def test_document_choices_are_not_changes_of_service(answer):
@@ -75,6 +77,12 @@ def test_document_choices_are_not_changes_of_service(answer):
         ("KITAS", "Which documents, KITAS or NPWP?"),
         ("KITAS", "Per il KITAS o per la PT PMA servono i documenti?"),
         ("KITAS", "Ganti topik dari KITAS ke NPWP."),
+        ("KITAS", "No, non hai bisogno del KITAS: basta il passaporto oppure il visto on arrival."),
+        ("KITAS", "Il KITAS non è necessario, basta il documento o il passaporto."),
+        ("KITAS", "A KITAS isn't required. A passport or travel document is enough."),
+        ("KITAS", "KITAS tidak diperlukan. Paspor atau dokumen perjalanan saja."),
+        ("KITAS", "Ti servono i documenti per il KITAS oppure vuoi prima aprire la PT PMA?"),
+        ("KITAS", "KITAS: lavoro o pensione? Oppure vuoi cambiare servizio?"),
     ],
 )
 def test_actual_rejections_and_service_changes_win(user, reply):
@@ -99,10 +107,21 @@ def test_other_keeps_subject_without_inventing_a_category(other):
     assert resolve_turn(switched, history) == (None, switched)
 
 
-def test_switch_also_wins_after_a_specific_purpose_was_selected():
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Passiamo dal KITAS alla PT PMA.",
+        "Passiamo dal KITAS all'E33G.",
+        "A KITAS isn't required.",
+        "KITAS tidak diperlukan.",
+        "Il KITAS non è necessario.",
+        "Documenti per il KITAS oppure vuoi prima aprire una PT PMA?",
+    ],
+)
+def test_switch_also_wins_after_a_specific_purpose_was_selected(reply):
     opening = "Come si richiede il KITAS?"
     prompt = resolve_turn(opening, [])[0]
-    history = _exchange(opening, prompt) + _exchange("lavoro", "Passiamo dal KITAS alla PT PMA.")
+    history = _exchange(opening, prompt) + _exchange("lavoro", reply)
     q = "E quali documenti servono?"
     assert resolve_turn(q, history) == (None, q)
 

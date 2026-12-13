@@ -28,16 +28,6 @@ _CONSTRAINT = re.compile(
     r"|\btidak apa[- ]apa\b",
     re.I,
 )
-_REJECT_BEFORE = re.compile(
-    r"\b(?:non|senza|niente|no|not|neither|without|don['’]t|bukan|tidak|tanpa)\s+"
-    r"(?:(?:mi|ti|voglio|serve|cerco|intendo|ho|bisogno|di|del|per|un|il|interessa|"
-    r"a|the|need|want|looking|interested|in|for|mau|perlu|butuh|membutuhkan|memerlukan)\s+){0,5}$",
-    re.I,
-)
-_REJECT_AFTER = re.compile(
-    r"^[\s?!.,:;]+(?:non (?:mi |ti )?(?:serve|interessa|lo voglio)|is not what|tidak (?:saya |kami )?butuh)\b",
-    re.I,
-)
 _OTHER = re.compile(r"\b(?:KITAP|VITAS|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
 _SWITCH = re.compile(
     r"\b(?:passiamo|invece|ora parliamo|switch|instead|move on to|ganti topik|beralih)\b"
@@ -74,7 +64,24 @@ _CHOICES = {word: key for key, words in _PURPOSES.items() for word in words} | {
     "pensionato": "retirement",
     "retired": "retirement",
 }
-_PURPOSE_RE = re.compile(r"\b(?:" + "|".join(_CHOICES) + r")\b", re.I)
+_DOCUMENT_ITEMS = {
+    "documento",
+    "documenti",
+    "document",
+    "documents",
+    "travel document",
+    "dokumen",
+    "passaporto",
+    "passport",
+    "paspor",
+    "foto",
+    "photo",
+    "nib",
+    "npwp",
+    "cv",
+    "rptka",
+    "oss",
+}
 _OPENERS = {
     "it": (
         "come si richiede il kitas",
@@ -208,16 +215,34 @@ def _explicit_purpose(text: str) -> str | None:
     return None
 
 
-def _rejects(text: str, topic: str) -> bool:
-    """Negating a sponsor or a document does not negate the service."""
-    mention = re.search(r"\b" + r"\s+".join(topic.split()) + r"\b", text, re.I)
-    return bool(
-        mention
-        and (
-            _REJECT_BEFORE.search(text[: mention.start()])
-            or _REJECT_AFTER.search(text[mention.end() :])
-        )
-    )
+def _negative(text: str) -> bool:
+    # Source numbers such as "No. 11/2024" are frequent in assistant answers.
+    without_numbers = re.sub(r"\bno\.\s*(?=\d)", "", text, flags=re.I)
+    return bool(_NEGATIVE.search(_CONSTRAINT.sub(" ", without_numbers)))
+
+
+def _menu_only(text: str) -> bool:
+    """Every alternative must join two purposes or two document items.
+
+    An unrelated mention of paperwork anywhere else in the message is
+    insufficient. Service changes always take precedence over this check.
+    """
+    words = re.findall(r"\w+", text.casefold())
+    for i, word in enumerate(words):
+        if not _ALTERNATIVE.fullmatch(word):
+            continue
+        if not i or i + 1 == len(words) or word not in {"or", "o", "atau", "oppure"}:
+            return False
+        left, right = words[i - 1], words[i + 1]
+        phrase = " ".join(words[i + 1 : i + 3])
+        if left in _CHOICES and (
+            right in _CHOICES or right in _OTHER_CHOICES or phrase in _OTHER_CHOICES
+        ):
+            continue
+        if left in _DOCUMENT_ITEMS and (right in _DOCUMENT_ITEMS or phrase in _DOCUMENT_ITEMS):
+            continue
+        return False
+    return True
 
 
 def _topic(user: str, assistant: str) -> str | None:
@@ -225,13 +250,13 @@ def _topic(user: str, assistant: str) -> str | None:
 
     if _phrase(user) in _OTHER_CHOICES and assistant in _OTHER_PROMPT.values():
         return "KITAS"
-    if _ALTERNATIVE.search(user) or _NEGATIVE.search(_CONSTRAINT.sub(" ", user)):
+    if _ALTERNATIVE.search(user) or _negative(user):
         return None
     entities = QueryPlanner().plan(user).entities
     if len(entities) != 1 or (topic := entities[0].name.upper()) not in _TOPICS:
         return None
     labels = [e.name.upper() for e in QueryPlanner().plan(assistant).entities]
-    if not labels or labels[0] != topic or _rejects(assistant, topic):
+    if not labels or labels[0] != topic or _negative(assistant):
         return None
     if topic == "KITAS" and (
         _OTHER.search(assistant)
@@ -249,11 +274,7 @@ def _topic(user: str, assistant: str) -> str | None:
         topic == "KITAS"
         and set(labels) <= {"KITAS", "NIB", "RPTKA", "CV", "IMTA", "PT PMA", "OSS", "NPWP"}
         and ("NPWP" not in labels or paperwork)
-        and (
-            not _ALTERNATIVE.search(assistant)
-            or paperwork
-            or len({_CHOICES[m.group().lower()] for m in _PURPOSE_RE.finditer(assistant)}) > 1
-        )
+        and _menu_only(assistant)
     ):
         return topic
     return None
@@ -321,11 +342,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         selected
         and previous
         and previous[1] in _PROMPTS.values()
-        and re.search(r"\bKITAS\b", assistant, re.I)
-        and not re.search(r"\bKITAP\b", assistant, re.I)
-        and not _SWITCH.search(assistant)
-        and not _COMPARE.search(assistant)
-        and not _rejects(assistant, "KITAS")
+        and _topic("KITAS", assistant) == "KITAS"
     ):
         return None, _question(*intent, selected)
     if _topic(user, assistant) != "KITAS":
