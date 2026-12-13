@@ -54,16 +54,24 @@ _UNSETTLED = re.compile(
     r"propos\w*|alternativ\w*|unconfirmed|hypothetical|tentative|instead|possible|options?|"
     r"not (?:selected|chosen|confirmed)|never (?:selected|chose)|did not (?:select|choose)|"
     r"non (?:confermat\w*|scelt\w*|hai scelto)|ipotesi|esempio|consigl\w*|"
-    r"sugger\w*|potrebbe|forse|contoh|saran\w*|mungkin)\b"
+    r"sugger\w*|potrebbe|forse|contoh|saran(?:kan|nya)?|menyarankan|mungkin)\b"
 )
 _RESET = re.compile(
     r"\b(?:cancel\w*|withdraw\w*|forget|discard|wrong|mistake|ignore|reset|"
     r"changed my mind|no longer|not my|not the right|never mind|not confirmed|"
-    r"correction|corregg\w*|correzione|koreksi|not that|changed|different|"
+    r"correction|corregg\w*|correzione|koreksi|not that|changed|different (?:one|code|choice)|"
     r"annull\w*|ritir\w*|dimentica|ignora|sbagliat\w*|"
     r"ho cambiato idea|batal\w*|lupakan|salah|project|progetto|proyek)\b"
 )
 _NUMBER = re.compile(r"\b[0-9]{5}\b")
+_REVISION = re.compile(
+    r"\b(?:updat\w*|chang\w*|revis\w*|replac\w*|switch\w*|supersed\w*|"
+    r"aggiornat\w*|modific\w*|sostitui\w*|cambiat\w*|ganti\w*|diganti|diubah)\b"
+)
+_INFO_REQUEST = re.compile(r"^(?:tell me about|explain|parlami di|spiegami|jelaskan)\b")
+_ASSENT = re.compile(
+    r"^(?:yes|ok(?:ay)?|agreed|go ahead|go with|use that|sì|si|va bene|procedi|ya|setuju|lanjut)\b"
+)
 
 
 def _words(text: str) -> str:
@@ -83,6 +91,25 @@ def _recap_number(reply: str) -> str | None:
     return fields[0] if set(_NUMBER.findall(current)) == set(fields) else None
 
 
+def _clear_since(turns: list[tuple[str, str]]) -> bool:
+    """Later turns can veto a copy, never supply a code by implication.
+
+    A user can accept another option with a short affirmation, without ever
+    typing the number again. Only skip unrelated questions and their replies.
+    """
+    for role, content in turns:
+        text = content.casefold()
+        if _CODE.search(text) or _NUMBER.search(text) or _UNSETTLED.search(text):
+            return False
+        if _RESET.search(text) or _REVISION.search(text):
+            return False
+        if role == "user":
+            words = _words(text)
+            if _ASSENT.match(words) or ("?" not in text and not _INFO_REQUEST.match(words)):
+                return False
+    return True
+
+
 def selected_code_readback(query: str, history: list[tuple[str, str]]) -> str | None:
     """Copy a value from visible conversation text, never from retrieved documents."""
     if not history or not _REQUEST.fullmatch(_words(query)):
@@ -96,7 +123,7 @@ def selected_code_readback(query: str, history: list[tuple[str, str]]) -> str | 
         words = _words(content)
         choice = _SELECTED.fullmatch(words)
         if choice and "?" not in content:
-            return choice[1]
+            return choice[1] if _clear_since(history[index + 1 :]) else None
         if _RECAP.search(words) and _CODE.search(words):
             if not _EXISTING.search(words) or _UNSETTLED.search(words) or index + 1 == len(history):
                 return None
@@ -113,7 +140,7 @@ def selected_code_readback(query: str, history: list[tuple[str, str]]) -> str | 
                 for number in _NUMBER.findall(text)
             ):
                 return None
-            return code
+            return code if _clear_since(history[index + 2 :]) else None
         # Skip intervening questions on unrelated topics only.
         if _CODE.search(words) or _RESET.search(words) or _NUMBER.search(words):
             return None

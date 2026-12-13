@@ -49,6 +49,12 @@ def route(monkeypatch):
     "history,query,expected",
     [
         (turns(SUMMARY, RECORD, *DETOUR), REQUEST, "56303"),
+        (turns(SUMMARY, RECORD, "Tell me about permits.", "Permits vary."), REQUEST, "56303"),
+        (
+            turns(SUMMARY, RECORD, "Apa itu sarana umum?", "Sarana umum adalah fasilitas publik."),
+            REQUEST,
+            "56303",
+        ),
         (
             turns(
                 "Summarize my current project and chosen code.",
@@ -125,6 +131,24 @@ async def test_copy_only_the_recorded_number(route, history, query, expected):
         turns(SUMMARY, RECORD, *DETOUR, *DETOUR, *DETOUR),
         turns("I did not select KBLI 56101.", "OK"),
         turns("I chose KBLI 56101 or 56303.", "OK"),
+        turns(
+            "I chose KBLI 56101.",
+            "Would 56102 fit better?",
+            "Yes, go with that.",
+            "Updated to 56102.",
+        ),
+        turns("I chose KBLI 56101.", "Other options exist.", "Use the one you suggested.", "Done."),
+        turns(
+            SUMMARY, RECORD, "Other suggestions?", "What about 56301?", "OK do it.", "Now 56301."
+        ),
+        turns("Ho scelto KBLI 01111.", "Preferisci 01112?", "Sì, va bene.", "Aggiornato a 01112."),
+        turns("Saya memilih KBLI 56101.", "Bagaimana dengan 56102?", "Ya.", "Diubah ke 56102."),
+        turns(SUMMARY, RECORD, "Can we discuss a change?", "I have updated your activity."),
+        turns(SUMMARY, RECORD, "Does that work?", "I suggest another option."),
+        turns(SUMMARY, RECORD, "Can we discuss a revision?", "Let's review the KBLI."),
+        turns(SUMMARY, RECORD, "Go with that.", "OK."),
+        turns(SUMMARY, RECORD, "Yes, go with that?", "OK."),
+        turns("I chose KBLI 56303.", "Did you mean 56101?"),
         [{"role": "assistant", "content": RECORD}],
     ],
 )
