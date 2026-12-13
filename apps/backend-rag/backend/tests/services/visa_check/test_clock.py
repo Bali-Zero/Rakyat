@@ -61,6 +61,12 @@ class TestTimeline:
         assert tl.extensions_possible == 2
         assert tl.extension_days == 60
 
+    def test_d2_extensions_allow_180_days_total(self):
+        tl = clock_timeline(visa_type=VisaType.D2, entry_date=date(2026, 1, 1))
+        assert tl.extensions_possible == 2
+        assert tl.extension_days == 60
+        assert 60 + tl.extensions_possible * tl.extension_days == 180
+
 
 class TestGetClockLegacyRow:
     @pytest.mark.asyncio

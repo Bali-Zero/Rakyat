@@ -112,11 +112,13 @@ class TestWorkRemote:
     def test_under_budget_still_produces_ranking(self):
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.UNDER_50M)
         # Visit visas (C1/C2/D2) forbid remote work (P19); under-budget remote workers
-        # get a specific WhatsApp referral naming the IDR 50,000,000 floor instead.
+        # get a neutral referral because E33G's 50M band boundary is ranking-only.
         assert r.referral_mode is True
         assert r.recommended_visa is None
         assert not {rv.visa for rv in r.ranking} & {VisaType.C1, VisaType.C2, VisaType.D2}
-        assert "50,000,000" in r.reason
+        assert "50,000,000" not in r.reason
+        assert "requires" not in r.reason.lower()
+        assert "remote work" in r.reason.lower()
         assert "whatsapp" in r.reason.lower()
 
     def test_mid_budget_is_E33G(self):
@@ -139,6 +141,8 @@ class TestWorkRemote:
         assert "USD 60,000 a year" in e33g.reason
         assert "salary or income" in e33g.reason
         assert "savings" not in e33g.reason.lower()
+        assert "IDR 50" not in e33g.reason
+        assert "requires" not in e33g.reason.lower()
         assert r.reason == e33g.reason
 
     def test_mid_budget_e33g_steps_state_annual_income_not_balance(self):
