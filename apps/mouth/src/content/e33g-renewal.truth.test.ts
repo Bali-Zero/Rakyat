@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 // extensions. The E33G is not in the ITAS-to-ITAP list of Pasal 173, so it
 // does not lead directly to a KITAP. The older text said 60 days + 4
 // extensions = 240 days, "renewable once, maximum 2 years", or labelled the
-// E33G as the 5/10-year Second Home visa.
+// E33G as the E33 Second Home visa.
 const root = path.join(process.cwd(), "src/content/articles");
 const locales = ["", ".id", ".it", ".fr", ".ru"];
 const read = (file: string, locale: string) =>
