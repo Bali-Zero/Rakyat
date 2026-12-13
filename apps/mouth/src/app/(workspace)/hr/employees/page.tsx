@@ -190,8 +190,21 @@ export default function EmployeesPage() {
       const result = await hrApi.upsertEmployee(payload);
       // The save answer is the bare stored row (no name, e-mail, role, department,
       // payroll flag): the table needs the joined list, so read it again.
-      await fetchEmployees();
+      // A failed refresh must not turn a saved record into the page-level error
+      // screen: keep the rows already shown and say the list is stale.
+      let refreshed = true;
+      try {
+        const data = await hrApi.listEmployees({ includeInactive: true });
+        setEmployees(data.employees || []);
+      } catch {
+        refreshed = false;
+      }
       toast.success("Employee saved successfully");
+      if (!refreshed) {
+        toast.error(
+          "Saved. The list could not be refreshed; reload the page to see the latest.",
+        );
+      }
       setForm({ ...INITIAL_FORM });
       setShowForm(false);
     } catch (err) {

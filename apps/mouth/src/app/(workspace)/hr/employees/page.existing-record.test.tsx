@@ -8,6 +8,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "sonner";
+
 import EmployeesPage from "./page";
 
 const hrApiMock = vi.hoisted(() => ({
@@ -276,6 +278,31 @@ describe("EmployeesPage after a save", () => {
     expect(screen.getByText("Person One")).toBeTruthy();
     expect(screen.getByText("Consultant")).toBeTruthy();
     expect(hrApiMock.listEmployees).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("EmployeesPage when the list refresh after a save fails", () => {
+  it("keeps the table, says so with a toast and shows no error screen", async () => {
+    hrApiMock.listEmployees
+      .mockResolvedValueOnce({ employees: [STORED] })
+      .mockRejectedValueOnce(new Error("refresh down"));
+    const { container } = render(<EmployeesPage />);
+    const user = await openFormAndPick("tm-2");
+    setHireDate(container, "2026-02-02");
+    setSalary("7000000");
+
+    await save(user);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Saved. The list could not be refreshed; reload the page to see the latest.",
+      ),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Employee saved successfully");
+    expect(hrApiMock.listEmployees).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("tm-1@example.test")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /add employee/i })).toBeTruthy();
+    expect(screen.queryByText("refresh down")).toBeNull();
   });
 });
 
