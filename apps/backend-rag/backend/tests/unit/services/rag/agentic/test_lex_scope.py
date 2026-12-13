@@ -1370,7 +1370,7 @@ def test_extra_follows_the_last_legal_position_not_the_end_of_the_top():
 
 def test_no_legal_position_adds_nothing():
     base = [chunk("a", "visa_oracle"), chunk("b", "tax_genius")]
-    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 3)
+    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 0)
     assert (heads(got), slots) == (["a", "b"], 0)
 
 
@@ -1465,4 +1465,100 @@ async def test_the_tool_passes_the_setting_to_the_share_rule(monkeypatch, lex_on
     served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
     assert served == [
         "legal_lex_v1 served mode=on scope=share hits=3 dropped=0 lead=0 kept=3 fallback=none slots=2"
+    ]
+
+
+# --- share with no legal position: LEGAL_LEX_V1_SHARE_EXTRA still serves lex rows ------------
+
+
+def no_slot_base():
+    return [
+        chunk("a", "visa_oracle"),
+        chunk("b", "tax_genius"),
+        chunk("c", "kbli_2025_final"),
+    ]
+
+
+def lex_rows(n):
+    return [chunk(f"x{i}", "legal_lex_v1", f"UU-{i}-2099") for i in range(1, n + 1)]
+
+
+def test_share_positions_without_a_legal_position_appends_one_lex_hit_for_extra_one():
+    got, slots, dropped = lex_scope.share_positions(
+        no_slot_base(), 8, lex_rows(3), frozenset(), extra=1
+    )
+    assert (heads(got), slots, dropped) == (["a", "b", "c", "x1"], 0, 0)
+
+
+def test_share_positions_without_a_legal_position_appends_extra_hits_in_lex_order():
+    got, slots, _ = lex_scope.share_positions(no_slot_base(), 8, lex_rows(5), frozenset(), extra=3)
+    assert (heads(got), slots) == (["a", "b", "c", "x1", "x2", "x3"], 0)
+
+
+def test_share_positions_without_a_legal_position_skips_a_head_already_in_top():
+    lex = [chunk("b", "legal_lex_v1", "UU-9-2099"), *lex_rows(2), chunk("x1", "legal_lex_v1")]
+    got, _, _ = lex_scope.share_positions(no_slot_base(), 8, lex, frozenset(), extra=2)
+    assert heads(got) == ["a", "b", "c", "x1", "x2"]
+
+
+def test_share_positions_without_a_legal_position_applies_the_annex_cap():
+    lex = [
+        annex_chunk(band("55110", "Tinggi"), "IJ"),
+        annex_chunk(band("55120", "Tinggi"), "IJ"),
+        annex_chunk(band("55110", "Rendah"), "IJ"),
+        annex_chunk("Lampiran without a code", "IJ"),
+        *lex_rows(1),
+    ]
+    got, slots, _ = lex_scope.share_positions(no_slot_base(), 8, lex, frozenset(), extra=3)
+    assert slots == 0
+    assert heads(got) == [
+        "a",
+        "b",
+        "c",
+        band("55110", "Tinggi"),
+        band("55110", "Rendah"),
+        "x1",
+    ]
+
+
+def test_share_positions_without_a_legal_position_or_lex_hits_is_the_top():
+    got, slots, dropped = lex_scope.share_positions(no_slot_base(), 2, [], frozenset(), extra=1)
+    assert (heads(got), slots, dropped) == (["a", "b"], 0, 0)
+
+
+@pytest.mark.parametrize("extra", [0, -1])
+def test_share_positions_without_a_legal_position_and_no_extra_is_the_mode_off_list(extra):
+    got, slots, dropped = lex_scope.share_positions(
+        no_slot_base(), 8, lex_rows(3), frozenset(), extra=extra
+    )
+    assert (heads(got), slots, dropped) == (["a", "b", "c"], 0, 0)
+
+
+def test_share_positions_without_a_legal_position_never_appends_a_non_lex_hit():
+    mixed = [chunk("L9", "legal_unified", "PP_1_2099"), *lex_rows(1)]
+    got, _, _ = lex_scope.share_positions(no_slot_base(), 8, mixed, frozenset(), extra=2)
+    assert heads(got) == ["a", "b", "c", "x1"]
+
+
+async def test_share_serves_one_lex_row_after_the_list_when_no_legal_position_exists(
+    monkeypatch, lex_on, caplog
+):
+    world = {
+        "bali_zero_pricing_hybrid": [
+            legal("price p1", 0.99, document_id="P1"),
+            legal("price p2", 0.90, document_id="P2"),
+        ],
+        "visa_oracle": [legal("visa v1", 0.95, document_id="V1")],
+        "tax_genius": [legal("tax t1", 0.80, document_id="T1")],
+    }
+    hits = [lex_hit("UU-1-2099", "lex one", 0.51), lex_hit("UU-3-2099", "lex two", 0.505)]
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, world, hits)
+    assert "legal_unified" not in [c for _, c in sources(off)]
+    assert sources(got) == [*sources(off), ("lex one", "legal_lex_v1")]
+    assert sources(got)[0][1] == sources(off)[0][1] == "bali_zero_pricing_hybrid"
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=2 dropped=0 lead=0 kept=1 fallback=none slots=0"
     ]
