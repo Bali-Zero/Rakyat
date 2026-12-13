@@ -108,6 +108,60 @@ describe("buildClientCompanyView", () => {
     ]);
   });
 
+  it("sorts not-linked companies by name, not by id", () => {
+    const view = buildClientCompanyView(
+      [
+        practice({
+          id: 1,
+          subject_company_id: 10,
+          subject_company_name: "Zz Zulu",
+        }),
+        practice({
+          id: 2,
+          subject_company_id: 20,
+          subject_company_name: "Zz Mike",
+        }),
+        practice({
+          id: 3,
+          subject_company_id: 30,
+          subject_company_name: "Zz Alpha",
+        }),
+      ],
+      [],
+    );
+
+    expect(view.notLinked.map(({ id }) => id)).toEqual([30, 20, 10]);
+  });
+
+  it("calls a not-linked company with a NULL or blank name by its id", () => {
+    const view = buildClientCompanyView(
+      [
+        practice({
+          id: 1,
+          subject_company_id: 5,
+          subject_company_name: "Zz Named",
+        }),
+        practice({
+          id: 2,
+          subject_company_id: 9,
+          subject_company_name: "   ",
+        }),
+        practice({
+          id: 3,
+          subject_company_id: 8,
+          subject_company_name: null,
+        }),
+      ],
+      [],
+    );
+
+    expect(view.notLinked.map(({ name }) => name)).toEqual([
+      "Company #8",
+      "Company #9",
+      "Zz Named",
+    ]);
+  });
+
   it("INNOCENCE: an older profile without the subject key draws nothing", () => {
     const view = buildClientCompanyView(
       [practice({ id: 1, practice_category: "company" })],
