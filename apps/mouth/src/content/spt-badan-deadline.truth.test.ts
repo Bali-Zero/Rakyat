@@ -20,6 +20,10 @@ const wrongId =
   /relaksasi|perpanjangan\s+(?:hingga|pelaporan)|dari\s+30\s+April\s+ke\s+\*{0,2}31\s+Mei/i;
 const wrongIt =
   /(?<!non è una |non una )\bproroga\b|da\s+30\s+aprile\s+a\s+\*{0,2}31\s+maggio/i;
+// The timeline must not schedule the final filing after 30 April: a timeline
+// row is a table row whose bold first cell names a phase; one naming May is wrong.
+const lateTimeline =
+  /^\|\s*\*\*[^|*]*\b(?:Mei|Maggio|May|Awal Mei|Inizio Maggio|Early May)\b[^|*]*\*\*/im;
 const rightId = /KEP-71\/PJ\/2026/;
 const rightIdPhrase = /bukan perpanjangan batas waktu/;
 const rightIt = /KEP-71\/PJ\/2026/;
@@ -51,6 +55,32 @@ describe("corporate SPT Tahunan 2025: 31 May is a penalty waiver, not an extensi
     "rinnovo del KITAS/ITAS che richiede la prova della conformità fiscale",
     "La scadenza resta il 30 aprile 2026",
   ])("it spares: %s", (sample) => expect(wrongIt.test(sample)).toBe(false));
+
+  it.each([
+    "| **Sebelum 31 Mei**         | Pengiriman passphrase |",
+    "| **Akhir April / Awal Mei** | Input ke CoreTax |",
+    "| **Prima del 31 Maggio**         | Invio della passphrase |",
+    "| **Fine Aprile / Inizio Maggio** | Inserimento in CoreTax |",
+    "| **Before 31 May** | Final filing |",
+    "| **Late April / Early May** | Input in CoreTax |",
+  ])("rejects a May filing slot: %s", (sample) =>
+    expect(lateTimeline.test(sample)).toBe(true),
+  );
+  it.each([
+    "| **Sebelum 30 April**         | Pengiriman passphrase |",
+    "| **Fine Aprile** | Inserimento in CoreTax |",
+    "| **Before 30 April** | Final filing |",
+    "| **Febbraio – Marzo** | Raccolta documenti |",
+    "Sanzioni cancellate fino al 31 maggio 2026, non una proroga",
+  ])("spares: %s", (sample) => expect(lateTimeline.test(sample)).toBe(false));
+
+  it.each(locales)("%s timeline does not file after 30 April", (locale) => {
+    const raw = fs.readFileSync(
+      path.join(root, `${slug}${locale}.mdx`),
+      "utf8",
+    );
+    expect(raw).not.toMatch(lateTimeline);
+  });
 
   it.each(locales)("%s keeps 30 April and denies the extension", (locale) => {
     const raw = fs.readFileSync(
