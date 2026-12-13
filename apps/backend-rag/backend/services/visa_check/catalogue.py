@@ -389,7 +389,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.WORK_REMOTE}),
             duration_days=365,
-            extensions=(1, 365),
+            extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
             min_budget_idr=50_000_000,
             budget_gate_is_ranking_only=True,
             notes="Remote worker employed by a company outside Indonesia. "
