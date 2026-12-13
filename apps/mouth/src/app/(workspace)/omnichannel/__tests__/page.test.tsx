@@ -62,7 +62,11 @@ interface Call {
 
 let calls: Call[] = [];
 
-function thread(id: string, name: string): Thread {
+function thread(
+  id: string,
+  name: string,
+  channels: string[] = ["whatsapp"],
+): Thread {
   return {
     id,
     client_id: null,
@@ -72,7 +76,7 @@ function thread(id: string, name: string): Thread {
     priority: "normal",
     assigned_to: null,
     subject: `subject ${id}`,
-    channels: ["whatsapp"],
+    channels,
     intent: null,
     unread_count: 0,
     last_message_preview: null,
@@ -82,9 +86,9 @@ function thread(id: string, name: string): Thread {
   };
 }
 
-function detail(id: string, name: string) {
+function detail(id: string, name: string, channels?: string[]) {
   return {
-    thread: thread(id, name),
+    thread: thread(id, name, channels),
     messages: [
       {
         id: 1,
@@ -148,8 +152,8 @@ async function renderPage() {
   });
 }
 
-async function send(text: string) {
-  const box = screen.getByPlaceholderText("Type a reply...");
+async function send(text: string, placeholder = "Type a reply...") {
+  const box = screen.getByPlaceholderText(placeholder);
   await act(async () => {
     fireEvent.change(box, { target: { value: text } });
   });
@@ -335,5 +339,123 @@ describe("omnichannel page stale answers", () => {
       channel: "whatsapp",
       is_internal_note: false,
     });
+  });
+});
+
+const NOTE = "Write an internal note...";
+const REPLY = "Type a reply...";
+
+async function openA(channels?: string[]) {
+  await renderPage();
+  await click("pick A");
+  await resolve(pending("/threads/A?"), detail("A", "Client A", channels));
+  await resolve(pending("/threads/A/context"), context("Client A"));
+}
+
+/** Settle the refresh that follows a successful POST (thread, then list). */
+async function settleRefresh(channels?: string[]) {
+  await resolve(pending("/threads/A?"), detail("A", "Client A", channels));
+  await resolve(pending("/api/omnichannel/threads?"), { threads: [], total: 0 });
+}
+
+describe("omnichannel composer survives refreshes and failed sends", () => {
+  it("GUILT: note mode stays after a note is sent, and the next send is still a note", async () => {
+    await openA();
+    await click("Internal Note");
+    await send("first note", NOTE);
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh();
+
+    expect(screen.getByPlaceholderText(NOTE)).toBeInTheDocument();
+    await send("second note", NOTE);
+    expect(posts()).toHaveLength(2);
+    const body = JSON.parse(posts()[1].init?.body ?? "{}");
+    expect(body.is_internal_note).toBe(true);
+    expect(body.channel).toBeUndefined();
+  });
+
+  it("GUILT: the chosen channel stays after a send and a refresh", async () => {
+    await openA(["whatsapp", "email"]);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "email" },
+      });
+    });
+    await send("one");
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh(["whatsapp", "email"]);
+
+    await send("two");
+    expect(posts()).toHaveLength(2);
+    expect(JSON.parse(posts()[1].init?.body ?? "{}").channel).toBe("email");
+  });
+
+  it("GUILT: a failed POST keeps the text and says it was not sent", async () => {
+    await openA();
+    await send("precious text");
+    await reject(pending("/threads/A/messages", "POST"));
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("precious text");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Not sent. Your text is kept.",
+    );
+  });
+
+  it("GUILT: two Enter presses while the POST is pending send once", async () => {
+    await openA();
+    const box = screen.getByPlaceholderText(REPLY);
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "once" } });
+    });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    await act(async () => {
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("GUILT (L1): the list refresh after a send uses the filter typed meanwhile", async () => {
+    await openA();
+    await send("hi");
+    const post = pending("/threads/A/messages", "POST");
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("search"), {
+        target: { value: "newer" },
+      });
+    });
+    await resolve(pending("search=newer"), { threads: [], total: 0 });
+
+    await resolve(post, {});
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    const listRefresh = pending("/api/omnichannel/threads?");
+    expect(listRefresh.url).toContain("search=newer");
+  });
+
+  it("INNOCENCE: switching thread resets the composer to Reply with an empty draft", async () => {
+    await openA();
+    await click("Internal Note");
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(NOTE), {
+        target: { value: "draft for A" },
+      });
+    });
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    await resolve(pending("/threads/B/context"), context("Client B"));
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
+  });
+
+  it("INNOCENCE: a successful reply clears the input", async () => {
+    await openA();
+    await send("sent ok");
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh();
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

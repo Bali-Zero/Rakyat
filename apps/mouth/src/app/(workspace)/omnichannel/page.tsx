@@ -132,6 +132,13 @@ export default function OmnichannelPage() {
       ? selectedId
       : null;
 
+  // Post-action refreshes must use the filters as they are NOW, not as they
+  // were when the action started.
+  const fetchThreadsRef = useRef(fetchThreads);
+  useEffect(() => {
+    fetchThreadsRef.current = fetchThreads;
+  }, [fetchThreads]);
+
   // Load threads on mount and filter change
   useEffect(() => {
     fetchThreads();
@@ -151,12 +158,15 @@ export default function OmnichannelPage() {
   }, []);
 
   const handleSendMessage = useCallback(
-    async (content: string, opts: { channel?: string; isNote?: boolean }) => {
+    async (
+      content: string,
+      opts: { channel?: string; isNote?: boolean },
+    ): Promise<boolean> => {
       if (!onScreenId) {
         logger.warn("Send skipped: no loaded thread on screen", {
           itemId: selectedId ?? undefined,
         });
-        return;
+        return false;
       }
       try {
         await api.request(`/api/omnichannel/threads/${onScreenId}/messages`, {
@@ -167,15 +177,22 @@ export default function OmnichannelPage() {
             is_internal_note: opts.isNote ?? false,
           }),
         });
+      } catch (err) {
+        logger.error("Failed to send message", {}, err as Error);
+        return false;
+      }
+      // The message is sent: a failed refresh does not make the send fail
+      try {
         // Refresh messages
         await fetchThread(onScreenId);
         // Refresh thread list (preview/activity changed)
-        await fetchThreads();
+        await fetchThreadsRef.current();
       } catch (err) {
-        logger.error("Failed to send message", {}, err as Error);
+        logger.error("Failed to refresh after send", {}, err as Error);
       }
+      return true;
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   const handleUpdateThread = useCallback(
@@ -192,12 +209,12 @@ export default function OmnichannelPage() {
           body: JSON.stringify(update),
         });
         await fetchThread(onScreenId);
-        await fetchThreads();
+        await fetchThreadsRef.current();
       } catch (err) {
         logger.error("Failed to update thread", {}, err as Error);
       }
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   const handleAssign = useCallback(
@@ -214,12 +231,12 @@ export default function OmnichannelPage() {
           body: JSON.stringify({ assignee: email }),
         });
         await fetchThread(onScreenId);
-        await fetchThreads();
+        await fetchThreadsRef.current();
       } catch (err) {
         logger.error("Failed to assign thread", {}, err as Error);
       }
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   return (
@@ -237,12 +254,13 @@ export default function OmnichannelPage() {
 
       {/* Pane B: Thread View */}
       <div className="flex-1 flex flex-col min-w-0">
-        {isLoadingMessages && selectedId ? (
+        {isLoadingMessages && selectedId && !onScreenId ? (
           <div className="flex-1 flex items-center justify-center text-[var(--foreground-muted)]">
             Loading...
           </div>
         ) : (
           <ThreadView
+            key={selectedThread?.id ?? "none"}
             thread={selectedThread}
             messages={messages}
             onSendMessage={handleSendMessage}
