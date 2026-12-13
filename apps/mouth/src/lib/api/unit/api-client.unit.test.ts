@@ -497,4 +497,24 @@ describe("ApiClient Unit Tests", () => {
       expect(url3).toContain("/ws");
     });
   });
+
+  describe("post timeout", () => {
+    it("forwards an explicit timeout to request, and none when omitted", async () => {
+      const spy = vi
+        .spyOn(api, "request")
+        .mockResolvedValue({ ok: true } as never);
+      await api.post("/api/x", { a: 1 }, 280_000);
+      expect(spy).toHaveBeenLastCalledWith(
+        "/api/x",
+        { method: "POST", body: JSON.stringify({ a: 1 }) },
+        280_000,
+      );
+      await api.post("/api/y");
+      expect(spy).toHaveBeenLastCalledWith(
+        "/api/y",
+        { method: "POST", body: undefined },
+        undefined,
+      );
+    });
+  });
 });
