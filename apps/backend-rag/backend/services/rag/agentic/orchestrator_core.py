@@ -1045,7 +1045,7 @@ class OrchestratorCore:
     ) -> CoreResult | None:
         """Route to KGLangGraphOrchestrator when SurfaceRouter decides KG surface.
 
-        Returns CoreResult on KG hit, None to fall through to the standard ReAct loop.
+        Return a graph answer on a hit. A miss continues through document search.
         Failures degrade gracefully (return None) per Symbiosis Law 4.
         """
         if self._surface_router is None or self.kg_langgraph_orchestrator is None:
@@ -1080,15 +1080,35 @@ class OrchestratorCore:
             logger.warning('⚠️ [R5 KG] KGLangGraphOrchestrator.query failed: %s — falling through to ReAct', type(exc).__name__)
             return None
 
-        if not kg_result:
+        # A completed traversal can return a nonempty state with no answer.
+        # Only render a workflow if it actually has actions for the user.
+        if not isinstance(kg_result, dict) or kg_result.get("error"):
             return None
 
         answer_parts: list[str] = []
-        if kg_result.get("workflow"):
-            answer_parts.append(self._format_workflow_for_prompt(kg_result["workflow"]))
-        if kg_result.get("reasoning"):
-            answer_parts.append(str(kg_result["reasoning"]))
-        answer = "\n\n".join(answer_parts) or "Nessuna entità trovata nel Knowledge Graph."
+        workflow = kg_result.get("workflow")
+        steps = workflow.get("steps") if isinstance(workflow, dict) else None
+        if (
+            isinstance(steps, list)
+            and steps
+            and all(
+                isinstance(step, dict)
+                and isinstance(step.get("action"), str)
+                and step["action"].strip()
+                for step in steps
+            )
+        ):
+            try:
+                answer_parts.append(self._format_workflow_for_prompt(workflow))
+            except (AttributeError, TypeError, ValueError):
+                logger.warning("KG workflow could not be rendered, falling back to document search")
+                return None
+        reasoning = kg_result.get("reasoning")
+        if isinstance(reasoning, str) and reasoning.strip():
+            answer_parts.append(reasoning)
+        if not answer_parts:
+            return None
+        answer = "\n\n".join(answer_parts)
 
         sources = [
             {

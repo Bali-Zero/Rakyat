@@ -2,10 +2,10 @@
 
 When SurfaceDecision.is_kg_surface=True, process_query_core must:
 1. Call kg_langgraph_orchestrator.query() directly (bypass Qdrant ReAct loop)
-2. Return CoreResult with model_used="kg_langgraph" + surface="kg"
+2. Return CoreResult with model_used="kg_langgraph" + surface="kg" on a hit
 3. Gracefully degrade (return None fast-path) when kg_orchestrator is None
 4. Gracefully degrade when kg_orchestrator.query() raises
-5. Not enter the ReAct loop for KG queries
+5. Continue to document retrieval when a completed graph search has no answer
 """
 
 from __future__ import annotations
@@ -101,6 +101,77 @@ class TestKGFastPath:
         assert result.route_used is None
         # SurfaceRouter confidence chooses a route; it is not evidence quality.
         assert result.evidence_score == 0.0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "state",
+        [
+            {"workflow": None, "error": "unavailable"},
+            {"workflow": None, "answer_evidence": [], "reasoning_steps": []},
+            {"workflow": {"name": "No results", "steps": []}},
+            {"workflow": {"steps": [{"action": "  "}]}},
+            {"workflow": {"steps": [{"action": "Check"}], "confidence": None}},
+            {"reasoning": "   ", "evidence": [{"entity": "test"}]},
+        ],
+    )
+    async def test_kg_miss_allows_document_search(self, mock_kg_orchestrator, state):
+        mock_kg_orchestrator.query.return_value = state
+        core = _make_minimal_core(kg_langgraph_orchestrator=mock_kg_orchestrator)
+        core._surface_router = MagicMock()
+        core._surface_router.decide.return_value = _make_kg_decision()
+
+        assert await core._try_kg_fast_path("NIB and OSS", {}, {}, 0.0) is None
+
+    @pytest.mark.asyncio
+    async def test_kg_hit_with_workflow_only_stays_on_graph(self, mock_kg_orchestrator):
+        mock_kg_orchestrator.query.return_value = {
+            "workflow": {"steps": [{"step": 1, "action": "Review the permit"}]}
+        }
+        core = _make_minimal_core(kg_langgraph_orchestrator=mock_kg_orchestrator)
+        core._surface_router = MagicMock()
+        core._surface_router.decide.return_value = _make_kg_decision()
+        hit = await core._try_kg_fast_path("NIB and OSS", {}, {}, 0.0)
+        assert hit is not None and "Review the permit" in hit.answer
+
+    @pytest.mark.asyncio
+    async def test_graph_miss_preserves_query_and_history_for_fallback(
+        self, mock_kg_orchestrator, monkeypatch
+    ):
+        from backend.services.rag.agentic import orchestrator_core as module
+
+        query = "Qual è la relazione tra NIB e OSS?"
+        history = [{"role": "user", "content": "Business registration"}]
+        mock_kg_orchestrator.query.return_value = {"workflow": None, "answer_evidence": []}
+        core = _make_minimal_core(kg_langgraph_orchestrator=mock_kg_orchestrator)
+        core._surface_router = MagicMock()
+        core._surface_router.decide.return_value = _make_kg_decision()
+        core._query_planner = core._specialized_router = core._multi_agent_coordinator = None
+        core.prepare_query_context = AsyncMock(return_value=({}, history, {}, "", None))
+        core.query_gates.run_all_gates.return_value.triggered = False
+        core.check_faq_cache = AsyncMock(return_value=None)
+        core.check_semantic_cache = AsyncMock(return_value=None)
+        core._inject_curated_qa_grounding = AsyncMock(return_value="")
+        core._log_query_analytics = AsyncMock(return_value=module.AnalyticsReceiptStatus.SKIPPED)
+        vector = object()
+        core.reasoning_engine.tool_map = {"vector_search": vector}
+        docs = CoreResult(
+            answer="Document answer [1]",
+            sources=[{"collection": "legal_lex_v1"}],
+            tools_called=["vector_search"],
+            model_used="test",
+        )
+        fallback = AsyncMock(return_value=docs)
+        monkeypatch.setattr(module, "try_fast_answer", fallback)
+        ctx = await core._process_query_core_unfinalized(query, "test-user", history, 0.0)
+
+        mock_kg_orchestrator.query.assert_awaited_once()
+        fallback.assert_awaited_once()
+        assert fallback.await_args.kwargs["vector_tool"] is vector
+        assert fallback.await_args.kwargs["query"] == query
+        assert fallback.await_args.kwargs["conversation_history"] == history
+        assert ctx.producer_origin is module.ProducerOrigin.FAST_ANSWER
+        assert ctx.result.sources == docs.sources
+        assert ctx.result.tools_called == ["vector_search"]
 
     @pytest.mark.asyncio
     async def test_kg_fast_path_returns_none_when_no_orchestrator(self):
