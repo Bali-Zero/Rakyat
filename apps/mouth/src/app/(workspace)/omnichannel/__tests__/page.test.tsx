@@ -383,6 +383,17 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(body.channel).toBeUndefined();
   });
 
+  it("GUILT: Reply mode says inbox replies are not delivered, Internal Note hides it", async () => {
+    await openA();
+    const line =
+      /Replies from this inbox are not delivered to the client yet\. Use an internal note, or answer from the channel itself\./;
+    expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText(line)).not.toHaveAttribute("role", "alert");
+
+    await click("Internal Note");
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
   it("GUILT: the chosen channel stays after a send and a refresh", async () => {
     await openA(["whatsapp", "email"]);
     await act(async () => {
