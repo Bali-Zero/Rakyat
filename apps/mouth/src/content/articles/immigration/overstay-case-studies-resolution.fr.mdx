@@ -66,16 +66,278 @@ ogImage: "/static/insights/immigration/overstay-case-studies-resolution.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
+source_sha256: "3413aeb2b4dad3f2af55a643cbcd16aae941b80a7b70a13a76f607555de3ec75"
 ---
 
-## Comprendre le système de pénalités de dépassement de séjour en Indonesia
+import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 
-Avant de plonger dans les études de cas, établissons le cadre des pénalités :
+## Comprendre le système de sanctions pour dépassement de séjour en Indonesia
+
+Avant d'aborder les études de cas, établissons le cadre des sanctions :
 
 ### Structure des amendes pour dépassement de séjour
 
-| Durée du dépassement de séjour | Amende journalière | Amende totale | Conséquences supplémentaires     |
-| ------------------------------ | ------------------ | ------------- | -------------------------------- |
-| 1-60 jours                     | IDR 1,000,000/jour | IDR 1M - 60M  | Amende + départ                  |
-| 61+ jours                      | IDR 1,000,000/jour | IDR 61M+      | Amende + détention + déportation |
-| 60+ jours (chronique)          | IDR 1,000,000/jour | Cumulatif     | Détention + dé                   |
+| Durée du dépassement de séjour | Amende quotidienne | Amende totale | Conséquences supplémentaires |
+| ------------------------------ | ------------------ | ------------- | ---------------------------- |
+| 1-60 jours                     | IDR 1,000,000/jour | IDR 1M - 60M  | Amende + départ              |
+| 61+ jours                      | IDR 1,000,000/jour | IDR 61M+      | Amende + détention + expulsion |
+| 60+ jours (chronique)          | IDR 1,000,000/jour | Cumulatif     | Détention + expulsion + liste noire |
+
+### Seuils d'escalade
+
+| Seuil                   | Ce qui se passe                                                |
+| ----------------------- | -------------------------------------------------------------- |
+| Jour 1-60               | Amende administrative ; vous pouvez vous signaler et payer     |
+| Jour 61+                | Détention obligatoire au centre de détention de l'immigration (Rudenim) |
+| Jour 60+ (à discrétion) | Procédure d'expulsion engagée                                  |
+| Tout dépassement de séjour | Inscription potentielle sur la liste noire de l'immigration |
+| Récidivistes            | Poursuites pénales possibles                                   |
+
+## Étude de cas 1 : Le dépassement accidentel d'un jour
+
+### Scénario
+
+| Détail          | Information                        |
+| --------------- | ---------------------------------- |
+| Nom             | Alex (cas fictif)                  |
+| Nationalité     | Britannique                        |
+| Type de visa    | e-VOA (Visa électronique à l'arrivée) |
+| Séjour autorisé | 30 jours (prolongé une fois à 60 jours) |
+| Dépassement de séjour | 1 jour                       |
+| Cause           | Mauvais calcul de la date de départ |
+
+### Ce qui s'est passé
+
+Alex était titulaire d'un e-VOA prolongé une fois à 60 jours et avait réservé un vol de départ pour ce qu'il pensait être le dernier jour de son séjour autorisé. Toutefois, il s'était trompé dans son calcul : la prolongation commençait à compter de la date d'entrée initiale, et non de la date de traitement de la prolongation. Son visa expirait le mardi et son vol était le mercredi.
+
+### Détection
+
+Au comptoir de l'immigration pour les départs à l'aéroport, l'agent a scanné le passeport d'Alex et le système a signalé le dépassement de séjour d'un jour.
+
+### Résolution
+
+| Étape | Action                                          | Résultat                                                  |
+| ---- | ----------------------------------------------- | --------------------------------------------------------- |
+| 1    | L'agent de l'immigration a signalé le dépassement de séjour | Mis à l'écart pour traitement                  |
+| 2    | Amende calculée : 1 jour x IDR 1,000,000        | IDR 1,000,000 à payer                                     |
+| 3    | Alex a payé l'amende au comptoir de l'immigration | Reçu délivré                                            |
+| 4    | L'immigration a validé le départ dans le passeport | Autorisé à embarquer sur le vol                         |
+| 5    | Liste noire ?                                    | Non (un dépassement d'un jour ne déclenche généralement pas de liste noire) |
+
+### Coût total
+
+| Frais                         | Montant                                 |
+| ----------------------------- | --------------------------------------- |
+| Amende pour dépassement de séjour | IDR 1,000,000 (environ USD 62)      |
+| Vol manqué (réservation nécessaire) | Sans objet (détecté avant l'embarquement) |
+| **Total**                     | **IDR 1,000,000**                       |
+
+### Enseignements
+
+- **Comptez vos jours attentivement** à partir de la date d'entrée, et non de la date de prolongation
+- **Utilisez un rappel de calendrier** programmé 3 jours avant l'expiration de votre visa
+- **Partez un jour plus tôt** en cas de doute sur la date d'expiration exacte
+- **Les dépassements d'un jour sont généralement résolus rapidement** par le seul paiement de l'amende
+
+## Étude de cas 2 : Le dépassement de séjour de 30 jours
+
+### Scénario
+
+| Détail          | Information                                 |
+| --------------- | ------------------------------------------- |
+| Nom             | Maria (cas fictif)                          |
+| Nationalité     | Brésilienne                                 |
+| Type de visa    | Visa de visite sociale/culturelle B211      |
+| Séjour autorisé | 180 jours (avec prolongations)              |
+| Dépassement de séjour | 30 jours                              |
+| Cause           | A attendu trop longtemps pour prolonger ; prolongation refusée |
+
+### Ce qui s'est passé
+
+Maria était titulaire d'un visa B211 et le prolongeait tous les 30 jours. Lors de sa cinquième demande de prolongation, le bureau de l'immigration a refusé la prolongation car elle avait atteint la durée maximale de séjour (180 jours). Maria n'avait pas compris qu'il s'agissait de la dernière prolongation possible et n'avait pas réservé de vol de départ.
+
+Au lieu de partir immédiatement, elle a passé 30 jours supplémentaires à Bali à essayer de « trouver » une solution, espérant trouver un sponsor pour un KITAS. Ce fut une erreur.
+
+### Détection
+
+Maria s'est finalement rendue au bureau de l'immigration pour se renseigner sur les options de KITAS. L'agent a immédiatement signalé son dépassement de séjour de 30 jours.
+
+### Résolution
+
+| Étape | Action                                   | Résultat                          |
+| ---- | ---------------------------------------- | --------------------------------- |
+| 1    | S'est signalée au bureau de l'immigration | Dépassement de séjour confirmé dans le système |
+| 2    | Amende calculée : 30 jours x IDR 1,000,000 | IDR 30,000,000 à payer          |
+| 3    | Maria a demandé un échéancier de paiement | Refusé (doit être payé intégralement) |
+| 4    | Maria a contacté sa famille à l'étranger pour obtenir des fonds | Fonds transférés en 3 jours |
+| 5    | Amende payée à l'immigration             | Reçu délivré                      |
+| 6    | Exit Permit Only (EPO) délivré            | Délai de 7 jours pour partir      |
+| 7    | Évaluation de la liste noire              | Interdiction d'entrée d'un an imposée |
+| 8    | Maria a quitté Indonesia                  | Partie dans le délai EPO de 7 jours |
+
+### Coût total
+
+| Frais                           | Montant                                      |
+| ------------------------------- | -------------------------------------------- |
+| Amende pour dépassement de séjour | IDR 30,000,000 (environ USD 1,875)        |
+| Traitement de l'EPO             | IDR 500,000                                  |
+| Nouveau billet d'avion (dernière minute) | IDR 5,000,000 (environ USD 310)   |
+| **Total**                       | **IDR 35,500,000 (environ USD 2,200)**      |
+
+### Conséquences
+
+- Liste noire de l'immigration pendant un an (impossibilité d'entrer en Indonesia pendant 12 mois)
+- Inscription sur liste noire au dossier (peut affecter les futures demandes de visa, même après l'expiration de l'interdiction)
+- Perte financière de plus de IDR 35 millions
+
+### Enseignements
+
+- **Connaissez votre durée maximale de séjour** pour chaque type de visa avant de commencer les prolongations
+- **Réservez un vol de départ avant l'expiration de votre dernière prolongation**
+- **Ne dépassez pas votre séjour en espérant trouver une solution** - cela ne fait qu'aggraver la situation
+- **Se signaler soi-même vaut mieux que se faire attraper** mais entraîne tout de même des amendes et une possible inscription sur liste noire
+
+## Étude de cas 3 : Le dépassement de séjour de 6 mois
+
+### Scénario
+
+| Détail          | Information                                 |
+| --------------- | ------------------------------------------- |
+| Nom             | Viktor (cas fictif)                         |
+| Nationalité     | Russe                                       |
+| Type de visa    | Entrée sans visa (30 jours)                 |
+| Séjour autorisé | 30 jours                                    |
+| Dépassement de séjour | 180 jours (6 mois)                    |
+| Cause           | Délibéré ; pensait qu'il ne serait pas attrapé |
+
+### Ce qui s'est passé
+
+Viktor est entré en Indonesia avec une entrée sans visa de 30 jours et n'est tout simplement jamais reparti. Il a loué une villa à Canggu, travaillait à distance et évitait entièrement les bureaux de l'immigration. Après 6 mois (180 jours de dépassement de séjour en plus des 30 jours de séjour initial), il a été arrêté lors d'une descente de l'immigration de routine dans un espace de coworking.
+
+### Détection
+
+Les agents de l'immigration ont effectué une inspection inopinée dans un espace de coworking populaire à Canggu. Le passeport de Viktor indiquait un cachet d'entrée datant de 7 mois, sans prolongation de visa ni KITAS.
+
+### Résolution
+
+| Étape | Action                                                | Résultat                                |
+| ---- | ----------------------------------------------------- | --------------------------------------- |
+| 1    | Détenu dans l'espace de coworking                     | Emmené au bureau de l'immigration       |
+| 2    | Passeport confisqué                                   | Conservé par l'immigration              |
+| 3    | Dépassement de séjour confirmé : 180 jours            | Amende de IDR 180,000,000 calculée      |
+| 4    | Transféré au Rudenim (centre de détention de l'immigration) | Détenu                           |
+| 5    | Viktor incapable de payer l'amende intégrale          | Négociation tentée                      |
+| 6    | Ambassade contactée                                   | Ambassade russe informée                |
+| 7    | Procédure d'expulsion engagée                         | Détention de 2 semaines pendant l'organisation |
+| 8    | Paiement partiel de l'amende organisé                 | Montant négocié par l'intermédiaire d'un conseil juridique |
+| 9    | Expulsé vers la Russie à ses frais                    | Billet aller simple acheté               |
+| 10   | Liste noire de l'immigration                          | Interdiction d'entrée de 5 ans imposée  |
+
+### Coût total
+
+| Frais                      | Montant                                              |
+| -------------------------- | ---------------------------------------------------- |
+| Amende pour dépassement de séjour (négociée) | IDR 100,000,000+ (environ USD 6,250+) |
+| Conseil juridique          | IDR 15,000,000 (environ USD 940)                     |
+| Vol d'expulsion            | IDR 12,000,000 (environ USD 750)                     |
+| Coûts de la période de détention | 2 semaines au Rudenim                           |
+| Biens/effets personnels perdus | Importants (a dû abandonner la location de la villa et ses affaires) |
+| **Total estimé**           | **IDR 130,000,000+ (environ USD 8,000+)**           |
+
+### Conséquences
+
+- Liste noire de l'immigration pendant 5 ans (impossibilité d'entrer en Indonesia jusqu'en 2031)
+- Cachet d'expulsion dans le passeport (visible pour toutes les futures autorités de l'immigration dans le monde)
+- Détention au Rudenim (conditions élémentaires, installations partagées)
+- Possibilité de casier judiciaire (bien que la voie administrative ait été utilisée dans ce cas)
+- Perte de biens et de la vie établie à Bali
+
+### Enseignements
+
+- **Un dépassement de séjour délibéré ne signifie pas « s'en tirer »** - les descentes de l'immigration ont lieu régulièrement
+- **Les espaces de coworking sont des cibles connues** des inspections de l'immigration
+- **L'amende n'est pas plafonnée** - 180 jours à IDR 1M/jour représentent IDR 180M (environ USD 11,250)
+- **La détention est réelle** - le Rudenim n'est pas un hôtel
+- **L'expulsion entraîne des conséquences permanentes** - le cachet dans votre passeport vous suit partout dans le monde
+
+## Comment les amendes pour dépassement de séjour sont négociées
+
+Bien que le tarif officiel soit de IDR 1,000,000 par jour sans plafond, les cas extrêmes font parfois l'objet de négociations :
+
+### Cas où une négociation peut être possible
+
+| Facteur                                       | Impact sur la négociation     |
+| --------------------------------------------- | ----------------------------- |
+| Urgence réelle (médicale, catastrophe naturelle) | Examen bienveillant        |
+| Signalement volontaire (plutôt que d'être attrapé) | Meilleur traitement      |
+| Première infraction                           | Plus de clémence              |
+| Coopération avec les autorités                | Traitement plus rapide        |
+| Représentation juridique                      | Négociation plus efficace     |
+| Intervention de l'ambassade                   | Poids supplémentaire dans le dossier |
+
+### Cas où une négociation est peu probable
+
+| Facteur                           | Résultat                          |
+| --------------------------------- | --------------------------------- |
+| Dépassement de séjour délibéré    | Sanctions intégrales appliquées   |
+| Récidiviste                       | Escalade vers des poursuites pénales |
+| Travail illégal pendant le dépassement de séjour | Accusations supplémentaires |
+| Résistance ou fuite devant les autorités | Traitement plus sévère      |
+| Utilisation de faux documents     | Poursuites pénales                |
+
+### Le rôle du conseil juridique
+
+Faire appel à un avocat spécialisé en immigration ou à un agent agréé peut aider à :
+
+- Présenter des circonstances atténuantes
+- Négocier le montant des amendes dans les cas extrêmes
+- Veiller au respect de la procédure légale
+- Organiser les modalités de paiement
+- Réduire au minimum la durée d'inscription sur liste noire
+
+## Stratégies de prévention
+
+### Pour les touristes et visiteurs de courte durée
+
+1. **Programmez des alarmes sur votre téléphone** 7 jours et 3 jours avant l'expiration du visa
+2. **Réservez vos vols de départ** avant l'arrivée ou au cours de la première semaine
+3. **Comprenez votre type de visa** - connaissez le nombre exact de jours autorisés
+4. **Prolongez tôt** - demandez les prolongations au moins 7 jours avant l'expiration
+5. **Conservez des copies de tous les cachets et prolongations de visa**
+
+### Pour les titulaires de KITAS
+
+1. **Suivez rigoureusement les dates d'expiration du KITAS**
+2. **Commencez le processus de renouvellement** 1 à 2 mois avant l'expiration
+3. **Si votre entreprise ne renouvelle pas** - faites remonter le problème immédiatement
+4. **Gardez les coordonnées de votre agent d'immigration** facilement accessibles
+5. **Ne supposez jamais que quelqu'un d'autre s'en charge** - vérifiez personnellement
+
+### Pour tout le monde
+
+- La date d'expiration de votre visa est VOTRE responsabilité, et non celle de votre agent, de votre employeur ou de votre ami
+- Indonesia n'applique pas de « délai de grâce » pour les dépassements de séjour - le premier jour après l'expiration constitue déjà un dépassement de séjour
+- Le contrôle de l'immigration a considérablement augmenté à Bali depuis 2024
+
+## Si vous êtes actuellement en dépassement de séjour
+
+Si vous lisez ceci et êtes actuellement en dépassement de séjour en Indonesia, voici ce qu'il faut faire :
+
+1. **N'attendez pas un jour de plus** - chaque jour ajoute IDR 1,000,000 à votre amende
+2. **Contactez immédiatement un agent d'immigration agréé**
+3. **Préparez les fonds** pour payer l'amende (espèces ou virement bancaire)
+4. **Signalez-vous vous-même à l'immigration** (mieux que de vous faire attraper)
+5. **Contactez votre ambassade** pour obtenir de l'aide
+6. **N'essayez pas de partir par des voies non officielles** - cela ne fait qu'aggraver la situation
+
+## Bali Zero peut aider à résoudre les situations de dépassement de séjour
+
+Si vous ou une personne que vous connaissez êtes confronté à une situation de dépassement de séjour, Bali Zero fournit une assistance confidentielle pour résoudre les infractions à l'immigration. Nous travaillons avec les autorités de l'immigration et des conseils juridiques afin d'obtenir le meilleur résultat possible.
+
+**Contactez Bali Zero :**
+
+- **E-mail :** hello@balizero.com
+<HeaderWhatsAppCTA />
+- **Site web :** [balizero.com](https://balizero.com)
+
+Chaque jour d'attente coûte IDR 1,000,000. Agissez maintenant.
