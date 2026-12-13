@@ -155,11 +155,19 @@ export class ApiClient extends ApiClientBase {
   /**
    * Simple POST request for endpoints that don't need domain-specific logic.
    */
-  async post<T>(endpoint: string, data?: unknown): Promise<T> {
-    return this.request<T>(endpoint, {
-      method: "POST",
-      body: data ? JSON.stringify(data) : undefined,
-    });
+  async post<T>(
+    endpoint: string,
+    data?: unknown,
+    timeoutMs?: number,
+  ): Promise<T> {
+    return this.request<T>(
+      endpoint,
+      {
+        method: "POST",
+        body: data ? JSON.stringify(data) : undefined,
+      },
+      timeoutMs,
+    );
   }
 
   /**
