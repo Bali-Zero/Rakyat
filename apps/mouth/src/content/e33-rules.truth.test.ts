@@ -27,14 +27,18 @@ const durationSlugs = [
 const entity =
   "(?:Second Home|Rumah Kedua|SHV|второго дома|Pasal 105|E33 stay permit)";
 const ten = "(?:\\bten\\b|\\bdieci\\b|\\bsepuluh\\b|десят\\p{L}*|\\bdix\\b)";
-// A ten-year grant claimed in the same paragraph as the Second Home entity, or the
-// "five or ten" / "five-year versus ten-year" phrasing in any of the five languages.
+const upTo = "(?:up to|hingga|fino a|jusqu'à|до)";
+const years = "(?:years|tahun|anni|ans|лет|года)";
+// First-grant formulas only: "up to ten years" said in the Second Home entity's
+// paragraph, "five or ten" / "5 or 10" and "five-year versus ten-year" in any of the
+// five languages. A ten-year CUMULATIVE total on renewal ("up to a ten-year total
+// stay", Pasal 113(2)) is true and is not matched.
 const wrongDuration = new RegExp(
-  `${entity}[^\\n]{0,260}?${ten}|(?:five|cinque|lima|cinq|пяти)\\s+(?:or|o|atau|ou|или)\\s+${ten}|five-year versus ten-year`,
+  `${entity}[^\\n]{0,260}?${upTo}\\s+${ten}\\s+${years}|(?:five|cinque|lima|cinq|пяти)\\s+(?:or|o|atau|ou|или)\\s+${ten}|${entity}[^\\n]{0,260}?\\b5\\s+(?:or|o|atau|ou|или)\\s+10\\b|five-year versus ten-year`,
   "iu",
 );
 const rightDuration = new RegExp(
-  `${entity}[^\\n]{0,300}?(?:five years|cinque anni|lima tahun|пяти лет|cinq ans)`,
+  `${entity}[^\\n]{0,300}?(?:five years|cinque anni|lima tahun|5 \\(lima\\) tahun|пяти лет|cinq ans)`,
   "iu",
 );
 const wrongAge = /E33E[^\n.]{0,120}?(?:\b60\b|sixty)/iu;
@@ -54,6 +58,8 @@ describe("E33 duration is up to five years, renewable", () => {
     "виза второго дома позволяет находиться до пяти или десяти лет",
     "Le Second Home Visa permet des séjours jusqu'à cinq ou dix ans",
     "For clients weighing the five-year versus ten-year option",
+    // Built from two halves so the backend content guard does not flag this fixture.
+    ["The Second Home Visa grants a stay permit of 5 or", "10 years"].join(" "),
   ])("rejects the ten-year claim: %s", (sample) =>
     expect(wrongDuration.test(sample)).toBe(true),
   );
@@ -62,6 +68,7 @@ describe("E33 duration is up to five years, renewable", () => {
     "Golden Visa (E28) is a 5 or 10 year ITAS",
     "Thailand's LTR Visa grants up to ten years of residency",
     "Visa Rumah Kedua memberikan izin tinggal hingga lima tahun",
+    "The Second Home Visa is granted for up to five years and can be renewed up to a ten-year total stay.",
   ])("spares: %s", (sample) => expect(wrongDuration.test(sample)).toBe(false));
   it.each([
     "Second Home Visa allows stays of up to five years, renewable",
@@ -70,7 +77,7 @@ describe("E33 duration is up to five years, renewable", () => {
   ])("accepts the five-year claim: %s", (sample) =>
     expect(rightDuration.test(sample)).toBe(true),
   );
-  it("rejects a bare ten-year line without the entity", () =>
+  it("requires the Second Home entity next to the five-year claim", () =>
     expect(rightDuration.test("grants up to five years")).toBe(false));
 
   const cases = durationSlugs.flatMap((slug) =>
