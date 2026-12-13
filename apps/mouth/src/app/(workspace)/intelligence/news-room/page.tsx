@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { intelligenceApi } from "@/lib/api/intelligence.api";
 import type { PublishPosition, StagingItem } from "@/lib/api/intelligence.api";
 import {
@@ -67,6 +67,10 @@ export default function NewsRoomPage() {
   const [items, setItems] = useState<StagingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [publishingIds, setPublishingIds] = useState<Set<string>>(new Set());
+  // Articles being sent right now, by a card, the preview or a "Publish all"
+  // run. The ref is what the handlers read (state is stale inside a running
+  // handler); publishingIds mirrors it so the buttons are disabled.
+  const inFlightRef = useRef<Set<string>>(new Set());
   // One "Publish all" run at a time: a second click while one runs would send
   // every target again (the targets are captured before any of them is queued).
   const [bulkPublishing, setBulkPublishing] = useState(false);
@@ -205,13 +209,30 @@ export default function NewsRoomPage() {
     }
   };
 
+  const markInFlight = (ids: string[]) => {
+    for (const id of ids) inFlightRef.current.add(id);
+    setPublishingIds((prev) => new Set([...prev, ...ids]));
+  };
+
+  const releaseInFlight = (id: string) => {
+    inFlightRef.current.delete(id);
+    setPublishingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
   const handleBulkPublish = async () => {
     if (selectedItems.size === 0) {
       toast.error("No items selected", "Please select items to publish.");
       return;
     }
 
-    const targets = bulkTargets;
+    // An article already being sent (by its card or the preview) is not sent again.
+    const targets = bulkTargets.filter(
+      (item) => !inFlightRef.current.has(item.id),
+    );
     if (targets.length === 0) {
       toast.error(
         "Nothing to publish",
@@ -255,50 +276,64 @@ export default function NewsRoomPage() {
     let firstReason = "";
 
     setBulkPublishing(true);
-    for (const item of targets) {
-      const id = item.id;
-      setPublishingIds((prev) => new Set(prev).add(id));
-
-      try {
-        const bulkResponse = await intelligenceApi.publishItem(
-          item.type,
-          id,
-          getPosition(id),
-        );
-        if (bulkResponse?.success === false) {
-          throw new Error(bulkResponse.message || "Publication was not queued");
+    // Every target is in flight before the first request, so no card or dialog
+    // can send one of them while the run is still working through the list.
+    markInFlight(ids);
+    try {
+      for (const item of targets) {
+        const id = item.id;
+        try {
+          const bulkResponse = await intelligenceApi.publishItem(
+            item.type,
+            id,
+            getPosition(id),
+          );
+          if (bulkResponse?.success === false) {
+            throw new Error(
+              bulkResponse.message || "Publication was not queued",
+            );
+          }
+          results.success++;
+          queuedIds.push(id);
+          setItems((prev) =>
+            prev.map((i) =>
+              i.id === id ? { ...i, status: "publication_pending" } : i,
+            ),
+          );
+        } catch (error) {
+          results.failed++;
+          if (!firstReason) {
+            firstReason =
+              error instanceof Error ? error.message : String(error);
+          }
+          logger.error(
+            "Bulk publish failed for item",
+            {
+              component: "NewsRoomPage",
+              action: "bulk_publish_error",
+              itemId: id,
+            },
+            error as Error,
+          );
+        } finally {
+          releaseInFlight(id);
         }
-        results.success++;
-        queuedIds.push(id);
-        setItems((prev) =>
-          prev.map((i) =>
-            i.id === id ? { ...i, status: "publication_pending" } : i,
-          ),
-        );
-      } catch (error) {
-        results.failed++;
-        if (!firstReason) {
-          firstReason = error instanceof Error ? error.message : String(error);
-        }
-        logger.error(
-          "Bulk publish failed for item",
-          {
-            component: "NewsRoomPage",
-            action: "bulk_publish_error",
-            itemId: id,
-          },
-          error as Error,
-        );
-      } finally {
-        setPublishingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
       }
+    } catch (error) {
+      // Nothing unexpected may leave the button disabled or an id stuck.
+      toast.error(
+        "Bulk publication stopped",
+        "An unexpected error ended the run. Check the cards and try again.",
+      );
+      logger.error(
+        "Bulk publish aborted",
+        { component: "NewsRoomPage", action: "bulk_publish_abort" },
+        error as Error,
+      );
+    } finally {
+      for (const id of ids) releaseInFlight(id);
+      setBulkPublishing(false);
     }
-
-    setBulkPublishing(false);
 
     // What failed stays selected, so it can be sent again.
     setSelectedItems((prev) => {
@@ -351,6 +386,10 @@ export default function NewsRoomPage() {
   };
 
   const handlePublish = async (item: StagingItem) => {
+    // Already being sent from this tab (card, preview or Publish all): the
+    // disabled attribute is not the only guard.
+    if (inFlightRef.current.has(item.id)) return;
+
     // An article is published once. The item handed in can be the preview's
     // stale snapshot, so check both it and the live list entry: a card queued
     // since the list was fetched must not be sent again from this page.
@@ -382,8 +421,7 @@ export default function NewsRoomPage() {
       metadata: { title: item.title, position },
     });
 
-    // Add to publishing set
-    setPublishingIds((prev) => new Set(prev).add(item.id));
+    markInFlight([item.id]);
 
     try {
       const response = await intelligenceApi.publishItem(
@@ -444,12 +482,7 @@ export default function NewsRoomPage() {
 
       toast.error("Error", "Failed to publish article");
     } finally {
-      // Remove from publishing set
-      setPublishingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
+      releaseInFlight(item.id);
     }
   };
 
