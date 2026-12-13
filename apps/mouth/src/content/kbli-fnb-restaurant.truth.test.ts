@@ -356,18 +356,82 @@ describe("mobile food is 56102, not 56101, and 56103 is not a live 2025 code", (
     );
   });
 
+  // Threshold basis: F&B (56xxx) counts per 2-digit KBLI (56) per Kabupaten/Kota
+  // (Permen BKPM 5/2025 Pasal 26); personal services (96xxx) keep the general
+  // basis, more than IDR 10 billion per KBLI per location (Perpres 10/2021
+  // Pasal 7(1); BKPM 5/2025 Pasal 26(1)-(2)).
+  const fnbBasis: Record<string, RegExp> = {
+    en: /per 2-digit KBLI \(56\) per Kabupaten\/Kota/,
+    id: /per KBLI 2 digit \(56\) per Kabupaten\/Kota/,
+    it: /per KBLI a 2 cifre \(56\) per (?:ogni )?Kabupaten\/Kota/,
+    fr: /par KBLI à 2 chiffres \(56\) et par Kabupaten\/Kota/,
+    ru: /на 2-значный KBLI \(56\) на (?:каждый )?Kabupaten\/Kota/,
+  };
+  const generalBasis: Record<string, RegExp> = {
+    en: /per KBLI per location/,
+    id: /per KBLI per lokasi/,
+    it: /per KBLI per località/,
+    fr: /par KBLI et par emplacement/,
+    ru: /на KBLI на локацию/,
+  };
   it.each(locales)(
-    "%s personal-services counts per Kabupaten/Kota",
+    "%s personal-services states each threshold basis where it applies",
     (locale) => {
       const raw = read(
         "business",
         "kbli-2025-fnb-personal-services-bali-2026",
         locale,
       );
-      expect(raw).not.toMatch(
-        /per KBLI\/(?:location|lokasi|località|emplacement)|на KBLI\/локацию|per KBLI per (?:location|lokasi)/,
+      const key = locale === "" ? "en" : locale.slice(1);
+      // The rule paragraph carries both bases and the statute cites.
+      const rule = raw
+        .split("\n")
+        .find((l) => /Perpres 10\/2021 Pasal 7\(1\)/.test(l));
+      expect(rule).toBeDefined();
+      expect(rule).toMatch(generalBasis[key]);
+      expect(rule).toMatch(/Pasal 26\(1\)/);
+      expect(rule).toMatch(fnbBasis[key]);
+      expect(rule).toMatch(/Permen BKPM 5\/2025 Pasal 26\)/);
+      // The F&B bullet uses the F&B basis, the 96xxx part the general one.
+      const bullet = raw.split("\n").find((l) => /^- .*96xxx/.test(l));
+      expect(bullet).toBeDefined();
+      expect(bullet).toMatch(fnbBasis[key]);
+      expect(bullet).toMatch(generalBasis[key]);
+      // The F&B FAQ answer uses the F&B basis (it concerns a cafe/food truck).
+      const faq = raw
+        .split("\n")
+        .find((l) => /^\s+answer:.*KBLI 56102/.test(l));
+      expect(faq).toBeDefined();
+      expect(faq).toMatch(
+        // en/fr/ru carry the English FAQ answer
+        ["", ".fr", ".ru"].includes(locale) ? fnbBasis.en : fnbBasis[key],
       );
-      expect(raw).toMatch(/Kabupaten\/Kota/);
+    },
+  );
+
+  const fnbPlain = "kbli-2025-food-beverage-fnb";
+  it.each(locales)(
+    "%s food-truck rows: HSP only, SLHS at Kecil for Kedai Makan, KBLI 2020 label",
+    (locale) => {
+      for (const stem of [fnbPlain, lpr]) {
+        const raw = read("business", stem, locale);
+        const row = raw
+          .split("\n")
+          .find(
+            (l) =>
+              /^\|/.test(l) &&
+              /food truck|фуд-трак/i.test(l) &&
+              /56102/.test(l),
+          );
+        expect(row, stem).toBeDefined();
+        expect(row).toMatch(/HSP; SLHS \(Kecil, Kedai Makan\)/);
+        expect(row).not.toMatch(/HSP, SLHS \(Kecil\)/);
+        expect(row).toMatch(/KBLI 2020 ?: 56103\/56104\/56109/);
+        expect(row).not.toMatch(/KBLI 2020 ?: 56103\)/);
+      }
+      const raw = read("business", fnbPlain, locale);
+      const [row109] = rowOf(raw, "56109");
+      expect(row109).toMatch(/OSS/);
     },
   );
 });
