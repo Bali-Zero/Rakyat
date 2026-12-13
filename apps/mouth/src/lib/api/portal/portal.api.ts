@@ -9,6 +9,7 @@ import type {
   PortalDashboard,
   VisaInfo,
   PortalCompany,
+  CompanyLicense,
   TaxOverview,
   TaxObligation,
   PortalDocument,
@@ -121,6 +122,23 @@ function normalizeMessagesResponse(
     messages: (response.messages ?? []).map(normalizePortalMessage),
     total: response.total ?? 0,
     unreadCount: response.unreadCount ?? response.unread_count ?? 0,
+  };
+}
+
+type RawCompanyDetail = Omit<PortalCompany, "licenses"> & {
+  licenses?: Array<CompanyLicense & { expiry_date?: string | null }>;
+};
+
+// The router renames the company fields; license keys arrive in snake_case.
+function normalizeCompanyDetail(raw: RawCompanyDetail): PortalCompany {
+  return {
+    ...raw,
+    licenses: Array.isArray(raw.licenses)
+      ? raw.licenses.map((license) => ({
+          ...license,
+          expiryDate: license.expiryDate ?? license.expiry_date ?? null,
+        }))
+      : raw.licenses,
   };
 }
 
@@ -351,9 +369,10 @@ export class PortalApi {
 
   async getCompanyDetail(companyId: number): Promise<PortalCompany> {
     const response = await this.client.request<
-      PortalApiResponse<PortalCompany>
+      PortalApiResponse<RawCompanyDetail>
     >(`/api/portal/company/${companyId}`, { method: "GET" });
-    return response.data!;
+    const data = response.data!;
+    return data && normalizeCompanyDetail(data);
   }
 
   async setPrimaryCompany(companyId: number): Promise<void> {

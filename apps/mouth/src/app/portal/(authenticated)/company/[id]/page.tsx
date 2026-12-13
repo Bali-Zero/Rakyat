@@ -91,6 +91,14 @@ function formatDate(d: string): string {
   }
 }
 
+// The API sends the stored value: plain digits, or whatever was typed.
+function formatAuthorizedCapital(value?: string | null): string | null {
+  if (!value) return null;
+  return /^\d+$/.test(value)
+    ? `Rp ${Number(value).toLocaleString("id-ID")}`
+    : value;
+}
+
 function LicenseCard({ lic }: { lic: CompanyLicense }) {
   return (
     <div
@@ -109,17 +117,19 @@ function LicenseCard({ lic }: { lic: CompanyLicense }) {
       <div className="flex items-center justify-between">
         <div>
           <p className="font-medium">{lic.name}</p>
-          <p className="text-xs mt-0.5" style={{ color: "var(--bz-text-2)" }}>
-            Expires {formatDate(lic.expiryDate)}
-            {typeof lic.daysRemaining === "number" &&
-              ` · ${lic.daysRemaining}d left`}
-          </p>
+          {lic.expiryDate && (
+            <p className="text-xs mt-0.5" style={{ color: "var(--bz-text-2)" }}>
+              Expires {formatDate(lic.expiryDate)}
+              {typeof lic.daysRemaining === "number" &&
+                ` · ${lic.daysRemaining}d left`}
+            </p>
+          )}
         </div>
-        {/* Shared StatusBadge: active/expiring/expired are all in
-            its STATUS_MAP and render the semantic --state-* tokens
+        {/* Shared StatusBadge: the practice statuses are in its
+            STATUS_MAP and render the semantic --state-* tokens
             with the AA-verified 12% color-mix tint (was hardcoded
             neon rgba + hex fg — 1.7-2.5:1 on paper). */}
-        <StatusBadge status={lic.status} />
+        {lic.status && <StatusBadge status={lic.status} />}
       </div>
     </div>
   );
@@ -231,6 +241,7 @@ export default function CompanyDetailPage() {
     })),
   ];
 
+  const capital = formatAuthorizedCapital(company.authorizedCapital);
   const licenses = Array.isArray(company.licenses) ? company.licenses : [];
   const untiedLicenses = licenses.filter((l) => l.tied_to_company === false);
   const tiedLicenses = licenses.filter((l) => l.tied_to_company !== false);
@@ -249,7 +260,7 @@ export default function CompanyDetailPage() {
         city={city}
         province={province}
         addressStr={company.address}
-        capital={company.authorizedCapital ?? null}
+        capital={capital}
         shareholderCount={shareholdersArr.length}
         foundingYear={foundingYear}
         // No companyId passed + no onEdit → edit pencil hidden
@@ -267,7 +278,7 @@ export default function CompanyDetailPage() {
       {/* Fact Boxes (capital + amendments + documents count) */}
       <div className="mb-10">
         <FactBoxes
-          capital={company.authorizedCapital ?? null}
+          capital={capital}
           aktaPerubahanNo={undefined}
           aktaPerubahanDate={undefined}
           foundingDate={company.aktaDate}
@@ -282,7 +293,7 @@ export default function CompanyDetailPage() {
         <KeyNumbersColumn
           sharesCount={undefined}
           shareNominalValue={undefined}
-          capital={company.authorizedCapital ?? null}
+          capital={capital}
           aktaPerubahanNo={undefined}
           aktaPerubahanDate={undefined}
           foundingDate={company.aktaDate}
@@ -310,12 +321,11 @@ export default function CompanyDetailPage() {
               aktaPerubahanNo={undefined}
               aktaPerubahanDate={undefined}
               skNo={company.skNumber}
-              skDate={company.aktaDate}
               nib={company.nib}
               npwp={company.npwp}
               companyName={company.name}
               companyType={company.type}
-              capital={company.authorizedCapital ?? null}
+              capital={capital}
               formatDate={formatDate}
             />
           </div>

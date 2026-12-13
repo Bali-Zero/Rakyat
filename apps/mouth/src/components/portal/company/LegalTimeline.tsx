@@ -19,7 +19,6 @@ interface LegalTimelineProps {
   aktaPerubahanNo?: string;
   aktaPerubahanDate?: string;
   skNo?: string;
-  skDate?: string;
   nib?: string;
   npwp?: string;
   companyName: string;
@@ -34,7 +33,6 @@ export function LegalTimeline({
   aktaPerubahanNo,
   aktaPerubahanDate,
   skNo,
-  skDate,
   nib,
   npwp,
   companyName,
@@ -66,13 +64,9 @@ export function LegalTimeline({
 
   // NIB / OSS registration
   if (nib) {
-    const nibYear = skDate
-      ? parseInt(getYear(skDate)) + 1
-      : aktaPendirianDate
-        ? parseInt(getYear(aktaPendirianDate)) + 1
-        : null;
     entries.push({
-      year: nibYear?.toString() || "—",
+      // No NIB issue date is sent, so no year is shown.
+      year: "—",
       typeLabel: "Regulatory \u00B7 OSS Compliance",
       title: "NIB Issued & OSS Platform Verified",
       body: `Registered on the Online Single Submission (OSS) platform. NIB ${nib} issued.${npwp ? ` NPWP tax registration ${npwp} completed.` : ""}`,
@@ -81,28 +75,40 @@ export function LegalTimeline({
     });
   }
 
-  // Incorporation
-  if (aktaPendirianNo && aktaPendirianDate) {
+  // Incorporation. The only date sent is the deed's: the decree is shown by
+  // its number, never beside a date as if it were its own.
+  const deed = aktaPendirianNo ? `Akta #${aktaPendirianNo}` : null;
+  const decree = skNo ? `Decree no. ${skNo}` : null;
+  const numbers = [deed, decree].filter(Boolean).join(" \u00B7 ");
+  if (numbers && aktaPendirianDate) {
+    const isPT = /^(PT|PMA|PMDN)/.test(companyType ?? "");
+    const pma =
+      companyType === "PT PMA" || companyType === "PMA"
+        ? " under the PMA regime (foreign direct investment)"
+        : "";
+    const approval = skNo
+      ? isPT
+        ? ` Approval granted by the Ministry of Law and Human Rights (decree no. ${skNo}).`
+        : ` Decree no. ${skNo}.`
+      : "";
     entries.push({
       year: getYear(aktaPendirianDate),
       month: getMonth(aktaPendirianDate),
       typeLabel: "Incorporation \u00B7 Company Formation",
       title: `${companyName} Established`,
-      body: `Company incorporated as a Perseroan Terbatas${companyType === "PT PMA" || companyType === "PMA" ? " under the PMA regime (foreign direct investment)" : ""}.${skNo ? " Approval granted by the Ministry of Law and Human Rights." : ""}`,
-      refText: skNo
-        ? `${skNo} \u00B7 ${formatDate(aktaPendirianDate)}`
-        : formatDate(aktaPendirianDate),
+      body: `${isPT ? `Company incorporated as a Perseroan Terbatas${pma}.` : "Company established."}${approval}`,
+      refText: [deed, formatDate(aktaPendirianDate)]
+        .filter(Boolean)
+        .join(" \u00B7 "),
       refColor: "var(--bz-copper)",
     });
-  } else if (skNo && skDate) {
-    // Fallback: use SK as founding event
+  } else if (numbers) {
     entries.push({
-      year: getYear(skDate),
-      month: getMonth(skDate),
+      year: "—",
       typeLabel: "Incorporation \u00B7 Company Formation",
-      title: `${companyName} Established`,
-      body: `Company incorporated and approved by Kemenkumham.`,
-      refText: `${skNo} \u00B7 ${formatDate(skDate)}`,
+      title: "Founding documents on record",
+      body: "The date of incorporation is not on record.",
+      refText: numbers,
       refColor: "var(--bz-copper)",
     });
   }
