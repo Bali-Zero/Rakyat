@@ -29,6 +29,15 @@ _CONSTRAINT = re.compile(
     re.I,
 )
 _OTHER = re.compile(r"\b(?:KITAP|VITAS|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
+# In "per il KITAS servono invece i documenti della PT PMA", the
+# requirement still belongs to KITAS. Normalize this construction only
+# for topic classification. Keep other transitions in the same answer.
+_PAPERWORK_CONTRAST = re.compile(
+    r"\b(KITAS(?:[ \t]+(?:investor|investitore|di lavoro|familiare))?"
+    r"[ \t]+(?:servono|occorrono|sono richiesti))[ \t]+invece"
+    r"(?=[ \t]+(?:(?:i|gli|dei|degli)[ \t]+)?(?:documenti|allegati)\b)",
+    re.I,
+)
 _SWITCH = re.compile(
     r"\b(?:passiamo|invece|ora parliamo|switch|instead|move on to|ganti topik|beralih)\b"
     r"[^.!?\n]{0,60}\b(?:PT\s+PMA|NPWP|OSS|NIB)\b",
@@ -258,6 +267,8 @@ def _topic(user: str, assistant: str) -> str | None:
     labels = [e.name.upper() for e in QueryPlanner().plan(assistant).entities]
     if not labels or labels[0] != topic or _negative(assistant):
         return None
+    if topic == "KITAS":
+        assistant = _PAPERWORK_CONTRAST.sub(r"\1", assistant)
     if topic == "KITAS" and (
         _OTHER.search(assistant)
         or _OTHER.search(user)
