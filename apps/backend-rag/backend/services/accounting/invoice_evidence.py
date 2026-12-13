@@ -87,3 +87,39 @@ async def invoice_evidence(conn: asyncpg.Connection, invoice_id: int) -> dict[st
         "more": len(related) > 5,
         "bank": bank,
     }
+
+
+async def paid_invoice_review(conn: asyncpg.Connection) -> list[dict[str, Any]]:
+    """Cases at the invoice step with a paid marker but no amount or paid date.
+
+    Across all dates and issuers. Attached evidence and sent emails help an
+    accountant investigate. Neither resolves the discrepancy or proves a debt.
+    """
+    rows = await conn.fetch(
+        """
+        SELECT i.id AS invoice_id, i.practice_id, i.invoice_number AS number,
+               (i.created_at AT TIME ZONE 'Asia/Makassar')::date AS issued,
+               i.amount_idr::bigint AS gross,
+               (n.client_sent AT TIME ZONE 'Asia/Makassar')::date AS client_notice,
+               (n.team_sent AT TIME ZONE 'Asia/Makassar')::date AS team_notice,
+               EXISTS (SELECT 1 FROM payment_proofs q WHERE q.link_invoice_id=i.id) AS has_proof,
+               EXISTS (SELECT 1 FROM bank_transactions b WHERE b.direction='credit'
+                       AND (b.matched_invoice_id=i.id OR b.matched_practice_id=p.id)) AS has_credit,
+               EXISTS (SELECT 1 FROM weekly_cashout w WHERE w.direction='in'
+                       AND w.reversed_by_id IS NULL
+                       AND (w.linked_invoice_id=i.id OR w.linked_practice_id=p.id)) AS has_cashbook
+        FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
+        LEFT JOIN LATERAL (
+            SELECT max(sent_at) FILTER (WHERE email_type='payment_client') AS client_sent,
+                   max(sent_at) FILTER (WHERE email_type='payment_team') AS team_sent
+            FROM email_send_log
+            WHERE practice_id=p.id AND status='sent'
+        ) n ON TRUE
+        WHERE p.status='sending_invoice' AND p.payment_status='paid'
+          AND COALESCE(i.paid_amount_idr,0)=0 AND COALESCE(p.paid_amount,0)=0
+          AND i.paid_date IS NULL AND i.amount_idr > 0
+          AND i.amount_idr > COALESCE(i.pph_expected_idr,0)
+        ORDER BY i.created_at, i.id
+        """
+    )
+    return [dict(row) for row in rows]
