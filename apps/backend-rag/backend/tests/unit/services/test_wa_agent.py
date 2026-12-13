@@ -210,12 +210,23 @@ async def test_only_profile_verified_request_can_select_style():
         ),
     ],
 )
-async def test_open_ended_turn_uses_the_same_context_for_search_and_judgement(
+async def test_open_ended_turn_keeps_primary_search_and_adds_bounded_evidence(
     q, original, response, topic
 ):
     from backend.services.rag.agentic._support_signal import support_inputs_from_wire
 
     orch = FakeOrchestrator()
+    calls = []
+
+    async def search(**kwargs):
+        calls.append(kwargs["query"])
+        return {
+            "results": [
+                {"text": "supplement" if topic in kwargs["query"] else "primary", "score": 0.72}
+            ]
+        }
+
+    orch.core.retriever.hybrid_search = search
     r = WaPackageBuildRequest(
         query=q,
         history=pair(original, response),
@@ -224,9 +235,10 @@ async def test_open_ended_turn_uses_the_same_context_for_search_and_judgement(
         dlp=True,
     )
     result = await build_wa_package(r, orchestrator=orch, verified_bot=True)
-    judge, _ = support_inputs_from_wire(result.package_wire)
+    judge, ctx = support_inputs_from_wire(result.package_wire)
     assert judge == orch.core.curated_qa_calls[0][0]
-    assert q in judge and topic in judge
+    assert judge == q and q in calls and any(topic in c and q in c for c in calls)
+    assert "primary" in ctx and "supplement" in ctx
     assert original not in judge and response not in judge
     assert len(orch.core.curated_qa_calls) == 1
 
@@ -356,13 +368,7 @@ async def test_agent_can_dispatch_a_catalogue_tool_and_continue_without_a_planni
 
     tool = AsyncMock(return_value=json.dumps({"found": True, "code": "56101", "title": "Fixture"}))
     monkeypatch.setattr(KBLICanonicalLookupTool, "execute", tool)
-    for q, h in [
-        ("KBLI 56101", []),
-        (
-            "È aperto al capitale straniero?",
-            pair("Vorrei informazioni sul KBLI 56101", "KBLI 56101."),
-        ),
-    ]:
+    for q, h in [("KBLI 56101", []), ("KITAS per KBLI 56101", [])]:
         orch = FakeOrchestrator()
         request = WaPackageBuildRequest(
             query=q, history=h, thread_epoch=3, dlp=True, conversation_style="lead"
@@ -371,8 +377,7 @@ async def test_agent_can_dispatch_a_catalogue_tool_and_continue_without_a_planni
         question, context = support_inputs_from_wire(out.package_wire)
         assert "56101" in question and q in question
         assert "Fixture" in context
-        assert "sponsor letter" not in context
-        assert not orch.core.curated_qa_calls
+        assert orch.core.curated_qa_calls
     assert tool.await_count == 2
 
 
@@ -410,7 +415,7 @@ async def test_role_never_authorizes_a_private_tool_or_changes_a_customer_price(
                 dlp=True,
             )
             out = await build_wa_package(req, orchestrator=FakeOrchestrator(), verified_bot=True)
-            assert "PT PMA" in factory.return_value.search_service.call_args.args[0]
+            assert factory.return_value.search_service.call_args.args[0] == "What are the fees?"
             assert json.loads(out.package_wire)["evidence_inputs"]["dlp"]
         assert factory.return_value.search_service.call_count == 4
 
@@ -436,7 +441,86 @@ def test_a_new_subject_cannot_be_replaced_by_the_last_product(question):
 def test_generic_price_never_searches_for_a_classification_number_or_prompt_tokens():
     fees = "What are the fees?"
     assert wa_agent.plan_question(fees, pair("KBLI 56101", "KBLI 56101")) == fees
-    assert wa_agent.plan_question(fees, pair("PT PMA", "PT PMA")) == fees + " (PT PMA)"
+    assert wa_agent.plan_question(fees, pair("PT PMA", "PT PMA")) == fees
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What about a B211A?",
+        "Lasciamo stare, come rinnovo la patente?",
+        "Quanto costa?",
+        "No aspetta, ho cambiato idea.",
+        "Is it mandatory to register a BPJS account?",
+    ],
+)
+async def test_no_implicit_catalogue_call_from_a_past_code(monkeypatch, question):
+    from backend.services.rag.agentic.tools import KBLICanonicalLookupTool
+
+    tool = AsyncMock()
+    monkeypatch.setattr(KBLICanonicalLookupTool, "execute", tool)
+    orch = FakeOrchestrator()
+    req = WaPackageBuildRequest(
+        query=question,
+        history=pair("KBLI 56101", "KBLI 56101"),
+        thread_epoch=1,
+        dlp=True,
+        conversation_style="lead",
+    )
+    out = await build_wa_package(req, orchestrator=orch, verified_bot=True)
+    assert json.loads(out.package_wire)["history"][-1]["content"] == question
+    tool.assert_not_awaited()
+    assert orch.core.curated_qa_calls[0][0] == question
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "new,answer",
+    [("What is a B211A?", "A passport"), ("What is PT Lokal?", "Different from PT PMA")],
+)
+async def test_a_fee_after_a_switch_cannot_inherit_the_old_service(monkeypatch, new, answer):
+    from unittest.mock import MagicMock
+
+    from backend.services.rag.agentic import wa_package_builder
+
+    factory = MagicMock()
+    factory.return_value.search_service.return_value = {}
+    monkeypatch.setattr(wa_package_builder, "get_pricing_service", factory)
+    h = pair("PT PMA", "PT PMA") + pair(new, answer)
+    req = WaPackageBuildRequest(
+        query="What are the fees?", history=h, thread_epoch=1, dlp=True, conversation_style="lead"
+    )
+    await build_wa_package(req, orchestrator=FakeOrchestrator(), verified_bot=True)
+    factory.return_value.search_service.assert_called_once_with(req.query)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "catalogue",
+    [
+        '{"found":false,"code":"56101","reason":"CODE_NOT_IN_KBLI_2025_CANONICAL"}',
+        '{"error":"DATASET_UNAVAILABLE"}',
+    ],
+)
+async def test_wrong_neighbour_plus_company_sources_do_not_prove_a_code(monkeypatch, catalogue):
+    from backend.services.rag.agentic.tools import KBLICanonicalLookupTool
+
+    monkeypatch.setattr(KBLICanonicalLookupTool, "execute", AsyncMock(return_value=catalogue))
+    orch = FakeOrchestrator()
+    orch.core.curated_qa_grounding_block = AsyncMock(return_value="How to open a PT PMA")
+    orch.core.retriever.hybrid_search = AsyncMock(
+        return_value={"results": [{"text": "KBLI 56102 near match", "score": 0.99}]}
+    )
+    req = WaPackageBuildRequest(
+        query="How do I open a PT PMA for KBLI 56101?",
+        thread_epoch=1,
+        dlp=True,
+        conversation_style="lead",
+    )
+    out = await build_wa_package(req, orchestrator=orch, verified_bot=True)
+    data = json.loads(out.package_wire)
+    assert not data["chunks"] and data["evidence_inputs"]["abstain"]
 
 
 @pytest.mark.asyncio
@@ -485,3 +569,51 @@ async def test_catalogue_outage_recovers_exact_indexed_evidence_only(monkeypatch
     out = await build_wa_package(req, orchestrator=orch, verified_bot=True)
     chunks = json.loads(out.package_wire)["chunks"]
     assert chunks and all(c["text"] == "KBLI 56101 matching record" for c in chunks)
+
+
+@pytest.mark.asyncio
+async def test_parallel_context_lookup_cannot_displace_or_stall_primary():
+    q = "E quelli per il datore di lavoro?"
+    h = pair("Come ottenere il KITAS?", "Per il KITAS verifica lo sponsor.")
+    req = WaPackageBuildRequest(
+        query=q, history=h, thread_epoch=1, dlp=True, conversation_style="lead"
+    )
+    orch = FakeOrchestrator()
+    primary_started = asyncio.Event()
+    companion_started = asyncio.Event()
+
+    async def search(**kw):
+        if kw["query"] == q:
+            primary_started.set()
+            await companion_started.wait()
+            return {"results": [{"text": "Primary record", "score": 0.8}]}
+        companion_started.set()
+        await primary_started.wait()
+        await asyncio.sleep(15)
+        raise AssertionError("timeout not enforced")
+
+    orch.core.retriever.hybrid_search = search
+    result = await asyncio.wait_for(build_wa_package(req, orchestrator=orch, verified_bot=True), 3)
+    data = json.loads(result.package_wire)
+    assert primary_started.is_set() and companion_started.is_set()
+    assert data["history"][-1]["content"] == q
+    assert data["chunks"] and all(c["text"] == "Primary record" for c in data["chunks"])
+
+
+@pytest.mark.asyncio
+async def test_prior_evidence_alone_never_answers_a_new_question():
+    q = "Can I do that online?"
+    orch = FakeOrchestrator()
+
+    async def search(**kw):
+        if kw["query"] == q:
+            return {"results": []}
+        return {"results": [{"text": "A different service", "score": 1.0}]}
+
+    orch.core.retriever.hybrid_search = search
+    req = WaPackageBuildRequest(
+        query=q, history=pair("NPWP", "NPWP"), thread_epoch=1, dlp=True, conversation_style="client"
+    )
+    result = await build_wa_package(req, orchestrator=orch, verified_bot=True)
+    data = json.loads(result.package_wire)
+    assert not data["chunks"] and data["evidence_inputs"]["abstain"]

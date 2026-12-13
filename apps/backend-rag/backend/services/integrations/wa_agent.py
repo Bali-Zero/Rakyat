@@ -109,7 +109,6 @@ _SERVICES = frozenset(
         "PT PMA",
         "NIB",
         "OSS",
-        "KBLI",
         "PPN",
         "SPT",
         "Hak Pakai",
@@ -130,7 +129,7 @@ def _supported(name: str) -> bool:
 
 _RESET = re.compile(
     r"\b(?:cambi\w* (?:tema|argomento)|parliamo di altro|altra (?:domanda|cosa)|nuov[oa] (?:domanda|argomento)|"
-    r"unrelated|different (?:topic|question)|new (?:topic|question)|something else|"
+    r"lasciamo stare|no aspetta|unrelated|different (?:topic|question)|new (?:topic|question)|something else|"
     r"ganti topik|pertanyaan lain)\b",
     re.I,
 )
@@ -171,9 +170,6 @@ def _recent_topic(history: list[dict[str, str]], planner: QueryPlanner) -> str |
             return None
         topic = next(iter(subjects))
         if not _supported(topic):
-            code = exact_catalogue_code(user)
-            if code is not None and code == exact_catalogue_code(reply) and not required:
-                return f"KBLI {code}"
             return None
         if required and topic != required:
             return None
@@ -219,42 +215,33 @@ def recognition(query: str, style: Style) -> str | None:
     }.get(style, "I don’t have a confirmed identity for this number. How can I help?")
 
 
-# Grammatical references, independent of the product. GENERAL is also
-# the planner's default for brand-new, unrecognised subjects.
+# Only use a narrow reference to trigger an optional, parallel search.
+# It has no effect on the primary question, pricing, or exact lookups.
 _REFERENCE = re.compile(
-    r"\b(?:quell[oaie]|quest[oaie]|stess[oaie]|farl[oaie]|anche|invece|altre|cos'altro|"
-    r"it|that|those|their|them|this|these|same|else|itu|tadi|tersebut|lewat)\b"
-    r"|^(?:è |e se |e (?:in |per |dal |quali |le |i )|in quant[ie] |no aspetta|lasciamo stare|"
-    r"what about|how about|and |kalau )",
+    r"\b(?:quell[oaie]|quest[oaie]|stess[oaie]|farl[oaie]|altre|cos'altro|"
+    r"do (?:it|that)|those|their|them|these|same|else|itu|tadi|tersebut|lewat)\b"
+    r"|^(?:e se |e (?:in |dal |quali |le |i )|in quant[ie] )",
     re.I,
-)
-
-_PRICE_WORDS = frozenset(
-    "what are is the its it that this for and fees fee cost costs how much price total all in "
-    "quanto costa il prezzo i costi e le tariffe totale berapa biaya biayanya harga harganya dan".split()
 )
 
 
 def plan_question(query: str, history: list[dict[str, str]]) -> str:
-    """Ground an open-ended continuation without a model call or copying previous text."""
-    if not history or len(query) > 240 or _RESET.search(query):
+    """Optional second search only. Returning the original means no extra search."""
+    if (
+        not history
+        or len(query) > 240
+        or _RESET.search(query)
+        or has_pricing_intent(query)
+        or not (_REFERENCE.search(query.strip()) or wa_dialogue._PAPERWORK.search(query))
+        or re.search(r"\b[A-Za-z]+\d+[A-Za-z]*\b|\b[A-Z]{2,}\b", query)
+    ):
         return query
     planner = QueryPlanner()
     current = planner.plan(query)
-    if current.entities or current.domain not in (QueryDomain.GENERAL, QueryDomain.PRICING):
-        return query
-    pricing = has_pricing_intent(query) or current.domain == QueryDomain.PRICING
-    if pricing:
-        # Only an entirely subject-free price request can borrow a service.
-        # A price classifier can outscore a new product such as a tourist visa.
-        if not set(re.findall(r"\w+", query.casefold())) <= _PRICE_WORDS:
-            return query
-    elif not _REFERENCE.search(query.strip()):
+    if current.entities or current.domain != QueryDomain.GENERAL:
         return query
     topic = _recent_topic(history, planner)
-    if pricing:
-        return f"{query} ({topic})" if topic and not topic.startswith("KBLI") else query
-    return f"{query}\n[Previous topic: {topic}]" if topic else query
+    return f"{topic} {query}" if topic else query
 
 
 def exact_catalogue_code(query: str) -> str | None:

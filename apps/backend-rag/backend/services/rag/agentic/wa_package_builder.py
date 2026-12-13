@@ -45,6 +45,7 @@ import copy
 import hashlib
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -55,7 +56,11 @@ from backend.prompts.zantara_core import (
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
-from backend.services.integrations.wa_agent import catalogue_evidence, exact_catalogue_code
+from backend.services.integrations.wa_agent import (
+    catalogue_evidence,
+    exact_catalogue_code,
+    plan_question,
+)
 from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
@@ -627,7 +632,6 @@ async def build_context_package(
     curated_qa_block: str = "",
     dlp: bool = False,
     conversation_style: str | None = None,
-    catalogue_code: str | None = None,
 ) -> ContextPackage:
     """Build the deterministic context package for the WA codex-route leg.
 
@@ -736,22 +740,16 @@ async def build_context_package(
             ordered_collections.append(collection)
 
     chunks: list[dict[str, Any]] = []
-    exact_only = False
-    if catalogue_code is not None:
-        # Keep the other tools in a compound question. On an outage the
-        # normal search can recover a matching record, never a neighbour.
-        mixed = any(e.entity_type != "kbli" for e in plan.entities)
-        record = await catalogue_evidence(catalogue_code)
-        if record is not None:
-            ordered_collections = [
-                c for c in ordered_collections if mixed and c != "kbli_2025_final"
-            ]
-        else:
-            exact_only = not mixed
-        if record:
-            exact = {"collection": "kbli_lookup", "text": record, "score": 1.0}
-            score_provenance.stamp(exact, score_provenance.CURATED_SYNTHETIC)
-            chunks.append(exact)
+    # The new planning lane cannot change the question, the primary
+    # collections, the price input or the last user turn in the sealed wire.
+    code = exact_catalogue_code(user_query) if conversation_style else None
+    secondary = user_query
+    if conversation_style and code is None and query == user_query:
+        secondary = plan_question(user_query, history)
+    if code and "kbli_2025_final" not in ordered_collections:
+        ordered_collections.append("kbli_2025_final")
+    if code and "legal_unified_hybrid" not in ordered_collections:
+        ordered_collections.append("legal_unified_hybrid")
     if curated_qa_block:
         curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
@@ -760,19 +758,65 @@ async def build_context_package(
     # The planner selects a bounded set of collections. SearchService shares
     # their query embedding, and each lookup handles its own search failure.
     # Keep the tasks scoped to this build so cancellation stops all lookups.
+    async def companion() -> list[dict[str, Any]]:
+        try:
+            async with asyncio.timeout(3):
+                collection = QueryPlanner().plan(secondary).collections[0]
+                return await _search_collection_chunks(retriever, collection, secondary)
+        except Exception:
+            logger.info("wa_package_builder: supplemental lookup unavailable")
+            return []
+
     async with asyncio.TaskGroup() as group:
+        extra = group.create_task(companion()) if secondary != user_query else None
+        catalogue = group.create_task(catalogue_evidence(code)) if code else None
         searches = [
             group.create_task(_search_collection_chunks(retriever, collection, query))
             for collection in ordered_collections
         ]
+        if extra is not None:
+            # Start together. Spend at most 200 ms waiting for secondary
+            # evidence once the primary searches have finished.
+            await asyncio.wait(searches)
+            if not extra.done():
+                await asyncio.wait([extra], timeout=0.2)
+                if not extra.done():
+                    extra.cancel()
     retrieved = [chunk for task in searches for chunk in task.result()]
-    if catalogue_code is not None:
-        retrieved = [
-            c
-            for c in retrieved
-            if (not exact_only and c["collection"] != "kbli_2025_final")
-            or exact_catalogue_code(c["text"]) == catalogue_code
-        ]
+    code_unverified = False
+    if code and catalogue:
+        # Always require an exact source, including on mixed-domain questions.
+        # Only a matching record in the dedicated index can replace a temporarily
+        # unavailable catalogue. An authoritative miss cannot be overridden.
+        record = catalogue.result()
+
+        def matches_code(chunk: dict[str, Any]) -> bool:
+            return exact_catalogue_code(chunk["text"]) == code
+
+        indexed = [c for c in retrieved if c["collection"] == "kbli_2025_final" and matches_code(c)]
+        if record:
+            exact = {"collection": "kbli_lookup", "text": record, "score": 1.0}
+            score_provenance.stamp(exact, score_provenance.CURATED_SYNTHETIC)
+            chunks.insert(0, exact)
+        elif record is None and indexed:
+            exact = max(indexed, key=lambda c: (float(c["score"]), c["text"]))
+            chunks.insert(0, exact)
+        else:
+            code_unverified = True
+        if code_unverified:
+            chunks.clear()
+            retrieved.clear()
+        else:
+
+            def compatible(c: dict[str, Any]) -> bool:
+                return c["collection"] == "kbli_lookup" or not (
+                    re.search(r"\b[0-9]{5}\b", c["text"]) and not matches_code(c)
+                )
+
+            chunks = [c for c in chunks if compatible(c)]
+            retrieved = [
+                c for c in retrieved if c["collection"] != "kbli_2025_final" and compatible(c)
+            ]
     # Deterministic total order BEFORE the cap (S2 cross-family review,
     # finding 6): QueryPlanner merges cross-domain collections through a
     # set, whose iteration order varies per process (PYTHONHASHSEED) — two
@@ -782,11 +826,20 @@ async def build_context_package(
     # the outcome entirely. The curated_qa chunk stays pinned first.
     retrieved.sort(key=lambda c: (-float(c["score"]), c["collection"], c["text"]))
     chunks.extend(retrieved)
+    if extra and not extra.cancelled() and chunks and len(chunks) < _MAX_CHUNKS:
+        # Cap after primary results. Duplicate text cannot count as another source.
+        seen = {c["text"] for c in chunks}
+        for c in sorted(extra.result(), key=lambda c: (-float(c["score"]), c["text"])):
+            if c["text"] not in seen:
+                chunks.append(c)
+                seen.add(c["text"])
+                if len(chunks) == _MAX_CHUNKS:
+                    break
 
     chunks = _cap_chunks(chunks)
 
     pricing_block: dict[str, Any] | None = None
-    if has_pricing_intent(user_query):
+    if not code_unverified and has_pricing_intent(user_query):
         pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(user_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks

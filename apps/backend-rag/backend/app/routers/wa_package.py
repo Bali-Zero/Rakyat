@@ -26,11 +26,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.dependencies import get_orchestrator
-from backend.services.integrations.wa_agent import Style, exact_catalogue_code, plan_question
+from backend.services.integrations.wa_agent import Style
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
-from backend.services.rag.agentic.query_planner import QueryDomain, QueryPlanner
+from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
     build_context_package,
@@ -134,24 +134,14 @@ async def build_wa_package(
     """Build the deterministic context package for one WA codex-route turn."""
     history = [{"role": m.role, "content": m.content} for m in request.history]
     style = request.conversation_style if verified_bot is True and request.dlp else None
-    question = request.query
-    if (
-        style is not None
-        and match_greeting(question) is None
-        and match_human_request(question) is None
-        and match_identity_question(question) is None
-    ):
-        question = plan_question(question, history)
-
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
     # the same pure heuristic `build_context_package` runs internally — no
     # I/O, <50ms, deterministic for a given query. Duplicating the plan()
     # call here (rather than threading a precomputed plan through
     # `build_context_package`) keeps the domain metadata used below owned
     # by the same heuristic the builder itself runs.
-    lookup = retrieval_query(question, history)
+    lookup = retrieval_query(request.query, history)
     plan = QueryPlanner().plan(lookup)
-    code = exact_catalogue_code(lookup) if style and plan.domain == QueryDomain.KBLI else None
 
     # Cost guard, not a routing decision (S2 cross-family review, finding
     # 9): a scripted greeting is about to be declared unbuildable by the
@@ -189,8 +179,7 @@ async def build_wa_package(
     # builder can never use.
     curated_qa_block = ""
     if (
-        (code is None or any(e.entity_type != "kbli" for e in plan.entities))
-        and match_greeting(request.query) is None
+        match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
     ):
@@ -201,14 +190,13 @@ async def build_wa_package(
 
     try:
         package = await build_context_package(
-            query=question,
+            query=request.query,
             history=history,
             thread_epoch=request.thread_epoch,
             retriever=orchestrator.core.retriever,
             curated_qa_block=curated_qa_block,
             dlp=request.dlp,
             conversation_style=style,
-            catalogue_code=code,
         )
     except PackageUnbuildable as exc:
         logger.info("wa_package: unbuildable reason=%s", exc.reason)
