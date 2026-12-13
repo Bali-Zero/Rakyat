@@ -44,8 +44,15 @@ vi.mock("@/components/omnichannel/ThreadList", () => ({
 }));
 
 vi.mock("@/components/omnichannel/CRMPanel", () => ({
-  CRMPanel: (props: { context: CRMContext | null; isLoading: boolean }) => (
+  CRMPanel: (props: {
+    context: CRMContext | null;
+    isLoading: boolean;
+    onAssign: (email: string) => void;
+  }) => (
     <div>
+      <button type="button" onClick={() => props.onAssign("staff@example.test")}>
+        assign me
+      </button>
       <div>{`ctx:${props.context?.client?.full_name ?? "none"}`}</div>
       <div>{`ctx-loading:${props.isLoading ? "yes" : "no"}`}</div>
     </div>
@@ -470,5 +477,139 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     await settleRefresh();
 
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("second");
+  });
+
+  it("GUILT (M5a): a channel added by a refetch keeps the user's choice; a removed one falls back", async () => {
+    await openA(["whatsapp", "email"]);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "email" },
+      });
+    });
+    await click("Resolve");
+    await resolve(pending("/threads/A", "PATCH"), {});
+    await settleRefresh(["whatsapp", "email", "sms"]);
+    await send("one");
+    expect(JSON.parse(posts()[0].init?.body ?? "{}").channel).toBe("email");
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh(["whatsapp", "email", "sms"]);
+
+    await click("Resolve");
+    await resolve(pending("/threads/A", "PATCH"), {});
+    await settleRefresh(["whatsapp"]);
+    await send("two");
+    expect(JSON.parse(posts()[1].init?.body ?? "{}").channel).toBe("whatsapp");
+  });
+
+  it("GUILT (M9): the Send button is disabled while a send is pending", async () => {
+    await openA();
+    await send("pending");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("GUILT (M6b): the list refresh after a status update and after an assign uses the current filters", async () => {
+    await openA();
+    await click("Resolve");
+    const patch = pending("/threads/A", "PATCH");
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("search"), {
+        target: { value: "newer" },
+      });
+    });
+    await resolve(pending("search=newer"), { threads: [], total: 0 });
+    await resolve(patch, {});
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    expect(pending("/api/omnichannel/threads?").url).toContain("search=newer");
+    await resolve(pending("/api/omnichannel/threads?"), {
+      threads: [],
+      total: 0,
+    });
+
+    await click("assign me");
+    const assign = pending("/threads/A/assign", "POST");
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("search"), {
+        target: { value: "latest" },
+      });
+    });
+    await resolve(pending("search=latest"), { threads: [], total: 0 });
+    await resolve(assign, {});
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    expect(pending("/api/omnichannel/threads?").url).toContain("search=latest");
+  });
+
+  it("GUILT (F1): a send that fails after switching away raises a page alert and comes back on reopen", async () => {
+    await openA(["whatsapp", "email"]);
+    await click("Internal Note");
+    await send("lost note", NOTE);
+    const post = pending("/threads/A/messages", "POST");
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    await reject(post);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A message was not sent.",
+    );
+
+    await click("pick A");
+    await resolve(
+      pending("/threads/A?"),
+      detail("A", "Client A", ["whatsapp", "email"]),
+    );
+    expect(screen.getByPlaceholderText(NOTE)).toHaveValue("lost note");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Not sent. Your text is kept.",
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("GUILT (F1b): the failed channel is restored too", async () => {
+    await openA(["whatsapp", "email"]);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "email" },
+      });
+    });
+    await send("via email");
+    const post = pending("/threads/A/messages", "POST");
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    await reject(post);
+    await click("pick A");
+    await resolve(
+      pending("/threads/A?"),
+      detail("A", "Client A", ["whatsapp", "email"]),
+    );
+    expect(screen.getByRole("combobox")).toHaveValue("email");
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("via email");
+  });
+
+  it("GUILT (N1): the composer is free as soon as the POST succeeds, while the refresh is pending", async () => {
+    await openA();
+    await send("quick");
+    await resolve(pending("/threads/A/messages", "POST"), {});
+
+    expect(pending("/threads/A?")).toBeTruthy();
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("");
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(REPLY), {
+        target: { value: "next" },
+      });
+    });
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("GUILT (N2): text appended while the send is pending leaves only the appended part", async () => {
+    await openA();
+    await send("first");
+    await act(async () => {
+      fireEvent.change(screen.getByPlaceholderText(REPLY), {
+        target: { value: "first and more" },
+      });
+    });
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh();
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("and more");
   });
 });

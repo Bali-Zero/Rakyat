@@ -13,6 +13,12 @@ import type {
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
 
+interface FailedSend {
+  content: string;
+  isNote: boolean;
+  channel?: string;
+}
+
 export default function OmnichannelPage() {
   // Thread list state
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -32,6 +38,11 @@ export default function OmnichannelPage() {
   // CRM context
   const [crmContext, setCrmContext] = useState<CRMContext | null>(null);
   const [isLoadingContext, setIsLoadingContext] = useState(false);
+
+  // A send that failed, kept per thread so its text can come back
+  const [failedSends, setFailedSends] = useState<Record<string, FailedSend>>(
+    {},
+  );
 
   // Panel visibility
   const [showCRM, setShowCRM] = useState(true);
@@ -152,6 +163,18 @@ export default function OmnichannelPage() {
     }
   }, [selectedId, fetchThread, fetchContext]);
 
+  const handleRestored = useCallback((threadId: string) => {
+    setFailedSends((prev) => {
+      if (!(threadId in prev)) return prev;
+      const { [threadId]: _restored, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+
+  const hasOffScreenFailure = Object.keys(failedSends).some(
+    (id) => id !== onScreenId,
+  );
+
   // Handlers
   const handleFilterChange = useCallback((partial: Partial<ThreadFilter>) => {
     setFilters((prev) => ({ ...prev, ...partial, offset: 0 }));
@@ -179,17 +202,33 @@ export default function OmnichannelPage() {
         });
       } catch (err) {
         logger.error("Failed to send message", {}, err as Error);
+        setFailedSends((prev) => ({
+          ...prev,
+          [onScreenId]: {
+            content,
+            isNote: opts.isNote ?? false,
+            channel: opts.channel,
+          },
+        }));
         return false;
       }
-      // The message is sent: a failed refresh does not make the send fail
-      try {
-        // Refresh messages
-        await fetchThread(onScreenId);
-        // Refresh thread list (preview/activity changed)
-        await fetchThreadsRef.current();
-      } catch (err) {
-        logger.error("Failed to refresh after send", {}, err as Error);
-      }
+      // The message is sent: the composer is free now; the refresh goes on
+      // without blocking it, and a failed refresh does not undo the send.
+      setFailedSends((prev) => {
+        if (!(onScreenId in prev)) return prev;
+        const { [onScreenId]: _sent, ...rest } = prev;
+        return rest;
+      });
+      void (async () => {
+        try {
+          // Refresh messages
+          await fetchThread(onScreenId);
+          // Refresh thread list (preview/activity changed)
+          await fetchThreadsRef.current();
+        } catch (err) {
+          logger.error("Failed to refresh after send", {}, err as Error);
+        }
+      })();
       return true;
     },
     [onScreenId, selectedId, fetchThread],
@@ -254,6 +293,15 @@ export default function OmnichannelPage() {
 
       {/* Pane B: Thread View */}
       <div className="flex-1 flex flex-col min-w-0">
+        {hasOffScreenFailure && (
+          <p
+            role="alert"
+            className="px-4 py-2 text-xs text-red-500 border-b border-[var(--border)]"
+          >
+            A message was not sent. Open its conversation: the text is back in
+            the composer.
+          </p>
+        )}
         {isLoadingMessages && selectedId && !onScreenId ? (
           <div className="flex-1 flex items-center justify-center text-[var(--foreground-muted)]">
             Loading...
@@ -265,6 +313,8 @@ export default function OmnichannelPage() {
             messages={messages}
             onSendMessage={handleSendMessage}
             onUpdateThread={handleUpdateThread}
+            restore={onScreenId ? (failedSends[onScreenId] ?? null) : null}
+            onRestored={handleRestored}
           />
         )}
       </div>

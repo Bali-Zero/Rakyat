@@ -20,6 +20,9 @@ interface ThreadViewProps {
     opts: { channel?: string; isNote?: boolean },
   ) => Promise<boolean>;
   onUpdateThread: (update: { status?: string; priority?: string }) => void;
+  /** A failed send of this thread: the composer starts with it (read at mount) */
+  restore?: { content: string; isNote: boolean; channel?: string } | null;
+  onRestored?: (threadId: string) => void;
 }
 
 export function ThreadView({
@@ -27,14 +30,28 @@ export function ThreadView({
   messages,
   onSendMessage,
   onUpdateThread,
+  restore,
+  onRestored,
 }: ThreadViewProps) {
-  const [input, setInput] = useState("");
-  const [isNote, setIsNote] = useState(false);
-  const [replyChannel, setReplyChannel] = useState<string | undefined>();
+  const [input, setInput] = useState(restore?.content ?? "");
+  const [isNote, setIsNote] = useState(restore?.isNote ?? false);
+  const [replyChannel, setReplyChannel] = useState<string | undefined>(
+    restore?.channel,
+  );
   const [isSending, setIsSending] = useState(false);
-  const [sendFailed, setSendFailed] = useState(false);
+  const [sendFailed, setSendFailed] = useState(!!restore);
   const sendingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // The failed text is back: the page can forget it
+  const restoredRef = useRef(!!restore);
+  const restoredId = thread?.id;
+  useEffect(() => {
+    if (restoredRef.current && restoredId) {
+      restoredRef.current = false;
+      onRestored?.(String(restoredId));
+    }
+  }, [restoredId, onRestored]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -68,7 +85,9 @@ export function ThreadView({
       });
       if (ok) {
         // Clear only what was sent: a draft typed meanwhile stays
-        setInput((cur) => (cur === sentRaw ? "" : cur));
+        setInput((cur) =>
+          cur.startsWith(sentRaw) ? cur.slice(sentRaw.length).trimStart() : cur,
+        );
         setSendFailed(false);
       } else {
         setSendFailed(true);
