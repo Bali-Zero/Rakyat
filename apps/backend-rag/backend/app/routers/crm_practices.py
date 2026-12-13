@@ -945,7 +945,12 @@ def _can_import_historical_tax_completion(user: dict) -> bool:
 # ================================================
 
 
-@router.post("/historical-tax-completions", response_model=PracticeResponse, status_code=201)
+@router.post(
+    "/historical-tax-completions",
+    response_model=PracticeResponse,
+    status_code=201,
+    dependencies=[Depends(require_process_actor)],
+)
 async def create_historical_tax_completion(
     completion: HistoricalTaxCompletionCreate,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
@@ -5145,7 +5150,9 @@ async def review_document_requests(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/decision")
+@router.post(
+    "/document-requests/{request_id}/decision", dependencies=[Depends(require_process_actor)]
+)
 async def decide_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     payload: DocumentRequestDecision = Body(...),
@@ -5176,7 +5183,9 @@ async def decide_document_request(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/reopen")
+@router.post(
+    "/document-requests/{request_id}/reopen", dependencies=[Depends(require_process_actor)]
+)
 async def reopen_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     current_user: dict = Depends(get_current_user),
