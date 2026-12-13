@@ -1297,6 +1297,14 @@ class TestPartnerStaffRolesAreTheTeamRoster:
         assert svc_instance.list_partners.await_args.kwargs["scope_to"] == staff["user_id"]
 
 
+class _NoopTransaction:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: Any) -> bool:
+        return False
+
+
 class TestClawbackAmountThroughTheRoute:
     """The real engine behind the route: a refused amount is a 400 and nothing is written.
 
@@ -1327,9 +1335,10 @@ class TestClawbackAmountThroughTheRoute:
         )
 
     def _post(self, admin_app, amount: str) -> tuple[Any, list[dict[str, Any]]]:
-        _, client, _, _ = admin_app
+        _, client, _, conn = admin_app
         inserted: list[dict[str, Any]] = []
         paid = self._paid()
+        conn.transaction = MagicMock(return_value=_NoopTransaction())
 
         class _StubRepo:
             def __init__(self, conn: Any) -> None:
@@ -1337,6 +1346,12 @@ class TestClawbackAmountThroughTheRoute:
 
             async def get_commission(self, commission_id: Any) -> PartnerCommission:
                 return paid
+
+            async def get_commission_for_update(self, commission_id: Any) -> PartnerCommission:
+                return paid
+
+            async def sum_active_clawbacks(self, commission_id: Any) -> Decimal:
+                return Decimal("0")
 
             async def insert_commission(self, **kwargs: Any) -> uuid.UUID:
                 inserted.append(kwargs)

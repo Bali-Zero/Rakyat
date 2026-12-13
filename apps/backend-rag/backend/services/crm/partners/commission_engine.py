@@ -370,6 +370,13 @@ class CommissionEngine:
         clawbacks against the same original commission. The idempotency_key
         includes now().isoformat() to prevent accidental de-dup.
 
+        Cumulative limit: the clawbacks of one commission (pending or already
+        offset, not waived) add up to at most its net. The original row is
+        locked FOR UPDATE inside one transaction, the existing total is read,
+        and a call that would push the total over the net is refused, so a
+        double submit or two concurrent callers cannot recover more than the
+        commission paid.
+
         Args:
             original_commission_id: The approved|paid commission to claw back.
             actor: The user UUID performing the operation.
@@ -380,7 +387,20 @@ class CommissionEngine:
         Returns:
             UUID of the newly created clawback row.
         """
-        orig = await self.repo.get_commission(original_commission_id)
+        async with self.conn.transaction():
+            return await self._clawback_locked(
+                original_commission_id, reason=reason, amount_idr=amount_idr
+            )
+
+    async def _clawback_locked(
+        self,
+        original_commission_id: UUID,
+        *,
+        reason: str,
+        amount_idr: Decimal | None,
+    ) -> UUID:
+        """Body of clawback(); runs inside its transaction, with the original row locked."""
+        orig = await self.repo.get_commission_for_update(original_commission_id)
         if orig is None:
             raise ValueError(f"Commission not found: {original_commission_id}")
         if orig.status not in ("approved", "paid"):
@@ -391,8 +411,8 @@ class CommissionEngine:
         # The amount is judged as the ledger will store it: NUMERIC(16,2), rounded
         # half away from zero. It is computed in a context built for this call, so
         # the caller's decimal context can neither change the result nor turn a
-        # refusal into an arithmetic error. The limit is per clawback: the engine
-        # keeps no running balance across partial clawbacks.
+        # refusal into an arithmetic error. Each clawback is at most the net, and
+        # the running total of the commission's clawbacks is held to the net below.
         net = orig.net_amount_idr
         refusal = (
             f"clawback amount must be greater than 0 and at most the commission net amount ({net})"
@@ -409,6 +429,12 @@ class CommissionEngine:
             raise ValueError(refusal) from None
         if not magnitude.is_finite() or magnitude <= 0 or magnitude > net:
             raise ValueError(refusal)
+        already = await self.repo.sum_active_clawbacks(orig.id)
+        if ctx.add(already, magnitude) > net:
+            raise ValueError(
+                f"clawback would exceed the commission net amount ({net}): "
+                f"{already} already clawed back, at most {ctx.subtract(net, already)} remains"
+            )
         gross_neg = magnitude.copy_negate()
         net_neg = magnitude.copy_negate()
 
