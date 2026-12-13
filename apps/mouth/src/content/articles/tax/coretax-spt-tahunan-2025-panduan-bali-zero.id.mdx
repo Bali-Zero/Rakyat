@@ -37,14 +37,14 @@ seoTitle: "CoreTax SPT Tahunan 2025: Panduan Lengkap untuk PT PMA & Profesional"
 seoDescription: "Deadline SPT Badan 2025 sudah lewat? Panduan CoreTax untuk PT PMA dan klien Bali Zero: langkah-langkah, error umum, dan cara kami handle prosesnya untuk Anda."
 faq:
   - question: "Apa deadline SPT Tahunan 2025 untuk PT PMA?"
-    answer: "SPT Tahunan Badan untuk tahun pajak 2025 memiliki deadline 30 April 2026. DJP memberikan relaksasi perpanjangan hingga 31 Mei 2026 tanpa sanksi administrasi, karena penerapan CoreTax yang masih dalam masa adaptasi. Setelah 31 Mei 2026, denda keterlambatan IDR 1.000.000 berlaku."
+    answer: "SPT Tahunan Badan untuk tahun pajak 2025 memiliki deadline 30 April 2026. Batas waktu tidak diperpanjang, tetapi KEP-71/PJ/2026 menghapus sanksi administrasi atas keterlambatan pelaporan dan pembayaran hingga 31 Mei 2026 (penghapusan sanksi, bukan perpanjangan batas waktu). Setelah 31 Mei 2026, denda keterlambatan IDR 1.000.000 berlaku."
   - question: "Apakah semua PT PMA wajib pakai CoreTax untuk SPT 2025?"
     answer: "Ya. Mulai tahun pajak 2025 (dilaporkan 2026), seluruh Wajib Pajak Badan termasuk PT PMA diwajibkan menggunakan sistem CoreTax di coretaxdjp.pajak.go.id untuk pelaporan SPT Tahunan. DJP Online tidak lagi menerima SPT Tahunan baru."
   - question: "Kenapa SPT Tahunan Badan di CoreTax sering error 'Operasi Gagal'?"
     answer: "Error 'Operasi Gagal' saat menyimpan data SPT Badan di CoreTax paling sering disebabkan oleh Lampiran L6 (Angsuran PPh Pasal 25) yang tidak terisi lengkap. Periksa kembali bagian ini meskipun perusahaan Anda tidak wajib angsuran — kolom perlu diisi atau disesuaikan agar sistem dapat memproses."
 aiOptimization:
   primaryQuestion: "Bagaimana cara melaporkan SPT Tahunan 2025 via CoreTax DJP untuk PT PMA?"
-  answerSnippet: "Login ke coretaxdjp.pajak.go.id menggunakan NPWP 16 digit (tambahkan '0' di depan NPWP 15 digit lama). Masuk ke menu SPT > Buat Konsep SPT > pilih PPh Badan tahun pajak 2025. Isi mulai dari induk, lampiran keuangan, rekonsiliasi fiskal, dan lampiran-lampiran. Tandatangani dengan sertifikat elektronik + passphrase. Deadline: 30 April 2026 (relaksasi s/d 31 Mei 2026). Denda keterlambatan: IDR 1.000.000."
+  answerSnippet: "Login ke coretaxdjp.pajak.go.id menggunakan NPWP 16 digit (tambahkan '0' di depan NPWP 15 digit lama). Masuk ke menu SPT > Buat Konsep SPT > pilih PPh Badan tahun pajak 2025. Isi mulai dari induk, lampiran keuangan, rekonsiliasi fiskal, dan lampiran-lampiran. Tandatangani dengan sertifikat elektronik + passphrase. Deadline: 30 April 2026 (sanksi dihapus s/d 31 Mei 2026 per KEP-71/PJ/2026, bukan perpanjangan). Denda keterlambatan: IDR 1.000.000."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak (DJP)"
@@ -59,7 +59,7 @@ canonicalUrl: "https://balizero.com/tax/coretax-spt-tahunan-2025-panduan-bali-ze
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "176a23904e5b29ef80dd19eb565713606869dcdd17f393b5c82eda264596e22c"
+source_sha256: "e37f43c433b6297c5a4859894de9a60e8ac6c4315c7a7d9ba19d00fa3e962e2d"
 ---
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
@@ -73,7 +73,7 @@ import {
 
 <KeyTakeaway>
   **TL;DR:** SPT Tahunan 2025 wajib melalui CoreTax (coretaxdjp.pajak.go.id).
-  Deadline SPT Badan: 30 April 2026, relaksasi s/d **31 Mei 2026** tanpa denda.
+  Deadline SPT Badan: 30 April 2026 (tidak diperpanjang); sanksi dihapus s/d **31 Mei 2026** (KEP-71/PJ/2026).
   Login: NPWP 16 digit + password + passphrase sertifikat elektronik. Error
   paling umum: Lampiran L6 kosong, sertifikat tidak valid, data tidak sinkron
   dengan e-Bupot. Bali Zero handle proses dari persiapan dokumen sampai submit —
@@ -125,19 +125,19 @@ yang dimaksud dalam brief merujuk ke konteks berbeda di internal Bali Zero.**
 
 ## Deadline SPT Tahunan 2025 — Angka yang Penting
 
-| Jenis WP                   | Form                  | Deadline Normal                  | Relaksasi 2026        | Denda Terlambat |
+| Jenis WP                   | Form                  | Deadline Normal                  | Sanksi dihapus        | Denda Terlambat |
 | -------------------------- | --------------------- | -------------------------------- | --------------------- | --------------- |
-| **Orang Pribadi**          | 1770 / 1770S / 1770SS | 31 Maret 2026                    | _tidak ada relaksasi_ | IDR 100.000     |
+| **Orang Pribadi**          | 1770 / 1770S / 1770SS | 31 Maret 2026                    | _tidak ada_           | IDR 100.000     |
 | **Badan (PT PMA)**         | 1771                  | 30 April 2026                    | **31 Mei 2026**       | IDR 1.000.000   |
 | **Badan (periode khusus)** | 1771                  | 4 bulan setelah akhir tahun buku | _sesuai periode_      | IDR 1.000.000   |
 
-<InfoCard variant="warning" title="Relaksasi Badan Hanya Sampai 31 Mei 2026">
+<InfoCard variant="warning" title="Sanksi Badan Hanya Dihapus Sampai 31 Mei 2026">
 
-DJP melalui pengumuman resmi memberikan relaksasi perpanjangan pelaporan SPT
-Tahunan Badan tahun pajak 2025 dari 30 April ke **31 Mei 2026**, tanpa
-pengenaan sanksi administrasi IDR 1.000.000. Relaksasi ini diberikan karena
-proses adaptasi sistem CoreTax yang masih berjalan. **Setelah 31 Mei 2026,
-sanksi berlaku penuh.** Sumber: pengumuman resmi pajak.go.id dan Kemenkeu.
+DJP melalui KEP-71/PJ/2026 memberikan penghapusan sanksi (bukan perpanjangan
+batas waktu, yang tetap 30 April 2026) atas keterlambatan pelaporan SPT
+Tahunan Badan tahun pajak 2025 dan pembayaran hingga **31 Mei 2026**, tanpa
+pengenaan sanksi administrasi IDR 1.000.000 dan tanpa Surat Tagihan Pajak.
+**Setelah 31 Mei 2026, sanksi berlaku penuh.** Sumber: pengumuman resmi pajak.go.id dan Kemenkeu.
 
 </InfoCard>
 
@@ -284,8 +284,8 @@ Untuk klien Bali Zero, ini timeline kerja yang kami ikuti:
 | **Februari – Maret**       | Pengumpulan dokumen, rekonsiliasi bank, finalisasi laporan keuangan | Klien → Bali Zero               |
 | **April**                  | Rekonsiliasi fiskal, kalkulasi PPh Badan terutang, review e-Bupot   | Bali Zero                       |
 | **Pertengahan April**      | Draft SPT dikirim ke klien untuk review dan persetujuan             | Bali Zero → Klien               |
-| **Akhir April / Awal Mei** | Input ke CoreTax, validasi sistem, resolve errors                   | Bali Zero                       |
-| **Sebelum 31 Mei**         | Pengiriman passphrase sertifikat dari klien → Submit final          | Klien approve, Bali Zero submit |
+| **Akhir April** | Input ke CoreTax, validasi sistem, resolve errors                   | Bali Zero                       |
+| **Sebelum 30 April**         | Pengiriman passphrase sertifikat dari klien → Submit final          | Klien approve, Bali Zero submit |
 
 **Peran klien di proses ini:** Review laporan keuangan yang sudah disiapkan tim kami, berikan persetujuan, dan kirimkan passphrase sertifikat elektronik untuk tanda tangan. Proses teknis di CoreTax kami handle sepenuhnya.
 
@@ -315,7 +315,7 @@ Jika SPT Badan 2025 belum dilaporkan dan sudah melewati 31 Mei 2026:
 1. **Laporkan segera** — semakin lama ditunda, semakin besar risiko SP2DK atau pemeriksaan
 2. **Hitung dan bayar denda** — IDR 1.000.000 via Kode Billing di CoreTax (menu e-Billing > Denda/Sanksi SPT)
 3. **Bayar kekurangan pajak** (jika ada) — sebelum submit SPT, karena SPT harus dalam kondisi "nihil" atau "lebih bayar" saat diajukan
-4. **Tidak ada amnesti untuk ini** — relaksasi 31 Mei sudah berakhir; sanksi berlaku langsung
+4. **Tidak ada amnesti untuk ini** — penghapusan sanksi 31 Mei sudah berakhir; sanksi berlaku langsung
 
 ---
 
@@ -325,7 +325,7 @@ _PT PMA Anda belum lapor SPT 2025, atau masih stuck di proses CoreTax? Tim Bali 
   context="CoreTax DJP, SPT Tahunan 2025, SPT Badan, PT PMA pajak, deadline SPT, sertifikat elektronik, passphrase CoreTax"
   placeholder="Tanyakan soal SPT Tahunan dan CoreTax..."
   suggestedQuestions={[
-    "Sudah lewat deadline 31 Mei, apa yang harus saya lakukan sekarang?",
+    "Sudah lewat 31 Mei 2026, apa yang harus saya lakukan sekarang?",
     "Bagaimana cara setup akun CoreTax untuk PT PMA baru?",
     "Error 'Operasi Gagal' di SPT 1771 — cara memperbaikinya?",
     "Berapa biaya Bali Zero untuk handle SPT Tahunan PT PMA?",
