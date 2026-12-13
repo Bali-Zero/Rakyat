@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from backend.core import score_provenance
-from backend.prompts.channel_overlays import CHANNEL_CONFIGS
+from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
@@ -625,6 +625,7 @@ async def build_context_package(
     retriever: Any,
     curated_qa_block: str = "",
     dlp: bool = False,
+    conversation_style: str | None = None,
 ) -> ContextPackage:
     """Build the deterministic context package for the WA codex-route leg.
 
@@ -810,6 +811,8 @@ async def build_context_package(
             pricing_block = {**pricing_block, "search_query": dlp_result.search_query}
 
     persona_digest = _build_persona_digest()
+    if conversation_style is not None:
+        persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a
