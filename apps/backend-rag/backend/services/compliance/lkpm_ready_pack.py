@@ -479,11 +479,22 @@ class LkpmReadyPack:
                 "xlsx_sha256": xlsx_sha256,
                 "email_sent_to": None,
                 "validation_warnings": validation_warnings,
+                "drive_status": "dry_run",
+                "email_status": "not_requested",
             }
 
         # ── Step 4: Upload to Drive ────────────────────────────────────
         drive_url: str | None = None
-        if self._drive is not None and client_drive_folder:
+        drive_status: str
+        if self._drive is None:
+            drive_status = "drive_unavailable"
+            logger.warning("LkpmReadyPack: Drive service unavailable — upload skipped")
+        elif not client_drive_folder:
+            drive_status = "no_client_folder"
+            logger.warning(
+                "LkpmReadyPack: client %d has no Drive folder — upload skipped", client_id
+            )
+        else:
             try:
                 file_name = f"LKPM_{period.replace(' ', '_')}_{client_id}.pdf"
                 result = await self._drive.upload_file_to_folder(
@@ -494,6 +505,7 @@ class LkpmReadyPack:
                     mime_type="application/pdf",
                 )
                 drive_url = result.get("download_url") or result.get("id")
+                drive_status = "uploaded" if drive_url else "failed"
             except Exception as exc:
                 logger.warning(
                     "LkpmReadyPack: Drive upload failed for client %d / %s — %s",
@@ -502,10 +514,19 @@ class LkpmReadyPack:
                     exc,
                 )
                 drive_url = None
+                drive_status = "failed"
 
         # ── Step 5: Send email via Brevo ───────────────────────────────
         email_sent_to: str | None = None
-        if send_email and drive_url and client_email:
+        email_status: str
+        if not send_email:
+            email_status = "not_requested"
+        elif not drive_url:
+            email_status = "no_drive_link"
+        elif not client_email:
+            email_status = "no_client_email"
+        else:
+            email_status = "failed"
             try:
                 from backend.services.compliance.templates_i18n import render_template
 
@@ -535,6 +556,7 @@ class LkpmReadyPack:
 
                 if success:
                     email_sent_to = client_email
+                    email_status = "sent"
                 else:
                     logger.warning("LkpmReadyPack: Brevo send returned False for %s", client_email)
             except Exception as exc:
@@ -542,6 +564,7 @@ class LkpmReadyPack:
                     "LkpmReadyPack: email send failed for client %d — %s", client_id, exc
                 )
                 email_sent_to = None
+                email_status = "failed"
 
         return {
             "drive_url": drive_url,
@@ -549,6 +572,8 @@ class LkpmReadyPack:
             "xlsx_sha256": xlsx_sha256,
             "email_sent_to": email_sent_to,
             "validation_warnings": validation_warnings,
+            "drive_status": drive_status,
+            "email_status": email_status,
         }
 
     # ── Private helpers ────────────────────────────────────────────────────
@@ -657,3 +682,38 @@ __all__ = [
     "format_idr",
     "generate_ready_pack_html",
 ]
+
+
+_DRIVE_DETAIL = {
+    "no_client_folder": "the client has no Drive folder, so the pack was not uploaded",
+    "drive_unavailable": "the Drive service is unavailable, so the pack was not uploaded",
+    "failed": "the Drive upload failed",
+}
+_EMAIL_DETAIL = {
+    "no_drive_link": "no Drive link, so the e-mail was not sent",
+    "no_client_email": "the client has no e-mail address, so the e-mail was not sent",
+    "failed": "the e-mail send failed",
+}
+
+
+def ready_pack_outcome(result: dict, *, send_email: bool, dry_run: bool) -> tuple[bool, str | None]:
+    """Truthful outcome of a ready-pack run as ``(success, detail)``.
+
+    ``success`` is True only when every requested step happened: dry_run is True
+    as before; otherwise the Drive upload happened and, when ``send_email`` is
+    set, the e-mail went out. ``detail`` names what did not happen (no client
+    data); it is None on success. ``drive_status`` / ``email_status`` are the
+    statuses ``LkpmReadyPack.generate`` returns (dry_run reports "dry_run" and
+    "not_requested").
+    """
+    if dry_run:
+        return True, None
+    problems: list[str] = []
+    drive_status = result.get("drive_status")
+    if drive_status != "uploaded":
+        problems.append(_DRIVE_DETAIL.get(drive_status, "the Drive upload did not happen"))
+    if send_email and result.get("email_status") != "sent":
+        problems.append(_EMAIL_DETAIL.get(result.get("email_status"), "the e-mail was not sent"))
+    if not problems:
+        return True, None
+    return False, "Pack built but incomplete: " + "; ".join(problems)
