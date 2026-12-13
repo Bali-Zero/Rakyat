@@ -34,8 +34,9 @@ _START = r"(?<![A-Za-z])"  # token starts here
 
 def parse_localized_number(raw: str) -> float:
     """Read a figure by locale: the last of "." and "," is the decimal mark when both occur,
-    several of one kind are thousands marks, a single one followed by 3 digits is a thousands
-    mark and followed by 1-2 digits a decimal mark."""
+    several of one kind are thousands marks, a single one followed by exactly 3 digits is a
+    thousands mark and followed by any other count a decimal mark. A shape this rule cannot
+    read ("1.234,567.89") raises ValueError, and the caller skips that figure."""
     dots, commas = raw.count("."), raw.count(",")
     if dots and commas:
         decimal = "." if raw.rfind(".") > raw.rfind(",") else ","
@@ -92,7 +93,16 @@ class DynamicPricingService:
     # not counted again by a later one.
     COST_PATTERNS = [
         # IDR formats
-        (_START + r"Rp\s*" + _NUMBER + r"(?:\s*(juta|million|ribu|thousand)" + _SEP + r")?", False),
+        # "Rp.7.000.000" (a dot glued to the figure) is how the official visa texts write it.
+        (
+            _START
+            + r"Rp(?:\.(?=[0-9]))?\s*"
+            + _NUMBER
+            + r"(?:\s*(juta|million|ribu|thousand)(?:an|s)?"
+            + _SEP
+            + r")?",
+            False,
+        ),
         # USD formats
         (r"\$\s*" + _NUMBER, True),
         (_START + r"USD\s*" + _NUMBER, True),

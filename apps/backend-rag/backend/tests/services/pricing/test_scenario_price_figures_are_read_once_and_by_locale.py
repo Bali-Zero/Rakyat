@@ -33,6 +33,15 @@ def service() -> DynamicPricingService:
         ("Fee Rp 2.500.000,50 total", [2_500_000.5]),
         ("Notary Rp 1.000.000 and licence $100", [1_000_000, 100 * RATE]),
         ("Licence $100 and notary Rp 1.000.000", [100 * RATE, 1_000_000]),
+        # The official visa texts glue a dot to the figure.
+        ("Masa tinggal 1 tahun: Rp.7.000.000,-", [7_000_000]),
+        ("Fee Rp.5.000 total", [5_000]),
+        ("Fee Rp. 5.000 total", []),
+        # A plural or suffixed multiplier still multiplies.
+        ("Fee Rp 5 jutaan total", [5_000_000]),
+        ("Fee Rp 500 ribuan total", [500_000]),
+        ("Fee Rp 5 millions total", [5_000_000]),
+        ("Fee Rp 2 thousands total", [2_000]),
     ],
 )
 def test_figures(service: DynamicPricingService, text: str, expected: list[float]) -> None:
@@ -51,7 +60,14 @@ def test_figures(service: DynamicPricingService, text: str, expected: list[float
         ("1.234,56", 1234.56),
         ("1,234.56", 1234.56),
         ("2023", 2023),
+        ("10.0000", 10.0),
     ],
 )
 def test_parse_localized_number(raw: str, value: float) -> None:
     assert parse_localized_number(raw) == value
+
+
+def test_an_unreadable_shape_is_refused_and_skipped(service: DynamicPricingService) -> None:
+    with pytest.raises(ValueError):
+        parse_localized_number("1.234,567.89")
+    assert service.extract_costs_from_text("Fee Rp 1.234,567.89 total") == []
