@@ -43,6 +43,7 @@ async def renewal_document_checks(
                     AND d.ocr_status = 'pending' AND d.ocr_extracted_data IS NULL
                     AND d.expiry_date IS NULL) AS undated,
                    upper(btrim(raw->>'visa_type')) AS kind,
+                   upper(btrim(d.document_type)) AS filed_type,
                    (c.status = 'active' AND d.ocr_status = 'completed'
                     AND nullif(btrim(d.file_id), '') IS NOT NULL
                     AND d.ocr_extracted_data->>'file_id' = d.file_id
@@ -79,7 +80,8 @@ async def renewal_document_checks(
             SELECT 1 FROM docs other WHERE other.client_id = s.client_id
               AND other.id NOT IN (s.id, v.id)
               AND ((other.kind = 'VISIT VISA' AND other.expiry_date = s.profile_date)
-                   OR (other.undated AND other.added_on >= s.issue_date)
+                   OR (other.filed_type IN ('ITK','ITAS','KITAS','ITAP','KITAP')
+                       AND coalesce(other.issue_date, other.added_on) >= s.issue_date)
                    OR ((other.kind LIKE '%STAY PERMIT%' OR other.kind IN ('KITAS','ITAS','ITAP','KITAP'))
                        AND (other.issue_date IS NULL OR other.issue_date >= s.issue_date)))
           )

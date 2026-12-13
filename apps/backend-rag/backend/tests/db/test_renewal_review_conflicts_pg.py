@@ -174,3 +174,18 @@ async def test_permit_review_window(dossier, days, shown):
         today + timedelta(days=days),
     )
     assert bool(await read()) is shown
+
+
+@pytest.mark.parametrize("ocr", ["pending", "completed"])
+async def test_unbound_later_itk_blocks_comparison_even_without_extracted_kind(dossier, ocr):
+    conn, read, _ = dossier
+    await conn.execute(
+        """
+        INSERT INTO documents(id,client_id,document_category,document_type,status,ocr_status)
+        VALUES(3,1,'immigration','itk','active',$1)
+    """,
+        ocr,
+    )
+    answer = await read(full=True)
+    assert answer["document_conflicts"] == []
+    assert answer["undated_permits"] == []

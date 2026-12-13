@@ -79,20 +79,20 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
           <p className="mt-1 text-xs text-[var(--bz-text-2)]">
             The profile date matches a visa record. Compare “Must be used
             before” on the visa with “Stay permit expiry” on the permit. Verify
-            the passport and any later grant in Documents.
+            the passport and any later grant in the Immigration tab.
           </p>
           <ul className="max-h-72 divide-y divide-[var(--bz-border)] overflow-auto">
             {conflicts.map((pair) => (
               <li key={pair.permit_id}>
                 <Link
-                  href={`/clients/${pair.client_id}?tab=documents`}
+                  href={`/clients/${pair.client_id}?tab=visas`}
                   prefetch={false}
                   className="grid grid-cols-2 items-center gap-2 rounded py-3 text-sm hover:bg-[var(--bz-surface)] focus-visible:outline-offset-[-2px] md:grid-cols-[2fr_1fr_1fr]"
                 >
                   <span className="col-span-2 break-words font-medium md:col-span-1">
                     {pair.holder}
                     <span className="block text-xs text-[var(--bz-accent)]">
-                      Open documents
+                      Open Immigration
                     </span>
                   </span>
                   <span className="tabular-nums">
@@ -126,7 +126,7 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
             {undated.map((file) => (
               <li key={file.document_id}>
                 <Link
-                  href={`/clients/${file.client_id}?tab=documents`}
+                  href={`/clients/${file.client_id}?tab=visas`}
                   prefetch={false}
                   className="flex flex-wrap items-center justify-between gap-1 rounded py-3 text-sm hover:bg-[var(--bz-surface)] focus-visible:outline-offset-[-2px]"
                 >

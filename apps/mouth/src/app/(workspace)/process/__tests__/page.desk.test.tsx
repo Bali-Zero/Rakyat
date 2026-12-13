@@ -713,7 +713,7 @@ describe("Renewal review", () => {
   });
 });
 
-it("opens the holder's documents for a visa date conflict even without a renewal task", async () => {
+it("opens the holder's Immigration tab for a visa date conflict even without a renewal task", async () => {
   setMode("all");
   vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
     today: "2027-03-01",
@@ -735,7 +735,7 @@ it("opens the holder's documents for a visa date conflict even without a renewal
     screen.getByRole("button", { name: /Renewal review/i }),
   );
   const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
-  expect(link).toHaveAttribute("href", "/clients/77?tab=documents");
+  expect(link).toHaveAttribute("href", "/clients/77?tab=visas");
   for (const label of ["#96", "#91", "2027-03-05", "2027-04-14"]) {
     expect(link).toHaveTextContent(label);
   }
@@ -765,7 +765,7 @@ it("marks missing ITK dates for inspection and keeps uploads distinct from deadl
   const inspect = await screen.findByText(/Recent ITK files without dates/);
   await userEvent.click(inspect);
   const link = await screen.findByRole("link", { name: /Synthetic Client/ });
-  expect(link).toHaveAttribute("href", "/clients/55?tab=documents");
+  expect(link).toHaveAttribute("href", "/clients/55?tab=visas");
   expect(link).toHaveTextContent("Added 2027-02-15");
   expect(link).toHaveTextContent("ITK #69");
   expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
