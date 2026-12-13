@@ -17,6 +17,7 @@ import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
+from backend.services.notifications.email_audit import raise_if_not_delivered
 
 logger = get_logger(__name__)
 
@@ -250,6 +251,7 @@ class StalePracticeNotifier:
                 json={"to": settings.admin_notification_email, "subject": subject, "body": body},
             )
             response.raise_for_status()
+            raise_if_not_delivered(response)
 
         logger.info(
             "Admin summary sent",
@@ -329,6 +331,7 @@ class StalePracticeNotifier:
                 json={"to": email, "subject": subject, "body": body},
             )
             response.raise_for_status()
+            raise_if_not_delivered(response)
 
         logger.info(
             "Team-leader alert sent",

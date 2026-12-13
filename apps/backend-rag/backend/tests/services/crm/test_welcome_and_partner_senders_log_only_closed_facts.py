@@ -439,21 +439,21 @@ async def test_a_kickoff_mail_that_is_refused_logs_the_status(
 
 
 @pytest.mark.asyncio
-async def test_a_kickoff_mail_answered_200_is_logged_as_sent_whatever_the_answer_says(
+async def test_a_kickoff_mail_answered_200_without_delivery_is_logged_as_not_sent(
     far_end: _FarEnd, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Not cured here and said so: this sender reads every 200 as sent. The line is closed."""
+    """The endpoint's own message stays out of the log; the line is closed."""
     far_end.mail = httpx.Response(200, json={"success": False, "message": OUTSIDE})
 
     with caplog.at_level(logging.DEBUG):
         await kickoff.send_practice_kickoff(41, 7, "zz_code", _Db())
 
     lines = _read(caplog)
-    _line(lines, "PracticeKickoff Email: sent to client 7 practice 41 (lang=en)")
+    _line(lines, "PracticeKickoff Email: endpoint reported no delivery for practice 41")
     _line(
         lines,
         "PracticeKickoff: crm_welcome_runs UPSERT for client=7 practice=41 "
-        "success=False whatsapp=False email=True",
+        "success=False whatsapp=False email=False",
     )
 
 
