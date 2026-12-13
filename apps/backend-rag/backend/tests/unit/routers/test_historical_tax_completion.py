@@ -202,3 +202,42 @@ async def test_route_refuses_ambiguous_open_or_closed_practice():
             {"role": "tax supervisor", "email": "lead@example.test"},
         )
     assert error.value.status_code == 409
+
+
+def _client(user, conn):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.app.dependencies import get_current_user, get_database_pool
+    from backend.app.routers.crm_practices import router
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_database_pool] = lambda: _Pool(conn)
+    return TestClient(app)
+
+
+def _body():
+    return {**_payload(), "completed_at": "2026-10-01T09:00:00+08:00"}
+
+
+@pytest.mark.parametrize("auth_method", ["api_key", "admin_key"])
+def test_an_admin_role_machine_principal_cannot_import_and_writes_nothing(auth_method):
+    conn = _Conn()
+    user = {"email": "boss@example.test", "role": "admin", "auth_method": auth_method}
+    response = _client(user, conn).post(
+        "/api/crm/practices/historical-tax-completions", json=_body()
+    )
+    assert response.status_code == 403
+    assert conn.calls == []
+
+
+def test_a_human_admin_session_still_imports():
+    conn = _Conn()
+    user = {"email": "boss@example.test", "role": "admin", "auth_method": "jwt_header"}
+    response = _client(user, conn).post(
+        "/api/crm/practices/historical-tax-completions", json=_body()
+    )
+    assert response.status_code == 201
+    assert conn.calls
