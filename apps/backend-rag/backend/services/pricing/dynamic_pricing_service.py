@@ -19,9 +19,57 @@ Example: "PT PMA Restaurant in Seminyak, 3 foreign directors"
 import hashlib
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
+
+# Rough USD -> IDR estimate used when a USD figure is read out of text. Its value
+# is an owner question, not a parser one.
+IDR_PER_USD_ROUGH = 15_000
+
+# The figure keeps the old capture ([0-9.,]+, marks glued on either side as written, e.g.
+# "Rp.7.000.000,-", "USD.1.000"); its outer marks are dropped before it is read by locale.
+_FIGURE = r"([0-9.,]+)"
+
+
+def _inside_a_word(text: str, start: int) -> bool:
+    """A currency token never starts inside a word ("Corp", "caféRp"): the character before it
+    is not a letter or a combining mark of any script. What follows a currency or multiplier
+    word is not checked, as before, so "Rp 5 jutanya" and "5.000 rupiahnya" still read."""
+    return start > 0 and unicodedata.category(text[start - 1])[0] in "LM"
+
+
+def _read_figure(raw: str) -> float:
+    """The captured figure without its outer marks, read by locale (ValueError if no digit)."""
+    figure = raw.strip(".,")
+    if not figure:
+        raise ValueError("no digit")
+    return parse_localized_number(figure)
+
+
+def parse_localized_number(raw: str) -> float:
+    """Read a figure by locale. A mark followed by exactly 3 digits at the end groups thousands
+    ("Rp 1,500.000" is 1,500,000; "Rp 1.500" is 1,500). Otherwise the last of "." and "," is
+    the decimal mark when both occur, several of one kind are thousands marks, and a single
+    one is a decimal mark. A shape this rule cannot read ("1.234,567.89") raises ValueError,
+    and the caller skips that figure."""
+    dots, commas = raw.count("."), raw.count(",")
+    if dots and commas:
+        decimal = "." if raw.rfind(".") > raw.rfind(",") else ","
+        if len(raw.rsplit(decimal, 1)[1]) == 3:
+            decimal = None
+    elif dots + commas == 1:
+        mark = "." if dots else ","
+        decimal = mark if len(raw.split(mark)[1]) != 3 else None
+    else:
+        decimal = None
+    for mark in ".,":
+        if mark != decimal:
+            raw = raw.replace(mark, "")
+    if decimal:
+        raw = raw.replace(decimal, ".")
+    return float(raw)
 
 
 @dataclass
@@ -60,15 +108,17 @@ class DynamicPricingService:
     """
 
     # Cost extraction patterns (regex)
+    # (regex, is_usd), most specific first: a figure matched by an earlier pattern is
+    # not counted again by a later one.
     COST_PATTERNS = [
-        # IDR formats
-        r"Rp\s*([0-9.,]+)\s*(juta|million|ribu|thousand)?",
-        r"([0-9.,]+)\s*IDR",
-        # USD formats
-        r"\$\s*([0-9.,]+)",
-        r"USD\s*([0-9.,]+)",
-        # Generic number + currency
-        r"([0-9.,]+)\s*(rupiah|dollar)",
+        # (regex, is_usd, starts_a_word): the old patterns, so every match keeps its old span and
+        # context; most specific first, a figure matched by an earlier pattern is not counted again.
+        (r"Rp\s*" + _FIGURE + r"\s*(juta|million|ribu|thousand)?", False, True),
+        (r"\$\s*" + _FIGURE, True, False),
+        (r"USD\s*" + _FIGURE, True, True),
+        (_FIGURE + r"\s*IDR", False, False),
+        (_FIGURE + r"\s*(rupiah)", False, False),
+        (_FIGURE + r"\s*(dollar)", True, False),
     ]
 
     # Known cost categories
@@ -113,64 +163,74 @@ class DynamicPricingService:
         """
         costs = []
 
-        # Try each pattern
-        for pattern in self.COST_PATTERNS:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-
-            for match in matches:
+        # Gather every pattern's readable matches; keep one only if its span is free.
+        accepted: list[tuple[int, int, re.Match[str], bool, float]] = []
+        for pattern, is_usd, starts_a_word in self.COST_PATTERNS:
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                if starts_a_word and _inside_a_word(text, match.start()):
+                    continue
+                if any(match.start() < e and s < match.end() for s, e, *_ in accepted):
+                    continue
                 try:
-                    # Extract amount
-                    amount_str = match.group(1).replace(",", "").replace(".", "")
-                    amount = float(amount_str)
-
-                    # Handle multipliers (juta, ribu, etc.)
-                    if len(match.groups()) > 1 and match.group(2):
-                        multiplier_text = match.group(2).lower()
-                        if "juta" in multiplier_text or "million" in multiplier_text:
-                            amount *= 1_000_000
-                        elif "ribu" in multiplier_text or "thousand" in multiplier_text:
-                            amount *= 1_000
-
-                    # Determine currency
-                    if "$" in match.group(0) or "USD" in match.group(0):
-                        amount *= 15_000  # Convert to IDR (rough estimate)
-
-                    # Extract context (description)
-                    # Get ~50 chars before and after match
-                    start = max(0, match.start() - 50)
-                    end = min(len(text), match.end() + 50)
-                    context = text[start:end].strip()
-
-                    # Categorize
-                    category = self._categorize_cost(context)
-
-                    # Check if recurring
-                    is_recurring = any(
-                        keyword in text.lower()
-                        for keyword in [
-                            "annual",
-                            "yearly",
-                            "monthly",
-                            "recurring",
-                            "per year",
-                            "per month",
-                        ]
-                    )
-
-                    costs.append(
-                        CostItem(
-                            category=category,
-                            description=context,
-                            amount=amount,
-                            currency="IDR",
-                            source_oracle=source_oracle,
-                            is_recurring=is_recurring,
-                        ),
-                    )
-
-                except (ValueError, IndexError) as e:
+                    figure = _read_figure(match.group(1))
+                except ValueError as e:
                     logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
                     continue
+                accepted.append((match.start(), match.end(), match, is_usd, figure))
+        accepted.sort(key=lambda a: a[0])
+
+        for _, _, match, is_usd, figure in accepted:
+            try:
+                amount = figure
+
+                # Handle multipliers (juta, ribu, etc.)
+                if match.lastindex and match.lastindex > 1 and match.group(2):
+                    multiplier_text = match.group(2).lower()
+                    if "juta" in multiplier_text or "million" in multiplier_text:
+                        amount *= 1_000_000
+                    elif "ribu" in multiplier_text or "thousand" in multiplier_text:
+                        amount *= 1_000
+
+                # Currency is decided by the pattern that matched
+                if is_usd:
+                    amount *= IDR_PER_USD_ROUGH
+
+                # Extract context (description)
+                # Get ~50 chars before and after match
+                start = max(0, match.start() - 50)
+                end = min(len(text), match.end() + 50)
+                context = text[start:end].strip()
+
+                # Categorize
+                category = self._categorize_cost(context)
+
+                # Check if recurring
+                is_recurring = any(
+                    keyword in text.lower()
+                    for keyword in [
+                        "annual",
+                        "yearly",
+                        "monthly",
+                        "recurring",
+                        "per year",
+                        "per month",
+                    ]
+                )
+
+                costs.append(
+                    CostItem(
+                        category=category,
+                        description=context,
+                        amount=amount,
+                        currency="IDR",
+                        source_oracle=source_oracle,
+                        is_recurring=is_recurring,
+                    ),
+                )
+
+            except (ValueError, IndexError) as e:
+                logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
+                continue
 
         return costs
 
@@ -298,7 +358,7 @@ class DynamicPricingService:
             f"Consulted {len(synthesis_result.oracles_consulted)} Oracle collections",
             f"Based on {len(all_costs)} cost data points",
             "Costs are estimates and subject to change",
-            "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
+            f"Exchange rate: 1 USD = {IDR_PER_USD_ROUGH:,} IDR (if applicable)",
         ]
 
         if synthesis_result.risks:
