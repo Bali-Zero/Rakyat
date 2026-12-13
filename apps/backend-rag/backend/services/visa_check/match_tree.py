@@ -776,7 +776,8 @@ def _rank_for_purpose(
     activity: WorkActivity | None = None,
 ) -> list[RankedVisa]:
     candidates: list[RankedVisa] = []
-    for visa_type, meta in _get_visa_meta().items():
+    visa_meta = _get_visa_meta()
+    for visa_type, meta in visa_meta.items():
         if purpose not in meta.purposes:
             continue
         if visa_type is VisaType.B1 and not voa_eligible:
@@ -802,8 +803,15 @@ def _rank_for_purpose(
                 fit_tags=meta.fit_tags,
             )
         )
-    # Sort by score desc, then by code for deterministic tie-break.
-    candidates.sort(key=lambda rv: (-rv.score, rv.visa.value))
+
+    def _covered_days(rv: RankedVisa) -> int:
+        meta = visa_meta[rv.visa]
+        total_days = meta.duration_days + meta.extensions[0] * meta.extensions[1]
+        return min(total_days, months * 30)
+
+    # Sort by score desc; among equal scores prefer the visa that covers more of
+    # the requested stay (capped, so visas that already fit stay tied), then code.
+    candidates.sort(key=lambda rv: (-rv.score, -_covered_days(rv), rv.visa.value))
     return candidates[:max_results]
 
 
