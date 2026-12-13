@@ -448,7 +448,7 @@ class TestFunnelEmailUnsubscribeIsPublic:
     must work without login (its router documents it as public), while the
     sibling admin cron trigger stays behind auth."""
 
-    TOKEN = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4"  # 28 chars, like the real tokens
+    TOKEN = "x" * 28  # 28 chars, like the real tokens; low entropy for detect-secrets
     PATH = f"/api/funnel_email/unsubscribe/{TOKEN}"
 
     def test_get_on_the_template_path_is_public(self):
