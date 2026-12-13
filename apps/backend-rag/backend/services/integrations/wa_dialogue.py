@@ -13,8 +13,33 @@ from backend.services.misc.pricing_intent import has_pricing_intent
 
 _TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
 _ALTERNATIVE = re.compile(r"\b(?:or|atau|oppure|o|vs|versus|instead|invece|bukan)\b", re.I)
-_NEGATED = re.compile(r"\b(?:non|senza|no|not|neither|without|bukan|tidak|tanpa)\b", re.I)
-_OTHER = re.compile(r"\b(?:KITAP|VITAS|NPWP|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
+_REJECT_BEFORE = re.compile(
+    r"\b(?:non|senza|no|not|neither|without|don't|don’t|bukan|tidak|tanpa)\s+"
+    r"(?:(?:mi|voglio|serve|cerco|intendo|ho|bisogno|di|per|un|il|a|the|need|want|for|"
+    r"mau|perlu|butuh)\s+){0,5}$",
+    re.I,
+)
+_REJECT_AFTER = re.compile(
+    r"^\s+(?:non (?:mi serve|lo voglio)|is not what|tidak (?:saya |kami )?butuh)\b",
+    re.I,
+)
+_OTHER = re.compile(r"\b(?:KITAP|VITAS|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
+_SWITCH = re.compile(
+    r"\b(?:passiamo|invece|ora parliamo|switch|instead|move on to|ganti topik|beralih)\b"
+    r"[^.!?\n]{0,60}\b(?:PT\s+PMA|NPWP|OSS|NIB)\b",
+    re.I,
+)
+_COMPARE = re.compile(
+    r"\b(?:KITAS|PT\s+PMA|NPWP)\s*(?:/|or|vs|o|atau|oppure|e|and|dan)\s*"
+    r"(?:(?:per|la|il|un|a|the|for|untuk)\s+)*(?:KITAS|PT\s+PMA|NPWP)\b",
+    re.I,
+)
+_PAPERWORK = re.compile(
+    r"\b(?:document[ois]?|documentation|dokumen(?:nya)?|paperwork|passaport[oi]|passport|paspor|foto|photo|"
+    r"checklist|allegat\w*|lampiran|NIB|RPTKA)\b",
+    re.I,
+)
+_OTHER_CHOICES = {"altro", "other", "something else", "lainnya"}
 _PURPOSES = {
     "work": ("lavoro", "work", "kerja"),
     "investment": ("investimento", "investment", "investasi"),
@@ -168,37 +193,50 @@ def _explicit_purpose(text: str) -> str | None:
     return None
 
 
+def _rejects(text: str, topic: str) -> bool:
+    """Negating a sponsor or a document does not negate the service."""
+    mention = re.search(r"\b" + r"\s+".join(topic.split()) + r"\b", text, re.I)
+    return bool(
+        mention
+        and (
+            _REJECT_BEFORE.search(text[: mention.start()])
+            or _REJECT_AFTER.search(text[mention.end() :])
+        )
+    )
+
+
 def _topic(user: str, assistant: str) -> str | None:
     from backend.services.rag.agentic.query_planner import QueryPlanner
 
-    if _ALTERNATIVE.search(user) or _NEGATED.search(user):
+    if _phrase(user) in _OTHER_CHOICES and assistant in _OTHER_PROMPT.values():
+        return "KITAS"
+    if _ALTERNATIVE.search(user):
         return None
     entities = QueryPlanner().plan(user).entities
     if len(entities) != 1 or (topic := entities[0].name.upper()) not in _TOPICS:
         return None
     labels = [e.name.upper() for e in QueryPlanner().plan(assistant).entities]
-    if (
-        not labels
-        or labels[0] != topic
-        or re.search(r"\b(?:not|bukan|non)\s+(?:a |il |un )?kitas\b", assistant, re.I)
-    ):
+    if not labels or labels[0] != topic or _rejects(user, topic) or _rejects(assistant, topic):
         return None
-    if topic == "KITAS" and (_OTHER.search(assistant) or _OTHER.search(user)):
+    if topic == "KITAS" and (
+        _OTHER.search(assistant)
+        or _OTHER.search(user)
+        or _SWITCH.search(assistant)
+        or _COMPARE.search(assistant)
+    ):
         return None
     if len(labels) == 1 and not _ALTERNATIVE.search(assistant):
         return topic
     # A KITAS answer may list sponsor documents (NIB, RPTKA, CV) or
     # alternative purposes. A comparison of products remains ambiguous.
+    paperwork = _PAPERWORK.search(assistant)
     if (
         topic == "KITAS"
-        and not re.search(
-            r"\b(?:KITAS\s*(?:/|or|vs|o|atau|oppure)\s*PT\s+PMA|PT\s+PMA\s*(?:/|or|vs|o|atau|oppure)\s*KITAS)\b",
-            assistant,
-            re.I,
-        )
-        and set(labels) <= {"KITAS", "NIB", "RPTKA", "CV", "IMTA", "PT PMA"}
+        and set(labels) <= {"KITAS", "NIB", "RPTKA", "CV", "IMTA", "PT PMA", "OSS", "NPWP"}
+        and ("NPWP" not in labels or paperwork)
         and (
             not _ALTERNATIVE.search(assistant)
+            or paperwork
             or len({_CHOICES[m.group().lower()] for m in _PURPOSE_RE.finditer(assistant)}) > 1
         )
     ):
@@ -230,7 +268,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     """
     intent = _INTENTS.get(_phrase(query))
     choice = _choice(query)
-    other = _phrase(query) in {"altro", "other", "something else", "lainnya"}
+    other = _phrase(query) in _OTHER_CHOICES
     if not (intent or choice or other) or has_pricing_intent(query):
         return None, query
     pair = _pair(history)
@@ -240,6 +278,10 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         return None, query
     user, assistant = pair
     asked = next((key for key, value in _PROMPTS.items() if assistant == value), None)
+    if _phrase(user) in _OTHER_CHOICES and assistant in _OTHER_PROMPT.values():
+        previous = _pair(history[:-2])
+        if previous:
+            asked = next((key for key, value in _PROMPTS.items() if previous[1] == value), None)
     if other:
         return (_OTHER_PROMPT[asked[0]] if asked else None), query
     if choice:
@@ -266,6 +308,9 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         and previous[1] in _PROMPTS.values()
         and re.search(r"\bKITAS\b", assistant, re.I)
         and not re.search(r"\bKITAP\b", assistant, re.I)
+        and not _SWITCH.search(assistant)
+        and not _COMPARE.search(assistant)
+        and not _rejects(assistant, "KITAS")
     ):
         return None, _question(*intent, selected)
     if _topic(user, assistant) != "KITAS":

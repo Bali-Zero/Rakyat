@@ -7,12 +7,90 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.app.routers.wa_package import WaPackageBuildRequest, build_wa_package
+from backend.services.integrations.wa_dialogue import resolve_turn
 from backend.services.rag.agentic._support_signal import support_inputs_from_wire
 from backend.services.rag.agentic.wa_package_builder import retrieval_query
 
 
 def _exchange(question, answer):
     return [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        "Mi serve il KITAS ma non ho ancora uno sponsor",
+        "Posso chiedere il KITAS senza sponsor?",
+        "I have no sponsor yet. Can I get a KITAS?",
+        "Saya mau KITAS tapi belum punya sponsor, tidak apa-apa?",
+    ],
+)
+def test_negating_a_constraint_does_not_reject_the_service(prior):
+    history = _exchange(prior, "Il KITAS dipende dalla situazione.")
+    assert retrieval_query("Quali documenti servono?", history).startswith("KITAS ")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Per il KITAS verifica NIB e OSS.",
+        "Per il KITAS: passaporto o documento di viaggio.",
+        "Per il KITAS verifica i documenti della società, tra cui NPWP e NIB.",
+        "For a KITAS, prepare a passport or travel document.",
+        "Dokumen KITAS mencakup NIB atau NPWP.",
+        "For the KITAS, here is the sponsor paperwork: NIB, OSS and NPWP.",
+    ],
+)
+def test_document_choices_are_not_changes_of_service(answer):
+    history = _exchange("Come si richiede il KITAS?", answer)
+    followup = "E quali documenti servono?"
+    assert retrieval_query(followup, history) == f"KITAS {followup}"
+    assert "KITAS" in resolve_turn(followup, history)[0]
+
+
+@pytest.mark.parametrize(
+    "user,reply",
+    [
+        ("Non voglio un KITAS", "KITAS"),
+        ("Il KITAS non mi serve", "KITAS"),
+        ("I don't need a KITAS", "KITAS"),
+        ("Saya tidak mau KITAS", "KITAS"),
+        ("KITAS", "Passiamo dal KITAS alla PT PMA."),
+        ("KITAS", "KITAS e PT PMA sono due pratiche distinte."),
+        ("KITAS", "Do you need a KITAS or a PT PMA?"),
+        ("KITAS", "Which documents, KITAS or NPWP?"),
+        ("KITAS", "Per il KITAS o per la PT PMA servono i documenti?"),
+        ("KITAS", "Ganti topik dari KITAS ke NPWP."),
+    ],
+)
+def test_actual_rejections_and_service_changes_win(user, reply):
+    history = _exchange(user, reply)
+    q = "E quali documenti servono?"
+    assert retrieval_query(q, history) == q
+    assert resolve_turn(q, history) == (None, q)
+
+
+@pytest.mark.parametrize("other", ["altro", "other", "lainnya"])
+def test_other_keeps_subject_without_inventing_a_category(other):
+    opening = "Come si richiede il KITAS?"
+    prompt = resolve_turn(opening, [])[0]
+    history = _exchange(opening, prompt)
+    clarify, _ = resolve_turn(other, history)
+    history += _exchange(other, clarify)
+    q = "E quali documenti servono?"
+    assert retrieval_query(q, history) == f"KITAS {q}"
+    assert "KITAS" in resolve_turn(q, history)[0]
+    assert "lavoro" in resolve_turn("per il lavoro", history)[1]
+    switched = "Quali documenti servono per il KITAP?"
+    assert resolve_turn(switched, history) == (None, switched)
+
+
+def test_switch_also_wins_after_a_specific_purpose_was_selected():
+    opening = "Come si richiede il KITAS?"
+    prompt = resolve_turn(opening, [])[0]
+    history = _exchange(opening, prompt) + _exchange("lavoro", "Passiamo dal KITAS alla PT PMA.")
+    q = "E quali documenti servono?"
+    assert resolve_turn(q, history) == (None, q)
 
 
 @pytest.mark.parametrize(
