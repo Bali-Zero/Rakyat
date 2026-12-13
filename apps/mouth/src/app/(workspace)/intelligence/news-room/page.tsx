@@ -67,6 +67,9 @@ export default function NewsRoomPage() {
   const [items, setItems] = useState<StagingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [publishingIds, setPublishingIds] = useState<Set<string>>(new Set());
+  // One "Publish all" run at a time: a second click while one runs would send
+  // every target again (the targets are captured before any of them is queued).
+  const [bulkPublishing, setBulkPublishing] = useState(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [sortType, setSortType] = useState<SortType>("date-desc");
@@ -251,6 +254,7 @@ export default function NewsRoomPage() {
     const queuedIds: string[] = [];
     let firstReason = "";
 
+    setBulkPublishing(true);
     for (const item of targets) {
       const id = item.id;
       setPublishingIds((prev) => new Set(prev).add(id));
@@ -293,6 +297,8 @@ export default function NewsRoomPage() {
         });
       }
     }
+
+    setBulkPublishing(false);
 
     // What failed stays selected, so it can be sent again.
     setSelectedItems((prev) => {
@@ -987,7 +993,8 @@ export default function NewsRoomPage() {
           />
           <button
             onClick={handleBulkPublish}
-            className="text-[11px] font-bold px-4 py-1.5 rounded-xl transition-all duration-300 hover:shadow-[0_4px_20px_-4px_var(--bz-accent-glow)]"
+            disabled={bulkPublishing}
+            className="text-[11px] font-bold px-4 py-1.5 rounded-xl transition-all duration-300 hover:shadow-[0_4px_20px_-4px_var(--bz-accent-glow)] disabled:opacity-50"
             style={{
               background:
                 "linear-gradient(135deg, color-mix(in srgb, var(--bz-accent) 20%, transparent) 0%, color-mix(in srgb, var(--bz-accent) 10%, transparent) 100%)",
