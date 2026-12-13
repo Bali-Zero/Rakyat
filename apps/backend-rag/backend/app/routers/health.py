@@ -6,6 +6,7 @@ Provides health check endpoints for monitoring service status:
 - /health/detailed - Comprehensive service status for debugging
 """
 
+import asyncio
 import logging
 import os
 import time
@@ -152,6 +153,93 @@ def _check_warmup_timeout(app) -> dict[str, Any] | None:
     }
 
 
+def _check_worker_defect(app) -> dict[str, Any] | None:
+    """rag worker only: a started worker that cannot search must not read as healthy.
+
+    Covers the search service that failed to initialise while start-up still
+    completed (search_service_missing) and a cached orchestrator whose vector
+    tool was built without a retriever (orchestrator_retriever_missing).
+    """
+    if getattr(app.state, "process_mode", None) != "rag":
+        return None
+    reason = None
+    if (
+        getattr(app.state, "startup_complete", None) is True
+        and getattr(app.state, "search_service", None) is None
+    ):
+        reason = "search_service_missing"
+    else:
+        from backend.app.deps.orchestrator import orchestrator_defect
+
+        reason = orchestrator_defect()
+    if reason is None:
+        return None
+    return {"status": reason, "error": reason}
+
+
+# api process: cached, single-flight view of the rag worker's own /health.
+_RAG_WORKER_TTL_S = 20.0
+_RAG_WORKER_TIMEOUT_S = 2.0
+_rag_worker_cache: tuple[float, dict[str, str]] | None = None
+_rag_worker_lock = asyncio.Lock()
+
+
+async def _fetch_rag_worker_health() -> tuple[int, Any]:
+    from backend.app.rag_proxy import get_proxy_client
+
+    client = await get_proxy_client()
+    resp = await client.get("/health", timeout=httpx.Timeout(_RAG_WORKER_TIMEOUT_S))
+    try:
+        body = resp.json()
+    except Exception:
+        body = None
+    return resp.status_code, body
+
+
+def _map_rag_worker_answer(code: int, body: Any) -> dict[str, str]:
+    status = body.get("status") if isinstance(body, dict) else None
+    if code == 200 and status in ("healthy", "ok"):
+        return {"status": "healthy", "message": "ok"}
+    if code == 200 and status == "initializing":
+        return {"status": "ok", "message": "starting"}
+    message = f"http_{code}"
+    if isinstance(body, dict):
+        emb = body.get("embeddings")
+        reason = emb.get("message") if isinstance(emb, dict) else None
+        if isinstance(reason, str) and reason:
+            message = reason
+    if code == 200 and isinstance(status, str) and status:
+        # e.g. "degraded": the worker's own word, not a failure it did not declare.
+        return {"status": status, "message": message}
+    return {"status": "unhealthy", "message": message}
+
+
+async def _rag_worker_view() -> dict[str, str] | None:
+    """Worker health as seen from the api. Never raises; None when no worker URL."""
+    global _rag_worker_cache
+    try:
+        if not os.getenv("RAG_WORKER_URL", "").strip():
+            return None
+        cached = _rag_worker_cache
+        if cached is not None and time.monotonic() < cached[0]:
+            return cached[1]
+        async with _rag_worker_lock:
+            cached = _rag_worker_cache
+            if cached is not None and time.monotonic() < cached[0]:
+                return cached[1]
+            try:
+                code, body = await asyncio.wait_for(
+                    _fetch_rag_worker_health(), timeout=_RAG_WORKER_TIMEOUT_S
+                )
+                view = _map_rag_worker_answer(code, body)
+            except Exception as exc:  # incl. timeout and connection errors
+                view = {"status": "unreachable", "message": type(exc).__name__}
+            _rag_worker_cache = (time.monotonic() + _RAG_WORKER_TTL_S, view)
+            return view
+    except Exception:
+        return None
+
+
 async def get_qdrant_stats() -> dict[str, Any]:
     """
     Get real stats from Qdrant - collections count and total documents.
@@ -260,10 +348,12 @@ def _counter_snapshot(counter: Any) -> tuple[int, dict[str, int]]:
 @router.get(
     "",
     response_model=HealthResponse,
+    response_model_exclude_unset=True,
 )  # /health without trailing slash (for Fly.io health checks)
 @router.get(
     "/",
     response_model=HealthResponse,
+    response_model_exclude_unset=True,
     include_in_schema=False,
 )  # /health/ with trailing slash
 async def health_check(request: Request, response: Response) -> HealthResponse:
@@ -330,6 +420,24 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
                 },
             )
 
+        worker_err = _check_worker_defect(request.app)
+        if worker_err is not None:
+            response.status_code = 503
+            return HealthResponse(
+                status="unhealthy",
+                version="v100-qdrant",
+                build_sha=BUILD_SHA,
+                database={
+                    "status": "unknown",
+                    "type": "postgresql",
+                    "message": worker_err["error"],
+                },
+                embeddings={
+                    "status": "unknown",
+                    "message": worker_err["status"],
+                },
+            )
+
         process_mode = getattr(request.app.state, "process_mode", None)
 
         # Get search service from backend.app.state
@@ -355,6 +463,7 @@ async def health_check(request: Request, response: Response) -> HealthResponse:
                         "dimensions": 1536,
                         "note": override_msg or "RAG handled by rag process group",
                     },
+                    **({"rag_worker": view} if (view := await _rag_worker_view()) else {}),
                 )
             logger.info("Health check: Service initializing (warmup in progress)")
             return HealthResponse(
@@ -816,21 +925,26 @@ async def readiness_check(request: Request) -> dict[str, Any]:
     ai_ready = getattr(request.app.state, "ai_client", None) is not None
     services_initialized = getattr(request.app.state, "services_initialized", False)
 
-    is_ready = search_ready and ai_ready and services_initialized
+    # `is False`: only the lifespan that initialises in the background sets the flag.
+    startup_pending = getattr(request.app.state, "startup_complete", None) is False
+    worker_err = _check_worker_defect(request.app)
 
-    if not is_ready:
+    is_ready = search_ready and ai_ready and services_initialized
+    if not is_ready or startup_pending or worker_err is not None:
         from fastapi import HTTPException
 
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "ready": False,
-                "process": "rag",
-                "search_service": search_ready,
-                "ai_client": ai_ready,
-                "services_initialized": services_initialized,
-            },
-        )
+        detail: dict[str, Any] = {
+            "ready": False,
+            "process": "rag",
+            "search_service": search_ready,
+            "ai_client": ai_ready,
+            "services_initialized": services_initialized,
+        }
+        if startup_pending:
+            detail["startup_complete"] = False
+        if worker_err is not None:
+            detail["reason"] = worker_err["status"]
+        raise HTTPException(status_code=503, detail=detail)
 
     return {
         "ready": True,

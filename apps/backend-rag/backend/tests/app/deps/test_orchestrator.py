@@ -297,3 +297,29 @@ def test_a_route_answers_once_startup_is_complete(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"built": True}
+
+
+def test_orchestrator_defect_none_without_singleton() -> None:
+    assert orchestrator_deps.orchestrator_defect() is None
+
+
+def test_orchestrator_defect_real_orchestrator_with_and_without_retriever() -> None:
+    from backend.services.rag.agentic import create_agentic_rag
+
+    orchestrator_deps._agentic_rag_orchestrator = create_agentic_rag(retriever=None, db_pool=None)
+    assert orchestrator_deps.orchestrator_defect() == "orchestrator_retriever_missing"
+
+    orchestrator_deps._agentic_rag_orchestrator = create_agentic_rag(
+        retriever=object(), db_pool=None
+    )
+    assert orchestrator_deps.orchestrator_defect() is None
+
+
+def test_orchestrator_defect_unexpected_shapes_return_none() -> None:
+    for shape in (
+        object(),
+        SimpleNamespace(tools=None),
+        SimpleNamespace(tools={"vector_search": 1}),
+    ):
+        orchestrator_deps._agentic_rag_orchestrator = shape
+        assert orchestrator_deps.orchestrator_defect() is None

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "_agentic_rag_orchestrator",
     "get_orchestrator",
+    "orchestrator_defect",
     "wait_until_started",
     "warm_orchestrator",
 ]
@@ -42,6 +43,25 @@ def _still_starting(app: Any) -> bool:
     return getattr(state, "startup_complete", None) is False and not getattr(
         state, "startup_failed", False
     )
+
+
+def orchestrator_defect() -> str | None:
+    """Reason the cached singleton cannot search, or None. Never raises.
+
+    The vector tool keeps the retriever it was built with for the life of the
+    process, so a singleton built before `search_service` existed stays blind.
+    Path: orchestrator.tools["vector_search"].retriever (set in create_agentic_rag).
+    """
+    try:
+        orchestrator = _agentic_rag_orchestrator
+        if orchestrator is None:
+            return None
+        tool = orchestrator.tools.get("vector_search")
+        if tool is not None and hasattr(tool, "retriever") and tool.retriever is None:
+            return "orchestrator_retriever_missing"
+    except Exception:
+        return None
+    return None
 
 
 async def wait_until_started(app: Any) -> None:
