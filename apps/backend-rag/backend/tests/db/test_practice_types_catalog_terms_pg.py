@@ -54,12 +54,17 @@ async def _world(conn) -> dict[str, int]:
             name,
             category,
         )
+    ids["zz_retired"] = await conn.fetchval(
+        "INSERT INTO practice_types (code, name, description, category, is_active) "
+        "VALUES ('zz_retired', 'Zz Retired', '', 'kitas', false) RETURNING id"
+    )
     cards = [
         ("zz_new", "D12", "new", True),
         ("zz_ext", "D12", "extension", True),
         ("zz_off", "D12", "new", False),
         ("zz_two", "D12", "new", True),
         ("zz_two", "D12", "new", True),
+        ("zz_retired", "D12", "new", True),
     ]
     for code, law, stage, active in cards:
         await conn.execute(
@@ -89,6 +94,12 @@ async def test_a_card_of_another_stage_gives_no_law_code(db_tx) -> None:
 async def test_an_inactive_card_gives_no_law_code(db_tx) -> None:
     await _world(db_tx)
     assert (await _services(db_tx))["zz_off"]["match_terms"] == ["zz off"]
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_type_with_match_terms_is_not_in_the_catalogue(db_tx) -> None:
+    await _world(db_tx)
+    assert "zz_retired" not in await _services(db_tx)
 
 
 @pytest.mark.asyncio
