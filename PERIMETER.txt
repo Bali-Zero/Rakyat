@@ -52,6 +52,7 @@ research/visa/2026-10-14-e33-documents/
 research/visa/2026-10-14-v05-a1-page/
 research/legal/2026-05-26-kepmen-visa-taxonomy/
 scripts/fix_visa_oracle_e28_points.py
+scripts/fix_visa_oracle_stay_points.py
 scripts/enrich_visa_oracle_stay_rules.py
 # CI helpers called by the surviving hosted workflows (detect-secrets changed-file list, shard partitioner, apt helper,
 # npm-audit gate) and their self-tests.
