@@ -20,6 +20,7 @@ import re
 import time
 
 from backend.app.utils.logging_utils import get_logger
+from backend.services.integrations.wa_dialogue import is_short_intake
 from backend.services.integrations.wa_greeting import match_greeting
 
 logger = get_logger(__name__)
@@ -80,7 +81,7 @@ def should_send_ack(
     text = (message_text or "").strip()
     if len(text) < _MIN_CHARS_FOR_ACK:
         return False
-    if _TRIVIAL_RE.match(text) or match_greeting(text) is not None:
+    if _TRIVIAL_RE.match(text) or match_greeting(text) is not None or is_short_intake(text):
         return False
     ts = now if now is not None else time.time()
     last = _last_ack_at.get(phone)

@@ -1,0 +1,269 @@
+"""Resolve short WhatsApp turns using only the preceding exchange.
+
+An assistant can list examples without changing the customer's subject.
+Only fixed labels and questions may be inferred. No history text is copied
+into a lookup and no factual answer is scripted here.
+"""
+
+from __future__ import annotations
+
+import re
+
+from backend.services.misc.pricing_intent import has_pricing_intent
+
+_TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
+_ALTERNATIVE = re.compile(r"\b(?:or|atau|oppure|o|vs|versus|instead|invece|bukan)\b", re.I)
+_NEGATED = re.compile(r"\b(?:non|senza|no|not|neither|without|bukan|tidak|tanpa)\b", re.I)
+_OTHER = re.compile(r"\b(?:KITAP|VITAS|NPWP|KBLI|E\d{2}[a-z]?|[BCDF]\d{1,2}[a-z]?)\b", re.I)
+_PURPOSES = {
+    "work": ("lavoro", "work", "kerja"),
+    "investment": ("investimento", "investment", "investasi"),
+    "family": ("famiglia", "family", "keluarga"),
+    "retirement": ("pensione", "retirement", "pensiun"),
+}
+_LANGS = ("it", "en", "id")
+_CHOICES = {word: key for key, words in _PURPOSES.items() for word in words} | {
+    "lavoratore": "work",
+    "dipendente": "work",
+    "employment": "work",
+    "investitore": "investment",
+    "investor": "investment",
+    "coniuge": "family",
+    "spouse": "family",
+    "pasangan": "family",
+    "pensionato": "retirement",
+    "retired": "retirement",
+}
+_PURPOSE_RE = re.compile(r"\b(?:" + "|".join(_CHOICES) + r")\b", re.I)
+_OPENERS = {
+    "it": (
+        "come si richiede il kitas",
+        "come si richiede un kitas",
+        "come richiedere il kitas",
+        "come posso richiedere il kitas",
+        "come si fa il kitas",
+        "come faccio a richiedere il kitas",
+        "come ottenere il kitas",
+        "come posso ottenere il kitas",
+        "come faccio a ottenere il kitas",
+    ),
+    "en": ("how do i apply for a kitas", "how do i get a kitas", "how to apply for kitas"),
+    "id": ("bagaimana cara mengurus kitas", "cara mengurus kitas", "cara membuat kitas"),
+}
+_DOCUMENTS = {
+    "it": (
+        "e quali documenti servono",
+        "quali documenti servono",
+        "che documenti servono",
+        "e i documenti",
+        "e che documenti servono",
+        "quali documenti occorrono",
+    ),
+    "en": (
+        "what documents do i need",
+        "what documents are required",
+        "and what documents do i need",
+    ),
+    "id": ("syaratnya apa", "apa saja syaratnya", "dokumen apa saja yang diperlukan"),
+}
+_DURATION = {
+    "it": ("quanto tempo ci vuole", "e quanto tempo ci vuole", "quanto ci vuole"),
+    "en": ("how long does that take", "how long does it take"),
+    "id": ("berapa lama prosesnya", "berapa lama"),
+}
+# The only direct answers are questions about purpose. The second turn
+# prompts for a short choice rather than repeating the original question.
+_ASK = {
+    "it": (
+        "Per il KITAS partiamo dal motivo del soggiorno in Indonesia.",
+        "Per la lista dei documenti del KITAS, chi ti sponsorizza? "
+        "Puoi rispondere «lavoro» se ti assume un’azienda, «investimento» per la tua società, "
+        "«famiglia», «pensione» o «altro».",
+        "Per stimare i tempi del KITAS mi serve il motivo del soggiorno.",
+        "È per lavoro, investimento, famiglia, pensione o altro?",
+    ),
+    "en": (
+        "What is the purpose of your stay in Indonesia for this KITAS?",
+        "To list the documents for your KITAS, I need to know the purpose of your stay.",
+        "To estimate the timing for your KITAS, I need to know the purpose of your stay.",
+        "Work, investment, family, retirement or something else? A word is enough.",
+    ),
+    "id": (
+        "Untuk mengajukan KITAS, apa tujuan Anda tinggal di Indonesia?",
+        "Untuk menentukan dokumen KITAS, saya perlu tahu tujuan Anda tinggal di Indonesia.",
+        "Untuk memperkirakan waktu pengurusan KITAS, saya perlu tahu tujuan Anda.",
+        "Kerja, investasi, keluarga, pensiun atau lainnya? Cukup jawab satu kata.",
+    ),
+}
+_QUESTIONS = {
+    "it": (
+        "Come si richiede il KITAS per {}?",
+        "Quali documenti servono per richiedere il KITAS per {}?",
+        "Quanto tempo ci vuole per ottenere il KITAS per {}?",
+    ),
+    "en": (
+        "How do I apply for a {} KITAS?",
+        "What documents do I need for a {} KITAS?",
+        "How long does a {} KITAS take?",
+    ),
+    "id": (
+        "Bagaimana cara mengurus KITAS {}?",
+        "Apa saja syarat dokumen KITAS {}?",
+        "Berapa lama proses KITAS {}?",
+    ),
+}
+_INTENTS = {
+    phrase: (lang, kind)
+    for kind, group in enumerate((_OPENERS, _DOCUMENTS, _DURATION))
+    for lang, phrases in group.items()
+    for phrase in phrases
+}
+_PROMPTS = {
+    (lang, kind): parts[kind] if lang == "it" and kind == 1 else f"{parts[kind]} {parts[-1]}"
+    for lang, parts in _ASK.items()
+    for kind in range(3)
+}
+_OTHER_PROMPT = {
+    "it": "Per quale attività vuoi soggiornare in Indonesia? Descrivimela in una frase e vediamo quale percorso valutare per il KITAS.",
+    "en": "What are you planning to do in Indonesia? One sentence will help me narrow down the KITAS options.",
+    "id": "Kegiatan apa yang akan Anda lakukan di Indonesia? Ceritakan secara singkat agar saya bisa membantu memilih jenis KITAS.",
+}
+
+
+def _phrase(text: str) -> str:
+    if len(text) > 100:
+        return ""
+    phrase = " ".join(text.casefold().split()).rstrip("?! .")
+    return re.sub(r"^(?:ciao|buongiorno|hi|hello|halo|hai)[,!]?\s+", "", phrase)
+
+
+def is_short_intake(text: str) -> bool:
+    return _phrase(text) in _INTENTS
+
+
+def _pair(history: list[dict[str, str]]) -> tuple[str, str] | None:
+    if len(history) < 2:
+        return None
+    user, assistant = history[-2:]
+    for turn, role in ((user, "user"), (assistant, "assistant")):
+        if not isinstance(turn, dict) or turn.get("role") != role:
+            return None
+        text = turn.get("content")
+        if not isinstance(text, str) or not text.strip() or len(text) > 4096:
+            return None
+    return user["content"], assistant["content"]
+
+
+def _choice(text: str) -> str | None:
+    return _CHOICES.get(re.sub(r"^(?:per |per il |for |untuk )", "", _phrase(text)))
+
+
+def _topic(user: str, assistant: str) -> str | None:
+    from backend.services.rag.agentic.query_planner import QueryPlanner
+
+    if _ALTERNATIVE.search(user) or _NEGATED.search(user):
+        return None
+    entities = QueryPlanner().plan(user).entities
+    if len(entities) != 1 or (topic := entities[0].name.upper()) not in _TOPICS:
+        return None
+    labels = [e.name.upper() for e in QueryPlanner().plan(assistant).entities]
+    if (
+        not labels
+        or labels[0] != topic
+        or re.search(r"\b(?:not|bukan|non)\s+(?:a |il |un )?kitas\b", assistant, re.I)
+    ):
+        return None
+    if topic == "KITAS" and (_OTHER.search(assistant) or _OTHER.search(user)):
+        return None
+    if len(labels) == 1 and not _ALTERNATIVE.search(assistant):
+        return topic
+    # A KITAS answer may list sponsor documents (NIB, RPTKA, CV) or
+    # alternative purposes. A comparison of products remains ambiguous.
+    if (
+        topic == "KITAS"
+        and not re.search(
+            r"\b(?:KITAS\s*(?:/|or|vs|o|atau|oppure)\s*PT\s+PMA|PT\s+PMA\s*(?:/|or|vs|o|atau|oppure)\s*KITAS)\b",
+            assistant,
+            re.I,
+        )
+        and set(labels) <= {"KITAS", "NIB", "RPTKA", "CV", "IMTA", "PT PMA"}
+        and (
+            not _ALTERNATIVE.search(assistant)
+            or len({_CHOICES[m.group().lower()] for m in _PURPOSE_RE.finditer(assistant)}) > 1
+        )
+    ):
+        return topic
+    return None
+
+
+def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
+    """Use an agreed subject for retrieval while preserving the original turn."""
+    intent = _INTENTS.get(_phrase(query))
+    if not intent or intent[1] == 0 or has_pricing_intent(query):
+        return query
+    pair = _pair(history)
+    topic = _topic(*pair) if pair else None
+    return f"{topic} {query}" if topic else query
+
+
+def _question(lang: str, kind: int, purpose: str) -> str:
+    label = _PURPOSES[purpose][_LANGS.index(lang)]
+    return _QUESTIONS[lang][kind].format(label)
+
+
+def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
+    """Return a clarification or a self-contained question for grounded generation.
+
+    A fragment like "lavoro" can only complete a known clarification. Keep
+    the raw ledger and finalization input intact. The support judge reads
+    just the final question, so search alone cannot resolve these turns.
+    """
+    intent = _INTENTS.get(_phrase(query))
+    choice = _choice(query)
+    other = _phrase(query) in {"altro", "other", "something else", "lainnya"}
+    if not (intent or choice or other) or has_pricing_intent(query):
+        return None, query
+    pair = _pair(history)
+    if intent and intent[1] == 0:
+        if pair and pair[1] == _PROMPTS[intent]:
+            return None, query
+        return _PROMPTS[intent], query
+
+    if not pair:
+        return None, query
+    user, assistant = pair
+    asked = next((key for key, value in _PROMPTS.items() if assistant == value), None)
+    if other:
+        return (_OTHER_PROMPT[asked[0]] if asked else None), query
+    if choice:
+        if asked:
+            return None, _question(*asked, choice)
+        prior_intent = _INTENTS.get(_phrase(user))
+        if prior_intent and "?" in assistant and _topic(user, assistant) == "KITAS":
+            return None, _question(*prior_intent, choice)
+        return None, query
+    assert intent is not None
+    if asked == intent:
+        # Repeating the same question is not a category selection. Try
+        # grounded general guidance instead of sending the same menu again.
+        return None, f"KITAS — {query}"
+    if asked:
+        return _PROMPTS[intent], query
+
+    # One more exchange after the customer answered our own question.
+    previous = _pair(history[:-2])
+    selected = _choice(user)
+    if (
+        selected
+        and previous
+        and previous[1] in _PROMPTS.values()
+        and re.search(r"\bKITAS\b", assistant, re.I)
+        and not re.search(r"\bKITAP\b", assistant, re.I)
+    ):
+        return None, _question(*intent, selected)
+    if _topic(user, assistant) != "KITAS":
+        return None, query
+    purposes = {_CHOICES[m.group().lower()] for m in _PURPOSE_RE.finditer(user)}
+    if len(purposes) == 1:
+        return None, _question(*intent, purposes.pop())
+    return _PROMPTS[intent], query

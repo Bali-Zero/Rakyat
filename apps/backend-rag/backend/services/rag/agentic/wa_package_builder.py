@@ -45,7 +45,6 @@ import copy
 import hashlib
 import json
 import logging
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -56,6 +55,7 @@ from backend.prompts.zantara_core import (
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
+from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
@@ -547,65 +547,6 @@ def _package_hash(
         "thread_epoch": thread_epoch,
     }
     return hashlib.sha256(_canonical_wire(payload).encode("utf-8")).hexdigest()
-
-
-# This is a search hint only. Never use a previous turn as evidence, a
-# price lookup, or a replacement for the question sent to the support judge.
-_FOLLOW_UPS = frozenset(
-    {
-        "e quali documenti servono",
-        "quali documenti servono",
-        "che documenti servono",
-        "quanto tempo ci vuole",
-        "e quanto tempo ci vuole",
-        "quanto ci vuole",
-        "how long does that take",
-        "how long does it take",
-        "what documents do i need",
-        "what documents are required",
-        "and what documents do i need",
-        "syaratnya apa",
-        "apa saja syaratnya",
-        "dokumen apa saja yang diperlukan",
-        "berapa lama prosesnya",
-        "berapa lama",
-    }
-)
-_SEARCH_TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
-# A comparison may mention a second product outside the planner's vocabulary.
-_ALTERNATIVE = re.compile(r"\b(?:or|atau|oppure|o|vs|versus|instead|invece|bukan)\b", re.I)
-
-
-def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
-    """Resolve a standalone documents or duration question for search only.
-
-    Require the same single named topic on both sides of the immediately
-    preceding exchange. Only a fixed service label can leave that exchange.
-    Never search with arbitrary history text, even before DLP runs.
-    """
-    if len(history) < 2 or len(query) > 80:
-        return query
-    phrase = " ".join(query.casefold().split()).rstrip("?! .")
-    if phrase not in _FOLLOW_UPS or has_pricing_intent(query):
-        return query
-
-    topic = None
-    for turn, role in zip(history[-2:], ("user", "assistant"), strict=True):
-        if not isinstance(turn, dict) or turn.get("role") != role:
-            return query
-        text = turn.get("content")
-        if not isinstance(text, str) or len(text) > _MAX_HISTORY_CONTENT_CHARS:
-            return query
-        if _ALTERNATIVE.search(text):
-            return query
-        entities = QueryPlanner().plan(text).entities
-        if len(entities) != 1:
-            return query
-        label = entities[0].name.upper()
-        if label not in _SEARCH_TOPICS or (topic and topic != label):
-            return query
-        topic = label
-    return f"{topic} {query}"
 
 
 def effective_domain(query: str, plan: QueryPlan) -> QueryDomain:

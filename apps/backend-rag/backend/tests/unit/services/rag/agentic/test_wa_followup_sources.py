@@ -15,6 +15,22 @@ def _exchange(question, answer):
     return [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Il KITAS può riguardare una PT PMA. Quale KITAS vuoi, lavoro o investimento?",
+        "Per il KITAS: CV, RPTKA, lettera dalla PT PMA, NIB. Quale KITAS ti interessa?",
+        "For a KITAS you may have a sponsor. Is it for work or investment?",
+        "Untuk KITAS, tujuannya kerja atau investasi?",
+    ],
+)
+def test_an_assistant_menu_is_not_a_customer_topic_switch(answer):
+    query = "E quali documenti servono?"
+    assert (
+        retrieval_query(query, _exchange("Come si richiede il KITAS?", answer)) == f"KITAS {query}"
+    )
+
+
 async def _build(query, history):
     search = AsyncMock(return_value={"results": []})
     curated = AsyncMock(return_value="")

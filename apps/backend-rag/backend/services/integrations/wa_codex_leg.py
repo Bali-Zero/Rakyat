@@ -119,6 +119,7 @@ from backend.app.core.config import settings
 from backend.services.communication import detect_language
 from backend.services.integrations import wa_broker
 from backend.services.integrations.wa_completion_envelope import decode_completion
+from backend.services.integrations.wa_dialogue import resolve_turn
 from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
     finalize_wa_answer,
@@ -982,6 +983,10 @@ async def _attempt(
         )
         return CodexLegResult(text=identity.text, served_by="scripted_identity")
 
+    clarification, question = resolve_turn(query, history)
+    if clarification:
+        return CodexLegResult(text=clarification, served_by="scripted_clarification")
+
     epoch = int(thread["handling_version"])
 
     try:
@@ -992,7 +997,7 @@ async def _attempt(
             # endpoint (grep-verified) and is the ONE route that hands
             # customer text to an external generator — the DLP gate applies
             # here and only here, never on the Gemini leg.
-            json={"query": query, "history": history, "thread_epoch": epoch, "dlp": True},
+            json={"query": question, "history": history, "thread_epoch": epoch, "dlp": True},
             timeout=_BUILD_TIMEOUT,
         )
         resp.raise_for_status()
