@@ -15,7 +15,7 @@ const locales = ["", ".id", ".it", ".fr", ".ru"];
 // A line about 47111 / minimarkets that calls the code open to foreign capital.
 const aboutMinimarket = /47111|minimarket/i;
 const opensMinimarket =
-  /open to PMA|technically open|technically opening|potentially open|open to large-scale|qualified opening|liberali[sz]ation|terbuka untuk usaha besar|secara teknis mulai terbuka|berpotensi terbuka|pembukaan bersyarat|liberalisasi|aperto alle|apertura qualificata|potenzialmente aperto|tecnicamente in apertura|liberalizzazione|libéralisation|открыт|либерализация/iu;
+  /open to PMA|technically open|technically opening|potentially open|open to large-scale|qualified opening|liberali[sz]ation|terbuka untuk usaha besar|secara teknis mulai terbuka|berpotensi terbuka|pembukaan bersyarat|liberalisasi|aperto alle|apertura qualificata|potenzialmente aperto|tecnicamente in apertura|liberalizzazione|libéralisation|открыт(?:а|о|ы|ый)?\s+для\s+(?:иностранн|PMA|крупного)|технически открываются|потенциально открыты|либерализация/iu;
 // A line about advertising 73100 / ad agencies that puts a 49% cap on it.
 const aboutAds = /73100|ad agency|agensi iklan|agenzia pubblicitaria/i;
 const capsAdsAt49 = /49\s?%/u;
