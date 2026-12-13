@@ -59,6 +59,23 @@ describe("KBLI 55201 / 55203 are reserved for Koperasi/UMKM (0% foreign)", () =>
     expect(raw).toMatch(/Koperasi\/UMKM|cooperatives and MSMEs/);
   });
 
+  it.each(locales)(
+    "hospitality guide%s: no PT PMA route for 55203 in capital cell or Path 1",
+    (l) => {
+      const raw = read(`${guide}${l}.mdx`);
+      expect(raw).not.toMatch(
+        /IDR 2[.,]5B\+ (?:for|untuk|per|для) PT PMA|2,5 milliards d'IDR\+ pour PT PMA/,
+      );
+      expect(raw).not.toMatch(
+        /(?:Best for: single villa|Terbaik untuk: satu vila|Ideale per: singola villa|Idéal pour : villa unique|подходит для: одной виллы)/,
+      );
+      expect(raw).toMatch(/55101-55106, 55204, 55209/);
+      expect(raw).toMatch(
+        /(?:No path below lets a PT PMA register 55203 or 55201|Tidak ada jalur di bawah ini yang memungkinkan PT PMA mendaftarkan sendiri 55203 atau 55201|Nessuno dei percorsi seguenti consente a una PT PMA di registrare da sola 55203 o 55201|Aucune des voies ci-dessous ne permet à une PT PMA d'enregistrer elle-même le 55203 ou le 55201|Ни один из приведённых ниже путей не позволяет PT PMA самостоятельно зарегистрировать 55203 или 55201)/,
+      );
+    },
+  );
+
   it.each(["", ".id", ".it"])(
     "airbnb article%s: villa KBLI is no PMA route",
     (l) => {
