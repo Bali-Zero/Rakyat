@@ -44,8 +44,11 @@ vi.mock("@/components/omnichannel/ThreadList", () => ({
 }));
 
 vi.mock("@/components/omnichannel/CRMPanel", () => ({
-  CRMPanel: (props: { context: CRMContext | null }) => (
-    <div>{`ctx:${props.context?.client?.full_name ?? "none"}`}</div>
+  CRMPanel: (props: { context: CRMContext | null; isLoading: boolean }) => (
+    <div>
+      <div>{`ctx:${props.context?.client?.full_name ?? "none"}`}</div>
+      <div>{`ctx-loading:${props.isLoading ? "yes" : "no"}`}</div>
+    </div>
   ),
 }));
 
@@ -183,11 +186,16 @@ describe("omnichannel page stale answers", () => {
     await resolve(aDetail, detail("A", "Client A"));
     expect(screen.queryByText("Client A")).not.toBeInTheDocument();
     expect(screen.queryByText("hello from Client A")).not.toBeInTheDocument();
+    // A's late answer must not clear the loading flag while B is pending.
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
     await resolve(aCtx, context("Client A"));
+    expect(screen.getByText("ctx-loading:yes")).toBeInTheDocument();
     await resolve(bDetail, detail("B", "Client B"));
     await resolve(bCtx, context("Client B"));
 
     expect(screen.getByText("Client B")).toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+    expect(screen.getByText("ctx-loading:no")).toBeInTheDocument();
     expect(screen.queryByText("Client A")).not.toBeInTheDocument();
 
     await send("reply for B");
@@ -285,6 +293,29 @@ describe("omnichannel page stale answers", () => {
     await resolve(bDetail, detail("B", "Client B"));
     expect(screen.getByText("Client B")).toBeInTheDocument();
     expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
+  });
+
+  it("GUILT: clicking the thread that is already open issues no new GET and keeps it on screen", async () => {
+    await renderPage();
+    await click("pick A");
+    await resolve(pending("/threads/A?"), detail("A", "Client A"));
+    await resolve(pending("/threads/A/context"), context("Client A"));
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    const aGets = () =>
+      calls.filter(
+        (c) =>
+          (c.init?.method ?? "GET") === "GET" &&
+          (c.url.includes("/threads/A?") ||
+            c.url.includes("/threads/A/context")),
+      ).length;
+    expect(aGets()).toBe(2);
+
+    await click("pick A");
+
+    expect(aGets()).toBe(2);
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    expect(screen.getByText("hello from Client A")).toBeInTheDocument();
+    expect(screen.getByText("ctx:Client A")).toBeInTheDocument();
   });
 
   it("INNOCENCE: a single selection loads and a send is posted to it with the usual body", async () => {
