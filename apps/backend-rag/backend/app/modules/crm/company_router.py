@@ -33,6 +33,7 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.practice_company_withdrawal import withdraw_for_deleted_company
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.invoicing.invoice_company import link_lock_key
 
@@ -567,7 +568,9 @@ async def delete_company(
 ) -> dict[str, Any]:
     """Delete a company"""
     _require_crm_admin(current_user)
-    async with db.acquire() as conn:
+    # One transaction: a deletion that does not happen ends no confirmation.
+    async with db.acquire() as conn, conn.transaction():
+        await withdraw_for_deleted_company(conn, company_id)
         result = await conn.execute("DELETE FROM companies WHERE id = $1", company_id)
         if result == "DELETE 0":
             raise HTTPException(status_code=404, detail="Company not found")
