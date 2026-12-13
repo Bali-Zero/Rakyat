@@ -32,13 +32,17 @@ import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
 import asyncpg
 
 from backend.services.garuda_flow import check_store as garuda_check_store
 from backend.services.garuda_flow import retention as garuda_retention
 from backend.services.visa_engine import retention
-from backend.services.visa_engine.privacy_policy import load_approved_privacy_policy
+from backend.services.visa_engine.privacy_policy import (
+    default_policy_path,
+    load_approved_privacy_policy,
+)
 
 logger = logging.getLogger("visa_engine.retention_worker")
 
@@ -173,6 +177,7 @@ async def run_retention_cycle(
     max_batches: int,
     requested_by: str,
     max_lag_seconds: float,
+    policy_path: Path | None = None,
 ) -> RetentionCycleResult:
     """Observe or drain bounded batches, then evaluate the PII-free SLO."""
 
@@ -185,7 +190,7 @@ async def run_retention_cycle(
     if max_lag_seconds <= 0:
         raise ValueError("max_lag_seconds must be positive")
 
-    approved = load_approved_privacy_policy()
+    approved = load_approved_privacy_policy(policy_path)
     active = await _active_policy(db_pool)
     if active != ActiveRetentionPolicy(
         policy_version=approved.policy_id,
@@ -310,6 +315,7 @@ async def run(args: argparse.Namespace) -> int:
                 max_batches=args.max_batches,
                 requested_by=args.requested_by,
                 max_lag_seconds=args.max_lag_seconds,
+                policy_path=Path(args.policy_file) if args.policy_file else None,
             )
             healthy = healthy and result.healthy
             logger.info(
@@ -365,6 +371,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-lag-seconds", type=float, default=3_600)
     parser.add_argument("--database-url-env", default=RETENTION_DSN_ENV)
     parser.add_argument(
+        "--policy-file",
+        default=None,
+        help=(
+            "approved privacy policy JSON; only the VISA_DECISION scope reads it. "
+            "When omitted the checked-in canonical path is resolved lazily, and the "
+            "run fails if the image does not carry it"
+        ),
+    )
+    parser.add_argument(
         "--scope",
         action="append",
         default=None,
@@ -374,6 +389,25 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.scope is None:
         args.scope = ["VISA_DECISION"]
+    if "VISA_DECISION" in args.scope and args.policy_file is None:
+        # Resolved lazily (never as an argparse default): in the deployed image
+        # `default_policy_path()` raises IndexError because `docs/` is not copied.
+        # A GARUDA-only scope run never reaches this branch.
+        try:
+            canonical = default_policy_path()
+        except IndexError:
+            parser.error(
+                "--policy-file was not provided and the canonical checked-in "
+                "policy path could not be derived from this module's location "
+                "(no full repository checkout present); pass --policy-file explicitly"
+            )
+        else:
+            if not canonical.is_file():
+                parser.error(
+                    "--policy-file was not provided and the canonical checked-in "
+                    f"policy path does not exist: {canonical}; pass --policy-file explicitly"
+                )
+            args.policy_file = str(canonical)
     return args
 
 
