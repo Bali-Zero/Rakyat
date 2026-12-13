@@ -374,7 +374,7 @@ class HybridAuthMiddleware(BaseHTTPMiddleware):
         # Debug log for KBLI endpoints
         if "kbli" in path.lower():
             logger.info(
-                f"🔍 KBLI endpoint check: path={path}, is_public={is_public}, "
+                f"🔍 KBLI endpoint check: path={sanitize_log_path(path)}, is_public={is_public}, "
                 f"matched={entry.prefix if entry else None}",
             )
 
