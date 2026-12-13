@@ -34,8 +34,19 @@ async def test_welcome_hash_selects_a_nickname_without_granting_owner_access(mon
 
     phone = _NUMBER
     monkeypatch.setenv("WA_OWNER_WELCOME_SHA256", hashlib.sha256(phone.encode()).hexdigest())
-    assert await wa_agent.sender_style(phone, None) == "owner"
-    assert await wa_agent.sender_style(phone[:-1] + "1", None) == "neutral"
+    pool = AsyncMock()
+    pool.fetchrow.return_value = {
+        "staff": 0,
+        "clients": 0,
+        "incomplete": 0,
+        "prospects": 2,
+        "other": 0,
+    }
+    assert await wa_agent.sender_style(phone, pool) == "owner"
+    assert await wa_agent.sender_style("+" + phone, pool) == "owner"
+    assert await wa_agent.sender_style(phone[:-1] + "1", pool) == "lead"
+    pool.fetchrow.return_value["incomplete"] = 1
+    assert await wa_agent.sender_style(phone, pool) == "neutral"
     assert (await resolve_sender_identity(phone, None))["role"] == "unknown"
     monkeypatch.setenv("WA_OWNER_WELCOME_SHA256", "bad")
     assert await wa_agent.sender_style(phone, None) == "neutral"
@@ -60,8 +71,17 @@ async def test_trusted_sender_only_exact_indonesian_aliases(monkeypatch, phone):
     monkeypatch.setenv("WHATSAPP_OWNER_NUMBERS", "+" + _NUMBER)
     monkeypatch.setenv("WHATSAPP_TEAM_NUMBERS", "0" + _LOCAL + ":Operator")
     pool = AsyncMock()
-    assert await wa_agent.sender_style(phone, pool) == "owner"
-    pool.fetchrow.assert_not_called()
+    pool.fetchrow.return_value = {
+        "staff": 0,
+        "clients": 0,
+        "incomplete": 0,
+        "prospects": 0,
+        "other": 0,
+    }
+    assert await wa_agent.sender_style(phone, pool) == "team"
+    pool.fetchrow.return_value["incomplete"] = 1
+    assert await wa_agent.sender_style(phone, pool) == "neutral"
+    pool.fetchrow.return_value["incomplete"] = 0
     monkeypatch.delenv("WHATSAPP_OWNER_NUMBERS")
     assert await wa_agent.sender_style(phone, pool) == "team"
 
@@ -110,7 +130,7 @@ async def test_only_a_style_is_returned(staff, clients, prospects, other, expect
         "other": other,
     }
     assert await wa_agent.sender_style(_NUMBER, pool) == expected
-    assert set(pool.fetchrow.await_args.args[1]) == {_NUMBER, "+" + _NUMBER, "0" + _LOCAL, _LOCAL}
+    assert set(pool.fetchrow.await_args.args[1]) == {_NUMBER, "+" + _NUMBER, "0" + _LOCAL}
 
 
 @pytest.mark.asyncio
@@ -125,6 +145,69 @@ async def test_incomplete_active_roster_data_does_not_make_a_lead_or_grant_team_
     }
     assert await wa_agent.sender_style(_NUMBER, pool) == "neutral"
     assert "coalesce(role, '')" in pool.fetchrow.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_east_asian_numbers_never_match_an_indonesian_truncated_alias(monkeypatch):
+    pool = AsyncMock()
+    pool.fetchrow.return_value = {
+        "staff": 0,
+        "clients": 0,
+        "incomplete": 0,
+        "prospects": 0,
+        "other": 0,
+    }
+    monkeypatch.setenv("WHATSAPP_OWNER_NUMBERS", _LOCAL)
+    monkeypatch.setenv("WHATSAPP_TEAM_NUMBERS", _LOCAL + ":Operator")
+    assert await wa_agent.sender_style(_NUMBER, pool) == "lead"
+    assert await wa_agent.sender_style("+" + _LOCAL, pool) == "lead"
+    assert pool.fetchrow.await_args.args[1] == ["+" + _LOCAL]
+    monkeypatch.setenv("WHATSAPP_TEAM_NUMBERS", "+" + _LOCAL + ":Operator")
+    assert await wa_agent.sender_style("+" + _LOCAL, pool) == "team"
+
+
+@pytest.mark.asyncio
+async def test_worker_profile_header_reaches_real_build_dependency(monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+
+    from backend.app.core.config import settings
+    from backend.app.routers import wa_package
+    from backend.services.integrations import wa_inbox_bot as bot
+
+    app = FastAPI()
+    app.include_router(wa_package.router)
+    app.dependency_overrides[wa_package.require_internal_caller] = lambda: None
+    app.dependency_overrides[wa_package.get_orchestrator] = FakeOrchestrator
+    monkeypatch.setattr(settings, "wa_inbox_bot_profile_key", "test-key-for-in-process-only")
+    monkeypatch.setattr(settings, "wa_mirror_internal_key", "test-internal-only")
+    monkeypatch.setattr(bot, "get_rag_worker_url", lambda: "http://test.invalid")
+    monkeypatch.setattr(bot, "_rag_client", None)
+    ctor = httpx.AsyncClient
+
+    def local(**kwargs):
+        return ctor(transport=httpx.ASGITransport(app=app), **kwargs)
+
+    monkeypatch.setattr(bot.httpx, "AsyncClient", local)
+    client = await bot._get_rag_client()
+    try:
+        for key, expected in [(None, True), ("", False), ("incorrect", False)]:
+            headers = {} if key is None else {"X-WA-Bot-Profile-Key": key}
+            resp = await client.post(
+                "/api/wa-package/build",
+                headers=headers,
+                json={
+                    "query": "What is a KITAS?",
+                    "thread_epoch": 1,
+                    "dlp": True,
+                    "conversation_style": "team",
+                },
+            )
+            assert resp.status_code == 200
+            data = json.loads(resp.json()["package_wire"])
+            assert ("operational colleague" in data["persona_digest"]) == expected
+    finally:
+        await bot.close_rag_client()
 
 
 @pytest.mark.asyncio

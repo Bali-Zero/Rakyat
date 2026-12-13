@@ -19,12 +19,12 @@ logger = logging.getLogger(__name__)
 # A single SELECT gives both classifications the same database snapshot.
 _COUNTS = r"""
 WITH roster AS (
-    SELECT lower(btrim(coalesce(role, ''))) AS kind, linked_client_id
+    SELECT lower(regexp_replace(coalesce(role, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g')) AS kind,
+           linked_client_id, active
     FROM team_members
-    WHERE active IS TRUE
-      AND regexp_replace(whatsapp, '[^0-9+]', '', 'g') = ANY($1::text[])
+    WHERE regexp_replace(whatsapp, '[^0-9+]', '', 'g') = ANY($1::text[])
 ), matches AS (
-    SELECT lower(btrim(status)) AS state
+    SELECT id, lower(btrim(status)) AS state
     FROM clients
     WHERE deleted_at IS NULL AND (
         regexp_replace(phone, '[^0-9+]', '', 'g') = ANY($1::text[])
@@ -33,11 +33,15 @@ WITH roster AS (
         OR id IN (SELECT linked_client_id FROM roster WHERE kind = 'client')
     )
 )
-SELECT (SELECT count(*) FROM roster WHERE kind NOT IN ('', 'client')) AS staff,
-       (SELECT count(*) FROM roster WHERE kind = '') AS incomplete,
+SELECT (SELECT count(*) FROM roster WHERE active IS TRUE AND kind NOT IN ('', 'client')) AS staff,
+       (SELECT count(*) FROM roster r
+        WHERE r.active IS NOT TRUE OR r.kind = ''
+           OR (r.kind = 'client' AND NOT EXISTS (
+               SELECT 1 FROM matches m WHERE m.id = r.linked_client_id
+           ))) AS incomplete,
        count(*) FILTER (WHERE state = 'active') AS clients,
-       count(*) FILTER (WHERE state IN ('lead', 'prospect')) AS prospects,
-       count(*) FILTER (WHERE coalesce(state, '') NOT IN ('active', 'lead', 'prospect')) AS other
+       count(*) FILTER (WHERE state IN ('lead', 'prospect', 'unlabeled')) AS prospects,
+       count(*) FILTER (WHERE coalesce(state, '') NOT IN ('active', 'lead', 'prospect', 'unlabeled')) AS other
 FROM matches
 """
 
@@ -63,36 +67,35 @@ async def sender_style(phone: str | None, pool: Any) -> Style:
         number = "62" + number[1:]
     if number.startswith("0"):
         return "neutral"
-    # Keep an explicit international prefix on stored numbers. For example,
-    # an international +81 number is not an unprefixed Indonesian mobile.
-    aliases = [number, "+" + number]
+    # The trusted Meta number is international. Never expand an Indonesian
+    # mobile to bare 8... digits. They collide with country codes such as
+    # +81. For those callers require an explicit '+' on stored numbers.
+    aliases = ["+" + number] if number.startswith("8") else [number, "+" + number]
     if number.startswith("628") and len(number) >= 11:
-        aliases.extend([number[2:], "0" + number[2:]])
+        aliases.append("0" + number[2:])
     # The owner's preference applies to welcome, recognition and conversational
     # tone. It never enters the privileged resolver or grants access to tools.
     welcome = os.getenv("WA_OWNER_WELCOME_SHA256", "").strip().lower()
-    if re.fullmatch("[0-9a-f]{64}", welcome) and hmac.compare_digest(
-        welcome, hashlib.sha256(number.encode("ascii")).hexdigest()
-    ):
-        return "owner"
-    if any(_digits(n) in aliases for n in os.getenv("WHATSAPP_OWNER_NUMBERS", "").split(",")):
-        return "owner"
-    if any(
-        _digits(entry.partition(":")[0]) in aliases
-        for entry in os.getenv("WHATSAPP_TEAM_NUMBERS", "").split(",")
-    ):
-        return "team"
     try:
         async with asyncio.timeout(0.25):
             counts = await pool.fetchrow(_COUNTS, aliases)
-        if counts["incomplete"]:
+        if counts["incomplete"] or counts["staff"] > 1:
             return "neutral"
+        # The sole nickname preference is the digest of international
+        # digits, with no '+'. Legacy lists can never select the nickname.
+        if re.fullmatch("[0-9a-f]{64}", welcome) and hmac.compare_digest(
+            welcome, hashlib.sha256(number.encode("ascii")).hexdigest()
+        ):
+            return "owner"
         if counts["staff"] == 1:
             return "team"
-        if counts["staff"] or counts["other"] or counts["clients"] > 1:
+        if counts["other"] or counts["clients"] > 1:
             return "neutral"
         if counts["clients"]:
             return "neutral" if counts["prospects"] else "client"
+        for key in ("WHATSAPP_TEAM_NUMBERS", "WHATSAPP_OWNER_NUMBERS"):
+            if any(_digits(n.partition(":")[0]) in aliases for n in os.getenv(key, "").split(",")):
+                return "team"
         return "lead"
     except Exception:
         # No query arguments, exception text, phone, or names in telemetry.
@@ -105,20 +108,31 @@ def recognition(query: str, style: Style) -> str | None:
     from backend.services.classification.intent_classifier import IDENTITY_KEYWORDS
 
     phrase = wa_dialogue._phrase(query)
-    if phrase not in IDENTITY_KEYWORDS or phrase in ("chi sei", "who is this"):
+    if phrase not in IDENTITY_KEYWORDS:
         return None
-    if re.search(r"\b(?:chi|mi|me|mio)\b", phrase) and not phrase.startswith(("do ", "recognize ")):
+    if phrase in {
+        "chi sono",
+        "chi sono io",
+        "mi conosci",
+        "sai chi sono",
+        "cosa sai di me",
+        "il mio nome",
+        "il mio ruolo",
+        "mi riconosci",
+    }:
         return {
             "owner": "Sì, Zero. Ti riconosco da questo numero. Su cosa lavoriamo?",
             "team": "Ti riconosco come collega. Su quale attività ti do una mano?",
             "client": "Ci siamo già sentiti. Vuoi riprendere una pratica?",
         }.get(style, "Non ho un’identità confermata per questo numero. Come posso aiutarti?")
-    if re.search(r"\b(?:aku|saya)\b", phrase):
+    if phrase in {"siapa saya", "siapa aku", "apakah kamu kenal saya", "nama saya", "kenal saya"}:
         return {
             "owner": "Ya, Zero. Apa yang ingin kita kerjakan?",
             "team": "Saya mengenali Anda sebagai rekan kerja. Ada yang bisa saya bantu?",
             "client": "Selamat datang kembali. Mau melanjutkan urusan sebelumnya?",
         }.get(style, "Saya belum dapat memastikan identitas Anda. Ada yang bisa saya bantu?")
+    if phrase not in {"who am i", "do you know me", "my name", "my role", "recognize me"}:
+        return None
     return {
         "owner": "Yes, Zero. What should we work on?",
         "team": "I recognize you as a colleague. What do you need help with?",

@@ -979,9 +979,6 @@ async def _attempt(
     # An identity question is not an unbuildable package, same as a
     # greeting: it is a turn with a scripted answer, so it never reaches
     # retrieval at all.
-    recognized = recognition(query, style)
-    if recognized:
-        return CodexLegResult(text=recognized, served_by="scripted_identity")
     identity = match_identity_question(query)
     if identity is not None:
         logger.info(
@@ -990,6 +987,10 @@ async def _attempt(
             identity.language,
         )
         return CodexLegResult(text=identity.text, served_by="scripted_identity")
+
+    recognized = recognition(query, style)
+    if recognized:
+        return CodexLegResult(text=recognized, served_by="scripted_identity")
 
     clarification, question = resolve_turn(query, history)
     if clarification:
