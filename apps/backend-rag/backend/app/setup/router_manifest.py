@@ -181,7 +181,6 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
         name="crm_related_link_reviews", process_groups=_API, tags=("crm-related-registry",)
     ),
     RouterEntry(name="crm_shared_memory", process_groups=_API, tags=("crm",)),
-    RouterEntry(name="crm_tax_pilot", process_groups=_API, tags=("crm", "pilot", "tax")),
     RouterEntry(name="crm_duties", process_groups=_API, tags=("crm",)),
     # ── Conversations / Memory ──
     RouterEntry(name="conversations", process_groups=_RAG, tags=("memory",)),
@@ -554,7 +553,7 @@ garuda_staff_router garuda_assignment_targets assistants_control_board crm_clien
 crm_clients_documents crm_company crm_enhanced crm_enhanced_documents crm_guardian_drive
 crm_enhanced_alerts crm_intelligence accounting accounting_proofs crm_interactions crm_notifications
 crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
-crm_shared_memory crm_tax_pilot crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
+crm_shared_memory crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
 workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
@@ -585,7 +584,7 @@ garuda_documents_router garuda_staff_router garuda_assignment_targets experience
 metabolic_health assistants_control_board crm_client_drafts crm_clients_documents crm_company crm_enhanced_documents
 crm_enhanced_alerts crm_guardian_drive crm_intelligence crm_interactions crm_notifications
 crm_related_subjects crm_related_registry_read crm_related_link_reviews crm_shared_memory
-crm_tax_pilot crm_duties crm_analytics
+crm_duties crm_analytics
 team_invites_messaging partners channel_health channels omnichannel workspace_inbox
 observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
 hr_editorial hr_people intake_gate
