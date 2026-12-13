@@ -279,6 +279,9 @@ export default function NewsRoomPage() {
     // Every target is in flight before the first request, so no card or dialog
     // can send one of them while the run is still working through the list.
     markInFlight(ids);
+    // The targets this run still owns. A target's own request releases it and
+    // leaves this set; whatever is left when the run ends was never sent.
+    const held = new Set(ids);
     try {
       for (const item of targets) {
         const id = item.id;
@@ -316,6 +319,7 @@ export default function NewsRoomPage() {
             error as Error,
           );
         } finally {
+          held.delete(id);
           releaseInFlight(id);
         }
       }
@@ -331,7 +335,7 @@ export default function NewsRoomPage() {
         error as Error,
       );
     } finally {
-      for (const id of ids) releaseInFlight(id);
+      for (const id of held) releaseInFlight(id);
       setBulkPublishing(false);
     }
 
@@ -468,7 +472,7 @@ export default function NewsRoomPage() {
       );
       // The preview holds a stale copy of the item; close it so the article
       // just queued is not offered Publish again from the dialog.
-      setPreviewItem(null);
+      setPreviewItem((p) => (p?.id === item.id ? null : p));
     } catch (error) {
       logger.error(
         "Failed to publish item",

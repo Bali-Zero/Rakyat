@@ -19,6 +19,7 @@ import {
 import userEvent from "@testing-library/user-event";
 
 import NewsRoomPage from "./page";
+import { logger } from "@/lib/logger";
 import {
   intelligenceApi,
   type PublishResponse,
@@ -320,5 +321,143 @@ describe("News Room: one in-flight record for card, preview and Publish all", ()
       }),
     ).toBeDisabled();
     expect(publishMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("News Room: an article is released only by the request that owns it", () => {
+  it("a retry from the card keeps its article locked when the Publish all run ends", async () => {
+    const { user } = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+    // Bulk A fails at once, bulk B is held; the retry of A is held too.
+    let aCalls = 0;
+    releases = {};
+    publishMock.mockImplementation((_type, id) => {
+      if (id === "news-a") {
+        aCalls++;
+        if (aCalls === 1) return Promise.reject(new Error("refused"));
+      }
+      return new Promise<PublishResponse>((resolve) => {
+        releases[id] = () => resolve(queued(id));
+      });
+    });
+
+    await publishAll(user);
+    await waitFor(() => expect(sentIds()).toEqual(["news-a", "news-b"]));
+    // A failed and was released at once, B is still out.
+    await waitFor(() => expect(cardButtons()[0]).toBeEnabled());
+    await user.click(cardButtons()[0]);
+    await waitFor(() =>
+      expect(sentIds()).toEqual(["news-a", "news-b", "news-a"]),
+    );
+
+    // B ends, so the run ends: the retry of A still owns A.
+    await act(async () => releases["news-b"]());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Publish all" })).toBeEnabled(),
+    );
+    expect(cardButtons()[0]).toBeDisabled();
+    callHandlerOf(cardButtons()[0]);
+    await act(async () => {});
+    expect(sentIds().filter((id) => id === "news-a")).toHaveLength(2);
+
+    await act(async () => releases["news-a"]());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(sentIds().filter((id) => id === "news-a")).toHaveLength(2);
+  });
+
+  it("a run stopped early gives back the articles it never sent", async () => {
+    publishMock.mockRejectedValueOnce(new Error("refused"));
+    // The failure path of the first article throws outside its own try.
+    vi.mocked(logger.error).mockImplementationOnce(() => {
+      throw new Error("logger down");
+    });
+    const { user } = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+
+    await publishAll(user);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Bulk publication stopped",
+        expect.any(String),
+      ),
+    );
+    expect(sentIds()).toEqual(["news-a"]);
+    expect(screen.getByRole("button", { name: "Publish all" })).toBeEnabled();
+    for (const button of cardButtons()) expect(button).toBeEnabled();
+    await user.click(cardButtons()[1]);
+    await waitFor(() => expect(sentIds()).toEqual(["news-a", "news-b"]));
+  });
+
+  it("a card publish that succeeds leaves the preview of another article open", async () => {
+    const { user, container } = await openPage();
+    await givePositionToEveryCard(user);
+    fireEvent.click(eyeButtons(container)[0]);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: "Publish Article" });
+
+    // The cards sit behind the modal: click Bravo's own Publish by DOM.
+    const cardPublishB = [...container.querySelectorAll("button")].filter(
+      (b) => b.textContent?.trim() === "Publish",
+    )[1] as HTMLElement;
+    await act(async () => fireEvent.click(cardPublishB));
+    await waitFor(() => expect(sentIds()).toEqual(["news-b"]));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("the handler refuses a stale preview copy when the live list says the article is queued", async () => {
+    const { user, container } = await openPage([ARTICLES[0]]);
+    await givePositionToEveryCard(user);
+    fireEvent.click(eyeButtons(container)[0]);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("button", { name: "Publish Article" });
+
+    // A Sync brings the article back as queued; the dialog keeps its old copy.
+    vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
+      items: [article("news-a", ALPHA, "2025-01-03T12:00:00Z", "publication_pending")],
+      count: 1,
+    });
+    const sync = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Sync",
+    ) as HTMLElement;
+    await act(async () => fireEvent.click(sync));
+    const queuedButton = await within(screen.getByRole("dialog")).findByRole(
+      "button",
+      { name: "Queued" },
+    );
+
+    callHandlerOf(queuedButton);
+    await act(async () => {});
+
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Already queued",
+      expect.any(String),
+    );
+  });
+
+  it("a single publish that fails or is not queued gives its article back for a retry", async () => {
+    publishMock
+      .mockRejectedValueOnce(new Error("refused"))
+      .mockResolvedValueOnce({ ...queued("news-b"), success: false })
+      .mockImplementation(async (_type, id) => queued(id));
+    const { user } = await openPage();
+    await givePositionToEveryCard(user);
+
+    await user.click(cardButtons()[1]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(cardButtons()[1]).toBeEnabled();
+
+    await user.click(cardButtons()[1]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    expect(cardButtons()[1]).toBeEnabled();
+
+    await user.click(cardButtons()[1]);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(sentIds()).toEqual(["news-b", "news-b", "news-b"]);
   });
 });

@@ -264,8 +264,9 @@ describe("News Room: publish from the preview dialog", () => {
     });
     fireEvent.click(button);
     await act(async () => {});
-    // The button is disabled mid-flight; a programmatic second dispatch
-    // still reaches the handler, and the handler must refuse it.
+    // The button is disabled mid-flight and React drops a click on a disabled
+    // button, so this second click never reaches the handler. The handler's own
+    // refusal is pinned in page.in-flight.test.tsx, which calls it directly.
     const inFlight = within(dialog).getByRole("button", {
       name: /Publishing|Publish Article/,
     });
