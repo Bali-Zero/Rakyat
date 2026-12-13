@@ -3422,3 +3422,28 @@ class TestModuleConstants:
 
         assert "kitas" in CATEGORY_LABELS
         assert "company" in CATEGORY_LABELS
+
+
+class TestRenewalReview:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("owners", [None, [], ["operator@example.test"]])
+    async def test_review_uses_action_dates_and_process_scope(
+        self, mock_db_pool, mock_db_conn, team_user, owners
+    ):
+        from backend.app.routers import crm_practices as crm
+
+        mock_db_conn.fetch = AsyncMock(return_value=[])
+        with patch.object(crm, "process_assignees", return_value=owners) as scope:
+            response = await crm.get_renewal_review(db_pool=mock_db_pool, current_user=team_user)
+        scope.assert_awaited_once_with(mock_db_conn, team_user)
+        sql, *params = mock_db_conn.fetch.await_args.args
+        assert response["rows"] == []
+        assert (response["through"] - response["today"]).days == 29
+        assert params[:2] == [response["today"], response["through"]]
+        assert "p.next_renewal_date BETWEEN $1 AND $2" in sql
+        assert "p.expiry_date" in sql and "p.status = 'completed'" in sql
+        assert "c.deleted_at IS NULL" in sql
+        assert "ORDER BY p.next_renewal_date, p.id" in sql
+        assert "p.*" not in sql and "c.email" not in sql
+        assert ("LOWER(BTRIM(p.assigned_to)) = ANY($4::text[])" in sql) == (owners is not None)
+        assert params[3:] == ([] if owners is None else [owners])

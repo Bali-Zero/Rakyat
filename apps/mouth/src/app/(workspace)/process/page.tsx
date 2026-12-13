@@ -59,6 +59,7 @@ import {
 import { ApiError } from "@/lib/api/error-handler";
 import { ProcessDeliveryPeek } from "@/components/process/ProcessDeliveryPeek";
 import { ProcessTile, AssigneeMark } from "@/components/process/ProcessTile";
+import { RenewalReviewPanel } from "@/components/process/RenewalReviewPanel";
 import { ProcessDesk } from "@/components/process/ProcessDesk";
 import { assigneeLabel } from "@/components/process/process-appearance";
 import { MonthPillTabs } from "@/components/process/MonthPillTabs";
@@ -1021,6 +1022,8 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
           </>
         }
       />
+
+      <RenewalReviewPanel identity={identity} />
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col gap-3">

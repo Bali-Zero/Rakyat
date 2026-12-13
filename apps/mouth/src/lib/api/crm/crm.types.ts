@@ -1,3 +1,16 @@
+export interface RenewalReview {
+  today: string;
+  through: string;
+  rows: {
+    practice_id: number;
+    holder: string | null;
+    service: string;
+    assignee: string | null;
+    next_renewal_date: string;
+    expiry_date: string | null;
+  }[];
+}
+
 export interface StatusTransition {
   status: string;
   at: string; // ISO timestamp
