@@ -20,6 +20,34 @@ _FOLLOWUP = re.compile(
     r"berapa(?: (?:harga|biaya)(?:nya)?)?|(?:harga|biaya)nya(?: berapa)?)"
     r"(?: (?:con|with|di) bali zero)?(?: (?:in tutto|in total|total))?"
 )
+# A reference to the previous service needs a separate price cue. Never give the
+# prior topic to retrieval or carry it across a reset, public fee or new ask.
+_SERVICE_REFERENCE = re.compile(
+    r"\b(?:"
+    r"(?:costs?|charge|fees?|price|how much) (?:\w+ ){0,6}(?:this|that) (?:same |bali zero )?service|"
+    r"(?:what|how much) (?:would|does) (?:that|this)(?: service)? cost|"
+    r"(?:charge|fee) (?:\w+ ){0,3}(?:for|to handle) (?:handling |just )?(?:that|this)"
+    r"(?=$| (?:for|at|with|through|please)\b)|"
+    r"quanto (?:\w+ ){1,6}(?:quel|questo|il|questa|la|della) (?:vostro )?(?:servizio|pratica)|"
+    r"quanto (?:mi|ci) (?:verrebbe a costare|costa)(?: in tutto| se .{1,60})?$|"
+    r"(?:layanan|jasa|pengurusan)(?:nya| (?:itu|ini|tadi|yang tadi|pengurusannya))|"
+    r"(?:berapa|total) (?:biayanya|harganya)|(?:biaya|harga|ongkos)(?: jasa)? pengurusannya|"
+    r"biayanya (?:\w+ ){0,6}berapa|berapa biaya jasa untuk (?:\w+ ){0,6}tadi"
+    r")\b"
+)
+_SERVICE_PRICE = re.compile(
+    r"\b(?:quanto (?:(?:mi|ci) )?(?:chiede(?:te|reste)?|verrebbe|costerebbe|pagherei)|"
+    r"berapa (?:ongkos|biayanya)|(?:biaya|harga|ongkos)nya berapa|jasanya kena berapa)\b",
+    re.I,
+)
+# An accounting question can contain a currency symbol or a reference to
+# payments without requesting a quote. Preserve independent price words.
+_BOOKKEEPING = re.compile(
+    r"\b(?:record|book|ledger|budget|split|deposit|euro amount|accounting|"
+    r"registrare|contabilizzare|mencatat|pembukuan)\b",
+    re.I,
+)
+_AMOUNT = re.compile(r"(?:(?:[$€]|\b(?:eur|usd))\s*\d|\d\s*(?:euros?|eur|usd|dollars?)\b)", re.I)
 _EXTRA_PRICE_TERMS = re.compile(
     r"[$€]|\b(?:juta|cicil|bayar|pay|payments?|biayanya|harganya|preventiv[oi]|"
     r"prices|charges|costing|costano|costare|coster(?:à|ebbe|anno|ebbero)|"
@@ -42,6 +70,7 @@ _NON_QUOTE = re.compile(
 )
 _NEGATED = re.compile(
     r"\b(?:forget|ignore|instead|discard|cancel|annulla|ignora|dimentica|"
+    r"new topic|cambio argomento|ganti topik|(?:not|don't|never) (?:want|need)|"
     r"abaikan|lupakan|bukan|tidak mau|non (?:voglio|uso|serve|mi serve|più)|"
     r"(?:non|not|no|tidak)(?: (?:a|an|the|il|un|quel|that|this))? "
     r"(?:kitas|kitap|pt|visa|visto|company))\b",
@@ -49,25 +78,68 @@ _NEGATED = re.compile(
 )
 
 
+# The employer can be part of an explicit request for a single permit.
+# Only disambiguate when the speaker expressly rules out other services.
+_ONLY_PERMIT = re.compile(
+    r"\b(?:only (?:need|want)|(?:cuma|hanya) (?:mau|perlu)) (?:an? |mengurus )?"
+    r"(?:investor )?kitas(?: investor)? (?:while|for|untuk)\b",
+    re.I,
+)
+_MULTIPLE = re.compile(r"\b(?:pt\s*pma|and|or|dan|atau|also|plus|another|new topic)\b|[;/&+]", re.I)
+
+
+def _prior_category(history: list[dict] | None) -> str | None:
+    """Only the last visible user turn may select a previous service."""
+    visible = [m for m in history or [] if m.get("role") in ("user", "assistant")][-6:]
+    last = next((str(m.get("content", "")) for m in reversed(visible) if m["role"] == "user"), "")
+    if len(last) >= 600 or _NEGATED.search(last.casefold().replace("’", "'")):
+        return None
+    services = [key for key, matcher in _SERVICE.items() if matcher.search(last)]
+    if len(services) == 1:
+        return services[0]
+    if (
+        set(services) == {"kitas", "business_setup"}
+        and _ONLY_PERMIT.search(last)
+        and not _MULTIPLE.search(last)
+    ):
+        return "kitas"
+    return None
+
+
 def price_category(query: str, history: list[dict] | None) -> str | None:
     """Use explicit categories first and inherit only on a short price continuation."""
     normalized = " ".join(re.findall(r"[\w']+", query.casefold().replace("’", "'")))
     followup = _FOLLOWUP.fullmatch(normalized)
+    referring = (
+        len(normalized) <= 140
+        and not re.search(r"[?!;.]\s*\w", query)
+        and _SERVICE_REFERENCE.search(normalized)
+        and not _NEGATED.search(normalized)
+        and not _PUBLIC_FEE.search(normalized)
+        and not re.search(
+            r"\b(?:instead|rather than|not that|not this|non quel|bukan yang)\b", normalized
+        )
+    )
     terms = _NON_QUOTE.sub(" ", _PUBLIC_FEE.sub(" ", " ".join(query.split())))
-    if not (followup or has_pricing_intent(terms) or _EXTRA_PRICE_TERMS.search(terms)):
+    if (
+        _BOOKKEEPING.search(query)
+        and _AMOUNT.search(query)
+        and not re.search(
+            r"\b(?:visa|kitas|kitap|pt\s*pma|instalments?|installments?)\b", query, re.I
+        )
+    ):
+        terms = re.sub(r"[$€]|\bpayments?\b", " ", terms, flags=re.I)
+    if not (
+        followup
+        or has_pricing_intent(terms)
+        or _EXTRA_PRICE_TERMS.search(terms)
+        or (referring and _SERVICE_PRICE.search(query))
+        or re.search(r"\b(?:commercial quote|penawaran (?:komersial|resmi))\b", terms, re.I)
+    ):
         return None
     for key, matcher in _SERVICE.items():
         if matcher.search(query):
             return key
-    if followup:
-        # Stay within the same context limits as the model. A cut-off turn
-        # may have omitted a correction. An assistant suggestion is not a choice.
-        visible = [m for m in history or [] if m.get("role") in ("user", "assistant")][-6:]
-        last = next(
-            (str(m.get("content", "")) for m in reversed(visible) if m["role"] == "user"), ""
-        )
-        if len(last) < 600 and not _NEGATED.search(last):
-            services = [key for key, matcher in _SERVICE.items() if matcher.search(last)]
-            if len(services) == 1:
-                return services[0]
+    if followup or referring:
+        return _prior_category(history) or "all"
     return "all"

@@ -193,10 +193,10 @@ _BUSINESS = re.compile(
 )
 _UNRELATED_PREFIX = re.compile(
     r"(?:[$€£+]|(?:\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
-    r"phone|telephone|tel|telefono|whatsapp|order|invoice|budget|amount|eur|usd|idr|rp|"
+    r"phone|telephone|tel|telefono|whatsapp|order|invoice|faktur|budget|amount|eur|usd|idr|rp|"
     r"transfer|payment|account|npwp|paspor|nomor telepon|"
     r"saldo|importo|fattura|ordine|passaporto|passport|move to|ship to|address)\b"
-    r"(?:[\s-]+(?:code|number|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
+    r"(?:[\s-]+(?:code|number(?:ed)?|numero|(?:ber)?nomor|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
     re.I,
 )
 _UNRELATED_SUFFIX = re.compile(
@@ -204,11 +204,31 @@ _UNRELATED_SUFFIX = re.compile(
     r"shares?|employees?|workers?|dipendenti|karyawan|square met(?:er|re)s?|m2|m²)\b)",
     re.I,
 )
+# Address and billing labels can be separated from the number by a
+# short noun phrase. Never cross punctuation or an explicit KBLI label.
+_DOCUMENT_NUMBER = re.compile(
+    r"\b(?:(?:fattura|faktur|invoice)(?:\s+(?!(?:kbli|codice|code|kode)\b)\w+){0,3}"
+    r"\s+\(?(?:n|numero|(?:ber)?nomor|number(?:ed)?|terpisah)|"
+    r"kode\s+pos(?:nya)?(?:\s+(?!(?:kbli|kode|dan|untuk|atau)\b)[^\W\d_]+){0,4})[\s.:#-]*$",
+    re.I,
+)
+_ADDRESS_FIELD = re.compile(
+    r"\b(?:(?-i:CAP)|campo (?:il )?[«'\"]?cap|codice postale|kode pos(?:nya)?|postal code|postcode|zip code)\b",
+    re.I,
+)
+_POSTCODE_AFTER = re.compile(
+    r"^\s+(?:(?:as|is)\s+)?(?:(?:the|a|my|our)\s+)?(?:postal code|zip code|postcode)\b",
+    re.I,
+)
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
 _REFERENCE = re.compile(
     r"\b(?:(?:quest[oa]|quel|quella|tale)\s+(?:codice|attività|kbli)|"
-    r"(?:that|this|the previous|the latest)\s+(?:activity|code|kbli)|"
+    r"codice\s+(?:che\s+ho\s+(?:appena\s+)?(?:citato|indicato|menzionato|scelto|selezionato)|"
+    r"riportato\s+nel\s+fascicolo|(?:appena\s+)?(?:scelto|selezionato))|"
+    r"(?:the\s+)?code\s+(?:that\s+)?(?:i|we)\s+(?:picked|chose|selected|mentioned)|"
+    r"(?:that|this|the previous|the latest)\s+(?:same\s+)?(?:activity|code|kbli)|"
+    r"kode\s+(?:pilihan|yang\s+(?:saya|kami)\s+pilih|(?:yang\s+(?:\w+\s+){0,3})?tadi)|"
     r"(?:kode|kegiatan|kbli)\s+(?:tersebut|itu|ini))\b",
     re.I,
 )
@@ -232,6 +252,20 @@ def _visible_history(history: list[dict] | None) -> list[tuple[str, str]]:
     return [(item["role"], str(item.get("content", ""))[:_HISTORY_CHARS]) for item in visible]
 
 
+def _in_address_field(prefix: str, suffix: str) -> bool:
+    """Look only in the same clause, with no other five-digit candidate."""
+    left = re.split(r"[.!?;\n]", prefix)[-1]
+    right = re.split(r"[.!?;\n]", suffix, maxsplit=1)[0]
+    fragment = left + " " + right
+    if (
+        _LABEL.search(prefix)
+        or _KBLI_CODE.search(fragment)
+        or re.search(r"\bkbli\b", fragment, re.I)
+    ):
+        return False
+    return bool(_ADDRESS_FIELD.search(fragment))
+
+
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
     """Preserve current-turn recall. Require a stronger signal to reuse a past number."""
     codes = []
@@ -241,7 +275,13 @@ def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
         # Exclusions are local. Bound the work per match on dense numeric input.
         prefix = text[max(0, m.start() - 64) : m.start()]
         suffix = text[m.end() : m.end() + 64]
-        if _UNRELATED_PREFIX.search(prefix) or _UNRELATED_SUFFIX.match(suffix):
+        if (
+            _UNRELATED_PREFIX.search(prefix)
+            or _UNRELATED_SUFFIX.match(suffix)
+            or _DOCUMENT_NUMBER.search(prefix)
+            or _in_address_field(prefix, suffix)
+            or (_POSTCODE_AFTER.match(suffix) and not _LABEL.search(prefix))
+        ):
             labelled_end = None
             continue
         labelled = _LABEL.search(prefix) or (
@@ -264,7 +304,16 @@ def _resolve_kbli_codes(query: str, history: list[dict] | None) -> list[str]:
     current = _kbli_codes(query)
     if current:
         return current
-    if not _REFERENCE.search(query) or _CLEAR.search(query) or _OTHER_CODE.search(query):
+    if (
+        not _REFERENCE.search(query)
+        or _CLEAR.search(query)
+        or _OTHER_CODE.search(query)
+        or re.search(
+            r"\b(?:invoice|fattura|faktur|receipt|ricevuta|kuitansi|coupon|kupon|voucher|promo)\b",
+            query,
+            re.I,
+        )
+    ):
         return []
     # Permit one intervening user turn referring back to the code. A topic
     # change, reset or ambiguous list ends the search immediately. At the
