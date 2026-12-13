@@ -6,6 +6,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -943,6 +944,83 @@ describe("where the focus goes", () => {
     });
     expect(focused()).toBe(document.body);
     await again(view);
+    expect(focused()).toBe(document.body);
+  });
+
+  it("goes to Change when Cancel lands before the effects of a refused Save ran", async () => {
+    await shown(SET_ONE);
+    fireEvent.click(button("Change"));
+    fireEvent.change(select(), { target: { value: "2" } });
+    apiMock.put.mockRejectedValue(conflict("practice_closed"));
+    // Outside act the commit and its passive effects are separate tasks; a
+    // mutation observer runs between them, which is where the person's click lands.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        let busy = false;
+        const watch = new MutationObserver(() => {
+          if (select().disabled) busy = true;
+          else if (busy) {
+            watch.disconnect();
+            fireEvent.click(button("Cancel"));
+            done();
+          }
+        });
+        watch.observe(document.body, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
+        fireEvent.click(button("Save"));
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+    expect(focused()).toBe(button("Change"));
+  });
+
+  it("is not moved when the person went to another control of the editor, nor on a later render", async () => {
+    const view = await shown(SET_ONE);
+    fireEvent.click(button("Change"));
+    fireEvent.change(select(), { target: { value: "2" } });
+    apiMock.put.mockRejectedValue(conflict("practice_closed"));
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        let busy = false;
+        const watch = new MutationObserver(() => {
+          if (select().disabled) busy = true;
+          else if (busy) {
+            watch.disconnect();
+            // The refusal is committed, its effects have not run: the person tabs to Remove.
+            button("Remove").focus();
+            done();
+          }
+        });
+        watch.observe(document.body, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
+        fireEvent.click(button("Save"));
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(focused()).toBe(button("Remove"));
+    act(() => button("Remove").blur());
+    view.rerender(
+      <>
+        <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />
+        {null}
+      </>,
+    );
+    await settled();
     expect(focused()).toBe(document.body);
   });
 

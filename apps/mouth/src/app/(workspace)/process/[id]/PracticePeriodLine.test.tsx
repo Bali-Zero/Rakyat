@@ -5,6 +5,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -445,6 +446,70 @@ describe("refusals of Set period", () => {
       "The period was not saved. Try again.",
     );
     await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("a Cancel right after a refusal committed", () => {
+  it("gives the focus back to Set period when Cancel lands before the effects of the refusal ran", async () => {
+    await shown(UNSET_READ);
+    await userEvent.click(button("Set period"));
+    apiMock.put.mockRejectedValue(conflict("period_not_allowed"));
+    // Outside act the commit and its passive effects are separate tasks; a
+    // mutation observer runs between them, which is where the person's click lands.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByRole("alert") === null) return;
+          watch.disconnect();
+          fireEvent.click(button("Cancel"));
+          done();
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        fireEvent.click(button("Save"));
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(screen.queryByLabelText("Period")).toBeNull();
+    expect(document.activeElement).toBe(button("Set period"));
+  });
+});
+
+describe("the focus after a refusal, from where the person has gone", () => {
+  it("does not move it when the person went to another control of the editor, nor on a later render", async () => {
+    await shown(UNSET_READ);
+    await userEvent.click(button("Set period"));
+    apiMock.put.mockRejectedValue(conflict("period_not_allowed"));
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByRole("alert") === null) return;
+          watch.disconnect();
+          // The refusal is committed, its effects have not run: the person tabs to Cancel.
+          button("Cancel").focus();
+          done();
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        fireEvent.click(button("Save"));
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(document.activeElement).toBe(button("Cancel"));
+    act(() => button("Cancel").blur());
+    const period = field("Period");
+    const other = [...period.options]
+      .map((o) => o.value)
+      .find((v) => v !== "" && v !== period.value)!;
+    fireEvent.change(period, { target: { value: other } });
+    await settled();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

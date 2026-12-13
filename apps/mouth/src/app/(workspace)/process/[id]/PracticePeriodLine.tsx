@@ -184,7 +184,17 @@ export function PracticePeriodLine({
   const controls = useRef(new Map<string, HTMLElement>());
   // Where the focus goes once the line is enabled and drawn again: the control the person
   // just used is gone or was disabled while the request ran. `force` is for an editor just opened.
-  const focusNext = useRef<{ key: string; force: boolean } | null>(null);
+  const focusNext = useRef<{
+    key: string;
+    force: boolean;
+    from: Element | null;
+  } | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const target = (key: string, force: boolean) => ({
+    key,
+    force,
+    from: document.activeElement,
+  });
   const reg = (key: string) => (element: HTMLElement | null) => {
     if (element) controls.current.set(key, element);
     else controls.current.delete(key);
@@ -220,11 +230,20 @@ export function PracticePeriodLine({
   useEffect(() => {
     const wanted = focusNext.current;
     if (busy || wanted === null) return;
+    const active = document.activeElement;
+    // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
+    if (
+      !wanted.force &&
+      active &&
+      active !== document.body &&
+      active === wanted.from &&
+      editorRef.current?.contains(active)
+    )
+      return;
     focusNext.current = null;
     const element =
       controls.current.get(wanted.key) ??
       lineRef.current?.querySelector<HTMLElement>("button");
-    const active = document.activeElement;
     if (wanted.force || !active || active === document.body) element?.focus();
   });
 
@@ -284,7 +303,7 @@ export function PracticePeriodLine({
         ? (monthOfInstant(createdAt) ?? "")
         : "";
     setRefusal(null);
-    focusNext.current = { key: "field", force: true };
+    focusNext.current = target("field", true);
     setEditor({
       mode: "claim",
       opener,
@@ -296,7 +315,7 @@ export function PracticePeriodLine({
 
   const openFiling = (c: PeriodClaim) => {
     setRefusal(null);
-    focusNext.current = { key: "field", force: true };
+    focusNext.current = target("field", true);
     setEditor({
       mode: "filing",
       opener: `file-${c.id}`,
@@ -307,7 +326,7 @@ export function PracticePeriodLine({
   };
 
   const cancel = () => {
-    if (editor) focusNext.current = { key: editor.opener, force: false };
+    if (editor) focusNext.current = target(editor.opener, false);
     setRefusal(null);
     setEditor(null);
   };
@@ -354,7 +373,7 @@ export function PracticePeriodLine({
     // later.
     newest.current += 1;
     const fail = (why: Refusal) => {
-      focusNext.current = { key: again, force: false };
+      focusNext.current = target(again, false);
       if (kind === "delete") toast.error(why.message);
       else setRefusal(why);
       if (why.reread) void load(false);
@@ -369,7 +388,7 @@ export function PracticePeriodLine({
       }
       setRead(next);
       setEditor(null);
-      focusNext.current = { key: from, force: false };
+      focusNext.current = target(from, false);
       if (kind === "delete") {
         toast.success("Period released");
       } else if (kind === "patch") {
@@ -552,6 +571,7 @@ export function PracticePeriodLine({
     }
     return (
       <div
+        ref={editorRef}
         className={styles.editor}
         onKeyDown={(e) => {
           if (e.key === "Escape" && !busy) cancel();
