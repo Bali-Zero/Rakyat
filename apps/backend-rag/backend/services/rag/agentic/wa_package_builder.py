@@ -61,6 +61,7 @@ from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.misc.pricing_intent import has_pricing_intent
 from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.query_plan import QueryDomain, QueryPlan
@@ -279,6 +280,8 @@ async def _search_collection_chunks(
     retriever: Any,
     collection: str,
     query: str,
+    *,
+    required_code: str | None = None,
 ) -> list[dict[str, Any]]:
     """One collection's chunks, in the allowlisted `{collection, text, score}` shape.
 
@@ -328,7 +331,9 @@ async def _search_collection_chunks(
             excluded += 1
             continue
         text = hit.get("text")
-        if not text:
+        if not isinstance(text, str) or not text:
+            continue
+        if required_code and not wa_sources.record_matches(hit, required_code):
             continue
         chunk = {
             "collection": collection,
@@ -739,15 +744,72 @@ async def build_context_package(
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
         chunks.append(curated_chunk)
 
+    code = wa_sources.requested_code(user_query) if conversation_style and dlp else None
+    companion = None
+    if code:
+        for index in ("kbli_2025_final", "legal_unified_hybrid"):
+            if index not in ordered_collections:
+                ordered_collections.append(index)
+    elif conversation_style and dlp and not plan.entities and query == user_query:
+        companion = wa_sources.companion_index(user_query, plan.domain, history)
+
+    async def supplement(collection: str) -> list[dict[str, Any]]:
+        try:
+            return await _search_collection_chunks(retriever, collection, query)
+        except Exception:
+            logger.info("wa_package_builder: supplemental evidence unavailable")
+            return []
+
     # The planner selects a bounded set of collections. SearchService shares
     # their query embedding, and each lookup handles its own search failure.
     # Keep the tasks scoped to this build so cancellation stops all lookups.
     async with asyncio.TaskGroup() as group:
+        exact = group.create_task(wa_sources.exact_evidence(code)) if code else None
+        extra = None
+        if companion and companion[1] not in ordered_collections:
+            # Same query and embedding as the primary searches. A previous
+            # service may suggest an index, never change a search string.
+            extra = group.create_task(supplement(companion[1]))
         searches = [
-            group.create_task(_search_collection_chunks(retriever, collection, query))
+            group.create_task(
+                _search_collection_chunks(
+                    retriever,
+                    collection,
+                    query,
+                    required_code=code if collection == "kbli_2025_final" else None,
+                )
+            )
             for collection in ordered_collections
         ]
+        if extra:
+            await asyncio.wait(searches)
+            if not extra.done():
+                await asyncio.wait([extra], timeout=0.2)
+                if not extra.done():
+                    extra.cancel()
     retrieved = [chunk for task in searches for chunk in task.result()]
+    code_missing = False
+    if code and exact:
+        record = exact.result()
+        indexed = [c for c in retrieved if c["collection"] == "kbli_2025_final"]
+        if record:
+            source = {"collection": "kbli_lookup", "text": record, "score": 1.0}
+            score_provenance.stamp(source, score_provenance.CURATED_SYNTHETIC)
+            chunks.insert(0, source)
+        elif record is None and indexed:
+            chunks.insert(0, max(indexed, key=lambda c: (float(c["score"]), c["text"])))
+        else:
+            # A company article or a quote cannot prove the identity of a
+            # missing code. Keep both support and generation without evidence.
+            code_missing = True
+            chunks.clear()
+            retrieved.clear()
+        chunks = [c for c in chunks if wa_sources.same_or_general(c, code)]
+        retrieved = [
+            c
+            for c in retrieved
+            if c["collection"] != "kbli_2025_final" and wa_sources.same_or_general(c, code)
+        ]
     # Deterministic total order BEFORE the cap (S2 cross-family review,
     # finding 6): QueryPlanner merges cross-domain collections through a
     # set, whose iteration order varies per process (PYTHONHASHSEED) — two
@@ -757,11 +819,24 @@ async def build_context_package(
     # the outcome entirely. The curated_qa chunk stays pinned first.
     retrieved.sort(key=lambda c: (-float(c["score"]), c["collection"], c["text"]))
     chunks.extend(retrieved)
+    if companion and extra and not extra.cancelled() and len(chunks) < _MAX_CHUNKS:
+        # Both an independent primary source and the candidate must mention
+        # the same service. A stale topic alone cannot contribute a single hit.
+        subject = companion[0]
+        if any(wa_sources.corroborates(subject, c) for c in chunks):
+            seen = {c["text"] for c in chunks}
+            eligible = [
+                c
+                for c in extra.result()
+                if c["text"] not in seen and wa_sources.corroborates(subject, c)
+            ]
+            if eligible:
+                chunks.append(max(eligible, key=lambda c: (float(c["score"]), c["text"])))
 
     chunks = _cap_chunks(chunks)
 
     pricing_block: dict[str, Any] | None = None
-    if has_pricing_intent(user_query):
+    if not code_missing and has_pricing_intent(user_query):
         pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(user_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
