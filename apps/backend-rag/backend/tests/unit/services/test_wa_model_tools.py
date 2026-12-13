@@ -270,7 +270,10 @@ async def test_added_source_is_redacted_before_scoring_and_hashing():
     assert data["evidence_inputs"]["context_length"] == len(data["chunks"])
 
 
-async def test_cancelled_channel_call_reaps_its_running_child(monkeypatch):
+@pytest.mark.parametrize("phase", ["launch", "communicate"])
+async def test_cancelled_channel_call_reaps_its_running_child(monkeypatch, phase):
+    from contextlib import contextmanager
+
     from backend.llm import claude_oauth_client as adapter
     from backend.tests.unit.llm.test_claude_oauth_client import _BlockingProc
 
@@ -285,13 +288,31 @@ async def test_cancelled_channel_call_reaps_its_running_child(monkeypatch):
     fake = adapter.ConsoleSeat(key="dummy", workspace="test", label="fixture")
     monkeypatch.setattr(adapter, "collect_seats", lambda: [fake])
     monkeypatch.setattr(adapter, "build_seat_env", lambda seat: {})
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=proc))
+    closed = []
+
+    @contextmanager
+    def span(*args):
+        try:
+            yield None
+        finally:
+            closed.append(asyncio.current_task())
+
+    async def launch(*args, **kwargs):
+        if phase == "launch":
+            # Simulate the fork finishing in the same tick as cancellation.
+            task.cancel()
+        return proc
+
+    monkeypatch.setattr(adapter, "_start_claude_cli_span", span)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", launch)
     task = asyncio.create_task(adapter.complete_async("synthetic"))
-    await asyncio.wait_for(started.wait(), 1)
-    task.cancel()
+    if phase == "communicate":
+        await asyncio.wait_for(started.wait(), 1)
+        task.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await task
+        await asyncio.wait_for(task, 1)
     assert proc.killed and proc.waited
+    assert closed == [task]
 
 
 async def test_channel_model_is_used_only_for_a_verified_redacted_bot_request(monkeypatch):
@@ -349,3 +370,68 @@ async def test_context_cannot_control_tools_by_quoting_an_instruction():
     result, _ = await build(request(history=h), FakeOrchestrator(), client)
     assert result == baseline
     client.chat_async.assert_awaited_once()
+
+
+async def test_courtesy_prefix_does_not_hide_a_followup():
+    client = model()
+    await build(
+        request("Grazie, e quelli che deve procurarsi chi mi assume?"), FakeOrchestrator(), client
+    )
+    client.chat_async.assert_awaited_once()
+
+
+async def test_only_recent_uninterrupted_exchanges_are_used():
+    old = pair("NPWP", "Sure") + [{"role": "assistant", "content": "Additional note"}]
+    client = model()
+    await build(request(history=old + HISTORY), FakeOrchestrator(), client)
+    client.chat_async.assert_awaited_once()
+    data = json.loads(client.chat_async.await_args.kwargs["messages"][0]["content"])
+    assert set(data["subjects"]) == {"KITAS"}
+    assert data["dialogue"] == [[m["role"], m["content"]] for m in HISTORY]
+    await build(request(history=HISTORY + old), FakeOrchestrator(), client)
+    client.chat_async.assert_awaited_once()
+
+
+async def test_slow_preparation_uses_up_the_optional_budget(monkeypatch):
+    monkeypatch.setattr(agent, "TOTAL_BUDGET", 0.01)
+    orch = FakeOrchestrator()
+
+    async def prepare(*args):
+        await asyncio.sleep(0.03)
+        return ""
+
+    orch.core.curated_qa_grounding_block = prepare
+    client = model()
+    baseline, _ = await build(request(), FakeOrchestrator(), None)
+    actual, _ = await build(request(), orch, client)
+    assert actual == baseline
+    client.chat_async.assert_not_awaited()
+
+
+async def test_slow_cleanup_never_delays_primary_evidence(monkeypatch):
+    monkeypatch.setattr(agent, "EXTRA_WAIT", 0.03)
+    slots = asyncio.Semaphore(1)
+    monkeypatch.setattr(agent, "_slots", slots)
+    release = asyncio.Event()
+    cleaning = asyncio.Event()
+
+    async def stall(**kw):
+        try:
+            await asyncio.sleep(20)
+        finally:
+            cleaning.set()
+            await release.wait()
+
+    client = model()
+    client.chat_async.side_effect = stall
+    baseline, _ = await build(request(), FakeOrchestrator(), None)
+    work = asyncio.create_task(build(request(), FakeOrchestrator(), client))
+    try:
+        await asyncio.wait_for(cleaning.wait(), 1)
+        result, _ = await asyncio.wait_for(asyncio.shield(work), 0.3)
+        assert result == baseline and slots.locked()
+    finally:
+        release.set()
+        await asyncio.wait_for(work, 1)
+        await asyncio.wait_for(slots.acquire(), 1)
+        slots.release()

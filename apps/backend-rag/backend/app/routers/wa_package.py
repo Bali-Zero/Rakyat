@@ -23,6 +23,7 @@ identity (X-Internal-Key) or an ``admin`` may call it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -143,6 +144,7 @@ async def build_wa_package(
     planner_client: Any = Depends(_channel_client),
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
+    optional_deadline = asyncio.get_running_loop().time() + wa_tool_planner.TOTAL_BUDGET
     history = [{"role": m.role, "content": m.content} for m in request.history]
     style = request.conversation_style if verified_bot is True and request.dlp else None
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
@@ -221,7 +223,7 @@ async def build_wa_package(
         }
         if inputs:
             package = await wa_tool_planner.with_tools(
-                planner_client, orchestrator.core, inputs, **kwargs
+                planner_client, orchestrator.core, inputs, optional_deadline, **kwargs
             )
         else:
             package = await build_context_package(**kwargs)

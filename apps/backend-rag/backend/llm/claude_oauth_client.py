@@ -1048,12 +1048,41 @@ async def complete_async(
         )
     seats = _drop_cooling_seats(seats)
     start = time.monotonic()
-    deadline = start + total_timeout_s
+    # One span for all attempts. Keep its context in the calling task,
+    # including cancellation during the schema probe, launch or communication.
+    model = model or default_model()
+    with _start_claude_cli_span(model, max(1, len(prompt) // 4)) as span:
+        return await _complete_on_seats(
+            prompt,
+            seats=seats,
+            span=span,
+            model=model,
+            start=start,
+            deadline=start + total_timeout_s,
+            timeout_s=timeout_s,
+            endpoint=endpoint,
+            request_id=request_id,
+            json_schema=json_schema,
+            max_output_tokens=max_output_tokens,
+        )
+
+
+async def _complete_on_seats(
+    prompt: str,
+    *,
+    seats: list[ConsoleSeat],
+    span: Any,
+    model: str,
+    start: float,
+    deadline: float,
+    timeout_s: float,
+    endpoint: str | None,
+    request_id: str | None,
+    json_schema: dict[str, Any] | None,
+    max_output_tokens: int | None,
+) -> ClaudeOAuthResponse:
     last_error = ""
     attempts_made = 0
-    # Reported only at the end (success OR failure)
-    # Never unpinned: the CLI's own default is its most expensive model.
-    model = model or default_model()
     _recorder_model = model
     _recorder_input_tokens = max(1, len(prompt) // 4)
     _recorder_output_tokens = 0
@@ -1067,21 +1096,7 @@ async def complete_async(
     # "estimated" = len//4 rule-of-thumb (the legacy default).
     _recorder_usage_source = "estimated"
 
-    # OTEL span wraps the whole retry loop so the dashboard sees one
-    # invocation per logical call (with attempts as an attribute), not
-    # one per token-fallback attempt — matches the granularity the
-    # other LLM clients emit through their auto-instrumentors.
-    # Started here, ended in the success-path `finally` and in the
-    # all-tokens-failed path below; both code paths set output_tokens
-    # and success attributes on _span before the manager exits.
-    # Note: in the unlikely path of `ClaudeOAuthNotAvailable` raised
-    # from `create_subprocess_exec`, the span context is leaked. The
-    # leak is harmless when OTEL is disabled (nullcontext) and
-    # surfaces as a long-running span when enabled — acceptable for
-    # Phase 0; a follow-up can migrate this to a proper async with.
-    _otel_span_ctx = _start_claude_cli_span(_recorder_model, _recorder_input_tokens)
-    _span = _otel_span_ctx.__enter__()
-    _span_set: Any = _span if hasattr(_span, "set_attribute") else None
+    _span_set: Any = span if hasattr(span, "set_attribute") else None
     claude_cli = _resolve_claude_cli()
 
     # Decide ONCE whether this call runs the structured path. Conditions (all
@@ -1175,20 +1190,32 @@ async def complete_async(
         if max_output_tokens is not None:
             env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(max_output_tokens)
 
-        try:
-            proc = await asyncio.wait_for(
+        # Keep the launch result reachable even when cancellation races
+        # with a successful fork. wait_for alone can lose that result.
+        async def launch_child(
+            cmd: list[str], env: dict[str, str], seat_deadline: float
+        ) -> asyncio.subprocess.Process:
+            return await asyncio.wait_for(
                 asyncio.create_subprocess_exec(
                     *cmd,
                     env=env,
-                    # The prompt is in argv. A child that inherits a pipe on
-                    # stdin waits 3 s for it before answering (measured
-                    # 2026-11-03: "no stdin data received in 3s").
+                    # A child inheriting a pipe on stdin waits 3 s for input.
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 ),
                 timeout=max(0.0, seat_deadline - time.monotonic()),
             )
+
+        launch = asyncio.create_task(launch_child(cmd, env, seat_deadline))
+        try:
+            proc = await asyncio.shield(launch)
+        except asyncio.CancelledError:
+            launch.cancel()
+            await asyncio.gather(launch, return_exceptions=True)
+            if not launch.cancelled() and launch.exception() is None:
+                await asyncio.shield(_kill_and_reap(launch.result()))
+            raise
         except FileNotFoundError as exc:
             raise ClaudeOAuthNotAvailable(
                 "`claude` CLI not found in PATH. Install: https://claude.ai/code",
@@ -1397,7 +1424,6 @@ async def complete_async(
                 structured=parsed_structured,
             )
         finally:
-            _otel_span_ctx.__exit__(None, None, None)
             await _record_claude_oauth_call(
                 model=_recorder_model,
                 input_tokens=_recorder_input_tokens,
@@ -1425,7 +1451,6 @@ async def complete_async(
             _span_set.set_status(Status(StatusCode.ERROR, "all Console seats failed"))
         except Exception:
             pass
-    _otel_span_ctx.__exit__(type(err), err, err.__traceback__)
     if _recorder_usages:
         _recorder_input_tokens = sum(u.prompt_tokens for u in _recorder_usages)
         _recorder_output_tokens = sum(u.output_tokens for u in _recorder_usages)

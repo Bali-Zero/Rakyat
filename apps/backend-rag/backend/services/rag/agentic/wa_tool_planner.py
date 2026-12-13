@@ -78,7 +78,7 @@ def planning_input(
         os.getenv("WA_MODEL_TOOLS_ENABLED", "true").strip().lower() not in {"true", "1", "on"}
         or len(history) < 2
         or not 2 <= len(query.strip()) <= 320
-        or plan.domain != QueryDomain.GENERAL
+        or builder.effective_domain(query, plan) != QueryDomain.GENERAL
         or plan.entities
         or has_pricing_intent(query)
         or requested_code(query)
@@ -88,10 +88,19 @@ def planning_input(
         return None
     # Bound the history to complete exchanges. Use only customer-named
     # subjects. An assistant's suggestions can never grant a tool choice.
-    turns = history[-min(8, len(history) // 2 * 2) :]
-    if any(t["role"] != ("user" if i % 2 == 0 else "assistant") for i, t in enumerate(turns)):
+    # A prior manual response can break alternation. Never reach back
+    # through a gap, or discard a newer complete exchange because of it.
+    start = len(history)
+    while start >= 2 and len(history) - start < 8:
+        user, reply = history[start - 2 : start]
+        if user["role"] != "user" or reply["role"] != "assistant":
+            break
+        if not user["content"].strip() or not reply["content"].strip():
+            break
+        start -= 2
+    if start == len(history):
         return None
-    dialogue = [{"role": t["role"], "content": t["content"]} for t in turns]
+    dialogue = [{"role": t["role"], "content": t["content"]} for t in history[start:]]
     checked = redact_package_fields([*dialogue, {"role": "user", "content": query}], [])
     if checked.hits:
         return None
@@ -142,17 +151,24 @@ async def _read(core: Any, tool: str, search: str, domain: str) -> dict[str, Any
 
 
 async def _run(
-    client: Any, core: Any, inputs: dict[str, Any], results: dict[str, dict[str, Any]]
+    client: Any,
+    core: Any,
+    inputs: dict[str, Any],
+    results: dict[str, dict[str, Any]],
+    deadline: float,
 ) -> None:
-    if _slots.locked():
+    if _slots.locked() or asyncio.get_running_loop().time() >= deadline:
         return
     try:
-        async with _slots, asyncio.timeout(TOTAL_BUDGET):
+        async with _slots:
             response = await client.chat_async(
                 system=_INSTRUCTIONS,
                 messages=[{"role": "user", "content": json.dumps(inputs, ensure_ascii=False)}],
                 max_tokens=160,
             )
+            task = asyncio.current_task()
+            if (task and task.cancelling()) or asyncio.get_running_loop().time() >= deadline:
+                return
             answer = response["text"]
             if not isinstance(answer, str) or len(answer) > 1024:
                 return
@@ -184,21 +200,47 @@ async def _run(
         logger.info("wa_agent: optional plan unavailable")
 
 
+# Hold references through slow subprocess cleanup. _run owns the slot
+# until cleanup finishes, so abandoned work is also concurrency limited.
+_draining: set[asyncio.Task[None]] = set()
+
+
+def _finished(task: asyncio.Task[None]) -> None:
+    _draining.discard(task)
+    if not task.cancelled():
+        task.exception()
+
+
 async def with_tools(
-    client: Any, core: Any, inputs: dict[str, Any], **kwargs: Any
+    client: Any, core: Any, inputs: dict[str, Any], deadline: float, **kwargs: Any
 ) -> builder.ContextPackage:
-    """Overlap optional decisions with the normal path and always join both."""
+    """Overlap the optional work with retrieval within the request budget."""
+    loop = asyncio.get_running_loop()
+    if loop.time() >= deadline:
+        return await builder.build_context_package(**kwargs)
     results: dict[str, dict[str, Any]] = {}
-    extra = asyncio.create_task(_run(client, core, inputs, results))
+    extra = asyncio.create_task(_run(client, core, inputs, results, deadline))
+    extra.add_done_callback(_finished)
+    # A single timer also bounds work while primary retrieval is slow.
+    # Disarm it before requesting early cancellation to avoid a second
+    # cancellation interrupting child-process cleanup.
+    expiry = loop.call_at(deadline, extra.cancel)
     try:
         collect = {k: v for k, v in kwargs.items() if k != "thread_epoch"}
         sources = await builder.collect_evidence(**collect)
-        if not extra.done():
-            await asyncio.wait([extra], timeout=EXTRA_WAIT)
+        remaining = min(EXTRA_WAIT, deadline - loop.time())
+        if remaining > 0 and not extra.done():
+            await asyncio.wait([extra], timeout=remaining)
     finally:
+        expiry.cancel()
         if not extra.done():
-            extra.cancel()
-        await asyncio.gather(extra, return_exceptions=True)
+            _draining.add(extra)
+            if not extra.cancelling():
+                extra.cancel()
+            # Give quick cancellations a turn without waiting for a stuck child.
+            remaining = min(0.05, deadline - loop.time())
+            if remaining > 0:
+                await asyncio.wait([extra], timeout=remaining)
     seal = {
         "user_query": kwargs["query"],
         "history": kwargs["history"],
