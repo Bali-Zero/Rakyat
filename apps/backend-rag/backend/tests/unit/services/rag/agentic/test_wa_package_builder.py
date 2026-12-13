@@ -1441,8 +1441,12 @@ class TestPriceListCountsAsEvidence:
         assert package.evidence_inputs["abstain"] is False
 
     @pytest.mark.asyncio
-    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(self) -> None:
-        query = "berapa harga PT PMA"
+    @pytest.mark.parametrize(
+        "query", ["berapa harga PT PMA", "Quanto chiede Bali Zero per aprire una PT PMA?"]
+    )
+    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(
+        self, query: str
+    ) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(
@@ -1471,12 +1475,61 @@ class TestPriceListCountsAsEvidence:
         assert not policy.generation_abstains(package.evidence_inputs["evidence_score"])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto chiede Bali Zero per il visto?",
+        "Quanto chiede Bali Zero per il visto, visto che è urgente?",
+        "Quanto chiede BaliZero per il permesso?",
+        "Quanto chiede Bali Zero per la consulenza?",
+        "Quanto chiedete per il servizio annuale?",
+    ],
+)
+async def test_italian_quote_without_catalogue_target_omits_unrelated_rows(query: str) -> None:
+    package = await build_context_package(
+        query=query, history=[], thread_epoch=1, retriever=_visa_retriever()
+    )
+    assert package.pricing_block is None
+    assert all(c["collection"] != "pricing" for c in package.chunks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("service", "expected"),
+    [
+        ("costituire una PT PMA", "New Company (PT PMA)"),
+        ("il servizio Investor KITAS", "Investor KITAS"),
+    ],
+)
+async def test_italian_quote_real_catalogue_ignores_provider_name(
+    service: str, expected: str
+) -> None:
+    async def evidence(question: str) -> list[str]:
+        package = await build_context_package(
+            query=question, history=[], thread_epoch=1, retriever=_english_corpus_retriever()
+        )
+        return [c["text"] for c in package.chunks if c["collection"] == "pricing"]
+
+    branded = await evidence(f"Quanto chiede Bali Zero per {service}?")
+    assert len(branded) == 1
+    assert expected in branded[0]
+    assert branded == await evidence(f"Quanto chiedete per {service}?")
+
+
 class TestPriceListInnocence:
     """INNOCENCE: nothing changes for a turn that is not about our prices."""
 
     @pytest.mark.asyncio
-    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self) -> None:
-        query = "what documents do I need for a KITAS"
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "what documents do I need for a KITAS",
+            "Che documenti chiede Bali Zero per il KITAS?",
+            "Quanto mi chiedete per questo, visto che è urgente?",
+        ],
+    )
+    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self, query: str) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(

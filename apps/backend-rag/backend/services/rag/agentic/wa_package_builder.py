@@ -59,7 +59,7 @@ from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
-from backend.services.misc.pricing_intent import has_pricing_intent
+from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.pricing.pricing_service import get_pricing_service
 from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
@@ -836,8 +836,8 @@ async def build_context_package(
     chunks = _cap_chunks(chunks)
 
     pricing_block: dict[str, Any] | None = None
-    if not code_missing and has_pricing_intent(user_query):
-        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(user_query))
+    if not code_missing and (price_query := catalogue_query(user_query)):
+        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(price_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
         # for one of the eight slots. Added before the cap it would be the
