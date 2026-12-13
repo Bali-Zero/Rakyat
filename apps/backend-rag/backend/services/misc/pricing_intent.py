@@ -57,9 +57,19 @@ _PRICE_INTENT_RE = re.compile(
 _ITALIAN_SERVICE_QUOTE_RE = re.compile(
     r"(?:^|[.,;:!?]|\b(?:e|sapere|dirmi|dirci))\s*"
     r"quanto\s+(?:(?:mi|ci)\s+)?(?:chiede\s+bali\s*zero|chiedete)\s+per\s+"
-    r"(?!(?:iscritto|legge|favore|conto|quale|quanto)\b)"
-    r"[^.!?;\n]{0,100}\b(?:pt\s*pma|kitas|kitap|vist[oi]|visa|permesso|consulenza|"
-    r"servizio\s+annuale)\b",
+    # Match the service phrase immediately after "per". Scanning ahead
+    # would mistake "visto che" (given that) or "è permesso" for a visa.
+    r"(?:"
+    r"(?:(?:aprire|costituire|rinnovare|richiedere|ottenere)\s+)?"
+    r"(?:(?:il|un|i|dei)\s+(?:vist[oi]|permess[oi])|(?:la|una)\s+consulenza|"
+    r"(?:il\s+)?servizio\s+annuale)"
+    r"|"
+    r"(?:occuparsi\s+della\s+)?(?:(?:il\s+|la\s+)?(?:servizio|pratica)\s+)?"
+    r"(?:(?:di\s+)?(?:richiesta|costituzione|apertura|rinnovo)\s+)?"
+    r"(?:(?:aprire|costituire|rinnovare|richiedere|ottenere|di)\s+)?"
+    r"(?:(?:il|la|un|una|del|della)\s+|(?:dell|l)['’])?"
+    r"(?:pt\s*pma|(?:investor\s+)?kit(?:as|ap)|visa)"
+    r")\b",
     re.IGNORECASE,
 )
 

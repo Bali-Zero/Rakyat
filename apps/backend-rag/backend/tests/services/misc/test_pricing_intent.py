@@ -99,6 +99,9 @@ class TestBerapaIsNotAlwaysAboutMoney:
     "query",
     [
         "Quanto chiede Bali Zero per costituire una PT PMA?",
+        "Quanto chiede Bali Zero per il visto, visto che è urgente?",
+        "Quanto chiede Bali Zero per il servizio di richiesta dell’Investor KITAS?",
+        "Quanto chiedete per la pratica del KITAS investitore?",
         "Ho un locale a Bali, quanto mi chiede Bali Zero per il KITAS?",
         "Vorrei sapere quanto ci chiede BaliZero per la consulenza.",
         "Puoi dirmi quanto chiede BALI   ZERO per un visto?",
@@ -127,6 +130,13 @@ def test_italian_service_quote(query: str) -> None:
         "Quanto chiede Bali Zero per quel servizio?",
         "Quanto mi chiedete per questo?",
         "Quanto chiede Bali Zero per la cena?",
+        "Quanto chiede Bali Zero per quel servizio che ho visto sul sito?",
+        "Quanto mi chiedete per questo, visto che è urgente?",
+        "Quanto chiede Bali Zero per una stanza in hotel, visto che arrivo domani?",
+        "Quanto chiede Bali Zero per questo se è permesso?",
+        "Quanto chiede Bali Zero per  legge per una PT PMA?",
+        "Quanto chiedete per   iscritto per un visto?",
+        "Quanto mi chiedete per la cena con il consulente KITAS?",
         "Quanto chiede Bali Zero per una stanza in hotel?",
     ],
 )

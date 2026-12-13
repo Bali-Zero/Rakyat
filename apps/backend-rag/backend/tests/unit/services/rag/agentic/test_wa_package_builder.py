@@ -1479,8 +1479,15 @@ class TestPriceListInnocence:
     """INNOCENCE: nothing changes for a turn that is not about our prices."""
 
     @pytest.mark.asyncio
-    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self) -> None:
-        query = "what documents do I need for a KITAS"
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "what documents do I need for a KITAS",
+            "Che documenti chiede Bali Zero per il KITAS?",
+            "Quanto mi chiedete per questo, visto che è urgente?",
+        ],
+    )
+    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self, query: str) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(
