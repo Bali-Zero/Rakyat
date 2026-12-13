@@ -589,7 +589,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Second Home for seniors (Lansia). Age 55+. No sponsor (penjamin) required. Immigration guarantee: USD 50,000 in an own-name account at a state-owned bank, plus proof of income or pension of at least USD 3,000 a month. Work, study or other activities are allowed after reporting the dual activity to the issuing immigration office (official page E33E).",
+        notes="Second Home for seniors (Lansia). Age 55+. No sponsor (penjamin) required. Immigration guarantee: USD 50,000 in an own-name account at a state-owned bank, plus proof of income or pension of at least USD 3,000 a month (official page E33E).",
     ),
     "E33F": StayRule(
         code="E33F", visa_family="kitas",
