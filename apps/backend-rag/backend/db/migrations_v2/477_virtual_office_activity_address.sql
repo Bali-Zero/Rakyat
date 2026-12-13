@@ -7,13 +7,14 @@
 -- Why these answers: the house sources accept a virtual office for those activities and refuse it for manufacturing; they
 -- give no rule for the others. They do not agree on virtual offices for a PT PMA in Bali and no rule was verified, so the
 -- suggestion does not appear there. An answer nobody has confirmed suggests nothing. The reason of the link is unchanged.
--- All or nothing: without the link of 474, or where one of the two questions already exists because someone wrote it by
--- hand, nothing is written, nothing fails and a notice says so.
--- Rollback limits: it runs before the rollback of 474 and only where both questions carry the words below AND both
--- conditions sit on the link of 474 with the answers below: a question written by hand, which made the forward half write
--- nothing, is left alone (a hand copy identical in every row cannot be told apart and goes too). The answers given to the
--- two questions go with them: no other link or card uses them. A later migration that uses one of them is rolled back
--- first: until then this half fails on the foreign key and writes nothing.
+-- All or nothing: without the link of 474 nothing is written, nothing fails and a notice says so. Where both questions
+-- and both conditions are already exactly as below, a run has already written them: nothing to do. Where a question
+-- exists in any other shape, someone wrote it by hand: the migration FAILS and writes nothing, so that the rollback never
+-- takes rows this file did not write (a hand copy identical in every column, conditions included, cannot be told apart).
+-- Rollback limits: it runs before the rollback of 474, and only where both questions and both conditions are still as
+-- written below, every column: a row someone changed by hand afterwards is left as it is, and so is the rest. The answers
+-- given to the two questions go with them: no other link or card uses them. A later migration that uses one of them is
+-- rolled back first: until then this half fails on the foreign key and writes nothing.
 
 DO $$
 DECLARE
@@ -25,7 +26,20 @@ BEGIN
         RETURN;
     END IF;
     IF EXISTS (SELECT 1 FROM situation_questions WHERE key IN ('setup_activity_scope', 'setup_address_area')) THEN
-        RAISE NOTICE '477: the question setup_activity_scope or setup_address_area already exists: nothing written';
+        IF (SELECT count(*) FROM situation_questions
+            WHERE active AND fact_of = 'practice'
+              AND ((key = 'setup_activity_scope' AND sort_order = 41 AND question = 'Which activities will the company carry out?'
+                    AND answers = '[{"value": "services_only", "label": "Only services, technology, consulting or similar"}, {"value": "other", "label": "Other activities, manufacturing included"}]'::jsonb)
+                OR (key = 'setup_address_area' AND sort_order = 42 AND question = 'Where will the company''s registered address be?'
+                    AND answers = '[{"value": "bali", "label": "In Bali"}, {"value": "outside_bali", "label": "Outside Bali"}]'::jsonb))) < 2
+           OR (SELECT count(*) FROM service_link_conditions c
+               JOIN service_links l ON l.id = c.link_id
+               WHERE l.from_group = 'company_setup' AND l.to_group = 'virtual_office'
+                 AND ((c.key = 'setup_activity_scope' AND c.answers = '{services_only}')
+                      OR (c.key = 'setup_address_area' AND c.answers = '{outside_bali}'))) < 2 THEN
+            RAISE EXCEPTION '477: the question setup_activity_scope or setup_address_area already exists, written by hand: nothing written';
+        END IF;
+        RAISE NOTICE '477: already written: nothing to do';
         RETURN;
     END IF;
 
@@ -44,8 +58,11 @@ END $$;
 DO $$
 BEGIN
     IF (SELECT count(*) FROM situation_questions
-        WHERE (key = 'setup_activity_scope' AND question = 'Which activities will the company carry out?')
-           OR (key = 'setup_address_area' AND question = 'Where will the company''s registered address be?')) < 2
+        WHERE active AND fact_of = 'practice'
+          AND ((key = 'setup_activity_scope' AND sort_order = 41 AND question = 'Which activities will the company carry out?'
+                AND answers = '[{"value": "services_only", "label": "Only services, technology, consulting or similar"}, {"value": "other", "label": "Other activities, manufacturing included"}]'::jsonb)
+            OR (key = 'setup_address_area' AND sort_order = 42 AND question = 'Where will the company''s registered address be?'
+                AND answers = '[{"value": "bali", "label": "In Bali"}, {"value": "outside_bali", "label": "Outside Bali"}]'::jsonb))) < 2
        OR (SELECT count(*) FROM service_link_conditions c
            JOIN service_links l ON l.id = c.link_id
            WHERE l.from_group = 'company_setup' AND l.to_group = 'virtual_office'

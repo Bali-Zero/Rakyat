@@ -60,6 +60,18 @@ VALUES = {
 }
 SUGGESTED = ("no", "services_only", "outside_bali")
 COMBINATIONS = list(itertools.product(*(VALUES[key] for key in FACTS)))
+ALREADY = "477: already written: nothing to do"
+BY_HAND = (
+    "477: the question setup_activity_scope or setup_address_area already exists, "
+    "written by hand: nothing written"
+)
+CHANGES = {
+    "question": "question = 'Zz reworded?'",
+    "label": """answers = jsonb_set(answers, '{0,label}', '"Zz label"')""",
+    "fact_of": "fact_of = 'company'",
+    "sort_order": "sort_order = 90",
+    "active": "active = false",
+}
 
 
 async def _armed(conn, monkeypatch) -> None:
@@ -81,6 +93,45 @@ async def _forward_says(conn) -> list[str]:
     finally:
         conn.remove_log_listener(hear)
     return said
+
+
+async def _forward_raises(conn) -> None:
+    before = await _snapshot(conn)
+    with pytest.raises(asyncpg.RaiseError) as raised:
+        async with conn.transaction():
+            await conn.execute(_half(M477, 0))
+    assert raised.value.message == BY_HAND
+    assert await _snapshot(conn) == before
+
+
+async def _write_by_hand(conn) -> None:
+    """The four rows of the file, typed in one by one."""
+    for key, order in ((ACTIVITY, 41), (AREA, 42)):
+        await conn.execute(
+            "INSERT INTO situation_questions (key, question, answers, fact_of, sort_order) "
+            "VALUES ($1, $2, $3, 'practice', $4)",
+            key,
+            WORDING[key],
+            json.dumps(CHOICES[key]),
+            order,
+        )
+    for key, value in ((ACTIVITY, "services_only"), (AREA, "outside_bali")):
+        await conn.execute(
+            "INSERT INTO service_link_conditions (link_id, key, answers) VALUES ($1, $2, $3)",
+            await _link_id(conn),
+            key,
+            [value],
+        )
+
+
+async def _change(conn, key: str, column: str) -> None:
+    await conn.execute(f"UPDATE situation_questions SET {CHANGES[column]} WHERE key = $1", key)
+
+
+async def _rollback_writes_nothing(conn) -> None:
+    before = await _snapshot(conn)
+    await conn.execute(_half(M477, 1))
+    assert await _snapshot(conn) == before
 
 
 async def _applies(conn, practice: int) -> str:
@@ -130,7 +181,7 @@ async def test_forward_adds_exactly_four_rows_and_a_second_one_nothing(db_tx, mo
     ]
     assert added == {}
     after = await _snapshot(db_tx)
-    assert await _forward_says(db_tx) != []
+    assert await _forward_says(db_tx) == [ALREADY]
     assert await _snapshot(db_tx) == after
 
 
@@ -153,13 +204,56 @@ async def test_a_question_written_by_hand_stops_the_whole_write(db_tx, monkeypat
         '\'[{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]\', \'company\', 90)',
         key,
     )
+    await _forward_raises(db_tx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("column", CHANGES)
+@pytest.mark.parametrize("key", [ACTIVITY, AREA])
+async def test_a_hand_copy_that_differs_in_one_column_is_refused_and_kept(
+    db_tx, monkeypatch, key, column
+) -> None:
+    await _world(db_tx, monkeypatch)
+    await _write_by_hand(db_tx)
+    await _change(db_tx, key, column)
+    await _forward_raises(db_tx)
+    await _rollback_writes_nothing(db_tx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "conditions",
+    [
+        "DELETE FROM service_link_conditions WHERE key LIKE 'setup_%'",
+        "UPDATE service_link_conditions SET answers = '{services_only,other}' "
+        "WHERE key = 'setup_activity_scope'",
+        "UPDATE service_link_conditions SET answers = '{bali,outside_bali}' "
+        "WHERE key = 'setup_address_area'",
+        "UPDATE service_link_conditions SET link_id = (SELECT id FROM service_links "
+        "WHERE from_group = 'company_setup' AND to_group = 'investor_permit') "
+        "WHERE key LIKE 'setup_%'",
+    ],
+    ids=["none", "activity", "address", "another_link"],
+)
+async def test_exact_questions_without_the_exact_conditions_are_refused_and_kept(
+    db_tx, monkeypatch, conditions
+) -> None:
+    await _world(db_tx, monkeypatch)
+    await _write_by_hand(db_tx)
+    await db_tx.execute(conditions)
+    await _forward_raises(db_tx)
+    await _rollback_writes_nothing(db_tx)
+
+
+@pytest.mark.asyncio
+async def test_a_hand_copy_identical_in_every_column_cannot_be_told_apart(
+    db_tx, monkeypatch
+) -> None:
+    await _world(db_tx, monkeypatch)
+    await _write_by_hand(db_tx)
     before = await _snapshot(db_tx)
-    said = await _forward_says(db_tx)
+    assert await _forward_says(db_tx) == [ALREADY]
     assert await _snapshot(db_tx) == before
-    assert said == [
-        "477: the question setup_activity_scope or setup_address_area already exists: "
-        "nothing written"
-    ]
 
 
 # ------------------------------------------------------------------ the readers
@@ -337,42 +431,17 @@ async def test_rollback_restores_the_state_before_477(db_tx, monkeypatch, answer
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("column", CHANGES)
 @pytest.mark.parametrize("key", [ACTIVITY, AREA])
-async def test_rollback_leaves_a_reworded_question_and_all_the_rest(
-    db_tx, monkeypatch, key
+async def test_rollback_leaves_a_question_changed_by_hand_and_all_the_rest(
+    db_tx, monkeypatch, key, column
 ) -> None:
     await _armed(db_tx, monkeypatch)
     practice = await _practice(db_tx, SETUP)
     for fact, value in zip(FACTS, SUGGESTED, strict=True):
         await answer_situation(db_tx, practice, fact, value, USER)
-    await db_tx.execute(
-        "UPDATE situation_questions SET question = 'Zz reworded?' WHERE key = $1", key
-    )
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M477, 1))
-    assert await _snapshot(db_tx) == before
-
-
-@pytest.mark.asyncio
-async def test_rollback_leaves_both_questions_written_by_hand_with_the_same_words(
-    db_tx, monkeypatch
-) -> None:
-    await _world(db_tx, monkeypatch)
-    practice = await _practice(db_tx, SETUP)
-    for key, order in ((ACTIVITY, 41), (AREA, 42)):
-        await db_tx.execute(
-            "INSERT INTO situation_questions (key, question, answers, fact_of, sort_order) "
-            "VALUES ($1, $2, $3, 'practice', $4)",
-            key,
-            WORDING[key],
-            json.dumps(CHOICES[key]),
-            order,
-        )
-    await db_tx.execute(_half(M477, 0))
-    await _say(db_tx, practice, "bali", key=AREA)
-    before = await _snapshot(db_tx)
-    await db_tx.execute(_half(M477, 1))
-    assert await _snapshot(db_tx) == before
+    await _change(db_tx, key, column)
+    await _rollback_writes_nothing(db_tx)
 
 
 @pytest.mark.asyncio
