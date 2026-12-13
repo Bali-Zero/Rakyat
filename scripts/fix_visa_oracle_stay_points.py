@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Payload-only cure of the stay-rule points in the Qdrant ``visa_oracle`` collection.
+
+Why: the rows E33, E33A, E33B, E33C, D12 and C22 of ``scripts/enrich_visa_oracle_stay_rules.py``
+were corrected to follow the official Imigrasi pages, but the corrected values only reach clients
+through the points the v1 Visa Oracle reads. Every new value is derived from THAT module (RULES via
+``replace_stay_block`` and ``build_metadata``), so source and fixer cannot diverge.
+
+It never embeds anything, never calls an LLM/embedding API (the old enrich script re-embeds with a
+paid per-token API: do NOT use it), never changes a vector and never deletes a point.
+
+Points are not hard-coded: each code is found by a read-only scroll on ``metadata.code`` (the field
+the enrich script uses). A code with 0 or more than 1 point, or a payload whose code differs: refuse.
+
+Modes
+  default       dry-run: print per code the before/after of every changed field, change nothing.
+  --backup P    write the full current points (payload + vector) to P (0600, refuses to overwrite)
+                BEFORE any write.
+  --apply       perform the writes. Refuses to run without --backup.
+  --restore P   put every payload back from the backup P EXACTLY (overwrite_payload); dry-run
+                unless --apply is given.
+
+Idempotent: a second run plans 0 changes. Stops at the FIRST write error and prints the exact
+restore command; a refusal during the post-apply verify prints it too.
+
+Environment: QDRANT_URL, QDRANT_API_KEY (never printed).
+
+    cd apps/backend-rag && set -a && . ./.env && set +a && cd ../..
+    python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
+    python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
+    python3 scripts/fix_visa_oracle_stay_points.py --restore ~/visa_oracle_stay_backup.json --apply   # undo
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import importlib.util
+import json
+import logging
+import os
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+COLLECTION = "visa_oracle"
+CODES = ("E33", "E33A", "E33B", "E33C", "D12", "C22")
+SCRIPT = "scripts/fix_visa_oracle_stay_points.py"
+
+
+def _load_source() -> Any:
+    path = Path(__file__).resolve().parent / "enrich_visa_oracle_stay_rules.py"
+    name = "_enrich_visa_oracle_stay_rules_src"
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # dataclasses needs the module registered
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class RefusedError(Exception):
+    """A point does not look like what we expect: nothing is written."""
+
+
+@dataclass
+class Change:
+    point_id: str
+    label: str
+    payload: dict[str, Any] = field(default_factory=dict)  # set_payload body
+    before: dict[str, Any] = field(default_factory=dict)  # current payload
+
+
+def _expect_code(point_id: str, payload: Any, code: str) -> None:
+    if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+        raise RefusedError(f"point {point_id}: payload.text is missing or not a string")
+    if not isinstance(payload.get("metadata"), dict):
+        raise RefusedError(f"point {point_id}: payload.metadata is missing or not an object")
+    got = payload["metadata"].get("code")
+    if got != code:
+        raise RefusedError(f"point {point_id}: metadata.code is {got!r}, expected {code!r}")
+
+
+OLD_CAPS = {
+    **dict.fromkeys(("E33", "E33A", "E33B", "E33C"), "Max total stay (cumulative)**: 1825 days"),
+    **dict.fromkeys(("D12", "C22"), "Max total stay (cumulative)**: 365 days"),
+}
+# The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
+STAY_HEADINGS = (
+    "## Stay Permit & Extensions",
+    "## Stay Permit per Entry",
+    "## KITAS Duration, Renewal",
+    "## Stay Duration (Visa-Free",
+)
+
+
+def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
+    """Pure: code -> its point ({"id", "payload"}) -> the writes still needed."""
+    changes: list[Change] = []
+    for code in CODES:
+        point = found[code]
+        pid, payload = str(point["id"]), point["payload"]
+        _expect_code(pid, payload, code)
+        rule = src.RULES[code]
+        meta = payload["metadata"]
+        new_text = src.replace_stay_block(payload["text"], rule)
+        if OLD_CAPS[code] in new_text:
+            raise RefusedError(
+                f"point {pid} ({code}): the old cap {OLD_CAPS[code]!r} survives outside the stay block"
+            )
+        if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
+            raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")
+        new_meta = src.build_metadata(meta, rule)
+        if new_text != payload["text"] or new_meta != meta:
+            changes.append(Change(pid, code, {"text": new_text, "metadata": new_meta}, payload))
+    return changes
+
+
+def describe(change: Change) -> str:
+    out = [f"--- {change.label}  id={change.point_id}  action=set_payload"]
+    for key, new in change.payload.items():
+        old = change.before.get(key)
+        if key == "metadata":
+            old = old or {}
+            for k in sorted(set(old) | set(new)):
+                if old.get(k, "<absent>") != new.get(k, "<absent>"):
+                    out.append(f"  metadata.{k}: {old.get(k, '<absent>')!r} -> {new.get(k, '<absent>')!r}")
+        else:
+            diff = difflib.unified_diff(
+                (old or "").splitlines(), (new or "").splitlines(), "before", "after", lineterm="", n=0
+            )
+            out.append(f"  {key}:")
+            out.extend("    " + d for d in diff)
+    return "\n".join(out)
+
+
+# ---- Qdrant I/O (httpx, injectable client) ---------------------------------------
+
+
+def find_points(client: httpx.Client, with_vector: bool) -> dict[str, dict[str, Any]]:
+    """Read-only scroll per code on metadata.code; exactly one point per code or refuse."""
+    found: dict[str, dict[str, Any]] = {}
+    for code in CODES:
+        r = client.post(
+            f"/collections/{COLLECTION}/points/scroll",
+            json={
+                "limit": 3,
+                "with_payload": True,
+                "with_vector": with_vector,
+                "filter": {"must": [{"key": "metadata.code", "match": {"value": code}}]},
+            },
+        )
+        r.raise_for_status()
+        pts = r.json()["result"]["points"]
+        if len(pts) != 1:
+            raise RefusedError(f"code {code}: {len(pts)} point(s) found, expected exactly 1")
+        found[code] = pts[0]
+    return found
+
+
+def write_backup(path: str, found: dict[str, dict[str, Any]]) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"collection": COLLECTION, "points": list(found.values())}, fh)
+
+
+def apply_change(client: httpx.Client, change: Change) -> None:
+    r = client.post(
+        f"/collections/{COLLECTION}/points/payload",
+        params={"wait": "true"},
+        json={"payload": change.payload, "points": [change.point_id]},
+    )
+    r.raise_for_status()
+
+
+def restore_from_backup(client: httpx.Client, path: str, apply: bool) -> int:
+    saved = json.loads(Path(path).read_text())["points"]
+    for p in saved:
+        pid = str(p["id"])
+        print(f"restore {pid}: overwrite_payload")
+        if apply:
+            r = client.put(
+                f"/collections/{COLLECTION}/points/payload",
+                params={"wait": "true"},
+                json={"payload": p["payload"], "points": [pid]},
+            )
+            r.raise_for_status()
+    if not apply:
+        print(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
+        return 0
+    r = client.post(
+        f"/collections/{COLLECTION}/points",
+        json={"ids": [str(p["id"]) for p in saved], "with_payload": True, "with_vector": False},
+    )
+    r.raise_for_status()
+    after = {str(p["id"]): p["payload"] for p in r.json()["result"]}
+    bad = [str(p["id"]) for p in saved if after.get(str(p["id"])) != p["payload"]]
+    if bad:
+        print(f"RESTORE VERIFY FAILED for {bad}", file=sys.stderr)
+        return 4
+    print(f"restored {len(saved)} point(s); re-read matches the backup exactly")
+    return 0
+
+
+def main(
+    argv: list[str] | None = None,
+    client_factory: Callable[[str, str], httpx.Client] | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--apply", action="store_true", help="perform the writes (needs --backup, or --restore)")
+    ap.add_argument("--backup", metavar="PATH", help="write the full current points here (0600) first")
+    ap.add_argument("--restore", metavar="PATH", help="put the payloads back from a backup")
+    args = ap.parse_args(argv)
+    env = os.environ if env is None else env
+
+    if args.apply and not args.backup and not args.restore:
+        print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
+        return 2
+    url, key = env.get("QDRANT_URL"), env.get("QDRANT_API_KEY")
+    if not url or not key:
+        print("REFUSED: QDRANT_URL and QDRANT_API_KEY must be set in the environment", file=sys.stderr)
+        return 2
+
+    factory = client_factory or (
+        lambda u, k: httpx.Client(base_url=u, headers={"api-key": k}, timeout=60.0)
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs
+    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
+    if args.restore:
+        with factory(url, key) as client:
+            try:
+                return restore_from_backup(client, args.restore, args.apply)
+            except Exception as exc:  # stop at once, say what failed
+                print(f"RESTORE STOPPED: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return 5
+    src = _load_source()
+    with factory(url, key) as client:
+        try:
+            found = find_points(client, with_vector=True)
+            changes = plan_changes(src, found)
+        except RefusedError as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return 3
+
+        for change in changes:
+            print(describe(change))
+        print(f"{len(changes)} change(s) planned ({'APPLY' if args.apply else 'dry-run'})")
+
+        if args.backup:
+            write_backup(args.backup, found)
+            print(f"backup written: {args.backup} ({len(found)} point(s), mode 0600)")
+        if not args.apply or not changes:
+            return 0
+
+        for change in changes:
+            try:
+                apply_change(client, change)
+            except Exception as exc:  # stop at the first error; the backup is complete
+                print(
+                    f"STOPPED at set_payload {change.label} {change.point_id}: {type(exc).__name__}: {exc}\n"
+                    f"Restore with: {restore_cmd}",
+                    file=sys.stderr,
+                )
+                return 5
+            print(f"applied set_payload {change.label} {change.point_id}")
+
+        try:
+            verify = plan_changes(src, find_points(client, with_vector=False))
+        except Exception as exc:  # a refusal here must still hand the operator the undo command
+            print(
+                f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}",
+                file=sys.stderr,
+            )
+            return 4
+        if verify:
+            print(
+                f"VERIFY FAILED: {len(verify)} change(s) still pending after apply\nRestore with: {restore_cmd}",
+                file=sys.stderr,
+            )
+            return 4
+        print("verified: re-read shows 0 pending changes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
