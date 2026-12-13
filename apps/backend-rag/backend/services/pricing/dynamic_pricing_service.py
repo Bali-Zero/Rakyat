@@ -23,6 +23,34 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
+# Rough USD -> IDR estimate used when a USD figure is read out of text. Its value
+# is an owner question, not a parser one.
+IDR_PER_USD_ROUGH = 15_000
+
+_NUMBER = r"([0-9]+(?:[.,][0-9]+)*)"
+_SEP = r"(?![A-Za-z])"  # token ends here
+_START = r"(?<![A-Za-z])"  # token starts here
+
+
+def parse_localized_number(raw: str) -> float:
+    """Read a figure by locale: the last of "." and "," is the decimal mark when both occur,
+    several of one kind are thousands marks, a single one followed by 3 digits is a thousands
+    mark and followed by 1-2 digits a decimal mark."""
+    dots, commas = raw.count("."), raw.count(",")
+    if dots and commas:
+        decimal = "." if raw.rfind(".") > raw.rfind(",") else ","
+    elif dots + commas == 1:
+        mark = "." if dots else ","
+        decimal = mark if len(raw.split(mark)[1]) != 3 else None
+    else:
+        decimal = None
+    for mark in ".,":
+        if mark != decimal:
+            raw = raw.replace(mark, "")
+    if decimal:
+        raw = raw.replace(decimal, ".")
+    return float(raw)
+
 
 @dataclass
 class CostItem:
@@ -60,15 +88,18 @@ class DynamicPricingService:
     """
 
     # Cost extraction patterns (regex)
+    # (regex, is_usd), most specific first: a figure matched by an earlier pattern is
+    # not counted again by a later one.
     COST_PATTERNS = [
         # IDR formats
-        r"Rp\s*([0-9.,]+)\s*(juta|million|ribu|thousand)?",
-        r"([0-9.,]+)\s*IDR",
+        (_START + r"Rp\s*" + _NUMBER + r"(?:\s*(juta|million|ribu|thousand)" + _SEP + r")?", False),
         # USD formats
-        r"\$\s*([0-9.,]+)",
-        r"USD\s*([0-9.,]+)",
-        # Generic number + currency
-        r"([0-9.,]+)\s*(rupiah|dollar)",
+        (r"\$\s*" + _NUMBER, True),
+        (_START + r"USD\s*" + _NUMBER, True),
+        (_NUMBER + r"\s*IDR" + _SEP, False),
+        # Generic number + currency word
+        (_NUMBER + r"\s*rupiah" + _SEP, False),
+        (_NUMBER + r"\s*dollars?" + _SEP, True),
     ]
 
     # Known cost categories
@@ -113,64 +144,67 @@ class DynamicPricingService:
         """
         costs = []
 
-        # Try each pattern
-        for pattern in self.COST_PATTERNS:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-
-            for match in matches:
-                try:
-                    # Extract amount
-                    amount_str = match.group(1).replace(",", "").replace(".", "")
-                    amount = float(amount_str)
-
-                    # Handle multipliers (juta, ribu, etc.)
-                    if len(match.groups()) > 1 and match.group(2):
-                        multiplier_text = match.group(2).lower()
-                        if "juta" in multiplier_text or "million" in multiplier_text:
-                            amount *= 1_000_000
-                        elif "ribu" in multiplier_text or "thousand" in multiplier_text:
-                            amount *= 1_000
-
-                    # Determine currency
-                    if "$" in match.group(0) or "USD" in match.group(0):
-                        amount *= 15_000  # Convert to IDR (rough estimate)
-
-                    # Extract context (description)
-                    # Get ~50 chars before and after match
-                    start = max(0, match.start() - 50)
-                    end = min(len(text), match.end() + 50)
-                    context = text[start:end].strip()
-
-                    # Categorize
-                    category = self._categorize_cost(context)
-
-                    # Check if recurring
-                    is_recurring = any(
-                        keyword in text.lower()
-                        for keyword in [
-                            "annual",
-                            "yearly",
-                            "monthly",
-                            "recurring",
-                            "per year",
-                            "per month",
-                        ]
-                    )
-
-                    costs.append(
-                        CostItem(
-                            category=category,
-                            description=context,
-                            amount=amount,
-                            currency="IDR",
-                            source_oracle=source_oracle,
-                            is_recurring=is_recurring,
-                        ),
-                    )
-
-                except (ValueError, IndexError) as e:
-                    logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
+        # Gather every pattern's matches, keep a match only if its span is free.
+        accepted: list[tuple[int, int, re.Match[str], bool]] = []
+        for pattern, is_usd in self.COST_PATTERNS:
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                if any(match.start() < e and s < match.end() for s, e, _, _ in accepted):
                     continue
+                accepted.append((match.start(), match.end(), match, is_usd))
+        accepted.sort(key=lambda a: a[0])
+
+        for _, _, match, is_usd in accepted:
+            try:
+                amount = parse_localized_number(match.group(1))
+
+                # Handle multipliers (juta, ribu, etc.)
+                if match.lastindex and match.lastindex > 1 and match.group(2):
+                    multiplier_text = match.group(2).lower()
+                    if "juta" in multiplier_text or "million" in multiplier_text:
+                        amount *= 1_000_000
+                    elif "ribu" in multiplier_text or "thousand" in multiplier_text:
+                        amount *= 1_000
+
+                # Currency is decided by the pattern that matched
+                if is_usd:
+                    amount *= IDR_PER_USD_ROUGH
+
+                # Extract context (description)
+                # Get ~50 chars before and after match
+                start = max(0, match.start() - 50)
+                end = min(len(text), match.end() + 50)
+                context = text[start:end].strip()
+
+                # Categorize
+                category = self._categorize_cost(context)
+
+                # Check if recurring
+                is_recurring = any(
+                    keyword in text.lower()
+                    for keyword in [
+                        "annual",
+                        "yearly",
+                        "monthly",
+                        "recurring",
+                        "per year",
+                        "per month",
+                    ]
+                )
+
+                costs.append(
+                    CostItem(
+                        category=category,
+                        description=context,
+                        amount=amount,
+                        currency="IDR",
+                        source_oracle=source_oracle,
+                        is_recurring=is_recurring,
+                    ),
+                )
+
+            except (ValueError, IndexError) as e:
+                logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
+                continue
 
         return costs
 
