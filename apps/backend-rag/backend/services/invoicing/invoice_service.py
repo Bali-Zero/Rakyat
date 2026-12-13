@@ -851,10 +851,11 @@ class InvoiceAutomationService:
                     break
         except (TypeError, json.JSONDecodeError):
             raise InvoiceIssuerResolutionError("ambiguous_legacy_metadata") from None
-        # practices.documents defaults to '[]' (an empty JSON array) for every new practice:
-        # an empty array is "no documents yet", same as NULL. Anything else that is not an
-        # object stays ambiguous and fails closed.
-        if value is None or (isinstance(value, list) and not value):
+        # practices.documents is a JSON LIST of document dicts in production (intake writer,
+        # CRM add-document route), '[]' by default. The invoice marker is only ever a dict key,
+        # so a list of any content carries no marker, same as NULL. Anything else that is not
+        # an object stays ambiguous and fails closed.
+        if value is None or isinstance(value, list):
             return "none"
         if not isinstance(value, dict):
             raise InvoiceIssuerResolutionError("ambiguous_legacy_metadata")
@@ -1042,6 +1043,7 @@ class InvoiceAutomationService:
             )
 
             documents: dict = {}
+            existing_list = False
             if existing_docs:
                 if isinstance(existing_docs, str):
                     try:
@@ -1050,32 +1052,49 @@ class InvoiceAutomationService:
                             parsed = json.loads(docs_str)
                             if isinstance(parsed, str):
                                 parsed = json.loads(parsed)
+                            if isinstance(parsed, list):
+                                existing_list = bool(parsed)
                             documents = parsed if isinstance(parsed, dict) else {}
                     except (json.JSONDecodeError, TypeError):
                         documents = {}
                 elif isinstance(existing_docs, dict):
                     documents = existing_docs
+                elif isinstance(existing_docs, list):
+                    existing_list = True
 
-            documents["invoice"] = invoice_info
-            documents["invoice"]["issuer_entity_key"] = persisted["issuer_entity_key"]
-            documents["invoice"]["issuer_routed_at"] = persisted_at.isoformat()
+            if existing_list:
+                # Non-empty document list: keep it. The invoices row above is the source
+                # of truth; never replace the client's documents with the invoice dict.
+                logger.info(
+                    "Practice %s documents is a non-empty list; skipping JSONB invoice write",
+                    practice_id,
+                )
+            else:
+                documents["invoice"] = invoice_info
+                documents["invoice"]["issuer_entity_key"] = persisted["issuer_entity_key"]
+                documents["invoice"]["issuer_routed_at"] = persisted_at.isoformat()
 
-            # payment_status is NOT reset here: FE ciclo is unpaid→partial→paid
-            # (no 'pending' state). Keep whatever value was set before.
-            # Pass dict directly — the api pool's jsonb codec encodes once
-            # via json.dumps. Double-encoding (calling json.dumps here AND
-            # letting the codec re-encode) was the root cause of the
-            # discount_log audit trail landing as a JSONB string scalar in
-            # production (observed 2026-05-06 on practice_id=390).
-            await conn.execute(
-                """
-                UPDATE practices
-                SET documents = $1, updated_at = NOW()
-                WHERE id = $2
-                """,
-                documents,
-                practice_id,
-            )
+                # payment_status is NOT reset here: FE ciclo is unpaid→partial→paid
+                # (no 'pending' state). Keep whatever value was set before.
+                # Pass dict directly — the api pool's jsonb codec encodes once
+                # via json.dumps. Double-encoding (calling json.dumps here AND
+                # letting the codec re-encode) was the root cause of the
+                # discount_log audit trail landing as a JSONB string scalar in
+                # production (observed 2026-05-06 on practice_id=390).
+                # The array guard closes the race with a list writer: never replace
+                # a non-empty array that appeared after the read above.
+                await conn.execute(
+                    """
+                    UPDATE practices
+                    SET documents = $1, updated_at = NOW()
+                    WHERE id = $2
+                      AND CASE WHEN jsonb_typeof(documents) = 'array'
+                               THEN jsonb_array_length(documents) = 0
+                               ELSE TRUE END
+                    """,
+                    documents,
+                    practice_id,
+                )
             await invalidate_crm_stats()  # F32
 
             # ── 4. Activity log ───────────────────────────────────────────────

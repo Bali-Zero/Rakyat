@@ -167,10 +167,9 @@ class TestMetadataBlocks:
             ({"invoice": {"issuer_routed_at": AWARE.isoformat()}}, "orphaned_issuer_metadata"),
             ("{not valid json", "ambiguous_legacy_metadata"),
             (json.dumps("{still not an object"), "ambiguous_legacy_metadata"),
-            (json.dumps([1, 2, 3]), "ambiguous_legacy_metadata"),
             ({"invoice": "a string marker"}, "ambiguous_legacy_metadata"),
         ],
-        ids=["orphaned_key", "orphaned_routed_at", "malformed", "double_malformed", "list", "str"],
+        ids=["orphaned_key", "orphaned_routed_at", "malformed", "double_malformed", "str"],
     )
     async def test_orphaned_or_ambiguous_metadata_blocks(self, env, documents, reason, caplog):
         service, invalidate, email_client = env
@@ -194,6 +193,9 @@ class TestMetadataBlocks:
         assert errors[0].context["reason"] == reason  # type: ignore[attr-defined]
 
 
+DOCUMENT_LIST = [{"name": "doc", "drive_file_id": "file-1", "status": "received"}]
+
+
 class TestEmptyDocumentsArrayIsNoDocuments:
     """practices.documents defaults to '[]': a new practice must still get an invoice."""
 
@@ -210,6 +212,26 @@ class TestEmptyDocumentsArrayIsNoDocuments:
         decision = await service._resolve_issuer(1, "kitas")
         assert decision.source == "new"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "documents",
+        [
+            DOCUMENT_LIST,
+            json.dumps(DOCUMENT_LIST),
+            json.dumps(json.dumps(DOCUMENT_LIST)),
+            [1],
+            ["x"],
+            [{}],
+        ],
+        ids=["list", "json", "double_json", "ints", "strs", "empty_dict_item"],
+    )
+    async def test_non_empty_document_list_resolves_as_a_new_practice(self, env, documents):
+        service, _, _ = env
+        conn = service.db_pool._conn
+        conn.fetchrow = AsyncMock(return_value=lookup_row(practice_documents=documents))
+        decision = await service._resolve_issuer(1, "kitas")
+        assert decision.source == "new"
+
     @pytest.mark.parametrize(
         ("documents", "marker"),
         [
@@ -220,13 +242,20 @@ class TestEmptyDocumentsArrayIsNoDocuments:
             ({"other": 1}, "none"),
             ({"invoice": None}, "legacy"),
             ({"invoice": {"invoice_number": "X"}}, "legacy"),
+            (DOCUMENT_LIST, "none"),
+            (json.dumps(DOCUMENT_LIST), "none"),
+            (json.dumps(json.dumps(DOCUMENT_LIST)), "none"),
+            ([1], "none"),
+            (["x"], "none"),
+            ([{}], "none"),
+            ("[1]", "none"),
         ],
     )
     def test_marker_values(self, documents, marker):
         assert InvoiceAutomationService._legacy_invoice_marker(documents) == marker
 
-    @pytest.mark.parametrize("documents", [[1], ["x"], [{}], "[1]", 5, "5", True])
-    def test_non_empty_array_or_scalar_stays_ambiguous(self, documents):
+    @pytest.mark.parametrize("documents", [5, "5", True, "{not valid json"])
+    def test_scalar_or_malformed_stays_ambiguous(self, documents):
         with pytest.raises(InvoiceIssuerResolutionError) as exc:
             InvoiceAutomationService._legacy_invoice_marker(documents)
         assert exc.value.reason == "ambiguous_legacy_metadata"

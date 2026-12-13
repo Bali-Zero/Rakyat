@@ -7,17 +7,17 @@ from fastapi import HTTPException
 @pytest.mark.asyncio
 async def test_get_evidence_dossiers_returns_service_result() -> None:
     from backend.app.routers.crm_intelligence import get_evidence_dossiers
-    from backend.services.crm.tax_company_pilot import get_tax_company_pilot_map
+    from backend.services.crm.tax_company_pilot import TaxCompanyPilotMap
+    from backend.tests.unit.services.crm.pilot_payload import synthetic_payload
 
-    pilot = get_tax_company_pilot_map("ocean")
-    assert pilot is not None
+    pilot = TaxCompanyPilotMap.model_validate(synthetic_payload())
 
     with patch(
         "backend.app.routers.crm_intelligence.build_evidence_dossiers",
         new=AsyncMock(return_value=[pilot]),
     ) as build:
         result = await get_evidence_dossiers(
-            company=["ocean"],
+            company=["example"],
             limit=5,
             pool=MagicMock(),
             _current_user={"email": "team@balizero.com", "role": "team"},
@@ -25,7 +25,7 @@ async def test_get_evidence_dossiers_returns_service_result() -> None:
 
     assert result == [pilot]
     build.assert_awaited_once()
-    assert build.await_args.kwargs["companies"] == ["ocean"]
+    assert build.await_args.kwargs["companies"] == ["example"]
     assert build.await_args.kwargs["limit"] == 5
 
 
@@ -49,7 +49,7 @@ async def test_create_workspace_ai_snapshot_draft_uses_team_actor() -> None:
 
     payload = WorkspaceAiSnapshotCreate(
         company_id=7,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="notebooklm",
         facts=[
             TaxCompanyPilotWorkspaceAiFact(
@@ -65,7 +65,7 @@ async def test_create_workspace_ai_snapshot_draft_uses_team_actor() -> None:
         id="snapshot-1",
         company_id=7,
         client_id=None,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="notebooklm",
         facts=payload.facts,
         status="draft",
@@ -97,7 +97,7 @@ async def test_review_workspace_ai_snapshots_returns_draft_queue() -> None:
         id="snapshot-draft",
         company_id=7,
         client_id=None,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="gemini",
         facts=[],
         status="draft",
@@ -131,7 +131,7 @@ async def test_approve_workspace_ai_snapshot_uses_team_actor() -> None:
         id="snapshot-1",
         company_id=7,
         client_id=None,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="gemini",
         facts=[],
         status="approved",
