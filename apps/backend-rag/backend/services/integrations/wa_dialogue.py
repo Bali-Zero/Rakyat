@@ -378,6 +378,43 @@ _SPONSOR_FILES = re.compile(
 )
 
 
+def is_followup_cue(text: str) -> bool:
+    """Cheap precheck for short answers that can require a full lookup."""
+    return bool(_choice(text) or _pivot(text) or _phrase(text) in _MORE)
+
+
+def lookup_progress(query: str, history: list[dict[str, str]]) -> tuple[str, str] | None:
+    """Return a resolved question and a receipt only for confirmed lookups.
+
+    Use fixed labels only. An unavailable provider can take several
+    attempts, so the receipt must not promise a completion time.
+    """
+    if not is_followup_cue(query):
+        return None
+    clarification, question = resolve_turn(query, history)
+    request = _REQUESTS.get(question)
+    if clarification or not request:
+        return None
+    lang, kind, purpose = request
+    label = _PURPOSES[purpose][_LANGS.index(lang)]
+    if lang == "it":
+        subject = ("i requisiti", "i documenti", "i tempi")[kind]
+        category = {
+            "work": "di lavoro",
+            "investment": "per investitori",
+            "family": "familiare",
+            "retirement": "per pensionati",
+        }[purpose]
+        text = f"Verifico {subject} del KITAS {category}."
+    elif lang == "id":
+        subject = ("persyaratan", "dokumen", "waktu proses")[kind]
+        text = f"Saya cek {subject} untuk KITAS {label}."
+    else:
+        subject = ("requirements", "documents", "timeline")[kind]
+        text = f"I’m checking the {subject} for the {label} KITAS."
+    return question, text
+
+
 def _changes_service(reply: str, purpose: str) -> bool:
     # Ignore the index belonging to an already selected category. An
     # unrelated code or a switch to a different service still ends it.

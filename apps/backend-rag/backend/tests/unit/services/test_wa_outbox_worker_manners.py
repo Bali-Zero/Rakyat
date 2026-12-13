@@ -105,7 +105,94 @@ async def test_ack_sent_on_non_trivial_question_within_window() -> None:
     kwargs = svc.send_message.await_args.kwargs
     assert kwargs["phone"] == "628111"
     assert kwargs["text"] == whatsapp_ack.ack_text("en")
-    assert any("ack_sent_at = NOW()" in s and a == (1, claim_token) for s, a in conn.executed)
+    assert any(
+        "ack_sent_at = NOW()" in s and a == (1, claim_token, wa_outbox_worker.CUSTOMER_WINDOW_HOURS)
+        for s, a in conn.executed
+    )
+
+
+def _bind_lookup(monkeypatch, question, opening, initial=None):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+
+    monkeypatch.setenv("WA_INBOX_BOT_AUTOREPLY", "true")
+    monkeypatch.setenv("WA_GENERATION_PROVIDER", "codex")
+    history = [
+        {"role": "user", "content": opening},
+        {"role": "assistant", "content": resolve_turn(opening, [])[0]},
+    ]
+    if initial:
+        history += [
+            {"role": "user", "content": initial},
+            {"role": "assistant", "content": "KITAS"},
+        ]
+    bound = _wa_inbox_bot_module.BoundThreadContext(10, question, history, "text")
+    loader = AsyncMock(return_value=bound)
+    monkeypatch.setattr(_wa_inbox_bot_module, "_load_bound_thread_context", loader)
+    return loader
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "opening,initial,query,expected",
+    [
+        ("Come si richiede il KITAS?", None, "lavoro", "KITAS di lavoro"),
+        ("Come si richiede il KITAS?", None, "investimento", "KITAS per investitori"),
+        ("Come si richiede il KITAS?", "lavoro", "mentre per pensione?", "KITAS per pensionati"),
+        ("Come si richiede il KITAS?", "investimento", "e per lavoro?", "KITAS di lavoro"),
+        ("Come si richiede il KITAS?", "lavoro", "tempi", "i tempi del KITAS di lavoro"),
+        ("How do I apply for a KITAS?", "work", "documents", "documents for the work KITAS"),
+        ("Bagaimana cara mengurus KITAS?", "kerja", "waktu", "waktu proses untuk KITAS kerja"),
+    ],
+)
+async def test_confirmed_lookup_ack_uses_the_anchor_and_existing_throttle(
+    monkeypatch, opening, initial, query, expected
+):
+    loader = _bind_lookup(monkeypatch, query, opening, initial)
+    thread = _open_window_thread()
+    conn = ScriptedConn(fetchval_results=[query, query], fetchrow_results=[{"id": 1}, {"id": 2}])
+    svc, pool = _wa_service(), _make_pool(conn)
+    for row in (1, 2):
+        await wa_outbox_worker._maybe_send_ack(conn, row, uuid.uuid4(), thread, svc, pool=pool)
+    svc.send_message.assert_awaited_once()
+    assert loader.await_args_list[0].kwargs == {"thread_id": thread["thread_id"], "outbox_id": 1}
+    assert expected in svc.send_message.await_args.kwargs["text"]
+    assert len(conn.sql_with_args("ack_sent_at = NOW()")) == 1
+    assert conn.sql_contains("human_handling IS FALSE")
+    assert conn.sql_contains("wa_outbox.inbound_message_id")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "skip",
+    ["stale", "no_context", "takeover", "disabled", "provider", "expired", "timeout", "retry"],
+)
+async def test_short_lookup_skips_unsafe_or_duplicate_ack(monkeypatch, skip):
+    query = "mentre per pensione?"
+    loader = _bind_lookup(monkeypatch, query, "Come si richiede il KITAS?", "lavoro")
+    thread = _open_window_thread()
+    if skip == "stale":
+        query = "e per lavoro?"
+    elif skip == "no_context":
+        loader.return_value = _wa_inbox_bot_module.BoundThreadContext(10, query, [], "text")
+    elif skip == "timeout":
+        loader.side_effect = TimeoutError()
+    elif skip == "takeover":
+        thread = _open_window_thread(human_handling=True)
+    elif skip == "disabled":
+        monkeypatch.setenv("WA_INBOX_BOT_AUTOREPLY", "false")
+    elif skip == "provider":
+        monkeypatch.delenv("WA_GENERATION_PROVIDER", raising=False)
+    elif skip == "expired":
+        thread = _closed_window_thread()
+    conn = ScriptedConn(
+        fetchval_results=[query], fetchrow_results=[None if skip == "retry" else {"id": 1}]
+    )
+    svc = _wa_service()
+    await wa_outbox_worker._maybe_send_ack(
+        conn, 1, uuid.uuid4(), thread, svc, pool=_make_pool(conn)
+    )
+    svc.send_message.assert_not_awaited()
+    assert conn.sql_contains("ack_sent_at = NOW()") == (skip == "retry")
 
 
 @pytest.mark.asyncio
