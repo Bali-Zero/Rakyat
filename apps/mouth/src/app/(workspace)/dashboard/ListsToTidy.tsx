@@ -171,8 +171,10 @@ function prefillOf(row: WithoutPeriodRow, reads: Reads): string {
   return "";
 }
 
-type FocusTarget =
+type FocusPlace =
   { to: "opener"; practice: number } | { to: "heading"; section: 0 | 1 | 2 };
+/** `from` is where the focus was when the target was set. */
+type FocusTarget = FocusPlace & { from: Element | null };
 
 /** The state and the writes. It lives in the outer component (see the header). */
 function useListActions(
@@ -211,9 +213,14 @@ function useListActions(
   useEffect(() => {
     const target = focusNext.current;
     if (busy || target === null) return;
-    focusNext.current = null;
     const active = document.activeElement;
-    if (active && active !== document.body) return;
+    if (active && active !== document.body) {
+      // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
+      if (active !== target.from || !active.closest("form"))
+        focusNext.current = null;
+      return;
+    }
+    focusNext.current = null;
     if (target.to === "opener") {
       openers.current.get(target.practice)?.focus();
       return;
@@ -292,9 +299,9 @@ function useListActions(
     });
   }, []);
 
-  const closeEditor = (target: FocusTarget | null) => {
+  const closeEditor = (target: FocusPlace | null) => {
     readToken.current++;
-    focusNext.current = target;
+    focusNext.current = target && { ...target, from: document.activeElement };
     setEditor(null);
   };
 
@@ -404,7 +411,11 @@ function useListActions(
         toast.success("Period released", {
           description: `${row.duty_label} · ${periodLabel(row.period_key)} · practice #${row.practice_id}`,
         });
-        focusNext.current = { to: "heading", section: 2 };
+        focusNext.current = {
+          to: "heading",
+          section: 2,
+          from: document.activeElement,
+        };
         await reread();
         return;
       }

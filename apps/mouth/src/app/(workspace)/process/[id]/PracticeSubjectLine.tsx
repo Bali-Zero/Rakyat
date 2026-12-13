@@ -123,6 +123,16 @@ export function PracticeSubjectLine({
   // Where the focus goes once the line is enabled and drawn again: the control the person
   // just used is gone or was disabled while the request ran.
   const focusNext = useRef<FocusTarget | null>(null);
+  // Where the focus was when the target was asked for.
+  const focusFrom = useRef<Element | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  // `keep`: a closing gesture set it, so it waits while the focus rests in the editor that is about to leave.
+  const keepFocus = useRef(false);
+  const ask = (target: FocusTarget | null, keep = false) => {
+    focusNext.current = target;
+    keepFocus.current = keep;
+    focusFrom.current = document.activeElement;
+  };
   const targets = {
     select: useRef<HTMLSelectElement>(null),
     change: useRef<HTMLButtonElement>(null),
@@ -165,6 +175,16 @@ export function PracticeSubjectLine({
   useEffect(() => {
     if (busy || focusNext.current === null) return;
     const wanted = focusNext.current;
+    const active = document.activeElement;
+    // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
+    if (
+      keepFocus.current &&
+      active &&
+      active !== document.body &&
+      active === focusFrom.current &&
+      editorRef.current?.contains(active)
+    )
+      return;
     // A refused Confirm whose new list proposes nothing: the control that took its place.
     const element =
       targets[wanted].current ??
@@ -172,7 +192,6 @@ export function PracticeSubjectLine({
         ? (targets.select.current ?? targets.change.current)
         : null);
     focusNext.current = null;
-    const active = document.activeElement;
     if (!active || active === document.body) element?.focus();
   });
 
@@ -205,12 +224,12 @@ export function PracticeSubjectLine({
       ? candidates.find((c) => c.company_id === subject.company_id)
       : undefined;
     setChoice(current ? String(current.company_id) : "");
-    focusNext.current = "select";
+    ask("select");
     setEditing(true);
   };
 
   const close = (next: FocusTarget | null) => {
-    focusNext.current = next;
+    ask(next, true);
     setEditing(false);
     setChoice("");
   };
@@ -258,7 +277,7 @@ export function PracticeSubjectLine({
         next = await load(false);
         if (!mounted.current) return;
         if (next === null) {
-          focusNext.current = kind;
+          ask(kind);
           toast(UNREADABLE);
           changed();
           return;
@@ -280,7 +299,7 @@ export function PracticeSubjectLine({
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
-      focusNext.current = kind;
+      ask(kind);
       toast.error(refusal.message);
       // A new list may take Confirm away: the focus is placed once that list is in.
       if (refusal.reread && kind === "confirm") await load(false);
@@ -357,7 +376,7 @@ export function PracticeSubjectLine({
         ) : null}
       </div>
       {editorOpen ? (
-        <div className={styles.editor}>
+        <div ref={editorRef} className={styles.editor}>
           <label className={styles.field} htmlFor={selectId}>
             Company this practice is about
           </label>

@@ -1532,6 +1532,64 @@ describe("Stop from here", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
+  it("gives the focus back to Stop from here when Cancel lands in the task a refusal committed, before its effects ran", async () => {
+    await drawn(body([DEC]), false);
+    mocks.post.mockRejectedValue(refusal(500, "boom"));
+    form();
+    type("r");
+    // Outside act the commit and its passive effects are separate tasks; a
+    // mutation observer runs between them, which is where the person's click lands.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByRole("alert") === null) return;
+          watch.disconnect();
+          fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+          done();
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        confirm();
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(stopButton()).toHaveFocus();
+  });
+
+  it("moves the focus once, and never from where the person has gone", async () => {
+    await drawn(body([DEC]), false);
+    form();
+    const elsewhere = button(`Not needed: ${LABEL}`);
+    // The person's focus leaves after the click handler ran, before React renders it.
+    document.addEventListener("click", () => elsewhere.focus(), { once: true });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(elsewhere).toHaveFocus();
+    // The person lets go of the focus and an unrelated render follows: nothing moves it.
+    act(() => elsewhere.blur());
+    mocks.get.mockResolvedValue(body([{ ...DEC, overdue: true }]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.body).toHaveFocus();
+    // A target is spent by its move: a later render does not move the focus again.
+    form();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(stopButton()).toHaveFocus());
+    act(() => stopButton().blur());
+    mocks.get.mockResolvedValue(body([DEC]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.body).toHaveFocus();
+  });
+
   it("sends only not_needed and stop_from, never resume (source guard)", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
