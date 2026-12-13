@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 // (notarial deed + BKPM/OSS registration + tax ID). The setup price is ONE flat
 // number; articles that quoted a range (15-30M, 25-50M, 30-50M, 18-50M, 18M) or
 // the USD 3,500-5,000 figure contradicted it. The border-runs Investor KITAS
-// total is the sum of its rows, so it follows the row (25M is about USD 1,500).
+// total is the sum of its rows, so it follows the row (IDR 25M is about USD 1,600 at the 15,400 IDR/USD the site states in
+// visa-overstay-penalties-indonesia-guide, so the USD is only approximate).
 const articles = path.join(process.cwd(), "src/content/articles");
 
 const wrong: Record<string, RegExp> = {
@@ -94,12 +95,19 @@ const spec: { file: string; right: RegExp[] }[] = [
     file: "immigration/spouse-dependent-work-rights.ru.mdx",
     right: [/PT PMA \(если новая\): IDR 25 миллионов/],
   },
-  ...["", ".id", ".it", ".fr", ".ru"].map((l) => ({
+  // the IDR list price is the authoritative figure of the border-runs row;
+  // the USD beside it and the totals are approximations (~)
+  ...(
+    [
+      ["", /PT PMA company\s*\|\s*IDR 25M \(~\$1,600\)/],
+      [".id", /PT PMA\s*\|\s*IDR 25 juta \(~\$1,600\)/],
+      [".it", /PT PMA\s*\|\s*IDR 25 milioni \(~\$1,600\)/],
+      [".fr", /PT PMA\s*\|\s*25 millions IDR \(~1 600 \$\)/],
+      [".ru", /PT PMA\s*\|\s*25 млн IDR \(~\$1,600\)/],
+    ] as [string, RegExp][]
+  ).map(([l, row]) => ({
     file: `immigration/border-runs-indonesia-reality-check-2026${l}.mdx`,
-    right: [
-      /PT PMA[^|\n]*\|\s*(?:\$\s?1,500|1 500 \$)/,
-      /4[ ,.]000\b[^\n]{0,8}\b5[ ,.]300\b/,
-    ],
+    right: [row, /~\s?\$?\s?4[ ,.]100\b[^\n]{0,8}\b5[ ,.]400\b/],
   })),
 ];
 
@@ -141,12 +149,12 @@ describe("PT PMA setup price guards", () => {
     ["estRange", "- KITAS application fees: IDR 2-5 million"],
     ["estRange", "- PT PMA establishment (if new): IDR 25 million"],
     ["usdRow", "| Investor KITAS (1 year)  | $2,000 - $3,000     |"],
-    ["usdRow", "| Set up PT PMA company    | $1,500              |"],
+    ["usdRow", "| Set up PT PMA company    | IDR 25M (~$1,600)   |"],
     [
       "usdTotal",
       "- **Proof of funds requests** - bank statements showing $3,000-5,000",
     ],
-    ["usdTotal", "| **TOTAL for 12+ months** | **$4,000 - $5,300** |"],
+    ["usdTotal", "| **TOTAL for 12+ months** | **~$4,100 - $5,400** |"],
   ])("%s spares: %s", (key, sample) =>
     expect(wrong[key].test(sample)).toBe(false),
   );
