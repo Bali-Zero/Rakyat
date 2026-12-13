@@ -54,6 +54,7 @@ _PRICE_INTENT_RE = re.compile(
 # An Italian client may ask what the firm charges without using a price noun.
 # Require a direct question or a request for that information, a provider and
 # a service. Bare "chiede" asks for many things, including documents.
+_PROVIDER = re.compile(r"\bbali\s*zero\b", re.IGNORECASE)
 _ITALIAN_SERVICE_QUOTE_RE = re.compile(
     r"(?:^|[.,;:!?]|\b(?:e|sapere|dirmi|dirci))\s*"
     r"quanto\s+(?:(?:mi|ci)\s+)?(?:chiede\s+bali\s*zero|chiedete)\s+per\s+"
@@ -68,8 +69,8 @@ _ITALIAN_SERVICE_QUOTE_RE = re.compile(
     r"(?:(?:di\s+)?(?:richiesta|costituzione|apertura|rinnovo)\s+)?"
     r"(?:(?:aprire|costituire|rinnovare|richiedere|ottenere|di)\s+)?"
     r"(?:(?:il|la|un|una|del|della)\s+|(?:dell|l)['’])?"
-    r"(?:pt\s*pma|(?:investor\s+)?kit(?:as|ap)|visa)"
-    r")\b",
+    r"(?P<product>pt\s*pma|(?:investor\s+)?kit(?:as|ap)|visa)"
+    r")\b(?!\s+(?:come|di|in)\s+capitale\b)",
     re.IGNORECASE,
 )
 
@@ -124,3 +125,27 @@ def has_pricing_intent(query: str) -> bool:
         _PRICE_INTENT_RE.search(_NON_PRICE_BERAPA_RE.sub(" ", query))
         or _ITALIAN_SERVICE_QUOTE_RE.search(query)
     )
+
+
+def catalogue_query(query: str) -> str | None:
+    """Select catalogue terms for a price question, never for general retrieval.
+
+    The catalogue matches on any term. A provider name can match "ZERO" in
+    unrelated rows. For the new Italian idiom use only named product terms
+    and their modifiers. Without a catalogue target there is no price evidence.
+    Preserve the existing query for other price requests.
+    """
+    match = _ITALIAN_SERVICE_QUOTE_RE.search(query)
+    if not match:
+        return query if has_pricing_intent(query) else None
+    # Keep a separate request in a mixed turn, even if the new phrase
+    # by itself has no catalogue alias. "Annual Company ZERO" is a real
+    # service, so suppress the provider phrase only, never the word ZERO.
+    if _PRICE_INTENT_RE.search(_NON_PRICE_BERAPA_RE.sub(" ", query)):
+        return _PROVIDER.sub(" ", query)
+    if not match["product"]:
+        return None
+    product = " ".join(match["product"].split())
+    if product.casefold() == "ptpma":
+        product = "PT PMA"
+    return _PROVIDER.sub(" ", product + query[match.end() :])

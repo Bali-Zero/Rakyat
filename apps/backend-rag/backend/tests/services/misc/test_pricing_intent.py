@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.services.misc.pricing_intent import has_pricing_intent
+from backend.services.misc.pricing_intent import catalogue_query, has_pricing_intent
 
 
 @pytest.mark.parametrize(
@@ -143,3 +143,13 @@ def test_italian_service_quote(query: str) -> None:
 )
 def test_other_requests_do_not_count_as_italian_quotes(query: str) -> None:
     assert not has_pricing_intent(query)
+
+
+def test_provider_noise_does_not_hide_an_independent_service_or_product_name() -> None:
+    mixed = "Quanto chiede Bali Zero per il visto? E il prezzo del KITAS?"
+    terms = catalogue_query(mixed)
+    assert terms and "KITAS" in terms and "Zero" not in terms
+    assert catalogue_query("Price of Annual Company ZERO?") == "Price of Annual Company ZERO?"
+    assert catalogue_query("Quanto chiede Bali Zero per una PTPMA?") == "PT PMA?"
+    repeated = catalogue_query("Quanto chiede Bali Zero per il KITAS con Bali Zero?")
+    assert repeated and "KITAS" in repeated and "Zero" not in repeated
