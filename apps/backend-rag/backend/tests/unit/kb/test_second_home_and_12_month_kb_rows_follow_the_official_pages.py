@@ -58,6 +58,38 @@ E33_INITIAL_STAY = (
 )
 E33_TIERED_STAY = "Anda dapat tinggal di Indonesia selama 5 atau 10 tahun, sesuai dengan pilihan Anda."
 EXPECTED_TIERED_INITIAL_STAY = "5 or 10 years from Tanda Masuk (date of entry), as chosen at application"
+E33_GUARANTEE_WINDOW = (
+    "Memenuhi Bukti Jaminan Keimigrasian dalam jangka waktu paling lama 90 hari terhitung "
+    "sejak tanggal diberikannya Izin Tinggal Terbatas, berupa:"
+)
+E33_OWN_ACCOUNT_GUARANTEE = (
+    "Jaminan Keimigrasian dengan melampirkan Surat Pernyataan Komitmen akan menanamkan "
+    "investasi di Indonesia sebagai berikut: pernyataan komitmen akan menyimpan dana pada "
+    "rekening atas nama sendiri pada bank milik negara senilai paling sedikit US$130.000 "
+    "(seratus tiga puluh ribu dolar Amerika) atau setara; atau"
+)
+E33_APARTMENT_GUARANTEE = (
+    "Pernyataan komitmen akan membeli properti berupa rumah susun atau apartemen di Indonesia "
+    "senilai paling sedikit US$1.000.000 (satu juta dolar Amerika) atau setara,"
+)
+E33E_AGE_AND_NO_SPONSOR = (
+    "Visa Indeks E33E diperuntukkan bagi orang asing berusia 55 tahun atau lebih yang ingin "
+    "tinggal dan menetap di Indonesia tanpa memerlukan penjamin, baik perorangan maupun "
+    "perusahaan, dengan ketentuan memenuhi Jaminan Keimigrasian."
+)
+E33E_DUAL_ACTIVITY = (
+    "Selain itu, anda juga dapat melakukan kegiatan bekerja, menempuh pendidikan atau kegiatan "
+    "lainnya dengan melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan "
+    "izin tinggal."
+)
+E33E_BANK_GUARANTEE = (
+    "Jaminan Keimigrasian dengan melampirkan surat pernyataan komitmen menyimpan dana pada "
+    "rekening sendiri di bank milik negara senilai paling sedikit US$50.000 atau setara;"
+)
+E33E_MONTHLY_INCOME = (
+    "Dokumen lain berupa Bukti penghasilan atau tunjangan dengan nilai sekurang-kurangnya "
+    "US$3.000 (tiga ribu dolar Amerika Serikat) per bulan."
+)
 
 
 @pytest.mark.parametrize("code", E33_PAGES)
@@ -71,6 +103,39 @@ def test_saved_e33_pages_still_state_the_official_stay_sentences(code):
 def test_saved_e33_pages_still_state_the_ninety_day_visa_validity(code):
     page = (PAGES / E33_PAGES[code]).read_text(encoding="utf-8")
     assert VISA_VALIDITY in page
+
+
+def test_saved_e33_and_e33e_pages_pin_the_second_home_guarantee_terms():
+    e33_page = (PAGES / E33_PAGES["E33"]).read_text(encoding="utf-8")
+    e33e_page = (PAGES / E33_PAGES["E33E"]).read_text(encoding="utf-8")
+
+    assert E33_GUARANTEE_WINDOW in e33_page
+    assert E33_OWN_ACCOUNT_GUARANTEE in e33_page
+    assert E33_APARTMENT_GUARANTEE in e33_page
+    assert E33E_AGE_AND_NO_SPONSOR in e33e_page
+    assert E33E_DUAL_ACTIVITY in e33e_page
+    assert E33E_BANK_GUARANTEE in e33e_page
+    assert E33E_MONTHLY_INCOME in e33e_page
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_terms", "obsolete_terms"),
+    (
+        ("E33", ("USD 130,000", "USD 1,000,000"), ("Rp 2 billion", "Perda Bali")),
+        ("E33E", ("55+", "USD 3,000"), ("60+", "NO work")),
+    ),
+)
+def test_e33_and_e33e_operational_notes_follow_the_official_pages(
+    code, expected_terms, obsolete_terms
+):
+    rule = ENRICH.RULES[code]
+    stay_section = ENRICH.build_stay_section(rule)
+
+    for term in expected_terms:
+        assert term in rule.notes
+    for term in obsolete_terms:
+        assert term not in rule.notes
+    assert f"**Operational notes**: {rule.notes}" in stay_section
 
 
 @pytest.mark.parametrize("code", E33_PAGES)

@@ -550,7 +550,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Second Home Visa. Requires USD 130,000 bank deposit at BUMN bank OR property. Property min: Rp 2 billion national, Rp 5 billion Bali (Perda Bali 2/2025).",
+        notes="Second Home Visa. Immigration guarantee (Jaminan Keimigrasian), met and reported within 90 days: USD 130,000 in an own-name account at a state-owned bank, OR an apartment (rumah susun) in Indonesia worth at least USD 1,000,000 (official page E33).",
     ),
     "E33A": StayRule(
         code="E33A", visa_family="kitas",
@@ -589,7 +589,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Silver Hair Retiree. Age 60+. Requires ~USD 50,000 deposit at BUMN bank. NO agency sponsor required (bank acts as guarantor). NO work or business allowed.",
+        notes="Second Home for seniors (Lansia). Age 55+. No sponsor (penjamin) required. Immigration guarantee: USD 50,000 in an own-name account at a state-owned bank, plus proof of income or pension of at least USD 3,000 a month (official page E33E).",
     ),
     "E33F": StayRule(
         code="E33F", visa_family="kitas",
