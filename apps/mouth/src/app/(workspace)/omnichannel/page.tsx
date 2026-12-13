@@ -33,6 +33,10 @@ export default function OmnichannelPage() {
   const [crmContext, setCrmContext] = useState<CRMContext | null>(null);
   const [isLoadingContext, setIsLoadingContext] = useState(false);
 
+  // One send at a time: while a POST is in flight the selection is frozen
+  const sendInFlightRef = useRef(false);
+  const [showSendWait, setShowSendWait] = useState(false);
+
   // Panel visibility
   const [showCRM, setShowCRM] = useState(true);
 
@@ -119,6 +123,10 @@ export default function OmnichannelPage() {
   // of the new one never shows the old conversation.
   const handleSelect = useCallback((id: string) => {
     if (selectedIdRef.current === id) return;
+    if (sendInFlightRef.current) {
+      setShowSendWait(true);
+      return;
+    }
     selectedIdRef.current = id;
     setSelectedThread(null);
     setMessages([]);
@@ -131,6 +139,13 @@ export default function OmnichannelPage() {
     selectedThread && String(selectedThread.id) === selectedId
       ? selectedId
       : null;
+
+  // Post-action refreshes must use the filters as they are NOW, not as they
+  // were when the action started.
+  const fetchThreadsRef = useRef(fetchThreads);
+  useEffect(() => {
+    fetchThreadsRef.current = fetchThreads;
+  }, [fetchThreads]);
 
   // Load threads on mount and filter change
   useEffect(() => {
@@ -151,13 +166,17 @@ export default function OmnichannelPage() {
   }, []);
 
   const handleSendMessage = useCallback(
-    async (content: string, opts: { channel?: string; isNote?: boolean }) => {
+    async (
+      content: string,
+      opts: { channel?: string; isNote?: boolean },
+    ): Promise<boolean> => {
       if (!onScreenId) {
         logger.warn("Send skipped: no loaded thread on screen", {
           itemId: selectedId ?? undefined,
         });
-        return;
+        return false;
       }
+      sendInFlightRef.current = true;
       try {
         await api.request(`/api/omnichannel/threads/${onScreenId}/messages`, {
           method: "POST",
@@ -167,15 +186,28 @@ export default function OmnichannelPage() {
             is_internal_note: opts.isNote ?? false,
           }),
         });
-        // Refresh messages
-        await fetchThread(onScreenId);
-        // Refresh thread list (preview/activity changed)
-        await fetchThreads();
       } catch (err) {
         logger.error("Failed to send message", {}, err as Error);
+        return false;
+      } finally {
+        sendInFlightRef.current = false;
+        setShowSendWait(false);
       }
+      // The message is sent: the composer is free now; the refresh goes on
+      // without blocking it, and a failed refresh does not undo the send.
+      void (async () => {
+        try {
+          // Refresh messages
+          await fetchThread(onScreenId);
+          // Refresh thread list (preview/activity changed)
+          await fetchThreadsRef.current();
+        } catch (err) {
+          logger.error("Failed to refresh after send", {}, err as Error);
+        }
+      })();
+      return true;
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   const handleUpdateThread = useCallback(
@@ -192,12 +224,12 @@ export default function OmnichannelPage() {
           body: JSON.stringify(update),
         });
         await fetchThread(onScreenId);
-        await fetchThreads();
+        await fetchThreadsRef.current();
       } catch (err) {
         logger.error("Failed to update thread", {}, err as Error);
       }
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   const handleAssign = useCallback(
@@ -214,12 +246,12 @@ export default function OmnichannelPage() {
           body: JSON.stringify({ assignee: email }),
         });
         await fetchThread(onScreenId);
-        await fetchThreads();
+        await fetchThreadsRef.current();
       } catch (err) {
         logger.error("Failed to assign thread", {}, err as Error);
       }
     },
-    [onScreenId, selectedId, fetchThread, fetchThreads],
+    [onScreenId, selectedId, fetchThread],
   );
 
   return (
@@ -237,12 +269,21 @@ export default function OmnichannelPage() {
 
       {/* Pane B: Thread View */}
       <div className="flex-1 flex flex-col min-w-0">
-        {isLoadingMessages && selectedId ? (
+        {showSendWait && (
+          <p
+            role="status"
+            className="px-4 py-2 text-xs text-[var(--foreground-muted)] border-b border-[var(--border)]"
+          >
+            Wait: a message is being sent.
+          </p>
+        )}
+        {isLoadingMessages && selectedId && !onScreenId ? (
           <div className="flex-1 flex items-center justify-center text-[var(--foreground-muted)]">
             Loading...
           </div>
         ) : (
           <ThreadView
+            key={selectedThread?.id ?? "none"}
             thread={selectedThread}
             messages={messages}
             onSendMessage={handleSendMessage}
