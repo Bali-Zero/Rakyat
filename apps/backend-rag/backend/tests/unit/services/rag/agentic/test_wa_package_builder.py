@@ -274,8 +274,7 @@ class TestZeroLLMAcceptanceCriterion:
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("legal_status", "dicabut"),
-        ("legal_status", " DICABUT "),
+        ("status_vigensi", " DICABUT "),
         ("status_vigensi", "Dicabut"),
         ("retrieval_scope", "historical_only"),
     ],
@@ -287,7 +286,7 @@ async def test_invalid_sources_never_reach_whatsapp_evidence(field, value, neste
     hit = _hit("Obsolete passport instruction.", 1.0)
     target = hit["metadata"] if nested else hit
     target[field] = value
-    current = _hit("Current sponsor requirements.", 0.55, legal_status="berlaku")
+    current = _hit("Current sponsor requirements.", 0.55, status_vigensi="berlaku")
     unmarked = _hit("The term dicabut describes a repeal.", 0.41)
     unmarked["metadata"] = None
 
@@ -320,13 +319,44 @@ async def test_repealed_results_alone_cannot_raise_the_evidence_score():
             retriever=FakeRetriever({"visa_oracle": rows}),
         )
 
-    old = _hit("Withdrawn instruction.", 1.0, legal_status="dicabut", status_vigensi="berlaku")
-    old["legal_status"] = "berlaku"
+    old = _hit("Withdrawn instruction.", 1.0, status_vigensi="dicabut")
+    old["status_vigensi"] = "berlaku"
     obsolete = await build([old])
     empty = await build([])
     assert not obsolete.chunks
     assert obsolete.evidence_inputs == empty.evidence_inputs
     assert obsolete.package_hash == empty.package_hash
+
+
+@pytest.mark.parametrize("title_key", ["legal_topic", "topic"])
+async def test_superseded_visa_document_checked_by_identity_before_scoring(title_key, caplog):
+    old = _hit("Superseded clause.", 1.0, document_id="Permen_29_2021")
+    old["metadata"][title_key] = " VISA DAN IZIN  TINGGAL "
+    unrelated = _hit("Different ministry.", 0.6, document_id="Permen_29_2021", topic="OTHER")
+    current = _hit(
+        "Closing clause repeals the old rule.",
+        0.8,
+        document_id="Permen_22_2023",
+        legal_topic="VISA DAN IZIN TINGGAL",
+        legal_status="dicabut",
+    )
+
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"legal_unified_hybrid": rows}),
+            dlp=True,
+        )
+
+    with caplog.at_level(logging.INFO, logger=wpb_module.__name__):
+        mixed = await build([old, current, unrelated])
+    assert "excluded 1 non-current hits" in caplog.text
+    assert "Superseded clause" not in caplog.text
+    clean = await build([current, unrelated])
+    assert mixed.wire_text() == clean.wire_text()
+    assert [c["text"] for c in mixed.chunks] == [current["text"], unrelated["text"]]
 
 
 class TestAllowlistSchema:

@@ -248,24 +248,30 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
     return "\n\n".join(parts)
 
 
-def _excluded_evidence(hit: dict[str, Any]) -> bool:
-    """Check fresh and cached results before the wire allowlist drops metadata.
-
-    Some legal collections use legal_status instead of status_vigensi.
-    An explicit exclusion in either location takes precedence. Do not
-    infer legal status from a date or from words in the source text.
-    """
+def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
+    """Use explicit scope and verified document identity, never a text classifier."""
     for fields in (hit, hit.get("metadata")):
         if not isinstance(fields, dict):
             continue
         for key, excluded in (
-            ("legal_status", "dicabut"),
             ("status_vigensi", "dicabut"),
             ("retrieval_scope", "historical_only"),
         ):
             value = fields.get(key)
             if isinstance(value, str) and value.strip().casefold() == excluded:
                 return True
+        # The legacy immigration record has no status_vigensi. Its standing
+        # is source-verified in kb/topics/immigration.yaml. Permenkumham
+        # 22/2023 art. 205(b) repealed 29/2021. A generic Permen number
+        # alone does not identify the issuing ministry.
+        title = fields.get("legal_topic") or fields.get("topic")
+        if (
+            collection == "legal_unified_hybrid"
+            and fields.get("document_id") == "Permen_29_2021"
+            and isinstance(title, str)
+            and " ".join(title.casefold().split()) == "visa dan izin tinggal"
+        ):
+            return True
     return False
 
 
@@ -314,8 +320,12 @@ async def _search_collection_chunks(
         return []
 
     chunks: list[dict[str, Any]] = []
+    excluded = 0
     for hit in result.get("results", []):
-        if not isinstance(hit, dict) or _excluded_evidence(hit):
+        if not isinstance(hit, dict):
+            continue
+        if _excluded_evidence(hit, collection):
+            excluded += 1
             continue
         text = hit.get("text")
         if not text:
@@ -333,6 +343,12 @@ async def _search_collection_chunks(
             score_provenance.raw_of(hit),
         )
         chunks.append(chunk)
+    if excluded:
+        logger.info(
+            "wa_package_builder: excluded %d non-current hits from collection=%s",
+            excluded,
+            collection,
+        )
     return chunks
 
 
