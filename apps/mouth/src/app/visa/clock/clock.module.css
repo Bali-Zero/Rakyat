@@ -1,0 +1,78 @@
+/* A native select sizes itself to its longest visa name. Let the track
+   shrink and show the full selected name in the wrapping form headline. */
+.clock,
+.fields,
+.fields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 1rem;
+}
+
+.fields label {
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.fields input,
+.fields select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.fields option {
+  background: var(--surface-base);
+  color: var(--text-primary);
+}
+
+.help,
+.contact {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  justify-self: start;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font: inherit;
+}
+
+.help {
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.assistance p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.contact {
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .clock button[type="submit"] {
+    width: 100%;
+  }
+}
+
+@media (min-width: 48rem) {
+  .fields {
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
+  }
+}
