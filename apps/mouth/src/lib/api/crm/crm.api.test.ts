@@ -492,6 +492,33 @@ describe("CrmApi", () => {
         }
       });
 
+      it("binds renewal dates to the current operator", async () => {
+        localStorage.setItem("auth_token", tokenFor("synthetic-owner"));
+        const session = readSessionIdentity()!;
+        const data = { today: "2026-12-15", through: "2027-01-13", rows: [] };
+        const requestWithCredential = vi
+          .fn()
+          .mockResolvedValue({ data, sentSub: session.sub });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getRenewalReview(session)).resolves.toEqual(data);
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/practices/renewals/review",
+          );
+          for (const sentSub of [null, "different-owner"]) {
+            requestWithCredential.mockResolvedValueOnce({ data, sentSub });
+            await expect(bound.getRenewalReview(session)).rejects.toMatchObject(
+              { statusCode: 403 },
+            );
+          }
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
       it("reads the desk with the bearer actually sent, and refuses another session's answer", async () => {
         localStorage.setItem("auth_token", tokenFor("board-owner"));
         const session = readSessionIdentity()!;

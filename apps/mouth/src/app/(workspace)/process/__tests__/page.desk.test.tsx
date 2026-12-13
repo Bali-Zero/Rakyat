@@ -37,6 +37,7 @@ vi.mock("@/lib/api", () => ({
       getPractices: vi.fn(),
       getPracticeTypesCatalog: vi.fn(),
       getPracticeDesk: vi.fn(),
+      getRenewalReview: vi.fn(),
     },
   },
 }));
@@ -657,5 +658,57 @@ describe("Desk view content", () => {
         .map((a) => a.getAttribute("href")),
     ).toEqual(["/process/1"]);
     expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Renewal review", () => {
+  it("loads separately from the activity month and shows both dates for the holder", async () => {
+    setMode("off");
+    const user = userEvent.setup();
+    const review = vi.mocked(api.crm.getRenewalReview);
+    review.mockResolvedValueOnce({
+      today: "2026-12-14",
+      through: "2027-01-12",
+      rows: [
+        {
+          practice_id: 88,
+          holder: "Synthetic Holder",
+          service: "KITAS",
+          assignee: "Reviewer",
+          next_renewal_date: "2027-01-01",
+          expiry_date: "2027-01-31",
+        },
+      ],
+    });
+    render(<PratichePage />);
+    expect(review).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
+    expect(link).toHaveAttribute("href", "/process/88");
+    expect(link).toHaveTextContent("2027-01-01");
+    expect(link).toHaveTextContent("2027-01-31");
+    expect(review).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: "synthetic-operator" }),
+    );
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    expect(screen.queryByText("Synthetic Holder")).toBeNull();
+  });
+  it("distinguishes a failed read from an empty window", async () => {
+    setMode("all");
+    const user = userEvent.setup();
+    vi.mocked(api.crm.getRenewalReview)
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({
+        today: "2026-12-14",
+        through: "2027-01-12",
+        rows: [],
+      });
+    render(<PratichePage />);
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    await screen.findByText("Could not load renewal dates.");
+    await user.click(
+      screen.getByRole("button", { name: "Retry renewal review" }),
+    );
+    await screen.findByText("No renewal dates in this window.");
   });
 });

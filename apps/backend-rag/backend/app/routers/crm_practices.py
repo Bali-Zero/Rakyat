@@ -1677,6 +1677,40 @@ async def get_active_practices(
         raise handle_database_error(e)
 
 
+@router.get("/renewals/review")
+async def get_renewal_review(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict[str, Any]:
+    """Completed immigration practices by review date, independent of activity month."""
+    today = datetime.now(timezone(timedelta(hours=8))).date()  # Bali calendar day
+    through = today + timedelta(days=29)
+    async with db_pool.acquire() as conn:
+        owners = await process_assignees(conn, current_user)
+        params = [today, through, sorted(TEAM_ROLES)]
+        query = f"""
+            SELECT p.id AS practice_id, p.next_renewal_date, p.expiry_date,
+                   CASE WHEN p.family_member_id IS NULL THEN c.full_name
+                        ELSE fm.full_name END AS holder,
+                   pt.name AS service,
+                   COALESCE(NULLIF(BTRIM(assignee.name), ''),
+                            NULLIF(split_part(BTRIM(p.assigned_to), '@', 1), '')) AS assignee
+              FROM practices p
+              JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+              JOIN practice_types pt ON pt.id = p.practice_type_id
+              LEFT JOIN client_family_members fm
+                ON fm.id = p.family_member_id AND fm.client_id = p.client_id
+              {_process_roster_join(3)}
+             WHERE p.status = 'completed'
+               AND pt.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
+                                   'multiple_entry_visa', 'visa_extension')
+               AND p.next_renewal_date BETWEEN $1 AND $2
+        """
+        query += assignment_clause(owners, params)
+        rows = await conn.fetch(query + " ORDER BY p.next_renewal_date, p.id", *params)
+    return {"today": today, "through": through, "rows": [dict(row) for row in rows]}
+
+
 @router.get("/renewals/upcoming")
 async def get_upcoming_renewals(
     request: Request,
