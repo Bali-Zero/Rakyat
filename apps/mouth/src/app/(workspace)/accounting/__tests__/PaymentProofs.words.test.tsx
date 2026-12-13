@@ -37,9 +37,9 @@ const EMPTY_AMOUNT =
 const EMPTY_DAYS = "Nothing in the bank statements in Kita for these days.";
 const UNKNOWN = "Some statements may not be in Kita.";
 const FIRST_50 =
-  "Only the latest 50 are shown: type the amount to search them all.";
+  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
 const FIRST_50_OF_AMOUNT =
-  "Only the latest 50 of this amount are shown: choose fewer days to see the rest.";
+  "Only the latest 50 of this amount are shown; there may be more in these days.";
 const CENTS = "Type the amount in whole rupiah.";
 
 const span = (
@@ -355,4 +355,19 @@ describe("an answer cut at 50 rows", () => {
     expect(d.queryByText(FIRST_50_OF_AMOUNT) !== null).toBe(shown);
     expect(d.queryByText(FIRST_50)).toBeNull();
   });
+
+  it.each([
+    ["a filtered", "1500000", "", FIRST_50_OF_AMOUNT, FIRST_50],
+    ["an unfiltered", "", "1500000", FIRST_50, FIRST_50_OF_AMOUNT],
+  ])(
+    "keeps the note of %s search while another amount is typed",
+    async (_, searched, typed, note, other) => {
+      creditAnswer = async () => credits(50);
+      const d = await openTransfers();
+      await type(d, searched);
+      fireEvent.change(field(d), { target: { value: typed } });
+      expect(d.getByText(note)).toBeTruthy();
+      expect(d.queryByText(other)).toBeNull();
+    },
+  );
 });
