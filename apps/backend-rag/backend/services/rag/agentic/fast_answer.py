@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from backend.app.core.config import settings
 from backend.llm.claude_oauth_client import complete_async
+from backend.services.rag.agentic.fast_answer_pricing import price_category
 from backend.services.rag.agentic.schema import CoreResult
 from backend.services.rag.agentic.tools import KBLICanonicalLookupTool, PricingTool
 
@@ -22,10 +23,7 @@ _CONCURRENCY = asyncio.Semaphore(4)
 _BACKOFF_SECONDS = 120.0
 _backoff_until = 0.0
 _KBLI_CODE = re.compile(r"\b\d{5}\b")
-_PRICING_QUERY = re.compile(
-    r"price|cost|fee|harga|biaya|prezzo|costo|\$|juta|cicil|bayar|pay",
-    re.I,
-)
+_PRICING_ERROR = re.compile(r"""^\s*\{\s*['"]error['"]\s*:""")
 _RULES = """You are ZANTARA, the assistant of Bali Zero, a consultancy in Bali for visas and KITAS, company setup (PT PMA), tax and legal matters in Indonesia. Today is {today}.
 
 Rules:
@@ -35,6 +33,7 @@ Rules:
 - Prices of Bali Zero services: use only the PRICING block. If it is absent or does not list the service, say the team will confirm the quote.
 - Bali Zero quotes ONE all-inclusive price. When the question asks what a service costs (a visa, a KITAS, a company setup or anything else Bali Zero offers), the answer is the Bali Zero price and nothing beside it: never state, list or cite a government fee, PNBP, levy or retribusi figure from the DOCUMENTS, never split the price into a government part and a Bali Zero part, and never give a government figure in place of a price the PRICING block does not list.
 - A question that asks for a government tariff itself (a PNBP rate, a retribusi, a levy, a tax rate) is a legal question: answer it from the DOCUMENTS, with no Bali Zero price beside the figure.
+- For a service quote, retain the IDR formatting in PRICING and show each applicable variant if the user did not choose one. If the service is ambiguous, ask for clarification.
 - Never help to break the law; explain the legal route instead.
 - Be concise: lead with the direct answer, then the key details, at most about 300 words unless the question asks for a list or verbatim text.
 - When you refer the client to the team, give info@balizero.com; never give a personal email address.
@@ -48,14 +47,6 @@ def _history_block(conversation_history: list[dict] | None) -> str:
     return "\n".join(
         f"{item['role'].upper()}: {str(item.get('content', ''))[:600]}" for item in eligible
     )
-
-
-def _pricing_service_type(query_lower: str) -> str:
-    if "kitas" in query_lower:
-        return "kitas"
-    if "pt pma" in query_lower or "company" in query_lower:
-        return "business_setup"
-    return "all"
 
 
 async def try_fast_answer(
@@ -109,14 +100,16 @@ async def try_fast_answer(
             except Exception as exc:
                 logger.warning("Fast answer KBLI tool failed: %s", type(exc).__name__)
 
-        query_lower = query.lower()
-        if _PRICING_QUERY.search(query):
-            tools_called.append("get_pricing")
+        service_type = price_category(query, conversation_history)
+        if service_type:
             try:
-                output = await PricingTool().execute(
-                    service_type=_pricing_service_type(query_lower)
-                )
-                blocks.append(("PRICING", output[:6000]))
+                output = await PricingTool().execute(service_type=service_type)
+                # PricingTool can also return a serialized error after a failed lookup.
+                if not output.strip() or _PRICING_ERROR.match(output):
+                    logger.warning("Fast answer pricing unavailable")
+                else:
+                    blocks.append(("PRICING", output[:6000]))
+                    tools_called.append("get_pricing")
             except Exception as exc:
                 logger.warning("Fast answer pricing tool failed: %s", type(exc).__name__)
 
