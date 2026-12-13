@@ -158,6 +158,19 @@ $defs:
           customer_visible: { const: true }
     unevaluatedProperties: false
 
+  PaymentAttemptDeclined:
+    x-event-name: payment.attempt_declined
+    x-idempotency-source: provider event identity
+    allOf:
+      - $ref: "#/$defs/EventEnvelope"
+      - type: object
+        properties:
+          event_name: { const: payment.attempt_declined }
+          aggregate_type: { const: order }
+          transition_id: { const: OP-07 }
+          customer_visible: { const: false }
+    unevaluatedProperties: false
+
   PaymentExpired:
     x-event-name: payment.expired
     x-idempotency-source: order identity plus grounded expiry epoch

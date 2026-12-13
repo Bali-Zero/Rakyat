@@ -332,6 +332,17 @@ def test_capture_and_settlement_share_one_charge_event_id():
     assert capture.provider_event_id == settlement.provider_event_id
 
 
+def test_deny_is_a_retryable_attempt_but_expire_cancel_failure_are_not():
+    provider = _provider()
+    flags = {}
+    for status, code in (("deny", "202"), ("cancel", "202"), ("expire", "407"), ("failure", "202")):
+        body = _sign(_body(status_code=code, transaction_status=status))
+        event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+        assert isinstance(event, NormalizedFailureEvent)
+        flags[status] = event.attempt_only_while_checkout_open
+    assert flags == {"deny": True, "cancel": False, "expire": False, "failure": False}
+
+
 def test_cancel_parses_to_failure():
     provider = _provider()
     body = _sign(_body(status_code="202", transaction_status="cancel"))

@@ -2507,3 +2507,143 @@ async def test_refunded_order_paid_with_a_different_charge_is_still_a_late_case(
         )
         == 1
     )
+
+
+# ---- Midtrans `deny` is one refused card attempt, not the end of the order ----
+
+
+async def _midtrans_order(repository, tag):
+    body, _ = await _create_for(repository, f"result-deny-{tag}-00001", f"idem-deny-{tag}")
+    return body["order_id"], body["price_idr"]
+
+
+def _deny_event(order_id, *, event_id="txn-deny-1:deny:202", retryable=True):
+    return NormalizedFailureEvent(
+        provider_event_id=event_id,
+        provider_session_id=f"sess-{order_id}",
+        failure=classify(FailureOutcome.DECLINED_BY_ISSUER),
+        attempt_only_while_checkout_open=retryable,
+    )
+
+
+async def _outbox_jobs(pool, order_id):
+    rows = await pool.fetch(
+        "SELECT job_type FROM garuda_order_outbox WHERE order_id = $1 "
+        "AND job_type <> 'checkout_ready_email' ORDER BY 1",
+        order_id,
+    )
+    return [r["job_type"] for r in rows]
+
+
+@pytest.mark.asyncio
+async def test_deny_inside_the_checkout_window_keeps_the_order_awaiting_payment(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "in")
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x21" * 32
+    )
+
+    assert transition == "OP-07"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "awaiting_payment"
+    )
+    assert await _outbox_jobs(pool, order_id) == []  # no failure e-mail, no staff page
+    assert (
+        await pool.fetchval(
+            "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1 "
+            "AND event_name = 'payment.attempt_declined' AND customer_visible = FALSE",
+            order_id,
+        )
+        == 1
+    )
+    assert (
+        await pool.fetchval(
+            "SELECT outcome FROM garuda_payment_inbox WHERE provider_event_id = 'txn-deny-1:deny:202'"
+        )
+        == "committed"
+    )
+
+
+@pytest.mark.asyncio
+async def test_deny_then_settlement_ends_paid_with_no_late_case(pool, repository):
+    order_id, price = await _midtrans_order(repository, "pay")
+    await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x22" * 32
+    )
+
+    transition = await repository.handle_paid_event(
+        NormalizedPaidEvent(
+            provider_event_id="txn-retry-1:paid",
+            provider_charge_id="txn-retry-1",
+            provider_session_id=f"sess-{order_id}",
+            amount_idr=price,
+            currency="IDR",
+        ),
+        canonical_payload_sha256=b"\x23" * 32,
+    )
+
+    assert transition == "OP-02"
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert (state, late_open) == ("paid", False)
+
+
+@pytest.mark.asyncio
+async def test_deny_after_checkout_expiry_is_terminal_as_before(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "late")
+    await pool.execute(
+        "UPDATE garuda_orders SET checkout_expires_at = now() - interval '1 minute' "
+        "WHERE order_id = $1",
+        order_id,
+    )
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x24" * 32
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )
+    assert await _outbox_jobs(pool, order_id) == ["payment_failed_email"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [FailureOutcome.EXPIRED, FailureOutcome.PROVIDER_UNAVAILABLE])
+async def test_expire_and_cancel_stay_terminal_inside_the_window(pool, repository, outcome):
+    order_id, _ = await _midtrans_order(repository, f"term-{outcome.value.lower()}")
+
+    transition = await repository.handle_failure_event(
+        NormalizedFailureEvent(
+            provider_event_id=f"txn-term-{outcome.value}:x:407",
+            provider_session_id=f"sess-{order_id}",
+            failure=classify(outcome),
+            attempt_only_while_checkout_open=False,
+        ),
+        canonical_payload_sha256=b"\x25" * 32,
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_non_midtrans_decline_is_still_terminal_inside_the_window(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "xnd")
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id, event_id="evt-xnd-decline", retryable=False),
+        canonical_payload_sha256=b"\x26" * 32,
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )

@@ -334,6 +334,11 @@ class MidtransPaymentProvider:
                 provider_event_id=event_id,
                 provider_session_id=order_id,
                 failure=classify(outcome),
+                # `deny` refuses one card attempt; the Snap session stays
+                # payable until it expires, so it must not end the order
+                # while the checkout window is open. expire/cancel/failure
+                # stay terminal.
+                attempt_only_while_checkout_open=tx_status == "deny",
             )
         if tx_status in ("refund", "chargeback"):
             self._amount_idr(body)  # validate shape even though the port carries no amount
