@@ -90,7 +90,7 @@ export function KeyNumbersColumn({
     items.push({
       label: "Incorporation Date",
       value: formatDate(foundingDate),
-      sub: skNo || undefined,
+      sub: skNo ? `Decree no. ${skNo}` : undefined,
     });
   }
 

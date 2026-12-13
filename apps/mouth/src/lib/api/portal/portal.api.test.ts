@@ -375,6 +375,61 @@ describe("PortalApi", () => {
       });
       expect(result).toEqual(mockCompany);
     });
+
+    const snake = {
+      akta_no: "12",
+      akta_date: "2020-03-15",
+      sk_number: "SK-TEST-01",
+      tax_office: "KPP Test",
+      company_status: "operating",
+      investment_type: "PMA",
+      authorized_capital: "10000000000",
+    };
+    const camel = {
+      aktaNo: "12",
+      aktaDate: "2020-03-15",
+      skNumber: "SK-TEST-01",
+      taxOffice: "KPP Test",
+      companyStatus: "operating",
+      investmentType: "PMA",
+      authorizedCapital: "10000000000",
+    };
+
+    it.each([
+      ["snake_case", snake, { expiry_date: "2027-06-15" }],
+      ["camelCase", camel, { expiryDate: "2027-06-15" }],
+    ])("reads %s company and license fields", async (_, fields, expiry) => {
+      mockRequest.mockResolvedValue({
+        data: { id: 1, ...fields, licenses: [{ id: 1, ...expiry }] },
+      });
+
+      const result = await portalApi.getCompanyDetail(1);
+
+      expect(result).toMatchObject(camel);
+      expect(result.licenses![0].expiryDate).toBe("2027-06-15");
+    });
+
+    it("maps nulls and keeps absent keys absent", async () => {
+      mockRequest.mockResolvedValue({
+        data: {
+          id: 1,
+          akta_no: null,
+          akta_date: null,
+          sk_number: null,
+          authorized_capital: null,
+          licenses: [{ id: 1, expiry_date: null }],
+        },
+      });
+
+      const result = await portalApi.getCompanyDetail(1);
+
+      expect(result.aktaNo).toBeUndefined();
+      expect(result.aktaDate).toBeUndefined();
+      expect(result.skNumber).toBeUndefined();
+      expect(result.authorizedCapital).toBeNull();
+      expect(result.licenses![0].expiryDate).toBeNull();
+      expect(result.licenses![0]).not.toHaveProperty("tied_to_company");
+    });
   });
 
   describe("setPrimaryCompany", () => {

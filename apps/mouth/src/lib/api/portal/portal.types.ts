@@ -112,8 +112,9 @@ export interface PortalCompany {
 export interface CompanyLicense {
   id: string;
   name: string;
-  status: "active" | "expiring" | "expired";
-  expiryDate: string;
+  /** The practice status as stored (inquiry, on_process, completed ...). */
+  status: string | null;
+  expiryDate: string | null;
   daysRemaining?: number;
   tied_to_company?: boolean;
 }

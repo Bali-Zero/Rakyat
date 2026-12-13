@@ -9,6 +9,7 @@ import type {
   PortalDashboard,
   VisaInfo,
   PortalCompany,
+  CompanyLicense,
   TaxOverview,
   TaxObligation,
   PortalDocument,
@@ -121,6 +122,37 @@ function normalizeMessagesResponse(
     messages: (response.messages ?? []).map(normalizePortalMessage),
     total: response.total ?? 0,
     unreadCount: response.unreadCount ?? response.unread_count ?? 0,
+  };
+}
+
+type RawCompanyDetail = Omit<PortalCompany, "licenses"> & {
+  akta_no?: string | null;
+  akta_date?: string | null;
+  sk_number?: string | null;
+  tax_office?: string | null;
+  company_status?: string | null;
+  investment_type?: string | null;
+  authorized_capital?: string | number | null;
+  licenses?: Array<CompanyLicense & { expiry_date?: string | null }>;
+};
+
+function normalizeCompanyDetail(raw: RawCompanyDetail): PortalCompany {
+  const capital = raw.authorizedCapital ?? raw.authorized_capital;
+  return {
+    ...raw,
+    aktaNo: raw.aktaNo ?? raw.akta_no ?? undefined,
+    aktaDate: raw.aktaDate ?? raw.akta_date ?? undefined,
+    skNumber: raw.skNumber ?? raw.sk_number ?? undefined,
+    taxOffice: raw.taxOffice ?? raw.tax_office ?? undefined,
+    companyStatus: raw.companyStatus ?? raw.company_status ?? undefined,
+    investmentType: raw.investmentType ?? raw.investment_type ?? undefined,
+    authorizedCapital: capital == null ? capital : String(capital),
+    licenses: Array.isArray(raw.licenses)
+      ? raw.licenses.map((license) => ({
+          ...license,
+          expiryDate: license.expiryDate ?? license.expiry_date ?? null,
+        }))
+      : raw.licenses,
   };
 }
 
@@ -351,9 +383,10 @@ export class PortalApi {
 
   async getCompanyDetail(companyId: number): Promise<PortalCompany> {
     const response = await this.client.request<
-      PortalApiResponse<PortalCompany>
+      PortalApiResponse<RawCompanyDetail>
     >(`/api/portal/company/${companyId}`, { method: "GET" });
-    return response.data!;
+    const data = response.data!;
+    return data && normalizeCompanyDetail(data);
   }
 
   async setPrimaryCompany(companyId: number): Promise<void> {
