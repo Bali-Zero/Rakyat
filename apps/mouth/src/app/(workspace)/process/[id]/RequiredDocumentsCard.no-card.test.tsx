@@ -54,6 +54,12 @@ describe("the documents card of a practice with no card", () => {
     expect(screen.getByText(SENTENCE)).toBeTruthy();
     expect(screen.queryByText(/What this practice needs/)).toBeNull();
     expect(screen.getAllByText(SENTENCE)).toHaveLength(1);
+    cleanup();
+    apiMock.get.mockClear();
+    await draw({ cockpit: true, noCard: true });
+    expect(screen.getByText(SENTENCE)).toBeTruthy();
+    expect(screen.queryByText(/What this practice needs/)).toBeNull();
+    expect(screen.getAllByText(SENTENCE)).toHaveLength(1);
   });
 
   it("cockpit: without noCard the subtitle of today stays and the sentence is absent", async () => {
