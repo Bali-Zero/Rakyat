@@ -7,7 +7,7 @@ Uses the same pattern as test_hr_owner_cashout.py:
 """
 
 import time
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
@@ -18,6 +18,7 @@ from backend.app.core.config import settings
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
 from backend.app.routers.funnel import router
+from backend.services.lead_capture import attribution
 
 
 def make_app(user: dict | None = None) -> FastAPI:
@@ -26,6 +27,9 @@ def make_app(user: dict | None = None) -> FastAPI:
 
     # Build a mock pool whose acquire() is an async context manager
     mock_conn = AsyncMock()
+    mock_conn.transaction = MagicMock(return_value=MagicMock())
+    mock_conn.transaction.return_value.__aenter__ = AsyncMock()
+    mock_conn.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
     mock_conn.execute = AsyncMock(return_value=None)
     mock_conn.fetchrow = AsyncMock(return_value=None)
 
@@ -161,7 +165,9 @@ async def test_convert_session_ignores_client_id_of_a_second_bearer_credential()
 
 @pytest.mark.asyncio
 async def test_convert_session_rejects_foreign_client_id() -> None:
-    app = make_app(user={"user_id": "client-user-1", "role": "client", "client_id": "own-client-id"})
+    app = make_app(
+        user={"user_id": "client-user-1", "role": "client", "client_id": "own-client-id"}
+    )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         r = await client.post(
             "/api/funnel/session/convert",
@@ -174,8 +180,7 @@ async def test_convert_session_rejects_foreign_client_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_convert_session_no_match_returns_ok() -> None:
-    """convert endpoint should return ok=True even when session_id not found (no-op)."""
+async def test_convert_session_no_match_is_not_a_conversion() -> None:
     client_id = "44444444-4444-4444-8444-444444444444"
     app = make_app(user={"user_id": "client-user-2", "role": "client", "client_id": client_id})
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -187,4 +192,22 @@ async def test_convert_session_no_match_returns_ok() -> None:
             },
         )
     assert r.status_code == 200, r.text
-    assert r.json()["ok"] is True
+    assert r.json()["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "role, cookie",
+    [("staff", "11111111-1111-4111-8111-111111111111"), ("client", "invalid"), ("client", "")],
+)
+def test_no_anonymous_or_staff_claim(role: str, cookie: str) -> None:
+    request = MagicMock(cookies={"bz_session": cookie})
+    with patch.object(attribution, "spawn") as spawn:
+        attribution.record_signin(request, {"role": role, "client_id": 42}, MagicMock())
+        spawn.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_tracking_outage_is_contained_and_anonymous(caplog) -> None:
+    with patch.object(attribution, "claim_session", side_effect=RuntimeError("sensitive-data")):
+        await attribution._record(MagicMock(), "anon", "42")
+    assert "sensitive-data" not in caplog.text

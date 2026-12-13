@@ -69,6 +69,23 @@ describe("POST /api/auth/login", () => {
     vi.restoreAllMocks();
   });
 
+  it("forwards only a canonical anonymous session to the login handler", async () => {
+    const { POST } = await import("./route");
+    const sid = "11111111-1111-4111-8111-111111111111";
+    for (const value of [sid, "invalid", "%0A"]) {
+      const req = makeLoginRequest();
+      req.cookies.set("bz_session", value);
+      req.cookies.set("other", "ignored");
+      expect((await POST(req)).status).toBe(200);
+      const headers = new Headers(
+        vi.mocked(fetch).mock.calls.at(-1)?.[1]?.headers,
+      );
+      expect(headers.get("cookie")).toBe(
+        value === sid ? "bz_session=" + sid : null,
+      );
+    }
+  });
+
   it("trims whitespace from backend URL env values before proxying", async () => {
     process.env.NUZANTARA_API_URL = "https://backend.example.com/api\n";
     delete process.env.NEXT_PUBLIC_API_URL;

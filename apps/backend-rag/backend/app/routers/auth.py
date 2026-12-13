@@ -23,6 +23,7 @@ from backend.app.utils.jwt_decode import decode_jwt
 from backend.app.utils.logging_utils import get_logger, log_error, log_warning
 from backend.app.utils.service_accounts import is_group_staff, is_human_team_member
 from backend.services.common.background import spawn
+from backend.services.lead_capture.attribution import record_signin
 from backend.services.pii.violation_store import hash_subject
 
 logger = get_logger(__name__)
@@ -264,6 +265,7 @@ async def get_current_user(
 # ============================================================================
 # PANOPTICON: Auto Clock-In
 # ============================================================================
+
 
 async def _auto_clockin_if_needed(
     pool: asyncpg.Pool,
@@ -602,6 +604,7 @@ async def login(
                 max_age_hours=JWT_ACCESS_TOKEN_EXPIRE_HOURS,
             )
 
+            record_signin(req, jwt_data, db_pool)
             return LoginResponse(
                 success=True,
                 message="Login successful",
@@ -824,6 +827,7 @@ async def verify_magic_link(
         max_age_hours=JWT_ACCESS_TOKEN_EXPIRE_HOURS,
     )
 
+    record_signin(req, jwt_data, db_pool)
     return LoginResponse(
         success=True,
         message="Login successful",

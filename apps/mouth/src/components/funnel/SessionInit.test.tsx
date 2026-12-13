@@ -23,6 +23,31 @@ describe("SessionInit", () => {
     vi.restoreAllMocks();
   });
 
+  it("records the source before the cookie is minted, just once", () => {
+    const previous = location.href;
+    try {
+      history.replaceState(
+        null,
+        "",
+        "/?utm_source=partner&utm_medium=referral&utm_campaign=private%40example.invalid&utm_term=omit",
+      );
+      const { rerender } = render(<SessionInit funnel="home" />);
+      history.replaceState(null, "", "/visa?utm_source=other");
+      rerender(<SessionInit funnel="visa" />);
+      const bodies = vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => JSON.parse(init?.body as string));
+      expect(bodies[0].step_state?.first_touch).toEqual({
+        utm_source: "partner",
+        utm_medium: "referral",
+      });
+      expect(bodies[1].step_state?.first_touch).toBeUndefined();
+      expect(bodies[1].session_id).toBe(bodies[0].session_id);
+    } finally {
+      history.replaceState(null, "", previous);
+    }
+  });
+
   it("creates bz_session cookie on mount", async () => {
     render(<SessionInit funnel="home" />);
     await waitFor(() => {

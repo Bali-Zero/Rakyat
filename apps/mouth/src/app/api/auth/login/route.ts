@@ -50,10 +50,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const body = await req.json();
 
-    // Call backend server-side (no CORS restriction)
+    // The backend derives the client from the successful sign-in. Forward
+    // only the first-party anonymous UUID, never the other browser cookies.
+    const sid = req.cookies.get("bz_session")?.value;
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (
+      sid &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        sid,
+      )
+    ) {
+      headers.Cookie = `bz_session=${sid}`;
+    }
     const upstream = await fetch(`${BACKEND_URL}/api/auth/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
 
