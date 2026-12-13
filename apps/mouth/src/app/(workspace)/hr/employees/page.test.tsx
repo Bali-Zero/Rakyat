@@ -88,6 +88,34 @@ async function openForm() {
   );
 }
 
+describe("EmployeesPage table", () => {
+  it("renders active people only, even when the list carries an inactive row", async () => {
+    hrApiMock.listEmployees.mockResolvedValue({
+      employees: [
+        {
+          id: 1,
+          team_member_id: "a",
+          full_name: "Active Person",
+          email: "active@example.test",
+          role: "Consultant",
+          is_active: true,
+        },
+        {
+          id: 2,
+          team_member_id: "b",
+          full_name: "Inactive Person",
+          email: "inactive@example.test",
+          role: "Consultant",
+          is_active: false,
+        },
+      ],
+    });
+    render(<EmployeesPage />);
+    expect(await screen.findByText("active@example.test")).toBeTruthy();
+    expect(screen.queryByText("inactive@example.test")).toBeNull();
+  });
+});
+
 describe("EmployeesPage team-member select", () => {
   it("excludes clients and service accounts from the Team Member dropdown", async () => {
     render(<EmployeesPage />);
