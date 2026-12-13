@@ -56,7 +56,7 @@ def test_a_second_pass_keeps_the_footer_and_changes_nothing(src):
 
 # ---- the payload-only fixer against a fake Qdrant ----------------------------------
 
-CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E32D", "D12", "C22")
+CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E33G", "E32D", "D12", "C22")
 SECRET = "sk-test-qdrant-key-DO-NOT-PRINT"  # pragma: allowlist secret
 URL = "https://qdrant.invalid:6333"
 FOOTER = "\n---\nSource: imigrasi.go.id\nContact: kanim\n"
@@ -68,7 +68,7 @@ def fx():
 
 
 def _old_point(code, n):
-    old_max = 365 if code == "D12" else 1825
+    old_max = 730 if code == "E33G" else 365 if code == "D12" else 1825
     return {
         "id": f"00000000-0000-0000-0000-{n:012d}",
         "vector": {"dense": [0.1 * n]},
@@ -162,10 +162,29 @@ def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     assert e32d["visa_validity"] == "90 days from issuance"
     assert "stay_extension_days" not in e32d
     assert "stay_max_total_days" not in e32d
+    e33g = by["E33G"]["metadata"]
+    assert e33g["stay_max_total_days"] == 2190
+    assert "stay_max_extensions" not in e33g
     assert by["D12"]["metadata"]["stay_max_total_days"] == 360
     for payload in by.values():
         assert "- old claim" not in payload["text"]
         assert payload["text"].endswith(FOOTER)
+
+
+def test_e33g_old_cap_block_plans_one_replacement_without_the_old_cap(fx, src):
+    fake = FakeQdrant()
+    for point in fake.points:
+        code = point["payload"]["metadata"]["code"]
+        if code != "E33G":
+            rule = src.RULES[code]
+            point["payload"]["text"] = src.replace_stay_block(point["payload"]["text"], rule)
+            point["payload"]["metadata"] = src.build_metadata(point["payload"]["metadata"], rule)
+
+    changes = fx.plan_changes(src, _found(fake))
+
+    assert len(changes) == 1
+    assert changes[0].label == "E33G"
+    assert "Max total stay (cumulative)**: 730 days" not in changes[0].payload["text"]
 
 
 def test_a_second_plan_on_the_planned_payloads_is_empty(fx, src):
@@ -193,9 +212,9 @@ def test_a_payload_whose_code_differs_refuses(fx, src):
 def test_dry_run_writes_nothing_and_apply_without_backup_refuses(fx, capsys):
     fake = FakeQdrant()
     code, out, _ = _run(fx, fake, [], capsys)
-    assert code == 0 and "8 change(s) planned (dry-run)" in out and fake.writes() == []
+    assert code == 0 and f"{len(CODES)} change(s) planned (dry-run)" in out and fake.writes() == []
     code, _, err = _run(fx, fake, ["--apply"], capsys)
-    assert code == 2 and "requires --backup" in err and len(fake.log) == 8  # no new request
+    assert code == 2 and "requires --backup" in err and len(fake.log) == len(CODES)  # no new request
 
 
 def test_apply_writes_payload_only_with_a_0600_backup_then_verifies_and_is_idempotent(fx, capsys, tmp_path):
@@ -206,9 +225,9 @@ def test_apply_writes_payload_only_with_a_0600_backup_then_verifies_and_is_idemp
     assert SECRET not in out + err
     assert stat.S_IMODE(bk.stat().st_mode) == 0o600
     saved = json.loads(bk.read_text())["points"]
-    assert len(saved) == 8 and all("vector" in p for p in saved)
+    assert len(saved) == len(CODES) and all("vector" in p for p in saved)
     writes = fake.writes()
-    assert len(writes) == 8 and all(m == "POST" and set(b) == {"payload", "points"} for m, _, b in writes)
+    assert len(writes) == len(CODES) and all(m == "POST" and set(b) == {"payload", "points"} for m, _, b in writes)
     assert all("vector" not in b["payload"] for _, _, b in writes)
     code, out, _ = _run(fx, fake, [], capsys)
     assert code == 0 and "0 change(s) planned" in out
@@ -224,7 +243,7 @@ def test_an_existing_backup_is_never_overwritten(fx, capsys, tmp_path):
 
 def test_a_refusal_during_the_verify_prints_the_restore_command_and_exits_non_zero(fx, capsys, tmp_path):
     fake = FakeQdrant()
-    fake.scrolls_before_failure = 8  # the eight planning scrolls are fine, the verify sees a duplicate
+    fake.scrolls_before_failure = len(CODES)  # the planning scrolls are fine, the verify sees a duplicate
     bk = tmp_path / "bk.json"
     code, out, err = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)
     assert code == 4 and "Traceback" not in err
@@ -248,7 +267,7 @@ def test_missing_credentials_refuse_without_a_request(fx, capsys):
 
 @pytest.mark.parametrize(
     "code,cap",
-    [("E33", 1825), ("E33C", 1825), ("E33E", 1825), ("E32D", 1825), ("D12", 365), ("C22", 365)],
+    [("E33", 1825), ("E33C", 1825), ("E33E", 1825), ("E33G", 730), ("E32D", 1825), ("D12", 365), ("C22", 365)],
 )
 def test_an_old_cap_surviving_outside_the_stay_block_refuses(fx, src, code, cap):
     found = _found(FakeQdrant())

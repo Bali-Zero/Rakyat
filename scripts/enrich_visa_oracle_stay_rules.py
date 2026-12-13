@@ -602,12 +602,14 @@ RULES: dict[str, StayRule] = {
     ),
     "E33G": StayRule(
         code="E33G", visa_family="kitas",
-        visa_validity="1 year renewable once",
-        initial_days=365, extension_days=365, max_extensions=1,
-        max_total_days=730,
-        legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
+        visa_validity="90 days from issuance",
+        initial_days=365, extension_days=None,
+        max_extensions="each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; the regulation sets no number of extensions",
+        max_total_days=2190,
+        legal_basis="Permenkumham 22/2023 Pasal 105(10)(e) and Pasal 113(1); Pasal 173 as amended by Permenkumham 11/2024 (no direct ITAP)",
         kitap_eligible=False,
-        notes="Remote Worker (Digital Nomad). Max 2 years total on this visa. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income. After 2 years must switch category (e.g., E28A) to reach KITAP.",
+        validated_by="Permenkumham 22/2023 + official E33G page and ITAS extension table, 2026-12-14",
+        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). No direct KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); KITAP only after switching to a category that allows it. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
     ),
     # E35 — Working Holiday
     "E35": StayRule(
