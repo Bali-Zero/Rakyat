@@ -2543,25 +2543,27 @@ async def test_deny_inside_the_checkout_window_keeps_the_order_awaiting_payment(
         _deny_event(order_id), canonical_payload_sha256=b"\x21" * 32
     )
 
-    assert transition == "OP-07"
+    assert transition == "ATTEMPT_DECLINED"
     assert (
         await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
         == "awaiting_payment"
     )
     assert await _outbox_jobs(pool, order_id) == []  # no failure e-mail, no staff page
+    # No journal row at all for the attempt (OP-07 is the browser observation).
     assert (
         await pool.fetchval(
             "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1 "
-            "AND event_name = 'payment.attempt_declined' AND customer_visible = FALSE",
+            "AND (event_name = 'payment.attempt_declined' OR transition_id = 'OP-07')",
             order_id,
         )
-        == 1
+        == 0
     )
     assert (
         await pool.fetchval(
-            "SELECT outcome FROM garuda_payment_inbox WHERE provider_event_id = 'txn-deny-1:deny:202'"
+            "SELECT outcome || ':' || coalesce(transition_id, 'NULL') FROM garuda_payment_inbox "
+            "WHERE provider_event_id = 'txn-deny-1:deny:202'"
         )
-        == "committed"
+        == "committed:NULL"
     )
 
 

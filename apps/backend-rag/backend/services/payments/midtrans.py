@@ -112,6 +112,32 @@ _STATUS_CODE_PAIRS = {
     "407": {"expire"},
 }
 
+#: failure-class transaction_status -> terminal outcome. `deny`, `cancel`
+#: and `failure` share signed status_code 202, so the class is NOT
+#: recoverable from anything the signature covers.
+_FAILURE_OUTCOME_BY_STATUS = {
+    "deny": FailureOutcome.DECLINED_BY_ISSUER,
+    "cancel": FailureOutcome.EXPIRED,
+    "expire": FailureOutcome.EXPIRED,
+    "failure": FailureOutcome.PROVIDER_UNAVAILABLE,
+}
+
+
+def _failure_event(
+    event_id: str, order_id: str, tx_status: str
+) -> NormalizedFailureEvent:
+    return NormalizedFailureEvent(
+        provider_event_id=event_id,
+        provider_session_id=order_id,
+        failure=classify(_FAILURE_OUTCOME_BY_STATUS[tx_status]),
+        # `deny` refuses one card attempt; the Snap session stays
+        # payable until it expires, so it must not end the order
+        # while the checkout window is open. expire/cancel/failure
+        # stay terminal.
+        attempt_only_while_checkout_open=tx_status == "deny",
+    )
+
+
 #: payment_type values whose refunds the API does not support.
 _VA_PAYMENT_TYPES = frozenset({"bank_transfer", "echannel"})
 
@@ -323,23 +349,8 @@ class MidtransPaymentProvider:
                 amount_idr=self._amount_idr(body),
                 currency=str(body.get("currency", "IDR")),
             )
-        if tx_status in ("deny", "cancel", "expire", "failure"):
-            outcome = {
-                "deny": FailureOutcome.DECLINED_BY_ISSUER,
-                "cancel": FailureOutcome.EXPIRED,
-                "expire": FailureOutcome.EXPIRED,
-                "failure": FailureOutcome.PROVIDER_UNAVAILABLE,
-            }[tx_status]
-            return NormalizedFailureEvent(
-                provider_event_id=event_id,
-                provider_session_id=order_id,
-                failure=classify(outcome),
-                # `deny` refuses one card attempt; the Snap session stays
-                # payable until it expires, so it must not end the order
-                # while the checkout window is open. expire/cancel/failure
-                # stay terminal.
-                attempt_only_while_checkout_open=tx_status == "deny",
-            )
+        if tx_status in _FAILURE_OUTCOME_BY_STATUS:
+            return _failure_event(event_id, order_id, tx_status)
         if tx_status in ("refund", "chargeback"):
             self._amount_idr(body)  # validate shape even though the port carries no amount
             return NormalizedRefundEvent(
@@ -417,7 +428,33 @@ class MidtransPaymentProvider:
             raise WebhookUnparseable(
                 "Status API transaction_id disagrees with failure body"
             )
-        return event
+        # The webhook `transaction_status` is UNSIGNED and deny / cancel /
+        # failure share signed status_code 202, so the body's class can
+        # be forged inside a valid signature. The class the repository
+        # acts on (the attempt-declined flag, the terminal outcome) is
+        # therefore derived from the AUTHORITATIVE status, never from
+        # the body. When the two agree the event is returned unchanged.
+        # When they disagree we RECLASSIFY (not refuse): the money state
+        # is unambiguous (every failure-class status means no accepted
+        # charge), so acting on the authoritative class is safe and
+        # refusing would only park a real deny/cancel in quarantine.
+        # The event identity is rebuilt with the authoritative status
+        # (same transaction and signed code), so a forged body and the
+        # genuine delivery of that status land on ONE inbox identity
+        # and a duplicate dedupes. An authoritative status the signed
+        # status_code cannot carry (e.g. body expire/407 vs Status API
+        # cancel) is refused: quarantine + the reconcile path decide.
+        tx_id, body_status, code = event.provider_event_id.rsplit(":", 2)
+        if tx_status == body_status:
+            return event
+        if tx_status not in _STATUS_CODE_PAIRS.get(code, set()):
+            raise WebhookUnparseable(
+                f"Status API status {tx_status!r} incoherent with signed "
+                f"status_code {code!r} for order {event.provider_session_id}"
+            )
+        return _failure_event(
+            f"{tx_id}:{tx_status}:{code}", event.provider_session_id, tx_status
+        )
 
     async def verify_paid_event(self, event: NormalizedPaidEvent) -> NormalizedPaidEvent:
         """Re-read the authoritative state before OP-02 acts on a Paid body.

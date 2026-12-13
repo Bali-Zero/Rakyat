@@ -928,25 +928,20 @@ class GarudaOrderRepository:
                 # is still payable: the buyer can retry with another card,
                 # and a later settlement must PAY this order, not open an
                 # OP-F05 late case on a `failed` one. No state move, no
-                # customer e-mail, no page; the attempt is journaled and
-                # expiry / cancel / settlement decide the order. Once
-                # `checkout_expires_at` has passed a deny is terminal as before.
-                await journal.append_event(
-                    conn,
-                    event_name="payment.attempt_declined",
-                    aggregate_type="order",
-                    aggregate_id=order_id,
-                    transition_id="OP-07",
-                    customer_visible=False,
-                    detail={"outcome": event.failure.outcome.value},
-                )
+                # customer e-mail, no page, and NO journal row: the journal
+                # vocabulary is closed (DB CHECK) and OP-07 means only the
+                # browser observation. The attempt is recorded by the
+                # committed inbox row alone, whose transition_id is NULL
+                # (it is not a transition). Expiry / cancel / settlement
+                # decide the order. Once `checkout_expires_at` has passed a
+                # deny is terminal as before.
                 await conn.execute(
-                    "UPDATE garuda_payment_inbox SET order_id = $2, transition_id = 'OP-07', outcome = 'committed', processed_at = statement_timestamp() WHERE provider = $3 AND provider_event_id = $1",
+                    "UPDATE garuda_payment_inbox SET order_id = $2, transition_id = NULL, outcome = 'committed', processed_at = statement_timestamp() WHERE provider = $3 AND provider_event_id = $1",
                     event.provider_event_id,
                     order_id,
                     pname,
                 )
-                return "OP-07"
+                return "ATTEMPT_DECLINED"
             await conn.execute(
                 "UPDATE garuda_orders SET state = 'failed' WHERE order_id = $1 AND state = 'awaiting_payment'",
                 order_id,
