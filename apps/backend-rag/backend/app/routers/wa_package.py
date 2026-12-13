@@ -26,10 +26,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.dependencies import get_orchestrator
+from backend.services.integrations.wa_agent import Style, exact_catalogue_code, plan_question
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
-from backend.services.rag.agentic.query_planner import QueryPlanner
+from backend.services.rag.agentic.query_planner import QueryDomain, QueryPlanner
 from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
     build_context_package,
@@ -68,6 +69,8 @@ class WaPackageBuildRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=4096)
     history: list[WaPackageHistoryMessage] = Field(default_factory=list, max_length=24)
     thread_epoch: int
+    # Non-authorizing style only. Neither user ids nor contact fields cross this boundary.
+    conversation_style: Style | None = None
     # G-P3 DLP gate: redact history/chunks free-text fields before the
     # package is sealed. Default False preserves the pre-G-P3 contract for
     # any other caller; the codex-bound leg (the only caller today, see
@@ -112,6 +115,12 @@ class WaPackageBuildResponse(BaseModel):
     reversal_map: dict[str, str] | None = None
 
 
+async def _verified_bot(request: Request) -> bool:
+    from backend.app.routers.agentic_rag import _verify_wa_inbox_bot_profile_key
+
+    return await _verify_wa_inbox_bot_profile_key(request)
+
+
 @router.post(
     "/build",
     response_model=WaPackageBuildResponse,
@@ -120,9 +129,19 @@ class WaPackageBuildResponse(BaseModel):
 async def build_wa_package(
     request: WaPackageBuildRequest,
     orchestrator: Any = Depends(get_orchestrator),
+    verified_bot: bool = Depends(_verified_bot),
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
     history = [{"role": m.role, "content": m.content} for m in request.history]
+    style = request.conversation_style if verified_bot is True and request.dlp else None
+    question = request.query
+    if (
+        style is not None
+        and match_greeting(question) is None
+        and match_human_request(question) is None
+        and match_identity_question(question) is None
+    ):
+        question = plan_question(question, history)
 
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
     # the same pure heuristic `build_context_package` runs internally — no
@@ -130,8 +149,9 @@ async def build_wa_package(
     # call here (rather than threading a precomputed plan through
     # `build_context_package`) keeps the domain metadata used below owned
     # by the same heuristic the builder itself runs.
-    lookup = retrieval_query(request.query, history)
+    lookup = retrieval_query(question, history)
     plan = QueryPlanner().plan(lookup)
+    code = exact_catalogue_code(lookup) if style and plan.domain == QueryDomain.KBLI else None
 
     # Cost guard, not a routing decision (S2 cross-family review, finding
     # 9): a scripted greeting is about to be declared unbuildable by the
@@ -169,7 +189,8 @@ async def build_wa_package(
     # builder can never use.
     curated_qa_block = ""
     if (
-        match_greeting(request.query) is None
+        code is None
+        and match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
     ):
@@ -180,12 +201,14 @@ async def build_wa_package(
 
     try:
         package = await build_context_package(
-            query=request.query,
+            query=question,
             history=history,
             thread_epoch=request.thread_epoch,
             retriever=orchestrator.core.retriever,
             curated_qa_block=curated_qa_block,
             dlp=request.dlp,
+            conversation_style=style,
+            catalogue_code=code,
         )
     except PackageUnbuildable as exc:
         logger.info("wa_package: unbuildable reason=%s", exc.reason)

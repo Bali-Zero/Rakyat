@@ -49,12 +49,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from backend.core import score_provenance
-from backend.prompts.channel_overlays import CHANNEL_CONFIGS
+from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
+from backend.services.integrations.wa_agent import catalogue_evidence
 from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
@@ -625,6 +626,8 @@ async def build_context_package(
     retriever: Any,
     curated_qa_block: str = "",
     dlp: bool = False,
+    conversation_style: str | None = None,
+    catalogue_code: str | None = None,
 ) -> ContextPackage:
     """Build the deterministic context package for the WA codex-route leg.
 
@@ -733,7 +736,16 @@ async def build_context_package(
             ordered_collections.append(collection)
 
     chunks: list[dict[str, Any]] = []
-    if curated_qa_block:
+    if catalogue_code is not None:
+        # For a single exact code, vector neighbours are not substitutes.
+        # A missing record contributes neither text nor a synthetic score.
+        ordered_collections = []
+        record = await catalogue_evidence(catalogue_code)
+        if record:
+            exact = {"collection": "kbli_lookup", "text": record, "score": 1.0}
+            score_provenance.stamp(exact, score_provenance.CURATED_SYNTHETIC)
+            chunks.append(exact)
+    elif curated_qa_block:
         curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
         chunks.append(curated_chunk)
@@ -810,6 +822,8 @@ async def build_context_package(
             pricing_block = {**pricing_block, "search_query": dlp_result.search_query}
 
     persona_digest = _build_persona_digest()
+    if conversation_style is not None:
+        persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a
