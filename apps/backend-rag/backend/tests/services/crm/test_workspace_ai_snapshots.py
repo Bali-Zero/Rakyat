@@ -121,7 +121,7 @@ def _snapshot_row(
         "id": snapshot_id,
         "company_id": 7,
         "client_id": 3,
-        "company_name": "OCEAN CLOTHES AND SHOES PT",
+        "company_name": "EXAMPLE TRADING PT",
         "provider": "gemini",
         "notebook_id": None,
         "note_id": "crm-drive-autowatcher:v1:7:test",
@@ -221,7 +221,7 @@ def _snapshot_response(
         id=snapshot_id,
         company_id=7,
         client_id=3,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="gemini",
         note_id="crm-drive-autowatcher:v1:7:test",
         source_file_ids=["drive-file-1"] if source_file_ids is None else source_file_ids,
@@ -260,7 +260,7 @@ def test_auto_approve_policy_allows_guarded_consultant_narrative_snapshot() -> N
                 category="identity",
                 label="Foundation narrative",
                 detail=(
-                    "PT Bimala Investments Bali began as a PMA company in Badung with "
+                    "PT Example Trading began as a PMA company in Badung with "
                     "foundational capital of Rp 25,000,000,000 and a real estate, "
                     "hospitality, commerce, and digital trade scope."
                 ),
