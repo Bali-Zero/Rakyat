@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Payload-only cure of the stay-rule points in the Qdrant ``visa_oracle`` collection.
 
-Why: the rows E33, E33A, E33B, E33C, D12 and C22 of ``scripts/enrich_visa_oracle_stay_rules.py``
+Why: the rows E33, E33A, E33B, E33C, E33E, E32D, D12 and C22 of ``scripts/enrich_visa_oracle_stay_rules.py``
 were corrected to follow the official Imigrasi pages, but the corrected values only reach clients
 through the points the v1 Visa Oracle reads. Every new value is derived from THAT module (RULES via
 ``replace_stay_block`` and ``build_metadata``), so source and fixer cannot diverge.
@@ -48,7 +48,7 @@ from typing import Any
 import httpx
 
 COLLECTION = "visa_oracle"
-CODES = ("E33", "E33A", "E33B", "E33C", "D12", "C22")
+CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E32D", "D12", "C22")
 SCRIPT = "scripts/fix_visa_oracle_stay_points.py"
 
 
@@ -86,7 +86,7 @@ def _expect_code(point_id: str, payload: Any, code: str) -> None:
 
 
 OLD_CAPS = {
-    **dict.fromkeys(("E33", "E33A", "E33B", "E33C"), "Max total stay (cumulative)**: 1825 days"),
+    **dict.fromkeys(("E33", "E33A", "E33B", "E33C", "E33E", "E32D"), "Max total stay (cumulative)**: 1825 days"),
     **dict.fromkeys(("D12", "C22"), "Max total stay (cumulative)**: 365 days"),
 }
 # The headings src.replace_stay_block looks for; a rewritten text must hold at most one.

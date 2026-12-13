@@ -535,17 +535,17 @@ RULES: dict[str, StayRule] = {
     ),
     "E32D": StayRule(
         code="E32D", visa_family="kitas",
-        visa_validity="5 or 10 years (no penjamin)",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=365, extension_days=None, max_extensions="renewable",
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
         kitap_eligible=True, kitap_years_required=3,
-        notes="2nd-degree descendants of ex-WNI without penjamin.",
+        notes="Repatriation visa (ex-WNI), stay up to 1 year; extendable and convertible to another stay permit (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
         code="E33", visa_family="kitas",
-        visa_validity="5 or 10 years",
+        visa_validity="90 days from issuance",
         initial_days=1825, extension_days=None, max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
@@ -554,7 +554,7 @@ RULES: dict[str, StayRule] = {
     ),
     "E33A": StayRule(
         code="E33A", visa_family="kitas",
-        visa_validity="5 or 10 years",
+        visa_validity="90 days from issuance",
         initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
@@ -564,7 +564,7 @@ RULES: dict[str, StayRule] = {
     ),
     "E33B": StayRule(
         code="E33B", visa_family="kitas",
-        visa_validity="5 or 10 years",
+        visa_validity="90 days from issuance",
         initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
@@ -574,7 +574,7 @@ RULES: dict[str, StayRule] = {
     ),
     "E33C": StayRule(
         code="E33C", visa_family="kitas",
-        visa_validity="5 or 10 years",
+        visa_validity="90 days from issuance",
         initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
@@ -584,9 +584,9 @@ RULES: dict[str, StayRule] = {
     ),
     "E33E": StayRule(
         code="E33E", visa_family="kitas",
-        visa_validity="5 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
         notes="Silver Hair Retiree. Age 60+. Requires ~USD 50,000 deposit at BUMN bank. NO agency sponsor required (bank acts as guarantor). NO work or business allowed.",
