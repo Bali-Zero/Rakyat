@@ -59,6 +59,7 @@ export const FILE_MISSING = "File not available yet";
 export interface ViewerAttach {
   postedAt: string;
   suggestedAmountIdr?: number | null;
+  hasFile: boolean;
   sides: Side[];
   busy: boolean;
   startOpen: boolean;
@@ -132,7 +133,7 @@ export function ProofViewer({
           <div className="mt-3 space-y-2 border-t pt-3">
             <p className="text-sm text-[var(--bz-text-2)]">{PROOF_ATTACH_NOTE}</p>
             {picking ? (
-              <ProofAttachPicker postedAt={attach.postedAt} suggestedAmountIdr={attach.suggestedAmountIdr} sides={attach.sides} busy={attach.busy} onPick={attach.onPick} />
+              <ProofAttachPicker postedAt={attach.postedAt} suggestedAmountIdr={attach.suggestedAmountIdr} hasFile={attach.hasFile} sides={attach.sides} busy={attach.busy} onPick={attach.onPick} />
             ) : (
               <Button size="sm" className="max-sm:min-h-11" onClick={() => setPicking(true)}>
                 Attach to…

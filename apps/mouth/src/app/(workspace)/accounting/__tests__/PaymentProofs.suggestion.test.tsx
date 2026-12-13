@@ -31,8 +31,9 @@ const BASE = "/api/crm/accounting/payment-proofs";
 const DAYS = "/credits?day_from=2026-11-28&day_to=2026-12-04";
 const MORE = "/credits?day_from=2026-11-21&day_to=2026-12-11";
 const FILTER = "&amount_idr=1500000";
-const NONE = "No money received in these days.";
-const NONE_OF_AMOUNT = "No money received of this amount in these days.";
+const NONE = "Nothing in the bank statements in Kita for these days.";
+const NONE_OF_AMOUNT =
+  "Nothing of this amount in the bank statements in Kita for these days.";
 const CREDIT = {
   id: 9,
   day: "2026-12-02",
@@ -67,6 +68,7 @@ beforeEach(() => {
   toLink = [row(1500000)];
   credits = [CREDIT];
   get.mockImplementation(async (path: string) => {
+    if (path.endsWith("/movement-span")) return [];
     if (path.includes("/credits?")) return credits;
     return path.endsWith("linked") ? [] : toLink;
   });
@@ -89,7 +91,7 @@ const openTransfers = async () => {
 };
 
 const field = (d: ReturnType<typeof within>) =>
-  d.getByLabelText("Amount received (optional)") as HTMLInputElement;
+  d.getByLabelText("Amount received in rupiah") as HTMLInputElement;
 const sentence = (d: ReturnType<typeof within>) =>
   d.getByTestId("proof-suggestion").textContent?.replace(/\s+/g, " ");
 const everyAmount = (d: ReturnType<typeof within>) =>
@@ -148,6 +150,7 @@ describe("a proof with a suggested amount", () => {
     async (end) => {
       let late = () => {};
       get.mockImplementation((path: string) => {
+        if (path.endsWith("/movement-span")) return Promise.resolve([]);
         if (!path.includes("/credits?")) return Promise.resolve(toLink);
         if (!path.includes(FILTER))
           return Promise.resolve([{ ...CREDIT, id: 10, day: "2026-12-03" }]);
@@ -211,7 +214,7 @@ describe("a proof without a usable suggestion", () => {
     const seen = {
       html: screen
         .getByTestId("proof-attach-picker")
-        .innerHTML.replace(/ id="[^"]*"/g, ""),
+        .innerHTML.replace(/ (id|aria-describedby)="[^"]*"/g, ""),
       value: field(d).value,
       searches: searches(),
     };

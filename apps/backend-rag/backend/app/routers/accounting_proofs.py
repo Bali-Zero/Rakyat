@@ -105,6 +105,13 @@ async def search_credits_for_proof(
         return await proofs.search_credits(conn, day_from, day_to, amount_idr)
 
 
+@router.get("/payment-proofs/movement-span")
+async def get_movement_span(pool: Pool, user: User) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    async with pool.acquire() as conn:
+        return await proofs.movement_span(conn)
+
+
 @router.get("/payment-proofs/for-transfer/{txn_id}")
 async def get_proofs_of_transfer(txn_id: int, pool: Pool, user: User) -> list[dict[str, Any]]:
     _require_accounting_access(user)
