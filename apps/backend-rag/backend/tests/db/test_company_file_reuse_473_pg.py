@@ -11,6 +11,7 @@ committed rows and two real connections, so each builds its own schema and drops
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 from pathlib import Path
 
@@ -378,6 +379,27 @@ async def test_a_change_of_subject_withdraws_and_offers_the_new_companys_paper(
     offered = (await groups(w))[0]
     assert offered["company_id"] == b
     assert [o["company_document_id"] for o in offered["options"]] == [nib_b]
+    assert await company_confirmed_for_practice(db_tx, w.p) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("written", ["updated", "deleted"])
+async def test_a_subject_row_written_with_no_withdrawal_shows_no_confirmation(
+    db_tx, monkeypatch, written
+) -> None:
+    w = await build(db_tx, monkeypatch)
+    b = await company(db_tx, "Zz Beta")
+    await link(db_tx, b)
+    await confirm(w, w.nib_a)
+    assert [c["slot_id"] for c in await company_confirmed_for_practice(db_tx, w.p)] == [w.slot_nib]
+    if written == "updated":
+        await db_tx.execute(
+            "UPDATE practice_subject_company SET company_id = $2 WHERE practice_id = $1", w.p, b
+        )
+    else:
+        await db_tx.execute("DELETE FROM practice_subject_company WHERE practice_id = $1", w.p)
+    assert await rows(db_tx, "withdrawn") == []
+    assert (await slot_row(db_tx, w.slot_nib))["status"] == "verified"
     assert await company_confirmed_for_practice(db_tx, w.p) == []
 
 
@@ -853,24 +875,37 @@ async def _waiting(setup: asyncpg.Connection, pids: list[int], tasks: list) -> N
 
 
 class Race:
+    """A committed scratch world and real connections. Nothing here waits for ever: a stuck session
+    fails the test, and the schema is dropped also then, and when the build stops half way."""
+
+    job_timeout = 30.0  # seconds, for one query, for the wait on a lock and for the jobs to end
+    cleanup_timeout = 30.0  # seconds, for each cleanup step
+
     def __init__(self, monkeypatch) -> None:
         self.monkeypatch = monkeypatch
         self.schema = f"zz_company_reuse_473_race_{os.getpid()}"
 
     async def __aenter__(self) -> Race:
-        self.setup = await asyncpg.connect(_url())
-        self.w = await build(self.setup, self.monkeypatch, self.schema)
-        self.b = await company(self.setup, "Zz Beta")
-        await link(self.setup, self.b)
-        self.nib_b = await paper(self.setup, self.b, "nib")
         self.conns: list[asyncpg.Connection] = []
         self.tasks: list = []
+        self.setup = await self._connect()
+        try:
+            self.w = await build(self.setup, self.monkeypatch, self.schema)
+            self.b = await company(self.setup, "Zz Beta")
+            await link(self.setup, self.b)
+            self.nib_b = await paper(self.setup, self.b, "nib")
+        except BaseException as error:
+            await self.__aexit__(type(error), error, error.__traceback__)
+            raise
         return self
 
+    async def _connect(self) -> asyncpg.Connection:
+        return await asyncpg.connect(_url(), command_timeout=self.job_timeout)
+
     async def conn(self) -> asyncpg.Connection:
-        c = await asyncpg.connect(_url())
-        await c.execute(f"SET search_path TO {self.schema}, public")
+        c = await self._connect()
         self.conns.append(c)
+        await c.execute(f"SET search_path TO {self.schema}, public")
         return c
 
     async def run(self, holder_sql: str, *jobs) -> list:
@@ -885,22 +920,64 @@ class Race:
                 conn = await self.conn()
                 self.tasks.append(asyncio.create_task(job(conn)))
                 pids.append(conn.get_server_pid())
-                await _waiting(self.setup, pids, self.tasks)
+                try:
+                    await asyncio.wait_for(_waiting(self.setup, pids, self.tasks), self.job_timeout)
+                except asyncio.TimeoutError:
+                    raise AssertionError(
+                        f"the wait on a lock was not seen in {self.job_timeout} s"
+                    ) from None
         except BaseException:
-            await holder.rollback()
+            with contextlib.suppress(Exception):
+                await holder.rollback()
             raise
         await holder.commit()
+        _, stuck = await asyncio.wait(self.tasks, timeout=self.job_timeout)
+        if stuck:
+            raise AssertionError(f"{len(stuck)} job(s) still running after {self.job_timeout} s")
         return await asyncio.gather(*self.tasks, return_exceptions=True)
 
-    async def __aexit__(self, *_exc) -> None:
+    async def _stop_jobs(self) -> None:
         for t in self.tasks:
             t.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
-        for c in self.conns:
-            await c.close()
-        await self.setup.execute("RESET search_path")
-        await self.setup.execute(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
-        await self.setup.close()
+        if self.tasks:
+            done, _ = await asyncio.wait(self.tasks)
+            for t in done:
+                if not t.cancelled():
+                    t.exception()
+
+    async def _end_sessions(self) -> None:
+        """Drop our sockets, then end on the server a session still busy or holding a lock."""
+        ours = [self.setup, *self.conns]
+        pids = [c.get_server_pid() for c in ours if not c.is_closed()]
+        for c in ours:
+            c.terminate()
+        await _once("SELECT pg_terminate_backend(p) FROM unnest($1::int[]) AS t(p)", pids)
+
+    async def _drop_schema(self) -> None:
+        await _once(f"DROP SCHEMA IF EXISTS {self.schema} CASCADE")
+
+    async def __aexit__(self, _type, error, _traceback) -> None:
+        failed = []
+        for step in (self._stop_jobs, self._end_sessions, self._drop_schema):
+            try:
+                await asyncio.wait_for(step(), self.cleanup_timeout)
+            except Exception as e:
+                failed.append(f"{step.__name__}: {e!r}")
+        if not failed:
+            return
+        message = f"race cleanup failed: {failed}"
+        if error is None:
+            raise AssertionError(message)
+        error.add_note(message)
+
+
+async def _once(sql: str, *args):
+    """One statement on a connection of its own, so a broken session cannot stop it."""
+    conn = await asyncpg.connect(_url())
+    try:
+        return await conn.fetchval(sql, *args)
+    finally:
+        await conn.close()
 
 
 def _lock_practice(r: Race) -> str:
@@ -1006,6 +1083,66 @@ async def test_race_withdrawal_against_a_hand_edit_that_adds_a_file(monkeypatch)
         row = await slot_row(r.setup, r.w.slot_nib)
         assert (row["status"], row["uploaded_file_id"]) == ("uploaded", doc)
         assert len(await rows(r.setup, "withdrawn")) == 1
+
+
+# ----------------------------------------------------------------------------- the race helper itself
+
+
+async def _schema_exists(name: str) -> bool:
+    return await _once("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)", name)
+
+
+@pytest.mark.asyncio
+async def test_race_helper_a_build_that_stops_half_way_leaves_nothing(monkeypatch) -> None:
+    opened, real = [], asyncpg.connect
+
+    async def connect(*args, **kwargs):
+        opened.append(await real(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(asyncpg, "connect", connect)
+    monkeypatch.setitem(globals(), "CHAIN", (*CHAIN, "zz_no_such_file.sql"))
+    r = Race(monkeypatch)
+    with pytest.raises(FileNotFoundError, match="zz_no_such_file"):
+        async with r:
+            pass
+    assert opened and all(c.is_closed() for c in opened)
+    assert not await _schema_exists(r.schema)
+
+
+@pytest.mark.asyncio
+async def test_race_helper_a_job_that_never_ends_fails_and_the_schema_goes(monkeypatch) -> None:
+    async with Race(monkeypatch) as r:
+        r.job_timeout = 1.0
+
+        async def job(conn):
+            async with conn.transaction():
+                await conn.execute(_lock_practice(r))
+                await asyncio.sleep(3600)
+
+        with pytest.raises(AssertionError, match="still running after 1.0 s"):
+            await asyncio.wait_for(r.run(_lock_practice(r), job), 10)
+    assert all(c.is_closed() for c in [r.setup, *r.conns])
+    assert not await _schema_exists(r.schema)
+
+
+@pytest.mark.asyncio
+async def test_race_helper_a_failed_cleanup_step_hides_nothing_and_stops_nothing(
+    monkeypatch,
+) -> None:
+    async def boom() -> None:
+        raise RuntimeError("forced")
+
+    r = Race(monkeypatch)
+    with pytest.raises(KeyError, match="own error"):
+        async with r:
+            r._stop_jobs = boom
+            raise KeyError("own error")
+    assert not await _schema_exists(r.schema)
+    with pytest.raises(AssertionError, match="race cleanup failed"):
+        async with r:
+            r._stop_jobs = boom
+    assert not await _schema_exists(r.schema)
 
 
 # ----------------------------------------------------------------------------- the read keeps its old keys
