@@ -104,9 +104,10 @@ async def test_claim_excludes_six_retired_types_before_increment(monkeypatch):
     conn = AsyncMock()
     conn.fetchrow.return_value = None
     await outbox_consumer._claim_one(conn, max_attempts=5, exclude_ids=[])
-    sql, maximum, ids, retired = conn.fetchrow.await_args.args
+    sql, maximum, ids, retired, schedule = conn.fetchrow.await_args.args
     assert "AND NOT (c.job_type = ANY($3::text[]))" in sql
     assert maximum == 5 and ids == [] and retired == []
+    assert schedule == list(outbox_consumer.RETRY_SCHEDULE_SECONDS)
 
     monkeypatch.setattr(
         outbox_consumer,
@@ -115,7 +116,7 @@ async def test_claim_excludes_six_retired_types_before_increment(monkeypatch):
     )
     conn.fetchrow.reset_mock()
     await outbox_consumer._claim_one(conn, max_attempts=5, exclude_ids=[])
-    sql, maximum, ids, retired = conn.fetchrow.await_args.args
+    sql, maximum, ids, retired, schedule = conn.fetchrow.await_args.args
     assert "AND NOT (c.job_type = ANY($3::text[]))" in sql
     assert maximum == 5 and ids == []
     assert set(retired) == {"synthetic_retired_tg_a", "synthetic_retired_tg_b"}
