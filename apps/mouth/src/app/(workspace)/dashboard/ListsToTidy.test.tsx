@@ -1049,6 +1049,7 @@ describe("Set period: keys, focus and lifetime", () => {
     ui();
     await openSet();
     await company();
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
@@ -1058,6 +1059,7 @@ describe("Set period: keys, focus and lifetime", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
+    await settle();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Escape" });
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
@@ -1067,6 +1069,7 @@ describe("Set period: keys, focus and lifetime", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
+    await settle();
     fireEvent.click(save());
     await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
     fireEvent.keyDown(screen.getByRole("form"), { key: "Escape" });
