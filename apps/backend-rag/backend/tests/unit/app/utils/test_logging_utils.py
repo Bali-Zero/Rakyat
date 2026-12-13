@@ -66,6 +66,25 @@ class TestSanitizeLogPath:
             assert sanitized == "/api/auth/verify-magic/[REDACTED]"
             assert raw_token not in sanitized
 
+    def test_redacts_unsubscribe_token_to_one_value(self):
+        redacted = "/api/funnel_email/unsubscribe/[REDACTED]"
+        for token in ("x" * 28, "y" * 28):
+            assert sanitize_log_path(f"/api/funnel_email/unsubscribe/{token}") == redacted
+
+        for token in ("x" * 28,):
+            for path in (
+                f"/API/Funnel_Email/Unsubscribe/{token}",
+                f"//api//funnel_email//unsubscribe//{token}",
+                f"/api/funnel_email/unsubscribe%2F{token}",
+            ):
+                sanitized = sanitize_log_path(path)
+                assert sanitized == redacted
+                assert token not in sanitized
+
+    def test_unsubscribe_rule_leaves_other_paths_alone(self):
+        for path in ("/api/funnel_email/fire-due", "/api/visa/clock/email"):
+            assert sanitize_log_path(path) == path
+
 
 class TestSanitizeForLog:
     """CWE-117 log injection: a value logged verbatim lets whoever controls

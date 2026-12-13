@@ -502,3 +502,57 @@ class TestFunnelEmailUnsubscribeIsPublic:
         assert resp.status_code == 200
         assert "Unsubscribed" in resp.text
         assert client.post("/api/funnel_email/fire-due").status_code == 401
+
+    def _client(self, monkeypatch, count):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from backend.app.dependencies import get_database_pool
+        from backend.app.routers import funnel_email
+        from backend.middleware.hybrid_auth import HybridAuthMiddleware
+
+        class _FakeRepo:
+            def __init__(self, pool):
+                pass
+
+            async def unsubscribe_by_token(self, token):
+                return count
+
+        monkeypatch.setattr(funnel_email, "EmailSubscriptionRepository", _FakeRepo)
+        app = FastAPI()
+        app.include_router(funnel_email.router)
+        app.dependency_overrides[get_database_pool] = lambda: object()
+        app.add_middleware(HybridAuthMiddleware)
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_known_and_unknown_token_get_byte_identical_pages(self, monkeypatch):
+        hit = self._client(monkeypatch, 1).get(self.PATH)
+        miss = self._client(monkeypatch, 0).get(self.PATH)
+        assert hit.status_code == miss.status_code == 200
+        assert hit.content == miss.content
+
+    def test_token_is_not_logged_and_endpoint_is_redacted(self, monkeypatch, caplog):
+        import logging
+
+        redacted = "/api/funnel_email/unsubscribe/[REDACTED]"
+        client = self._client(monkeypatch, 1)
+        with caplog.at_level(logging.INFO, logger="backend.middleware.hybrid_auth"):
+            assert client.get(self.PATH).status_code == 200
+        accessed = [r for r in caplog.records if r.getMessage() == "Public endpoint accessed"]
+        assert accessed
+        assert all(getattr(r, "endpoint", None) == redacted for r in accessed)
+        for record in caplog.records:
+            assert self.TOKEN not in record.getMessage()
+            assert self.TOKEN not in str(getattr(record, "endpoint", ""))
+
+    def test_two_tokens_share_one_metric_label(self, monkeypatch):
+        from backend.app.metrics import public_endpoint_access_total
+
+        child = public_endpoint_access_total.labels(
+            endpoint="/api/funnel_email/unsubscribe/[REDACTED]", method="GET"
+        )
+        before = child._value.get()
+        client = self._client(monkeypatch, 0)
+        for token in ("x" * 28, "y" * 28):
+            assert client.get(f"/api/funnel_email/unsubscribe/{token}").status_code == 200
+        assert child._value.get() == before + 2
