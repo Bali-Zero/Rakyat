@@ -474,6 +474,8 @@ class TestGetThreadsAssignedTo:
         count, fetch = await self._run(manager, mock_db, ThreadFilter(assigned_to="__unassigned__"))
         assert "t.assigned_to IS NULL" in count[0]
         assert "t.assigned_to = $" not in count[0]
+        assert "t.assigned_to IS NULL" in fetch[0]
+        assert "t.assigned_to = $" not in fetch[0]
         assert "__unassigned__" not in count[1:]
         assert "__unassigned__" not in fetch[1:]
 
