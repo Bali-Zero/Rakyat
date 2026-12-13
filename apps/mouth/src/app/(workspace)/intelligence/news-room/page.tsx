@@ -345,6 +345,21 @@ export default function NewsRoomPage() {
   };
 
   const handlePublish = async (item: StagingItem) => {
+    // An article is published once. The item handed in can be the preview's
+    // stale snapshot, so check both it and the live list entry: a card queued
+    // since the list was fetched must not be sent again from this page.
+    const liveItem = items.find((i) => i.id === item.id);
+    if (
+      isQueuedOrPublished(item) ||
+      (liveItem && isQueuedOrPublished(liveItem))
+    ) {
+      toast.error(
+        "Already queued",
+        "This article is already queued or published.",
+      );
+      return;
+    }
+
     const position = getPosition(item.id);
     if (!position) {
       toast.error(
@@ -407,6 +422,9 @@ export default function NewsRoomPage() {
           i.id === item.id ? { ...i, status: "publication_pending" } : i,
         ),
       );
+      // The preview holds a stale copy of the item; close it so the article
+      // just queued is not offered Publish again from the dialog.
+      setPreviewItem(null);
     } catch (error) {
       logger.error(
         "Failed to publish item",
@@ -428,6 +446,17 @@ export default function NewsRoomPage() {
       });
     }
   };
+
+  // previewItem is a snapshot taken when the dialog opened; the publication
+  // state is read from the live list so an article queued or published since
+  // is never offered Publish again. Fall back to the snapshot's own status
+  // when the item is not in the list.
+  const previewLiveItem = previewItem
+    ? (items.find((i) => i.id === previewItem.id) ?? previewItem)
+    : null;
+  const previewIsQueued = previewLiveItem
+    ? isQueuedOrPublished(previewLiveItem)
+    : false;
 
   if (loading) {
     return (
@@ -1038,44 +1067,46 @@ export default function NewsRoomPage() {
             </div>
           )}
           <div className="flex gap-2 mt-6">
-            <Select
-              value={previewItem ? getPosition(previewItem.id) : undefined}
-              onValueChange={(value) =>
-                previewItem &&
-                setPublishPosition((prev) => ({
-                  ...prev,
-                  [previewItem.id]: value as PublishPosition,
-                }))
-              }
-            >
-              <SelectTrigger
-                className="w-[160px] rounded-xl"
-                style={{
-                  background: "var(--surface-raised)",
-                  borderColor: "var(--bz-border)",
-                  color: "var(--bz-text-2)",
-                }}
+            {!previewIsQueued && (
+              <Select
+                value={previewItem ? getPosition(previewItem.id) : undefined}
+                onValueChange={(value) =>
+                  previewItem &&
+                  setPublishPosition((prev) => ({
+                    ...prev,
+                    [previewItem.id]: value as PublishPosition,
+                  }))
+                }
               >
-                <MapPin
-                  className="w-3 h-3 mr-1 shrink-0"
-                  style={{ color: "var(--bz-text-3)" }}
-                />
-                <SelectValue placeholder="Choose position" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="latest">Latest</SelectItem>
-                <SelectItem value="hero_main">Hero Main</SelectItem>
-                <SelectItem value="hero_2">Hero 2</SelectItem>
-                <SelectItem value="hero_3">Hero 3</SelectItem>
-                <SelectItem value="hero_4">Hero 4</SelectItem>
-                <SelectItem value="hero_5">Hero 5</SelectItem>
-                <SelectItem value="insight_1">Insight 1</SelectItem>
-                <SelectItem value="insight_2">Insight 2</SelectItem>
-                <SelectItem value="insight_3">Insight 3</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  className="w-[160px] rounded-xl"
+                  style={{
+                    background: "var(--surface-raised)",
+                    borderColor: "var(--bz-border)",
+                    color: "var(--bz-text-2)",
+                  }}
+                >
+                  <MapPin
+                    className="w-3 h-3 mr-1 shrink-0"
+                    style={{ color: "var(--bz-text-3)" }}
+                  />
+                  <SelectValue placeholder="Choose position" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="latest">Latest</SelectItem>
+                  <SelectItem value="hero_main">Hero Main</SelectItem>
+                  <SelectItem value="hero_2">Hero 2</SelectItem>
+                  <SelectItem value="hero_3">Hero 3</SelectItem>
+                  <SelectItem value="hero_4">Hero 4</SelectItem>
+                  <SelectItem value="hero_5">Hero 5</SelectItem>
+                  <SelectItem value="insight_1">Insight 1</SelectItem>
+                  <SelectItem value="insight_2">Insight 2</SelectItem>
+                  <SelectItem value="insight_3">Insight 3</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <button
-              className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-[12px] font-semibold transition-all"
+              className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-[12px] font-semibold transition-all disabled:opacity-50"
               style={{
                 background:
                   "color-mix(in srgb, var(--bz-accent) 12%, transparent)",
@@ -1087,11 +1118,19 @@ export default function NewsRoomPage() {
               disabled={
                 previewItem
                   ? publishingIds.has(previewItem.id) ||
-                    !getPosition(previewItem.id)
+                    !getPosition(previewItem.id) ||
+                    previewIsQueued
                   : true
               }
             >
-              {previewItem && publishingIds.has(previewItem.id) ? (
+              {previewIsQueued ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  {previewLiveItem?.status === "published"
+                    ? "Published"
+                    : "Queued"}
+                </>
+              ) : previewItem && publishingIds.has(previewItem.id) ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Publishing...
