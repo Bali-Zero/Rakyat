@@ -17,11 +17,11 @@ _DATA = Path(__file__).resolve().parents[3] / "data" / _PRICING_FILENAME
 
 # sha256 of format_for_llm_context(key) taken BEFORE the change.
 _PINNED = {
-    "visa": "c5de27480424f95037ca3c706decac57f19d717f606d82783ed5a30fc52f8922",
-    "kitas": "096293b42335293dc87d0502f43c14384e713612bd8629e52c9aed84ae9c95d5",
-    "business": "fb631da701dfc5b3ccc61027057ef4eb86fc62956b9ced3d507dddcce4b6cf4e",
-    "tax": "69472699ecca4c814bf86330b8edb59e6743e55ffdb8f9ab2532bf015cf7a9d3",
-    "other": "86da308ad0bbda6d923bc42367efb516daa9738206d91165ac8a67ac530bc7fb",
+    "visa": "c5de27480424f95037ca3c706decac57f19d717f606d82783ed5a30fc52f8922",  # pragma: allowlist secret
+    "kitas": "096293b42335293dc87d0502f43c14384e713612bd8629e52c9aed84ae9c95d5",  # pragma: allowlist secret
+    "business": "fb631da701dfc5b3ccc61027057ef4eb86fc62956b9ced3d507dddcce4b6cf4e",  # pragma: allowlist secret
+    "tax": "69472699ecca4c814bf86330b8edb59e6743e55ffdb8f9ab2532bf015cf7a9d3",  # pragma: allowlist secret
+    "other": "86da308ad0bbda6d923bc42367efb516daa9738206d91165ac8a67ac530bc7fb",  # pragma: allowlist secret
 }
 
 
