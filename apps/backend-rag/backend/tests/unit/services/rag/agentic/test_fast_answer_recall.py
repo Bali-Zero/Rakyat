@@ -3,7 +3,7 @@
 import json
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -194,3 +194,54 @@ async def test_other_questions_still_receive_document_evidence(monkeypatch, quer
     vector.assert_awaited_once_with(query=query)
     assert "DOCUMENTS:\nExternal evidence" in completion.await_args.args[0]
     assert "vector_search" in result.tools_called
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("generated", "reason"),
+    [
+        ("UNKNOWN", "unknown"),
+        ("The selected code is 12345", "format"),
+        ("54321", "absent"),
+        ("12345", None),
+    ],
+)
+async def test_recap_provenance_and_content_free_diagnostics(monkeypatch, generated, reason):
+    visible = [
+        {"role": "user", "content": "Riassumi il mio progetto attuale."},
+        {
+            "role": "assistant",
+            "content": "Attività del progetto\nCodice KBLI: 12345\nDati che hai fornito tu. I documenti esterni non li confermano.",
+        },
+        {"role": "user", "content": "What is a tourist levy?"},
+        {"role": "assistant", "content": "Separate discussion."},
+    ]
+    complete = AsyncMock(return_value=generated)
+    vector = AsyncMock()
+    monkeypatch.setattr(fa.settings, "fast_answer_enabled", True)
+    monkeypatch.setattr(fa, "_backoff_until", 0.0)
+    monkeypatch.setattr(fa, "complete_async", complete)
+    log = MagicMock()
+    monkeypatch.setattr(fa, "logger", log)
+    result = await fa.try_fast_answer(
+        query="What is the latest KBLI code we chose? Only the number.",
+        conversation_history=visible,
+        vector_tool=SimpleNamespace(execute=vector),
+        start_time=time.time(),
+    )
+    vector.assert_not_awaited()
+    complete.assert_awaited_once()
+    instruction, data = complete.await_args.args[0].rsplit("\n\n", 1)
+    assert json.loads(data)["transcript"] == visible
+    assert "Attribution can follow the list" in instruction
+    assert "does not negate the chat record" in instruction
+    assert "only suggested" in instruction and "withdrawn" in instruction
+    assert result.tools_called == [] and result.sources == []
+    if reason:
+        log.info.assert_called_once_with("Transcript clarification reason=%s", reason)
+        assert result.answer == result.clarification_question == "Which KBLI code did you select?"
+        assert result.is_ambiguous
+    else:
+        log.info.assert_not_called()
+        assert result.answer == generated
+        assert not result.is_ambiguous
