@@ -575,7 +575,8 @@ def _iter_service_entries(
 # ``format_for_llm_context`` callers speak the ``get_pricing`` vocabulary, not the section
 # keys: map it onto the sections (``all`` / ``None`` print every section).
 _LLM_CONTEXT_SECTION_ALIASES: dict[str | None, frozenset[str]] = {
-    "business_setup": frozenset({"business"}),
+    # get_pricing("business_setup") serves get_business_prices(): company, consultant, other_process.
+    "business_setup": frozenset({"business", "other"}),
     "tax_consulting": frozenset({"tax", "compliance"}),
     # get_pricing("legal") serves get_business_prices(): company, consultant, other_process.
     "legal": frozenset({"business", "other"}),

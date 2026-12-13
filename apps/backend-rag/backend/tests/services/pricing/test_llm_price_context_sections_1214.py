@@ -69,7 +69,7 @@ def test_everything_view_still_carries_each_pinned_section(
     ("key", "headings"),
     [
         ("all", None),
-        ("business_setup", ["## COMPANY & CONSULTANT SERVICES"]),
+        ("business_setup", ["## COMPANY & CONSULTANT SERVICES", "## OTHER SERVICES"]),
         ("tax_consulting", ["## TAX & ACCOUNTING", "## COMPLIANCE RETAINERS"]),
         ("legal", ["## COMPANY & CONSULTANT SERVICES", "## OTHER SERVICES"]),
     ],
@@ -91,13 +91,15 @@ def test_caller_keys_print_priced_sections(
 
 
 def test_caller_keys_reuse_the_section_key_output(service: PricingService) -> None:
-    assert service.format_for_llm_context("business_setup") == service.format_for_llm_context(
-        "business"
-    )
-    legal = service.format_for_llm_context("legal")
-    assert _section(legal, "## OTHER SERVICES") == _section(
-        service.format_for_llm_context("other"), "## OTHER SERVICES"
-    )
+    # business_setup and legal both serve get_business_prices(): company, consultant, other.
+    for key in ("business_setup", "legal"):
+        text = service.format_for_llm_context(key)
+        assert _section(text, "## COMPANY & CONSULTANT SERVICES") == _section(
+            service.format_for_llm_context("business"), "## COMPANY & CONSULTANT SERVICES"
+        )
+        assert _section(text, "## OTHER SERVICES") == _section(
+            service.format_for_llm_context("other"), "## OTHER SERVICES"
+        )
 
 
 def test_compliance_retainers_reach_the_context(service: PricingService, official: dict) -> None:
