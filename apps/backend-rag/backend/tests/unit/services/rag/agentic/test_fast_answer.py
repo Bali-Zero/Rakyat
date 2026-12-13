@@ -211,6 +211,47 @@ async def test_pricing_block_uses_expected_service_type(monkeypatch, query, serv
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How much does Bali Zero charge for an investor KITAS?",
+        "What is the retribusi tariff for a market kiosk?",
+    ],
+)
+async def test_every_prompt_carries_the_all_inclusive_price_rule(monkeypatch, query) -> None:
+    pricing = SimpleNamespace(execute=AsyncMock(return_value="Synthetic pricing"))
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
+    complete = AsyncMock(return_value=SimpleNamespace(text="Synthetic answer"))
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+
+    result = await fast_answer.try_fast_answer(
+        query=query,
+        conversation_history=None,
+        vector_tool=_vector(),
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    rules = complete.await_args.args[0].split("DOCUMENTS:\n")[0]
+    assert "Bali Zero quotes ONE all-inclusive price." in rules
+    assert "never state, list or cite a government fee, PNBP, levy or retribusi figure" in rules
+    assert "never split the price into a government part and a Bali Zero part" in rules
+    assert "in place of a price the PRICING block does not list" in rules
+
+
+def test_the_price_rule_leaves_a_government_tariff_question_a_legal_one() -> None:
+    rules = fast_answer._RULES.format(today="2026-01-01")
+    price_rule = next(line for line in rules.splitlines() if "ONE all-inclusive price" in line)
+    tariff_rule = next(line for line in rules.splitlines() if "government tariff itself" in line)
+
+    assert price_rule.startswith("- ") and tariff_rule.startswith("- ")
+    assert "When the question asks what a service costs" in price_rule
+    assert "is a legal question: answer it from the DOCUMENTS" in tariff_rule
+    assert "with no Bali Zero price beside the figure" in tariff_rule
+    assert rules.index(price_rule) < rules.index(tariff_rule)
+
+
+@pytest.mark.asyncio
 async def test_pricing_failure_drops_only_pricing_block(monkeypatch) -> None:
     pricing = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("synthetic")))
     monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
