@@ -17,7 +17,7 @@ from qdrant_client import QdrantClient, models
 from backend.app.core.config import settings
 from backend.services.rag import lex_served, lex_v1
 from backend.services.rag.agentic import lex_scope
-from backend.services.rag.agentic.tools import VectorSearchTool
+from backend.services.rag.agentic.tools import AVAILABLE_COLLECTIONS, VectorSearchTool
 from backend.services.rag.voyage_public import BASE_URL, DIMENSIONS
 from backend.services.rag.voyage_shadow import LegalSparseV1
 
@@ -1562,3 +1562,90 @@ async def test_share_serves_one_lex_row_after_the_list_when_no_legal_position_ex
     assert served == [
         "legal_lex_v1 served mode=on scope=share hits=2 dropped=0 lead=0 kept=1 fallback=none slots=0"
     ]
+
+
+# --- upstream failure under `share`: an empty list after a failed collection is an outage ---
+
+
+def failing_retriever(by_collection, failing, error):
+    stub = MagicMock()
+
+    async def search(query, user_level, limit, collection_override):
+        if collection_override in failing:
+            raise error
+        return {"results": deepcopy(by_collection.get(collection_override, []))}
+
+    stub.hybrid_search_with_reranking = AsyncMock(side_effect=search)
+    return stub
+
+
+async def share_failing_run(monkeypatch, retr):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "on")
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    install(monkeypatch, Spy([lex_hit("UU-1-2099", "lex one", 0.51)]))
+    return await run(VectorSearchTool(retr))
+
+
+async def test_share_all_collections_failing_returns_no_source_and_names_the_outage(
+    monkeypatch, lex_on, caplog
+):
+    retr = failing_retriever({}, set(AVAILABLE_COLLECTIONS), AttributeError("no search"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=1 dropped=0 lead=0 kept=0 "
+        "fallback=upstream_error slots=0"
+    ]
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert errors == [
+        f"vector search degraded: all {len(AVAILABLE_COLLECTIONS)} legacy collections failed"
+    ]
+
+
+async def test_share_one_failing_and_the_rest_empty_returns_no_source(monkeypatch, lex_on, caplog):
+    retr = failing_retriever({}, {"tax_genius"}, RuntimeError("down"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=upstream_error" in served[0]
+    assert [r for r in caplog.records if r.levelno == logging.ERROR] == []
+
+
+async def test_share_no_failure_and_an_empty_list_still_serves_the_lex_row(
+    monkeypatch, lex_on, caplog
+):
+    retr = failing_retriever({}, set(), RuntimeError("unused"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert sources(got) == [("lex one", "legal_lex_v1")]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=1 dropped=0 lead=1 kept=1 "
+        "fallback=none slots=0"
+    ]
+
+
+async def test_share_one_failing_with_rows_from_the_others_keeps_the_lex_row(
+    monkeypatch, lex_on, caplog
+):
+    world = {"visa_oracle": [legal("visa v1", 0.99, document_id="V1")]}
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(
+            monkeypatch, failing_retriever(world, {"tax_genius"}, RuntimeError("down"))
+        )
+    assert sources(got) == [("visa v1", "visa_oracle"), ("lex one", "legal_lex_v1")]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=none" in served[0]
+
+
+async def test_share_a_timeout_counts_as_a_failure_like_an_exception(monkeypatch, lex_on, caplog):
+    retr = failing_retriever({}, {"tax_genius"}, asyncio.TimeoutError())
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=upstream_error" in served[0]
