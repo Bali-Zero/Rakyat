@@ -435,3 +435,69 @@ async def test_slow_cleanup_never_delays_primary_evidence(monkeypatch):
         await asyncio.wait_for(work, 1)
         await asyncio.wait_for(slots.acquire(), 1)
         slots.release()
+
+
+async def test_a_company_keyword_does_not_veto_prior_visa_evidence():
+    q = "E per l'azienda che mi vuole assumere, quali carte ci vogliono?"
+    orch = FakeOrchestrator()
+    calls = []
+
+    async def search(**kw):
+        calls.append((kw["collection_override"], kw["query"]))
+        return {"results": [{"text": f"Source from {kw['collection_override']}", "score": 0.7}]}
+
+    orch.core.retriever.hybrid_search = search
+    req = request(q, pair("Quali documenti servono per il KITAS di lavoro?", "Partiamo dai tuoi."))
+    baseline, _ = await build(req, orch, None)
+    original_calls = list(calls)
+    calls.clear()
+    client = model(dict(PLAN, tools=["visa_oracle"]))
+    data, ctx = await build(req, orch, client)
+    client.chat_async.assert_awaited_once()
+    assert ("visa_oracle", "KITAS work documents employer sponsor") in calls
+    assert all(call in calls for call in original_calls)
+    assert data["evidence_inputs"]["domain"] == "company"
+    assert data["chunks"][: len(baseline["chunks"])] == baseline["chunks"]
+    assert "Source from visa_oracle" in ctx
+    assert data["pricing_block"] is None
+
+
+async def test_an_indirect_tax_question_can_keep_the_property_under_discussion():
+    q = "E le tasse a carico di chi sono?"
+    req = request(q, pair("Vorrei valutare Hak Pakai", "Che cosa vuoi controllare?"))
+    orch = FakeOrchestrator()
+    client = model(
+        {"subject": "Hak Pakai", "tools": ["curated"], "terms": ["tax", "land", "obligations"]}
+    )
+    orch.core.curated_qa_grounding_block = AsyncMock(side_effect=["", "Property tax evidence"])
+    data, ctx = await build(req, orch, client)
+    client.chat_async.assert_awaited_once()
+    assert data["evidence_inputs"]["domain"] == "tax"
+    assert "Property tax evidence" in ctx
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "What is needed for a stay permit?",
+        "Quali tasse si pagano per una PT PMA?",
+        "Quanto costa avviare una società?",
+        "KBLI per una società",
+    ],
+)
+async def test_no_extra_lookup_when_the_topic_agrees_or_the_question_has_its_own_target(q):
+    client = model()
+    await build(request(q), FakeOrchestrator(), client)
+    client.chat_async.assert_not_awaited()
+
+
+async def test_independent_topic_switch_and_sensitive_history_keep_the_primary_package():
+    q = "Cambio argomento. Come creo la mia società?"
+    baseline, _ = await build(request(q), FakeOrchestrator(), None)
+    client = model({})
+    selected, _ = await build(request(q), FakeOrchestrator(), client)
+    assert baseline == selected
+    client.chat_async.assert_awaited_once()
+    sensitive = HISTORY + pair("Reply via demo@example.invalid", "OK")
+    await build(request(q, sensitive), FakeOrchestrator(), client)
+    client.chat_async.assert_awaited_once()
