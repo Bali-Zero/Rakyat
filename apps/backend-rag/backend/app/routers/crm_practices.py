@@ -147,6 +147,7 @@ from backend.services.crm.practice_subject_company import (
     subject_of_practice,
 )
 from backend.services.crm.practice_type_match import match_terms
+from backend.services.crm.renewal_conflicts import renewal_document_checks
 from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.crm.service_link_openings import (
     counting_openings,
@@ -1687,6 +1688,9 @@ async def get_renewal_review(
     through = today + timedelta(days=29)
     async with db_pool.acquire() as conn:
         owners = await process_assignees(conn, current_user)
+        conflicts, undated = await renewal_document_checks(
+            conn, current_user, owners, today, through
+        )
         params = [today, through, sorted(TEAM_ROLES)]
         query = f"""
             SELECT p.id AS practice_id, p.next_renewal_date, p.expiry_date,
@@ -1708,7 +1712,13 @@ async def get_renewal_review(
         """
         query += assignment_clause(owners, params)
         rows = await conn.fetch(query + " ORDER BY p.next_renewal_date, p.id", *params)
-    return {"today": today, "through": through, "rows": [dict(row) for row in rows]}
+    return {
+        "today": today,
+        "through": through,
+        "rows": [dict(row) for row in rows],
+        "document_conflicts": conflicts,
+        "undated_permits": undated,
+    }
 
 
 @router.get("/renewals/upcoming")

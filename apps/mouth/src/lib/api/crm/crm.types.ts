@@ -1,4 +1,19 @@
 export interface RenewalReview {
+  /** Optional during a rolling deployment of the review endpoint. */
+  undated_permits?: {
+    client_id: number;
+    client_name: string;
+    document_id: number;
+    added_on: string;
+  }[];
+  document_conflicts?: {
+    client_id: number;
+    holder: string;
+    permit_id: number;
+    permit_date: string;
+    visa_id: number;
+    profile_date: string;
+  }[];
   today: string;
   through: string;
   rows: {
