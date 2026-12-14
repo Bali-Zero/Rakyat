@@ -50,6 +50,7 @@ import { formatIDR } from "@balizero/core/utils";
 import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
 import { accountingMessage } from "./_components/accountingMessages";
+import { CASH_BOOK_LIMIT } from "./_components/listLimits";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
   accountingApi,
@@ -287,7 +288,7 @@ function AccountingWorkspace({
               ? { periodStart: OCTOBER.start, periodEnd: OCTOBER.end }
               : undefined,
         ),
-        accountingApi.getCashout({ limit: 200, period }),
+        accountingApi.getCashout({ limit: CASH_BOOK_LIMIT, period }),
       ]);
       setSummary(s);
       setCashout(rows);
@@ -469,7 +470,14 @@ function AccountingWorkspace({
               <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading the cash book…
             </div>
           ) : (
-            <CashoutTable rows={cashout} />
+            <>
+              <CashoutTable rows={cashout} />
+              {cashout.length >= CASH_BOOK_LIMIT && (
+                <p data-testid="cashout-cut" className="-mt-3 text-sm text-[var(--bz-text-2)]">
+                  {`Showing the newest ${CASH_BOOK_LIMIT} rows. Older rows may not be listed here, but the totals above count them. Export to Sheets has every row.`}
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
