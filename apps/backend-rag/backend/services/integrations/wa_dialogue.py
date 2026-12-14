@@ -328,8 +328,65 @@ def _topic(user: str, assistant: str) -> str | None:
     return None
 
 
+# Search the Indonesian terminology used by the tax index, keeping the
+# customer's wording and language for generation and verification. This
+# lookup covers a new individual registration only, never an account action.
+_PERSONAL_REGISTRATION_SEARCH = (
+    "Pendaftaran Wajib Pajak orang pribadi melalui Coretax DJP apakah bisa secara online?"
+)
+_PERSONAL_APPLICATION = re.compile(
+    r"(?:"
+    r"(?:come (?:ottengo|(?:posso )?(?:richiedere|ottenere|registrare))|posso (?:richiedere|ottenere|registrare)) "
+    r"(?:il mio |un |il |l['’])?npwp personale"
+    r"|(?:how (?:do|can) i|can i) (?:register for|apply for|get) (?:an |my )?(?:individual|personal) npwp"
+    r"|(?:bagaimana (?:cara )?|(?:apakah )?bisa )(?:saya )?(?:daftar|mendaftar|buat) npwp (?:orang )?pribadi"
+    r")"
+)
+_ONLINE_ONLY = re.compile(
+    r"(?:(?:e )?(?:posso farlo|si può fare)|(?:and )?can i (?:do (?:it|that)|apply|register)|"
+    r"(?:apakah )?bisa (?:saya )?(?:daftar |mendaftar )?(?:secara )?) ?online"
+)
+_PERSONAL_TOPIC = re.compile(
+    r"\b(?:npwp (?:personale|(?:orang )?pribadi)|(?:individual|personal) npwp)\b", re.I
+)
+_ACCOUNT_OR_SWITCH = re.compile(
+    r"\b(?:oss|kbli|pma|pt|cv|company|corporate|business|societ\w*|aziend\w*|impresa|"
+    r"perusahaan|badan|yayasan|firma|fondazione|foundation|kitas|kitap|spt|"
+    r"password|login|log in|reset|activat\w*|attiva\w*|aktivasi|access\w*|akses|account|akun|"
+    r"aggiorna\w*|update\w*|modific\w*|variazion\w*|hapus\w*|perubahan|recuper\w*|"
+    r"deactivat\w*|disattiv\w*|cancell\w*|chiusura|chiud\w*|cancel\w*|close|closure|"
+    r"renew\w*|rinnov\w*|move on|switch|cambio argomento|ora parliamo|berubah|"
+    r"filing|declar\w*|dichiar\w*|pagament\w*|payment\w*|bayar\w*|"
+    r"già|already|existing|sudah|passiamo|invece|instead|beralih|ganti topik)\b",
+    re.I,
+)
+
+
+def individual_registration_online(query: str, history: list[dict[str, str]]) -> bool:
+    """An explicit individual application and online channel must both be user supplied."""
+    phrase = _phrase(query)
+    if not phrase.endswith(" online"):
+        return False
+    before_channel = phrase.removesuffix(" online").removesuffix(" secara")
+    if _PERSONAL_APPLICATION.fullmatch(before_channel):
+        return True
+    if not _ONLINE_ONLY.fullmatch(phrase):
+        return False
+    pair = _pair(history)
+    if not pair or not _PERSONAL_APPLICATION.fullmatch(_phrase(pair[0])):
+        return False
+    reply = pair[1]
+    return bool(
+        _PERSONAL_TOPIC.search(reply)
+        and not _ACCOUNT_OR_SWITCH.search(reply)
+        and not _negative(reply)
+    )
+
+
 def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
     """Use an agreed subject for retrieval while preserving the original turn."""
+    if individual_registration_online(query, history):
+        return _PERSONAL_REGISTRATION_SEARCH
     intent = _INTENTS.get(_phrase(query))
     if not intent or intent[1] == 0 or has_pricing_intent(query):
         return query
