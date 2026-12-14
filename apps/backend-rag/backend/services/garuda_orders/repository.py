@@ -493,8 +493,19 @@ class GarudaOrderRepository:
                         journal_event_id=event_id,
                         job_type="checkout_ready_email",
                     )
-            checkout_url = checkout.checkout_url
-            final_state = OrderState.AWAITING_PAYMENT.value
+                    checkout_url = checkout.checkout_url
+                    final_state = OrderState.AWAITING_PAYMENT.value
+                else:
+                    # A competing request advanced the order during the provider call.
+                    # Only the saved checkout can supply a link. Resume on the tracker.
+                    row = await conn.fetchrow(
+                        "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1",
+                        order_id,
+                    )
+                    if row is None:
+                        raise OrderNotFound(order_id)
+                    checkout_url = None
+                    final_state = row["state"]
         else:
             # Resume path: `order_id` was bound to a previously-reserved
             # idempotency key OR to a still-live order found by the
