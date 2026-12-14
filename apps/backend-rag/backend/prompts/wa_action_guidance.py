@@ -15,3 +15,14 @@ def action_guidance() -> str:
         "Keep important conditions and uncertainty. Finish with the next concrete step "
         "the reader can take, or one question about a missing detail."
     )
+
+
+def registration_guidance() -> str:
+    """Keep an individual registration separate from company and account procedures."""
+    return (
+        "\n\nThe question is about registering an individual taxpayer online. "
+        "Use the customer's language. Distinguish initial registration from access "
+        "to an existing account or a business filing. Do not assume nationality, "
+        "residency or possession of an NIK. If the process depends on an identifier, "
+        "ask only whether the customer has one. Never ask for its value."
+    )
