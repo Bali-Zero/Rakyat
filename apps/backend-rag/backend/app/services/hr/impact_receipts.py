@@ -21,6 +21,8 @@ AT = f"(CASE WHEN {_BANK} THEN {_DAY} AT TIME ZONE 'Asia/Makassar' ELSE i.paid_d
 # Migration 125 enforces one invoice per practice. Verify that shape before
 # using the shared legacy balance, even on a restore without the constraint.
 # A paid state, standing full confirmation and covered bill must agree.
+# Materialize invoice evidence once. Repeating the full audit inside each link
+# can consume the entire read budget on a dense cohort.
 RECEIPTS = f"""
 , bills AS (
  SELECT p.id AS practice,i.id AS invoice,i.created_at AS issued,{AT} AS paid,{_BANK} AS day_only,
@@ -46,7 +48,7 @@ RECEIPTS = f"""
 ), closing AS (
  SELECT DISTINCT ON (practice) * FROM changes WHERE closes AND NOT reversed
  ORDER BY practice,checked,id
-), evidence AS (
+), evidence AS MATERIALIZED (
  SELECT c.practice,i.invoice,c.checked,c.id,
         bool_and(coalesce(r.standing AND r.checked BETWEEN i.issued AND b.as_of
               AND jsonb_typeof(r.invoice_ids)='array'
@@ -116,15 +118,20 @@ _PAID = (
  FROM settled s JOIN scope p ON p.id=s.practice JOIN links l ON l.person=p.client_id
 ), first_purchase AS (
  SELECT DISTINCT ON (person) * FROM purchases ORDER BY person,paid,upper_at,checked,id
+), undone AS MATERIALIZED (
+ SELECT p.client_id,r.checked,u.confirmed_at
+ FROM changes r JOIN reconciliation_log u ON u.reversal_of_id=r.id
+ JOIN scope p ON p.id=r.practice CROSS JOIN bounds b
+ WHERE r.reversed AND r.closes AND p.code=$3
+   AND u.confirmed_at>=greatest(r.checked,b.lo) AND u.confirmed_at<b.hi
+), missing_clients AS MATERIALIZED (
+ SELECT p.client_id FROM gaps g JOIN scope p ON p.id=g.practice
 ), opportunities AS (
  SELECT l.person,l.link,l.matched,l.converted,f.stamp,f.paid,
-    (SELECT max(u.confirmed_at) FROM changes r
-      JOIN scope p ON p.id=r.practice
-      JOIN reconciliation_log u ON u.reversal_of_id=r.id
-      WHERE p.client_id=l.person AND p.code=$3 AND r.closes AND r.checked>=l.matched
-        AND u.confirmed_at>=greatest(r.checked,b.lo) AND u.confirmed_at<b.hi) AS reversed_at,
+    (SELECT max(u.confirmed_at) FROM undone u
+      WHERE u.client_id=l.person AND u.checked>=l.matched) AS reversed_at,
     CASE WHEN f.attributable THEN f.checked END AS settled,
-    EXISTS (SELECT FROM gaps g JOIN scope p ON p.id=g.practice WHERE p.client_id=l.person)
+    EXISTS (SELECT FROM missing_clients m WHERE m.client_id=l.person)
     OR EXISTS (SELECT FROM purchases x WHERE x.person=l.person
                 AND x.paid<=f.upper_at
                 AND (x.paid AT TIME ZONE 'Asia/Makassar')::date=(f.paid AT TIME ZONE 'Asia/Makassar')::date
