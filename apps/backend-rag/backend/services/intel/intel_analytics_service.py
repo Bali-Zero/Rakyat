@@ -244,10 +244,9 @@ class IntelAnalyticsService:
                             try:
                                 with open(file_path) as f:
                                     data = json.load(f)
+                                    stamp = "approved_at" if status == "approved" else "rejected_at"
                                     item_dt = _parse_iso_datetime(
-                                        data.get("approved_at")
-                                        or data.get("rejected_at")
-                                        or data.get("ingested_at"),
+                                        data.get(stamp) or data.get("ingested_at"),
                                     )
                                     if item_dt and item_dt.strftime("%Y-%m-%d") == date_str:
                                         daily["processed"] += 1

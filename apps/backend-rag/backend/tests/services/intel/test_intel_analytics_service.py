@@ -1,6 +1,9 @@
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
 
 from backend.services.intel.intel_analytics_service import IntelAnalyticsService
 
@@ -183,7 +186,19 @@ def test_get_intelligence_analytics_detection_type_breakdown(tmp_path: Path) -> 
     assert analytics["detection_type_breakdown"] == {"NEW": 2, "UPDATED": 1}
 
 
-def test_get_intelligence_analytics_reads_naive_stamps_as_utc(tmp_path: Path) -> None:
+@pytest.fixture
+def non_utc_machine_zone(monkeypatch: pytest.MonkeyPatch):
+    """Run the test as if the machine were in UTC+8, whatever the host zone is."""
+    monkeypatch.setenv("TZ", "Asia/Makassar")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_get_intelligence_analytics_reads_naive_stamps_as_utc(
+    tmp_path: Path, non_utc_machine_zone: None
+) -> None:
     from backend.services.intel.intel_analytics_service import _parse_iso_datetime
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -255,3 +270,37 @@ def test_get_intelligence_analytics_breakdown_leaves_out_published(tmp_path: Pat
     analytics = service.get_intelligence_analytics(days=7)
 
     assert analytics["detection_type_breakdown"] == {"NEW": 1, "UPDATED": 0}
+
+
+def test_get_intelligence_analytics_leaves_out_of_window_decisions_and_publications(
+    tmp_path: Path,
+) -> None:
+    now = datetime.now(timezone.utc)
+    old = (now - timedelta(days=30)).isoformat()
+    service = IntelAnalyticsService(FakeStagingService(tmp_path))  # type: ignore[arg-type]
+
+    _write_json(tmp_path / "visa" / "archived" / "rejected" / "v-old.json", {"rejected_at": old})
+    _write_json(tmp_path / "news" / "archived" / "published" / "n-old.json", {"published_at": old})
+    _write_json(tmp_path / "news" / "n-old-live.json", {"status": "published", "published_at": old})
+
+    analytics = service.get_intelligence_analytics(days=7)
+
+    assert analytics["summary"]["total_rejected"] == 0
+    assert analytics["summary"]["total_published"] == 0
+    assert analytics["summary"]["total_processed"] == 0
+
+
+def test_get_intelligence_analytics_trend_uses_the_stamp_of_the_folder(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    stale = (now - timedelta(days=3)).isoformat()
+    service = IntelAnalyticsService(FakeStagingService(tmp_path))  # type: ignore[arg-type]
+
+    _write_json(
+        tmp_path / "visa" / "archived" / "rejected" / "v-1.json",
+        {"approved_at": stale, "rejected_at": now.isoformat()},
+    )
+
+    trend = service.get_intelligence_analytics(days=7)["daily_trends"]
+
+    assert trend[-1]["rejected"] == 1
+    assert sum(day["rejected"] for day in trend) == 1
