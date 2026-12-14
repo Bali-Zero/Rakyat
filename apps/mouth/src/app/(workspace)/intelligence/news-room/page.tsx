@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from "react";
 import { intelligenceApi } from "@/lib/api/intelligence.api";
+import { detectionKind } from "@/lib/api/detection-kind";
 import type { PublishPosition, StagingItem } from "@/lib/api/intelligence.api";
 import {
   Select,
@@ -44,7 +45,7 @@ import { ArticleEditor } from "./components/ArticleEditor";
 import { CoverImageUploader } from "./components/CoverImageUploader";
 import { getArticlePalette } from "./article-palette";
 
-type FilterType = "all" | "NEW" | "UPDATED" | "critical";
+type FilterType = "all" | "NEW" | "UPDATED";
 
 const isQueuedOrPublished = (item: StagingItem) =>
   item.status === "published" ||
@@ -108,11 +109,12 @@ export default function NewsRoomPage() {
       );
     }
 
-    // Apply type filter
-    if (filterType === "critical") {
-      filtered = filtered.filter((item) => item.is_critical === true);
-    } else if (filterType !== "all") {
-      filtered = filtered.filter((item) => item.detection_type === filterType);
+    // Apply type filter — the backend sends "scraper_auto", not "NEW":
+    // only an exact "UPDATED" is an update, everything else is new.
+    if (filterType !== "all") {
+      filtered = filtered.filter(
+        (item) => detectionKind(item.detection_type) === filterType,
+      );
     }
 
     // Apply sorting
@@ -161,10 +163,7 @@ export default function NewsRoomPage() {
       logger.info(`Loaded ${res.count} news items`, {
         component: "NewsRoomPage",
         action: "load_news_success",
-        metadata: {
-          count: res.count,
-          criticalCount: res.items.filter((i) => i.is_critical).length,
-        },
+        metadata: { count: res.count },
       });
     } catch (error) {
       logger.error(
@@ -373,10 +372,20 @@ export default function NewsRoomPage() {
     setPreviewLoading(true);
     try {
       const fullItem = await intelligenceApi.getPreview(item.type, item.id);
+      // The preview route returns the raw staging JSON: source_url and
+      // item_id, no source or id. The id and type stay the ones the preview
+      // was fetched with (the file-name id the list and the backend routes
+      // use); only the source is mapped from the raw payload.
+      const raw = fullItem as Partial<StagingItem> & {
+        source_url?: string;
+        url?: string;
+        item_id?: string;
+      };
       setPreviewItem({
-        ...fullItem,
-        id: fullItem.id ?? item.id,
-        type: fullItem.type ?? item.type,
+        ...(raw as StagingItem),
+        id: item.id,
+        type: item.type,
+        source: raw.source ?? raw.source_url ?? raw.url ?? "",
       });
     } catch (error) {
       logger.error(
@@ -581,7 +590,6 @@ export default function NewsRoomPage() {
             <SelectItem value="all">All Types</SelectItem>
             <SelectItem value="NEW">New Only</SelectItem>
             <SelectItem value="UPDATED">Updated Only</SelectItem>
-            <SelectItem value="critical">Critical Only</SelectItem>
           </SelectContent>
         </Select>
 
@@ -1090,21 +1098,31 @@ export default function NewsRoomPage() {
                   </span>
                   <span>•</span>
                   <span style={{ color: "var(--bz-accent)" }}>
-                    {previewItem.detection_type}
+                    {detectionKind(previewItem.detection_type)}
                   </span>
                 </div>
               )}
             </DialogDescription>
           </DialogHeader>
-          {previewItem?.cover_image && (
-            <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
-              <img
-                src={previewItem.cover_image}
-                alt={previewItem.title}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          )}
+          {previewItem?.cover_image &&
+            (/^(https?:\/\/|data:)/i.test(previewItem.cover_image) ? (
+              <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
+                <img
+                  src={previewItem.cover_image}
+                  alt={previewItem.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              // An uploaded cover is a staging-relative path ('covers/<id>.jpg')
+              // with no serving route; it cannot be rendered here.
+              <p
+                className="text-[12px] mb-4"
+                style={{ color: "var(--bz-text-2)" }}
+              >
+                Cover uploaded (no preview in this dialog)
+              </p>
+            ))}
           {previewItem?.content && (
             <div
               className="prose prose-sm max-w-none mt-4"
