@@ -91,6 +91,12 @@ class FakeConn:
         return self.s["client"]
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
+        # One-shot fault injection: the first query naming the needle raises, the next works
+        # (the requeue runs the same attempts COUNT).
+        for needle in list(self.s["fail_once_on"]):
+            if needle in sql:
+                self.s["fail_once_on"].remove(needle)
+                raise ConnectionResetError("connection reset")
         if sql.lstrip().startswith("DELETE FROM welcome_email_queue"):
             if self.s["lose_claim"]:
                 return None
@@ -176,6 +182,7 @@ def _state(**over: Any) -> dict[str, Any]:
         "events": [],
         "paged": [],
         "raised": None,
+        "fail_once_on": [],  # SQL fragments whose first fetchval raises
     }
     base.update(over)
     return base
@@ -559,6 +566,58 @@ async def test_an_error_escaping_the_sender_is_not_requeued(
     assert state["raised"] is None
     assert stats == {"processed": 1, "sent": 0, "skipped": 0, "failed": 1}
     assert not _in_queue(state)  # nothing proves the mail did not go out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("needle", "assigned_to"),
+    [
+        ("FROM notification_alerts", None),  # the idempotency query
+        ("FROM team_members", "advisor@example.test"),  # the advisor lookup
+        ("COUNT(*)", None),  # the attempts COUNT before the audit row
+    ],
+)
+async def test_an_error_before_the_post_puts_the_welcome_back(
+    monkeypatch: pytest.MonkeyPatch, needle: str, assigned_to: str | None
+) -> None:
+    client = dict(CLIENT, assigned_to=assigned_to)
+    state = _state(client=client, fail_once_on=[needle])
+    _wire(monkeypatch, state, _answers(200, SENT_BODY))
+
+    stats = await _drain(state)
+
+    assert state["fail_once_on"] == []  # the fault was hit
+    assert state["raised"] is None, repr(state["raised"])
+    assert stats == {"processed": 1, "sent": 0, "skipped": 0, "failed": 1}
+    assert state["posts"] == 0
+    assert state["log"] == []  # no audit row
+    assert state["paged"] == []
+    assert _in_queue(state)  # nothing went out: the row is back
+
+    # The next tick finds the row and sends it.
+    stats = await _drain(state)
+    assert stats == {"processed": 1, "sent": 1, "skipped": 0, "failed": 0}
+    assert state["posts"] == 1
+
+
+@pytest.mark.asyncio
+async def test_an_error_after_the_post_stays_uncertain_and_is_not_requeued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    _wire(monkeypatch, state, _answers(200, SENT_BODY))
+
+    async def lost_result(*args: Any, **kwargs: Any) -> None:
+        raise ConnectionResetError("connection reset")
+
+    monkeypatch.setattr(welcome, "record_email_result", lost_result)
+
+    stats = await _drain(state)
+
+    assert state["raised"] is None, repr(state["raised"])
+    assert stats == {"processed": 1, "sent": 0, "skipped": 0, "failed": 1}
+    assert state["posts"] == 1  # the mail went out
+    assert not _in_queue(state)  # so no second one to the client
 
 
 # ── T4: no audit row, no POST ─────────────────────────────────────────────────

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -190,17 +191,18 @@ async def build_wa_package(
     # unbuildable("identity_domain") below, so prefetching curated-QA
     # evidence for it would spend an embedding + Qdrant search on hits the
     # builder can never use.
-    curated_qa_block = ""
+    curated_qa_block: Any = ""
     inputs = None
     if (
         match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
     ):
-        curated_qa_block = await orchestrator.core.curated_qa_grounding_block(
-            lookup,
-            {"domain": effective_domain(lookup, plan).value},
-        )
+        domain = effective_domain(lookup, plan).value
+        vetted = partial(orchestrator.core.curated_qa_grounding_block, lookup, {"domain": domain})
+        # The general gate is local. For a verified specialist query start
+        # the vetted lookup alongside the indexes and any optional plan.
+        curated_qa_block = vetted if style and domain != "general" else await vetted()
         if (
             style
             and lookup == request.query
