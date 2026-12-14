@@ -689,6 +689,8 @@ class _KitasRequest(NamedTuple):
             return True
         if self.kind == 1 and _SPONSOR_FILES.search(content):
             return True
+        if self.kind == 2 and _asks_filing_location(content):
+            return True
         # The employer checklist and timeline can name only the work
         # authorization. It cannot establish or change a permit by itself.
         return bool(
@@ -697,6 +699,37 @@ class _KitasRequest(NamedTuple):
             and re.search(r"\bRPTKA\b", content, re.I)
             and not _DIFFERENT_SCOPE.search(content)
         )
+
+
+def _asks_filing_location(content: str) -> bool:
+    """A timeline clarification may contrast filing locations without naming the permit."""
+    return bool(
+        "?" in content
+        and re.search(
+            r"\b(?:temp[oi]|processing time|timeline|how long|waktu proses|berapa lama)\b",
+            content,
+            re.I,
+        )
+        and re.search(r"\b(?:Indonesia|onshore)\b", content, re.I)
+        and re.search(
+            r"\b(?:estero|offshore|abroad|overseas|luar negeri|luar Indonesia)\b", content, re.I
+        )
+        and not re.search(r"\b(?:PT\s+PMA|NIB|NPWP|OSS|tax|fiscal\w*|pajak)\b", content, re.I)
+    )
+
+
+def _named_request(text: str) -> _KitasRequest | None:
+    """Combine a short task and a complete named service, in either order."""
+    phrase = _phrase(text)
+    if _WORK_CHECKLIST.fullmatch(phrase):
+        return _KitasRequest(1, "work")
+    first, _, rest = phrase.partition(" ")
+    head, _, last = phrase.rpartition(" ")
+    for label, subject in ((first, rest), (last, head)):
+        intent = _MORE.get(label)
+        if intent and (purpose := wa_kitas_quote.product(subject, _CHOICES)):
+            return _KitasRequest(intent[1], purpose)
+    return None
 
 
 def _active_request(history: list[dict[str, str]]) -> _KitasRequest | None:
@@ -734,8 +767,8 @@ def _active_request(history: list[dict[str, str]]) -> _KitasRequest | None:
             active = _KitasRequest(asked[1], selection)
         elif user in _REQUESTS:
             active = _KitasRequest(*_REQUESTS[user][1:])
-        elif _WORK_CHECKLIST.fullmatch(_phrase(user)):
-            active = _KitasRequest(1, "work")
+        elif named := _named_request(user):
+            active = named
         elif active and active.purpose == "work" and _role_question(user, history[: end - 2]):
             # The ledger stores the original fragment, never its resolved
             # search question. Apply exactly the same role check on replay.
@@ -829,7 +862,7 @@ _WORK_CHECKLIST = re.compile(
 _ROLE_QUESTIONS = (
     (
         re.compile(
-            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:e )?(?:quell[ie]|(?:i )?documenti|le carte) "
             r"(?:(?:del datore di lavoro|dell'azienda)|"
             r"che deve (?:procurarsi|preparare|fornire|presentare|raccogliere) "
             r"(?:chi mi assume|il datore di lavoro|l'azienda))"
@@ -838,21 +871,21 @@ _ROLE_QUESTIONS = (
     ),
     (
         re.compile(
-            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:e )?(?:quell[ie]|(?:i )?documenti|le carte) "
             r"(?:del lavoratore|del dipendente|che deve (?:preparare|fornire|presentare) il lavoratore)"
         ),
         "Quali documenti personali deve preparare il lavoratore per il KITAS di lavoro?",
     ),
     (
         re.compile(
-            r"(?:and )?(?:those|the ones|the documents) from "
+            r"(?:and )?(?:those|the ones|(?:the )?documents) from "
             r"(?:(?:my|the) employer|the company sponsoring me)"
         ),
         "Which documents must the employer provide for a work KITAS?",
     ),
     (
         re.compile(
-            r"(?:and )?(?:those|the ones|the documents) "
+            r"(?:and )?(?:those|the ones|(?:the )?documents) "
             r"from the (?:employee|worker)"
         ),
         "Which personal documents must the employee provide for a work KITAS?",
@@ -882,7 +915,7 @@ def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
     if not question:
         return None
     prior = _pair(history)
-    if not prior or not _WORK_CHECKLIST.fullmatch(_phrase(prior[0])):
+    if not prior or _named_request(prior[0]) != _KitasRequest(1, "work"):
         return None
     # The employer paperwork in the answer can confirm the scope. It can
     # never contribute words, facts or service codes to the new question.

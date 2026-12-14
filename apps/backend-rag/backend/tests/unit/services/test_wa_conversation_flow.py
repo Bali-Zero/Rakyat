@@ -292,3 +292,89 @@ def test_an_index_confirms_the_customer_scope_but_cannot_supply_one():
     assert "investitore" in ask
     for unbound in (h[-2:], TIMING + _pair(CHANGE, "I tempi dell’E33G sono diversi.")):
         assert dialogue.resolve_turn(TOTAL, unbound) == dialogue.resolve_turn(TOTAL, [])
+
+
+@pytest.mark.parametrize(
+    "start,role,actor,timing,clarification,pivot,expected",
+    [
+        (
+            "Documenti KITAS di lavoro",
+            "Documenti dell’azienda",
+            "datore di lavoro",
+            "Quanto ci vuole?",
+            "I tempi cambiano tra Italia e Indonesia. Sei in Indonesia o all’estero?",
+            "Se fossi un investitore?",
+            "Quanto tempo ci vuole per ottenere il KITAS per investimento?",
+        ),
+        (
+            "Work KITAS documents",
+            "Documents from my employer",
+            "employer",
+            "How long does it take?",
+            "Processing time varies. Are you in Indonesia or abroad?",
+            "What if I were an investor?",
+            "How long does an investment KITAS take?",
+        ),
+        (
+            "Dokumen KITAS kerja",
+            "Dokumen dari perusahaan",
+            "perusahaan",
+            "Berapa lama?",
+            "Waktu proses bisa berbeda. Di Indonesia atau di luar negeri?",
+            "Kalau saya investor?",
+            "Berapa lama proses KITAS investasi?",
+        ),
+    ],
+)
+def test_brief_turns_preserve_the_user_selected_task(
+    start, role, actor, timing, clarification, pivot, expected
+):
+    from backend.services.rag.agentic.query_planner import QueryPlanner
+    from backend.services.rag.agentic.wa_tool_planner import planning_input
+
+    history = _pair(start, "KITAS. Sponsor, RPTKA, NIB.")
+    assert dialogue.resolve_turn(start, []) == (None, start)
+    for turn, needle, reply in [
+        (role, actor, get_localized_stub("abstain", "ITALIAN")),
+        (timing, "KITAS", clarification),
+        (pivot, expected, get_localized_stub("abstain", "ENGLISH")),
+    ]:
+        prompt, lookup = dialogue.resolve_turn(turn, history)
+        assert prompt is None and needle in lookup and "KITAS" in lookup
+        assert planning_input(lookup, history, QueryPlanner().plan(lookup)) is None
+        history += _pair(turn, reply)
+    prompt, _ = dialogue.resolve_turn(TOTAL, history)
+    assert "investitore" in prompt and "rinnovo" in prompt
+
+
+@pytest.mark.parametrize(
+    "topic",
+    [
+        "Documenti KITAS da remoto",
+        "Documenti KITAS lavoro e pensione",
+        "Tempi KITAS lavoro",
+        "Documenti KITAS investitore",
+        "Work KITAS documents and fees",
+        "Documenti per una PT PMA",
+        "Dokumen KITAS kerja jarak jauh",
+    ],
+)
+def test_short_employer_fragment_requires_an_unqualified_work_checklist(topic):
+    q = "Documenti del datore di lavoro?"
+    assert dialogue.resolve_turn(q, _pair(topic, "KITAS, sponsor, RPTKA.")) == (None, q)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Are you in Indonesia or abroad?",
+        "Processing time for NPWP. Indonesia or abroad?",
+        "I tempi di apertura della PT PMA cambiano. Sei in Indonesia o all’estero?",
+        "Tempi diversi. In Indonesia o all'estero? Passiamo al NIB.",
+        "Processing time varies in Indonesia and abroad.",
+        "📜 Source: Time in Indonesia or abroad?",
+    ],
+)
+def test_location_text_cannot_confirm_another_subject(answer):
+    h = EMPLOYER + _pair("tempi", answer)
+    assert dialogue.resolve_turn(CHANGE, h) == (None, CHANGE)
