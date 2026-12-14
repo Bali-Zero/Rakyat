@@ -17,6 +17,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { tokenFor } from "@/lib/auth/session-test-utils";
 import PratichePage from "../page";
 import { api } from "@/lib/api";
+import { deskAgeTone } from "@/components/process/ProcessDesk";
 import * as analytics from "@/lib/analytics";
 import type {
   PracticeDesk,
@@ -459,6 +460,88 @@ describe("Desk view content", () => {
     expect(
       within(column("Accounting's turn")).getByText("14d"),
     ).toBeInTheDocument();
+  });
+
+  it("says whose card it is, with initials, or Unassigned", async () => {
+    vi.mocked(api.crm.getPracticeDesk).mockResolvedValue(
+      deskOf({
+        ours: [row(1)],
+        client: [row(2, { assigned_to: null })],
+        accounting: [row(3, { assigned_to: " Staff.One@Example.test " })],
+        authority: [row(4, { assigned_to: "   " })],
+      }),
+    );
+    render(<PratichePage />);
+    await ready();
+    const mine = within(within(column("Your move")).getByRole("link"));
+    expect(mine.getByText("staff.one")).toBeInTheDocument();
+    expect(mine.getByText("SO")).toBeInTheDocument();
+    expect(
+      within(column("Client's turn")).getByText("Unassigned"),
+    ).toBeInTheDocument();
+    const stored = within(
+      within(column("Accounting's turn")).getByRole("link"),
+    );
+    expect(stored.getByText("staff.one").textContent).toBe("staff.one");
+    expect(stored.getByText("SO")).toBeInTheDocument();
+    expect(
+      within(column("At the authority")).getByText("Unassigned"),
+    ).toBeInTheDocument();
+  });
+
+  it("lifts a card on hover only when motion is allowed", async () => {
+    render(<PratichePage />);
+    await ready();
+    const classes = within(column("Client's turn"))
+      .getByRole("link")
+      .className.split(/\s+/);
+    expect(classes).toContain("motion-safe:hover:-translate-y-0.5");
+    expect(classes).not.toContain("hover:-translate-y-0.5");
+    expect(classes).not.toContain("transition-transform");
+  });
+
+  it("tones the age past 7 and 14 days, never at the authority", async () => {
+    const aged = (days: number) =>
+      row(days, { stage: { key: "documents", days } });
+    expect(deskAgeTone(aged(7), "client")).toBeNull();
+    expect(deskAgeTone(aged(8), "client")).toBe("warning");
+    expect(deskAgeTone(aged(14), "client")).toBe("warning");
+    expect(deskAgeTone(aged(15), "client")).toBe("danger");
+    expect(deskAgeTone(aged(15), "authority")).toBeNull();
+
+    vi.mocked(api.crm.getPracticeDesk).mockResolvedValue(
+      deskOf({ client: [aged(7), aged(8), aged(15)] }),
+    );
+    render(<PratichePage />);
+    await ready();
+    const cards = within(column("Client's turn"));
+    expect(cards.getByTitle("In this stage for 7 days").className).not.toMatch(
+      /--state-/,
+    );
+    expect(cards.getByTitle("In this stage for 8 days").className).toContain(
+      "text-[var(--state-warning)]",
+    );
+    expect(cards.getByTitle("In this stage for 15 days").className).toContain(
+      "text-[var(--state-danger)]",
+    );
+  });
+
+  it("marks a late filing with a rail, an icon and a danger reason", async () => {
+    render(<PratichePage />);
+    await ready();
+    const reason = within(column("Your move")).getByText(
+      "Expected date passed 3 days ago",
+    );
+    expect(reason).toHaveClass("text-[var(--state-danger)]", "font-semibold");
+    expect(reason.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(reason.closest("a")).toHaveClass(
+      "border-l-[3px]",
+      "border-l-[var(--state-danger)]",
+      "focus-visible:ring-[var(--bz-accent)]",
+    );
+    expect(within(column("Client's turn")).getByRole("link")).not.toHaveClass(
+      "border-l-[var(--state-danger)]",
+    );
   });
 
   it("keeps the server order, whatever the ids or ages", async () => {

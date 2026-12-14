@@ -946,6 +946,19 @@ describe("Cases Page", () => {
       expect(screen.queryByRole("button", { name: /^Completed$/i })).toBeNull();
     });
 
+    it("offers only canonical stages as destinations, no legacy status", async () => {
+      const user = userEvent.setup();
+      render(<PratichePage />);
+      await openCaseActions(user);
+
+      expect(screen.queryByRole("button", { name: /\(Legacy\)/ })).toBeNull();
+      for (const name of ["Inquiry", "Waiting Documents", "Sending Invoice"]) {
+        expect(
+          screen.getByRole("button", { name: new RegExp(`^${name}`) }),
+        ).toBeInTheDocument();
+      }
+    });
+
     it("updates the selected case to an operator-managed status", async () => {
       const user = userEvent.setup();
       api.crm.updatePractice = vi.fn().mockResolvedValue({
