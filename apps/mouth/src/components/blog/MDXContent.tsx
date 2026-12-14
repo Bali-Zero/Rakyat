@@ -1,3 +1,4 @@
+import { articleHeadingId } from "@/lib/blog/article-language-urls";
 import { MDXRemote, MDXRemoteSerializeResult } from "next-mdx-remote";
 import Image from "next/image";
 import Link from "next/link";
@@ -77,10 +78,7 @@ function headingId(children: React.ReactNode): string {
       : Array.isArray(children)
         ? children.map((c) => (typeof c === "string" ? c : "")).join("")
         : "";
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-");
+  return articleHeadingId(text);
 }
 
 // Custom components for MDX
