@@ -122,7 +122,7 @@ export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="hero entry-hero">
       <img
-        alt="Bali Zero — Indonesian visas, company setup, tax, and property advisory in Bali"
+        alt="Balinese artisans by a river linked by a bridge to a modern design studio at sunset"
         fetchPriority="high"
         src="/assets/r19/hero-sunset-future.webp"
         srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
