@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, Pause, Play, Route } from "lucide-react";
 import { useReducedMotion } from "framer-motion";
 import {
   restoreInterviewSnapshot,
@@ -92,7 +92,10 @@ import { VerdictReveal } from "./VerdictReveal";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { getStudyPresentation } from "./EducationDocumentReview";
 import { ConsentHandoff, type ConsentHandoffProps } from "./ConsentHandoff";
-import { sendReferralMetric, type ReferralReason } from "../_lib/referral-metrics";
+import {
+  sendReferralMetric,
+  type ReferralReason,
+} from "../_lib/referral-metrics";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
 import { LanguageToggle } from "./LanguageToggle";
 import { useOracleVisitLocale } from "./useOracleVisitLocale";
@@ -168,12 +171,13 @@ function ConsultantContact(props: ConsentHandoffProps) {
         id="oracle-consultant-toggle"
         type="button"
         className="oracle-question__back oracle-consultant__toggle"
+        title={SESSION_COPY[props.language].consultant}
         aria-expanded={open}
         aria-controls="oracle-consultant-panel"
         onClick={() => setOpen((value) => !value)}
       >
         <MessageCircle aria-hidden="true" size={18} />
-        {SESSION_COPY[props.language].consultant}
+        <span>{SESSION_COPY[props.language].consultant}</span>
       </button>
       <div
         id="oracle-consultant-panel"
@@ -198,7 +202,10 @@ function referralReason(
     return null;
   const bridgeCheck =
     facts.category === "other" && facts.other_purpose === "permit_transition"
-      ? transitionalPermitCheck(facts, new Date(outcome.assessment.effectiveAtIso))
+      ? transitionalPermitCheck(
+          facts,
+          new Date(outcome.assessment.effectiveAtIso),
+        )
       : null;
   if (
     transitionalPermitQuestion(bridgeCheck, facts) === "application_channel" &&
@@ -715,7 +722,11 @@ function OracleShellRuntime({
         referralKey: outcomeKey,
         channelCorrected: false,
       };
-      sendReferralMetric({ event: "displayed", reason, referralKey: outcomeKey });
+      sendReferralMetric({
+        event: "displayed",
+        reason,
+        referralKey: outcomeKey,
+      });
       return;
     }
     if (
@@ -930,7 +941,10 @@ function OracleShellRuntime({
                 state: engineOutcome.state,
                 correlationHash: telemetryCorrelationHash,
               });
-              outcomeKeys.current.set(engineOutcome, prepared.identity.idempotencyKey);
+              outcomeKeys.current.set(
+                engineOutcome,
+                prepared.identity.idempotencyKey,
+              );
               return engineOutcome;
             } catch (error) {
               if (
@@ -1109,11 +1123,13 @@ function OracleShellRuntime({
               <button
                 type="button"
                 className="oracle-question__back"
+                title={atlasCopy(language, "tools.route")}
                 onClick={(event) =>
                   routeDialogRef.current?.open(event.currentTarget)
                 }
               >
-                {atlasCopy(language, "tools.route")}
+                <Route size={18} aria-hidden="true" />
+                <span>{atlasCopy(language, "tools.route")}</span>
               </button>
             )}
             {/* FIX-ROUND-2 S2: when the OS already asks for reduced motion,
@@ -1124,21 +1140,23 @@ function OracleShellRuntime({
               <button
                 type="button"
                 className="oracle-question__back"
-                onClick={() => setMotionPaused((value) => !value)}
-              >
-                {atlasCopy(
+                title={atlasCopy(
                   language,
                   motionPaused ? "tools.resume" : "tools.pause",
                 )}
-              </button>
-            )}
-            {hasLocalResume && (
-              <button
-                type="button"
-                className="oracle-question__back"
-                onClick={clearSavedInterview}
+                onClick={() => setMotionPaused((value) => !value)}
               >
-                {sessionCopy.clear}
+                {motionPaused ? (
+                  <Play size={17} aria-hidden="true" />
+                ) : (
+                  <Pause size={17} aria-hidden="true" />
+                )}
+                <span>
+                  {atlasCopy(
+                    language,
+                    motionPaused ? "tools.resume" : "tools.pause",
+                  )}
+                </span>
               </button>
             )}
             <LanguageToggle language={language} onChange={setLanguage} />
@@ -1148,12 +1166,8 @@ function OracleShellRuntime({
               onChange={setTheme}
             />
           </div>
-          {/* D3: a compact floating tool anchored to the header itself (not
-              a full-width strip in the document flow) so it never pushes
-              the scene down. Same component/props as before — only the
-              wrapper and its position are new. Once an outcome exists the
-              "plan this with Bali Zero" card renders inline below instead
-              (unchanged). */}
+          {/* Only the open panel overlays the scene. Results have their own
+              inline assessment contact below. */}
           {!outcome && (
             <div className="oracle-atlas-consult-float">
               <ConsultantContact
@@ -1163,6 +1177,15 @@ function OracleShellRuntime({
                 context="CONSULTATION"
               />
             </div>
+          )}
+          {hasLocalResume && (
+            <button
+              type="button"
+              className="oracle-question__back oracle-clear-save"
+              onClick={clearSavedInterview}
+            >
+              {sessionCopy.clear}
+            </button>
           )}
         </header>
 
@@ -1194,10 +1217,6 @@ function OracleShellRuntime({
                   className="oracle-atlas-start"
                   onClick={startInterview}
                 >
-                  <span
-                    className="oracle-atlas-start__dot"
-                    aria-hidden="true"
-                  />
                   {translate(language, "framing.cta")}
                   <span aria-hidden="true"> →</span>
                 </button>
@@ -1232,13 +1251,10 @@ function OracleShellRuntime({
               </div>
             )}
 
-            {current.kind === "question" && !isStageQuestion && (
-              <p className="oracle-atlas-eyebrow">{eyebrowText}</p>
-            )}
-
             {current.kind === "question" && (
               <QuestionScreen
                 key={current.questionId}
+                eyebrow={isStageQuestion ? undefined : eyebrowText}
                 language={language}
                 question={QUESTIONS[current.questionId]}
                 onAnswer={(value) => answer(current.questionId, value)}
