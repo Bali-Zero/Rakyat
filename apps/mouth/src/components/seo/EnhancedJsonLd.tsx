@@ -14,6 +14,12 @@
 
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import type { FAQItem, EntityMention } from "@/lib/blog/types";
+import {
+  SSOT_ADDRESS,
+  SSOT_DESCRIPTION,
+  SSOT_FOUNDING_DATE,
+  SSOT_LEGAL_NAME,
+} from "./ssot-organization";
 
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
@@ -22,16 +28,17 @@ const BALI_ZERO_ORG = {
   "@type": "Organization",
   "@id": `${baseUrl}/#organization`,
   name: "Bali Zero",
-  url: baseUrl,
+  legalName: SSOT_LEGAL_NAME,
+  url: `${baseUrl}/`,
   logo: {
     "@type": "ImageObject",
     url: `${baseUrl}/static/balizero-logo-clean.png`,
     width: 512,
     height: 512,
   },
-  description:
-    "Visa, immigration, and business consulting firm in Bali, Indonesia. Expert guidance on visas, PT PMA company setup, tax compliance, and property services.",
-  foundingDate: "2023",
+  description: SSOT_DESCRIPTION,
+  foundingDate: SSOT_FOUNDING_DATE,
+  address: SSOT_ADDRESS,
   areaServed: {
     "@type": "Country",
     name: "Indonesia",
