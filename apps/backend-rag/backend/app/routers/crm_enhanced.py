@@ -33,6 +33,7 @@ from backend.services.crm.admin_document_visibility import admin_document_not_te
 from backend.services.crm.client_attention import build_client_attention, today_wita
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = logging.getLogger(__name__)
@@ -726,19 +727,14 @@ async def _auto_ocr_company_profile(
             if company_id and custom_fields:
                 import json as json_module
 
-                # Merge custom_fields (preserve existing, add new)
-                existing_cf = await conn.fetchval(
-                    "SELECT custom_fields FROM companies WHERE id = $1",
-                    company_id,
-                )
-                merged = (
-                    json_module.loads(existing_cf) if existing_cf and existing_cf != "{}" else {}
-                )
-                merged.update(custom_fields)
-
-                # Also update dedicated columns
-                update_parts = ["custom_fields = $1::text::jsonb", "updated_at = NOW()"]
-                params: list[Any] = [json_module.dumps(merged)]
+                update_parts = [
+                    "custom_fields = CASE WHEN custom_fields IS NULL "
+                    "OR jsonb_typeof(custom_fields) = 'object' "
+                    "THEN COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb "
+                    "ELSE custom_fields END",
+                    "updated_at = NOW()",
+                ]
+                params: list[Any] = [json_module.dumps(custom_fields)]
                 idx = 2
 
                 addr = extracted.get("registered_address")
@@ -760,12 +756,22 @@ async def _auto_ocr_company_profile(
                     idx += 1
 
                 params.append(company_id)
-                await conn.execute(
-                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx}",
+                cf_type = await conn.fetchval(
+                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx} "
+                    "RETURNING jsonb_typeof(custom_fields)",
                     *params,
                 )
+                if cf_type != "object":
+                    logger.warning(
+                        "Auto OCR company profile: company %s custom_fields is %s, "
+                        "OCR fields not merged",
+                        id_fact(company_id),
+                        cf_type,
+                    )
                 logger.info(
-                    f"Auto OCR company profile: updated company {company_id} with {len(custom_fields)} fields"
+                    "Auto OCR company profile: updated company %s with %d fields",
+                    company_id,
+                    len(custom_fields),
                 )
 
         return {"success": True, "extracted": extracted}

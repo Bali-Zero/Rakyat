@@ -21,6 +21,7 @@ Plus helper functions:
 - _dispatch_ocr_by_folder
 """
 
+import json
 from datetime import date, datetime, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1484,7 +1485,7 @@ class TestAutoOCRCompanyProfile:
         from backend.app.routers.crm_enhanced import _auto_ocr_company_profile
 
         mock_db_conn.execute = AsyncMock()
-        mock_db_conn.fetchval = AsyncMock(side_effect=[10, "{}"])
+        mock_db_conn.fetchval = AsyncMock(side_effect=[10, "object"])
         ext = {
             "company_name": "PT T",
             "akta_no": "AK1",
@@ -1506,6 +1507,68 @@ class TestAutoOCRCompanyProfile:
         ):
             result = await _auto_ocr_company_profile(mock_db_pool, 42, "f1", doc_id=5)
         assert result["success"]
+
+        fetched_sql = [c.args[0] for c in mock_db_conn.fetchval.await_args_list]
+        assert not any("SELECT custom_fields FROM companies" in sql for sql in fetched_sql)
+        company_updates = [
+            c for c in mock_db_conn.fetchval.await_args_list if "UPDATE companies" in c.args[0]
+        ]
+        assert len(company_updates) == 1
+        sql, *params = company_updates[0].args
+        assert (
+            "custom_fields = CASE WHEN custom_fields IS NULL "
+            "OR jsonb_typeof(custom_fields) = 'object' "
+            "THEN COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb "
+            "ELSE custom_fields END" in sql
+        )
+        assert "registered_address = $2" in sql
+        assert "akta_pendirian_no = $3" in sql
+        assert "sk_menhumkam_no = $4" in sql
+        assert "WHERE id = $5" in sql
+        assert "RETURNING jsonb_typeof(custom_fields)" in sql
+        assert json.loads(params[0]) == {
+            "akta_no": "AK1",
+            "sk_no": "SK1",
+            "shareholders": '[{"name": "J"}]',
+            "authorized_capital": "1000000000",
+        }
+        assert params[1:] == ["Jl X", "AK1", "SK1", 10]
+
+    @pytest.mark.asyncio
+    async def test_non_object_custom_fields_logs_closed_warning(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import logging
+
+        from backend.app.routers.crm_enhanced import _auto_ocr_company_profile
+
+        mock_db_conn.execute = AsyncMock()
+        mock_db_conn.fetchval = AsyncMock(side_effect=[10, "array"])
+        ext = {"akta_no": "AK-SECRET", "shareholders": [{"name": "HOLDER-SECRET"}]}
+        with (
+            patch(
+                "backend.app.routers.crm_enhanced._download_drive_file",
+                new=AsyncMock(return_value=(b"x", "image/jpeg")),
+            ),
+            patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
+            patch(
+                "backend.app.routers.crm_enhanced.extract_json_from_llm_response", return_value=ext
+            ),
+        ):
+            caplog.set_level(logging.DEBUG, logger="backend.app.routers.crm_enhanced")
+            result = await _auto_ocr_company_profile(mock_db_pool, 42, "f1")
+
+        assert result["success"]
+        warnings = [
+            r
+            for r in caplog.records
+            if r.name == "backend.app.routers.crm_enhanced" and r.levelno == logging.WARNING
+        ]
+        assert len(warnings) == 1
+        assert warnings[0].args == ("10", "array")
+        assert "not merged" in warnings[0].getMessage()
+        assert "AK-SECRET" not in warnings[0].getMessage()
+        assert "HOLDER-SECRET" not in warnings[0].getMessage()
 
     @pytest.mark.asyncio
     async def test_exception(self, mock_db_pool: MagicMock) -> None:
