@@ -117,6 +117,40 @@ async def test_missing_vector_tool_returns_none() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Oltre quale pendenza viene regolamentata la coltivazione degli ortaggi?",
+        "Qual è il programma di potenziamento della gestione dei rifiuti?",
+        "What does the plan say about waste? Rispondi in italiano.",
+    ],
+)
+async def test_grounded_reply_language_is_anchored_after_source_text(monkeypatch, query) -> None:
+    text = "Program peningkatan sarana pengelolaan sampah. " * 200
+    vector = _vector(content=text)
+    complete = AsyncMock(return_value="Synthetic answer [1].")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+
+    result = await fast_answer.try_fast_answer(
+        query=query,
+        conversation_history=None,
+        vector_tool=vector,
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    vector.execute.assert_awaited_once_with(query=query)
+    complete.assert_awaited_once()
+    prompt = complete.await_args.args[0]
+    assert prompt.endswith("QUESTION:\n" + query)
+    tail = prompt.split("DOCUMENTS:\n" + text, 1)[1].split("QUESTION:\n", 1)[0]
+    assert "explicitly requested" in tail
+    assert "language of the question" in tail
+    assert "headings" in tail
+    assert "citations" in tail
+
+
+@pytest.mark.asyncio
 async def test_no_sources_skips_completion(monkeypatch) -> None:
     complete = AsyncMock()
     monkeypatch.setattr(fast_answer, "complete_async", complete)
