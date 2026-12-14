@@ -35,12 +35,13 @@ function BoundStatement({ identity }: { identity: SessionIdentity }) {
   );
   const generation = useRef(0);
   useEffect(() => {
+    const invalidate = () => ++generation.current;
     const clear = () => {
-      generation.current++;
+      invalidate();
       setResult(null);
     };
     const check = async () => {
-      const attempt = ++generation.current;
+      const attempt = invalidate();
       setChecking(true);
       if (document.visibilityState === "hidden") return;
       try {
@@ -72,7 +73,7 @@ function BoundStatement({ identity }: { identity: SessionIdentity }) {
     window.addEventListener("pageshow", check);
     window.addEventListener("pagehide", clear);
     return () => {
-      generation.current++;
+      invalidate();
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
       window.removeEventListener("pagehide", clear);

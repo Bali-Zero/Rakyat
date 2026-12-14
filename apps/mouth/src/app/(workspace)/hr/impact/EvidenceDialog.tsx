@@ -53,16 +53,20 @@ export function EvidenceDialog({
   dismiss: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const measured = action === "submit" || action === "verify";
   useLayoutEffect(() => {
-    const opener = document.activeElement;
+    // The dialog can be temporarily hidden while access is rechecked.
+    if (!trigger.current && document.activeElement instanceof HTMLElement)
+      trigger.current = document.activeElement;
+    const opener = trigger.current;
     const el = dialog.current!;
     el.showModal();
     return () => {
       el.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener?.isConnected) opener.focus();
     };
   }, []);
 
