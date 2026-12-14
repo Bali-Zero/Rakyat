@@ -218,7 +218,7 @@ describe("which bank movements are in Kita", () => {
     expect(calls("/movement-span")).toEqual([]);
   });
 
-  // A worker thread cannot change its own time zone, so the test watches what is parsed as a date:
+  // A worker thread cannot change its own time zone, so the test watches what becomes a Date and how a Date is read:
   // that holds in every zone, and a run under TZ=America/Los_Angeles shows the shifted day too.
   it("shows the days exactly as received, never through a Date", async () => {
     const constructorCalls: unknown[][] = [];
@@ -226,12 +226,26 @@ describe("which bank movements are in Kita", () => {
     const utcCalls: Parameters<typeof Date.UTC>[] = [];
     const utcValues: number[] = [];
     const setterCalls: { name: string; args: unknown[] }[] = [];
+    const zoneReads: string[] = [];
+    const intlCalls: { zone: string; args: unknown[] }[] = [];
+    const builtFrom = new WeakMap<object, unknown[]>();
+    const saved: [object, string, PropertyDescriptor][] = [];
     const Real = Date;
+    const Format = Intl.DateTimeFormat.prototype;
+    const resolvedOptions = Format.resolvedOptions;
+    const zoneOf = (format: Intl.DateTimeFormat) =>
+      (
+        Reflect.apply(
+          resolvedOptions,
+          format,
+          [],
+        ) as Intl.ResolvedDateTimeFormatOptions
+      ).timeZone;
     const allowedPostedAt = new Set(toLink.map(({ posted_at }) => posted_at));
     const spanRows = [
       span("PT BAYU BALI NOL", "2026-10-07", "2026-10-09"),
-      span("PT BALI NOL IMPRESARIAT", "2026-11-01", null),
-      span("PT BALI NOL KONSULTAN", null, "2026-11-30"),
+      span("PT BALI NOL IMPRESARIAT", "2026-11-02", null),
+      span("PT BALI NOL KONSULTAN", null, "2026-12-06"),
     ];
     const printedDays = spanRows
       .flatMap(({ first_day, last_day }) => [first_day, last_day])
@@ -242,6 +256,7 @@ describe("which bank movements are in Kita", () => {
       constructor(...args: []) {
         super(...args);
         constructorCalls.push(args);
+        builtFrom.set(this, args);
       }
       static parse(text: string) {
         parseTexts.push(text);
@@ -255,30 +270,76 @@ describe("which bank movements are in Kita", () => {
       }
     }
 
-    for (const name of Object.getOwnPropertyNames(Real.prototype)) {
-      if (!name.startsWith("set")) continue;
-      Object.defineProperty(StubDate.prototype, name, {
-        value: function (this: Date, ...args: unknown[]) {
-          setterCalls.push({ name, args });
-          return Reflect.apply(
-            Real.prototype[name as keyof Date] as (
-              this: Date,
-              ...args: unknown[]
-            ) => unknown,
-            this,
-            args,
-          );
+    const replace = (target: object, name: string, by: PropertyDescriptor) => {
+      saved.push([
+        target,
+        name,
+        Object.getOwnPropertyDescriptor(target, name)!,
+      ]);
+      Object.defineProperty(target, name, { configurable: true, ...by });
+    };
+    // Only these read a Date the same way in every zone.
+    const zoneFree = new Set([
+      "constructor",
+      "getTime",
+      "valueOf",
+      "toISOString",
+      "toJSON",
+      "toUTCString",
+      "toGMTString",
+    ]);
+    // Days no other test prints, so nothing cached earlier can answer for them. A day turned into milliseconds by hand and given straight to Temporal never touches Date or Intl; what a module took from Date or Intl before this stub (the constructor, Date.prototype or its methods, a bound format) and a Date of another realm never meet it; code that checks the reader's zone on purpose is sabotage, not a regression; the TZ=America/Los_Angeles mutant run proves the shift.
+    try {
+      for (const name of Object.getOwnPropertyNames(Real.prototype)) {
+        if (zoneFree.has(name) || name.startsWith("getUTC")) continue;
+        const original = Real.prototype[name as keyof Date] as (
+          this: Date,
+          ...args: unknown[]
+        ) => unknown;
+        const setter = name.startsWith("set");
+        replace(Real.prototype, name, {
+          writable: true,
+          value: function (this: Date, ...args: unknown[]) {
+            if (setter) setterCalls.push({ name, args });
+            else zoneReads.push(name);
+            return Reflect.apply(original, this, args);
+          },
+        });
+      }
+      const boundFormat = Object.getOwnPropertyDescriptor(
+        Format,
+        "format",
+      )!.get!;
+      replace(Format, "format", {
+        get(this: Intl.DateTimeFormat) {
+          const bound = boundFormat.call(this) as (date?: unknown) => string;
+          const zone = zoneOf(this);
+          return (date?: unknown) => {
+            intlCalls.push({ zone, args: [date] });
+            return bound(date);
+          };
         },
       });
-    }
+      for (const name of [
+        "formatToParts",
+        "formatRange",
+        "formatRangeToParts",
+      ] as const) {
+        const original = Format[name] as (...args: unknown[]) => unknown;
+        replace(Format, name, {
+          writable: true,
+          value: function (this: Intl.DateTimeFormat, ...args: unknown[]) {
+            intlCalls.push({ zone: zoneOf(this), args });
+            return Reflect.apply(original, this, args);
+          },
+        });
+      }
+      vi.stubGlobal("Date", StubDate);
 
-    vi.stubGlobal("Date", StubDate);
-    // A day turned into milliseconds by hand and given straight to Intl or Temporal never touches Date, and a Date kept by a module before this stub never meets it; the TZ=America/Los_Angeles mutant run proves the shift.
-    try {
       const d = await openTransfers();
       expect(line(d)).toBe(
         "Bank movements in Kita, first and last day: PT BAYU BALI NOL 2026-10-07 to 2026-10-09; " +
-          "PT BALI NOL IMPRESARIAT from 2026-11-01; PT BALI NOL KONSULTAN to 2026-11-30",
+          "PT BALI NOL IMPRESARIAT from 2026-11-02; PT BALI NOL KONSULTAN to 2026-12-06",
       );
 
       const constructorStrings = constructorCalls
@@ -312,7 +373,20 @@ describe("which bank movements are in Kita", () => {
         expect(windowDays).toContain(day);
       }
       expect(setterCalls).toEqual([]);
+      // Whatever a Date holds, reading it in the reader's zone is what shifts a day: no Date method may do it,
+      expect(zoneReads).toEqual([]);
+      // and Intl may only read, in the fixed zone, a Date built from a proof's posted_at.
+      expect(intlCalls.length).toBeGreaterThan(0);
+      for (const { zone, args } of intlCalls) {
+        expect(zone).toBe("Asia/Makassar");
+        for (const date of args) {
+          expect(Object.getPrototypeOf(date)).toBe(StubDate.prototype);
+          expect(typeof builtFrom.get(date as object)?.[0]).toBe("string");
+        }
+      }
     } finally {
+      for (const [target, name, descriptor] of saved.reverse())
+        Object.defineProperty(target, name, descriptor);
       vi.unstubAllGlobals();
     }
   });
