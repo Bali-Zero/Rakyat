@@ -1,120 +1,313 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "./page";
-import { shift, validFormat, type Statement } from "./Impact";
+import type { Measure, Statement } from "./impact-types";
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: { get, post } }));
-vi.mock("@/lib/format/work-day", () => ({ workDayOf: () => "2026-12-14" }));
 
-const pending = {
-  id: 9, start_day: 11, pr: 41, metric: "portal", state: "pending" as const, digest: "a".repeat(64),
-  totals: [40, 65, 50, 55], sizes: [100, 100, 100, 100], lift: 20, observed: 25,
-  control: 5, amount: 150, submitted_at: "2026-12-01T00:00:00Z", reviewed_at: null,
+const draft: Measure = {
+  key: "time",
+  title: "Net hours saved",
+  state: "missing",
+  actions: ["submit"],
+  unit: "hours",
+  fields: { n: "Data points" },
+  measure: "Subtract overlap.",
+  evidence: "Check the original sample.",
+  example: "Compare matching records.",
+  steps: [
+    [20, 10],
+    [40, 20],
+    [60, 30],
+  ],
+  target: null,
+  amount: null,
+  observed: null,
+  values: null,
+  source: null,
+  history: [],
 };
-const data: Statement = {
-  owner: true, current: "2026-12", month: "2026-11", closed: true,
-  days: [31, 30], lag: 0, signals: null, version: "test",
-  rules: {
-    portal: { label: "Self-service", unit: "completion", goal: "points", steps: [[10, 150]] },
-    time: { label: "Time saved", unit: "minutes", goal: "hours", steps: [[20, 100]] },
-  },
-  records: [
-    pending,
-    { ...pending, id: 8, metric: "time", pr: 40, state: "verified", amount: 100, reviewed_at: "2026-12-02T00:00:00Z" },
+const pending: Measure = {
+  ...draft,
+  state: "pending",
+  source: "SOURCE00001",
+  actions: ["verify", "reject"],
+};
+const verified: Measure = {
+  ...draft,
+  state: "verified",
+  actions: ["dispute"],
+  amount: 20,
+  observed: 55,
+  values: { n: 55 },
+  history: [
+    {
+      state: "verified",
+      at: "2027-03-01T00:01:00Z",
+      by: "Owner",
+      revision: 1,
+      reason: "Independently verified",
+    },
   ],
 };
-const csv = "day,metric,pr,group,event_hash,value\r\n2026-11-12,portal,41,exposed," + "b".repeat(64) + ",1";
-
-async function showClosed(info = data) {
-  get.mockResolvedValueOnce({ ...info, closed: false, month: "2026-12", records: [] }).mockResolvedValueOnce(info);
-  render(<Page/>);
-  expect(await screen.findByText("In progress")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
-  await screen.findByText("November 2026");
+function fixture(item: Measure, owner = false): Statement {
+  const groups = [
+    "Time saved",
+    "New customers",
+    "Data protection",
+    "Customer experience",
+    "Reliability",
+    "Initiative",
+  ].map((title, index) => ({
+    name: "group" + index,
+    title,
+    cap: 30,
+    amount: index === 0 ? item.amount : null,
+    items:
+      index === 0
+        ? [item]
+        : [
+            {
+              ...draft,
+              key: "demo" + index,
+              title: "Measure " + index,
+              actions: [],
+              state: "unconfigured" as const,
+            },
+          ],
+  }));
+  return {
+    month: "2027-02",
+    months: ["2027-01", "2027-02"],
+    owner,
+    closed: true,
+    plan: "a".repeat(64),
+    revision: 1,
+    period: ["2027-02-01", "2027-02-28"],
+    amount: item.amount,
+    cap: 120,
+    pending: item.state === "pending" ? 1 : 0,
+    missing: 1,
+    unconfigured: 5,
+    groups,
+    award: {
+      ...verified,
+      key: "innovation",
+      title: "One-off benefit",
+      actions: [],
+      amount: 300,
+    },
+    reasons: {
+      reject: { source: "Source does not match" },
+      dispute: { omission: "Evidence was missed" },
+    },
+    signed_at: null,
+    can_sign: false,
+    context: null,
+  };
+}
+async function show(info: Statement) {
+  get.mockResolvedValueOnce(info);
+  render(<Page />);
+  const hero = await screen.findByRole("region", { name: "Verified estimate" });
+  expect(get).toHaveBeenCalledWith("/api/hr/impact/current");
+  fireEvent.click(screen.getByText("Time saved"));
+  return hero;
 }
 
-describe("Private impact", () => {
+describe("Private simulation", () => {
   beforeAll(() => {
-    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-    HTMLDialogElement.prototype.close = function () { this.open = false; };
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    HTMLElement.prototype.scrollIntoView = vi.fn();
   });
-  beforeEach(() => { get.mockReset(); post.mockReset(); });
+  beforeEach(() => {
+    get.mockReset();
+    post.mockReset();
+  });
 
-  it("does not show amounts on denial", async () => {
+  it("shows no amounts to a denied caller", async () => {
     get.mockRejectedValueOnce({ statusCode: 404 });
-    render(<Page/>);
-    expect(await screen.findByText("Page unavailable")).toBeTruthy();
+    render(<Page />);
+    expect(await screen.findByText("Page unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/Rp/)).toBeNull();
   });
-
-  it("rolls over January and rejects extra fields locally", () => {
-    expect(shift("2026-01", -1)).toBe("2025-12");
-    expect(validFormat(csv, "portal", 41)).toBe(true);
-    expect(validFormat(csv + ",extra", "portal", 41)).toBe(false);
-    expect(validFormat(csv, "time", 41)).toBe(false);
-    expect(validFormat(csv, "portal", 42)).toBe(false);
+  it("uses the server total and keeps the award separate, even with no verified month", async () => {
+    const hero = await show(fixture(pending, true));
+    expect(hero).toHaveTextContent("Not verified yet");
+    expect(hero).not.toHaveTextContent("Rp 300");
+    expect(screen.getAllByText("Target not agreed").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Comparison unavailable/)).toBeTruthy();
+    expect(
+      screen.queryByText("Reported figures", {
+        selector: "#metric-time summary",
+      }),
+    ).toBeNull();
   });
-
-  it("counts only verified amounts and hides stale data on session change", async () => {
-    await showClosed();
-    const hero = screen.getByRole("region", { name: "Verified bonus estimate" });
-    expect(hero).toHaveTextContent("Rp 100");
-    expect(hero).not.toHaveTextContent("Rp 150");
-    expect(screen.getByText(/Activity data unavailable/)).toBeTruthy();
-    get.mockRejectedValueOnce({ statusCode: 403 });
-    await act(async () => { window.dispatchEvent(new Event("storage")); });
+  it("distinguishes verified zero from missing data", async () => {
+    const hero = await show(fixture({ ...verified, amount: 0, observed: 0 }));
+    expect(hero).toHaveTextContent("Rp 0");
+    expect(hero).not.toHaveTextContent("Not verified yet");
+    expect(hero).not.toHaveTextContent("Rp 300");
+  });
+  it("clears on session change and ignores stale reads", async () => {
+    const hero = await show(fixture(verified));
+    expect(hero).toHaveTextContent("Rp 20");
+    let resolve!: (data: Statement) => void;
+    get
+      .mockImplementationOnce(
+        () =>
+          new Promise<Statement>((r) => {
+            resolve = r;
+          }),
+      )
+      .mockRejectedValueOnce({ statusCode: 403 });
+    act(() => {
+      window.dispatchEvent(new Event("storage"));
+    });
+    expect(screen.queryByText("Rp 20")).toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("pageshow"));
+    });
+    expect(await screen.findByText("Page unavailable")).toBeInTheDocument();
+    await act(async () => resolve(fixture(verified)));
     expect(screen.queryByText(/Rp/)).toBeNull();
-    expect(await screen.findByText("Page unavailable")).toBeTruthy();
   });
-
-  it("requires independent evidence and confirmation and shows conflicts", async () => {
-    await showClosed();
-    fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
-    const button = screen.getByRole("button", { name: "Verify matching evidence" });
-    expect(button).toBeDisabled();
-    expect(screen.getByText(/Days 11–30 in both months/)).toBeTruthy();
-    expect(screen.getByText(/Control improvement/)).toHaveTextContent("+5");
-    fireEvent.change(screen.getByLabelText("Independent export"), {
-      target: { files: [{ size: csv.length, text: async () => csv }] },
+  it("uses a fresh month after navigation", async () => {
+    await show(fixture(verified));
+    get.mockResolvedValueOnce({ ...fixture(pending, true), month: "2027-01" });
+    fireEvent.change(screen.getByLabelText("Month"), {
+      target: { value: "2027-01" },
     });
-    expect(button).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox"));
-    post.mockRejectedValueOnce({ statusCode: 409 });
-    fireEvent.click(button);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Evidence differs/);
-    expect(post).toHaveBeenCalledWith("/api/hr/impact/2026-11", {
-      metric: "portal", pr: 41, record: 9, start_day: 11, action: "verify", attested: true, rows: csv,
+    expect(await screen.findByText("Not verified yet")).toBeTruthy();
+    expect(get).toHaveBeenLastCalledWith("/api/hr/impact/2027-01");
+  });
+  it("collects evidence with no self-verification, scores or payroll request", async () => {
+    await show(fixture(draft));
+    expect(screen.queryByRole("button", { name: "Check source" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add evidence" }));
+    const box = within(screen.getByRole("dialog"));
+    fireEvent.change(box.getByLabelText("Source code"), {
+      target: { value: "SOURCE00001" },
     });
+    fireEvent.change(box.getByLabelText("Benefit codes"), {
+      target: { value: "BENEFIT0001" },
+    });
+    fireEvent.change(box.getByLabelText("Data points"), {
+      target: { value: "52" },
+    });
+    fireEvent.click(box.getByRole("checkbox"));
+    post.mockResolvedValueOnce({ revision: 2 });
+    get.mockResolvedValueOnce(fixture({ ...pending, actions: [] }));
+    fireEvent.click(box.getByRole("button", { name: "Submit evidence" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith("/api/hr/impact/2027-02", {
+      action: "submit",
+      plan: "a".repeat(64),
+      revision: 1,
+      metric: "time",
+      attested: true,
+      source: "SOURCE00001",
+      benefits: ["BENEFIT0001"],
+      values: { n: 52 },
+    });
+    await screen.findByText("1 awaiting review");
   });
-
-  it("does not allow self approval", async () => {
-    await showClosed({ ...data, owner: false });
-    fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
-    expect(screen.queryByText("Verify matching evidence")).toBeNull();
-    expect(screen.getByText("Waiting for independent review.")).toBeTruthy();
-  });
-
-  it("keeps team growth separate from an unscored month", async () => {
-    const row = { matched: 100, writers: 15, settled: 0, handoffs: 100, matched_day: 20 };
-    await showClosed({ ...data, owner: false, records: [], signals: [row, { ...row, matched: 120, matched_day: 25 }] });
-    expect(screen.getByText("+20%")).toBeTruthy();
-    expect(screen.getByText("No base")).toBeTruthy();
-    expect(screen.getByText("+5 points")).toBeTruthy();
-    expect(screen.getByText("No verified results")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
-    expect(screen.getByRole("button", { name: "Send for review" })).toBeDisabled();
-  });
-
-  it("requires a second confirmation before returning a claim", async () => {
-    await showClosed();
-    fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Return for correction" }));
+  it("requires independent input and an explicit check, then shows a conflict", async () => {
+    await show(fixture(pending, true));
+    fireEvent.click(screen.getByRole("button", { name: "Check source" }));
+    const box = within(screen.getByRole("dialog"));
+    expect(box.getByLabelText("Data points")).toHaveValue(null);
+    expect(box.getByLabelText("Source code")).toHaveAttribute("readonly");
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm independent check" }),
+    );
     expect(post).not.toHaveBeenCalled();
-    get.mockResolvedValueOnce({ ...data, records: [] });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm return for correction" }));
-    await waitFor(() => expect(post).toHaveBeenCalledOnce());
-    await screen.findByText("No verified results");
+    fireEvent.change(box.getByLabelText("Benefit codes"), {
+      target: { value: "BENEFIT0001" },
+    });
+    fireEvent.change(box.getByLabelText("Data points"), {
+      target: { value: "90" },
+    });
+    fireEvent.click(box.getByRole("checkbox"));
+    post.mockRejectedValueOnce(
+      Object.assign(new Error("Source mismatch"), { statusCode: 409 }),
+    );
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm independent check" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Source mismatch",
+    );
+  });
+  it.each([
+    ["reject", true, pending, "Reject", "Confirm rejection", "source"],
+    [
+      "dispute",
+      false,
+      verified,
+      "Ask for a review",
+      "Record request",
+      "omission",
+    ],
+  ] as const)(
+    "records %s with a reason and confirmation",
+    async (action, owner, item, trigger, confirm, reason) => {
+      const data = fixture(item, owner);
+      await show(data);
+      fireEvent.click(screen.getByRole("button", { name: trigger }));
+      const box = within(screen.getByRole("dialog"));
+      fireEvent.click(box.getByRole("button", { name: confirm }));
+      expect(post).not.toHaveBeenCalled();
+      fireEvent.change(box.getByLabelText("Reason"), {
+        target: { value: reason },
+      });
+      fireEvent.click(box.getByRole("checkbox"));
+      get.mockResolvedValueOnce(data);
+      fireEvent.click(box.getByRole("button", { name: confirm }));
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ action, reason }),
+        ),
+      );
+    },
+  );
+  it("shows the signature only for a signable month, and locks a signed month", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, true),
+      can_sign: true,
+    };
+    await show(data);
+    fireEvent.click(screen.getByRole("button", { name: "Sign off month" }));
+    const box = within(screen.getByRole("dialog"));
+    fireEvent.click(box.getByRole("checkbox"));
+    get.mockResolvedValueOnce({
+      ...data,
+      signed_at: "2027-03-01T00:02:00Z",
+      can_sign: false,
+    });
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm and lock month" }),
+    );
+    expect(await screen.findByText("Month signed off")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign off month" })).toBeNull();
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ metric: "", action: "sign" }),
+    );
   });
 });

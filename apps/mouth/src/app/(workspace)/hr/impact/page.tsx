@@ -1,39 +1,56 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { workDayOf } from "@/lib/format/work-day";
-import { Impact, type Statement } from "./Impact";
+import { Impact } from "./Impact";
+import type { Statement } from "./impact-types";
 
 const denied = (err: unknown) =>
   [401, 403, 404].includes((err as { statusCode?: number })?.statusCode ?? 0);
 
 export default function ImpactPage() {
-  const [month, setMonth] = useState(() => workDayOf().slice(0, 7));
+  const [month, setMonth] = useState("current");
   const [refresh, reload] = useState(0);
-  const [result, setResult] = useState<Statement | "denied" | "failed" | null>(null);
-
+  const [result, setResult] = useState<Statement | "denied" | "failed" | null>(
+    null,
+  );
+  const generation = useRef(0);
   useEffect(() => {
-    let live = true;
-    let serial = 0;
-    const check = () => {
-      const attempt = ++serial;
+    const clear = () => {
+      generation.current++;
       setResult(null);
+    };
+    const check = () => {
+      clear();
+      const attempt = generation.current;
       if (document.visibilityState === "hidden") return;
-      api.get<Statement>("/api/hr/impact/" + month).then((data) => {
-        if (live && attempt === serial) setResult(data?.month === month ? data : "failed");
-      }).catch((err) => {
-        if (live && attempt === serial) setResult(denied(err) ? "denied" : "failed");
-      });
+      api
+        .get<Statement>("/api/hr/impact/" + month)
+        .then((data) => {
+          if (attempt === generation.current)
+            setResult(
+              data?.groups?.length === 6 &&
+                data.months?.includes(data.month) &&
+                (month === "current" || data.month === month)
+                ? data
+                : "failed",
+            );
+        })
+        .catch((err) => {
+          if (attempt === generation.current)
+            setResult(denied(err) ? "denied" : "failed");
+        });
     };
     check();
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pageshow", check);
+    window.addEventListener("pagehide", clear);
     window.addEventListener("storage", check);
     return () => {
-      live = false;
+      generation.current++;
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
+      window.removeEventListener("pagehide", clear);
       window.removeEventListener("storage", check);
     };
   }, [month, refresh]);
@@ -43,24 +60,35 @@ export default function ImpactPage() {
     return (
       <p role="alert">
         Could not load this page.{" "}
-        <button className="underline" onClick={() => reload((n) => n + 1)}>Try again</button>
+        <button className="underline" onClick={() => reload((n) => n + 1)}>
+          Try again
+        </button>
       </p>
     );
   }
-  if (!result || result.month !== month) return <p role="status">Loading…</p>;
+  if (!result || (month !== "current" && result.month !== month))
+    return <p role="status">Loading…</p>;
   return (
     <Impact
       data={result}
-      navigate={setMonth}
+      navigate={(key) => {
+        setResult(null);
+        setMonth(key);
+      }}
       save={async (body) => {
+        const attempt = generation.current;
         try {
-          await api.post("/api/hr/impact/" + month, body);
+          await api.post("/api/hr/impact/" + result.month, body);
         } catch (err) {
-          if (denied(err)) setResult("denied");
+          if (attempt === generation.current && denied(err))
+            setResult("denied");
           throw err;
         }
-        setResult(null);
-        reload((n) => n + 1);
+        if (attempt === generation.current) {
+          setResult(null);
+          setMonth(result.month);
+          reload((n) => n + 1);
+        }
       }}
     />
   );

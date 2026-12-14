@@ -1,0 +1,259 @@
+"use client";
+
+import React, { useEffect, useRef, useState, type FormEvent } from "react";
+import { X } from "lucide-react";
+import {
+  actions,
+  money,
+  monthLabel,
+  type Action,
+  type Decision,
+  type Measure,
+  type Save,
+  type Statement,
+} from "./impact-types";
+import s from "./impact.module.css";
+
+const confirms: Record<Action, string> = {
+  submit: "Submit evidence",
+  verify: "Confirm independent check",
+  reject: "Confirm rejection",
+  dispute: "Record request",
+  sign: "Confirm and lock month",
+};
+const checks: Record<Action, string> = {
+  submit:
+    "This work was authorised. The records are complete, eligible and not used for another benefit.",
+  verify:
+    "I independently checked the original records, authorisation, attribution, exclusions and any overlap across months and awards.",
+  reject:
+    "I checked the source and recorded the reason for returning this result.",
+  dispute:
+    "I want this decision checked. Its estimate will be excluded while it is under review.",
+  sign: "I reviewed the evidence, exclusions and missing results. Lock this statement as a simulation only.",
+};
+const codePattern = "[A-Za-z0-9]{10,32}";
+
+export function EvidenceDialog({
+  action,
+  item,
+  data,
+  save,
+  dismiss,
+}: {
+  action: Action;
+  item?: Measure;
+  data: Statement;
+  save: Save;
+  dismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const measured = action === "submit" || action === "verify";
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+
+  async function send(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    const form = new FormData(e.currentTarget);
+    const decision: Decision = {
+      action,
+      metric: item?.key ?? "",
+      plan: data.plan,
+      revision: data.revision,
+      attested: form.get("attested") === "on",
+    };
+    if (measured && item) {
+      const refs = String(form.get("benefits") ?? "")
+        .trim()
+        .toUpperCase()
+        .split(/[\s,]+/);
+      if (
+        refs.length > 128 ||
+        refs.some((x) => !new RegExp("^" + codePattern + "$").test(x)) ||
+        new Set(refs).size !== refs.length
+      ) {
+        setError(
+          "Enter up to 128 distinct benefit codes, each with 10–32 letters or digits.",
+        );
+        return;
+      }
+      decision.benefits = refs;
+      decision.source = String(form.get("source") ?? "").toUpperCase();
+      decision.values = Object.fromEntries(
+        Object.keys(item.fields).map((key) => [key, Number(form.get(key))]),
+      );
+    } else if (action === "dispute" || action === "reject") {
+      decision.reason = String(form.get("reason") ?? "");
+    }
+    setError("");
+    setSaving(true);
+    try {
+      await save(decision);
+      dismiss();
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode;
+      setError(
+        (status === 409 || status === 422) && err instanceof Error
+          ? err.message
+          : "Could not confirm the change. Close this form and reload before retrying.",
+      );
+      setSaving(false);
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="proofTitle"
+      className={s.dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!saving) dismiss();
+      }}
+    >
+      <form onSubmit={send} autoComplete="off">
+        <div className={s.between}>
+          <span className={s.kicker}>
+            {monthLabel(data.month)} · Simulation
+          </span>
+          <button
+            type="button"
+            disabled={saving}
+            aria-label="Close"
+            className={s.icon}
+            onClick={dismiss}
+          >
+            <X size={20} aria-hidden />
+          </button>
+        </div>
+        <h2 id="proofTitle">
+          {actions[action]}
+          {item ? " · " + item.title : ""}
+        </h2>
+        {measured && item && (
+          <>
+            <p>{item.evidence}</p>
+            {action === "verify" && (
+              <p className={s.tip}>
+                Recreate the figures from the private source. Only an exact
+                match can be verified.
+              </p>
+            )}
+            <fieldset disabled={saving}>
+              <legend>Private evidence</legend>
+              <p id="source-note">
+                Use the agreed reference codes from the private record. Keep
+                names, file links and customer details out of this form.
+              </p>
+              <label>
+                Source code
+                <input
+                  name="source"
+                  type="text"
+                  required
+                  pattern={codePattern}
+                  minLength={10}
+                  maxLength={32}
+                  aria-describedby="source-note"
+                  placeholder="10–32 letters or digits"
+                  readOnly={action === "verify"}
+                  defaultValue={action === "verify" ? (item.source ?? "") : ""}
+                />
+              </label>
+              <label>
+                Benefit codes
+                <textarea
+                  name="benefits"
+                  required
+                  maxLength={4352}
+                  rows={2}
+                  aria-describedby="key-note"
+                />
+              </label>
+              <small id="key-note">
+                One stable code per distinct benefit, 10–32 letters or digits.
+                Separate with a space. Use the same code if a result appears
+                elsewhere.
+              </small>
+            </fieldset>
+            <fieldset disabled={saving}>
+              <legend>Observed results</legend>
+              <p>{item.measure}</p>
+              <div className={s.inputs}>
+                {Object.entries(item.fields).map(([key, title]) => (
+                  <label key={key}>
+                    {title}
+                    <input
+                      type="number"
+                      name={key}
+                      required
+                      inputMode="numeric"
+                      min={0}
+                      max={item.key === "innovation" ? 1e14 : 1e8}
+                      step={1}
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </>
+        )}
+        {(action === "reject" || action === "dispute") && (
+          <label>
+            Reason
+            <select name="reason" required defaultValue="" disabled={saving}>
+              <option disabled value="">
+                Choose a reason
+              </option>
+              {Object.entries(data.reasons[action]).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {action === "sign" && (
+          <div className={s.tip}>
+            <b>
+              Monthly estimate ·{" "}
+              {data.amount === null ? "No verified amount" : money(data.amount)}
+            </b>
+            <p>
+              Separate award ·{" "}
+              {data.award.amount === null
+                ? "No verified amount"
+                : money(data.award.amount)}
+            </p>
+            <p>
+              Only verified evidence counts. This closes reviews and corrections
+              for the month. No payment will be made.
+            </p>
+          </div>
+        )}
+        <label className={s.check}>
+          <input type="checkbox" required name="attested" disabled={saving} />
+          <span>{checks[action]}</span>
+        </label>
+        {error && (
+          <p className={s.error} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={s.buttons}>
+          <button type="submit" className={s.primary} disabled={saving}>
+            {saving ? "Saving…" : confirms[action]}
+          </button>
+          <button type="button" disabled={saving} onClick={dismiss}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
