@@ -350,14 +350,11 @@ describe("B1 claim guard on the KITAS-closure and comparison articles", () => {
         const data = matter(raw).data;
         expect(data.locale).toBe(locale.slice(1));
         expect(data.source_sha256, `${slug}${locale}`).toBe(digest);
-        // EN/ID/IT stay aligned; the FR and RU comparison translations are
-        // shorter (first five sections only), as before this correction.
-        const aligned = !(
-          slug === comparison && [".fr", ".ru"].includes(locale)
-        );
+        // Every translation, FR and RU included, is a full translation of the
+        // current English body (the shorter FR/RU comparison translations were
+        // restored in full in phase 3 of FIX-1212).
         const headings = (text: string) => bodyOf(text).match(/^## /gm)?.length;
-        if (aligned) expect(headings(raw)).toBe(headings(english));
-        else expect(headings(raw)).toBeLessThan(headings(english) ?? 0);
+        expect(headings(raw)).toBe(headings(english));
       }
     });
   }
