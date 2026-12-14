@@ -98,7 +98,7 @@ _ONLY_PERMIT = re.compile(
 _MULTIPLE = re.compile(r"\b(?:pt\s*pma|and|or|dan|atau|also|plus|another|new topic)\b|[;/&+]", re.I)
 
 
-def _prior_category(history: list[dict] | None) -> str | None:
+def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> str | None:
     """Only the last visible user turn may select a previous service."""
     visible = [m for m in history or [] if m.get("role") in ("user", "assistant")][-6:]
     last = next((str(m.get("content", "")) for m in reversed(visible) if m["role"] == "user"), "")
@@ -106,6 +106,25 @@ def _prior_category(history: list[dict] | None) -> str | None:
         return None
     services = [key for key, matcher in _SERVICE.items() if matcher.search(last)]
     if len(services) == 1:
+        # Generic company references and the Italian past participle "visto"
+        # are too weak to carry an indirect budget request by themselves.
+        if (
+            concrete
+            and services[0] == "business_setup"
+            and not re.search(
+                r"\b(?:pt\s*pma|incorporat\w*|formation|setup|set up|open|aprire|"
+                r"costitu\w+|pendirian|mendirikan)\b",
+                last,
+                re.I,
+            )
+        ):
+            return None
+        if (
+            concrete
+            and services[0] == "visa"
+            and re.search(r"\b(?:ho|hai|ha|abbiamo|avete|hanno|già) visto\b", last, re.I)
+        ):
+            return None
         return services[0]
     if (
         set(services) == {"kitas", "business_setup"}
@@ -145,17 +164,78 @@ _INDIRECT_COST = re.compile(
     r")(?: please| per (?:favore|cortesia)| più o meno| in tutto)?$"
 )
 _ACCOUNTING_ENTRY = re.compile(
-    r"\b(?:account for|record|book|post|reconcile)\b[^.?!;]{0,60}?\bpayments?\b(?=[^.?!;]{0,45}\breceipts?\b)",
+    r"\b(?:account for|record|enter|log|book|post|reconcile|ledger|put)\b[^.?!;]{0,60}?\bpayments?\b(?! plans?\b)(?=[^.?!;]{0,45}\breceipts?\b)",
     re.I,
 )
 _QUOTE_REQUEST = re.compile(
-    r"\b(?:what(?:'s| is| would be) (?:your|the|a) service quote for|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
+    r"\b(?:(?:what(?:'s| is| would be) (?:your|the|a|bali zero's) (?:service )?quote for|"
+    r"(?:(?:could|would|can|will) you (?:please )?|please |(?:can|could) (?:i|we) )"
+    r"(?:(?:send(?: over)?|give|provide|prepare|get)(?: us| me)? (?:a |your )?(?:service )?quote|"
+    r"quote(?: us| me)?) (?:for|to)) (?:\w+ ){0,8}(?:pt ?pma|kitas|kitap|visa)|minta penawaran jasa|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
 )
+
+
+# A budget is not necessarily a service price. Only use these patterns
+# with a referent in this turn and a concrete service in the preceding one.
+_SET_ASIDE = re.compile(
+    r"\b(?:"
+    r"(?:what(?: (?:sort|kind) of budget)?|how much) (?:(?:should|would|do) (?:i|we)|(?:i|we) (?:should|would|need to|ought to)) "
+    r"(?:need to )?(?:put|set) aside (?:to get |for )(?:all |the whole )?"
+    r"(?:that|this|it|thing|the paperwork)(?: all)?(?: sorted| done| handled| set up)?|"
+    r"(?:quanto|che (?:cifra|budget)) (?:(?:mi|ci) (?:conviene|consigliate di)|"
+    r"dovrei|dovremmo|devo|dobbiamo) mettere (?:da parte|a budget|in conto)"
+    r"(?: per (?:sistemare|sbrigare|concludere|chiudere|portare a (?:termine|casa)|"
+    r"arrivare (?:fino )?in fondo)(?: (?:la|il|tutt[oa]|quest[ao]|quell[ao]|a|con)){0,4}"
+    r"(?: (?:cosa|pratica|faccenda|risultato|tutto)(?: di cui parlavamo)?)?)?|"
+    r"(?:quanto|che cifra) (?:\w+ ){0,4}(?:costare|costerebbe|viene|verrebbe) "
+    r"(?:tutto )?(?:quello|quella pratica|il servizio) (?:di cui (?:parlavamo|abbiamo (?:appena )?parlato)|che abbiamo (?:appena )?discusso)(?: prima)?|"
+    r"(?:what(?: would| will) (?:it|that)|what (?:it|that)'ll|how much would that) "
+    r"(?:run (?:me|us)|come to)(?: all in| all told)?"
+    r")(?: please| roughly| in tutto| più o meno)?$"
+)
+_DISCUSSION = re.compile(
+    r"\b(?:what (?:we |i |you )(?:just )?(?:discussed|talked about)|"
+    r"(?:option|service|help|application|bit) (?:we|i) (?:just )?(?:discussed|talked about)|"
+    r"(?:for |handle |care of |get )(?:that|it)(?: for me| handled| sorted| done)?|"
+    r"the whole thing set (?:me|us) back)(?: please| all told)?$"
+)
+_COST_CUE = re.compile(
+    r"\b(?:charg(?:e|ed)|cost(?:s| wise)?|pay(?:ing)?|price|fees?|"
+    r"set (?:me|us) back|run (?:me|us))\b"
+)
+_ID_COST = re.compile(
+    r"\b(?:(?:kena|habis(?:nya)?|ongkosnya|biayanya|jatuhnya|bayar|nyisihin)"
+    r"(?: kira kira)? berapa(?:an)?|"
+    r"(?:dana|duit|biaya|anggaran|budget|bujet) (?:yang perlu (?:kami |saya )?siapkan )?(?:berapa|segede apa)|"
+    r"berapa (?:dana|duit|biaya|anggaran|budget|bujet) yang perlu (?:kami |saya )?(?:di)?siapkan)\b"
+)
+_ID_REFERENCE = re.compile(
+    r"\b(?:(?:yang|urusan|proses|layanan|jasa) (?:kita |kami )?(?:obrolin |bahas )?"
+    r"(?:tadi|barusan)|(?:urusan|proses|sampai) (?:tadi )?(?:kelar|beres|tuntas))\b"
+)
+_COURTESY = re.compile(
+    r"(?:[.!?,]\s*|\s+)(?:thanks(?: a (?:lot|bunch))?|thank you(?: very much)?|cheers|"
+    r"grazie(?: mille| di cuore| ancora| in anticipo)?|(?:makasih|terima kasih)(?:,? ya| sebelumnya| banyak)?)(?:[.!,\s]*)$",
+    re.I,
+)
+
+
+def _budget_continuation(text: str) -> bool:
+    if re.search(
+        r"\b(?:days?|hours?|weeks?|minutes?|tempo|giorni|hari|jam|minggu|orang|kali)\b", text
+    ):
+        return False
+    return bool(
+        _SET_ASIDE.search(text)
+        or (_COST_CUE.search(text) and _DISCUSSION.search(text))
+        or (_ID_COST.search(text) and _ID_REFERENCE.search(text))
+    )
 
 
 def price_category(query: str, history: list[dict] | None) -> str | None:
     """Use explicit categories first and inherit only on a short price continuation."""
-    normalized = " ".join(re.findall(r"[\w']+", query.casefold().replace("’", "'")))
+    continuation = _COURTESY.sub("", query.strip()) if len(query) <= 256 else query
+    normalized = " ".join(re.findall(r"[\w']+", continuation.casefold().replace("’", "'")))
     followup = _FOLLOWUP.fullmatch(normalized)
     # Price cues introduced here must not turn a duration or count into
     # a quote. Preserve any independent price question in the same turn.
@@ -164,16 +244,26 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     )
     can_refer = (
         len(normalized) <= 140
-        and not re.search(r"[?!;.]\s*\w", re.sub(r"^thanks[.!]\s*", "", query, flags=re.I))
+        and not re.search(r"[?!;.]\s*\w", re.sub(r"^thanks[.!]\s*", "", continuation, flags=re.I))
         and not _NEGATED.search(normalized)
         and not _PUBLIC_FEE.search(normalized)
-        and not re.search(r"\b(?:durare|durata|tempo|how long|berapa lama)\b", normalized)
+        and not re.search(
+            r"\b(?:durare|durata|tempo|quanto ci vuole|how long|berapa lama)\b", normalized
+        )
         and not re.search(
             r"\b(?:instead|rather than|not that|not this|non quel|bukan yang)\b", normalized
         )
     )
     referring = can_refer and _SERVICE_REFERENCE.search(normalized)
-    indirect = can_refer and _INDIRECT_COST.search(reference_terms)
+    indirect = (
+        can_refer
+        and not re.search(
+            r"\b(?:quanto (?:mi |ci )?vuole|how (?:long|soon)|berapa (?:lama|hari)|"
+            r"not asking|don't need|don't want|non chiedo|bukan)\b",
+            normalized,
+        )
+        and (_INDIRECT_COST.search(reference_terms) or _budget_continuation(normalized))
+    )
     terms = _NON_QUOTE.sub(" ", _PUBLIC_FEE.sub(" ", " ".join(query.split())))
     if (
         _BOOKKEEPING.search(query)
@@ -188,9 +278,13 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     ):
         terms = re.sub(r"[$€]|\bpayments?\b", " ", terms, flags=re.I)
     terms = _ACCOUNTING_ENTRY.sub(lambda m: re.sub(r"payments?$", " ", m[0], flags=re.I), terms)
+    if re.search(r"\bpayments? (?:on|for|from) (?:the )?receipt\b.{0,46}\bledger\b", terms, re.I):
+        terms = re.sub(
+            r"\bpayments?(?= (?:on|for|from) (?:the )?receipt\b)", " ", terms, flags=re.I
+        )
     explicit = next((k for k, matcher in _SERVICE.items() if matcher.search(query)), None)
     if indirect and not explicit:
-        prior = _prior_category(history)
+        prior = _prior_category(history, concrete=True)
         if prior:
             return prior
     if not (

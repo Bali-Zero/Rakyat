@@ -296,8 +296,8 @@ _DOCUMENT_NUMBER = re.compile(
     re.I,
 )
 _ADDRESS_FIELD = re.compile(
-    r"\b(?:campo (?:il )?[«'\"]?cap|il cap\b|cap (?:del|della|di|non correlato)|codice postale|"
-    r"kolom (?:berlabel )?[“'\"]?kode pos(?:nya)?)\b",
+    r"\b(?:(?:campo|casella) (?:del |il )?[«'\"]?cap|il cap\b|cap (?:del|della|di|non correlato)|codice postale|"
+    r"kolom(?:nya)? (?:formulir(?:nya)? )?(?:yang (?:tulisannya )?)?(?:(?:berlabel|bertuliskan|bertulisan|dengan label) )?[“'\"]?kode pos(?:nya)?)\b",
     re.I,
 )
 _POSTCODE_AFTER = re.compile(
@@ -313,7 +313,17 @@ _BILL_REF = re.compile(
     re.I,
 )
 _RECEIPT_LABEL = re.compile(
-    r"\bnomor (?:k[uw]itansi|faktur)(?:\s+(?!(?:kbli|kode)\b)\w+){1,4}\s*$", re.I
+    r"\bnomor (?:k[uw]itansi|faktur|invoice)(?:\s+(?!(?:kbli|kode|kegiatan)\b)[^\W\d_]+){1,4}[\s:#-]*$",
+    re.I,
+)
+# A short annotation can qualify the bill before its number. Never span
+# an earlier number, a classification label or the end of the sentence.
+_ANNOTATED_BILL = re.compile(
+    r"\b(?:fattura|invoice|faktur)\s+\(?(?:"
+    r"non (?:c['’]entra|pertinente|collegata|correlata|rilevante)|"
+    r"(?:tidak|nggak|gak|tak) (?:terkait|berhubungan|relevan)|"
+    r"estranea alla (?:richiesta|domanda)|unrelated|separate|terpisah|lain(?:nya)?)\)?[\s:#-]*$",
+    re.I,
 )
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
@@ -361,9 +371,11 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
     return bool(
         _ADDRESS_FIELD.search(fragment)
         or _POSTCODE_AFTER.match(suffix)
+        or re.search(r"\b(?:postal|zip) code (?:box|field)\b", fragment, re.I)
         or re.match(
-            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:'s)? )?"
-            r"(?:field label(?:l)?ed )?(?:postal|zip) code\b",
+            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:['’]s)? )?"
+            r"(?:(?:field|box) (?:marked|label(?:l)?ed|called) )?[“'\"]?"
+            r"(?:postal|zip) code\b(?! (?:area|region|zone|district)\b)",
             right,
             re.I,
         )
@@ -374,13 +386,15 @@ def _billing_reference(prefix: str) -> bool:
     """Keep a reference attached to its bill, never to a later classification."""
     if _LABEL.search(prefix):
         return False
-    if _RECEIPT_LABEL.search(prefix):
+    if _RECEIPT_LABEL.search(prefix) or _ANNOTATED_BILL.search(prefix):
         return True
     marker = _BILL_REF.search(prefix)
     if not marker:
         return False
     clause = re.split(r"[.!?;\n]", prefix[: marker.start()])[-1]
-    return bool(_BILL.search(clause) and not re.search(r"\bkbli\b", clause, re.I))
+    # Descriptions can contain commas. A later bill starts its own context,
+    # even if an earlier classification was named in the same sentence.
+    return bool(_BILL.search(re.split(r"\bkbli\b", clause, flags=re.I)[-1]))
 
 
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
