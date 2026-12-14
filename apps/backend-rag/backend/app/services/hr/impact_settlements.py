@@ -8,7 +8,7 @@ import asyncpg
 
 from backend.app.services.hr import impact_observations
 from backend.app.services.hr.impact import BALI, Viewer, digest
-from backend.app.services.hr.impact_attribution import QUALIFIED_LINKS
+from backend.app.services.hr.impact_attribution import MATCHED_HANDOFFS
 from backend.app.services.hr.impact_cohorts import Cohort, Window
 from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOUT, Sample
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL
@@ -28,6 +28,7 @@ _AT = f"(CASE WHEN {_BANK} THEN {_DAY} AT TIME ZONE 'Asia/Makassar' ELSE i.paid_
 _RECEIPTS = f"""
 , bills AS (
  SELECT p.id AS practice,i.id,i.created_at,{_AT} AS at,{_BANK} AS day_only,
+        i.paid_date IS NULL AND coalesce(i.paid_amount_idr,0)=0 AS cleared,
         p.payment_status='paid' AND p.client_id=i.client_id AND p.created_at IS NOT NULL
         AND p.created_at<=i.created_at
         AND i.amount_idr>coalesce(i.pph_expected_idr,0) AND coalesce(i.pph_expected_idr,0)>=0
@@ -38,6 +39,7 @@ _RECEIPTS = f"""
 ), changes AS (
  SELECT r.id,r.practice_id AS practice,r.invoice_ids,r.confirmed_at AS checked,
         r.status_after='partial' AS deposit,
+        r.status_before IS NOT DISTINCT FROM 'partial' AS needs_deposit,
         r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid' AS closes,
         ({STANDING_CONFIRMATION_SQL}) AS standing,
         EXISTS (SELECT FROM reconciliation_log undo WHERE undo.reversal_of_id=r.id) AS reversed
@@ -51,33 +53,57 @@ _RECEIPTS = f"""
        CASE WHEN jsonb_typeof(r.invoice_ids)='array' THEN r.invoice_ids ELSE '[]'::jsonb END)
  ) link ON true
  WHERE NOT r.reversed
-), parts AS (
- SELECT r.id,r.practice,r.checked,r.closes,a.id AS posting,i.id AS invoice,i.created_at,i.at,
-        CASE WHEN i.day_only THEN least(r.checked,i.at+interval '1 day') ELSE i.at END AS latest,
-        coalesce(r.standing AND a.standing AND i.covered AND i.at<=r.checked
-            AND i.created_at<=a.checked AND i.at IS NOT NULL AND i.created_at IS NOT NULL,false) AS valid
+), support AS (
+ SELECT r.id,r.practice,r.checked,r.closes,r.needs_deposit,a.invoice AS link,
+        min(a.checked) AS first_check,max(a.checked) AS last_check,bool_or(a.deposit) AS deposit,
+        bool_and(coalesce(a.standing AND a.checked IS NOT NULL AND
+            (a.id=r.id OR (a.checked,a.id)<(r.checked,r.id)),false)) AS valid,
+        string_agg(concat_ws(':',a.id,extract(epoch FROM a.checked)),',' ORDER BY a.id) AS postings
  FROM changes r JOIN bill_links a ON a.practice=r.practice AND
-   (a.id=r.id OR (r.closes AND a.deposit AND (a.checked,a.id)<(r.checked,r.id)))
- LEFT JOIN bills i ON i.practice=r.practice AND to_jsonb(i.id)=a.invoice
+      (a.id=r.id OR (r.closes AND a.deposit))
  WHERE NOT r.deposit AND NOT r.reversed
+ GROUP BY r.id,r.practice,r.checked,r.closes,r.needs_deposit,a.invoice
+), parts AS (
+ SELECT a.id,a.practice,a.checked,a.closes,a.needs_deposit,a.deposit,a.postings,
+        i.id AS invoice,i.created_at,i.at,
+        CASE WHEN i.day_only THEN least(a.last_check,i.at+interval '1 day') ELSE i.at END AS latest,
+        coalesce(a.valid AND i.covered AND i.at<=a.last_check
+            AND i.created_at<=a.first_check,false) AS valid
+ FROM support a LEFT JOIN bills i ON i.practice=a.practice AND to_jsonb(i.id)=a.link
 ), receipts AS (
- SELECT id,practice,checked,closes,bool_and(valid) AS complete,
+ SELECT id,practice,checked,closes,
+        bool_and(valid) AND (NOT needs_deposit OR bool_or(deposit)) AS complete,
         min(created_at) AS issued,min(at) AS earliest,max(at) AS paid,max(latest) AS upper_at,
-        encode(sha256(convert_to(string_agg(concat_ws(':',posting,invoice,extract(epoch FROM created_at),
-                  extract(epoch FROM at),extract(epoch FROM latest)),',' ORDER BY posting,invoice),'UTF8')),'hex') AS stamp
- FROM parts GROUP BY id,practice,checked,closes
+        encode(sha256(convert_to(string_agg(concat_ws(':',postings,invoice,extract(epoch FROM created_at),
+                  extract(epoch FROM at),extract(epoch FROM latest)),',' ORDER BY invoice),'UTF8')),'hex') AS stamp
+ FROM parts GROUP BY id,practice,checked,closes,needs_deposit
 ), gaps AS (
- SELECT practice FROM receipts r CROSS JOIN bounds b
- WHERE NOT r.complete AND (r.checked IS NULL OR r.checked<b.hi
-                            OR r.earliest IS NULL OR r.earliest<b.hi)
+ SELECT r.practice FROM receipts r JOIN scope p ON p.id=r.practice CROSS JOIN bounds b
+ WHERE NOT r.complete AND (r.checked IS NULL OR r.checked<b.hi OR r.earliest<b.hi
+     OR (r.earliest IS NULL AND (p.created_at IS NULL OR p.created_at<b.hi)))
  UNION ALL
  SELECT p.id FROM scope p CROSS JOIN bounds b
- WHERE p.payment_status='paid' AND p.created_at<b.hi
+ WHERE p.payment_status='paid' AND (p.created_at IS NULL OR p.created_at<b.hi)
    AND NOT EXISTS (SELECT FROM receipts r WHERE r.practice=p.id AND r.closes)
  UNION ALL
  SELECT i.practice FROM bills i JOIN scope p ON p.id=i.practice CROSS JOIN bounds b
  WHERE p.payment_status='paid' AND i.at<b.hi
    AND NOT EXISTS (SELECT FROM parts a WHERE a.practice=i.practice AND a.invoice=i.id)
+ UNION ALL
+ -- Every bill already issued by the closing must be in its evidence, even if
+ -- an undo has cleared its date. Only a fully undone earlier cycle is exempt.
+ SELECT r.practice FROM receipts r JOIN bills i ON i.practice=r.practice CROSS JOIN bounds b
+ WHERE r.closes AND (r.checked<b.hi OR r.earliest<b.hi)
+   AND (i.created_at IS NULL OR i.created_at<=r.checked)
+   AND NOT EXISTS (SELECT FROM parts a WHERE a.id=r.id AND a.invoice=i.id)
+   AND NOT (i.cleared AND coalesce((
+       SELECT v.closes AND EXISTS (SELECT FROM reconciliation_log u WHERE u.reversal_of_id=v.id
+                       AND (u.confirmed_at,u.id)>(v.checked,v.id)
+                       AND (u.confirmed_at,u.id)<(r.checked,r.id))
+       FROM changes v WHERE v.practice=r.practice AND v.invoice_ids @> jsonb_build_array(i.id)
+         AND (v.checked,v.id)<(r.checked,r.id)
+       ORDER BY v.checked DESC,v.id DESC LIMIT 1
+   ),false))
 ), settled AS (
  SELECT DISTINCT ON (practice) * FROM receipts r CROSS JOIN bounds b
  WHERE r.closes AND r.complete AND r.paid<b.hi
@@ -101,7 +127,12 @@ WITH bounds AS (
    AND r.amount_applied_idr>0 AND r.reversal_of_id IS NULL
  UNION
  SELECT p.id FROM practices p CROSS JOIN bounds b
- WHERE p.payment_status='paid' AND p.created_at>=b.lo AND p.created_at<b.hi
+ WHERE p.payment_status='paid' AND ((p.created_at>=b.lo AND p.created_at<b.hi)
+     OR (p.created_at IS NULL
+        AND NOT EXISTS (SELECT FROM invoices i WHERE i.practice_id=p.id AND i.paid_date IS NOT NULL)
+        AND NOT EXISTS (SELECT FROM reconciliation_log r WHERE r.practice_id=p.id
+            AND r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
+            AND r.confirmed_at IS NOT NULL AND r.amount_applied_idr>0 AND ({STANDING_CONFIRMATION_SQL}))))
 ), scope AS (
  SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at
  FROM touched v JOIN practices p ON p.id=v.practice_id
@@ -124,14 +155,22 @@ ORDER BY ref LIMIT 5002
 # All services can establish an earlier customer relationship. Only a
 # qualifying first purchase after the matched handoff can earn credit.
 _PAID = (
-    QUALIFIED_LINKS
+    MATCHED_HANDOFFS
     + f"""
+   AND EXISTS (
+     SELECT FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
+     WHERE p.client_id=c.id AND t.code=$3 AND p.status NOT IN ('cancelled','canceled')
+       AND ((p.created_at>=l.created_at AND (p.created_at<$4 OR EXISTS (
+               SELECT FROM invoices i WHERE i.practice_id=p.id AND {_AT}<$4)))
+            OR (p.created_at IS NULL AND p.payment_status='paid'))
+   )
+)
 , bounds AS (
  SELECT $6::timestamptz AS lo,$4::timestamptz AS hi,$7::timestamptz AS as_of
 ), scope AS (
  SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at,p.status,t.code
  FROM practices p LEFT JOIN practice_types t ON p.practice_type_id=t.id
- WHERE p.client_id IN (SELECT person FROM links) AND p.created_at<$4
+ WHERE p.client_id IN (SELECT person FROM links)
 )
 {_RECEIPTS}
 , purchases AS (
@@ -139,7 +178,8 @@ _PAID = (
         coalesce(s.issued>=greatest(l.matched,l.converted) AND p.created_at>=l.touched
           AND p.code=$3 AND p.status NOT IN ('cancelled','canceled')
           AND s.paid>=greatest(l.matched,l.converted),false) AS attributable,
-        p.code=$3 AND s.paid<greatest(l.matched,l.converted)
+        p.code=$3 AND p.status NOT IN ('cancelled','canceled') AND p.created_at>=l.touched
+          AND s.paid<greatest(l.matched,l.converted)
           AND s.upper_at>=greatest(l.matched,l.converted)
           AND (s.paid AT TIME ZONE 'Asia/Makassar')::date =
               (greatest(l.matched,l.converted) AT TIME ZONE 'Asia/Makassar')::date AS uncertain
@@ -156,7 +196,9 @@ _PAID = (
     CASE WHEN f.attributable THEN f.checked END AS settled,
     EXISTS (SELECT FROM gaps g JOIN scope p ON p.id=g.practice WHERE p.client_id=l.person)
     OR EXISTS (SELECT FROM purchases x WHERE x.person=l.person
-                AND x.paid<=f.upper_at AND (x.uncertain OR x.attributable<>f.attributable)) AS ambiguous
+                AND x.paid<=f.upper_at
+                AND (x.paid AT TIME ZONE 'Asia/Makassar')::date=(f.paid AT TIME ZONE 'Asia/Makassar')::date
+                AND (x.uncertain OR x.attributable<>f.attributable)) AS ambiguous
  FROM links l CROSS JOIN bounds b LEFT JOIN first_purchase f ON f.person=l.person
  WHERE f.paid IS NULL OR f.paid>=b.lo
  LIMIT 5001
@@ -200,7 +242,9 @@ async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w
             s.benefits.append(r["ref"])
     if s.counted:
         s.facts = {"n": s.counted, "late": 0}
-    if s.issue != "cause":
+    # A newly paid case can postpone the estimate without releasing valid
+    # findings on other, already mature cases for use in another period.
+    if not unresolved or s.issue not in {"cause", "maturing"}:
         return s
     source, events = await impact_observations.observation_window(conn, who, month, "stalls", w)
     if source.issue:
@@ -219,7 +263,8 @@ async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w
     s.benefits.extend(e["ref"] for e in events)
     s.counted += len(events)
     s.facts = {"n": s.counted, "late": sum(by_case.values())}
-    s.issue = "" if s.counted == s.expected else "incomplete"
+    if s.issue != "maturing":
+        s.issue = "" if s.counted == s.expected else "incomplete"
     return s
 
 

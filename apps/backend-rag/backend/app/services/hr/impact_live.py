@@ -173,7 +173,7 @@ async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str, now: date
             w = Window.of(max(period, who.launch), min(stop, who.stop), now, study)
             sample = await impact_settlements.stalls(conn, who, other, study, w)
             await impact_native.coverage(conn, "stalls", study, w, sample)
-            if assess("stalls", study, sample, w, None) == "ready":
+            if assess("stalls", study, sample, w, None) in {"ready", "maturing"}:
                 refs.update(sample.benefits)
         return refs
 

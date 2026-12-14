@@ -12,7 +12,7 @@ from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOU
 # A user-supplied slug alone is not an attribution. The handoff join is stamped by the
 # server. Only a CRM match to the same authenticated client and a real service qualify.
 # Currency, phone, session, invoice and client values never leave this query.
-QUALIFIED_LINKS = f"""
+MATCHED_HANDOFFS = f"""
 WITH links AS (
  SELECT DISTINCT l.id,l.created_at AS touched,l.matched_at AS matched,c.id AS person,
         min(a.converted_at) OVER (PARTITION BY l.id) AS converted,
@@ -36,11 +36,16 @@ WITH links AS (
    AND NOT EXISTS (SELECT 1 FROM lead_intents prior
                    WHERE prior.matched_client_id=l.matched_client_id
                    AND (prior.created_at,prior.id)<(l.created_at,l.id))
+"""
+QUALIFIED_LINKS = (
+    MATCHED_HANDOFFS
+    + """
    AND EXISTS (SELECT 1 FROM practices p JOIN practice_types t ON t.id=p.practice_type_id
                WHERE p.client_id=c.id AND t.code=$3 AND p.created_at>=l.created_at
                  AND p.created_at<$4 AND p.status NOT IN ('cancelled','canceled'))
 )
 """
+)
 
 
 async def qualified(
