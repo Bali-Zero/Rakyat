@@ -53,8 +53,6 @@ const AMOUNT_INVALID_MESSAGE =
 const WORKER_DECIMAL_MESSAGE = "Whole numbers only: remove the decimal part";
 const WORKER_INVALID_MESSAGE = "Enter a whole number of workers";
 
-const digitsOf = (s: string) => s.replace(/\D/g, "");
-
 // LKPM amounts are whole rupiah (backend LKPMClientSubmission declares every
 // amount field as int) and end up in a client's official government report, so
 // a refused input is fine and a guessed amount is not. Accepted: digits with an
@@ -63,10 +61,9 @@ const digitsOf = (s: string) => s.replace(/\D/g, "");
 // exactly 3 digits. Everything else — a decimal part of any length, an
 // exponent, trailing text or punctuation, parentheses, a minus sign, mixed
 // separators, internal whitespace, a value above Number.MAX_SAFE_INTEGER — is
-// refused: the field keeps its value and shows why.
+// refused: the field keeps the typed text, shows why, and blocks Submit.
 type ParsedAmount =
-  | { ok: true; amount: number }
-  | { ok: false; message: string };
+  { ok: true; amount: number } | { ok: false; message: string };
 
 const parseWholeRupiah = (raw: string): ParsedAmount => {
   let text = raw.trim();
@@ -96,43 +93,6 @@ const parseWholeRupiah = (raw: string): ParsedAmount => {
   return { ok: true, amount };
 };
 
-type AmountEdit = { text: string } | { message: string };
-
-const amountFromDigits = (digits: string): AmountEdit => {
-  const amount = Number(digits);
-  return Number.isSafeInteger(amount)
-    ? { text: formatAmount(amount) }
-    : { message: AMOUNT_INVALID_MESSAGE };
-};
-
-// The display text is always canonical (digits grouped by dots) or empty, so a
-// typed digit lands right after the previous text.
-const isSingleDigitInsertion = (raw: string, prev: string) => {
-  if (raw.length !== prev.length + 1) return false;
-  let i = 0;
-  while (i < prev.length && raw[i] === prev[i]) i += 1;
-  return /\d/.test(raw[i]) && raw.slice(i + 1) === prev.slice(i);
-};
-
-// One edit of an amount field, as the next display text or a refusal message.
-// No decimal part is ever displayed, so a deletion or a mid-number edit works
-// on the displayed digits only: Backspace on "1.500.000" means "150.000".
-const parseAmountEdit = (raw: string, prevText: string): AmountEdit => {
-  if (raw.trim() === "") return { text: "" };
-  const displayish = /^[\d.,]*$/.test(raw);
-  if (displayish && digitsOf(raw).length < digitsOf(prevText).length) {
-    const digits = digitsOf(raw);
-    return digits === "" ? { text: "" } : amountFromDigits(digits);
-  }
-  if (isSingleDigitInsertion(raw, prevText)) {
-    return amountFromDigits(digitsOf(raw));
-  }
-  const parsed = parseWholeRupiah(raw);
-  return parsed.ok
-    ? { text: formatAmount(parsed.amount) }
-    : { message: parsed.message };
-};
-
 const parseWorkerCount = (
   raw: string,
 ): { ok: true; count: number } | { ok: false; message: string } => {
@@ -145,6 +105,34 @@ const parseWorkerCount = (
   return /^\d+[.,]\d+$/.test(raw)
     ? { ok: false, message: WORKER_DECIMAL_MESSAGE }
     : { ok: false, message: WORKER_INVALID_MESSAGE };
+};
+
+// Flat investment fields matching backend LKPMClientSubmission.
+const INVESTMENT_FIELDS = [
+  "equipment_domestic",
+  "equipment_import",
+  "building_domestic",
+  "building_import",
+  "vehicle_domestic",
+  "vehicle_import",
+  "land",
+  "working_capital",
+  "other",
+] as const;
+
+// The payload value of a field is the strict parse of the text on screen, with
+// an empty field meaning 0. A text that does not parse contributes 0, but such
+// a text also blocks Submit, so it is never sent.
+const amountValue = (text: string) => {
+  if (text.trim() === "") return 0;
+  const parsed = parseWholeRupiah(text);
+  return parsed.ok ? parsed.amount : 0;
+};
+
+const workerValue = (text: string) => {
+  if (text.trim() === "") return 0;
+  const parsed = parseWorkerCount(text);
+  return parsed.ok ? parsed.count : 0;
 };
 
 interface CRMCompany {
@@ -178,39 +166,41 @@ export default function WorkspaceLKPMSubmitPage() {
   const [quarter, setQuarter] = useState<string>(QUARTERS[0]);
   const [year, setYear] = useState<number>(currentYear);
 
-  // Investment data — flat keys matching backend LKPMClientSubmission. The
-  // fields keep their canonical display text (accepted edits only, so it never
-  // holds a decimal part); the submitted integers are the displayed digits.
+  // Investment data. Every amount field and both worker counts hold exactly
+  // the text the operator typed or pasted — never reformatted while typing —
+  // and the payload integers are the strict parse of that text. A text that
+  // does not parse shows its message and blocks Submit.
   const [investmentText, setInvestmentText] = useState<Record<string, string>>(
     {},
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const amountFromDisplay = (text: string) => {
-    const digits = digitsOf(text);
-    return digits === "" ? 0 : Number(digits);
-  };
   const investment: Record<string, number> = Object.fromEntries(
-    [
-      "equipment_domestic",
-      "equipment_import",
-      "building_domestic",
-      "building_import",
-      "vehicle_domestic",
-      "vehicle_import",
-      "land",
-      "working_capital",
-      "other",
-    ].map((field) => [field, amountFromDisplay(investmentText[field] ?? "")]),
+    INVESTMENT_FIELDS.map((field) => [
+      field,
+      amountValue(investmentText[field] ?? ""),
+    ]),
   );
 
-  const [tki, setTki] = useState(0);
-  const [tka, setTka] = useState(0);
+  const [tkiText, setTkiText] = useState("");
+  const [tkaText, setTkaText] = useState("");
+  const tki = workerValue(tkiText);
+  const tka = workerValue(tkaText);
   const [revenueQuarterlyText, setRevenueQuarterlyText] = useState("");
   const [revenueAnnualText, setRevenueAnnualText] = useState("");
-  const revenueQuarterly = amountFromDisplay(revenueQuarterlyText);
-  const revenueAnnual = amountFromDisplay(revenueAnnualText);
+  const revenueQuarterly = amountValue(revenueQuarterlyText);
+  const revenueAnnual = amountValue(revenueAnnualText);
   const [obstacles, setObstacles] = useState("");
   const [plans, setPlans] = useState("");
+
+  const hasInvalidAmounts =
+    [
+      ...INVESTMENT_FIELDS.map((field) => investmentText[field] ?? ""),
+      revenueQuarterlyText,
+      revenueAnnualText,
+    ].some((text) => text.trim() !== "" && !parseWholeRupiah(text).ok) ||
+    [tkiText, tkaText].some(
+      (text) => text.trim() !== "" && !parseWorkerCount(text).ok,
+    );
 
   // Debounced company search
   useEffect(() => {
@@ -264,86 +254,75 @@ export default function WorkspaceLKPMSubmitPage() {
       return next;
     });
 
-  const updateInvestment = (field: string, value: string) => {
-    const next = parseAmountEdit(value, investmentText[field] ?? "");
-    if ("message" in next) {
-      setFieldError(field, next.message);
+  // The field keeps the text as typed or pasted; validity is derived from it.
+  const validateAmountText = (field: string, text: string) => {
+    if (text.trim() === "") {
+      clearFieldError(field);
       return;
     }
-    clearFieldError(field);
-    setInvestmentText((prev) => ({ ...prev, [field]: next.text }));
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) clearFieldError(field);
+    else setFieldError(field, parsed.message);
+  };
+
+  const updateInvestment = (field: string, value: string) => {
+    setInvestmentText((prev) => ({ ...prev, [field]: value }));
+    validateAmountText(field, value);
   };
 
   const updateRevenue = (
     value: string,
     field: "revenueQuarterly" | "revenueAnnual",
   ) => {
-    const prevText =
-      field === "revenueQuarterly" ? revenueQuarterlyText : revenueAnnualText;
-    const setText =
-      field === "revenueQuarterly"
-        ? setRevenueQuarterlyText
-        : setRevenueAnnualText;
-    const next = parseAmountEdit(value, prevText);
-    if ("message" in next) {
-      setFieldError(field, next.message);
-      return;
-    }
-    clearFieldError(field);
-    setText(next.text);
-  };
-
-  const handleInvestmentPaste = (
-    field: string,
-    e: React.ClipboardEvent<HTMLInputElement>,
-  ) => {
-    e.preventDefault();
-    const parsed = parseWholeRupiah(e.clipboardData.getData("text"));
-    if (!parsed.ok) {
-      setFieldError(field, parsed.message);
-      return;
-    }
-    clearFieldError(field);
-    setInvestmentText((prev) => ({
-      ...prev,
-      [field]: formatAmount(parsed.amount),
-    }));
-  };
-
-  const handleRevenuePaste = (
-    e: React.ClipboardEvent<HTMLInputElement>,
-    field: "revenueQuarterly" | "revenueAnnual",
-  ) => {
-    e.preventDefault();
-    const parsed = parseWholeRupiah(e.clipboardData.getData("text"));
-    if (!parsed.ok) {
-      setFieldError(field, parsed.message);
-      return;
-    }
-    clearFieldError(field);
     (field === "revenueQuarterly"
       ? setRevenueQuarterlyText
-      : setRevenueAnnualText)(formatAmount(parsed.amount));
+      : setRevenueAnnualText)(value);
+    validateAmountText(field, value);
+  };
+
+  // On blur a field that parses is reformatted for display; one that does not
+  // keeps the text the operator sees, with its message still under it.
+  const blurInvestment = (field: string) => {
+    const text = investmentText[field] ?? "";
+    if (text.trim() === "") return;
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) {
+      setInvestmentText((prev) => ({
+        ...prev,
+        [field]: formatAmount(parsed.amount),
+      }));
+    }
+  };
+
+  const blurRevenue = (field: "revenueQuarterly" | "revenueAnnual") => {
+    const text =
+      field === "revenueQuarterly" ? revenueQuarterlyText : revenueAnnualText;
+    if (text.trim() === "") return;
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) {
+      (field === "revenueQuarterly"
+        ? setRevenueQuarterlyText
+        : setRevenueAnnualText)(formatAmount(parsed.amount));
+    }
   };
 
   const updateWorkerCount = (raw: string, field: "tki" | "tka") => {
-    const setCount = field === "tki" ? setTki : setTka;
-    if (raw === "") {
+    (field === "tki" ? setTkiText : setTkaText)(raw);
+    if (raw.trim() === "") {
       clearFieldError(field);
-      setCount(0);
       return;
     }
     const parsed = parseWorkerCount(raw);
-    if (!parsed.ok) {
-      setFieldError(field, parsed.message);
-      return;
-    }
-    clearFieldError(field);
-    setCount(parsed.count);
+    if (parsed.ok) clearFieldError(field);
+    else setFieldError(field, parsed.message);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Nothing is sent while any amount or worker count does not parse; the
+    // button is disabled too, this guard is for a submit forced past it.
+    if (hasInvalidAmounts) return;
 
     if (!selectedCompany) {
       error(
@@ -713,9 +692,7 @@ export default function WorkspaceLKPMSubmitPage() {
                     onChange={(e) =>
                       updateInvestment(`${cat.key}_domestic`, e.target.value)
                     }
-                    onPaste={(e) =>
-                      handleInvestmentPaste(`${cat.key}_domestic`, e)
-                    }
+                    onBlur={() => blurInvestment(`${cat.key}_domestic`)}
                     aria-label={`${cat.label} - Domestik`}
                     placeholder="0"
                     className="w-full rounded-lg border px-3 py-2 text-sm text-right"
@@ -724,9 +701,7 @@ export default function WorkspaceLKPMSubmitPage() {
                       borderColor: "var(--bz-border)",
                     }}
                   />
-                  <FieldError
-                    message={fieldErrors[`${cat.key}_domestic`]}
-                  />
+                  <FieldError message={fieldErrors[`${cat.key}_domestic`]} />
                 </div>
                 <div>
                   <input
@@ -736,7 +711,7 @@ export default function WorkspaceLKPMSubmitPage() {
                     onChange={(e) =>
                       updateInvestment(`${cat.key}_import`, e.target.value)
                     }
-                    onPaste={(e) => handleInvestmentPaste(`${cat.key}_import`, e)}
+                    onBlur={() => blurInvestment(`${cat.key}_import`)}
                     aria-label={`${cat.label} - Impor`}
                     placeholder="0"
                     className="w-full rounded-lg border px-3 py-2 text-sm text-right"
@@ -769,8 +744,10 @@ export default function WorkspaceLKPMSubmitPage() {
                     type="text"
                     inputMode="numeric"
                     value={investmentText[field.key] ?? ""}
-                    onChange={(e) => updateInvestment(field.key, e.target.value)}
-                    onPaste={(e) => handleInvestmentPaste(field.key, e)}
+                    onChange={(e) =>
+                      updateInvestment(field.key, e.target.value)
+                    }
+                    onBlur={() => blurInvestment(field.key)}
                     aria-label={field.label}
                     placeholder="0"
                     className="w-full rounded-lg border px-3 py-2 text-sm text-right"
@@ -812,7 +789,7 @@ export default function WorkspaceLKPMSubmitPage() {
             onChange={(e) =>
               updateInvestment("working_capital", e.target.value)
             }
-            onPaste={(e) => handleInvestmentPaste("working_capital", e)}
+            onBlur={() => blurInvestment("working_capital")}
             aria-label="Total modal kerja untuk 1 siklus operasional"
             placeholder="Total modal kerja untuk 1 siklus operasional"
             className="w-full rounded-lg border px-3 py-2 text-sm text-right"
@@ -842,10 +819,9 @@ export default function WorkspaceLKPMSubmitPage() {
                 TKI (Tenaga Kerja Indonesia)
               </label>
               <input
-                type="number"
-                min="0"
-                step="1"
-                value={tki || ""}
+                type="text"
+                inputMode="numeric"
+                value={tkiText}
                 onChange={(e) => updateWorkerCount(e.target.value, "tki")}
                 placeholder="Jumlah karyawan lokal"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
@@ -864,10 +840,9 @@ export default function WorkspaceLKPMSubmitPage() {
                 TKA (Tenaga Kerja Asing)
               </label>
               <input
-                type="number"
-                min="0"
-                step="1"
-                value={tka || ""}
+                type="text"
+                inputMode="numeric"
+                value={tkaText}
                 onChange={(e) => updateWorkerCount(e.target.value, "tka")}
                 placeholder="Pemegang KITAS"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
@@ -905,7 +880,7 @@ export default function WorkspaceLKPMSubmitPage() {
                 onChange={(e) =>
                   updateRevenue(e.target.value, "revenueQuarterly")
                 }
-                onPaste={(e) => handleRevenuePaste(e, "revenueQuarterly")}
+                onBlur={() => blurRevenue("revenueQuarterly")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -927,7 +902,7 @@ export default function WorkspaceLKPMSubmitPage() {
                 inputMode="numeric"
                 value={revenueAnnualText}
                 onChange={(e) => updateRevenue(e.target.value, "revenueAnnual")}
-                onPaste={(e) => handleRevenuePaste(e, "revenueAnnual")}
+                onBlur={() => blurRevenue("revenueAnnual")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -995,7 +970,7 @@ export default function WorkspaceLKPMSubmitPage() {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={isSubmitting || !selectedCompany}
+            disabled={isSubmitting || !selectedCompany || hasInvalidAmounts}
             className="px-6 py-2.5 rounded-lg text-sm font-medium text-white flex items-center gap-2 disabled:opacity-50"
             style={{ background: "var(--bz-accent-warm)" }}
           >
