@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { RUMAH_CLASS, RUMAH_VARS } from "@/lib/theme/rumahVars";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import {
   buildVideoHubJsonLd,
@@ -104,14 +103,7 @@ export default function VideoBriefingsHubPage() {
   const groups = buildGroups(allShorts);
 
   return (
-    <div
-      className={RUMAH_CLASS}
-      style={{
-        ...RUMAH_VARS,
-        background: "var(--r19-paper, #f7f6f2)",
-        color: "var(--r19-ink, #16213a)",
-      }}
-    >
+    <div className="bg-[var(--r19-paper)] text-[var(--r19-ink)]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

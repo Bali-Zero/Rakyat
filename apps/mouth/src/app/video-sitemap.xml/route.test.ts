@@ -93,6 +93,36 @@ describe("/video-sitemap.xml route & builder", () => {
       },
       {
         ...base,
+        slug: "portal-encoded",
+        videoUrl: "https://media.balizero.com/%70ortal/PTL-01.mp4",
+      },
+      {
+        ...base,
+        slug: "portal-poster",
+        posterUrl: "https://media.balizero.com/portal/PTL-01.jpg",
+      },
+      {
+        ...base,
+        slug: "http-poster",
+        posterUrl: "http://media.balizero.com/test.jpg",
+      },
+      {
+        ...base,
+        slug: "r2-raw-poster",
+        posterUrl: "https://bucket.r2.cloudflarestorage.com/PTL-01.jpg",
+      },
+      {
+        ...base,
+        slug: "untrusted-https-video",
+        videoUrl: "https://evil.example.com/video.mp4",
+      },
+      {
+        ...base,
+        slug: "untrusted-https-poster",
+        posterUrl: "https://evil.example.com/poster.jpg",
+      },
+      {
+        ...base,
         slug: "r2-raw",
         videoUrl: "https://bucket.r2.cloudflarestorage.com/PTL-01.mp4",
       },

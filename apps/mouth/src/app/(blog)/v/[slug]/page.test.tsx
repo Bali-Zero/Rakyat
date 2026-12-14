@@ -150,7 +150,21 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
       ),
     ).toBe("https://media.balizero.com/series/real-estate/ep04/cover.jpg");
     expect(resolveMediaUrl("http://media.balizero.com/video.mp4", "")).toBeNull();
-    expect(resolveMediaUrl("https://evil.example.com/video.mp4", "https://media.balizero.com")).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/portal/PTL-01.mp4", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/%70ortal/PTL-01.mp4", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/%2570ortal/PTL-01.jpg", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("portal/PTL-01.mp4", "https://media.balizero.com/"),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("https://evil.example.com/video.mp4", "https://media.balizero.com"),
+    ).toBeNull();
     expect(resolveMediaUrl("shorts/wave0/P1.mp4", "/media")).toBe(
       "/media/shorts/wave0/P1.mp4",
     );

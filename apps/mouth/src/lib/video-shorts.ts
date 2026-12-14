@@ -70,6 +70,63 @@ const ALLOWED_EMBED_ORIGINS = new Set([
 ]);
 export const PARTNER_REF_PATTERN = /^[A-Za-z0-9_-]{2,32}$/;
 
+function decodePathSafely(rawPath: string): string {
+  let current = rawPath.replace(/\\/g, "/");
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      const next = decodeURIComponent(current);
+      if (next === current) break;
+      current = next.replace(/\\/g, "/");
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
+function isPrivateMediaPath(rawPath: string): boolean {
+  const decoded = decodePathSafely(rawPath).toLowerCase();
+  if (decoded.includes("..")) return true;
+  if (/(?:^|\/)portal(?:\/|$)/i.test(decoded)) return true;
+  if (decoded.includes("r2.cloudflarestorage.com")) return true;
+  return false;
+}
+
+/** Validate a resolved media URL for public playback, JSON-LD, or Video Sitemap emission. */
+export function isAllowedPublicMediaUrl(
+  rawUrl: string | null | undefined,
+  options: { allowStaticPath?: boolean; allowSameOriginPath?: boolean } = {},
+): boolean {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\x00-\x1f\x7f\s]/.test(trimmed)) return false;
+  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return false;
+
+  if (trimmed.startsWith("/")) {
+    if (options.allowSameOriginPath) {
+      return !isPrivateMediaPath(trimmed);
+    }
+    if (options.allowStaticPath) {
+      return trimmed.startsWith("/static/") && !isPrivateMediaPath(trimmed);
+    }
+    return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+
+  if (parsed.protocol !== "https:") return false;
+  if (!ALLOWED_MEDIA_ORIGINS.has(parsed.origin)) return false;
+  if (isPrivateMediaPath(`${parsed.pathname}${parsed.search}${parsed.hash}`)) {
+    return false;
+  }
+  return true;
+}
+
 /** Resolve a manifest media path against allowlisted CDN origins, full R2/GCS HTTPS URLs, or same-origin "/". */
 export function resolveMediaUrl(
   relativePath: string,
@@ -77,13 +134,15 @@ export function resolveMediaUrl(
 ): string | null {
   const trimmedPath = relativePath.trim();
   if (!trimmedPath) return null;
-  if (trimmedPath.startsWith("/static/") && !trimmedPath.includes("..")) return trimmedPath;
+  if (trimmedPath.startsWith("/static/")) {
+    return isAllowedPublicMediaUrl(trimmedPath, { allowStaticPath: true })
+      ? trimmedPath
+      : null;
+  }
   if (trimmedPath.startsWith("https://")) {
     try {
-      const parsed = new URL(trimmedPath);
-      return parsed.protocol === "https:" && ALLOWED_MEDIA_ORIGINS.has(parsed.origin)
-        ? parsed.toString()
-        : null;
+      const normalized = new URL(trimmedPath).toString();
+      return isAllowedPublicMediaUrl(normalized) ? normalized : null;
     } catch {
       return null;
     }
@@ -93,16 +152,13 @@ export function resolveMediaUrl(
   }
   const cleanRel = trimmedPath.replace(/^\/+/, "");
   if (!cleanRel || !cdnBase?.trim()) return null;
+  if (isPrivateMediaPath(cleanRel)) return null;
   const trimmed = cdnBase.trim().replace(/\/+$/, "");
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/\\")) {
-    return `${trimmed}/${cleanRel}`;
+  const joined = `${trimmed}/${cleanRel}`;
+  if (trimmed.startsWith("/")) {
+    return isAllowedPublicMediaUrl(joined, { allowSameOriginPath: true }) ? joined : null;
   }
-  try {
-    const parsed = new URL(trimmed);
-    return ALLOWED_MEDIA_ORIGINS.has(parsed.origin) ? `${trimmed}/${cleanRel}` : null;
-  } catch {
-    return null;
-  }
+  return isAllowedPublicMediaUrl(joined) ? joined : null;
 }
 
 export function resolveEmbedUrl(raw?: string | null): string | null {
@@ -293,9 +349,9 @@ export function buildVideoSitemapXml(
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, "");
   const entries = shorts.filter((short) => {
-    if (!short.videoUrl || !short.posterUrl || !short.uploadDate) return false;
-    if (!short.videoUrl.startsWith("https://")) return false;
-    if (short.videoUrl.includes("/portal/") || short.videoUrl.includes("r2.cloudflarestorage.com")) {
+    if (!short.uploadDate) return false;
+    if (!isAllowedPublicMediaUrl(short.videoUrl)) return false;
+    if (!isAllowedPublicMediaUrl(short.posterUrl, { allowStaticPath: true })) {
       return false;
     }
     return true;

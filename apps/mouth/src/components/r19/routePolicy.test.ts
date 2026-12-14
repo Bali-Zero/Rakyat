@@ -6,6 +6,7 @@ describe("R19 public presentation boundary", () => {
     "/",
     "/news",
     "/team/",
+    "/v",
     "/contact",
     "/services",
     "/services/visa",
@@ -30,6 +31,7 @@ describe("R19 public presentation boundary", () => {
   it.each([
     "/v2",
     "/v2/news",
+    "/v/activity-code-trap",
     "/visa-oracle",
     "/visa/second-home/studio",
     "/visa",
