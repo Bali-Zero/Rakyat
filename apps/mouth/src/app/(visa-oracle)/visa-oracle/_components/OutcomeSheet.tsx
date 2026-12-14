@@ -947,7 +947,10 @@ function CandidateCard({
               <FileCheck aria-hidden="true" size={18} />
               {translate(language, "outcome.checklist_title")}
             </h3>
+            {/* Start a new live region on locale changes so translating all
+                the counts does not announce a change to every checklist. */}
             <span
+              key={language}
               className="oracle-tabular-nums oracle-no-print"
               aria-live="polite"
               aria-atomic="true"
@@ -1231,6 +1234,15 @@ export function OutcomeSheet({
       </section>
     );
 
+  const outcomeRootRef = useRef<HTMLDivElement>(null);
+  function focusPath(target: "link" | "title", index: number) {
+    const element = outcomeRootRef.current?.querySelector<HTMLElement>(
+      `[data-path-${target}="${index}"]`,
+    );
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: "start" });
+  }
+
   // F1 fix (ORACLE-PROD-20260927 delta, gate finding 1): a closed
   // `<details>` hides its content through the browser's own UA "details
   // content" slot, not through each child's `display` — the print CSS
@@ -1243,14 +1255,6 @@ export function OutcomeSheet({
   // opened itself, so a disclosure the visitor already had open stays
   // open. React never controls `open` here (no `open` prop on either
   // `<details>`), so mutating the DOM property directly is safe.
-  const outcomeRootRef = useRef<HTMLDivElement>(null);
-  function focusPath(target: "link" | "title", index: number) {
-    const element = outcomeRootRef.current?.querySelector<HTMLElement>(
-      `[data-path-${target}="${index}"]`,
-    );
-    element?.focus({ preventScroll: true });
-    element?.scrollIntoView?.({ block: "start" });
-  }
   useEffect(() => {
     const root = outcomeRootRef.current;
     if (!root) return;

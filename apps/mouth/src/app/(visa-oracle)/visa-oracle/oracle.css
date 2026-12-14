@@ -301,7 +301,7 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 .oracle-policy h1 {
   max-width: 18ch;
-  margin: var(--space-3) 0 var(--space-5);
+  margin: var(--space-3) 0 1.25rem;
   font-size: clamp(2rem, 7vw, 4.5rem);
   line-height: 0.98;
   letter-spacing: -0.045em;
@@ -1583,7 +1583,12 @@ html[data-oracle-theme-bootstrap="dark"]
     height: 24px;
   }
   .oracle-atlas-brand b {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .oracle-atlas-header .oracle-topbar__actions {
     gap: 2px;
@@ -2064,17 +2069,8 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 
 /* ─── Permit question (holds_stay_permit) ────────────────────────────────── */
-/* D5: every child used to carry its OWN `position:absolute;top:X%`, tuned
-   for a 2-line EN headline. A 3-line Indonesian wrap (or the WhyWeAsk/
-   HUMAN_CONTEXT notice that used to render above it — D11 removed the
-   worst of those) pushed later elements' fixed top offsets into each
-   other. One positioned LEFT-HALF column flows its children in normal
-   document order instead, so it self-adjusts to whatever height the
-   content actually needs. `.oracle-question__back` opts back out of the
-   flow (BUILD-SPEC: it "stays exactly where it is") and keeps its own
-   stage-corner position, unaffected by the column's padding (padding on
-   a positioned ancestor never shifts an absolutely positioned child's
-   containing block). */
+/* Keep the permit prompt, explanation and answers in flow as the text
+   wraps. On narrow screens Back shares a row with the uncertainty option. */
 [data-presentation="permit"] {
   width: 52%;
   padding: 16cqw 5cqw 2rem;
@@ -2296,11 +2292,15 @@ html[data-oracle-theme-bootstrap="dark"]
   }
 }
 
-/* D9: VerdictReveal's "Supported paths found" (and every other
-   programmatically-focused heading) received the browser's heavy default
-   focus ring on mount. Interactive `:focus-visible` rings are untouched. */
+/* Automatic focus marks a question change. An explicit jump from the
+   comparison also needs a visible keyboard destination. */
 .oracle-root.oracle-atlas :is(h1, h2, h3)[tabindex="-1"]:focus {
   outline: none;
+}
+.oracle-root.oracle-atlas
+  .oracle-candidate-card__title[tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 4px;
 }
 
 /* D7: a global reset elsewhere forces `appearance:none` on checkboxes,
