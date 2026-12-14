@@ -376,13 +376,14 @@ export default function NewsRoomPage() {
       // item_id, no source or id. Map it like the list projection does.
       const raw = fullItem as Partial<StagingItem> & {
         source_url?: string;
+        url?: string;
         item_id?: string;
       };
       setPreviewItem({
         ...(raw as StagingItem),
         id: raw.id ?? raw.item_id ?? item.id,
         type: raw.type ?? item.type,
-        source: raw.source ?? raw.source_url ?? "",
+        source: raw.source ?? raw.source_url ?? raw.url ?? "",
       });
     } catch (error) {
       logger.error(

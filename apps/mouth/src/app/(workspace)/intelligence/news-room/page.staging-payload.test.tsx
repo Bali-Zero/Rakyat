@@ -208,4 +208,57 @@ describe("News Room: the preview reads the raw staging payload (h28)", () => {
       "https://cdn.example/cover.jpg",
     );
   });
+
+  it("takes the source from url when source_url is missing, like the list", async () => {
+    const { user, container } = await openPage([article("news-a", ALPHA)]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload({
+        source_url: undefined,
+        url: "https://source.example/from-url",
+      }),
+    );
+
+    await user.click(eyeButton(container));
+
+    const link = await screen.findByRole("link", { name: "View Source" });
+    expect(link).toHaveAttribute("href", "https://source.example/from-url");
+  });
+
+  it("publishes from the preview with the item's id, which the payload only calls item_id", async () => {
+    const { user, container } = await openPage([article("news-a", ALPHA)]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload(),
+    );
+    vi.mocked(intelligenceApi.publishItem).mockResolvedValue({
+      success: true,
+      message: "Queued",
+    } as never);
+
+    await user.click(eyeButton(container));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("link", { name: "View Source" });
+    await user.selectOptions(within(dialog).getByRole("combobox"), "latest");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Publish Article" }),
+    );
+
+    expect(intelligenceApi.publishItem).toHaveBeenCalledWith(
+      "news",
+      "news-a",
+      "latest",
+    );
+  });
+
+  it("labels a scraper item NEW in the preview, not with the raw value", async () => {
+    const { user, container } = await openPage([article("news-a", ALPHA)]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload(),
+    );
+
+    await user.click(eyeButton(container));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(await within(dialog).findByText("NEW")).toBeInTheDocument();
+    expect(within(dialog).queryByText("scraper_auto")).not.toBeInTheDocument();
+  });
 });
