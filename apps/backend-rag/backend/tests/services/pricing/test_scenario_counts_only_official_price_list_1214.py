@@ -224,6 +224,7 @@ def test_route_refuses_with_422_when_only_non_official_items_exist(app: FastAPI)
         ("USD 1,5 million", 1_500_000),
         ("$2.25 THOUSAND", 2_250),
         ("2 million dollars", 2_000_000),
+        ("100\ndollars", 100),
         ("2 million USD", 2_000_000),
         ("USD 100\nMillion dollar business", 100),
         ("$2 million USD", 2_000_000),

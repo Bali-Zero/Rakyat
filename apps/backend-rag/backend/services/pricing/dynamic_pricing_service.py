@@ -112,7 +112,7 @@ class DynamicPricingService:
         (r"USD\s*" + _SCALED_FIGURE, True, True),
         (_SCALED_FIGURE + r"\s*IDR", False, False),
         (_SCALED_FIGURE + r"\s*rupiah", False, False),
-        (_SCALED_FIGURE + r"[^\S\r\n]*(?:dollar|USD\b)", True, False),
+        (_SCALED_FIGURE + r"\s*(?:dollar|USD\b)", True, False),
     ]
 
     # Known cost categories

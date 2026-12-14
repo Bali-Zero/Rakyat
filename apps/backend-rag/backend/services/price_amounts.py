@@ -3,21 +3,22 @@
 from decimal import Decimal
 
 # Exponents keep a scale word exact even for a fractional figure.
+_IDR_SCALE = {
+    root + ending: exponent
+    for root, exponent in (("ribu", 3), ("juta", 6), ("miliar", 9))
+    for ending in ("", "nya", "an")
+}
 _SCALE = {
+    **_IDR_SCALE,
     "thousand": 3,
     "thousands": 3,
-    "ribu": 3,
-    "ribunya": 3,
-    "ribuan": 3,
     "million": 6,
     "millions": 6,
-    "juta": 6,
-    "jutanya": 6,
-    "jutaan": 6,
     "billion": 9,
     "billions": 9,
-    "miliar": 9,
 }
+# Only Indonesian scale words imply IDR without an explicit currency.
+IDR_SCALE_WORD = "|".join(sorted(_IDR_SCALE, key=len, reverse=True))
 SCALE_WORD = "|".join(sorted(_SCALE, key=len, reverse=True))
 
 

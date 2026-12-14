@@ -80,6 +80,10 @@ class TestPricingGrader:
     ("claim", "source"),
     [
         ("$100", "$1000"),
+        ("USD 1", "USD.1.000"),
+        ("IDR 1", "750.000 IDR 1 tahun"),
+        ("100 dollarnya", "1000 dollars"),
+        ("5.000 rupiahnya", "Rp 50.000"),
         ("$100", "$100.50"),
         ("$99.50", "$99.05"),
         ("USD 2", "USD 2 million"),
@@ -142,6 +146,14 @@ def test_malformed_evidence_cannot_disable_the_grader() -> None:
     ("claim", "evidence"),
     [
         ("IDR 100", "In 2026 IDR 100 per request"),
+        ("IDR 750,000", "750.000 IDR 1 tahun"),
+        ("IDR 500,000", "500.000 IDR 30 days"),
+        ("USD 100", "100 dollarnya"),
+        ("USD 100", "100\ndollars"),
+        ("IDR 5,000", "5.000 rupiahnya"),
+        ("USD 1000", "USD.1.000"),
+        ("USD 1000", "US$.1.000"),
+        ("IDR 5000", "Rp .5.000"),
         ("2 million USD", "2,000,000 dollars"),
         ("Rp 5 juta", "Rp 5 jutanya"),
         ("USD 100", "USD 100\nMillion dollar business"),
@@ -149,6 +161,7 @@ def test_malformed_evidence_cannot_disable_the_grader() -> None:
 )
 def test_grader_reads_complete_tokens_in_context(claim: str, evidence: str) -> None:
     assert contains_pricing(claim)
+    assert contains_pricing(evidence)
     ctx = GradingContext(answer=claim, retrieved_documents=[RetrievedDoc(content=evidence)])
     assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
 
@@ -161,3 +174,35 @@ def test_ratio_counts_distinct_amounts_without_double_counting_the_unit() -> Non
     grade = PricingGrader().grade(ctx)
     assert grade.score == 0.5
     assert grade.decision == GradeDecision.RETRY
+
+
+@pytest.mark.parametrize("source", ["document", "entity"])
+@pytest.mark.parametrize(
+    ("scale", "amount"),
+    [
+        ("ribunya", "5,000"),
+        ("ribuan", "5,000"),
+        ("jutanya", "5,000,000"),
+        ("jutaan", "5,000,000"),
+        ("miliarnya", "5,000,000,000"),
+        ("miliaran", "5,000,000,000"),
+    ],
+)
+def test_bare_indonesian_scale_uses_the_same_amount_as_rp(
+    source: str, scale: str, amount: str
+) -> None:
+    claim = f"5 {scale}"
+    assert contains_pricing(claim)
+    for evidence, decision in [
+        (f"15 {scale}", GradeDecision.FAIL),
+        (f"Rp 5 {scale}", GradeDecision.PASS),
+        (f"IDR {amount}", GradeDecision.PASS),
+    ]:
+        ctx = GradingContext(answer=f"Fee: {claim}.")
+        if source == "document":
+            ctx.retrieved_documents = [RetrievedDoc(content=evidence)]
+        else:
+            ctx.kg_entities = [{"cost": evidence}]
+        grade = PricingGrader().grade(ctx)
+        assert grade.decision == decision
+        assert grade.score == (1.0 if decision == GradeDecision.PASS else 0.0)

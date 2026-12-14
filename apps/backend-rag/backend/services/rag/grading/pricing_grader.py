@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from backend.services.price_amounts import SCALE_WORD, price_amount
+from backend.services.price_amounts import IDR_SCALE_WORD, SCALE_WORD, price_amount
 from backend.services.rag.grading.base import BaseGrader
 from backend.services.rag.grading.context import GradingContext
 
@@ -19,11 +19,14 @@ from backend.services.rag.grading.context import GradingContext
 _NUMBER = r"\d+(?:[.,]\d+)*"
 _SPACE = r"[^\S\r\n]*"
 _SCALE = rf"(?:{_SPACE}({SCALE_WORD})\b)?"
+# In "2026 IDR 100", IDR belongs to the next figure. A following duration
+# instead belongs to the service, as in "750.000 IDR 1 tahun".
+_DURATION = rf"{_SPACE}\d+{_SPACE}(?:hari|bulan|tahun|minggu|days?|weeks?|months?|years?)\b"
+_SUFFIX_CODE = rf"(?:USD|IDR)\b(?:(?!{_SPACE}[.,]?\d)|(?={_DURATION}))"
 _PRICE = re.compile(
-    rf"(\$|\bUSD|\bIDR|\bRp\.?){_SPACE}({_NUMBER}){_SCALE}"
-    # In "2026 IDR 100", IDR belongs to the next number.
-    rf"|(?<![\w.,])({_NUMBER}){_SCALE}{_SPACE}(dollars?|USD|IDR|rupiah)\b(?!{_SPACE}\d)"
-    rf"|(?<![\w.,])({_NUMBER}){_SPACE}(juta|miliar|ribu)\b",
+    rf"(\$|\bUSD|\bIDR|\bRp\.?){_SPACE}[.,]?({_NUMBER}){_SCALE}"
+    rf"|(?<![\w.,])({_NUMBER}){_SCALE}\s*(dollar(?:s|nya)?|rupiah(?:nya)?|{_SUFFIX_CODE})\b"
+    rf"|(?<![\w.,])({_NUMBER}){_SPACE}({IDR_SCALE_WORD})\b",
     re.IGNORECASE,
 )
 
@@ -40,7 +43,7 @@ def _prices(text: str, *, evidence: bool = False) -> set[tuple[str, Decimal]]:
             match.groups()
         )
         marker = (prefix or suffix or "IDR").upper()
-        currency = "USD" if marker in {"$", "USD", "DOLLAR", "DOLLARS"} else "IDR"
+        currency = "USD" if marker in {"$", "USD"} or marker.startswith("DOLLAR") else "IDR"
         try:
             amount = price_amount(
                 number or suffix_number or local, scale or suffix_scale or local_scale
