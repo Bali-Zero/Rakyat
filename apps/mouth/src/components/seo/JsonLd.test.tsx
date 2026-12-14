@@ -7,6 +7,8 @@ import {
   LocalBusinessJsonLd,
   OrganizationJsonLd,
 } from "./JsonLd";
+import { EnhancedArticleJsonLd } from "./EnhancedJsonLd";
+import { SSOT_ADDRESS, SSOT_FOUNDING_DATE } from "./ssot-organization";
 
 /**
  * AggregateRatingJsonLd is rendered from the ROOT layout
@@ -114,17 +116,11 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
   it("LocalBusinessJsonLd carries the verified NAP, hours, email, and corporate genealogy", () => {
     const schema = parseJsonLd(<LocalBusinessJsonLd />);
     expect(schema["@type"]).toBe("ProfessionalService");
-    expect(schema.foundingDate).toBe("2006");
+    expect(schema.foundingDate).toBe(SSOT_FOUNDING_DATE);
     expect(schema.telephone).toBe(`+${WA_NUMBER}`);
     expect(schema.email).toBe("zantara@balizero.com");
-    expect(schema.address).toEqual({
-      "@type": "PostalAddress",
-      streetAddress: "Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara",
-      addressLocality: "Badung",
-      addressRegion: "Bali",
-      postalCode: "80361",
-      addressCountry: "ID",
-    });
+    expect(schema.geo).toBeUndefined();
+    expect(schema.address).toEqual(SSOT_ADDRESS);
     expect(schema.openingHoursSpecification).toEqual([
       {
         "@type": "OpeningHoursSpecification",
@@ -167,5 +163,22 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
       legalName: "CV BAYU SANTERO",
       foundingDate: "2006",
     });
+  });
+
+  it("EnhancedArticleJsonLd publisher emits the same SSOT foundingDate and address on #organization", () => {
+    const schema = parseJsonLd(
+      <EnhancedArticleJsonLd
+        title="Test"
+        description="Test"
+        slug="test"
+        category="visas"
+        publishedAt="2026-12-14"
+        author={{ name: "Bali Zero" }}
+      />,
+    );
+    const graph = schema["@graph"] as Record<string, unknown>[];
+    const org = graph.find((node) => node["@type"] === "Organization");
+    expect(org?.foundingDate).toBe(SSOT_FOUNDING_DATE);
+    expect(org?.address).toEqual(SSOT_ADDRESS);
   });
 });

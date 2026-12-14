@@ -74,7 +74,7 @@
 - **Remote Work Visas**: Legacy code B211A is superseded and NOT a remote-work permit. Remote employees working from Indonesia for a foreign employer use E33G (requires overseas employment contract, USD 60,000+/year income, USD 2,000+ bank balance, passport valid 6+ months). Freelancers without an employer contract require individual review.
 - **KBLI 2025 & Foreign Ownership (3-Layer Check Required)**:
   1. National PMA Ceiling: 837 of 1,559 5-digit codes in our public KBLI dataset (https://balizero.com/llms-kbli.txt), including KBLI 70209, remain marked NOT_VERIFIED pending explicit sectoral confirmation and must not be assumed 100% open without verification.
-  2. Bali Provincial Restriction: Bali restricts new PMA OSS licensing across 18 KBLI codes (including 70209, 70204, 56303, 68111, 77100) to protect local MSMEs.
+  2. Bali Provincial Restriction: Bali restricts new PMA OSS licensing across 18 business fields (KBLI 2020 numbering, corresponding to 40 KBLI 2025 codes — including 70209, 70204 [KBLI 2025: 70202], 56303, 68111, 77100) to protect local MSMEs.
   3. OSS RBA Risk Verification: Final registrability depends on activity scope (uraian/ruang lingkup) and risk class under GR (PP) 28/2025.
 
 ## Core Services & Pricing (2026)
@@ -164,7 +164,8 @@ Indonesia adopted KBLI 2025 (BPS Regulation 7/2025), replacing KBLI 2020.
 
 - **Transition status**: June 2026 window closed; unresolved KBLI 2020 mappings are overdue
 - **OSS**: Verify live KBLI 2025 handling before filing; do not rely on old March 2026 portal behavior
-- **Ownership & sectoral verification**: consulting (70201–70209) requires national ceiling and Bali provincial restriction checks (`70209` is marked NOT_VERIFIED nationally and restricted in Bali); IT consulting (62201, 62204, 62209) and real estate brokerage (14 codes) require OSS RBA verification under GR (PP) 28/2025
+- **100% foreign ownership (TERBUKA)**: verified for IT consulting (62201, 62204) and real estate brokerage (14 codes); verify OSS RBA risk class under GR (PP) 28/2025.
+- **Sectoral & provincial verification required**: consulting (70201–70209, including 70209 marked NOT_VERIFIED and restricted in Bali) and IT consulting 62209 (NOT_VERIFIED) require national ceiling, provincial restriction, and OSS RBA verification.
 - Full navigator: https://balizero.com/kbli (1,559 codes with AI analysis)
 - AI explorer: https://balizero.com/kbli-explorer
 
@@ -173,11 +174,11 @@ Indonesia adopted KBLI 2025 (BPS Regulation 7/2025), replacing KBLI 2020.
 Below are the most requested business classifications for Bali PT PMAs with their 2026 ownership status:
 
 - **Management Consulting (70209)**: Marked NOT_VERIFIED nationally pending explicit sectoral confirmation; closed to new PT PMA licensing in Bali from the third week of May 2026 under Bali's 18-field OSS closure (press release 24 Jul 2026).
-- **Web Portals & Cloud/Hosting (63900 / 63102, ex-63122)**: 100% Foreign Ownership nationally (subject to OSS RBA risk check under PP 28/2025).
-- **Software & E-Commerce App Development (62199 / 62191, ex-62019)**: 100% Foreign Ownership nationally (subject to OSS RBA risk check under PP 28/2025).
-- **Villa Accommodation (55203, ex-55193)**: **0% Foreign Ownership (TERBATAS — reserved for Indonesian Koperasi & UMKM under Perpres 49/2021)**. Closed to PT PMA nationwide; foreign hospitality projects must use open codes such as Serviced Apartments (55204) or Star Hotels (55101–55104, noting < 6,000 m² is closed in Bali) in Pink Zone.
-- **Real Estate Brokerage (68210, ex-68201)**: 100% Foreign Ownership. Intermediary/agency only (certified broker required); cannot own land freehold.
-- **Digital Retail Intermediation / E-Commerce Platform (47901, ex-47911)**: 100% Foreign Ownership nationally (in Bali, scope-dependent PPMSE/OSS check required).
+- **Web Portals (63900) & Cloud/Hosting (63102, ex-63122)**: 63900 is verified 100% Foreign Ownership (TERBUKA) nationally; 63102 is marked NOT_VERIFIED in our dataset — verify sectoral ceiling and OSS RBA risk class under PP 28/2025.
+- **Software & E-Commerce App Development (62199 / 62191, ex-62019)**: Both 62199 and 62191 are marked NOT_VERIFIED in our dataset — verify sectoral ceiling and OSS RBA risk class under PP 28/2025 before assuming 100% open ownership.
+- **Villa Accommodation (55203, ex-55193)**: **0% Foreign Ownership (TERBATAS — reserved for Indonesian Koperasi & UMKM under Perpres 49/2021)**. Closed to PT PMA nationwide; alternative hospitality classifications such as Serviced Apartments (55204) or Star Hotels (55101–55104) are marked NOT_VERIFIED in our dataset — verify sectoral ceiling, Pink Zone eligibility, and Bali's < 6,000 m² restriction before filing.
+- **Real Estate Brokerage (68210, ex-68201)**: 100% Foreign Ownership (TERBUKA). Intermediary/agency only (certified broker required); cannot own land freehold.
+- **Digital Retail Intermediation / E-Commerce Platform (47901, ex-47911)**: Marked NOT_VERIFIED in our dataset — verify sectoral ceiling and scope-dependent PPMSE/OSS rules in Bali.
 
 ## Property Ownership for Foreigners
 

@@ -153,7 +153,7 @@ export const STATS = {
   aiTools: 96, // MCP tools in production
   legalDocs: "66K+", // indexed legal documents
   kbliCodes: "1,559", // 5-digit operational KBLI 2025 codes (9,612 full multi-level hierarchy & historical mappings)
-  channels: 4, // WhatsApp, Web, Instagram
+  channels: 4, // WhatsApp, Web Chat, Instagram, Email
   kbliNavigatorUrl: "https://kita.balizero.com/kbli",
 };
 
