@@ -26,6 +26,7 @@ import { CalculatorRSC } from "./interactive/CalculatorRSC";
 import { mdxScope } from "./mdx-scope";
 import {
   articleBodyHref,
+  remarkArticleAnchors,
   type ArticleBodyLinks,
 } from "@/lib/blog/article-language-urls";
 
@@ -66,7 +67,7 @@ export async function renderMDXBody(
       blockDangerousJS: true,
       scope: mdxScope,
       mdxOptions: {
-        remarkPlugins: [remarkGfm],
+        remarkPlugins: [remarkGfm, remarkArticleAnchors],
         development: false,
       },
     },
