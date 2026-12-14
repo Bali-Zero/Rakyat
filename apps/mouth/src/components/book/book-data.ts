@@ -262,7 +262,7 @@ export interface BookTranslations {
 }
 
 const CORPORATE_COPYRIGHT =
-  "© 2026 Bali Zero · CV BAYU SANTERO / PT BALI NOL IMPRESARIAT / PT BALI NOL KONSULTAN / PT BAYU BALI NOL";
+  "© 2026 Bali Zero · PT BAYU BALI NOL (trading as Bali Zero) · CV BAYU SANTERO heritage / PT BALI NOL IMPRESARIAT / PT BALI NOL KONSULTAN";
 
 export const TRANSLATIONS: Record<Locale, BookTranslations> = {
   en: {
