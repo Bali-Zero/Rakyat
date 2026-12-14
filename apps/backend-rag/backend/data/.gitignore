@@ -24,5 +24,8 @@
 # immigration pages; the master of migration 401, no client data)
 !visa_house_activities_en.json
 
+# Public WhatsApp quick-reply video catalog (media.balizero.com/wa/* only, no client data)
+!wa_video_catalog.json
+
 # Keep this directory in git
 !.gitignore
