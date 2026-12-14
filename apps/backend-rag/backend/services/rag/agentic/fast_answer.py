@@ -296,8 +296,8 @@ _DOCUMENT_NUMBER = re.compile(
     re.I,
 )
 _ADDRESS_FIELD = re.compile(
-    r"\b(?:campo (?:il )?[«'\"]?cap|il cap\b|cap (?:del|della|di|non correlato)|codice postale|"
-    r"kolom (?:berlabel )?[“'\"]?kode pos(?:nya)?)\b",
+    r"\b(?:(?:campo|casella) (?:del |il )?[«'\"]?cap|il cap\b|cap (?:del|della|di|non correlato)|codice postale|"
+    r"kolom(?:nya)? (?:formulir(?:nya)? )?(?:yang (?:tulisannya )?)?(?:(?:berlabel|bertuliskan|bertulisan|dengan label) )?[“'\"]?kode pos(?:nya)?)\b",
     re.I,
 )
 _POSTCODE_AFTER = re.compile(
@@ -313,7 +313,17 @@ _BILL_REF = re.compile(
     re.I,
 )
 _RECEIPT_LABEL = re.compile(
-    r"\bnomor (?:k[uw]itansi|faktur)(?:\s+(?!(?:kbli|kode)\b)\w+){1,4}\s*$", re.I
+    r"\bnomor (?:k[uw]itansi|faktur|invoice)(?:\s+(?!(?:kbli|kode|kegiatan)\b)[^\W\d_]+){1,4}[\s:#-]*$",
+    re.I,
+)
+# A short annotation can qualify the bill before its number. Never span
+# an earlier number, a classification label or the end of the sentence.
+_ANNOTATED_BILL = re.compile(
+    r"\b(?:fattura|invoice|faktur)\s+\(?(?:"
+    r"non (?:c['’]entra|pertinente|collegata|correlata|rilevante)|"
+    r"(?:tidak|nggak|gak|tak) (?:terkait|berhubungan|relevan)|"
+    r"estranea alla (?:richiesta|domanda)|unrelated|terpisah)\)?[\s:#-]*$",
+    re.I,
 )
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
@@ -361,9 +371,18 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
     return bool(
         _ADDRESS_FIELD.search(fragment)
         or _POSTCODE_AFTER.match(suffix)
+        or re.search(r"\b(?:postal|zip) code (?:box|field)(?:\s+is)?[\s:#-]*$", left, re.I)
         or re.match(
-            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:'s)? )?"
-            r"(?:field label(?:l)?ed )?(?:postal|zip) code\b",
+            r"^\s+(?:straight |as is |directly )?(?:in|into|on) "
+            r"(?:the |a |my |our )?(?:(?:\w+ )?form(?:['’]s)? |\w+['’]s )?"
+            r"(?:(?:field|box) (?:marked|label(?:l)?ed|called) [“'\"]?(?:postal|zip) code\b|"
+            r"(?:postal|zip) code (?:box|field)\b)",
+            right,
+            re.I,
+        )
+        or re.match(
+            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:['’]s)? )?"
+            r"(?:postal|zip) code\b(?! (?:area|region|zone|district)\b)",
             right,
             re.I,
         )
@@ -374,13 +393,27 @@ def _billing_reference(prefix: str) -> bool:
     """Keep a reference attached to its bill, never to a later classification."""
     if _LABEL.search(prefix):
         return False
+    # "The KBLI on my invoice, number ..." still identifies a code.
+    # A later invoice can start its own reference only once the preceding
+    # KBLI already has a number. Descriptions can contain commas.
     if _RECEIPT_LABEL.search(prefix):
         return True
     marker = _BILL_REF.search(prefix)
-    if not marker:
-        return False
-    clause = re.split(r"[.!?;\n]", prefix[: marker.start()])[-1]
-    return bool(_BILL.search(clause) and not re.search(r"\bkbli\b", clause, re.I))
+    # A trailing dot on "ref." or "no." belongs to the marker.
+    clause = re.split(r"[.!?;\n]", prefix[: marker.start()] if marker else prefix)[-1]
+    parts = re.split(r"\bkbli\b", clause, flags=re.I)
+    if len(parts) > 1:
+        earlier = _KBLI_CODE.search(parts[-1])
+        if not earlier:
+            return False
+        clause = parts[-1][earlier.end() :]
+        if re.search(
+            r"\b(?:code|codice|kode) (?:on|printed on|di|sull[ao]|riportato)\b", clause, re.I
+        ):
+            return False
+    if _ANNOTATED_BILL.search(clause):
+        return True
+    return bool(marker and _BILL.search(clause))
 
 
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
