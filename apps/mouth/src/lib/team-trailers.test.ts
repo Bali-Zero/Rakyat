@@ -13,11 +13,13 @@ import {
 } from "./team-trailers";
 
 describe("team-trailers registry and E-E-A-T JSON-LD builder", () => {
-  it("exposes the 9 certified public Indonesian trailers with valid R2 media URLs", () => {
+  it("exposes the 11 certified public Indonesian trailers with valid R2 media URLs", () => {
     const trailers = getAllTeamTrailers();
-    expect(trailers).toHaveLength(9);
+    expect(trailers).toHaveLength(11);
 
     const expectedSlugs = [
+      "adit",
+      "angel",
       "ari",
       "asya",
       "candra",
@@ -46,8 +48,8 @@ describe("team-trailers registry and E-E-A-T JSON-LD builder", () => {
     for (const excluded of PUBLIC_EXCLUDED_SLUGS) {
       expect(getTeamTrailerBySlug(excluded)).toBeUndefined();
     }
-    expect(getTeamTrailerBySlug("adit")).toBeUndefined();
-    expect(getTeamTrailerBySlug("angel")).toBeUndefined();
+    expect(getTeamTrailerBySlug("ruslana")).toBeUndefined();
+    expect(getTeamTrailerBySlug("dea")).toBeUndefined();
     expect(getTeamTrailerBySlug("constructor")).toBeUndefined();
     expect(getTeamTrailerBySlug("__proto__")).toBeUndefined();
     expect(getTeamTrailerBySlug("ARI")).toEqual(getTeamTrailerBySlug("ari"));

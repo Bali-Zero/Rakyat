@@ -25,6 +25,40 @@ export interface PublicTeamMemberSchemaInput {
 
 const CERTIFIED_TEAM_TRAILERS: readonly TeamTrailer[] = [
   {
+    id: "TRL-ADIT-01",
+    slug: "adit",
+    title: "Adit — The Direktur (PT PMA & Licensing)",
+    description:
+      "20-second Indonesian introduction with Adit, Director at Bali Zero, overseeing PT PMA incorporation, risk-based OSS licensing, and corporate structuring in Bali.",
+    videoUrl:
+      "https://media.balizero.com/team/trailers/TRL-ADIT-01_the-direktur_Social_1080x1920.mp4",
+    posterUrl:
+      "https://media.balizero.com/team/trailers/covers/TRL-ADIT-01_cover_4x5.jpg",
+    durationSec: 20,
+    width: 1080,
+    height: 1920,
+    inLanguage: "id",
+    uploadDate: "2026-12-14T22:00:00+08:00",
+    tags: ["team", "id", "company-setup"],
+  },
+  {
+    id: "TRL-ANGEL-01",
+    slug: "angel",
+    title: "Angel — Tax Protocol (Corporate & Individual Tax)",
+    description:
+      "21-second Indonesian introduction with Angel, Tax Supervisor at Bali Zero, leading Coretax reporting, monthly SPT compliance, and tax supervision in Bali.",
+    videoUrl:
+      "https://media.balizero.com/team/trailers/TRL-ANGEL-01_tax-protocol_Social_1080x1920.mp4",
+    posterUrl:
+      "https://media.balizero.com/team/trailers/covers/TRL-ANGEL-01_cover_4x5.jpg",
+    durationSec: 21,
+    width: 1080,
+    height: 1920,
+    inLanguage: "id",
+    uploadDate: "2026-12-14T22:00:00+08:00",
+    tags: ["team", "id", "tax-supervision"],
+  },
+  {
     id: "TRL-ARI-01",
     slug: "ari",
     title: "Ari — The Bridge (Tax & Setup)",
