@@ -308,6 +308,20 @@ class VisaOracleService:
                 name_lower = visa_name.lower().strip()
                 if name_lower.endswith("(extend)"):
                     continue
+                # be-visa-45: extension products renew a visa the applicant
+                # does not hold yet, and Born KITAS is issued to foreign
+                # children born in Indonesia — neither is an entry visa a
+                # first-time applicant can choose. Excluded via the
+                # catalogue's own markers: "extension" in the name, the
+                # "Extension only" validity marker (some extension rows carry
+                # an empty validity and are caught by name), or the Born
+                # KITAS row itself.
+                if (
+                    "extension" in name_lower
+                    or str(details.get("validity", "")).strip().lower() == "extension only"
+                    or name_lower == "born kitas"
+                ):
+                    continue
                 if (name_lower.startswith("a1 ") or "visa-free" in name_lower) and not nat_info.is_bvk_eligible:
                     continue
                 if (
@@ -532,9 +546,12 @@ class VisaOracleService:
         )
         searchable_text = f"{name_lower} {extra_text}".strip()
 
-        # Keyword matching
+        # Keyword matching on word boundaries (be-visa-48): a plain substring
+        # test let "c1" match "c18", ranking C18 Work Trial as a tourist
+        # candidate. Multi-word keywords keep working — \b also matches at
+        # whitespace.
         for kw in keywords:
-            if kw.lower() in searchable_text:
+            if re.search(rf"\b{re.escape(kw.lower())}\b", searchable_text):
                 score += SCORE_KEYWORD_MATCH
 
         # Duration fit — check pricing data first, fall back to VISA_METADATA

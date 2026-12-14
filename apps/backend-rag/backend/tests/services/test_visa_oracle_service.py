@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from backend.services.visa_oracle.visa_oracle_service import (
+    PURPOSE_CATEGORY_MAP,
     VisaOracleService,
     get_visa_oracle_service,
 )
@@ -702,6 +703,163 @@ def test_recommend_visas_retire_innocence_other_purposes_and_kitap() -> None:
         family=False,
     )
     assert any("Working KITAS" in r["visa_name"] for r in work_res)
+
+
+# ---------------------------------------------------------------------------
+# be-visa-45 / be-visa-48 — entry visas only, word-boundary keyword matching
+# ---------------------------------------------------------------------------
+
+# Stub catalogue holding every non-entry row the real pricing JSON carries:
+# extension products (by name and by the "Extension only" validity marker —
+# "C1 Tourism Extension" has an empty validity and is caught by name only)
+# and Born KITAS (a newborn permit, not a visa a first-time applicant picks).
+NON_ENTRY_STUB_PRICES = {
+    "services": {
+        "single_entry_visas": {
+            "C1 Tourism": {
+                "price": "2.300.000 IDR",
+                "duration": "60 days",
+                "validity": "Single entry",
+                "notes": "",
+            },
+            "C18 Work Trial": {
+                "price": "5.500.000 IDR",
+                "duration": "90 days",
+                "validity": "Single entry (non-extendable)",
+                "notes": "",
+            },
+            "C1 Tourism Extension": {
+                "price": "1.700.000 IDR",
+                "duration": "60 days",
+                "validity": "",
+                "notes": "",
+            },
+            "B1 Visa on Arrival Extension": {
+                "price": "850.000 IDR",
+                "duration": "30 days",
+                "validity": "Extension only",
+                "notes": "",
+            },
+        },
+        "multiple_entry_visas": {
+            "D12 Extension": {
+                "price": "3.750.000 IDR",
+                "duration": "180 days",
+                "validity": "Extension only",
+                "notes": "",
+            },
+        },
+        "kitas_permits": {
+            "Born KITAS": {
+                "price": "9.000.000 IDR",
+                "duration": "",
+                "validity": "",
+                "notes": "",
+            },
+            "Working KITAS (Altus/Onshore)": {
+                "price": "36.500.000 IDR",
+                "duration": "1 year",
+                "validity": "1 year",
+                "notes": "",
+            },
+        },
+    }
+}
+
+
+@pytest.fixture
+def non_entry_service() -> VisaOracleService:
+    """Return a VisaOracleService over the non-entry stub catalogue."""
+    mock_pricing = MagicMock()
+    mock_pricing.prices = NON_ENTRY_STUB_PRICES
+
+    with patch(
+        "backend.services.visa_oracle.visa_oracle_service.get_pricing_service",
+        return_value=mock_pricing,
+    ):
+        svc = VisaOracleService()
+    return svc
+
+
+@pytest.mark.parametrize("purpose", list(PURPOSE_CATEGORY_MAP))
+@pytest.mark.parametrize("duration", ["short", "medium", "long", "permanent"])
+def test_recommend_visas_never_offers_extension_or_born_kitas(
+    non_entry_service: VisaOracleService, purpose: str, duration: str
+) -> None:
+    """Guilt (be-visa-45): extension products and Born KITAS are not entry
+    visas — no purpose/duration pair may surface them as candidates."""
+    result = non_entry_service.recommend_visas(
+        nationality="US",
+        purpose=purpose,
+        duration=duration,
+        family=False,
+    )
+    names = [r["visa_name"] for r in result]
+    assert all("extension" not in n.lower() for n in names), names
+    assert "Born KITAS" not in names, names
+
+
+def test_recommend_visas_keyword_c1_does_not_match_c18(
+    non_entry_service: VisaOracleService,
+) -> None:
+    """Guilt (be-visa-48): keyword "c1" must not substring-match "c18", so
+    C18 Work Trial scores only its duration fit (1.5) and ranks below C1
+    Tourism (keywords "c1" + "tourism" = 4.0) for a visit query."""
+    result = non_entry_service.recommend_visas(
+        nationality="US",
+        purpose="visit",
+        duration="medium",
+        family=False,
+    )
+    by_name = {r["visa_name"]: r for r in result}
+    assert by_name["C1 Tourism"]["score"] == 4.0
+    assert by_name["C18 Work Trial"]["score"] == 1.5
+    assert by_name["C1 Tourism"]["score"] > by_name["C18 Work Trial"]["score"]
+
+
+def test_recommend_visas_keyword_c1_still_matches_c1_tourism(
+    non_entry_service: VisaOracleService,
+) -> None:
+    """Innocence (be-visa-48): the word-boundary match must still find C1 for
+    a tourist query — C1 Tourism stays the top visit candidate."""
+    result = non_entry_service.recommend_visas(
+        nationality="US",
+        purpose="visit",
+        duration="short",
+        family=False,
+    )
+    assert result[0]["visa_name"] == "C1 Tourism"
+
+
+def test_recommend_visas_real_pricing_visit_medium_c1_not_c18() -> None:
+    """Guilt (be-visa-48, real pricing JSON): a US visit/medium query returns
+    C1 Tourism first, never scores C18 via the "c1" keyword, and offers no
+    extension or Born KITAS row."""
+    from backend.services.pricing.pricing_service import PricingService
+
+    real_pricing = PricingService()
+    with patch(
+        "backend.services.visa_oracle.visa_oracle_service.get_pricing_service",
+        return_value=real_pricing,
+    ):
+        svc = VisaOracleService()
+
+    result = svc.recommend_visas(
+        nationality="US",
+        purpose="visit",
+        duration="medium",
+        family=False,
+    )
+    names = [r["visa_name"] for r in result]
+    assert "C1 Tourism" in names
+    assert "C1 Tourism" == result[0]["visa_name"]
+    assert all("extension" not in n.lower() for n in names), names
+    assert "Born KITAS" not in names
+    # If C18 makes the cut at all, it is via its duration fit only — never
+    # the +2.0 keyword bonus the "c1" substring match used to award.
+    for row in result:
+        if row["visa_name"] == "C18 Work Trial":
+            assert row["score"] == 1.5, row
 
 
 # ---------------------------------------------------------------------------
