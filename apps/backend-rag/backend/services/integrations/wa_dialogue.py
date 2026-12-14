@@ -651,6 +651,96 @@ _UNCERTAIN = {
 }
 
 
+# A role-only fragment cannot stand on its own for retrieval or for the
+# evidence judge. Bind it only to a complete, single-purpose customer
+# question. Every match consumes the entire turn, including any qualifier.
+_WORK_CHECKLIST = re.compile(
+    r"(?:"
+    r"(?:(?:quali|che) documenti (?:servono|occorrono|sono necessari)|documenti)"
+    r" per (?:il |un )?kitas (?:di |per )?lavoro"
+    r"|(?:what|which) documents (?:do i need|are (?:needed|required)) for (?:a |my )?work kitas"
+    r"|(?:apa saja (?:syarat )?dokumen|dokumen apa saja) (?:untuk )?kitas kerja"
+    r")"
+)
+# The generated strings are search questions, never answers. In particular
+# 'from my employer' and 'for my employer' do not establish the same role.
+_ROLE_QUESTIONS = (
+    (
+        re.compile(
+            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:(?:del datore di lavoro|dell'azienda)|"
+            r"che deve (?:procurarsi|preparare|fornire|presentare|raccogliere) "
+            r"(?:chi mi assume|il datore di lavoro|l'azienda))"
+        ),
+        "Quali documenti deve predisporre il datore di lavoro per il KITAS di lavoro?",
+    ),
+    (
+        re.compile(
+            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:del lavoratore|del dipendente|che deve (?:preparare|fornire|presentare) il lavoratore)"
+        ),
+        "Quali documenti personali deve preparare il lavoratore per il KITAS di lavoro?",
+    ),
+    (
+        re.compile(
+            r"(?:and )?(?:those|the ones|the documents) from "
+            r"(?:(?:my|the) employer|the company sponsoring me)"
+        ),
+        "Which documents must the employer provide for a work KITAS?",
+    ),
+    (
+        re.compile(
+            r"(?:and )?(?:those|the ones|the documents) "
+            r"from the (?:employee|worker)"
+        ),
+        "Which personal documents must the employee provide for a work KITAS?",
+    ),
+    (
+        re.compile(
+            r"(?:dan )?(?:(?:dokumen|yang) dari|(?:dokumen )?yang harus disiapkan oleh) perusahaan(?: apa saja)?"
+        ),
+        "Dokumen apa saja yang harus disiapkan oleh perusahaan untuk KITAS kerja?",
+    ),
+    (
+        re.compile(r"(?:dan )?(?:dokumen |yang )dari (?:pekerja|karyawan)(?: apa saja)?"),
+        "Dokumen pribadi apa saja yang harus disiapkan oleh pekerja untuk KITAS kerja?",
+    ),
+)
+_DIFFERENT_SCOPE = re.compile(
+    r"\b(?:pt\s+pma|kbli|npwp|invest\w*|famil\w*|famigli\w*|keluarga|pasangan|"
+    r"suami|istri|spouse|moglie|marito|pension\w*|pensiun|retire\w*|remote\w*|remoto|"
+    r"jarak jauh|lavoro a distanza|smart working|passiamo|switch to|beralih|student|pelajar|studi|study|b211a|c317)\b",
+    re.I,
+)
+
+
+def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
+    fragment = _phrase(query).replace("’", "'")
+    question = next((q for pattern, q in _ROLE_QUESTIONS if pattern.fullmatch(fragment)), None)
+    if not question:
+        return None
+    prior = _pair(history)
+    if not prior or not _WORK_CHECKLIST.fullmatch(_phrase(prior[0])):
+        return None
+    # The employer paperwork in the answer can confirm the scope. It can
+    # never contribute words, facts or service codes to the new question.
+    reply = prior[1]
+    if (
+        not re.search(r"\bKITAS\b", reply, re.I)
+        or not re.search(r"\bRPTKA\b", reply, re.I)
+        or not re.search(
+            r"\b(?:azienda|società|sponsor|datore|employer|company|perusahaan|penjamin)\b",
+            reply,
+            re.I,
+        )
+        or _negative(reply)
+        or _changes_service(reply, "work")
+        or _DIFFERENT_SCOPE.search(reply)
+    ):
+        return None
+    return question
+
+
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
     """Return a clarification or a self-contained question for grounded generation.
 
@@ -658,6 +748,8 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     the raw ledger intact. The support judge reads
     just the final question, so search alone cannot resolve these turns.
     """
+    if question := _role_question(query, history):
+        return None, question
     if lang := _total_language(query):
         return _QUOTE_PROMPTS[lang], query
     if _PRODUCT_REPLY.fullmatch(_phrase(query)):
