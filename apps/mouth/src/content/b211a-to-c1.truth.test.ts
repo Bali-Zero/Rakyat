@@ -37,11 +37,11 @@ const cases: Case[] = [
         "180-day C1 tourist visa (formerly B211A)",
       ],
       ".id": [
-        "C1 Tourist Visa (formerly B211A) (180 hari)",
+        "Visa Turis C1 (sebelumnya B211A) (180 hari)",
         "visa turis C1 (sebelumnya B211A) 180 hari",
       ],
       ".it": [
-        "C1 Tourist Visa (formerly B211A) (180 giorni)",
+        "Visto turistico C1 (ex B211A) (180 giorni)",
         "visto turistico C1 (ex B211A) di 180 giorni",
       ],
       ".fr": [
@@ -49,7 +49,7 @@ const cases: Case[] = [
         "180-day C1 tourist visa (formerly B211A)",
       ],
       ".ru": [
-        "C1 Tourist Visa (formerly B211A) (180 дней)",
+        "Туристическая виза C1 (ранее B211A) (180 дней)",
         "180-day C1 tourist visa (formerly B211A)",
       ],
     },
@@ -230,18 +230,59 @@ const cases: Case[] = [
 ];
 
 describe("B211A is presented as the former code of the C1, never as the current visa", () => {
-  const stale =
-    /(?<!(?:formerly|replaced the|ex|sebelumnya|menggantikan|anciennement|заменившая) )B211A visa/;
-  it.each(["the B211A visa", "Get a B211A visa today", "B211A visa (60 days)"])(
-    "rejects the stale framing: %s",
-    (sample) => expect(stale.test(sample)).toBe(true),
+  // A line that names the B211A is allowed only when it also says the code was
+  // replaced (formerly, replaced, ex, sebelumnya, menggantikan, anciennement,
+  // ранее, ...), or when it is a bare keyword tag. Anything else sells the
+  // B211A as a visa to apply for today.
+  const successor =
+    /formerly|replaced|superseded|sebelumnya|menggantikan|pengganti|digantikan|\bex B211A|sostituit|anciennement|remplac|ранее|замен|Dahulu/i;
+  const bareTag = /^\s*"B211A",?\s*$/;
+  const staleLines = (raw: string) =>
+    raw
+      .split("\n")
+      .filter(
+        (l) => l.includes("B211A") && !bareTag.test(l) && !successor.test(l),
+      );
+
+  it.each([
+    "Get a B211A (180 days) or investor KITAS (1-5 years).",
+    "| B211A visa application | $500 - $700     |",
+    '      name: "B211A Visa"',
+    "- You're a short-term consultant → Use B211A Business Visa (60 days)",
+    "Visa: B211A single-entry (USD 100)",
+    "Dapatkan B211A (180 hari) atau investor KITAS",
+  ])("rejects the stale framing: %s", (sample) =>
+    expect(staleLines(sample)).toHaveLength(1),
   );
   it.each([
-    "C1 visa (replaced the B211A; 60 days)",
-    "C1 Tourist Visa (formerly B211A)",
+    "**Option A: C1 Tourist Visa (formerly B211A) (180 days)**",
+    "- **Visa C1** (menggantikan B211A; 60 hari, dapat diperpanjang)",
+    '    "B211A",',
+    "**Visto turistico C1 (ex B211A)** (180 giorni)",
     "a C1 tourist visa, which replaced the B211A (60 days)",
     "the C2 Business Visa (60 days)",
-  ])("spares: %s", (sample) => expect(stale.test(sample)).toBe(false));
+  ])("spares: %s", (sample) => expect(staleLines(sample)).toHaveLength(0));
+
+  const slugs = [
+    "border-runs-indonesia-reality-check-2026",
+    "visa-free-vs-evoa-indonesia-comparison",
+    "bali-residency-in-2025-2026-which-visa-actually-works-for-you",
+    "indonesias-digital-nomad-visa-what-remote-workers-need-to-know",
+    "multiple-entry-vs-single-entry-visa-indonesia",
+    "kitas-renewal-denied-common-reasons",
+    "e23-employee-kitas-guide",
+    "indonesia-visa-landscape-what-every-foreign-visitor-and-investor-needs-to-know",
+  ];
+  describe("no article sells the B211A as the current visa", () => {
+    for (const slug of slugs) {
+      for (const locale of all) {
+        const file = path.join(root, `${slug}${locale}.mdx`);
+        if (!fs.existsSync(file)) continue;
+        it(`${slug}${locale}`, () =>
+          expect(staleLines(fs.readFileSync(file, "utf8"))).toEqual([]));
+      }
+    }
+  });
 
   for (const c of cases) {
     describe(c.slug, () => {
