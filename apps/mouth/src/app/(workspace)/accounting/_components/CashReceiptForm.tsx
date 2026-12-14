@@ -143,7 +143,8 @@ export function CashReceiptForm({
   onDone,
   onCancel,
 }: {
-  onDone: () => void;
+  /** Called after a receipt is saved, with the day it was dated (YYYY-MM-DD). */
+  onDone: (movementDate: string) => void;
   /** Leaves the form with nothing sent. Without it the form shows no Cancel. */
   onCancel?: () => void;
 }) {
@@ -309,7 +310,7 @@ export function CashReceiptForm({
       unconfirmedRequestId.current = null;
       requestId.current = crypto.randomUUID();
       setConfirming(false);
-      onDone();
+      onDone(payload.movement_date);
     } catch (cause) {
       setConfirming(false);
       // The status decides, never the words. A 422 says no even on a retry: the backend replays a
