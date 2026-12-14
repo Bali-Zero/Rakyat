@@ -118,7 +118,7 @@ describe("EditPartnerPage commission", () => {
     expect(toast.success).toHaveBeenCalledWith("Partner updated");
   });
 
-  it("sends only the value when only the value changed", async () => {
+  it("sends the type with the value when only the value changed", async () => {
     render(<EditPartnerPage />);
     await screen.findByDisplayValue("Zz Partner");
 
@@ -127,7 +127,7 @@ describe("EditPartnerPage commission", () => {
     const body = await savedBody();
 
     expect(body.default_commission_value).toBe(15);
-    expect(body).not.toHaveProperty("default_commission_type");
+    expect(body.default_commission_type).toBe("percentage");
     expect(toast.success).toHaveBeenCalledWith("Partner updated");
   });
 

@@ -241,8 +241,11 @@ export default function EditPartnerPage() {
         bank_account_holder: form.bank_account_holder.trim() || null,
         tax_withholding_category: form.tax_withholding_category,
       };
-      if (typeChanged) body.default_commission_type = form.default_commission_type;
+      // Type and value travel together: a value sent alone would be read
+      // under whatever type the record holds now, which may have changed
+      // since this form was opened.
       if (typeChanged || valueChanged) {
+        body.default_commission_type = form.default_commission_type;
         body.default_commission_value = parseFloat(
           form.default_commission_value,
         );
