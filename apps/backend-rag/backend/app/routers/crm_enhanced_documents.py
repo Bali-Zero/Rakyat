@@ -123,6 +123,32 @@ router.include_router(tax_drive_documents_router)
 # ============================================
 
 
+async def _assert_document_scope(
+    conn: Any,
+    client_id: int,
+    practice_id: int | None,
+    family_member_id: int | None,
+) -> None:
+    """A document may only point at a practice or family member of its own client.
+
+    The same rule the base64 upload applies to ``practice_id`` in
+    ``_resolve_upload_practice`` (409, no client data in the detail); ``None``
+    skips the check.
+    """
+    if practice_id is not None and not await conn.fetchval(
+        "SELECT 1 FROM practices WHERE id = $1 AND client_id = $2",
+        practice_id,
+        client_id,
+    ):
+        raise HTTPException(status_code=409, detail="practice_identity_unresolved")
+    if family_member_id is not None and not await conn.fetchval(
+        "SELECT 1 FROM client_family_members WHERE id = $1 AND client_id = $2",
+        family_member_id,
+        client_id,
+    ):
+        raise HTTPException(status_code=409, detail="family_member_identity_unresolved")
+
+
 @router.get("/clients/{client_id}/documents")
 async def get_client_documents(
     client_id: int,
@@ -156,7 +182,8 @@ async def get_client_documents(
                     ELSE 'green'
                 END as alert_color
             FROM documents d
-            LEFT JOIN client_family_members fm ON d.family_member_id = fm.id
+            LEFT JOIN client_family_members fm
+                ON fm.id = d.family_member_id AND fm.client_id = d.client_id
             WHERE d.client_id = $1
         """
         # Deleted by the team (status) or by the client in the portal
@@ -214,6 +241,7 @@ async def create_document(
         await _assert_document_drive_files(
             data.file_id, (data.file_url, data.google_drive_file_url), client_id, conn
         )
+        await _assert_document_scope(conn, client_id, data.practice_id, data.family_member_id)
         # Sanitize date field - convert string to date object for asyncpg
         expiry_date = None
         if data.expiry_date:
@@ -437,6 +465,9 @@ async def create_documents_bulk(
                 try:
                     await _assert_document_drive_files(
                         doc.file_id, (doc.file_url, doc.google_drive_file_url), client_id, conn
+                    )
+                    await _assert_document_scope(
+                        conn, client_id, doc.practice_id, doc.family_member_id
                     )
                     # Sanitize expiry_date: convert string to date object
                     expiry_date = None
@@ -1179,6 +1210,7 @@ async def upload_document_base64(
             practice_id = await _resolve_upload_practice(
                 conn, client_id, data.practice_id, data.expected_phone_core
             )
+            await _assert_document_scope(conn, client_id, None, data.family_member_id)
 
             def _owns_expected_core(row: Any) -> bool:
                 # Column CONSISTENCY, not membership (Codex round 13, F12g3):

@@ -2569,3 +2569,183 @@ def test_http_header_alias_gates_the_ik_upload(
     assert valid.status_code != 403
     assert valid.status_code == 400
     assert valid.json()["detail"] == "Invalid base64 file content"
+
+
+# ---------------------------------------------------------------------------
+# be-crm-h18 / be-crm-h53 -- a document may only point at the practice or the
+# family member of its own client (synthetic ids: client 1 owns practice 10 and
+# family member 20, client 2 owns practice 11 and family member 21).
+# ---------------------------------------------------------------------------
+
+_OWNED = {("practices", 10, 1), ("client_family_members", 20, 1)}
+
+
+def _scoped_conn(conn):
+    async def fetchval(sql, *args):
+        if sql.lstrip().startswith("SELECT 1 FROM"):
+            table = sql.split("FROM", 1)[1].split()[0]
+            return 1 if (table, args[0], args[1]) in _OWNED else None
+        if "INSERT INTO documents" in sql:
+            return 42
+        return None
+
+    conn.fetchval.side_effect = fetchval
+    return conn
+
+
+def _doc(practice_id=None, family_member_id=None):
+    doc = MagicMock()
+    doc.document_type = "passport"
+    doc.document_category = "immigration"
+    doc.file_name = "pass.pdf"
+    doc.file_id = None
+    doc.file_url = None
+    doc.google_drive_file_url = None
+    doc.expiry_date = None
+    doc.notes = None
+    doc.practice_id = practice_id
+    doc.family_member_id = family_member_id
+    return doc
+
+
+def _inserts(conn):
+    return [c for c in conn.fetchval.await_args_list if "INSERT INTO documents" in c.args[0]]
+
+
+@pytest.mark.parametrize(
+    ("practice_id", "family_member_id", "detail"),
+    [
+        (11, None, "practice_identity_unresolved"),
+        (None, 21, "family_member_identity_unresolved"),
+        (10, 21, "family_member_identity_unresolved"),
+    ],
+)
+async def test_create_document_refuses_another_clients_scope(
+    mock_db_pool, mock_current_user, practice_id, family_member_id, detail
+):
+    from backend.app.routers.crm_enhanced_documents import create_document
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await create_document(
+                client_id=1,
+                data=_doc(practice_id, family_member_id),
+                background_tasks=MagicMock(),
+                pool=mock_db_pool,
+                current_user=mock_current_user,
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == detail
+    assert _inserts(conn) == []
+
+
+async def test_create_document_accepts_own_practice_and_family_member(
+    mock_db_pool, mock_current_user
+):
+    from backend.app.routers.crm_enhanced_documents import create_document
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        result = await create_document(
+            client_id=1,
+            data=_doc(10, 20),
+            background_tasks=MagicMock(),
+            pool=mock_db_pool,
+            current_user=mock_current_user,
+        )
+    assert result["id"] == 42
+    assert len(_inserts(conn)) == 1
+
+
+async def test_create_documents_bulk_fails_only_the_item_with_foreign_scope(
+    mock_db_pool, mock_current_user
+):
+    """Same per-item semantics as a foreign file_id: the bad item counts as
+    failed, the others in the batch are still inserted."""
+    from backend.app.routers.crm_enhanced_documents import create_documents_bulk
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        result = await create_documents_bulk(
+            client_id=1,
+            documents=[_doc(11, None), _doc(None, 21), _doc(10, 20)],
+            background_tasks=MagicMock(),
+            pool=mock_db_pool,
+            current_user=mock_current_user,
+        )
+    assert result["inserted"] == 1
+    assert result["failed"] == 2
+    assert len(_inserts(conn)) == 1
+
+
+async def test_base64_upload_refuses_another_clients_family_member_before_drive():
+    from backend.app.routers.crm_enhanced_documents import (
+        DocumentUploadBase64,
+        upload_document_base64,
+    )
+
+    conn = _scoped_conn(AsyncMock())
+    conn.fetchrow.side_effect = [
+        {
+            "id": 1,
+            "full_name": "Client One",
+            "google_drive_folder_id": "root",
+            "client_type": "individual",
+            "phone": None,
+            "phone_normalized": None,
+        }
+    ]
+    acquire_cm = MagicMock()
+    acquire_cm.__aenter__ = AsyncMock(return_value=conn)
+    acquire_cm.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire = MagicMock(return_value=acquire_cm)
+    drive = AsyncMock()
+    with patch(
+        "backend.app.routers.crm_enhanced_documents.ServiceAccountDriveService",
+        return_value=drive,
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await upload_document_base64(
+                client_id=1,
+                data=DocumentUploadBase64(
+                    file="ZmlsZQ==",
+                    file_name="scan.pdf",
+                    document_type="passport",
+                    document_category="personal",
+                    family_member_id=21,
+                ),
+                pool=pool,
+                current_user={"email": "staff@example.test", "role": "admin"},
+                background_tasks=MagicMock(),
+                access_already_verified=True,
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "family_member_identity_unresolved"
+    drive.upload_file_to_folder.assert_not_called()
+    assert _inserts(conn) == []
+
+
+async def test_document_list_joins_family_member_inside_the_clients_scope(
+    mock_db_pool, mock_current_user
+):
+    from backend.app.routers.crm_enhanced_documents import get_client_documents
+
+    mock_db_pool._mock_conn.fetch.return_value = []
+    with patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()):
+        await get_client_documents(client_id=1, pool=mock_db_pool, current_user=mock_current_user)
+    sql = " ".join(mock_db_pool._mock_conn.fetch.await_args.args[0].split())
+    assert (
+        "LEFT JOIN client_family_members fm ON fm.id = d.family_member_id"
+        " AND fm.client_id = d.client_id" in sql
+    )
