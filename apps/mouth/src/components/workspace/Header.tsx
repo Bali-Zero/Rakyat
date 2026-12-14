@@ -48,12 +48,19 @@ export function Header({
     notifications,
     unreadCount,
     isLoading: notifLoading,
+    isError: notifFailed,
     markAsRead,
     markAllAsRead,
   } = useCrmNotifications({
     autoRefresh: true,
     refreshInterval: 3 * 60 * 1000,
   });
+
+  // Rows waiting on a person (portal uploads, WhatsApp handoffs) go above expiry
+  // alerts. No cap: no other page lists everything the badge counts.
+  const listed = [...notifications].sort(
+    (a, b) => Number(a.type === "expiry") - Number(b.type === "expiry"),
+  );
 
   // Get page title from pathname
   const getPageTitle = () => {
@@ -240,6 +247,16 @@ export function Header({
 
                 {/* Notification list */}
                 <div className="flex-1 overflow-y-auto">
+                  {notifFailed && (
+                    <div
+                      role="alert"
+                      className="p-3 text-[11px] text-center text-[var(--state-warning)]"
+                    >
+                      {listed.length === 0
+                        ? "Could not load notifications."
+                        : "Could not refresh. This list may be out of date."}
+                    </div>
+                  )}
                   {notifLoading ? (
                     <div className="p-4 space-y-3">
                       {[1, 2, 3].map((i) => (
@@ -250,16 +267,18 @@ export function Header({
                         />
                       ))}
                     </div>
-                  ) : notifications.length === 0 ? (
-                    <div
-                      className="p-6 text-[11px] text-center"
-                      style={{ color: "var(--bz-text-3)" }}
-                    >
-                      No notifications
-                    </div>
+                  ) : listed.length === 0 ? (
+                    notifFailed ? null : (
+                      <div
+                        className="p-6 text-[11px] text-center"
+                        style={{ color: "var(--bz-text-3)" }}
+                      >
+                        No notifications
+                      </div>
+                    )
                   ) : (
-                    <div className="p-1.5">
-                      {notifications.slice(0, 12).map((n) => (
+                    <div className="p-1.5" data-testid="notification-list">
+                      {listed.map((n) => (
                         <button
                           key={n.id}
                           onClick={() =>
