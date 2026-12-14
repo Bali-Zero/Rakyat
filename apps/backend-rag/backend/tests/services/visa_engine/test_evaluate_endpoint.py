@@ -79,6 +79,7 @@ from backend.services.visa_engine.enums import (
     FactPath,
     VisaPurpose,
 )
+from backend.services.visa_engine.errors import RulePackVerificationError
 from backend.services.visa_engine.evaluator import evaluate, evaluate_with_trace
 from backend.services.visa_engine.idempotency import (
     IdempotencyConflictError,
@@ -1850,6 +1851,48 @@ async def test_cached_engine_response_is_not_replayed_across_pack_check_race(
         request_trace="trace-racing-pack-replay",
         canonical_request=b"{}",
         idempotency_key="cached-engine-race",
+    )
+    assert response.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
+    assert response.decision.outage is not None
+    assert response.decision.outage.code == "IDEMPOTENCY_REPLAY_AUTHORITY_CHANGED"
+    assert response.decision.candidates == ()
+
+
+# be-visa-20: when the active RulePack cannot be read or verified at replay
+# time, a cached conclusive decision must not be replayed: an unreadable
+# authority is treated as a changed one.
+@pytest.mark.parametrize(
+    "failure",
+    [
+        asyncpg.PostgresError("active rule pack lookup failed"),
+        RulePackVerificationError("active rule pack failed verification"),
+    ],
+    ids=["database-error", "verification-error"],
+)
+async def test_cached_engine_response_is_not_replayed_when_pack_check_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+) -> None:
+    cached = await _supported_engine_response(monkeypatch)
+    assert cached.decision.state is not DecisionState.TEMPORARILY_UNAVAILABLE
+    assert cached.decision.candidates != ()
+
+    async def _reserve(*args: object, **kwargs: object) -> IdempotencyReservation:
+        return _cached_reservation(cached)
+
+    async def _failing_pack(*args: object, **kwargs: object):
+        raise failure
+
+    monkeypatch.setattr(evaluate_path, "reserve_idempotency", _reserve)
+    monkeypatch.setattr(evaluate_path, "_current_replay_pack_identity", _failing_pack)
+    response = await evaluate_path.run_public_evaluation(
+        object(),
+        request=_public_request(),
+        traffic_source="real",
+        request_category_hint=None,
+        request_trace="trace-failing-pack-replay",
+        canonical_request=b"{}",
+        idempotency_key="cached-engine-pack-check-fails",
     )
     assert response.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
     assert response.decision.outage is not None
