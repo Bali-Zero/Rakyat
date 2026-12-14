@@ -1,7 +1,7 @@
 """A failed price search is an outage, never a quote of zero (be-garuda-finance-h14, -h7).
 
-SearchService.search never raises: on a rejected level, a missing embedding or a
-Qdrant/httpx error it answers ``{"results": [], "error": ...}``, and the
+SearchService.search answers most failures without raising: on a rejected level, a
+missing embedding or a Qdrant/httpx error it answers ``{"results": [], "error": ...}``, and the
 cross-oracle synthesis marks a failed source ``success: False``. The scenario
 price used to read only ``results`` and answer a 200 with Rp 0 totals.
 """
@@ -209,14 +209,35 @@ async def test_verified_synthesis_pricing_source_skips_the_direct_search_and_cou
 
 
 @pytest.mark.asyncio
-async def test_synthesis_pricing_source_with_an_error_key_is_not_verified() -> None:
-    errored = _pricing_source([CHUNK], error="boom")
-    service = _service({PRICING: errored}, {"results": []})
-    # Its figure is still counted (it is not substituted); the direct search ran.
+async def test_synthesis_pricing_source_with_results_and_an_error_matches_main() -> None:
+    # B3: results + truthy error, not substituted: its figures count and the direct
+    # search is skipped, exactly as on main (001b76ab). Values pinned from main.
+    errored = _pricing_source([CHUNK], error="partial")
+    other = {"id": "d1", "text": "Other filing fee: Rp 2.000.000 one time."}
+    service = _service({PRICING: errored}, {"results": [other]})
     result = await service.calculate_pricing("Contoh scenario")
 
-    service.search.search.assert_awaited_once()
+    service.search.search.assert_not_awaited()
     assert result.total_setup_cost == 5_000_000
+    assert result.total_recurring_cost == 0
+    assert len(result.cost_items) == 1
+    assert result.confidence == 0.28
+    assert result.breakdown_by_category == {"Legal": 5_000_000.0}
+    assert result.key_assumptions == [
+        "Consulted 1 Oracle collections",
+        "Based on 1 cost data points",
+        "Costs are estimates and subject to change",
+        "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_synthesis_pricing_source_with_results_and_an_error_but_no_figure_raises() -> None:
+    errored = _pricing_source([{"id": "n1", "text": "no figures"}], error="partial")
+    service = _service({PRICING: errored}, {"results": [CHUNK]})
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
+    service.search.search.assert_not_awaited()
 
 
 @pytest.mark.asyncio

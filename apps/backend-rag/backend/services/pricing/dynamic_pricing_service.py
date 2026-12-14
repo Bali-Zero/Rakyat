@@ -326,6 +326,9 @@ class DynamicPricingService:
                 verified: not substituted by another collection, no truthy
                 ``error`` and at least one result (see ``_is_verified_read``),
                 either from the synthesis source or from the direct search.
+                A synthesis pricing source with results and an ``error`` keeps
+                its figures and skips the direct search, as before; with no
+                figure it is not verified, so it raises rather than quote 0.
                 An error, an empty answer or a substituted one is an outage.
                 A verified read without any price figure is not: it answers a
                 marked confidence 0.0 result. Exceptions raised by the search
@@ -361,8 +364,15 @@ class DynamicPricingService:
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
-        # synthesis already carried that collection as a verified read.
-        if not pricing_verified:
+        # synthesis already carried that collection successfully (main's rule:
+        # ``success`` truthy skips the search, an ``error`` on that source does
+        # not trigger it). A substituted source is not the pricing collection,
+        # so the direct search runs. Skipping and "verified" are separate:
+        # verified only decides the raise below.
+        skip_direct = bool(pricing_source.get("success")) and not pricing_source.get(
+            "collection_substituted"
+        )
+        if not skip_direct:
             pricing_results = await self.search.search(
                 query=scenario,
                 user_level=user_level,
@@ -370,7 +380,7 @@ class DynamicPricingService:
                 collection_override=self.PRICING_COLLECTION,
             )
 
-            pricing_verified = self._is_verified_read(pricing_results)
+            pricing_verified = pricing_verified or self._is_verified_read(pricing_results)
             if not pricing_results.get("collection_substituted"):
                 for result in pricing_results.get("results", []):
                     text = result.get("text", "")
