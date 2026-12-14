@@ -1,32 +1,40 @@
 -- depends: 478
--- Private impact pilot. Store summary statistics and decision metadata only.
+-- Append-only private simulation. No pay run, bonus ledger, trigger or outbound job.
 SET LOCAL lock_timeout = '5s';
+
 CREATE TABLE IF NOT EXISTS hr_impact_proofs (
-    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    owner_id varchar(36) NOT NULL REFERENCES team_members(id),
     member_id varchar(36) NOT NULL REFERENCES team_members(id),
-    CHECK (owner_id <> member_id),
+    owner_id varchar(36) NOT NULL REFERENCES team_members(id),
     period date NOT NULL CHECK (extract(day FROM period) = 1),
-    start_day smallint NOT NULL CHECK (start_day BETWEEN 1 AND 31),
+    revision integer NOT NULL CHECK (revision > 0),
+    actor_id varchar(36) NOT NULL REFERENCES team_members(id),
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    pilot char(64) NOT NULL,
+    plan char(64) NOT NULL,
+    action text NOT NULL CHECK (action IN ('submit','verify','reject','dispute','sign')),
     metric text NOT NULL,
-    version text NOT NULL,
-    pr integer NOT NULL CHECK (pr > 0),
-    digest char(64) NOT NULL,
-    cohort char(64) NOT NULL,
-    sizes integer[] NOT NULL CHECK (cardinality(sizes) = 4 AND 30 <= ALL(sizes)),
-    totals bigint[] NOT NULL CHECK (cardinality(totals) = 4),
-    amount integer NOT NULL CHECK (amount >= 0),
-    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','verified','returned')),
-    submitted_at timestamptz NOT NULL DEFAULT now(),
-    reviewed_at timestamptz,
-    CHECK ((state = 'pending') = (reviewed_at IS NULL))
+    reason text NOT NULL,
+    source_ref varchar(32) NOT NULL,
+    evidence_hash char(64) NOT NULL,
+    benefit_hashes text[] NOT NULL,
+    facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object'),
+    estimate bigint NOT NULL CHECK (estimate >= 0),
+    PRIMARY KEY(member_id,period,revision),
+    CHECK (owner_id <> member_id),
+    CHECK (actor_id = CASE WHEN action IN ('submit','dispute') THEN member_id ELSE owner_id END),
+    CHECK ((action = 'sign') = (metric = '')),
+    CHECK ((action = 'sign') = (source_ref = '')),
+    CHECK (CASE WHEN action = 'sign' THEN cardinality(benefit_hashes) = 0
+                ELSE cardinality(benefit_hashes) BETWEEN 1 AND 129 END)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS impact_period_metric ON hr_impact_proofs
-    (member_id, period, metric) WHERE state <> 'returned';
-CREATE UNIQUE INDEX IF NOT EXISTS impact_change_once ON hr_impact_proofs
-    (member_id, pr) WHERE state <> 'returned';
-CREATE UNIQUE INDEX IF NOT EXISTS impact_cohort_once ON hr_impact_proofs
-    (member_id, cohort) WHERE state <> 'returned';
+
+CREATE UNIQUE INDEX IF NOT EXISTS impact_one_signature
+    ON hr_impact_proofs(member_id,period) WHERE action = 'sign';
+CREATE UNIQUE INDEX IF NOT EXISTS impact_submit_once
+    ON hr_impact_proofs(member_id,period,metric,evidence_hash) WHERE action = 'submit';
+CREATE INDEX IF NOT EXISTS impact_latest
+    ON hr_impact_proofs(member_id,period,metric,revision DESC);
+
 -- === ROLLBACK ===
 DO $$
 BEGIN

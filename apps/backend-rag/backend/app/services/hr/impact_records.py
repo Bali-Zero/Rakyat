@@ -1,0 +1,245 @@
+"""An immutable sequence of claims, independent checks and monthly signatures."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Annotated, Any, Literal
+
+import asyncpg
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app.services.hr.impact import Viewer, bounds, digest, fail
+from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
+
+REASONS = {
+    "reject": {
+        "insufficient": "More evidence needed",
+        "source": "Source does not match",
+        "attribution": "Attribution unconfirmed",
+        "duplicate": "Benefit already counted",
+        "unauthorised": "Action not authorised",
+        "reversed": "Outcome reversed",
+        "period": "Outside this period",
+    },
+    "dispute": {
+        "omission": "Evidence was missed",
+        "calculation": "Check the calculation",
+        "correction": "I have a correction",
+        "attribution": "Check who contributed",
+    },
+}
+STATES = {
+    "submit": "pending",
+    "verify": "verified",
+    "reject": "rejected",
+    "dispute": "disputed",
+    "sign": "signed",
+}
+Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{10,32}$")]
+
+
+class Submission(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["submit", "verify", "reject", "dispute", "sign"]
+    revision: int = Field(ge=0, le=2**31 - 2)
+    metric: str = Field(default="", max_length=24)
+    reason: str = Field(default="", max_length=24)
+    source: Code | None = None
+    benefits: list[Code] = Field(default_factory=list, max_length=128)
+    values: dict[str, int] = Field(default_factory=dict, max_length=16)
+    attested: bool
+    plan: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def proof(body: Submission, who: Viewer, month: str) -> dict[str, Any]:
+    """An independent check re-enters the measurements and stable benefit references."""
+    key = body.metric
+    if not body.source or not body.benefits:
+        raise fail(422, "Supply a private source code and benefit codes.")
+    source = body.source.upper()
+    benefits = sorted(code.upper() for code in body.benefits)
+    if len(benefits) != len(set(benefits)):
+        raise fail(422, "Use each benefit once.")
+    try:
+        amount, _ = calculate(key, body.values, who.unit, who.targets.get(month, {}).get(key))
+    except EvidenceError as exc:
+        raise fail(422, str(exc)) from None
+    # Use the same namespace across all months, categories, source aliases and the award.
+    hashes = sorted({digest(code) for code in [source, *benefits]})
+    return {
+        "source_ref": source,
+        "facts": body.values,
+        "estimate": amount,
+        "benefit_hashes": hashes,
+        "evidence_hash": digest([month, key, source, benefits, body.values]),
+    }
+
+
+def current(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {r["metric"]: r for r in rows if r["metric"]}
+
+
+def pilot(who: Viewer) -> str:
+    return digest([VERSION, who.owner, who.member, who.unit, who.launch.isoformat()])
+
+
+async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dict[str, Any]]:
+    # Do not silently switch the pair, enrollment dates or unit, including between months.
+    if await conn.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM hr_impact_proofs WHERE pilot<>$1)", pilot(who)
+    ):
+        raise fail(409, "Pilot settings changed. Restore the original settings.")
+    rows = await conn.fetch(
+        """SELECT revision,occurred_at,plan,metric,action,reason,source_ref,facts::text AS facts,
+                  evidence_hash,benefit_hashes,estimate,actor_id
+             FROM hr_impact_proofs
+            WHERE member_id=$1 AND owner_id=$2 AND period=$3 ORDER BY revision""",
+        who.member,
+        who.owner,
+        bounds(month)[1],
+    )
+    records = []
+    for idx, row in enumerate(rows, 1):
+        r = dict(row)
+        if r["plan"] != who.plan(month) or r["revision"] != idx:
+            raise fail(409, "Review the original monthly settings and history.")
+        r["facts"] = json.loads(r["facts"])
+        if r["action"] != "sign":
+            key = r["metric"]
+            try:
+                expected, progress = calculate(
+                    key, r["facts"], who.unit, who.targets.get(month, {}).get(key)
+                )
+            except (EvidenceError, KeyError, TypeError):
+                raise fail(409, "Historical evidence needs review.") from None
+            if expected != r["estimate"]:
+                raise fail(409, "Stored calculation differs. Review required.")
+            r["progress"] = progress
+        records.append(r)
+    return records
+
+
+def event(
+    body: Submission, who: Viewer, month: str, closed: bool, rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    action, metric = body.action, body.metric
+    if who.is_owner != (action in {"verify", "reject", "sign"}):
+        raise fail(403, "Action not permitted.")
+    if not body.attested:
+        raise fail(422, "Confirm the source and eligibility checks.")
+    if body.revision != len(rows) or body.plan != who.plan(month):
+        raise fail(409, "This statement changed. Reload before deciding.")
+    if rows and rows[-1]["action"] == "sign":
+        raise fail(409, "This month has been signed.")
+    if action in {"verify", "sign"} and not closed:
+        raise fail(409, "Review after the period ends.")
+    if action in REASONS:
+        if body.reason not in REASONS[action]:
+            raise fail(422, "Choose a reason.")
+    elif body.reason:
+        raise fail(422, "Unexpected reason.")
+    if action not in {"submit", "verify"} and (body.values or body.source or body.benefits):
+        raise fail(422, "Unexpected measurements.")
+    latest = current(rows)
+    if action == "sign":
+        if (
+            metric
+            or not latest
+            or any(r["action"] not in {"verify", "reject"} for r in latest.values())
+        ):
+            raise fail(409, "Resolve all submitted evidence before signing.")
+        # Bind each decision, including any separate award, without adding it to the month.
+        fingerprints = [[r["revision"], r["action"], r["evidence_hash"]] for r in latest.values()]
+        return {
+            "source_ref": "",
+            "facts": {},
+            "estimate": sum(
+                r["estimate"]
+                for k, r in latest.items()
+                if k != "innovation" and r["action"] == "verify"
+            ),
+            "benefit_hashes": [],
+            "evidence_hash": digest(fingerprints),
+        }
+    if metric not in RULES:
+        raise fail(422, "Unknown measure.")
+    if metric in TARGETS and metric not in who.targets.get(month, {}):
+        raise fail(422, "Agree a baseline and target first.")
+    prev = latest.get(metric)
+    state = prev["action"] if prev else None
+    allowed = {
+        "submit": {None, "reject"},
+        "verify": {"submit", "dispute"},
+        "reject": {"submit", "dispute", "verify"},
+        "dispute": {"reject", "verify"},
+    }
+    if state not in allowed[action]:
+        raise fail(409, "This action is no longer available.")
+    if action == "submit":
+        return proof(body, who, month)
+    assert prev is not None
+    if action == "verify":
+        checked = proof(body, who, month)
+        if checked["evidence_hash"] != prev["evidence_hash"]:
+            raise fail(409, "The independent check does not match the submitted evidence.")
+    return {
+        key: prev[key]
+        for key in ("source_ref", "facts", "estimate", "benefit_hashes", "evidence_hash")
+    }
+
+
+async def append(
+    conn: asyncpg.Connection, who: Viewer, month: str, now: date, body: Submission
+) -> int:
+    """One transaction orders all changes, including competing claims in different months."""
+    _, stop = who.interval(month, now)
+    period = bounds(month)[1]
+    async with conn.transaction():
+        # This deployment has one private pair. A per-month lock would let an award race a claim.
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('hr_impact_proofs'))")
+        rows = await history(conn, who, month)
+        value = event(body, who, month, stop <= now, rows)
+        if body.action in {"submit", "dispute", "verify"}:
+            conflict = await conn.fetchval(
+                """WITH latest AS (
+                    SELECT DISTINCT ON (period,metric) action,benefit_hashes
+                    FROM hr_impact_proofs WHERE member_id=$1
+                      AND (period<>$2 OR metric<>$3) AND metric<>''
+                    ORDER BY period,metric,revision DESC
+                ) SELECT EXISTS(SELECT 1 FROM latest
+                             WHERE action<>'reject' AND benefit_hashes && $4::text[])""",
+                who.member,
+                period,
+                body.metric,
+                value["benefit_hashes"],
+            )
+            if conflict:
+                raise fail(
+                    409, "A source or benefit is already in use. Check other months and the award."
+                )
+        revision = await conn.fetchval(
+            """INSERT INTO hr_impact_proofs
+                (member_id,owner_id,period,revision,actor_id,pilot,plan,action,metric,reason,
+                 source_ref,evidence_hash,benefit_hashes,facts,estimate)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::text::jsonb,$15)
+                ON CONFLICT DO NOTHING RETURNING revision""",
+            who.member,
+            who.owner,
+            period,
+            len(rows) + 1,
+            who.actor,
+            pilot(who),
+            who.plan(month),
+            body.action,
+            body.metric,
+            body.reason,
+            value["source_ref"],
+            value["evidence_hash"],
+            value["benefit_hashes"],
+            json.dumps(value["facts"]),
+            value["estimate"],
+        )
+        if not revision:
+            raise fail(409, "This evidence or decision is already recorded.")
+        return int(revision)
