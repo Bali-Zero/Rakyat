@@ -93,8 +93,12 @@ _HEADER_RE = re.compile(
 #: real ``- **State: ...**`` bullet the ledger format actually uses.
 #: Verified against all four loaded ledger files: identical match count to
 #: the unanchored version.
+#: The token must end at a character that cannot extend it: ``\b`` alone
+#: would read ``VERIFIED-STALE`` or ``VERIFIED-PENDING`` as ``VERIFIED``
+#: (the hyphen is a word boundary), so an unknown compound state compiles.
+#: Unrecognised, it stays ``UNSTATED`` and non-compilable.
 _STATE_RE = re.compile(
-    r"^[ \t]*-[ \t]*\*\*State:\s*(" + "|".join(CLAIM_STATES) + r")\b[^*]*\*\*",
+    r"^[ \t]*-[ \t]*\*\*State:\s*(" + "|".join(CLAIM_STATES) + r")(?![\w-])[^*]*\*\*",
     re.MULTILINE,
 )
 #: ``Backs:`` lines routinely wrap onto an indented continuation line in

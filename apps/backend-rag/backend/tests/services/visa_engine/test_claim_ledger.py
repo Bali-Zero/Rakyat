@@ -53,6 +53,38 @@ def test_parses_conflicting_as_not_compilable() -> None:
     assert records["CL-X-02"].compilable is False
 
 
+# be-visa-25: a compound state that merely starts with a known token is not
+# that state. Before the fix ``VERIFIED-STALE`` parsed as ``VERIFIED`` and
+# compiled.
+@pytest.mark.parametrize(
+    "state",
+    ["VERIFIED-STALE", "VERIFIED-PENDING", "VERIFIED-CONFLICTING", "VERIFIED_DRAFT"],
+)
+def test_unknown_compound_state_is_unstated_not_verified(state: str) -> None:
+    text = f"""
+**CL-X-05 — Something half-checked.** Text.
+- **State: {state}.** Products: X.
+"""
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-05"].state == "UNSTATED"
+    assert records["CL-X-05"].compilable is False
+
+
+@pytest.mark.parametrize(
+    ("line", "state"),
+    [
+        ("- **State: VERIFIED.** Products: X.", "VERIFIED"),
+        ("- **State: VERIFIED** for X.", "VERIFIED"),
+        ("- **State: VERIFIED-WITH-CAVEAT (see notes).** Products: X.", "VERIFIED-WITH-CAVEAT"),
+        ("- **State: CONFLICTING, pending a resolution.** Products: X.", "CONFLICTING"),
+    ],
+)
+def test_known_state_followed_by_punctuation_still_parses(line: str, state: str) -> None:
+    text = f"\n**CL-X-06 — Something.** Text.\n{line}\n"
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-06"].state == state
+
+
 def test_state_with_trailing_free_text_still_parses() -> None:
     """Real example: ``**State: VERIFIED as a mechanical/structural
     finding.**`` — the leading token is what matters, not the trailing
