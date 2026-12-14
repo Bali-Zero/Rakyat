@@ -342,7 +342,9 @@ async def test_private_http_routes(monkeypatch):
             await http.post(url + MONTH, json=claim(action="verify").model_dump())
         ).status_code == 403
         assert (await http.post(url + MONTH, json={"source": "PRIVATE_TEXT"})).status_code == 422
-        conn.fetchval.side_effect = [False, False, 1]
+        # History still probes the pilot. Overlap now reads the reserved code sets
+        # with fetch(), shared with automatic evidence and cross-period checks.
+        conn.fetchval.side_effect = [False, 1]
         response = await http.post(url + MONTH, json=claim().model_dump())
         assert response.status_code == 200 and response.json() == {"revision": 1}
         assert "no-store" in response.headers["cache-control"]

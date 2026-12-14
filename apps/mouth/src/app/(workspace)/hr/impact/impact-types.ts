@@ -1,9 +1,34 @@
 export type Step = [number, number];
 export type Action = "submit" | "verify" | "reject" | "dispute" | "sign";
 export type State =
-  "unconfigured" | "missing" | "pending" | "disputed" | "verified" | "rejected";
+  | "observed"
+  | "unavailable"
+  | "changed"
+  | "unconfigured"
+  | "missing"
+  | "pending"
+  | "disputed"
+  | "verified"
+  | "rejected";
+
+export type Reading = {
+  origin: string;
+  token: string;
+  detail: string;
+  status: string;
+  observed_at: string | null;
+  through: string | null;
+  counted: number;
+  expected: number;
+  period: [string, string];
+  comparison: [string, string] | null;
+};
 
 export type Measure = {
+  reading?: Reading;
+  provisional?: number | null;
+  related?: string | null;
+  source_name?: string;
   key: string;
   title: string;
   state: State;
@@ -29,6 +54,7 @@ export type Measure = {
   }[];
 };
 export type Group = {
+  provisional?: number | null;
   name: string;
   title: string;
   items: Measure[];
@@ -52,6 +78,9 @@ export type Context = {
 };
 
 export type Statement = {
+  checked_at?: string;
+  automatic?: number;
+  provisional?: number | null;
   month: string;
   months: string[];
   owner: boolean;
@@ -73,6 +102,7 @@ export type Statement = {
 };
 
 export type Decision = {
+  reading?: string;
   action: Action;
   plan: string;
   revision: number;
@@ -108,6 +138,9 @@ export const at = (value: string) =>
     timeZone: "Asia/Makassar",
   }) + " WITA";
 export const stateLabel: Record<State, string> = {
+  observed: "Measured",
+  unavailable: "Waiting for data",
+  changed: "Check again",
   unconfigured: "Target not agreed",
   missing: "Needs evidence",
   pending: "Awaiting review",
