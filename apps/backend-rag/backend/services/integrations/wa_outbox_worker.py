@@ -1651,6 +1651,7 @@ async def _process_claimed_row(
         await _maybe_enqueue_bot_video_followup(
             conn,
             outbox_id=outbox_id,
+            message_id=message_id,
             thread_id=thread_id,
             needs_generation=needs_generation,
             human_handling=bool(thread["human_handling"]),
@@ -1664,13 +1665,14 @@ async def _maybe_enqueue_bot_video_followup(
     conn: Any,
     *,
     outbox_id: int,
+    message_id: int,
     thread_id: int,
     needs_generation: bool,
     human_handling: bool,
     persist_abstained: bool,
     persist_served_by: str | None,
 ) -> None:
-    """Best-effort enqueue of a grounded WA video clip after a qualified bot text reply."""
+    """Best-effort enqueue of a grounded WA video clip bound to this reply's inbound anchor."""
     if os.getenv("WA_VIDEO_FOLLOWUP_ENABLED", "false").strip().lower() != "true":
         return
     if not needs_generation or human_handling or persist_abstained:
@@ -1700,11 +1702,22 @@ async def _maybe_enqueue_bot_video_followup(
 
         inbound_text = await conn.fetchval(
             """
-            SELECT body FROM meta_inbox_messages
-            WHERE thread_id = $1 AND direction = 'inbound' AND body IS NOT NULL
-            ORDER BY id DESC LIMIT 1
+            SELECT m.body
+            FROM meta_inbox_messages AS m
+            JOIN wa_outbox AS wo ON wo.id = $1
+            WHERE m.thread_id = $2
+              AND m.direction = 'inbound'
+              AND m.body IS NOT NULL
+              AND (
+                (wo.inbound_message_id IS NOT NULL AND m.id = wo.inbound_message_id)
+                OR (wo.inbound_message_id IS NULL AND m.id < $3)
+              )
+            ORDER BY m.id DESC
+            LIMIT 1
             """,
+            outbox_id,
             thread_id,
+            message_id,
         )
         if not inbound_text or not str(inbound_text).strip():
             return

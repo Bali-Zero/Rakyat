@@ -249,6 +249,7 @@ async def test_bot_video_followup_respects_flag_abstain_dedup_and_queues_grounde
     await wa_outbox_worker._maybe_enqueue_bot_video_followup(
         conn_off,
         outbox_id=10,
+        message_id=20,
         thread_id=11,
         needs_generation=True,
         human_handling=False,
@@ -263,6 +264,7 @@ async def test_bot_video_followup_respects_flag_abstain_dedup_and_queues_grounde
     await wa_outbox_worker._maybe_enqueue_bot_video_followup(
         conn_abstain,
         outbox_id=10,
+        message_id=20,
         thread_id=11,
         needs_generation=True,
         human_handling=False,
@@ -278,14 +280,65 @@ async def test_bot_video_followup_respects_flag_abstain_dedup_and_queues_grounde
     await wa_outbox_worker._maybe_enqueue_bot_video_followup(
         conn_ok,
         outbox_id=55,
+        message_id=20,
         thread_id=11,
         needs_generation=True,
         human_handling=False,
         persist_abstained=False,
         persist_served_by="codex",
     )
+    assert any("m.id = wo.inbound_message_id" in s for s, _ in conn_ok.executed)
     assert any("INSERT INTO meta_inbox_messages" in s for s, _ in conn_ok.executed)
     assert any("INSERT INTO wa_outbox" in s for s, _ in conn_ok.executed)
+
+    # Burst regression: newer inbound arriving during generation must NOT trigger a video
+    # using the older bound turn's eligibility.
+    class _BurstStoreConn:
+        def __init__(self) -> None:
+            self.executed: list[tuple[str, tuple[Any, ...]]] = []
+            self.messages = {
+                10: {"id": 10, "thread_id": 11, "direction": "inbound", "body": "thanks for the update"},
+                25: {
+                    "id": 25,
+                    "thread_id": 11,
+                    "direction": "inbound",
+                    "body": "How do I apply for an investor KITAS E28A in Bali?",
+                },
+            }
+            self.bound_inbound_id = 10
+
+        async def fetchval(self, sql: str, *args: Any) -> Any:
+            self.executed.append((sql, args))
+            if "SELECT EXISTS" in sql:
+                return False
+            if "JOIN wa_outbox" in sql:
+                outbox_id_arg, thread_id_arg, msg_id_arg = args
+                assert outbox_id_arg == 56
+                assert thread_id_arg == 11
+                assert msg_id_arg == 20
+                return self.messages[self.bound_inbound_id]["body"]
+            return None
+
+        async def fetchrow(self, sql: str, *args: Any) -> Any:
+            self.executed.append((sql, args))
+            return None
+
+        async def execute(self, sql: str, *args: Any) -> str:
+            self.executed.append((sql, args))
+            return "OK"
+
+    burst_conn = _BurstStoreConn()
+    await wa_outbox_worker._maybe_enqueue_bot_video_followup(
+        burst_conn,
+        outbox_id=56,
+        message_id=20,
+        thread_id=11,
+        needs_generation=True,
+        human_handling=False,
+        persist_abstained=False,
+        persist_served_by="codex",
+    )
+    assert not any("INSERT INTO meta_inbox_messages" in s for s, _ in burst_conn.executed)
 
 
 @pytest.mark.asyncio
