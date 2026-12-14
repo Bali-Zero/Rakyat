@@ -5,7 +5,7 @@ export function Evoa() {
   return (
     <section className={art.arrival} id="evoa" aria-labelledby="arrival-title">
       <img
-        alt="AI photographic study of a Balinese jukung on continuous crystalline sea"
+        alt="Traditional Balinese jukung boat on clear Bali waters"
         className={art.panorama}
         loading="lazy"
         src="/assets/r19/evoa-panorama.webp"

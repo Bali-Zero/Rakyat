@@ -521,6 +521,22 @@ const nextConfig: NextConfig = {
         permanent: true,
       }, // 4 refs
       {
+        source: "/business/kbli-2025-migration-guide",
+        destination: "/business/kbli-2025-oss-licence-update",
+        statusCode: 301,
+      },
+      {
+        source: "/immigration/indonesian-visa-types-2025",
+        destination:
+          "/visas/indonesia-visa-requirements-2026-complete-guide-for-foreigners",
+        statusCode: 301,
+      },
+      {
+        source: "/lifestyle/cost-of-living-bali",
+        destination: "/living/cost-of-living-bali",
+        statusCode: 301,
+      },
+      {
         source: "/tax-legal/freelancer-taxes-indonesia",
         destination: "/taxes/freelancer-tax-guide",
         permanent: true,
