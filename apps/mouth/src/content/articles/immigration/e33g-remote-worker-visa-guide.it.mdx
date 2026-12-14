@@ -46,7 +46,7 @@ faq:
     answer: "No. L'E33G vieta rigorosamente di lavorare per aziende o entità indonesiane. Il reddito deve provenire esclusivamente dall'estero."
   - question: "Devo pagare le tasse in Indonesia con l'E33G?"
     answer: "Se rimani più di 183 giorni in un anno, diventi residente fiscale indonesiano. Consulta un esperto per i trattati contro le doppie imposizioni."
-source_sha256: "696baf041db8d0aa0442bdb64c83b38fa191f8ee01dada527a44c1de781bac11"
+source_sha256: "13465257992325af07c8f44694b089971b0da3e862ea4b2336244f28d952d2af"
 ---
 
 import {
@@ -96,7 +96,7 @@ L'Immigrazione indonesiana utilizza ora un **sistema ibrido** per le richieste K
 
 <InfoCard variant="note" title="E33G Remote Worker Visa (Digital Nomad Visa)">
 Un permesso di soggiorno limitato (ITAS/KITAS) per cittadini stranieri che:
-- Lavorano da remoto per una società o clienti FUORI dall'Indonesia
+- Lavorano da remoto con un contratto di lavoro attivo per una società FUORI dall'Indonesia (i freelance puri senza contratto con datore estero richiedono valutazione individuale dell'idoneità)
 - Guadagnano almeno USD 60.000 all'anno (USD 5.000/mese)
 - Non lavorano per società o entità indonesiane
 - Dispongono di un contratto di lavoro valido o di prova di reddito da remoto
@@ -233,7 +233,7 @@ Violazione = revoca del visto + possibile espulsione.
         "Income Requirement": "None",
         "Valid For": "1 year, renewable",
         "Can Work for Indonesian Companies": "Yes (sponsoring company)",
-        "Bali Zero Price (Offshore)": "IDR 34,500,000 (Onshore IDR 36,000,000)",
+        "Bali Zero Price (Offshore)": "IDR 34,500,000 (Onshore IDR 36,500,000)",
       },
     },
     {
@@ -286,7 +286,7 @@ Violazione = revoca del visto + possibile espulsione.
       tips: [
         "Bank statements (last 6 months)",
         "Employment contract or client contracts",
-        "Passport with 24+ months validity",
+        "Passport with 6+ months validity (18+ months recommended for multi-year stay permits)",
         "Proof of USD 60K+/year income",
         "Background check (some nationalities)",
       ],
@@ -385,7 +385,7 @@ Violazione = revoca del visto + possibile espulsione.
   items={[
     {
       id: "passport",
-      label: "Passport (24+ months validity)",
+      label: "Passport (6+ months validity; 18+ months recommended for multi-year stay permits)",
       description: "Original plus 3 copies of photo page",
       required: true,
       category: "personal",
@@ -415,7 +415,7 @@ Violazione = revoca del visto + possibile espulsione.
       id: "employment-contract",
       label: "Employment contract OR client contracts",
       description:
-        "From foreign employer/clients, showing remote work arrangement",
+        "Active employment contract from foreign employer, showing remote work arrangement",
       required: true,
       category: "financial",
     },
