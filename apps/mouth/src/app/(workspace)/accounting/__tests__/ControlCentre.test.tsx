@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
+import { BANK_STATEMENT_FORMATS } from "../_components/BankStatementUpload";
 import { CcAmount } from "../_components/CcAmount";
 import { IGNORE_NOTE, LINK_NOTE } from "../_components/accountingMessages";
 import {
@@ -1149,6 +1150,8 @@ describe("Accounting control centre", () => {
     expect(dayone).toHaveTextContent("Once it is in, open To do to review your incoming transfers.");
     expect(dayone).toHaveTextContent("You are done when your to-do list is empty.");
     expect(dayone).not.toHaveTextContent(/\btabs?\b/i);
+    // the card names every statement the importer reads, the same line the header shows
+    expect(dayone).toHaveTextContent(BANK_STATEMENT_FORMATS);
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Upload statement" }),
@@ -1156,7 +1159,7 @@ describe("Accounting control centre", () => {
     const input = screen.getByTestId("bank-statement-input");
     const click = vi.spyOn(input, "click");
     fireEvent.click(
-      screen.getByRole("button", { name: "Upload CIMB statement" }),
+      screen.getByRole("button", { name: "Upload bank statement" }),
     );
     expect(click).toHaveBeenCalledTimes(1);
   });

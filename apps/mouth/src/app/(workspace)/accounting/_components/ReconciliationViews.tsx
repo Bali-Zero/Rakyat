@@ -10,9 +10,17 @@ import { CalmArt, DayOneArt } from "./CcArt";
 import { CcGlyph, CC_PRIMARY, CC_SECONDARY } from "./CcGlyph";
 import { ccDayDate } from "./ccFormat";
 import type { BankDateState } from "./useBankDate";
+import { BANK_STATEMENT_FORMATS } from "./BankStatementUpload";
 
 export type CentreView =
-  "done" | "agent" | "loading" | "failed" | "dayone" | "calm" | "work";
+  | "done"
+  | "agent"
+  | "loading"
+  | "failed"
+  | "dayone"
+  | "companyEmpty"
+  | "calm"
+  | "work";
 
 const EMPTY_CARD =
   "mt-5 flex h-[470px] flex-col items-center justify-center rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] text-[var(--cc-tx-2)]";
@@ -26,6 +34,7 @@ export function ReconciliationBody({
   doneUnavailable,
   linkedIgnored,
   agent = null,
+  companyEmpty,
   onRetryInbox,
   onRetryDone,
   onShowDone,
@@ -42,6 +51,8 @@ export function ReconciliationBody({
   linkedIgnored: React.ReactNode;
   /** The agent's tab, shown when its tab is active. */
   agent?: React.ReactNode;
+  /** The company filter emptied the list while other companies still wait: its name and how many wait there. */
+  companyEmpty?: { name: string | null; waiting: number };
   onRetryInbox: () => void;
   onRetryDone: () => void;
   onShowDone: () => void;
@@ -94,8 +105,8 @@ export function ReconciliationBody({
           <ol className="mt-[26px] flex flex-col gap-4">
             {[
               [
-                "Export the statement from CIMB",
-                "In CIMB business banking, export the account statement as CSV.",
+                "Export the statement from the bank",
+                "In the bank's internet banking, export the account statement.",
               ],
               ["Upload the file here", "Uploading pays nothing."],
               [
@@ -119,11 +130,11 @@ export function ReconciliationBody({
           </ol>
           <div className="mt-auto flex items-center gap-[18px]">
             <button type="button" className={CC_PRIMARY} onClick={onUpload}>
-              <CcGlyph name="upload" className="h-4 w-4" /> Upload CIMB
+              <CcGlyph name="upload" className="h-4 w-4" /> Upload bank
               statement
             </button>
-            <p className="text-sm text-[var(--cc-tx-2)]">
-              a .csv file exported from CIMB
+            <p className="max-w-[340px] text-sm text-[var(--cc-tx-2)]">
+              {BANK_STATEMENT_FORMATS}
             </p>
           </div>
         </div>
@@ -151,6 +162,25 @@ export function ReconciliationBody({
         <div className="mt-6 border-t border-[var(--cc-hair)] pt-6">
           {linkedIgnored}
         </div>
+      </div>
+    );
+  }
+  if (view === "companyEmpty") {
+    const waiting = companyEmpty?.waiting ?? 0;
+    return (
+      <div
+        data-testid="cc-company-empty"
+        className={`${EMPTY_CARD} text-center`}
+      >
+        <CalmArt />
+        <h2 className="mt-[26px] font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-[var(--cc-tx)]">
+          Nothing waiting for {companyEmpty?.name ?? "this company"}
+        </h2>
+        <p className="mt-2 text-base">
+          {waiting === 1
+            ? "1 transfer waits in another company."
+            : `${waiting} transfers wait in other companies.`}
+        </p>
       </div>
     );
   }
