@@ -106,7 +106,9 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
           }),
       ]);
 
-      // Map expiry alerts to notifications
+      // Map expiry alerts to notifications. One stamp for the whole fetch, so the
+      // newest-first sort below keeps the server's urgency order.
+      const stampedAt = new Date().toISOString();
       const expiryNotifs: Notification[] = alerts.map(
         (alert: ExpiryAlert): Notification => ({
           // entity_type is part of the id: clients, family members and
@@ -126,7 +128,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
                 : alert.alert_color === "yellow"
                   ? "medium"
                   : "low",
-          createdAt: new Date().toISOString(),
+          createdAt: stampedAt,
           read: false,
           actionUrl: `/clients/${alert.client_id}`,
           metadata: {

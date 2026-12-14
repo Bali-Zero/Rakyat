@@ -80,6 +80,30 @@ describe("the header notification bell", () => {
     expect(rows()[2]).toHaveTextContent("Person 1 - passport");
   });
 
+  it("puts unread rows before read ones, newest first in each group", async () => {
+    mockedExpiry.mockResolvedValue([expiry(1)] as never);
+    const row = (id: number, status: string, day: string) => ({
+      ...bellRow(id, "wa_human_handoff", `Zz row ${id}`),
+      status,
+      created_at: `2026-06-${day}T10:00:00.000Z`,
+    });
+    mockedRequest.mockResolvedValue([
+      row(1, "sent", "02"),
+      row(2, "sent", "04"),
+      row(3, "pending", "01"),
+      row(4, "pending", "03"),
+    ] as never);
+    openBell();
+    await screen.findByText("Zz row 1");
+    expect(rows().map((r) => r.textContent)).toEqual([
+      expect.stringContaining("Zz row 4"),
+      expect.stringContaining("Zz row 3"),
+      expect.stringContaining("Person 1 - passport"),
+      expect.stringContaining("Zz row 2"),
+      expect.stringContaining("Zz row 1"),
+    ]);
+  });
+
   it("lists as many rows as the badge counts", async () => {
     mockedExpiry.mockResolvedValue(
       Array.from({ length: 50 }, (_, i) => expiry(i + 1)) as never,

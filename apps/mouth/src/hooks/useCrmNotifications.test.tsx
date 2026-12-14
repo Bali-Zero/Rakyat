@@ -258,3 +258,29 @@ describe("useCrmNotifications bell row titles", () => {
     expect(hook.result.current.notifications[0].message).toBe("");
   });
 });
+
+describe("useCrmNotifications expiry order", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedRequest.mockResolvedValue([] as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the server's order when the clock ticks between rows", async () => {
+    let tick = 0;
+    vi.spyOn(Date.prototype, "toISOString").mockImplementation(
+      () => `2026-06-15T12:00:00.${String(tick++).padStart(3, "0")}Z`,
+    );
+    mockedExpiry.mockResolvedValue([expiry(1), expiry(2), expiry(3)] as never);
+    const { hook } = setup();
+    await waitFor(() =>
+      expect(hook.result.current.notifications.map((n) => n.id)).toEqual([
+        "expiry-client-1-passport",
+        "expiry-client-2-passport",
+        "expiry-client-3-passport",
+      ]),
+    );
+  });
+});

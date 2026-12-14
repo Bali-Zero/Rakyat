@@ -58,10 +58,13 @@ export function Header({
     refreshInterval: 3 * 60 * 1000,
   });
 
-  // Rows waiting on a person (portal uploads, WhatsApp handoffs) go above expiry
-  // alerts. No cap: no other page lists everything the badge counts.
+  // Unread rows first; inside each group, rows waiting on a person (portal
+  // uploads, WhatsApp handoffs) go above expiry alerts. The sort is stable.
+  // No cap: no other page lists everything the badge counts.
   const listed = [...notifications].sort(
-    (a, b) => Number(a.type === "expiry") - Number(b.type === "expiry"),
+    (a, b) =>
+      Number(a.read) - Number(b.read) ||
+      Number(a.type === "expiry") - Number(b.type === "expiry"),
   );
 
   // Get page title from pathname
