@@ -55,9 +55,27 @@ async def test_wiring_leaves_stores_unwired_on_a_bad_value(
 
 
 @pytest.mark.asyncio
+async def test_bad_value_still_serves_the_staff_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The staff routes never read GARUDA_ENVIRONMENT: get_pool must not 503."""
+    from backend.app.routers.garuda_staff_router import get_pool
+
+    monkeypatch.setenv("GARUDA_ENVIRONMENT", "production")
+    pool = object()
+    app = SimpleNamespace(state=SimpleNamespace())
+    await initialize_garuda_services(app, pool)  # type: ignore[arg-type]
+    assert app.state.garuda_db_pool is pool
+    assert get_pool(SimpleNamespace(app=app)) is pool  # type: ignore[arg-type]
+    assert not hasattr(app.state, "garuda_check_store")
+    assert not hasattr(app.state, "garuda_magic_link_store")
+    assert not hasattr(app.state, "garuda_magic_session_verifier")
+
+
+@pytest.mark.asyncio
 async def test_wiring_still_wires_with_a_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GARUDA_ENVIRONMENT", "STAGING")
+    pool = object()
     app = SimpleNamespace(state=SimpleNamespace())
-    await initialize_garuda_services(app, object())  # type: ignore[arg-type]
+    await initialize_garuda_services(app, pool)  # type: ignore[arg-type]
     assert app.state.garuda_check_store._environment == "STAGING"
     assert app.state.garuda_magic_link_store is not None
+    assert app.state.garuda_db_pool is pool

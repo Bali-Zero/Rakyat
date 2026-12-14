@@ -1110,20 +1110,10 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
             from backend.services.garuda_flow.retention import garuda_environment_from_env
             from backend.services.garuda_portal.magic_link_store import PostgresMagicLinkStore
 
-            # Same env-var-with-default convention as `visa_engine.evaluate_
-            # path.EVALUATE_ENVIRONMENT_ENV` — a domain-vocabulary string
-            # (TEST/STAGING/PRODUCTION, migration 285's CHECK constraint),
-            # distinct from `settings.environment` ("production"/"staging"/
-            # "development"), never derived from it by string-casing alone.
-            garuda_environment = garuda_environment_from_env()
-            garuda_magic_link_store = PostgresMagicLinkStore(
-                db_pool, environment=garuda_environment
-            )
-
-            # `garuda_orders_router._require_magic_session_actor` reads this
-            # directly off app.state (L3's file, LANES.md file-ownership —
-            # the orchestrator wires it, L3 never instantiates a store).
-            app.state.garuda_magic_session_verifier = garuda_magic_link_store.verify_session
+            # Assigned BEFORE the environment read below: the staff router's
+            # get_pool answers 503 when this slot is missing, and the staff
+            # routes never read GARUDA_ENVIRONMENT, so a bad value must not
+            # take them down (it only refuses the three env-dependent wirings).
             # `get_order_and_practice` reads this directly for its raw
             # ownership-filtered SELECT (no repository layer for that one
             # read yet). This is the SAME pool object as `app.state.db_pool`
@@ -1139,6 +1129,21 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
             # dedicated GARUDA pool is ever split out, only this one line
             # changes; the router is untouched either way.
             app.state.garuda_db_pool = db_pool
+
+            # Same env-var-with-default convention as `visa_engine.evaluate_
+            # path.EVALUATE_ENVIRONMENT_ENV` — a domain-vocabulary string
+            # (TEST/STAGING/PRODUCTION, migration 285's CHECK constraint),
+            # distinct from `settings.environment` ("production"/"staging"/
+            # "development"), never derived from it by string-casing alone.
+            garuda_environment = garuda_environment_from_env()
+            garuda_magic_link_store = PostgresMagicLinkStore(
+                db_pool, environment=garuda_environment
+            )
+
+            # `garuda_orders_router._require_magic_session_actor` reads this
+            # directly off app.state (L3's file, LANES.md file-ownership —
+            # the orchestrator wires it, L3 never instantiates a store).
+            app.state.garuda_magic_session_verifier = garuda_magic_link_store.verify_session
 
             # `garuda_portal_auth`'s own `issue`/`exchange` operations
             # (requestMagicLink / exchangeMagicLink) default to
