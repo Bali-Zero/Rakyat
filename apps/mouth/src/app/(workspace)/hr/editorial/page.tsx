@@ -77,6 +77,7 @@ export default function EditorialPage() {
   const [data, setData] = useState<EditorialEntryList | null>(null);
   const [loadError, setLoadError] = useState("");
   const [memberId, setMemberId] = useState<string | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
   const [dialog, setDialog] = useState<{ entry: EditorialEntry | null } | null>(
     null,
   );
@@ -99,13 +100,17 @@ export default function EditorialPage() {
 
   // A reviewer's list holds other people's rows, so ownership needs the signed-in id.
   // Anyone else is only ever sent their own.
-  useEffect(() => {
-    if (!access.can_review) return;
+  const loadProfile = useCallback(() => {
+    setProfileFailed(false);
     api
       .getProfile()
       .then((user) => setMemberId(String(user.id)))
-      .catch(() => {});
-  }, [access.can_review]);
+      .catch(() => setProfileFailed(true));
+  }, []);
+
+  useEffect(() => {
+    if (access.can_review) loadProfile();
+  }, [access.can_review, loadProfile]);
 
   const load = useCallback(async (target: string) => {
     const mine = ++request.current;
@@ -422,6 +427,25 @@ export default function EditorialPage() {
             />
           </div>
 
+          {access.can_review && profileFailed && memberId === null && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
+              style={CARD}
+            >
+              <span>
+                Your profile could not be loaded, so decisions and your own
+                entries cannot be acted on yet.
+              </span>
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                onClick={loadProfile}
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {access.can_review && queueFailed && (
             <div
               role="alert"
