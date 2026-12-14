@@ -1,0 +1,124 @@
+"""Bind a short quote choice to a confirmed KITAS question, never to a price.
+
+Only the current self-contained lookup can narrow catalogue evidence. The
+original thread, any amounts in it and the assistant's examples stay out.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+_SERVICES = {
+    "it": {"work": "il KITAS di lavoro", "investment": "il KITAS da investitore"},
+    "en": {"work": "the work KITAS", "investment": "the investor KITAS"},
+    "id": {"work": "KITAS kerja", "investment": "KITAS investor"},
+}
+_PROMPTS = {
+    "it": "Per {} quale totale vuoi verificare? Prima domanda dall’Indonesia, dall’estero o rinnovo?",
+    "en": "For {}, should I check the total for a first application from Indonesia, from abroad or for a renewal?",
+    "id": "Untuk {}, ingin cek total pengajuan baru dari Indonesia, dari luar Indonesia, atau perpanjangan?",
+}
+START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
+# The first form is the standalone question's qualifier. All forms are
+# accepted only in direct response to the matching question.
+_OPTIONS = {
+    "it": {
+        "onshore": ("per una prima domanda dall’Indonesia", "dall’Indonesia", "in Indonesia"),
+        "offshore": ("per una prima domanda dall’estero", "dall’estero", "estero"),
+        "extend": ("per un rinnovo", "un rinnovo", "rinnovo"),
+    },
+    "en": {
+        "onshore": ("for a first application from Indonesia", "from Indonesia", "in Indonesia"),
+        "offshore": ("for a first application from abroad", "from abroad", "abroad"),
+        "extend": ("for a renewal", "a renewal", "renewal"),
+    },
+    "id": {
+        "onshore": ("untuk pengajuan baru dari Indonesia", "dari Indonesia", "di Indonesia"),
+        "offshore": ("untuk pengajuan baru dari luar Indonesia", "dari luar Indonesia"),
+        "extend": ("untuk perpanjangan", "perpanjangan"),
+    },
+}
+_QUESTIONS = {
+    (lang, purpose, route): f"{START[lang]} {service} {options[0]}?"
+    for lang, services in _SERVICES.items()
+    for purpose, service in services.items()
+    for route, options in _OPTIONS[lang].items()
+}
+_SELECTED = {q: (purpose, route) for (_, purpose, route), q in _QUESTIONS.items()}
+_REPLIES = {
+    (lang, option.casefold().replace("'", "’")): route
+    for lang, routes in _OPTIONS.items()
+    for route, forms in routes.items()
+    for form in forms
+    for option in (form, re.sub(r"^(?:per una |for a |untuk )", "", form))
+}
+
+
+def prompt(lang: str, purpose: str) -> str | None:
+    service = _SERVICES[lang].get(purpose)
+    return _PROMPTS[lang].format(service) if service else None
+
+
+def selection(lang: str, purpose: str, phrase: str) -> str | None:
+    route = _REPLIES.get((lang, phrase.replace("'", "’")))
+    return _QUESTIONS[lang, purpose, route] if route and purpose in _SERVICES[lang] else None
+
+
+def product_question(lang: str, purpose: str) -> str | None:
+    service = _SERVICES[lang].get(purpose)
+    return f"{START[lang]} {service}?" if service else None
+
+
+# Restrict only complete, unqualified product selections and the exact
+# questions above. A comparison, duration, or extra request stays intact.
+_PRODUCT = re.compile(
+    r"(?:(?:il|un|the|a|an) )?"
+    r"(?:kitas (?:(?:da|di|per) )?(?P<after>\w+)|(?P<before>\w+) kitas)",
+    re.I,
+)
+_LABELS = {"work": "Working KITAS", "investment": "Investor KITAS"}
+_ROUTES = {"onshore": "Altus/Onshore", "offshore": "Offshore", "extend": "Extend"}
+
+
+def product(phrase: str, choices: dict[str, str]) -> str | None:
+    if match := _PRODUCT.fullmatch(phrase):
+        role = (match["after"] or match["before"]).casefold()
+        return "work" if role == "working" else choices.get(role)
+    return None
+
+
+def scope(query: str, choices: dict[str, str]) -> tuple[str, str | None] | None:
+    """The quote and the next turn must agree on what the customer selected."""
+    if query in _SELECTED:
+        return _SELECTED[query]
+    phrase = query.casefold().rstrip("?! .")
+    for start in START.values():
+        if phrase.startswith(start.casefold() + " "):
+            purpose = product(phrase[len(start) + 1 :], choices)
+            if purpose and purpose in _LABELS:
+                return purpose, None
+    return None
+
+
+def restrict_prices(
+    query: str, block: dict[str, Any], choices: dict[str, str]
+) -> dict[str, Any] | None:
+    """Keep only the selected public rows, before both pricing and support read them."""
+    selected_scope = scope(query, choices)
+    if not selected_scope:
+        return block
+    purpose, route = selected_scope
+    results = block.get("results")
+    rows = results.get("kitas_permits") if isinstance(results, dict) else None
+    if not isinstance(rows, dict):
+        return None
+    suffix = f" ({_ROUTES[route]})" if route else ""
+    selected = {
+        name: entry
+        for name, entry in rows.items()
+        if isinstance(name, str)
+        and name.startswith(_LABELS[purpose] + " ")
+        and name.endswith(suffix)
+    }
+    return {**block, "results": {"kitas_permits": selected}} if selected else None

@@ -8,7 +8,9 @@ into a lookup and no factual answer is scripted here.
 from __future__ import annotations
 
 import re
+from typing import Any, NamedTuple
 
+from backend.services.integrations import wa_kitas_quote
 from backend.services.misc.pricing_intent import has_pricing_intent
 
 _TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
@@ -198,7 +200,8 @@ def _phrase(text: str) -> str:
 
 
 # An elliptical total is not authority to quote a product from history.
-# Request the missing service and use only the customer's fresh selection.
+# Use a confirmed service to ask a narrower question. Only a fresh product
+# or a selection in direct response to that question authorizes a lookup.
 _TOTALS = {
     "it": re.compile(
         r"(?:e )?(?:(?:in (?:tutto|totale)|alla fine) )?quanto (?:mi |ci )?"
@@ -216,10 +219,17 @@ _QUOTE_PROMPTS = {
     "en": "Which service and duration, if applicable, should I check in the official price list?",
     "id": "Untuk cek total di daftar harga resmi, layanan apa dan berapa lama jika ada pilihan durasi?",
 }
-_QUOTE_START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
+_SHORT_PRICES = {
+    "quanto costa": "it",
+    "e quanto costa": "it",
+    "quanto costa in tutto": "it",
+    "how much": "en",
+    "and how much": "en",
+    "berapa biayanya": "id",
+}
 _QUOTE_PURPOSE = "(?:" + "|".join(map(re.escape, (*_CHOICES, "working"))) + ")"
 _PRODUCT_REPLY = re.compile(
-    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap)(?: (?:di |per )?{_QUOTE_PURPOSE})?)"
+    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap)(?: (?:di |da |per )?{_QUOTE_PURPOSE})?)"
     r"(?: (?:per |for |selama )?(?:un|due|one|two|satu|dua|[1-9]|1[0-2]) "
     r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?"
 )
@@ -228,6 +238,31 @@ _PRODUCT_REPLY = re.compile(
 def _total_language(text: str) -> str | None:
     phrase = _phrase(text)
     return next((lang for lang, pattern in _TOTALS.items() if pattern.fullmatch(phrase)), None)
+
+
+def _price_language(text: str) -> str | None:
+    return _SHORT_PRICES.get(_phrase(text)) or _total_language(text)
+
+
+def quote_evidence(query: str, block: dict[str, Any]) -> dict[str, Any] | None:
+    return wa_kitas_quote.restrict_prices(query, block, _CHOICES)
+
+
+def _quote_reply(
+    query: str, prior: tuple[str, str] | None, active: _KitasRequest | None
+) -> str | None:
+    if not prior or not (lang := _price_language(prior[0])):
+        return None
+    if active and active.pricing and prior[1] == wa_kitas_quote.prompt(lang, active.purpose):
+        if question := wa_kitas_quote.selection(lang, active.purpose, _phrase(query)):
+            return question
+        if choice := _choice(query):
+            return wa_kitas_quote.product_question(lang, choice)
+    elif prior[1] != _QUOTE_PROMPTS[lang] or not _total_language(prior[0]):
+        return None
+    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
+        return f"{wa_kitas_quote.START[lang]} {_fragment(query)}?"
+    return None
 
 
 def is_short_intake(text: str) -> bool:
@@ -255,6 +290,8 @@ def _explicit_purpose(text: str) -> str | None:
     # A word such as "work" in a free sentence can describe the sponsor
     # instead of the applicant. Only accept a complete service request.
     phrase = _phrase(text)
+    if purpose := wa_kitas_quote.product(phrase, _CHOICES):
+        return purpose
     for prefix in ("kitas", *[item for items in _OPENERS.values() for item in items]):
         if phrase.startswith(prefix + " "):
             return _choice(phrase[len(prefix) + 1 :])
@@ -465,7 +502,10 @@ def _question(lang: str, kind: int, purpose: str) -> str:
             return "Come si avvia la domanda di KITAS di lavoro con un’azienda indonesiana e quali documenti servono?"
         return _question(lang, kind, "work").removesuffix("?") + f" {detail}?"
     label = _PURPOSES[purpose][_LANGS.index(lang)]
-    return _QUESTIONS[lang][kind].format(label)
+    template = _QUESTIONS[lang][kind]
+    if lang == "en" and purpose == "investment":
+        template = template.replace(" a {}", " an {}")
+    return template.format(label)
 
 
 _ASKED = {text: key for key, text in _PROMPTS.items()}
@@ -488,11 +528,24 @@ _PIVOTS = {
     "en": ("what about ", "how about ", "and for ", "and ", "for "),
     "id": ("kalau untuk ", "kalau ", "bagaimana dengan ", "untuk "),
 }
+# A change of hypothetical role keeps the previous question (requirements,
+# documents or timing). Consume the entire clause before changing its subject.
+_HYPOTHETICAL = {
+    "it": re.compile(
+        r"(?:e )?se (?:invece )?(?:io )?(?:fossi|sono|diventassi) "
+        r"(?:invece )?(?:un |una |un['’])?(\w+)"
+    ),
+    "en": re.compile(r"(?:and )?(?:what )?if i (?:were|was|am|became) (?:an? )?(\w+)(?: instead)?"),
+    "id": re.compile(r"(?:bagaimana )?(?:kalau|jika) saya (?:seorang |menjadi )?(\w+)"),
+}
 
 
 def _pivot(text: str) -> tuple[str, str] | None:
     """Require a whole choice. Never drop a qualifier or second question."""
     phrase = _phrase(text)
+    for lang, pattern in _HYPOTHETICAL.items():
+        if (match := pattern.fullmatch(phrase)) and (purpose := _CHOICES.get(match[1])):
+            return lang, purpose
     for lang, prefixes in _PIVOTS.items():
         for prefix in prefixes:
             if phrase.startswith(prefix):
@@ -507,6 +560,14 @@ def _pivot(text: str) -> tuple[str, str] | None:
                     rest = rest.removeprefix("kitas ")
                 if rest in _CHOICES:
                     return lang, _CHOICES[rest]
+    return None
+
+
+def followup_language(text: str) -> str | None:
+    """A closed question can reveal its language even after context expires."""
+    known = _REQUESTS.get(text) or _pivot(text) or _INTENTS.get(_phrase(text))
+    if known:
+        return {"it": "ITALIAN", "en": "ENGLISH", "id": "INDONESIAN"}[known[0]]
     return None
 
 
@@ -605,63 +666,91 @@ def _changes_service(reply: str, purpose: str) -> bool:
     )
 
 
-def _active_request(history: list[dict[str, str]]) -> tuple[int, str] | None:
+class _KitasRequest(NamedTuple):
+    kind: int
+    purpose: str
+    pricing: bool = False
+
+    def confirmed_by(self, reply: str) -> bool:
+        """An answer can confirm a customer choice, never originate one."""
+        from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
+
+        if reply in STUB_MESSAGES["abstain"].values() or any(
+            reply == replies.get(self.purpose) for replies in _UNCERTAIN.values()
+        ):
+            # A failed lookup alone must not erase a confirmed purpose.
+            return True
+        content = reply.partition("📜")[0].rstrip()
+        if _changes_service(reply, self.purpose) or _TASK_CHANGE.search(content):
+            return False
+        if re.search(r"\bK?ITAS\b", content, re.I) or _OWN_INDEX[self.purpose].search(content):
+            return True
+        if any(content.endswith(options[self.kind]) for options in _SUGGEST.values()):
+            return True
+        if self.kind == 1 and _SPONSOR_FILES.search(content):
+            return True
+        # The employer checklist and timeline can name only the work
+        # authorization. It cannot establish or change a permit by itself.
+        return bool(
+            self.purpose in {"work", "local"}
+            and self.kind in {1, 2}
+            and re.search(r"\bRPTKA\b", content, re.I)
+            and not _DIFFERENT_SCOPE.search(content)
+        )
+
+
+def _active_request(history: list[dict[str, str]]) -> _KitasRequest | None:
     """Reconstruct a confirmed choice, stopping at any unrelated exchange.
 
     The customer owns the choice. A reply can mention a visa code, company
     and other roles without replacing it. Never infer a choice from them.
     """
-    from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
-
-    active = None
+    active: _KitasRequest | None = None
     # Align to the newest complete pair even if the bounded history
     # starts midway through an exchange. Never skip an intervening turn.
-    for end in reversed(range(len(history), max(1, len(history) - 12), -2)):
+    history = history[-12:]
+    for end in reversed(range(len(history), 1, -2)):
         pair = _pair(history[:end])
         previous = _pair(history[: end - 2])
         if not pair:
             active = None
             continue
         user, reply = pair
+        if (
+            active
+            and (lang := _price_language(user))
+            and reply == wa_kitas_quote.prompt(lang, active.purpose)
+        ):
+            active = active._replace(pricing=True)
+            continue
         asked = _ASKED.get(previous[1]) if previous else None
         choice = _choice(user)
         pivot = _pivot(user)
         intent = _MORE.get(_phrase(user)) or _INTENTS.get(_phrase(user))
-        selected = _explicit_purpose(user)
-        if asked and pivot:
-            active = (asked[1], pivot[1])
-        elif asked and choice:
-            active = (asked[1], choice)
+        lookup = _quote_reply(user, previous, active) or user
+        if scope := wa_kitas_quote.scope(lookup, _CHOICES):
+            active = _KitasRequest(0, scope[0], pricing=True)
+        elif asked and (selection := pivot[1] if pivot else choice):
+            active = _KitasRequest(asked[1], selection)
         elif user in _REQUESTS:
-            active = _REQUESTS[user][1:]
-        elif selected:
-            active = (0, selected)
-        elif active and active[1] == "work" and (employer := _employer(user, previous)):
-            active = (active[0], employer[1])
+            active = _KitasRequest(*_REQUESTS[user][1:])
+        elif _WORK_CHECKLIST.fullmatch(_phrase(user)):
+            active = _KitasRequest(1, "work")
+        elif active and active.purpose == "work" and _role_question(user, history[: end - 2]):
+            # The ledger stores the original fragment, never its resolved
+            # search question. Apply exactly the same role check on replay.
+            active = _KitasRequest(1, "work")
+        elif selected := _explicit_purpose(user):
+            active = _KitasRequest(0, selected)
+        elif active and active.purpose == "work" and (employer := _employer(user, previous)):
+            active = active._replace(purpose=employer[1])
         elif active and pivot:
-            active = (active[0], pivot[1])
+            active = active._replace(purpose=pivot[1])
         elif active and intent and intent[1] != 0:
-            active = (intent[1], active[1])
+            active = _KitasRequest(intent[1], active.purpose)
         else:
             active = None
-        if not active:
-            continue
-        if reply in STUB_MESSAGES["abstain"].values() or any(
-            reply == replies.get(active[1]) for replies in _UNCERTAIN.values()
-        ):
-            # A failed lookup alone must not erase a confirmed purpose.
-            continue
-        # A localized continuation emitted by the finalizer is a signal
-        # even when an answer uses ITAS or describes the permit in prose.
-        content = reply.partition("📜")[0].rstrip()
-        offered = any(content.endswith(options[active[0]]) for options in _SUGGEST.values())
-        # A sponsor checklist may have been sent without an offer, for
-        # example when it already asks a question. It can confirm an
-        # existing paperwork turn but cannot establish a purpose alone.
-        checklist = active[0] == 1 and _SPONSOR_FILES.search(content)
-        if _changes_service(reply, active[1]) or (
-            not offered and not checklist and not re.search(r"\bK?ITAS\b", reply, re.I)
-        ):
+        if active and not active.confirmed_by(reply):
             active = None
     return active
 
@@ -824,42 +913,41 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     """
     if question := _role_question(query, history):
         return None, question
-    if lang := _total_language(query):
-        return _QUOTE_PROMPTS[lang], query
-    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
-        previous = _pair(history)
-        if (
-            previous
-            and (lang := _total_language(previous[0]))
-            and previous[1] == _QUOTE_PROMPTS[lang]
-        ):
-            return None, f"{_QUOTE_START[lang]} {_fragment(query)}?"
+    if lang := _price_language(query):
+        active = _active_request(history)
+        if active and (prompt := wa_kitas_quote.prompt(lang, active.purpose)):
+            return prompt, query
+        return (_QUOTE_PROMPTS[lang] if _total_language(query) else None), query
+    pair = _pair(history)
+    if pair and _price_language(pair[0]):
+        if question := _quote_reply(query, pair, _active_request(history)):
+            return None, question
 
     intent = _INTENTS.get(_phrase(query))
     followup = _MORE.get(_phrase(query)) or intent
     pivot = _pivot(query)
     choice = _choice(query)
     other = _phrase(query) in _OTHER_CHOICES
-    if employer := _employer(query, _pair(history)):
+    if employer := _employer(query, pair):
         active = _active_request(history)
-        if active and active[1] == "work":
-            return None, _question(employer[0], active[0], employer[1])
+        if active and active.purpose == "work":
+            return None, _question(employer[0], active.kind, employer[1])
     if not (followup or choice or other or pivot) or has_pricing_intent(query):
         return None, query
     if pivot or (followup and followup[1] != 0):
         active = _active_request(history)
         if active and pivot:
-            return None, _question(pivot[0], active[0], pivot[1])
+            if active.pricing:
+                return None, wa_kitas_quote.product_question(*pivot) or query
+            return None, _question(pivot[0], active.kind, pivot[1])
         if active and followup:
-            return None, _question(*followup, active[1])
+            return None, _question(*followup, active.purpose)
         if pivot and not choice:
-            previous = _pair(history)
-            if previous and previous[1] in _ASKED:
-                return None, _question(pivot[0], _ASKED[previous[1]][1], pivot[1])
+            if pair and pair[1] in _ASKED:
+                return None, _question(pivot[0], _ASKED[pair[1]][1], pivot[1])
             return None, query
         if not intent and not choice:
             intent = followup
-    pair = _pair(history)
     if not pair:
         if intent and intent[1] == 0:
             return _PROMPTS[intent], query
