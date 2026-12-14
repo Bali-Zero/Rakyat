@@ -129,7 +129,7 @@ function Source({ data }: { data: Statement }) {
       </p>
       {signals?.length === 2 ? (
         <div className={s.context}>
-          {(Object.keys(labels) as (keyof Signal)[]).map((k) => {
+          {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => {
             const before = signals[0][k], now = signals[1][k], diff = now - before;
             return (
               <div key={k}>
