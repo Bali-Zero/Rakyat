@@ -330,6 +330,60 @@ class TestFutureSkewGuard:
         assert result.unsigned_dev is False
 
 
+class TestTrustKeyValidityAndSkewEdges:
+    """be-visa-10: a key's ``valid_from`` and ``valid_to`` are inclusive and
+    the future-skew tolerance is exactly five minutes. Each edge is pinned
+    one second either side, so an off-by-one edit fails a test."""
+
+    _EDGE = datetime(2026, 7, 1, tzinfo=timezone.utc)
+
+    def test_signed_exactly_at_valid_from_accepted(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_from=self._EDGE)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_one_second_before_valid_from_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-06-30T23:59:59Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_from=self._EDGE)
+
+        with pytest.raises(RulePackVerificationError, match="not yet valid"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+    def test_signed_exactly_at_valid_to_accepted(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_to=self._EDGE)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_one_second_after_valid_to_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:01Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_to=self._EDGE)
+
+        with pytest.raises(RulePackVerificationError, match="expired"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+    def test_signed_exactly_five_minutes_ahead_accepted(self) -> None:
+        # _OBSERVED_AT is 2026-07-18T00:00:00Z.
+        envelope, public_key = _signed_envelope(signed_at="2026-07-18T00:05:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_five_minutes_and_one_second_ahead_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-18T00:05:01Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        with pytest.raises(RulePackVerificationError, match="future"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+
 class TestEnvironmentScopedTrustStoreKeys:
     """3-seat verify FIX-NOW #4: a trust-store key is now bound to a single
     `environment` at construction. A key registered for STAGING must never
