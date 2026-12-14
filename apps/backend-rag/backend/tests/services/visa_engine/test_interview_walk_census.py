@@ -2,7 +2,7 @@
 
 ``test_gold_coverage_floor.py`` proves the pack can support a product when
 every fact arrives. This file proves the opposite half, and it is the half
-the user lives in: replay the **183 real interview walks** — every distinct
+the user lives in: replay the **185 real interview walks** — every distinct
 path through ``flow.ts``'s two-arm spine and ``getCategoryQuestionIds``'
 eleven categories, each answered through the real ``fact-mapper.ts`` —
 against the highest signed PRODUCTION pack, and pin the outcome census.
@@ -1682,6 +1682,7 @@ EXPECTED_OUTCOME_BY_SEQUENCE = {
         **({"offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F"))} if 32 <= _seq <= 36 else {}),
         # Measured on every repository pack from sequence 20 through 37.
         "offshore/business/exploring_meetings/single": ("SUPPORTED_CANDIDATES", ("C2",)),
+        "offshore/family/visit_without_sponsor": ("SUPPORTED_CANDIDATES", ("C1",)),
     }
     for _seq, _pins in EXPECTED_OUTCOME_BY_SEQUENCE.items()
 }
@@ -2021,9 +2022,9 @@ EXPECTED_STATE_CENSUS_BY_SEQUENCE[20] = {
     "NEEDS_INPUT": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["NEEDS_INPUT"] + 1,
     "SUPPORTED_CANDIDATES": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["SUPPORTED_CANDIDATES"] - 1,
 }
-# The additional mixed-purpose interview is supported on each historical pack.
+# The mixed-purpose meeting and unsponsored family visit are supported on each pack.
 EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
-    seq: {**row, "SUPPORTED_CANDIDATES": row["SUPPORTED_CANDIDATES"] + 1}
+    seq: {**row, "SUPPORTED_CANDIDATES": row["SUPPORTED_CANDIDATES"] + 2}
     for seq, row in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
 }
 
@@ -2448,6 +2449,25 @@ def _load_walks() -> dict[str, dict[str, Any]]:
         )
         walks[label] = spec
     return walks
+
+
+def test_unsponsored_visit_shortcut_matches_the_signed_stay_boundary(
+    walks: dict[str, dict[str, Any]],
+) -> None:
+    """Probe what the engine needs if the UI skips the family questions."""
+    label = "offshore/family/visit_without_sponsor"
+    facts = walks[label]["overrides"]
+    for days in (180, 181):
+        stay = {**facts["intent.stay_days"], "value": days}
+        result = _evaluate({**facts, "intent.stay_days": stay}, label, as_of=_AS_OF)["actual"]
+        if days == 180:
+            assert result["candidates"] == ["C1"]
+        else:
+            assert result["state"] == "NEEDS_INPUT"
+            assert set(result["missing_facts"]) == {
+                "family.relation_to_sponsor",
+                "family.sponsor_nationalities",
+            }
 
 
 def _evaluate_walks(walks: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -3234,7 +3254,7 @@ def test_corpus_has_the_expected_real_interview_walks(walks: dict[str, dict[str,
     `offshore/study/undergraduate/education_sponsor`, the walk that keeps E30B reachable
     once VOCATIONAL leaves its level band.  It answers like the vocational walk up to seq-31."""
 
-    assert len(walks) == 184, f"expected 184 interview walks, found {len(walks)}"
+    assert len(walks) == 185, f"expected 185 interview walks, found {len(walks)}"
     assert sorted(walks) == sorted(EXPECTED_OUTCOME), "corpus and EXPECTED_OUTCOME disagree"
     for label, spec in walks.items():
         assert spec["asked"], f"{label}: walk carries no asked-question history"
@@ -3472,7 +3492,7 @@ def test_the_census_pins_the_signed_sequence() -> None:
         | set(_PR12_WORK_OUTCOMES)
         | set(_T06_VISIT_OUTCOMES)
         | set(_PR13_GLOBAL_FILTER_ROWS)
-        | {"offshore/business/exploring_meetings/single"}
+        | {"offshore/business/exploring_meetings/single", "offshore/family/visit_without_sponsor"}
     )
     for sequence, pins in EXPECTED_OUTCOME_BY_SEQUENCE.items():
         expected_labels = common_labels | ({_SEQ28_E33G_59999_WALK} if sequence >= 28 else set())

@@ -1294,6 +1294,27 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
   }
 
   if (category === "family") {
+    // Ask unsponsored adult visitors for their stay first. Past the C1
+    // family visit bound (el.c1.tourism-family), the engine needs relationship
+    // and nationality even when sponsor_category is NONE.
+    if (
+      facts.sponsor_category === "NONE" &&
+      facts.in_indonesia === "no" &&
+      facts.holds_stay_permit === "no" &&
+      facts.trip_scope === "single" &&
+      facts.birth_date &&
+      facts.birth_date !== "unsure" &&
+      facts.guardian_consent === undefined
+    ) {
+      const days = Number(facts.stay_days);
+      const visit = ["sponsor_category", "stay_days"];
+      if (
+        facts.stay_days === undefined ||
+        (days > 0 && days <= 180 && facts.family_relation === undefined)
+      )
+        return visit;
+      return [...visit, ...familyDetailQuestionIds(facts)];
+    }
     return familyQuestionIds(facts);
   }
 
@@ -1431,6 +1452,10 @@ export function isFamilyReunificationBasis(basis: string): boolean {
 /** The FAMILY branch sequence, shared verbatim by the `family` and
  * `diaspora` tiles (owner ruling 4) so the two can never drift apart. */
 function familyQuestionIds(facts: OracleFacts): readonly string[] {
+  return ["sponsor_category", ...familyDetailQuestionIds(facts), "stay_days"];
+}
+
+function familyDetailQuestionIds(facts: OracleFacts): readonly string[] {
   const sponsorCodes = facts.family_sponsor_nationalities?.split(",") ?? [];
   const indonesianSpouse =
     facts.family_relation === "SPOUSE" && sponsorCodes.includes("ID");
@@ -1439,7 +1464,6 @@ function familyQuestionIds(facts: OracleFacts): readonly string[] {
     facts.family_sponsor_nationalities !== "unsure" &&
     !sponsorCodes.includes("ID");
   return [
-    "sponsor_category",
     "family_relation",
     "marital_status",
     "family_sponsor_nationalities",
@@ -1491,7 +1515,6 @@ function familyQuestionIds(facts: OracleFacts): readonly string[] {
     ...(indonesianSpouse
       ? ["family_spouse_application_support_confirmed"]
       : []),
-    "stay_days",
   ];
 }
 
