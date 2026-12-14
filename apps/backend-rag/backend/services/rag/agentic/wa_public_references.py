@@ -81,52 +81,133 @@ def _note(text: str) -> dict[str, Any] | None:
     return hit
 
 
-def selected(inputs: dict[str, Any], subject: str, terms: list[str]) -> dict[str, Any] | None:
-    """Resolve a validated curated lookup. Only the last user turn can anchor it."""
-    prior = inputs["dialogue"][-2][1]
-    if len(prior) >= 300 or {e.name for e in QueryPlanner().plan(prior).entities} != {subject}:
-        return None
-    keys = set(terms)
-    if (
-        subject in {"KITAS", "RPTKA"}
-        and keys & {"employer", "sponsor"}
-        and keys & {"documents", "requirements"}
-        and not keys & {"family", "spouse", "dependent", "investment", "retirement", "remote"}
-    ):
-        if subject == "RPTKA" or (_WORK.search(prior) and not _CONFLICT.search(prior)):
-            return _note(_EMPLOYER)
-    if subject == "NPWP" and "online" in keys and keys & {"personal", "individual"}:
-        if (
-            keys & {"registration", "application"}
-            and "company" not in keys
-            and not re.search(
-                r"\b(?:company|business|corporate|aziendale|società|badan|perusahaan)\b",
-                prior,
-                re.I,
-            )
-        ):
-            return _note(_INDIVIDUAL)
-    if subject == "PT PMA" and "foreign" in keys and keys & {"ownership", "shareholders"}:
-        return _note(_OWNERSHIP)
-    return None
-
-
-# A late model cannot establish intent. Recover only a short reference to
-# the other party in an immediately preceding work-permit document exchange.
+# A topic shift at the end of a long answer matters even though the model
+# only sees a preview. Prior assistant content is a veto, never a source.
+_SHIFT = re.compile(
+    r"\b(?:passiamo|invece|instead|cambio argomento|move on to|switch to|beralih|ganti topik)\b",
+    re.I,
+)
+_NEGATED = re.compile(r"\b(?:non|no|not|tidak|bukan)\b", re.I)
 _WORK = re.compile(r"\b(?:kitas (?:di |per )?(?:lavoro|kerja|work)|(?:work|working) kitas)\b", re.I)
 _DOCS = re.compile(r"\b(?:document[oi]|documents?|paperwork|checklist|dokumen\w*)\b", re.I)
 _PARTY = re.compile(r"\b(?:sponsor|azienda|datore|employer|company|perusahaan|rptka)\b", re.I)
-_CONFLICT = re.compile(
-    r"\b(?:non|no|not|tidak|bukan|invece|oppure|atau|or|o|invest\w*|family|famiglia|"
-    r"keluarga|pension\w*|retire\w*|remote|remoto|altri|other|kitap|pt pma|kbli|npwp)\b",
+_OTHER_ROUTE = re.compile(
+    r"\b(?:invest\w*|family|famiglia|keluarga|spouse|coniuge|pension\w*|retire\w*|"
+    r"remote|remoto|kitap|pt\s+pma|kbli|npwp|e\d\d[a-z]?)\b",
     re.I,
 )
+_WORKER_SIDE = re.compile(
+    r"\b(?:employee|worker|dipendente|lavoratore|pekerja|karyawan|"
+    r"for (?:my |the )?(?:employer|company)|untuk perusahaan|fornire per)\b",
+    re.I,
+)
+_CORPORATE = re.compile(
+    r"\b(?:company|business|corporate|aziend\w*|societ\w*|impresa|ditta|badan|perusahaan|pt)\b",
+    re.I,
+)
+_NOT_OWNERSHIP = re.compile(
+    r"\b(?:tax\w*|tasse|fisc\w*|land|terreno|tanah|residen\w*|soggiorno|visa|visto|permit|pajak)\b",
+    re.I,
+)
+
+
+def _work_context(prior: str, reply: str) -> bool:
+    return not any(
+        pattern.search(text)
+        for pattern in (_SHIFT, _NEGATED, _OTHER_ROUTE)
+        for text in (prior, reply)
+    )
+
+
+def selected(
+    inputs: dict[str, Any], subject: str, terms: list[str], reply: str
+) -> dict[str, Any] | None:
+    """Check the validated concepts against the most recent complete exchange."""
+    prior = inputs["dialogue"][-2][1]
+    current = inputs["latest"]
+    if (
+        len(prior) >= 300
+        or any(_SHIFT.search(t) for t in (prior, reply, current))
+        or _NEGATED.search(prior)
+        or {e.name for e in QueryPlanner().plan(prior).entities} != {subject}
+    ):
+        return None
+    keys = set(terms)
+    if subject in {"KITAS", "RPTKA"}:
+        if (
+            keys
+            <= {
+                "employer",
+                "sponsor",
+                "work",
+                "company",
+                "documents",
+                "application",
+                "requirements",
+                "procedure",
+                "process",
+            }
+            and keys & {"employer", "sponsor"}
+            and keys & {"documents", "requirements"}
+            and (subject == "RPTKA" or _WORK.search(prior))
+            and _work_context(prior, reply)
+            and not _WORKER_SIDE.search(current)
+            and not _OTHER_ROUTE.search(current)
+        ):
+            return _note(_EMPLOYER)
+    if subject == "NPWP":
+        if (
+            keys
+            <= {
+                "online",
+                "personal",
+                "individual",
+                "registration",
+                "application",
+                "process",
+                "requirements",
+                "documents",
+                "procedure",
+                "tax",
+            }
+            and "online" in keys
+            and keys & {"personal", "individual"}
+            and keys & {"registration", "application"}
+            and not any(_CORPORATE.search(t) for t in (prior, current, reply))
+        ):
+            return _note(_INDIVIDUAL)
+    if subject == "PT PMA":
+        if (
+            keys
+            <= {
+                "foreign",
+                "local",
+                "ownership",
+                "shareholders",
+                "requirements",
+                "eligibility",
+                "company",
+                "business",
+                "individual",
+                "options",
+                "registration",
+            }
+            and "foreign" in keys
+            and keys & {"ownership", "shareholders"}
+            and not _NOT_OWNERSHIP.search(current)
+        ):
+            return _note(_OWNERSHIP)
+    return None
+
+
+# On timeout only an explicit reference to the source of the documents
+# is sufficient. A recipient of paperwork may be the opposite party.
 _ACTOR_FRAGMENT = re.compile(
     r"(?:(?:e )?(?:quell[ie]|i documenti|le carte) "
     r"(?:(?:che )?(?:deve |dovrebbe )?(?:procurarsi|preparare|raccogliere|fornire) )?"
-    r"(?:(?:per |del |dello |il |lo |la |l['’]|dell['’])?(?:sponsor|datore di lavoro|azienda)|chi mi assume)"
-    r"|(?:and )?(?:those|the ones|the documents) (?:from |for |by )?(?:the |my )?(?:employer|sponsor|company)"
-    r"|(?:dan )?(?:yang|dokumen) (?:dari |untuk |harus disiapkan )?(?:perusahaan|sponsor)(?: apa saja)?)",
+    r"(?:(?:del |dello |il |lo |la |l['’]|dell['’])?(?:sponsor|datore di lavoro|azienda)|chi mi assume)"
+    r"|(?:and )?(?:those|the ones|the documents) (?:from |by )(?:the |my )?(?:employer|sponsor|company)"
+    r"|(?:dan )?(?:yang|dokumen) (?:dari |harus disiapkan (?:oleh )?)(?:perusahaan|sponsor)(?: apa saja)?)",
     re.I,
 )
 
@@ -138,22 +219,14 @@ def on_deadline(inputs: dict[str, Any], reply: str) -> dict[str, Any] | None:
     fragment = " ".join(inputs["latest"].split()).rstrip("?! .")
     if not _ACTOR_FRAGMENT.fullmatch(fragment):
         return None
-    # Check the whole prior reply for a subject change beyond the model's
-    # preview. It can veto the match but cannot contribute any source text.
     prior = inputs["dialogue"][-2][1]
     if (
         len(prior) >= 300
         or not _WORK.search(prior)
         or not _DOCS.search(prior)
-        or _CONFLICT.search(prior)
-    ):
-        return None
-    if not re.search(r"\bKITAS\b", reply, re.I):
-        return None
-    if not _PARTY.search(reply) or re.search(
-        r"\b(?:non|not|tidak|bukan|passiamo|instead|PT PMA|KITAP|KBLI|invest\w*|remote|remoto|family|famiglia|keluarga)\b",
-        reply,
-        re.I,
+        or not _work_context(prior, reply)
+        or not re.search(r"\bKITAS\b", reply, re.I)
+        or not _PARTY.search(reply)
     ):
         return None
     return _note(_EMPLOYER)

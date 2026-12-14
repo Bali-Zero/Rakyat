@@ -178,6 +178,7 @@ async def _run(
     results: dict[str, dict[str, Any]],
     deadline: float,
     choosing: asyncio.Event,
+    prior_reply: str,
 ) -> None:
     if _slots.locked() or asyncio.get_running_loop().time() >= deadline:
         return
@@ -212,7 +213,7 @@ async def _run(
                 return
             search = " ".join([subject, *terms])
             if "curated" in tools:
-                reference = wa_public_references.selected(inputs, subject, terms)
+                reference = wa_public_references.selected(inputs, subject, terms, prior_reply)
                 if reference:
                     results["reference"] = reference
 
@@ -250,7 +251,10 @@ async def with_tools(
         return await builder.build_context_package(**kwargs)
     results: dict[str, dict[str, Any]] = {}
     choosing = asyncio.Event()
-    extra = asyncio.create_task(_run(client, core, inputs, results, deadline, choosing))
+    prior_reply = kwargs["history"][-1]["content"]
+    extra = asyncio.create_task(
+        _run(client, core, inputs, results, deadline, choosing, prior_reply)
+    )
     extra.add_done_callback(_finished)
     # A single timer also bounds work while primary retrieval is slow.
     # Disarm it before requesting early cancellation to avoid a second
@@ -262,12 +266,7 @@ async def with_tools(
         remaining = min(EXTRA_WAIT, deadline - loop.time())
         if remaining > 0 and not extra.done():
             await asyncio.wait([extra], timeout=remaining)
-        # Only an outstanding choice at the time limit can use this
-        # recovery. A rejection, invalid payload or tool failure cannot.
-        if choosing.is_set() and (not extra.done() or loop.time() >= deadline):
-            reference = wa_public_references.on_deadline(inputs, kwargs["history"][-1]["content"])
-            if reference:
-                results["reference"] = reference
+        timed_out = not extra.done() or loop.time() >= deadline
     finally:
         expiry.cancel()
         if not extra.done():
@@ -278,6 +277,12 @@ async def with_tools(
             remaining = min(0.05, deadline - loop.time())
             if remaining > 0:
                 await asyncio.wait([extra], timeout=remaining)
+    # A late decline can arrive while cancelling the task. Require the
+    # choice to have actually been cancelled. Never guess during cleanup.
+    if timed_out and choosing.is_set() and extra.cancelled():
+        reference = wa_public_references.on_deadline(inputs, prior_reply)
+        if reference:
+            results["reference"] = reference
     seal = {
         "user_query": kwargs["query"],
         "history": kwargs["history"],

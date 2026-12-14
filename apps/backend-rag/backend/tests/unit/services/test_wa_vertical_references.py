@@ -2,10 +2,12 @@
 
 import asyncio
 from datetime import date
+from unittest.mock import AsyncMock
 
 import pytest
 
 from backend.services.rag.agentic import wa_public_references as refs
+from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic import wa_tool_planner as agent
 from backend.tests.unit.services.test_wa_model_tools import (
     PLAN,
@@ -106,8 +108,16 @@ async def test_late_plan_can_recover_the_confirmed_employer_file(q, h, monkeypat
     ],
 )
 async def test_cold_path_cannot_inherit_stale_or_unrelated_context(q, h, monkeypatch):
+    # Test routing without loading a real classification index on a cold runner.
+    exact = AsyncMock(return_value='{"code":"56101","title":"Synthetic activity"}')
+    monkeypatch.setattr(wa_sources, "exact_evidence", exact)
     data, _ = await cold(q, h, monkeypatch)
     assert not references(data)
+    if "KBLI 56101" in q:
+        exact.assert_awaited_once_with("56101")
+        assert data["chunks"][0]["collection"] == "kbli_lookup"
+    else:
+        exact.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -289,3 +299,141 @@ async def test_failed_selection_does_not_recover_when_primary_search_is_slow(mon
     client.chat_async.side_effect = RuntimeError()
     data, _ = await build(request(FOLLOW, TOPIC), orch, client)
     assert not references(data)
+
+
+@pytest.mark.parametrize(
+    "label,prior,reply,q,plan",
+    [
+        (
+            "truncated",
+            TOPIC[0]["content"],
+            TOPIC[1]["content"] + " Detail." * 45 + " Passiamo alla PT PMA.",
+            FOLLOW,
+            PLAN,
+        ),
+        (
+            "employee",
+            TOPIC[0]["content"],
+            TOPIC[1]["content"],
+            "Which ones must the employee hand to the company?",
+            dict(PLAN, terms=["work", "documents", "employee", "employer"]),
+        ),
+        (
+            "negated",
+            "Non voglio una RPTKA",
+            "La RPTKA riguarda il datore.",
+            FOLLOW,
+            dict(PLAN, subject="RPTKA"),
+        ),
+        (
+            "corporate",
+            "Devo registrare un NPWP",
+            "NPWP",
+            "Posso farlo online per me e la mia azienda?",
+            {
+                "subject": "NPWP",
+                "tools": ["curated"],
+                "terms": ["personal", "business", "online", "registration"],
+            },
+        ),
+        (
+            "prior",
+            "Quali dati servono per l'NPWP della mia azienda?",
+            "NPWP",
+            "Posso farlo online?",
+            {
+                "subject": "NPWP",
+                "tools": ["curated"],
+                "terms": ["individual", "online", "registration"],
+            },
+        ),
+        (
+            "last",
+            "Devo registrare il mio NPWP",
+            "NPWP",
+            "Posso farlo online anche per la mia azienda?",
+            {
+                "subject": "NPWP",
+                "tools": ["curated"],
+                "terms": ["individual", "online", "registration"],
+            },
+        ),
+        (
+            "residence",
+            "Sto valutando una PT PMA",
+            "Quale attività?",
+            "Do foreign shareholders get a residence permit?",
+            {
+                "subject": "PT PMA",
+                "tools": ["curated"],
+                "terms": ["foreign", "shareholders", "residence", "permit"],
+            },
+        ),
+        (
+            "land",
+            "Sto valutando una PT PMA",
+            "Quale attività?",
+            "Can foreign shareholders own this land?",
+            {"subject": "PT PMA", "tools": ["curated"], "terms": ["foreign", "ownership", "land"]},
+        ),
+        (
+            "tax",
+            "Sto valutando una PT PMA",
+            "Quale attività?",
+            "Are foreign shareholders taxed?",
+            {
+                "subject": "PT PMA",
+                "tools": ["curated"],
+                "terms": ["foreign", "shareholders", "tax"],
+            },
+        ),
+    ],
+)
+async def test_conflicting_signals_veto_even_an_accepted_plan(label, prior, reply, q, plan):
+    data, _ = await build(request(q, pair(prior, reply)), FakeOrchestrator(), model(plan))
+    assert not references(data), label
+
+
+@pytest.mark.parametrize(
+    "q,reply",
+    [
+        ("I documenti che deve fornire per azienda?", TOPIC[1]["content"]),
+        ("And the documents for my employer?", TOPIC[1]["content"]),
+        ("Dokumen untuk perusahaan?", TOPIC[1]["content"]),
+        ("E quelli dell'azienda?", "Invece del KITAS, l'azienda deve registrare l'NPWP."),
+        (FOLLOW, "Il KITAS con sponsor. Ora parliamo di pensione."),
+    ],
+)
+async def test_direction_and_ambiguity_on_deadline(q, reply, monkeypatch):
+    data, _ = await cold(q, pair(TOPIC[0]["content"], reply), monkeypatch)
+    assert not references(data)
+
+
+@pytest.mark.parametrize("answer", ["{}", "not JSON"])
+async def test_late_decline_wins_even_during_cleanup(monkeypatch, answer):
+    monkeypatch.setattr(agent, "EXTRA_WAIT", 0.03)
+
+    async def late(**kwargs):
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            return {"text": answer}
+
+    client = model()
+    client.chat_async.side_effect = late
+    data, _ = await build(request(FOLLOW, TOPIC), FakeOrchestrator(), client)
+    assert not references(data)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "Quali documenti o attestati servono per il KITAS di lavoro?",
+        "Which documents or certificates for a work KITAS?",
+    ],
+)
+async def test_ordinary_document_alternatives_preserve_topic(q, monkeypatch):
+    history = pair(q, TOPIC[1]["content"])
+    active, _ = await build(request(FOLLOW, history), FakeOrchestrator(), model())
+    late, _ = await cold(FOLLOW, history, monkeypatch)
+    assert references(active) and references(late)
