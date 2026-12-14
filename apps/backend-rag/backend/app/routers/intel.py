@@ -173,6 +173,15 @@ class EditStagingItemRequest(BaseModel):
     category: str | None = None
 
 
+# Categories the News Room editor offers
+# (apps/mouth/src/app/(workspace)/intelligence/news-room/components/ArticleEditor.tsx).
+# Each maps to exactly one content folder, served URL segment and news_items
+# value on publish; anything else would land in an unrouted content folder.
+NEWS_ROOM_EDITABLE_CATEGORIES = frozenset(
+    {"visas", "property", "business", "news", "tax", "living"}
+)
+
+
 class CoverImageUploadRequest(BaseModel):
     """Request body for cover image upload"""
 
@@ -1155,6 +1164,19 @@ async def edit_staging_item(
             extra={"type": type, "item_id": item_id},
         )
         raise HTTPException(status_code=404, detail="Item not found")
+
+    if request.category is not None and request.category not in NEWS_ROOM_EDITABLE_CATEGORIES:
+        logger.warning(
+            "Edit rejected - category outside the News Room editor set",
+            extra={"type": type, "item_id": item_id, "category": request.category},
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Invalid category '{request.category}'. "
+                f"Allowed categories: {sorted(NEWS_ROOM_EDITABLE_CATEGORIES)}"
+            ),
+        )
 
     # Update only provided fields
     updated_fields = {}

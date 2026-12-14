@@ -1509,3 +1509,34 @@ class TestModuleConstants:
 
         assert router is not None
         assert router.tags == ["intel-scraper"]
+
+
+# ---------------------------------------------------------------------------
+# Helper: _news_items_category
+# ---------------------------------------------------------------------------
+
+
+class TestNewsItemsCategory:
+    @pytest.mark.parametrize(
+        ("category", "expected"),
+        [
+            ("visas", "immigration"),
+            ("living", "lifestyle"),
+            ("news", "business"),
+            ("business", "business"),
+            ("property", "property"),
+            ("tax", "tax"),
+            ("immigration", "immigration"),
+            ("lifestyle", "lifestyle"),
+        ],
+    )
+    def test_editor_values_map_to_db_set(self, category: str, expected: str) -> None:
+        from backend.app.routers.intel_scraper import _news_items_category
+
+        assert _news_items_category(category) == expected
+
+    @pytest.mark.parametrize("category", ["visa", "tech-blog", "", "UNKNOWN"])
+    def test_unknown_value_falls_back_to_business(self, category: str) -> None:
+        from backend.app.routers.intel_scraper import _news_items_category
+
+        assert _news_items_category(category) == "business"

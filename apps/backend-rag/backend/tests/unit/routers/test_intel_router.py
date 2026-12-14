@@ -224,6 +224,47 @@ class TestEditStagingItem:
         )
         assert response.status_code == 404
 
+    def test_edit_rejects_category_outside_editor_set(self, client, mock_services):
+        stored = {"title": "Old Title", "content": "Old Content", "category": "news"}
+        mock_services["staging"].load_staging_item.return_value = stored
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"category": "visa"},
+        )
+        assert response.status_code == 422
+        assert "visa" in response.json()["detail"]
+        mock_services["staging"].save_staging_item.assert_not_called()
+        assert stored["category"] == "news"
+
+    def test_edit_accepts_offered_category(self, client, mock_services):
+        mock_services["staging"].load_staging_item.return_value = {
+            "title": "Old Title",
+            "content": "Old Content",
+            "category": "news",
+        }
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"category": "visas"},
+        )
+        assert response.status_code == 200
+        assert response.json()["updated_fields"]["category"] == "visas"
+
+    def test_edit_without_category_keeps_stored_value(self, client, mock_services):
+        mock_services["staging"].load_staging_item.return_value = {
+            "title": "Old Title",
+            "content": "Old Content",
+            "category": "news",
+        }
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"title": "New Title", "category": None},
+        )
+        assert response.status_code == 200
+        assert "category" not in response.json()["updated_fields"]
+
 
 # ── upload_cover_image ──────────────────────────────────────────────────────
 
