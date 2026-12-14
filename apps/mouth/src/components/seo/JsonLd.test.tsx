@@ -113,13 +113,18 @@ function parseJsonLd(element: React.JSX.Element): Record<string, unknown> {
 }
 
 describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate identity and NAP", () => {
-  it("LocalBusinessJsonLd carries the verified NAP, hours, email, and corporate genealogy", () => {
+  it("LocalBusinessJsonLd carries the verified NAP, hours, email, legalName, and heritage description", () => {
     const schema = parseJsonLd(<LocalBusinessJsonLd />);
     expect(schema["@type"]).toBe("ProfessionalService");
+    expect(schema.legalName).toBe("PT Bayu Bali Nol");
     expect(schema.foundingDate).toBe(SSOT_FOUNDING_DATE);
     expect(schema.telephone).toBe(`+${WA_NUMBER}`);
     expect(schema.email).toBe("zantara@balizero.com");
     expect(schema.geo).toBeUndefined();
+    expect(schema.parentOrganization).toBeUndefined();
+    expect(schema.subOrganization).toBeUndefined();
+    expect(String(schema.description)).toContain("CV Bayu Santero");
+    expect(String(schema.description)).toContain("PT Bayu Bali Nol");
     expect(schema.address).toEqual(SSOT_ADDRESS);
     expect(schema.openingHoursSpecification).toEqual([
       {
@@ -129,40 +134,31 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
         closes: "17:00",
       },
     ]);
-    expect(schema.parentOrganization).toEqual({
-      "@type": "Organization",
-      legalName: "CV BAYU SANTERO",
-      foundingDate: "2006",
-    });
-    expect(schema.subOrganization).toEqual([
-      {
-        "@type": "Organization",
-        legalName: "PT BALI NOL IMPRESARIAT",
-        foundingDate: "2020",
-      },
-      {
-        "@type": "Organization",
-        legalName: "PT BALI NOL KONSULTAN",
-        foundingDate: "2022",
-      },
-      {
-        "@type": "Organization",
-        legalName: "PT BAYU BALI NOL",
-        foundingDate: "2025",
-      },
-    ]);
   });
 
-  it("OrganizationJsonLd aligns with the same SSOT genealogy, address, and contact points", () => {
+  it("OrganizationJsonLd aligns with the same SSOT legalName, heritage description, address, and contact points", () => {
     const schema = parseJsonLd(<OrganizationJsonLd />);
     expect(schema.foundingDate).toBe("2006");
+    expect(schema.legalName).toBe("PT Bayu Bali Nol");
     expect(schema.email).toBe("zantara@balizero.com");
     expect(schema.telephone).toBe(`+${WA_NUMBER}`);
-    expect(schema.parentOrganization).toEqual({
-      "@type": "Organization",
-      legalName: "CV BAYU SANTERO",
-      foundingDate: "2006",
-    });
+    expect(schema.parentOrganization).toBeUndefined();
+    expect(schema.subOrganization).toBeUndefined();
+    expect(String(schema.description)).toContain("CV Bayu Santero");
+    expect(schema.contactPoint).toEqual([
+      {
+        "@type": "ContactPoint",
+        contactType: "customer support",
+        telephone: `+${WA_NUMBER}`,
+        email: "zantara@balizero.com",
+        availableLanguage: ["English", "Indonesian"],
+      },
+      {
+        "@type": "ContactPoint",
+        contactType: "general inquiries",
+        email: "info@balizero.com",
+      },
+    ]);
   });
 
   it("EnhancedArticleJsonLd publisher emits the same SSOT foundingDate and address on #organization", () => {

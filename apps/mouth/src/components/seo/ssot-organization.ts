@@ -1,6 +1,9 @@
 import { WA_NUMBER } from "@/lib/whatsapp-utm";
 
 export const SSOT_FOUNDING_DATE = "2006";
+export const SSOT_LEGAL_NAME = "PT Bayu Bali Nol";
+export const SSOT_DESCRIPTION =
+  "Born out of CV Bayu Santero (founded 2006 in Kerobokan, Bali), PT Bayu Bali Nol trading as Bali Zero provides visa, immigration, PT PMA company setup, tax, and property consulting services in Indonesia.";
 
 export const SSOT_ADDRESS = {
   "@type": "PostalAddress",
@@ -11,30 +14,6 @@ export const SSOT_ADDRESS = {
   addressCountry: "ID",
 } as const;
 
-export const SSOT_PARENT_ORG = {
-  "@type": "Organization",
-  legalName: "CV BAYU SANTERO",
-  foundingDate: "2006",
-} as const;
-
-export const SSOT_SUB_ORGS = [
-  {
-    "@type": "Organization",
-    legalName: "PT BALI NOL IMPRESARIAT",
-    foundingDate: "2020",
-  },
-  {
-    "@type": "Organization",
-    legalName: "PT BALI NOL KONSULTAN",
-    foundingDate: "2022",
-  },
-  {
-    "@type": "Organization",
-    legalName: "PT BAYU BALI NOL",
-    foundingDate: "2025",
-  },
-] as const;
-
 export const SSOT_TELEPHONE = `+${WA_NUMBER}`;
 
 export const SSOT_CONTACT_POINTS = [
@@ -43,7 +22,7 @@ export const SSOT_CONTACT_POINTS = [
     contactType: "customer support",
     telephone: SSOT_TELEPHONE,
     email: "zantara@balizero.com",
-    availableLanguage: ["en", "id", "it", "ru", "fr"],
+    availableLanguage: ["English", "Indonesian"],
   },
   {
     "@type": "ContactPoint",

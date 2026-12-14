@@ -12,9 +12,9 @@ import { useEffect, useState } from "react";
 import {
   SSOT_ADDRESS,
   SSOT_CONTACT_POINTS,
+  SSOT_DESCRIPTION,
   SSOT_FOUNDING_DATE,
-  SSOT_PARENT_ORG,
-  SSOT_SUB_ORGS,
+  SSOT_LEGAL_NAME,
 } from "./ssot-organization";
 
 interface ServiceOfferBase {
@@ -205,13 +205,11 @@ export function DynamicJsonLd() {
           "@type": "Organization",
           "@id": `${baseUrl}/#organization`,
           name: "Bali Zero",
+          legalName: SSOT_LEGAL_NAME,
           alternateName: "Bali Zero Team",
           url: `${baseUrl}/`,
-          description:
-            "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia.",
+          description: SSOT_DESCRIPTION,
           foundingDate: SSOT_FOUNDING_DATE,
-          parentOrganization: SSOT_PARENT_ORG,
-          subOrganization: SSOT_SUB_ORGS,
           numberOfEmployees: {
             "@type": "QuantitativeValue",
             value: "10-50",

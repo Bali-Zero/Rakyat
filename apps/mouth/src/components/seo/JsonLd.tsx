@@ -12,9 +12,9 @@ import { WA_NUMBER } from "@/lib/whatsapp-utm";
 import {
   SSOT_ADDRESS,
   SSOT_CONTACT_POINTS,
+  SSOT_DESCRIPTION,
   SSOT_FOUNDING_DATE,
-  SSOT_PARENT_ORG,
-  SSOT_SUB_ORGS,
+  SSOT_LEGAL_NAME,
   SSOT_TELEPHONE,
 } from "./ssot-organization";
 
@@ -27,6 +27,7 @@ export function OrganizationJsonLd() {
     "@type": "Organization",
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
+    legalName: SSOT_LEGAL_NAME,
     alternateName: "Bali Zero Team",
     url: `${baseUrl}/`,
     logo: `${baseUrl}/static/balizero-logo-clean.png`,
@@ -39,12 +40,9 @@ export function OrganizationJsonLd() {
       "https://www.facebook.com/balizero",
       `https://wa.me/${WA_NUMBER}`,
     ],
-    parentOrganization: SSOT_PARENT_ORG,
-    subOrganization: SSOT_SUB_ORGS,
     contactPoint: SSOT_CONTACT_POINTS,
     address: SSOT_ADDRESS,
-    description:
-      "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia.",
+    description: SSOT_DESCRIPTION,
   };
 
   return (
@@ -63,9 +61,11 @@ export function LocalBusinessJsonLd() {
     "@type": "ProfessionalService",
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
+    legalName: SSOT_LEGAL_NAME,
     url: `${baseUrl}/`,
     logo: `${baseUrl}/static/balizero-logo-clean.png`,
     image: `${baseUrl}/static/balizero-logo-clean.png`,
+    description: SSOT_DESCRIPTION,
     foundingDate: SSOT_FOUNDING_DATE,
     telephone: SSOT_TELEPHONE,
     email: "zantara@balizero.com",
@@ -78,8 +78,6 @@ export function LocalBusinessJsonLd() {
         closes: "17:00",
       },
     ],
-    parentOrganization: SSOT_PARENT_ORG,
-    subOrganization: SSOT_SUB_ORGS,
     contactPoint: SSOT_CONTACT_POINTS,
     priceRange: "$$",
     areaServed: {
