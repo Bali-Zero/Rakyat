@@ -72,7 +72,7 @@ export default async function VisaOraclePage({
             <strong>Automated check limitations:</strong> Interactive results
             provide structured pre-screening only and do not constitute formal
             immigration sponsorship or a legal determination. Indonesian rules
-            (including PP 42/2024 and UU 63/2024) require case-by-case review of
+            (including UU 63/2024 and Permenkumham 22/2023) require case-by-case review of
             supporting civil documents before filing on evisa.imigrasi.go.id.
           </p>
           <h3 style={{ fontSize: "1.05rem", fontWeight: 600, margin: "0 0 0.75rem" }}>
@@ -93,7 +93,7 @@ export default async function VisaOraclePage({
             <dt style={{ fontWeight: 600 }}>When does Indonesian tax residency trigger for KITAS holders?</dt>
             <dd style={{ margin: "0.25rem 0 0" }}>
               Holding a KITAS does not automatically create tax residency: SPDN
-              triggers at 183+ days in 12 months, domicile, or documented intent
+              triggers at more than 183 days in 12 months, domicile, or documented intent
               to reside, subject to applicable DTA tie-breaker clauses.
             </dd>
           </dl>
