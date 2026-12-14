@@ -65,6 +65,7 @@ export default function LkpmBatchClient({
   const [assigningId, setAssigningId] = useState<number | null>(null);
   const [credsLoadingId, setCredsLoadingId] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [deadlinesError, setDeadlinesError] = useState<string | null>(null);
   // draft_id -> credentials object (shown inline below the row)
   const [openCreds, setOpenCreds] = useState<
     Record<number, LKPMOSSCredentials>
@@ -84,25 +85,35 @@ export default function LkpmBatchClient({
   const loadData = async () => {
     const { quarter: q, year: y } = periodRef.current;
     const seq = ++loadSeq.current;
+    setIsLoading(true);
     try {
-      setIsLoading(true);
-      const [batchData, deadlineData] = await Promise.all([
-        lkpmApi.getBatch(q, y),
-        lkpmApi.getDeadlines(),
-      ]);
+      const batchData = await lkpmApi.getBatch(q, y);
       if (seq !== loadSeq.current) return;
       setItems(batchData.items);
-      setDeadlines(deadlineData);
       setLoadError(null);
     } catch (err) {
       if (seq !== loadSeq.current) return;
       setItems([]);
       setDeadlines([]);
+      setDeadlinesError(null);
       setLoadError(`Failed to load reports for ${q} ${y}.`);
       error("Failed to load LKPM batch", "Please try again");
       logger.error(`Failed to load LKPM batch ${q} ${y}`, {}, err as Error);
+      return;
     } finally {
       if (seq === loadSeq.current) setIsLoading(false);
+    }
+    // Deadlines are auxiliary: their failure never touches a loaded batch.
+    try {
+      const deadlineData = await lkpmApi.getDeadlines();
+      if (seq !== loadSeq.current) return;
+      setDeadlines(deadlineData);
+      setDeadlinesError(null);
+    } catch (err) {
+      if (seq !== loadSeq.current) return;
+      setDeadlines([]);
+      setDeadlinesError("Deadlines could not be loaded.");
+      logger.error("Failed to load LKPM deadlines", {}, err as Error);
     }
   };
 
@@ -143,6 +154,12 @@ export default function LkpmBatchClient({
           : undefined;
       error("Failed to mark submitted", conflict ?? "Please try again");
       logger.error(`LKPM mark submitted failed ${draftId}`, {}, err as Error);
+      if (conflict) {
+        // The server already has a status for this row; reload so the table
+        // shows it instead of the stale local row.
+        setConfirmingMarkId(null);
+        loadData();
+      }
     } finally {
       setMarkingId(null);
     }
@@ -322,6 +339,11 @@ export default function LkpmBatchClient({
       )}
 
       {/* Deadline Banner */}
+      {deadlinesError && !nextDeadline && (
+        <p className="text-xs" style={{ color: "var(--bz-text-2)" }}>
+          {deadlinesError}
+        </p>
+      )}
       {nextDeadline && (
         <section
           className="rounded-lg border p-4 flex items-center gap-2"

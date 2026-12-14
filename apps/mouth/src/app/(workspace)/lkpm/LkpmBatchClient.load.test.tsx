@@ -26,6 +26,7 @@ vi.mock("@/lib/api/workspace/lkpm.api", () => ({
 }));
 
 const getBatchMock = vi.mocked(lkpmApi.getBatch);
+const getDeadlinesMock = vi.mocked(lkpmApi.getDeadlines);
 const markSubmittedMock = vi.mocked(lkpmApi.markSubmitted);
 
 const makeRow = (id: number, company: string, status: string) =>
@@ -132,5 +133,44 @@ describe("LKPM batch load failure and stale responses", () => {
     await waitFor(() => expect(getBatchMock).toHaveBeenCalledTimes(3));
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
     expect(screen.getByText(FRESH)).toBeInTheDocument();
+  });
+
+  it("keeps the loaded batch when only the deadlines request fails", async () => {
+    const { default: LkpmBatchClient } = await import("./LkpmBatchClient");
+    getBatchMock.mockResolvedValueOnce({
+      count: 1,
+      items: [makeRow(6, FIRST, "draft")],
+    });
+    getDeadlinesMock.mockRejectedValueOnce(new Error("deadlines down"));
+    render(<LkpmBatchClient taxConsultants={[]} />);
+
+    await screen.findByText(FIRST);
+
+    expect(
+      screen.getByText(/deadlines could not be loaded/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/failed to load reports/i)).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("a failed load followed by an empty success shows the empty state, not the error", async () => {
+    const { default: LkpmBatchClient } = await import("./LkpmBatchClient");
+    const user = userEvent.setup();
+    getBatchMock
+      .mockResolvedValueOnce({ count: 1, items: [makeRow(7, FIRST, "draft")] })
+      .mockRejectedValueOnce(new Error("500"))
+      .mockResolvedValueOnce({ count: 0, items: [] });
+    render(<LkpmBatchClient taxConsultants={[]} />);
+    await screen.findByText(FIRST);
+
+    fireEvent.change(quarterSelect(), { target: { value: otherQuarter() } });
+    await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByText(FIRST)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    await screen.findByText(/No reports found for/);
+    expect(screen.queryByText(/failed to load reports/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });

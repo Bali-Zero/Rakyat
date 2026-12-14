@@ -47,37 +47,104 @@ const QUARTERS = ["Q1", "Q2", "Q3", "Q4"] as const;
 const formatAmount = (n: number) =>
   n > 0 ? new Intl.NumberFormat("id-ID").format(n) : "";
 
+const AMOUNT_DECIMAL_MESSAGE = "Whole rupiah only: remove the decimal part";
+const AMOUNT_INVALID_MESSAGE =
+  "Enter a whole rupiah amount, e.g. 1500000 or 1.500.000";
+const WORKER_DECIMAL_MESSAGE = "Whole numbers only: remove the decimal part";
+const WORKER_INVALID_MESSAGE = "Enter a whole number of workers";
+
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+
 // LKPM amounts are whole rupiah (backend LKPMClientSubmission declares every
-// amount field as int): a trailing separator followed by 1-2 digits is a
-// decimal part and is dropped, while separators followed by 3 digits are
-// thousands groupings. The typed value is therefore kept, never multiplied.
-const parseAmount = (value: string) => {
-  const wholeAmount = value.trim().replace(/[.,]\d{1,2}$/, "");
-  return parseInt(wholeAmount.replace(/\D/g, ""), 10) || 0;
+// amount field as int) and end up in a client's official government report, so
+// a refused input is fine and a guessed amount is not. Accepted: digits with an
+// optional "Rp"/"IDR" marker (any case, before or after) and thousands
+// separators that are all dots or all commas, every group after the first
+// exactly 3 digits. Everything else — a decimal part of any length, an
+// exponent, trailing text or punctuation, parentheses, a minus sign, mixed
+// separators, internal whitespace, a value above Number.MAX_SAFE_INTEGER — is
+// refused: the field keeps its value and shows why.
+type ParsedAmount =
+  | { ok: true; amount: number }
+  | { ok: false; message: string };
+
+const parseWholeRupiah = (raw: string): ParsedAmount => {
+  let text = raw.trim();
+  const prefix = /^(?:rp|idr)\s?/i.exec(text);
+  if (prefix) {
+    text = text.slice(prefix[0].length);
+  } else {
+    const suffix = /\s?(?:rp|idr)$/i.exec(text);
+    if (suffix) text = text.slice(0, text.length - suffix[0].length);
+  }
+  text = text.trim();
+  if (text === "" || !/^[\d.,]+$/.test(text)) {
+    return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  }
+  if (/^(?:\d{1,3}(?:[.,]\d{3})*|\d+)[.,]\d{1,2}$/.test(text)) {
+    return { ok: false, message: AMOUNT_DECIMAL_MESSAGE };
+  }
+  let digits: string | null = null;
+  if (/^\d+$/.test(text)) digits = text;
+  else if (/^\d{1,3}(?:\.\d{3})+$/.test(text)) digits = text.replace(/\./g, "");
+  else if (/^\d{1,3}(?:,\d{3})+$/.test(text)) digits = text.replace(/,/g, "");
+  if (digits === null) return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  const amount = Number(digits);
+  if (!Number.isSafeInteger(amount)) {
+    return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  }
+  return { ok: true, amount };
 };
 
-const parsePastedAmount = (value: string) => {
-  const text = value.trim();
-  if (text.includes("-") || !/\d/.test(text)) return null;
-  return parseAmount(text);
+type AmountEdit = { text: string } | { message: string };
+
+const amountFromDigits = (digits: string): AmountEdit => {
+  const amount = Number(digits);
+  return Number.isSafeInteger(amount)
+    ? { text: formatAmount(amount) }
+    : { message: AMOUNT_INVALID_MESSAGE };
 };
 
-// One edit of an amount field, as the next display text. Returns null to
-// refuse the edit (a minus sign or text without digits), keeping the field
-// unchanged. A deletion keeps digit semantics; a trailing separator the user
-// just typed stays visible so a decimal part can be finished, but the stored
-// amount stays the whole rupiah.
-const parseAmountEdit = (raw: string, prevText: string) => {
-  const text = raw.trim();
-  if (text === "") return "";
-  if (text.includes("-") || !/\d/.test(text)) return null;
-  const isDeletion =
-    raw.replace(/\D/g, "").length < prevText.replace(/\D/g, "").length;
-  const amount = isDeletion
-    ? parseInt(raw.replace(/\D/g, ""), 10) || 0
-    : parseAmount(raw);
-  const trailingDecimal = isDeletion ? null : raw.match(/[.,]\d{0,2}$/);
-  return formatAmount(amount) + (trailingDecimal ? trailingDecimal[0] : "");
+// The display text is always canonical (digits grouped by dots) or empty, so a
+// typed digit lands right after the previous text.
+const isSingleDigitInsertion = (raw: string, prev: string) => {
+  if (raw.length !== prev.length + 1) return false;
+  let i = 0;
+  while (i < prev.length && raw[i] === prev[i]) i += 1;
+  return /\d/.test(raw[i]) && raw.slice(i + 1) === prev.slice(i);
+};
+
+// One edit of an amount field, as the next display text or a refusal message.
+// No decimal part is ever displayed, so a deletion or a mid-number edit works
+// on the displayed digits only: Backspace on "1.500.000" means "150.000".
+const parseAmountEdit = (raw: string, prevText: string): AmountEdit => {
+  if (raw.trim() === "") return { text: "" };
+  const displayish = /^[\d.,]*$/.test(raw);
+  if (displayish && digitsOf(raw).length < digitsOf(prevText).length) {
+    const digits = digitsOf(raw);
+    return digits === "" ? { text: "" } : amountFromDigits(digits);
+  }
+  if (isSingleDigitInsertion(raw, prevText)) {
+    return amountFromDigits(digitsOf(raw));
+  }
+  const parsed = parseWholeRupiah(raw);
+  return parsed.ok
+    ? { text: formatAmount(parsed.amount) }
+    : { message: parsed.message };
+};
+
+const parseWorkerCount = (
+  raw: string,
+): { ok: true; count: number } | { ok: false; message: string } => {
+  if (/^\d+$/.test(raw)) {
+    const count = Number(raw);
+    return Number.isSafeInteger(count)
+      ? { ok: true, count }
+      : { ok: false, message: WORKER_INVALID_MESSAGE };
+  }
+  return /^\d+[.,]\d+$/.test(raw)
+    ? { ok: false, message: WORKER_DECIMAL_MESSAGE }
+    : { ok: false, message: WORKER_INVALID_MESSAGE };
 };
 
 interface CRMCompany {
@@ -112,11 +179,16 @@ export default function WorkspaceLKPMSubmitPage() {
   const [year, setYear] = useState<number>(currentYear);
 
   // Investment data — flat keys matching backend LKPMClientSubmission. The
-  // fields keep their display text; the submitted integers are derived with
-  // the shared whole-rupiah parser.
+  // fields keep their canonical display text (accepted edits only, so it never
+  // holds a decimal part); the submitted integers are the displayed digits.
   const [investmentText, setInvestmentText] = useState<Record<string, string>>(
     {},
   );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const amountFromDisplay = (text: string) => {
+    const digits = digitsOf(text);
+    return digits === "" ? 0 : Number(digits);
+  };
   const investment: Record<string, number> = Object.fromEntries(
     [
       "equipment_domestic",
@@ -128,15 +200,15 @@ export default function WorkspaceLKPMSubmitPage() {
       "land",
       "working_capital",
       "other",
-    ].map((field) => [field, parseAmount(investmentText[field] ?? "")]),
+    ].map((field) => [field, amountFromDisplay(investmentText[field] ?? "")]),
   );
 
   const [tki, setTki] = useState(0);
   const [tka, setTka] = useState(0);
   const [revenueQuarterlyText, setRevenueQuarterlyText] = useState("");
   const [revenueAnnualText, setRevenueAnnualText] = useState("");
-  const revenueQuarterly = parseAmount(revenueQuarterlyText);
-  const revenueAnnual = parseAmount(revenueAnnualText);
+  const revenueQuarterly = amountFromDisplay(revenueQuarterlyText);
+  const revenueAnnual = amountFromDisplay(revenueAnnualText);
   const [obstacles, setObstacles] = useState("");
   const [plans, setPlans] = useState("");
 
@@ -182,18 +254,43 @@ export default function WorkspaceLKPMSubmitPage() {
     };
   }, []);
 
-  const updateInvestment = (field: string, value: string) => {
-    setInvestmentText((prev) => {
-      const next = parseAmountEdit(value, prev[field] ?? "");
-      return next === null ? prev : { ...prev, [field]: next };
+  const setFieldError = (field: string, message: string) =>
+    setFieldErrors((prev) => ({ ...prev, [field]: message }));
+  const clearFieldError = (field: string) =>
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
     });
+
+  const updateInvestment = (field: string, value: string) => {
+    const next = parseAmountEdit(value, investmentText[field] ?? "");
+    if ("message" in next) {
+      setFieldError(field, next.message);
+      return;
+    }
+    clearFieldError(field);
+    setInvestmentText((prev) => ({ ...prev, [field]: next.text }));
   };
 
   const updateRevenue = (
     value: string,
-    setRevenueText: React.Dispatch<React.SetStateAction<string>>,
+    field: "revenueQuarterly" | "revenueAnnual",
   ) => {
-    setRevenueText((prev) => parseAmountEdit(value, prev) ?? prev);
+    const prevText =
+      field === "revenueQuarterly" ? revenueQuarterlyText : revenueAnnualText;
+    const setText =
+      field === "revenueQuarterly"
+        ? setRevenueQuarterlyText
+        : setRevenueAnnualText;
+    const next = parseAmountEdit(value, prevText);
+    if ("message" in next) {
+      setFieldError(field, next.message);
+      return;
+    }
+    clearFieldError(field);
+    setText(next.text);
   };
 
   const handleInvestmentPaste = (
@@ -201,22 +298,48 @@ export default function WorkspaceLKPMSubmitPage() {
     e: React.ClipboardEvent<HTMLInputElement>,
   ) => {
     e.preventDefault();
-    const amount = parsePastedAmount(e.clipboardData.getData("text"));
-    if (amount !== null) {
-      setInvestmentText((prev) => ({
-        ...prev,
-        [field]: formatAmount(amount),
-      }));
+    const parsed = parseWholeRupiah(e.clipboardData.getData("text"));
+    if (!parsed.ok) {
+      setFieldError(field, parsed.message);
+      return;
     }
+    clearFieldError(field);
+    setInvestmentText((prev) => ({
+      ...prev,
+      [field]: formatAmount(parsed.amount),
+    }));
   };
 
   const handleRevenuePaste = (
     e: React.ClipboardEvent<HTMLInputElement>,
-    setRevenueText: (text: string) => void,
+    field: "revenueQuarterly" | "revenueAnnual",
   ) => {
     e.preventDefault();
-    const amount = parsePastedAmount(e.clipboardData.getData("text"));
-    if (amount !== null) setRevenueText(formatAmount(amount));
+    const parsed = parseWholeRupiah(e.clipboardData.getData("text"));
+    if (!parsed.ok) {
+      setFieldError(field, parsed.message);
+      return;
+    }
+    clearFieldError(field);
+    (field === "revenueQuarterly"
+      ? setRevenueQuarterlyText
+      : setRevenueAnnualText)(formatAmount(parsed.amount));
+  };
+
+  const updateWorkerCount = (raw: string, field: "tki" | "tka") => {
+    const setCount = field === "tki" ? setTki : setTka;
+    if (raw === "") {
+      clearFieldError(field);
+      setCount(0);
+      return;
+    }
+    const parsed = parseWorkerCount(raw);
+    if (!parsed.ok) {
+      setFieldError(field, parsed.message);
+      return;
+    }
+    clearFieldError(field);
+    setCount(parsed.count);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -582,40 +705,48 @@ export default function WorkspaceLKPMSubmitPage() {
                     {cat.hint}
                   </p>
                 </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={investmentText[`${cat.key}_domestic`] ?? ""}
-                  onChange={(e) =>
-                    updateInvestment(`${cat.key}_domestic`, e.target.value)
-                  }
-                  onPaste={(e) =>
-                    handleInvestmentPaste(`${cat.key}_domestic`, e)
-                  }
-                  aria-label={`${cat.label} - Domestik`}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={investmentText[`${cat.key}_import`] ?? ""}
-                  onChange={(e) =>
-                    updateInvestment(`${cat.key}_import`, e.target.value)
-                  }
-                  onPaste={(e) => handleInvestmentPaste(`${cat.key}_import`, e)}
-                  aria-label={`${cat.label} - Impor`}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={investmentText[`${cat.key}_domestic`] ?? ""}
+                    onChange={(e) =>
+                      updateInvestment(`${cat.key}_domestic`, e.target.value)
+                    }
+                    onPaste={(e) =>
+                      handleInvestmentPaste(`${cat.key}_domestic`, e)
+                    }
+                    aria-label={`${cat.label} - Domestik`}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError
+                    message={fieldErrors[`${cat.key}_domestic`]}
+                  />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={investmentText[`${cat.key}_import`] ?? ""}
+                    onChange={(e) =>
+                      updateInvestment(`${cat.key}_import`, e.target.value)
+                    }
+                    onPaste={(e) => handleInvestmentPaste(`${cat.key}_import`, e)}
+                    aria-label={`${cat.label} - Impor`}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError message={fieldErrors[`${cat.key}_import`]} />
+                </div>
               </div>
             ))}
 
@@ -633,20 +764,23 @@ export default function WorkspaceLKPMSubmitPage() {
                     {field.hint}
                   </p>
                 </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={investmentText[field.key] ?? ""}
-                  onChange={(e) => updateInvestment(field.key, e.target.value)}
-                  onPaste={(e) => handleInvestmentPaste(field.key, e)}
-                  aria-label={field.label}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right col-span-2"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
+                <div className="col-span-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={investmentText[field.key] ?? ""}
+                    onChange={(e) => updateInvestment(field.key, e.target.value)}
+                    onPaste={(e) => handleInvestmentPaste(field.key, e)}
+                    aria-label={field.label}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError message={fieldErrors[field.key]} />
+                </div>
               </div>
             ))}
           </div>
@@ -687,6 +821,7 @@ export default function WorkspaceLKPMSubmitPage() {
               borderColor: "var(--bz-border)",
             }}
           />
+          <FieldError message={fieldErrors.working_capital} />
         </section>
 
         {/* Tenaga Kerja */}
@@ -709,8 +844,9 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="number"
                 min="0"
+                step="1"
                 value={tki || ""}
-                onChange={(e) => setTki(Number(e.target.value) || 0)}
+                onChange={(e) => updateWorkerCount(e.target.value, "tki")}
                 placeholder="Jumlah karyawan lokal"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
                 style={{
@@ -718,6 +854,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.tki} />
             </div>
             <div>
               <label
@@ -729,8 +866,9 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="number"
                 min="0"
+                step="1"
                 value={tka || ""}
-                onChange={(e) => setTka(Number(e.target.value) || 0)}
+                onChange={(e) => updateWorkerCount(e.target.value, "tka")}
                 placeholder="Pemegang KITAS"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
                 style={{
@@ -738,6 +876,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.tka} />
             </div>
           </div>
         </section>
@@ -764,9 +903,9 @@ export default function WorkspaceLKPMSubmitPage() {
                 inputMode="numeric"
                 value={revenueQuarterlyText}
                 onChange={(e) =>
-                  updateRevenue(e.target.value, setRevenueQuarterlyText)
+                  updateRevenue(e.target.value, "revenueQuarterly")
                 }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueQuarterlyText)}
+                onPaste={(e) => handleRevenuePaste(e, "revenueQuarterly")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -774,6 +913,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.revenueQuarterly} />
             </div>
             <div>
               <label
@@ -786,10 +926,8 @@ export default function WorkspaceLKPMSubmitPage() {
                 type="text"
                 inputMode="numeric"
                 value={revenueAnnualText}
-                onChange={(e) =>
-                  updateRevenue(e.target.value, setRevenueAnnualText)
-                }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueAnnualText)}
+                onChange={(e) => updateRevenue(e.target.value, "revenueAnnual")}
+                onPaste={(e) => handleRevenuePaste(e, "revenueAnnual")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -797,6 +935,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.revenueAnnual} />
             </div>
           </div>
         </section>
@@ -874,5 +1013,18 @@ export default function WorkspaceLKPMSubmitPage() {
         </div>
       </form>
     </div>
+  );
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className="text-xs mt-1 text-left"
+      style={{ color: "var(--state-danger)" }}
+    >
+      {message}
+    </p>
   );
 }

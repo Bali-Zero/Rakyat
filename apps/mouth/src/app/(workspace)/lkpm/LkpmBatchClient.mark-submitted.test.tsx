@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ApiError } from "@/lib/api/error-handler";
@@ -125,5 +131,58 @@ describe("LKPM batch row Mark Submitted", () => {
       ),
     );
     expect(markSubmittedMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the quarter and year now on screen after Mark Submitted", async () => {
+    const { default: LkpmBatchClient } = await import("./LkpmBatchClient");
+    const user = userEvent.setup();
+    markSubmittedMock.mockResolvedValue({ success: true });
+    render(<LkpmBatchClient taxConsultants={[]} />);
+    await screen.findByText(COMPANY);
+
+    const currentQ = `Q${Math.ceil((new Date().getMonth() + 1) / 3)}`;
+    const other = currentQ === "Q1" ? "Q2" : "Q1";
+    const year = new Date().getFullYear();
+    fireEvent.change(screen.getAllByRole("combobox")[0], {
+      target: { value: other },
+    });
+    await waitFor(() => expect(getBatchMock).toHaveBeenCalledTimes(2));
+    expect(getBatchMock).toHaveBeenNthCalledWith(2, other, year);
+
+    await user.click(screen.getByRole("button", { name: "Mark Submitted" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(getBatchMock).toHaveBeenCalledTimes(3));
+    expect(getBatchMock).toHaveBeenNthCalledWith(3, other, year);
+  });
+
+  it("reloads the batch after a 409 so the row shows the server's status", async () => {
+    const { default: LkpmBatchClient } = await import("./LkpmBatchClient");
+    const user = userEvent.setup();
+    getBatchMock
+      .mockResolvedValueOnce({ count: 1, items: [ROW] })
+      .mockResolvedValueOnce({
+        count: 1,
+        items: [{ ...ROW, status: "submitted" }],
+      });
+    markSubmittedMock.mockRejectedValueOnce(
+      new ApiError("Conflict", 409, {
+        detail: "LKPM report is already submitted",
+      }),
+    );
+    render(<LkpmBatchClient taxConsultants={[]} />);
+    await screen.findByText(COMPANY);
+
+    await user.click(screen.getByRole("button", { name: "Mark Submitted" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(getBatchMock).toHaveBeenCalledTimes(2));
+    const row = (await screen.findByText(COMPANY)).closest("tr");
+    expect(row).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        within(row as HTMLElement).getByText("Submitted"),
+      ).toBeInTheDocument(),
+    );
   });
 });

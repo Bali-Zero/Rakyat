@@ -29,6 +29,12 @@ const postMock = vi.mocked(api.post);
 
 const CHOSEN = { id: 900002, company_name: "PT Contoh Dua" };
 
+// The exact strings the page renders inline on a refused edit.
+const DECIMAL_MESSAGE = "Whole rupiah only: remove the decimal part";
+const INVALID_MESSAGE =
+  "Enter a whole rupiah amount, e.g. 1500000 or 1.500.000";
+const WORKER_DECIMAL_MESSAGE = "Whole numbers only: remove the decimal part";
+
 function amountInputs(container: HTMLElement) {
   return Array.from(
     container.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]'),
@@ -76,64 +82,53 @@ beforeEach(() => {
   });
 });
 
-describe("LKPM submit amount inputs", () => {
+describe("LKPM submit amounts: accepted whole-rupiah forms", () => {
   it.each([
-    "1250000.50",
-    "1.250.000,50",
-    "1,250,000.00",
-    "1250000",
-    "1.250.000",
-    "1,250,000",
+    ["1500000", "1.500.000"],
+    ["1.500.000", "1.500.000"],
+    ["1,500,000", "1.500.000"],
+    ["Rp 1.500.000", "1.500.000"],
+    ["rp1.500.000", "1.500.000"],
+    ["IDR 1.500.000", "1.500.000"],
+    ["1.500.000 IDR", "1.500.000"],
+    ["1.500.000idr", "1.500.000"],
+    ["  1.500.000  ", "1.500.000"],
+    ["1.500", "1.500"],
   ])(
-    "guilt: pasting %s into investment keeps the whole amount",
-    async (pasted) => {
+    "entering %j as one change shows %j and submits 1500000",
+    async (entered, shown) => {
       const { container } = render(<WorkspaceLKPMSubmitPage />);
       const investment = amountInputs(container)[0];
 
-      paste(investment, pasted);
+      fireEvent.change(investment, { target: { value: entered } });
 
-      expect(investment).toHaveValue("1.250.000");
+      const expected =
+        entered === "1.500" ? 1500 : 1500000;
+      expect(investment).toHaveValue(shown);
+      expect(screen.queryByRole("alert")).toBeNull();
       expect(await submitForChosenCompany(container)).toMatchObject({
-        building_domestic: 1250000,
+        building_domestic: expected,
       });
     },
   );
 
-  it("guilt: negative investment paste leaves its value unchanged", () => {
+  it.each([
+    ["1500000", 1500000],
+    ["1.500.000", 1500000],
+    ["1,500,000", 1500000],
+    ["Rp 1.500.000", 1500000],
+    ["1.500.000 IDR", 1500000],
+  ])("pasting %j into investment submits %i", async (pasted, amount) => {
     const { container } = render(<WorkspaceLKPMSubmitPage />);
     const investment = amountInputs(container)[0];
 
-    fireEvent.change(investment, { target: { value: "1250000" } });
-    paste(investment, "-5000");
+    paste(investment, pasted);
 
-    expect(investment).toHaveValue("1.250.000");
-  });
-
-  it.each(["1250000.50", "1.250.000,50", "1,250,000.00", "1250000"])(
-    "guilt: pasting %s into revenue keeps the whole amount and submits it",
-    async (pasted) => {
-      const { container } = render(<WorkspaceLKPMSubmitPage />);
-      const inputs = amountInputs(container);
-      const revenue = inputs[inputs.length - 2];
-
-      paste(revenue, pasted);
-
-      expect(revenue).toHaveValue("1.250.000");
-      expect(await submitForChosenCompany(container)).toMatchObject({
-        quarterly_revenue: 1250000,
-      });
-    },
-  );
-
-  it("guilt: negative revenue paste leaves its value unchanged", () => {
-    const { container } = render(<WorkspaceLKPMSubmitPage />);
-    const inputs = amountInputs(container);
-    const revenue = inputs[inputs.length - 2];
-
-    fireEvent.change(revenue, { target: { value: "1250000" } });
-    paste(revenue, "-5000");
-
-    expect(revenue).toHaveValue("1.250.000");
+    expect(investment).toHaveValue("1.500.000");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: amount,
+    });
   });
 
   it("pastes a whole amount into every amount input", () => {
@@ -141,107 +136,206 @@ describe("LKPM submit amount inputs", () => {
     const inputs = amountInputs(container);
     expect(inputs.length).toBeGreaterThan(2);
     for (const input of inputs) {
-      paste(input, "1.250.000,50");
+      paste(input, "1.250.000");
       expect(input).toHaveValue("1.250.000");
     }
+    expect(screen.queryByRole("alert")).toBeNull();
   });
+});
 
-  it.each(["1.250.000,50\n", "\t1250000.50 ", "Rp 1.250.000,50\r\n"])(
-    "keeps the whole amount of a spreadsheet cell pasted as %j",
-    (pasted) => {
+describe("LKPM submit amounts: refused forms leave the field unchanged", () => {
+  it.each([
+    ["1500000,50", DECIMAL_MESSAGE],
+    ["1.500.000,00", DECIMAL_MESSAGE],
+    ["1,500,000.00", DECIMAL_MESSAGE],
+    ["1500000.5", DECIMAL_MESSAGE],
+    ["1.5E+06", INVALID_MESSAGE],
+    ["1,50E+06", INVALID_MESSAGE],
+    ["Rp 1.500.000,00.", INVALID_MESSAGE],
+    ["(1.500.000,00)", INVALID_MESSAGE],
+    ["-5000", INVALID_MESSAGE],
+    ["1500000\t2000000", INVALID_MESSAGE],
+    ["1.500,000", INVALID_MESSAGE],
+    ["1,500.000", INVALID_MESSAGE],
+    ["9007199254740993", INVALID_MESSAGE],
+    ["n/a", INVALID_MESSAGE],
+  ])(
+    "entering %j as one change keeps the value and shows %j",
+    (entered, message) => {
       const { container } = render(<WorkspaceLKPMSubmitPage />);
       const investment = amountInputs(container)[0];
+      fireEvent.change(investment, { target: { value: "1250000" } });
+      expect(investment).toHaveValue("1.250.000");
 
-      paste(investment, pasted);
+      fireEvent.change(investment, { target: { value: entered } });
 
       expect(investment).toHaveValue("1.250.000");
+      expect(screen.getByText(message)).toBeInTheDocument();
     },
   );
 
-  it("leaves the field unchanged when the pasted text holds no amount", () => {
+  it.each([
+    ["1500000,50", DECIMAL_MESSAGE],
+    ["1.500.000,00", DECIMAL_MESSAGE],
+    ["1,500,000.00", DECIMAL_MESSAGE],
+    ["1.5E+06", INVALID_MESSAGE],
+    ["(1.500.000,00)", INVALID_MESSAGE],
+    ["-5000", INVALID_MESSAGE],
+    ["1500000\t2000000", INVALID_MESSAGE],
+    ["1500000\n2000000", INVALID_MESSAGE],
+    ["1.500,000", INVALID_MESSAGE],
+    ["1.50.000", INVALID_MESSAGE],
+    ["9007199254740993", INVALID_MESSAGE],
+    ["n/a", INVALID_MESSAGE],
+  ])("pasting %j keeps the value and shows %j", (pasted, message) => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+    fireEvent.change(investment, { target: { value: "1250000" } });
+
+    paste(investment, pasted);
+
+    expect(investment).toHaveValue("1.250.000");
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["1500000,50", DECIMAL_MESSAGE],
+    ["1.5E+06", INVALID_MESSAGE],
+  ])("a refused revenue paste of %j keeps the value and shows %j", (
+    pasted,
+    message,
+  ) => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const inputs = amountInputs(container);
+    const revenue = inputs[inputs.length - 2];
+    fireEvent.change(revenue, { target: { value: "1250000" } });
+
+    paste(revenue, pasted);
+
+    expect(revenue).toHaveValue("1.250.000");
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it("a refused edit never reaches the submitted payload", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+
+    fireEvent.change(investment, { target: { value: "1500000,50" } });
+
+    expect(investment).toHaveValue("");
+    expect(screen.getByText(DECIMAL_MESSAGE)).toBeInTheDocument();
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: 0,
+    });
+  });
+});
+
+describe("LKPM submit amounts: typing and deletion work on the displayed digits", () => {
+  it("typing digits auto-groups and submits the typed number", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+
+    await userEvent.setup().type(investment, "1500000");
+
+    expect(investment).toHaveValue("1.500.000");
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: 1500000,
+    });
+  });
+
+  it("Backspace on 1.500.000 gives 150.000 and submits 150000", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+    const user = userEvent.setup();
+    await user.type(investment, "1500000");
+    expect(investment).toHaveValue("1.500.000");
+
+    await user.keyboard("{Backspace}");
+
+    expect(investment).toHaveValue("150.000");
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: 150000,
+    });
+  });
+
+  it("deleting the leading digit of 1.500.000 gives 500.000 and submits 500000", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+    const user = userEvent.setup();
+    await user.type(investment, "1500000");
+    expect(investment).toHaveValue("1.500.000");
+
+    investment.focus();
+    await user.keyboard("{Home}{Delete}");
+
+    expect(investment).toHaveValue("500.000");
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: 500000,
+    });
+  });
+
+  it("deleting from formatted investment keeps digit semantics", () => {
     const { container } = render(<WorkspaceLKPMSubmitPage />);
     const investment = amountInputs(container)[0];
 
     fireEvent.change(investment, { target: { value: "1250000" } });
-    paste(investment, "n/a");
-
-    expect(investment).toHaveValue("1.250.000");
-  });
-
-  it.each([
-    ["1500000", "1.500.000"],
-    ["1.500.000", "1.500.000"],
-    ["1,500,000", "1.500.000"],
-    ["1500000,50", "1.500.000,50"],
-    ["1500000.50", "1.500.000.50"],
-    ["1.500.000,50", "1.500.000,50"],
-    ["1,500,000.00", "1.500.000.00"],
-  ])(
-    "guilt: typing %s keeps the whole amount 1500000 and never multiplies it",
-    async (typed, shown) => {
-      const { container } = render(<WorkspaceLKPMSubmitPage />);
-      const investment = amountInputs(container)[0];
-
-      await userEvent.setup().type(investment, typed);
-
-      expect(investment).toHaveValue(shown);
-      expect(await submitForChosenCompany(container)).toMatchObject({
-        building_domestic: 1500000,
-      });
-    },
-  );
-
-  it("guilt: typing a decimal into revenue keeps the whole amount and submits it", async () => {
-    const { container } = render(<WorkspaceLKPMSubmitPage />);
-    const inputs = amountInputs(container);
-    const revenue = inputs[inputs.length - 2];
-
-    await userEvent.setup().type(revenue, "1500000,50");
-
-    expect(revenue).toHaveValue("1.500.000,50");
-    expect(await submitForChosenCompany(container)).toMatchObject({
-      quarterly_revenue: 1500000,
-    });
-  });
-
-  it.each([
-    ["1500000", 1500000],
-    ["1.500.000", 1500000],
-    ["1,500,000", 1500000],
-    ["1500000,50", 1500000],
-    ["1500000.50", 1500000],
-    ["1.500.000,50", 1500000],
-    ["1,500,000.00", 1500000],
-  ])("guilt: entering %s in one change submits %i", async (entered, amount) => {
-    const { container } = render(<WorkspaceLKPMSubmitPage />);
-    const investment = amountInputs(container)[0];
-
-    fireEvent.change(investment, { target: { value: entered } });
-
-    expect(await submitForChosenCompany(container)).toMatchObject({
-      building_domestic: amount,
-    });
-  });
-
-  it("guilt: a typed minus sign is refused and leaves the value unchanged", async () => {
-    const { container } = render(<WorkspaceLKPMSubmitPage />);
-    const investment = amountInputs(container)[0];
-
-    await userEvent.setup().type(investment, "1250000");
-    fireEvent.change(investment, { target: { value: "-5000" } });
-
-    expect(investment).toHaveValue("1.250.000");
-  });
-
-  it("innocence: typing digits and deleting from formatted investment preserve current parsing", async () => {
-    const { container } = render(<WorkspaceLKPMSubmitPage />);
-    const investment = amountInputs(container)[0];
-
-    const user = userEvent.setup();
-    await user.type(investment, "1250000");
     expect(investment).toHaveValue("1.250.000");
 
     fireEvent.change(investment, { target: { value: "1.250.00" } });
     expect(investment).toHaveValue("125.000");
+  });
+
+  it("a typed decimal separator is refused and the field shows what it submits", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+    const user = userEvent.setup();
+    await user.type(investment, "1500000");
+    expect(investment).toHaveValue("1.500.000");
+
+    await user.type(investment, ",");
+
+    expect(investment).toHaveValue("1.500.000");
+    expect(screen.getByText(INVALID_MESSAGE)).toBeInTheDocument();
+
+    // Further digits extend the shown number; display and payload stay equal.
+    await user.type(investment, "5");
+    expect(investment).toHaveValue("15.000.005");
+    const payload = await submitForChosenCompany(container);
+    expect(payload.building_domestic).toBe(15000005);
+  });
+});
+
+describe("LKPM submit worker counts: whole numbers only", () => {
+  it("accepts a whole TKI count and submits it", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const tki = screen.getByPlaceholderText("Jumlah karyawan lokal");
+
+    fireEvent.change(tki, { target: { value: "12" } });
+
+    expect(tki).toHaveValue(12);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await submitForChosenCompany(container)).toMatchObject({ tki: 12 });
+  });
+
+  it("refuses a fractional TKI count and keeps the whole number", () => {
+    render(<WorkspaceLKPMSubmitPage />);
+    const tki = screen.getByPlaceholderText("Jumlah karyawan lokal");
+    fireEvent.change(tki, { target: { value: "12" } });
+
+    fireEvent.change(tki, { target: { value: "12.5" } });
+
+    expect(tki).toHaveValue(12);
+    expect(screen.getByText(WORKER_DECIMAL_MESSAGE)).toBeInTheDocument();
+  });
+
+  it("refuses a fractional TKA count and keeps the whole number", () => {
+    render(<WorkspaceLKPMSubmitPage />);
+    const tka = screen.getByPlaceholderText("Pemegang KITAS");
+    fireEvent.change(tka, { target: { value: "3" } });
+
+    fireEvent.change(tka, { target: { value: "3.5" } });
+
+    expect(tka).toHaveValue(3);
+    expect(screen.getByText(WORKER_DECIMAL_MESSAGE)).toBeInTheDocument();
   });
 });
