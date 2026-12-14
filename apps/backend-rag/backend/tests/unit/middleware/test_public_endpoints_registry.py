@@ -441,3 +441,186 @@ def test_path_matches_template_trailing_and_inner_slashes(
     from backend.app.auth.public_endpoints import path_matches_template
 
     assert path_matches_template(path, template) is expected
+
+
+class TestFunnelEmailUnsubscribeIsPublic:
+    """The one-click unsubscribe link carried by every funnel reminder e-mail must work
+    without login (its router documents it as public), while the sibling admin cron trigger
+    stays behind auth. The token is a capability: it never reaches a log, a metric or Sentry."""
+
+    TOKEN = "x" * 28  # low entropy on purpose: a fake, never a real credential
+    PATH = f"/api/funnel_email/unsubscribe/{TOKEN}"
+    KBLI_TOKEN = "kbli" + "x" * 24  # "kbli" triggers the KBLI diagnostic log
+    REDACTED = "/api/funnel_email/unsubscribe/[REDACTED]"
+
+    def test_get_on_the_template_path_is_public(self):
+        assert is_public_path(self.PATH, "GET")
+        entry = find_entry(self.PATH)
+        assert entry is not None
+        assert entry.prefix == "/api/funnel_email/unsubscribe/{token}"
+        assert entry.match == "template"
+        assert entry.methods == ("GET",)
+        assert not entry.requires_route_auth
+
+    def test_other_methods_are_not_public(self):
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            assert not is_public_path(self.PATH, method), method
+
+    def test_fire_due_and_lookalikes_stay_private(self):
+        for path in (
+            "/api/funnel_email/fire-due",
+            "/api/funnel_email",
+            "/api/funnel_email/unsubscribe",  # no token
+            "/api/funnel_email/unsubscribe/",  # empty token
+            f"{self.PATH}/extra",  # extra segment
+        ):
+            for method in ("GET", "POST"):
+                assert not is_public_path(path, method), (method, path)
+
+    @staticmethod
+    def _app(repo_cls):
+        from fastapi import FastAPI
+
+        from backend.app.dependencies import get_database_pool
+        from backend.app.routers import funnel_email
+        from backend.middleware.hybrid_auth import HybridAuthMiddleware
+
+        app = FastAPI()
+        app.include_router(funnel_email.router)
+        app.dependency_overrides[get_database_pool] = lambda: object()
+        app.add_middleware(HybridAuthMiddleware)
+        return app, funnel_email, repo_cls
+
+    def _client(self, monkeypatch, result):
+        from fastapi.testclient import TestClient
+
+        class _FakeRepo:
+            def __init__(self, pool):
+                pass
+
+            async def unsubscribe_by_token(self, token):
+                if isinstance(result, BaseException):
+                    raise result
+                return result
+
+        app, funnel_email, repo_cls = self._app(_FakeRepo)
+        monkeypatch.setattr(funnel_email, "EmailSubscriptionRepository", repo_cls)
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_anonymous_request_reaches_the_handler_and_fire_due_is_refused(self, monkeypatch):
+        client = self._client(monkeypatch, 0)
+        resp = client.get(self.PATH)
+        assert resp.status_code == 200
+        assert "Unsubscribed" in resp.text
+        assert client.post("/api/funnel_email/fire-due").status_code == 401
+
+    def test_known_and_unknown_token_get_byte_identical_pages(self, monkeypatch):
+        hit = self._client(monkeypatch, 1).get(self.PATH)
+        miss = self._client(monkeypatch, 0).get(self.PATH)
+        assert hit.status_code == miss.status_code == 200
+        assert hit.content == miss.content
+
+    @pytest.mark.parametrize("token", [TOKEN, KBLI_TOKEN])
+    def test_token_is_not_logged_and_endpoint_is_redacted(self, monkeypatch, caplog, token):
+        import logging
+
+        client = self._client(monkeypatch, 1)
+        with caplog.at_level(logging.DEBUG):
+            assert client.get(f"/api/funnel_email/unsubscribe/{token}").status_code == 200
+        backend_records = [r for r in caplog.records if r.name.startswith("backend")]
+        accessed = [r for r in backend_records if r.getMessage() == "Public endpoint accessed"]
+        assert accessed
+        assert all(getattr(r, "endpoint", None) == self.REDACTED for r in accessed)
+        if token == self.KBLI_TOKEN:
+            assert any("KBLI endpoint check" in r.getMessage() for r in backend_records)
+        for record in backend_records:
+            assert token not in record.getMessage()
+            assert all(token not in str(v) for v in vars(record).values())
+
+    def test_a_database_error_logs_no_part_of_the_token(self, monkeypatch, caplog):
+        import logging
+
+        import asyncpg
+
+        client = self._client(monkeypatch, asyncpg.PostgresError("synthetic"))
+        with caplog.at_level(logging.DEBUG):
+            resp = client.get(f"/api/funnel_email/unsubscribe/{self.KBLI_TOKEN}")
+        assert resp.status_code == 200
+        backend_records = [r for r in caplog.records if r.name.startswith("backend")]
+        assert any("DB error" in r.getMessage() for r in backend_records)
+        for record in backend_records:
+            assert self.KBLI_TOKEN[:8] not in record.getMessage()
+            assert all(self.KBLI_TOKEN not in str(v) for v in vars(record).values())
+
+    def test_two_tokens_share_one_metric_label(self, monkeypatch):
+        from backend.app.metrics import public_endpoint_access_total
+
+        child = public_endpoint_access_total.labels(endpoint=self.REDACTED, method="GET")
+        before = child._value.get()
+        client = self._client(monkeypatch, 0)
+        for token in ("x" * 28, "y" * 28):
+            assert client.get(f"/api/funnel_email/unsubscribe/{token}").status_code == 200
+        assert child._value.get() == before + 2
+
+    @pytest.fixture
+    def sentry_events(self):
+        import sentry_sdk
+        from sentry_sdk.transport import Transport
+
+        from backend.app.setup import sentry_config
+
+        captured: list = []
+
+        class MemoryTransport(Transport):
+            def capture_envelope(self, envelope):
+                captured.append(envelope)
+
+        sentry_sdk.init(
+            dsn="https://public@o0.ingest.sentry.io/0",
+            transport=MemoryTransport,
+            traces_sample_rate=0.0,
+            send_default_pii=False,
+            include_local_variables=False,
+            max_request_body_size="never",
+            before_send=sentry_config._before_send,
+            before_breadcrumb=sentry_config._before_breadcrumb,
+            before_send_transaction=sentry_config._before_send_transaction,
+        )
+        try:
+            yield captured
+        finally:
+            sentry_sdk.flush()
+            sentry_sdk.get_client().close()
+            sentry_sdk.init()  # no DSN: leave a disabled client for the other tests
+
+    @pytest.mark.parametrize(
+        ("error", "status"),
+        [("db", 200), ("unexpected", 500)],
+    )
+    def test_token_is_absent_from_sentry_through_the_middleware(
+        self, monkeypatch, sentry_events, error, status
+    ):
+        import json
+
+        import asyncpg
+        import sentry_sdk
+
+        exc = asyncpg.PostgresError("boom") if error == "db" else RuntimeError("unexpected")
+        client = self._client(monkeypatch, exc)
+        resp = client.get(f"/api/funnel_email/unsubscribe/{self.KBLI_TOKEN}")
+        assert resp.status_code == status
+        sentry_sdk.flush()
+        errors = 0
+        blob = ""
+        for env in sentry_events:
+            headers = getattr(env, "headers", None)
+            blob += json.dumps(headers, default=str)
+            for item in env.items:
+                payload = (
+                    item.payload.json if item.payload.json is not None else str(item.payload.bytes)
+                )
+                if isinstance(payload, dict) and "exception" in payload:
+                    errors += 1
+                blob += json.dumps(item.headers, default=str) + json.dumps(payload, default=str)
+        assert errors >= 1, "an error event must have been captured"
+        assert self.KBLI_TOKEN not in blob
