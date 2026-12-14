@@ -147,6 +147,7 @@ const STATUS_LABEL: Record<string, string> = {
   sent: "Sent",
   pending: "Pending",
   failed: "Failed",
+  suppressed: "Cancelled",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -305,13 +306,14 @@ function StatCell({
   );
 }
 
-// The backend only suppresses this client's alerts that are already pending
-// (created in the last 24 hours). It stores no pause, so alerts created later
-// are sent as usual. The copy must say exactly that and nothing more.
+// The backend only suppresses this client's e-mail reminders (the sendable
+// alert types) that are already pending and were created in the last 24 hours.
+// Bell/CRM rows and older reminders are untouched; it stores no pause, so
+// alerts created later are sent as usual. The copy must say exactly that.
 const PAUSE_CONFIRM_COPY =
-  "Cancel the alerts already waiting for this client (created in the last 24 hours)? New alerts are not paused.";
+  "Cancel this client's e-mail reminders still waiting from the last 24 hours? Older reminders, bell alerts and new alerts are not affected. New alerts are not paused.";
 const PAUSE_DONE_COPY =
-  "Waiting alerts cancelled. New alerts for this client are not paused.";
+  "Waiting e-mail reminders from the last 24 hours were cancelled, if there were any. New alerts are not paused.";
 
 export default function NotificationsDashboardPage() {
   const { success, error } = useToast();
@@ -389,7 +391,7 @@ export default function NotificationsDashboardPage() {
   const handlePauseClient = (clientId: number) => {
     toast(PAUSE_CONFIRM_COPY, {
       action: {
-        label: "Cancel waiting alerts",
+        label: "Cancel reminders",
         onClick: async () => {
           try {
             await api.crm.request(
@@ -398,14 +400,14 @@ export default function NotificationsDashboardPage() {
                 method: "POST",
               },
             );
-            success("Waiting alerts cancelled", PAUSE_DONE_COPY);
+            success("Cancel request done", PAUSE_DONE_COPY);
             loadDashboard();
           } catch (err) {
-            error("Failed to pause client", "Please try again");
+            error("Could not cancel the waiting reminders", "Please try again");
           }
         },
       },
-      cancel: { label: "Cancel", onClick: () => toast.dismiss() },
+      cancel: { label: "Keep them", onClick: () => toast.dismiss() },
     });
   };
 
@@ -460,7 +462,7 @@ export default function NotificationsDashboardPage() {
           </span>
           <button
             type="button"
-            aria-label={`Pause notifications for ${client.name}`}
+            aria-label={`Cancel waiting e-mail reminders for ${client.name}`}
             onClick={() => handlePauseClient(client.id)}
             className={cn(
               "grid h-8 w-8 place-items-center border border-[var(--line-control)] text-[var(--tx-secondary)] hover:text-[var(--tx-pure)]",
@@ -690,7 +692,7 @@ export default function NotificationsDashboardPage() {
                     touchAction={
                       <button
                         type="button"
-                        aria-label={`Pause notifications for ${alert.client_name}`}
+                        aria-label={`Cancel waiting e-mail reminders for ${alert.client_name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handlePauseClient(alert.client_id);
@@ -711,7 +713,7 @@ export default function NotificationsDashboardPage() {
                     actions={
                       <button
                         type="button"
-                        aria-label={`Pause notifications for ${alert.client_name}`}
+                        aria-label={`Cancel waiting e-mail reminders for ${alert.client_name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handlePauseClient(alert.client_id);

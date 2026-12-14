@@ -19,14 +19,17 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 const successMock = vi.hoisted(() => vi.fn());
+const errorMock = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({
     success: successMock,
-    error: vi.fn(),
+    error: errorMock,
   }),
 }));
 
-const toastMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() =>
+  Object.assign(vi.fn(), { dismiss: vi.fn() }),
+);
 vi.mock("sonner", () => ({
   toast: toastMock,
 }));
@@ -79,7 +82,7 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     // fallback and a hover/focus `actions` control, per HairlineRow) — both
     // must stop propagation identically, so either one proves the cure.
     const [pauseButton] = screen.getAllByRole("button", {
-      name: "Pause notifications for Fixture Client Alpha",
+      name: "Cancel waiting e-mail reminders for Fixture Client Alpha",
     });
 
     pauseButton.focus();
@@ -89,7 +92,7 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     expect(toastMock).toHaveBeenCalledWith(
       expect.stringContaining("New alerts are not paused"),
       expect.objectContaining({
-        action: expect.objectContaining({ label: "Cancel waiting alerts" }),
+        action: expect.objectContaining({ label: "Cancel reminders" }),
       }),
     );
 
@@ -99,20 +102,20 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     expect(screen.queryByText("Email subject")).not.toBeInTheDocument();
   });
 
-  it("says the pause only cancels waiting alerts, in the confirmation and in the done message", async () => {
+  it("says the button cancels only waiting e-mail reminders, in the confirmation and in the done message", async () => {
     const user = userEvent.setup();
     render(<NotificationsDashboardPage />);
 
     const [pauseButton] = await screen.findAllByRole("button", {
-      name: "Pause notifications for Fixture Client Alpha",
+      name: "Cancel waiting e-mail reminders for Fixture Client Alpha",
     });
     await user.click(pauseButton);
 
     const [message, options] = toastMock.mock.calls[0];
     expect(message).toBe(
-      "Cancel the alerts already waiting for this client (created in the last 24 hours)? New alerts are not paused.",
+      "Cancel this client's e-mail reminders still waiting from the last 24 hours? Older reminders, bell alerts and new alerts are not affected. New alerts are not paused.",
     );
-    expect(message).not.toMatch(/^Pause notifications/);
+    expect(options.action.label).toBe("Cancel reminders");
 
     await options.action.onClick();
     expect(requestMock).toHaveBeenCalledWith(
@@ -120,11 +123,65 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
       { method: "POST" },
     );
     expect(successMock).toHaveBeenCalledWith(
-      "Waiting alerts cancelled",
-      "Waiting alerts cancelled. New alerts for this client are not paused.",
+      "Cancel request done",
+      "Waiting e-mail reminders from the last 24 hours were cancelled, if there were any. New alerts are not paused.",
     );
     const shown = JSON.stringify(successMock.mock.calls);
     expect(shown).not.toContain("paused for 24 hours");
+  });
+
+  it("labels the dismiss 'Keep them' and dismissing does not call the endpoint", async () => {
+    const user = userEvent.setup();
+    render(<NotificationsDashboardPage />);
+
+    const [pauseButton] = await screen.findAllByRole("button", {
+      name: "Cancel waiting e-mail reminders for Fixture Client Alpha",
+    });
+    await user.click(pauseButton);
+
+    const [, options] = toastMock.mock.calls[0];
+    expect(options.cancel.label).toBe("Keep them");
+    const callsBefore = requestMock.mock.calls.length;
+    options.cancel.onClick();
+    expect(toastMock.dismiss).toHaveBeenCalled();
+    expect(requestMock.mock.calls.length).toBe(callsBefore);
+    expect(
+      requestMock.mock.calls.some(([url]) =>
+        String(url).includes("pause-client"),
+      ),
+    ).toBe(false);
+  });
+
+  it("words the failure without 'pause'", async () => {
+    requestMock.mockImplementation((url: string) =>
+      String(url).includes("pause-client")
+        ? Promise.reject(new Error("boom"))
+        : Promise.resolve(DASHBOARD_RESPONSE),
+    );
+    const user = userEvent.setup();
+    render(<NotificationsDashboardPage />);
+    const [pauseButton] = await screen.findAllByRole("button", {
+      name: "Cancel waiting e-mail reminders for Fixture Client Alpha",
+    });
+    await user.click(pauseButton);
+    await toastMock.mock.calls[0][1].action.onClick();
+    expect(errorMock).toHaveBeenCalledWith(
+      "Could not cancel the waiting reminders",
+      "Please try again",
+    );
+  });
+
+  it("shows a suppressed row as Cancelled, not the raw word", async () => {
+    requestMock.mockResolvedValue({
+      ...DASHBOARD_RESPONSE,
+      recent_alerts: [{ ...ALERT, status: "suppressed" }],
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client Alpha",
+    });
+    expect(screen.getAllByText("Cancelled").length).toBeGreaterThan(0);
+    expect(screen.queryByText("suppressed")).not.toBeInTheDocument();
   });
 
   it("Enter on the row itself still toggles it open", async () => {
