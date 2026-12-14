@@ -193,8 +193,41 @@ def _phrase(text: str) -> str:
     return re.sub(r"^(?:ciao|buongiorno|hi|hello|halo|hai)[,!]?\s+", "", phrase)
 
 
+# An elliptical total is not authority to quote a product from history.
+# Request the missing service and use only the customer's fresh selection.
+_TOTALS = {
+    "it": re.compile(
+        r"(?:e )?(?:(?:in (?:tutto|totale)|alla fine) )?quanto (?:mi |ci )?"
+        r"(?:verrebbe a costare|viene a costare|verrebbe|viene|costerebbe)"
+        r"(?: in (?:tutto|totale))?"
+    ),
+    "en": re.compile(
+        r"(?:and )?(?:how much (?:would|will|does) (?:that|it|this) cost"
+        r"(?: in total| altogether)?|what(?:'s| is) the total(?: cost)?)"
+    ),
+    "id": re.compile(r"(?:jadi )?(?:total(?:nya)? berapa|berapa total(?:nya| biayanya)?)"),
+}
+_QUOTE_PROMPTS = {
+    "it": "Per controllare il totale sul listino, quale servizio vuoi quotare e per quale durata, se prevista?",
+    "en": "Which service and duration, if applicable, should I check in the official price list?",
+    "id": "Untuk cek total di daftar harga resmi, layanan apa dan berapa lama jika ada pilihan durasi?",
+}
+_QUOTE_START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
+_PRODUCT_REPLY = re.compile(
+    r"(?:pt pma|npwp|(?:kitas|kitap)(?: (?:di |per )?(?:"
+    + "|".join(map(re.escape, _CHOICES))
+    + r"))?(?: (?:per |for |selama )?(?:un|one|satu|[1-9]|1[0-2]) "
+    r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?)"
+)
+
+
+def _total_language(text: str) -> str | None:
+    phrase = _phrase(text)
+    return next((lang for lang, pattern in _TOTALS.items() if pattern.fullmatch(phrase)), None)
+
+
 def is_short_intake(text: str) -> bool:
-    return _phrase(text) in _INTENTS
+    return _phrase(text) in _INTENTS or _total_language(text) is not None
 
 
 def _pair(history: list[dict[str, str]]) -> tuple[str, str] | None:
@@ -621,6 +654,17 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     the raw ledger intact. The support judge reads
     just the final question, so search alone cannot resolve these turns.
     """
+    if lang := _total_language(query):
+        return _QUOTE_PROMPTS[lang], query
+    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
+        previous = _pair(history)
+        if (
+            previous
+            and (lang := _total_language(previous[0]))
+            and previous[1] == _QUOTE_PROMPTS[lang]
+        ):
+            return None, f"{_QUOTE_START[lang]} {query.strip().rstrip('?! .')}?"
+
     intent = _INTENTS.get(_phrase(query))
     followup = _MORE.get(_phrase(query)) or intent
     pivot = _pivot(query)

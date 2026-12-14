@@ -45,11 +45,13 @@ import copy
 import hashlib
 import json
 import logging
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
 from backend.core import score_provenance
 from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
+from backend.prompts.wa_action_guidance import action_guidance
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
@@ -642,13 +644,16 @@ class PublicEvidence:
     code_missing: bool
 
 
+CuratedLookup = Callable[[], Coroutine[Any, Any, str]]
+
+
 async def build_context_package(
     *,
     query: str,
     history: list[dict[str, str]],
     thread_epoch: int,
     retriever: Any,
-    curated_qa_block: str = "",
+    curated_qa_block: str | CuratedLookup = "",
     dlp: bool = False,
     conversation_style: str | None = None,
 ) -> ContextPackage:
@@ -672,7 +677,7 @@ async def build_context_package(
             (spec §2.3).
         retriever: A `SearchService`-shaped object exposing `hybrid_search`
             (see `_search_collection_chunks`).
-        curated_qa_block: Pre-gated curated-QA evidence text, or "" for
+        curated_qa_block: Pre-gated text or a deferred lookup, or "" for
             none. MUST come from `OrchestratorCore.curated_qa_grounding_block`
             (D3) — this function trusts the caller's domain/staleness gating
             and never re-derives it.
@@ -743,7 +748,7 @@ async def collect_evidence(
     query: str,
     history: list[dict[str, str]],
     retriever: Any,
-    curated_qa_block: str,
+    curated_qa_block: str | CuratedLookup,
     dlp: bool,
     conversation_style: str | None,
 ) -> PublicEvidence:
@@ -787,11 +792,6 @@ async def collect_evidence(
             ordered_collections.append(collection)
 
     chunks: list[dict[str, Any]] = []
-    if curated_qa_block:
-        curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
-        score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
-        chunks.append(curated_chunk)
-
     code = wa_sources.requested_code(user_query) if conversation_style and dlp else None
     companion = None
     if code:
@@ -812,6 +812,7 @@ async def collect_evidence(
     # their query embedding, and each lookup handles its own search failure.
     # Keep the tasks scoped to this build so cancellation stops all lookups.
     async with asyncio.TaskGroup() as group:
+        vetted = group.create_task(curated_qa_block()) if callable(curated_qa_block) else None
         exact = group.create_task(wa_sources.exact_evidence(code)) if code else None
         extra = None
         if companion and companion[1] not in ordered_collections:
@@ -835,6 +836,14 @@ async def collect_evidence(
                 await asyncio.wait([extra], timeout=0.2)
                 if not extra.done():
                     extra.cancel()
+    # Completion order must never affect which evidence survives the cap.
+    if vetted is not None:
+        curated_qa_block = vetted.result()
+    if curated_qa_block:
+        curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
+        score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
+        chunks.append(curated_chunk)
+
     retrieved = [chunk for task in searches for chunk in task.result()]
     code_missing = False
     if code and exact:
@@ -964,6 +973,7 @@ def seal_evidence(
     persona_digest = _build_persona_digest()
     if conversation_style is not None:
         persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
+        persona_digest += action_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a
