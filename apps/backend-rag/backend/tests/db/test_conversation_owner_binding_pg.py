@@ -298,7 +298,9 @@ async def test_crm_import_padded_mixed_case_address_attaches_to_the_live_client(
     assert out["client_id"] == live_id
     assert out["was_new_client"] is False
     assert await pool.fetchval("SELECT count(*) FROM clients") == 1
-    assert await pool.fetchval("SELECT count(*) FROM interactions WHERE client_id = $1", live_id) == 1
+    assert (
+        await pool.fetchval("SELECT count(*) FROM interactions WHERE client_id = $1", live_id) == 1
+    )
 
 
 @pytest.mark.asyncio
