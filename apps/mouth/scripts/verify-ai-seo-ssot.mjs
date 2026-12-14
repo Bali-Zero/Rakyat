@@ -250,6 +250,7 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     "/team",
     "/privacy",
     "/services",
+    "/visa-oracle",
     "/property/eligibility",
   ]);
   const keyRoutes = [
@@ -305,12 +306,23 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     if (FORBIDDEN_CORP_RE.test(llmsText)) {
       errors.push("Live /llms.txt contains forbidden corporate name");
     }
-    const urls = [...new Set(llmsText.match(/https:\/\/balizero\.com\/[^\s)>\]]+/g) ?? [])];
+    const urls = [
+      ...new Set(
+        llmsText.match(/https:\/\/(?:balizero\.com|kita\.balizero\.com)\/[^\s)>\]]+/g) ?? [],
+      ),
+    ];
     for (const rawUrl of urls) {
-      const targetPath = new URL(rawUrl).pathname + new URL(rawUrl).search;
+      const parsedUrl = new URL(rawUrl);
+      const isMainOrigin = parsedUrl.hostname === "balizero.com";
+      const targetUrl = isMainOrigin ? `${origin}${parsedUrl.pathname}${parsedUrl.search}` : rawUrl;
+      const targetPath = parsedUrl.pathname + parsedUrl.search;
       checked++;
-      const linkRes = await fetchImpl(`${origin}${targetPath}`, { redirect: "manual" });
-      if (targetPath === "/chat" && (linkRes.status === 301 || linkRes.status === 308)) {
+      const linkRes = await fetchImpl(targetUrl, { redirect: "manual" });
+      if (
+        isMainOrigin &&
+        targetPath === "/chat" &&
+        (linkRes.status === 301 || linkRes.status === 308)
+      ) {
         const loc = linkRes.headers.get("location") || "";
         let validChatRedirect = false;
         try {
@@ -327,23 +339,80 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
         continue;
       }
       if (linkRes.status !== 200) {
-        errors.push(`llms.txt URL ${targetPath} returned HTTP ${linkRes.status} (expected 200)`);
+        errors.push(`llms.txt URL ${rawUrl} returned HTTP ${linkRes.status} (expected 200)`);
       }
     }
   }
 
-  // True 404 check (no soft-404)
+  // True 404 checks + non-indexable boundary for unknown article slugs
+  for (const notFoundPath of [
+    "/__healthcheck-missing-slug",
+    "/not-a-category/__healthcheck-missing-slug",
+  ]) {
+    checked++;
+    const notFoundRes = await fetchImpl(`${origin}${notFoundPath}`, {
+      redirect: "manual",
+    });
+    if (notFoundRes.status !== 404) {
+      errors.push(
+        `GET ${notFoundPath} returned HTTP ${notFoundRes.status}, expected 404`,
+      );
+    }
+  }
+
   checked++;
-  const notFoundRes = await fetchImpl(`${origin}/__healthcheck-missing-slug`, {
-    redirect: "manual",
-  });
-  if (notFoundRes.status !== 404) {
-    errors.push(
-      `GET /__healthcheck-missing-slug returned HTTP ${notFoundRes.status}, expected 404`,
-    );
+  const unknownSlugRes = await fetchImpl(
+    `${origin}/business/__healthcheck-missing-slug`,
+    { redirect: "manual" },
+  );
+  if (unknownSlugRes.status !== 404) {
+    if (unknownSlugRes.status !== 200) {
+      errors.push(
+        `GET /business/__healthcheck-missing-slug returned unexpected HTTP ${unknownSlugRes.status}`,
+      );
+    } else {
+      const unknownHtml = await unknownSlugRes.text();
+      if (!hasRobotsNoindexMeta(unknownHtml)) {
+        errors.push(
+          "GET /business/__healthcheck-missing-slug returned HTTP 200 without meta robots noindex",
+        );
+      }
+    }
   }
 
   return { errors, checked };
+}
+
+/**
+ * Checks whether `html` declares an active `<meta name="robots">` tag whose
+ * comma/whitespace-delimited content directive list includes `noindex`.
+ */
+export function hasRobotsNoindexMeta(html) {
+  const cleaned = html.replace(/<!--[\s\S]*?-->/g, "");
+  const metaTagRe = /<meta\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+  const attrRe =
+    /(?:^|[\s/])([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  for (const tagMatch of cleaned.matchAll(metaTagRe)) {
+    const rawAttrs = tagMatch[1].replace(/\/\s*$/, "");
+    const attrs = new Map();
+    for (const attrMatch of rawAttrs.matchAll(attrRe)) {
+      const attrName = attrMatch[1].toLowerCase();
+      const attrValue = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? "";
+      if (!attrs.has(attrName)) {
+        attrs.set(attrName, attrValue);
+      }
+    }
+    const nameVal = (attrs.get("name") ?? "").trim().toLowerCase();
+    if (nameVal !== "robots") continue;
+    const directives = (attrs.get("content") ?? "")
+      .toLowerCase()
+      .split(/[,\s]+/)
+      .filter(Boolean);
+    if (directives.includes("noindex")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseArgs(argv) {
