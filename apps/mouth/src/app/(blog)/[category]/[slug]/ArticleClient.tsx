@@ -9,6 +9,10 @@ import remarkGfm from "remark-gfm";
 
 const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
 import { MDXContent } from "@/components/blog/MDXContent";
+import {
+  articleBodyHref,
+  type ArticleBodyLinks,
+} from "@/lib/blog/article-language-urls";
 import { logger } from "@/lib/logger";
 import { api } from "@/lib/api";
 import {
@@ -68,6 +72,7 @@ interface ArticleClientProps {
    * (ReactMarkdown / client MDXContent), which is safe in a real browser.
    */
   mdxBody?: React.ReactNode;
+  fallbackLinks?: ArticleBodyLinks;
   languageLinks?: React.ReactNode;
 }
 
@@ -122,6 +127,7 @@ export function ArticleClient({
   slug,
   initialArticle,
   mdxBody,
+  fallbackLinks,
   languageLinks,
 }: ArticleClientProps) {
   const [article, setArticle] = React.useState<ArticleWithMDX | null>(() => {
@@ -457,7 +463,7 @@ export function ArticleClient({
                       ),
                       a: ({ href, children }) => (
                         <a
-                          href={href}
+                          href={articleBodyHref(href, fallbackLinks)}
                           className="text-[var(--accent-funnel-text,#5c8aff)] hover:opacity-80 underline underline-offset-2 transition-colors"
                         >
                           {children}
