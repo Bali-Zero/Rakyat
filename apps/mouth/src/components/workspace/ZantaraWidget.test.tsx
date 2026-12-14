@@ -20,11 +20,15 @@ vi.mock("next/dynamic", () => ({
   },
 }));
 
-function sseResponse(chunks: string[]): Response {
+function sseResponse(chunks: (string | Uint8Array)[]): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      for (const chunk of chunks) {
+        controller.enqueue(
+          typeof chunk === "string" ? encoder.encode(chunk) : chunk,
+        );
+      }
       controller.close();
     },
   });
@@ -72,6 +76,24 @@ describe("ZantaraWidget SSE stream", () => {
       expect(screen.getByText("Hello world")).toBeInTheDocument();
     });
   });
+
+  it.each(["é", "🌴"])(
+    "keeps %s whole when its bytes are split across two chunks",
+    async (character) => {
+      const encoder = new TextEncoder();
+      const head = 'data: {"type":"token","data":"caf';
+      const bytes = encoder.encode(`${head}${character} ok"}\n\n`);
+      const cut = encoder.encode(head).length + 1;
+      sendChatMock.mockResolvedValue(
+        sseResponse([bytes.slice(0, cut), bytes.slice(cut)]),
+      );
+      render(<ZantaraWidget open onClose={() => {}} />);
+      await ask("hi");
+      await waitFor(() => {
+        expect(screen.getByText(`caf${character} ok`)).toBeInTheDocument();
+      });
+    },
+  );
 
   it("writes the terminal handoff even when its frame is split across chunks", async () => {
     const handoff = { page: "/terminal", note: "handoff note" };

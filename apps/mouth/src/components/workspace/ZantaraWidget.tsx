@@ -101,10 +101,7 @@ export function ZantaraWidget({ open, onClose }: ZantaraWidgetProps) {
             setMessages((prev) => {
               const last = prev[prev.length - 1];
               if (last?.role !== "assistant") return prev;
-              return [
-                ...prev.slice(0, -1),
-                { ...last, content: accumulated },
-              ];
+              return [...prev.slice(0, -1), { ...last, content: accumulated }];
             });
           } else if (parsed.type === "terminal_handoff" && parsed.data) {
             try {
