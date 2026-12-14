@@ -88,8 +88,10 @@ async def test_same_chunk_arriving_through_two_sources_is_counted_once():
 async def test_same_text_without_ids_is_counted_once():
     service, _ = _service(
         {
-            "legal_architect": _source("legal_architect", [{"text": CHUNK_TEXT}]),
-            "tax_genius": _source("tax_genius", [{"text": "  " + CHUNK_TEXT.upper()}]),
+            PRICING: _source(
+                PRICING,
+                [{"text": CHUNK_TEXT}, {"text": "  " + CHUNK_TEXT.upper()}],
+            ),
         },
         direct_results=[],
     )
@@ -127,8 +129,8 @@ async def test_failed_pricing_source_in_synthesis_does_not_skip_the_direct_query
 async def test_different_chunks_with_the_same_amount_are_both_counted():
     service, _ = _service(
         {
-            "legal_architect": _source(
-                "legal_architect",
+            PRICING: _source(
+                PRICING,
                 [
                     {"id": "chunk-1", "text": "Contoh notary fee: Rp 5.000.000"},
                     {"id": "chunk-2", "text": "Contoh licence fee: Rp 5.000.000"},
@@ -151,7 +153,7 @@ async def test_two_different_lines_with_the_same_amount_in_one_chunk_are_both_co
         "Contoh licence fee for the business permit: Rp 5.000.000 one time."
     )
     service, _ = _service(
-        {"legal_architect": _source("legal_architect", [{"id": "chunk-1", "text": text}])},
+        {PRICING: _source(PRICING, [{"id": "chunk-1", "text": text}])},
         direct_results=[],
     )
 
