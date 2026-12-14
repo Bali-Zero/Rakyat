@@ -1318,6 +1318,67 @@ class TestPublishStagingItem:
         assert "WHERE NOT EXISTS (SELECT 1 FROM news_items WHERE slug = $2)" in news_args[0]
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("category", "recorded"), [("visas", "immigration"), ("living", "lifestyle")]
+    )
+    async def test_publish_writes_the_routed_category_to_news_items(
+        self, tmp_path, category: str, recorded: str
+    ) -> None:
+        from backend.app.routers.intel_scraper import publish_staging_item_internal
+
+        item_id = "news_20260903_173409_3446a476"
+        cover_dir = tmp_path / "covers"
+        cover_dir.mkdir()
+        image_output = BytesIO()
+        Image.new("RGB", (2100, 900), color="navy").save(image_output, format="PNG")
+        (cover_dir / f"{item_id}.png").write_bytes(image_output.getvalue())
+        staging_data = {
+            "title": "A synthetic bulletin about a harbour fee",
+            "content": "## Summary\nUpdate.\n## Facts\nDetails.\n## Bali Zero Take\nImpact.\n## Next Steps\nAct.",
+            "category": category,
+            "relevance_score": 80,
+            "cover_image": f"covers/{item_id}.png",
+        }
+        publish_response = SimpleNamespace(
+            success=True,
+            article_url="https://balizero.com/news/example",
+            commit_sha="abc123",
+            mdx_path="apps/mouth/src/content/articles/news/example.mdx",
+            pull_request_number=1,
+            auto_merge_enabled=True,
+            image_path="/static/news/example.jpg",
+        )
+        pool, connection = self._fake_pool()
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_staging,
+            patch("backend.app.routers.intel_scraper.intel_user_actions_total") as mock_metric,
+            patch(
+                "backend.app.routers.intel_scraper.ingest_intel_to_qdrant",
+                new=AsyncMock(return_value=True),
+            ),
+            patch("backend.app.routers.intel_scraper.invalidate_cache", new=AsyncMock()),
+            patch(
+                "backend.app.routers.article_composer.publish_article_internal",
+                new=AsyncMock(return_value=publish_response),
+            ),
+        ):
+            mock_staging.load_staging_item.return_value = staging_data
+            mock_staging.get_staging_dir.return_value = tmp_path
+            mock_metric.labels.return_value.inc = MagicMock()
+
+            await publish_staging_item_internal(
+                "news", item_id, actor="test", allow_generated_cover=False, pool=pool
+            )
+
+        (news_args,) = [
+            call.args
+            for call in connection.execute.await_args_list
+            if "INSERT INTO news_items" in call.args[0]
+        ]
+        assert news_args[7] == recorded
+
+    @pytest.mark.asyncio
     async def test_internal_publish_without_pool_keeps_returning_successfully(self, tmp_path) -> None:
         from backend.app.routers.intel_scraper import publish_staging_item_internal
 

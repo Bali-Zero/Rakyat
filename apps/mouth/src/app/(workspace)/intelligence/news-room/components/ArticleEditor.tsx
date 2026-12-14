@@ -130,9 +130,9 @@ export function ArticleEditor({
                 ))}
                 {/* Legacy value outside the offered set: keep it displayed and
                     selectable for this item only, never offered to others. */}
-                {!CATEGORY_OPTIONS.some((option) => option.value === category) && (
-                  <SelectItem value={category}>{category}</SelectItem>
-                )}
+                {!CATEGORY_OPTIONS.some(
+                  (option) => option.value === category,
+                ) && <SelectItem value={category}>{category}</SelectItem>}
               </SelectContent>
             </Select>
           </div>
