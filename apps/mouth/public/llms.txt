@@ -60,7 +60,7 @@
 
 ## Verified Core Pricing (IDR, December 2026)
 
-- **PT PMA Company Setup (All-inclusive base)**: IDR 25,000,000
+- **PT PMA Company Setup**: IDR 25,000,000
 - **SLHS Hygiene Certificate (F&B / Restaurants)**: IDR 10,000,000 (Government filing fee Rp 0 included; third-party KAN lab testing, PKP food-safety training and staff medical checks are pass-through costs)
 - **Alcohol License (NPBBKC Gol. A+B+C)**: IDR 12,000,000 (Golongan A: IDR 4,000,000; Golongan B+C: IDR 10,000,000)
 - **Working KITAS (E23)**: Offshore IDR 34,500,000 | Onshore IDR 36,500,000 | Extension IDR 31,500,000
@@ -124,7 +124,7 @@
 
 ### Company Setup & Licenses (balizero.com/services/company)
 
-- PT PMA Registration (All-inclusive base): IDR 25.000.000 (KBLI 2025 alignment, Deed, AHU, NIB, OSS)
+- PT PMA Registration: IDR 25.000.000 (KBLI 2025 alignment, Deed, AHU, NIB, OSS)
 - Minimum investment: > IDR 10 billion per 5-digit KBLI per location excluding land and buildings (BKPM Reg 5/2025 Art. 26); minimum paid-up capital IDR 2.5B per company
 - Alcohol License (NPBBKC — Golongan A+B+C: IDR 12.000.000; Golongan A: IDR 4.000.000; Golongan B+C: IDR 10.000.000)
 - SLHS (Sertifikat Laik Higiene Sanitasi — Restaurants & F&B): IDR 10.000.000 (Government filing fee Rp 0 included; third-party KAN lab testing, PKP food-safety training and staff medical checks are pass-through costs)
