@@ -50,7 +50,7 @@ describe("/team — the public directory", () => {
     const expected: Array<[string, string]> = [
       ["Pak Heru", "Commissioner · Founder (30 years)"],
       ["Zainal Abidin", "CEO · Founder"],
-      ["Ruslana", "Special Advisory"],
+      ["Ruslana", "Board Member & Special Advisory"],
       ["Dian Purnomo", "Corporate Manager"],
       ["Adi", "Operations Manager"],
       ["Adit", "Director"],
