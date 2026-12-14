@@ -26,8 +26,12 @@ async def list_cashout(
     limit: int = 200,
     month: date | None = None,
     since: date | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return weekly_cashout rows, newest first, optionally filtered.
+
+    ``offset`` (default 0, changes nothing for existing callers) skips that many
+    rows of the same stable order, so a caller can page through every row.
 
     Mirrors Asya's sheet: each invoice_payment row carries the price
     decomposition (pnbp/urgent/rptka_imta/margin/final_price).
@@ -63,6 +67,9 @@ async def list_cashout(
     query_parts.append(month_condition("wc.movement_date", month, params, since))
     query_parts.append(f" ORDER BY wc.movement_date DESC, wc.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    if offset:
+        query_parts.append(f" OFFSET ${len(params) + 1}")
+        params.append(offset)
 
     rows = await conn.fetch("".join(query_parts), *params)
     result = [dict(r) for r in rows]
@@ -191,28 +198,40 @@ EXPORT_HEADERS: list[str] = [
 ]
 
 
+# A Sheets cell written with USER_ENTERED is parsed as a formula when its text starts
+# with one of these; a leading single quote makes it literal text (the quote itself is
+# not displayed). Names come partly from the public GARUDA funnel, so every text cell is
+# neutralised. The amount columns are numbers and are never passed through this.
+_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _text_cell(value: str) -> str:
+    return "'" + value if value.startswith(_FORMULA_TRIGGERS) else value
+
+
 def build_export_rows(rows: list[dict[str, Any]]) -> list[list[str]]:
     """Format cashout rows into a 2D string matrix for Google Sheets.
 
     Returns the header row followed by one row per cashout entry, in Asya's
     column order. All values are strings (Sheets API expects str cells);
     amounts are plain integer rupiah without separators so USER_ENTERED keeps
-    them numeric in the sheet.
+    them numeric in the sheet. A text cell (DATE, WEEK, NAME, PROCESS, NOTE)
+    starting with = + - @ tab or CR gets a leading ' so it is never a formula.
     """
     out: list[list[str]] = [list(EXPORT_HEADERS)]
     for r in rows:
         out.append(
             [
-                str(r.get("movement_date") or ""),
-                str(r.get("week_label") or ""),
-                str(r.get("client_name") or r.get("counterparty") or ""),
-                _export_process(r),
+                _text_cell(str(r.get("movement_date") or "")),
+                _text_cell(str(r.get("week_label") or "")),
+                _text_cell(str(r.get("client_name") or r.get("counterparty") or "")),
+                _text_cell(_export_process(r)),
                 str(int(r.get("pnbp_idr") or 0)),
                 str(int(r.get("urgent_idr") or 0)),
                 str(int(r.get("rptka_imta_idr") or 0)),
                 str(int(r.get("margin_idr") or 0)),
                 str(int(r.get("final_price_idr") or r.get("amount_idr") or 0)),
-                _export_note(r),
+                _text_cell(_export_note(r)),
             ]
         )
     return out

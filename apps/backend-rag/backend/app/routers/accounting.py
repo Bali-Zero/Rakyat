@@ -1549,6 +1549,26 @@ def _export_range() -> str:
     return f"'{safe}'!A1"
 
 
+def _export_clear_range(export_range: str) -> str:
+    """The export's own columns over every row: `'<tab>'!A:<last>`.
+
+    The last column is the one of the final EXPORT_HEADERS entry, so cells the
+    export never writes (columns past it, a totals row off to the side) are not
+    cleared with it.
+    """
+    n = len(cashout_service.EXPORT_HEADERS)
+    if not 1 <= n <= 26:
+        raise ValueError(f"export has {n} columns; the clear range supports 1..26")
+    last = chr(ord("A") + n - 1)
+    return f"{export_range.rsplit('!', 1)[0]}!A:{last}"
+
+
+# One page of the export read, and the most rows one export will carry. Past the cap the
+# export refuses (422) instead of silently dropping the oldest rows: narrow it by week.
+EXPORT_PAGE_SIZE = 1000
+EXPORT_MAX_ROWS = 50_000
+
+
 @router.post("/export-sheet")
 async def export_to_sheet(
     week_label: str | None = Query(None, description="Optional week filter"),
@@ -1559,6 +1579,13 @@ async def export_to_sheet(
 
     NOT auto-sync (Zero's decision #4): Asya clicks Export. The target sheet is
     pre-created+shared by Zero; we write into it via the existing SheetsService.
+
+    Every row of the selection is exported (read page by page). The tab is
+    cleared over the export's own columns (A through the last header, every row)
+    before the new matrix is written from A1, so a shorter export never leaves
+    the previous export's rows below it; cells outside those columns are kept.
+    A write failure AFTER the clear leaves the tab empty until the next Export
+    (the data lives in the database).
     """
     _require_accounting_access(current_user)
 
@@ -1575,16 +1602,33 @@ async def export_to_sheet(
 
     export_range = _export_range()
 
+    rows: list[dict[str, Any]] = []
     async with db_pool.acquire() as conn:
-        rows = await cashout_service.list_cashout(
-            conn, week_label=week_label, limit=1000
-        )
+        while True:
+            page = await cashout_service.list_cashout(
+                conn,
+                week_label=week_label,
+                limit=EXPORT_PAGE_SIZE,
+                offset=len(rows),
+            )
+            rows.extend(page)
+            if len(rows) > EXPORT_MAX_ROWS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Too many rows to export at once (more than {EXPORT_MAX_ROWS}). "
+                        "Nothing was written; export one week at a time."
+                    ),
+                )
+            if len(page) < EXPORT_PAGE_SIZE:
+                break
     values = cashout_service.build_export_rows(rows)
 
     try:
         from backend.services.integrations.sheets_service import SheetsService
 
         svc = SheetsService()
+        await svc.clear_range(spreadsheet_id, _export_clear_range(export_range))
         result = await svc.write_range(spreadsheet_id, export_range, values)
     except FileNotFoundError as exc:
         # SA credentials not present in this environment.

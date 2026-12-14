@@ -233,6 +233,60 @@ class TestExportRows:
         out = build_export_rows([])
         assert out == [EXPORT_HEADERS]
 
+    def test_header_and_an_ordinary_row_are_pinned_exactly(self) -> None:
+        # Asya's sheet today: same header, same column order, same values.
+        row = {
+            "movement_date": "2026-06-25",
+            "week_label": "2026-W26",
+            "client_name": "Placeholder Client B",
+            "category": "KITAS",
+            "pnbp_idr": 1_000_000,
+            "urgent_idr": 200_000,
+            "rptka_imta_idr": 300_000,
+            "margin_idr": 3_000_000,
+            "final_price_idr": 4_500_000,
+            "description": "ref CIMB-1",
+        }
+        out = build_export_rows([row])
+        assert out[0] == [
+            "DATE", "WEEK", "NAME", "PROCESS", "PNBP", "URGENT",
+            "RPTKA-IMTA", "MARGIN", "FINAL PRICE", "NOTE",
+        ]  # fmt: skip
+        assert out[1] == [
+            "2026-06-25", "2026-W26", "Placeholder Client B", "KITAS", "1000000", "200000",
+            "300000", "3000000", "4500000", "ref CIMB-1",
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize("trigger", ["=", "+", "-", "@", "\t", "\r"])
+    @pytest.mark.parametrize("field", ["client_name", "category", "description"])
+    def test_a_text_cell_starting_with_a_formula_character_is_quoted(
+        self, trigger: str, field: str
+    ) -> None:
+        value = f"{trigger}SUM(A1)"
+        out = build_export_rows([{field: value}])
+        col = {"client_name": 2, "category": 3, "description": 9}[field]
+        assert out[1][col] == "'" + value
+
+    def test_a_counterparty_fallback_name_is_quoted_too(self) -> None:
+        out = build_export_rows([{"counterparty": "=cmd|' /C calc'!A0"}])
+        assert out[1][2] == "'=cmd|' /C calc'!A0"
+
+    def test_date_and_week_text_are_quoted_when_they_start_with_a_trigger(self) -> None:
+        out = build_export_rows([{"movement_date": "=1+1", "week_label": "-W1"}])
+        assert out[1][0] == "'=1+1"
+        assert out[1][1] == "'-W1"
+
+    def test_a_negative_amount_stays_a_plain_unquoted_number(self) -> None:
+        out = build_export_rows([{"margin_idr": -5000, "pnbp_idr": -1, "amount_idr": -7}])
+        assert out[1][7] == "-5000"
+        assert out[1][4] == "-1"
+        assert out[1][8] == "-7"
+
+    def test_ordinary_text_is_not_quoted(self) -> None:
+        out = build_export_rows([{"client_name": "Anna-Maria Lee", "description": "ref a=b @home"}])
+        assert out[1][2] == "Anna-Maria Lee"
+        assert out[1][9] == "ref a=b @home"
+
     def test_falls_back_final_price_to_amount_and_counterparty(self) -> None:
         # final_price_idr 0 -> use amount_idr; no client_name -> counterparty.
         rows = [

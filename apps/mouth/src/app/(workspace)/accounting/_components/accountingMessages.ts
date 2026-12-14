@@ -264,6 +264,15 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "The payment could not be recorded, so nothing changed. Check the numbers you typed and try again.",
   ],
   [/^payment_method must be one of/i, BY_CODE.bad_request],
+  // the export of the cashout sheet
+  [
+    /^Too many rows to export at once \(more than \d+\)\. Nothing was written; export one week at a time\.$/,
+    "There are too many rows to export at once, so nothing was written. Export one week at a time.",
+  ],
+  [
+    /^export has \d+ columns; the clear range supports 1\.\.26$/,
+    "The export could not be prepared, so nothing was written. Try again later; if it keeps failing, report it.",
+  ],
   [
     /has only .* left to apply/i,
     "This transfer has less money left to match than the amount you tried. Reload the page and check what remains.",
