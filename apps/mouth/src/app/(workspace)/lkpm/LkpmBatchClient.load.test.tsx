@@ -97,7 +97,9 @@ describe("LKPM batch load failure and stale responses", () => {
       count: 1,
       items: [makeRow(2, RETRIED, "draft")],
     });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Retry" }));
 
     await screen.findByText(RETRIED);
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -110,7 +112,10 @@ describe("LKPM batch load failure and stale responses", () => {
     const freshBatch = deferred<{ count: number; items: LKPMBatchItem[] }>();
     const submitted = deferred<{ success: boolean }>();
     getBatchMock
-      .mockResolvedValueOnce({ count: 1, items: [makeRow(3, FIRST, "approved")] })
+      .mockResolvedValueOnce({
+        count: 1,
+        items: [makeRow(3, FIRST, "approved")],
+      })
       .mockReturnValueOnce(staleBatch.promise)
       .mockReturnValueOnce(freshBatch.promise);
     markSubmittedMock.mockReturnValueOnce(submitted.promise);

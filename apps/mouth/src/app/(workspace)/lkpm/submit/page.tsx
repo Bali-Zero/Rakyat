@@ -52,6 +52,8 @@ const AMOUNT_INVALID_MESSAGE =
   "Enter a whole rupiah amount, e.g. 1500000 or 1.500.000";
 const WORKER_DECIMAL_MESSAGE = "Whole numbers only: remove the decimal part";
 const WORKER_INVALID_MESSAGE = "Enter a whole number of workers";
+const AMOUNT_PASTE_MESSAGE = "Paste one amount only";
+const WORKER_PASTE_MESSAGE = "Paste one number only";
 
 // LKPM amounts are whole rupiah (backend LKPMClientSubmission declares every
 // amount field as int) and end up in a client's official government report, so
@@ -200,7 +202,9 @@ export default function WorkspaceLKPMSubmitPage() {
     ].some((text) => text.trim() !== "" && !parseWholeRupiah(text).ok) ||
     [tkiText, tkaText].some(
       (text) => text.trim() !== "" && !parseWorkerCount(text).ok,
-    );
+    ) ||
+    // A refused paste leaves the old text, which may parse: block on its message.
+    Object.keys(fieldErrors).length > 0;
 
   // Debounced company search
   useEffect(() => {
@@ -264,6 +268,15 @@ export default function WorkspaceLKPMSubmitPage() {
     if (parsed.ok) clearFieldError(field);
     else setFieldError(field, parsed.message);
   };
+
+  // A text input drops line breaks from a paste, joining two amounts into one.
+  const refuseMultilinePaste =
+    (field: string, message: string) =>
+    (e: React.ClipboardEvent<HTMLInputElement>) => {
+      if (!/[\r\n]/.test(e.clipboardData.getData("text").trim())) return;
+      e.preventDefault();
+      setFieldError(field, message);
+    };
 
   const updateInvestment = (field: string, value: string) => {
     setInvestmentText((prev) => ({ ...prev, [field]: value }));
@@ -688,6 +701,10 @@ export default function WorkspaceLKPMSubmitPage() {
                   <input
                     type="text"
                     inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      `${cat.key}_domestic`,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
                     value={investmentText[`${cat.key}_domestic`] ?? ""}
                     onChange={(e) =>
                       updateInvestment(`${cat.key}_domestic`, e.target.value)
@@ -707,6 +724,10 @@ export default function WorkspaceLKPMSubmitPage() {
                   <input
                     type="text"
                     inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      `${cat.key}_import`,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
                     value={investmentText[`${cat.key}_import`] ?? ""}
                     onChange={(e) =>
                       updateInvestment(`${cat.key}_import`, e.target.value)
@@ -743,6 +764,10 @@ export default function WorkspaceLKPMSubmitPage() {
                   <input
                     type="text"
                     inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      field.key,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
                     value={investmentText[field.key] ?? ""}
                     onChange={(e) =>
                       updateInvestment(field.key, e.target.value)
@@ -785,6 +810,10 @@ export default function WorkspaceLKPMSubmitPage() {
           <input
             type="text"
             inputMode="numeric"
+            onPaste={refuseMultilinePaste(
+              "working_capital",
+              AMOUNT_PASTE_MESSAGE,
+            )}
             value={investmentText.working_capital ?? ""}
             onChange={(e) =>
               updateInvestment("working_capital", e.target.value)
@@ -821,6 +850,7 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
+                onPaste={refuseMultilinePaste("tki", WORKER_PASTE_MESSAGE)}
                 value={tkiText}
                 onChange={(e) => updateWorkerCount(e.target.value, "tki")}
                 placeholder="Jumlah karyawan lokal"
@@ -842,6 +872,7 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
+                onPaste={refuseMultilinePaste("tka", WORKER_PASTE_MESSAGE)}
                 value={tkaText}
                 onChange={(e) => updateWorkerCount(e.target.value, "tka")}
                 placeholder="Pemegang KITAS"
@@ -876,6 +907,10 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
+                onPaste={refuseMultilinePaste(
+                  "revenueQuarterly",
+                  AMOUNT_PASTE_MESSAGE,
+                )}
                 value={revenueQuarterlyText}
                 onChange={(e) =>
                   updateRevenue(e.target.value, "revenueQuarterly")
@@ -900,6 +935,10 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
+                onPaste={refuseMultilinePaste(
+                  "revenueAnnual",
+                  AMOUNT_PASTE_MESSAGE,
+                )}
                 value={revenueAnnualText}
                 onChange={(e) => updateRevenue(e.target.value, "revenueAnnual")}
                 onBlur={() => blurRevenue("revenueAnnual")}

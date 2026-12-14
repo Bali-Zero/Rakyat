@@ -679,7 +679,9 @@ export default function LkpmBatchClient({
                                   onClick={() => handleMarkSubmitted(item.id)}
                                   disabled={markingId !== null}
                                   className="px-2 py-1 rounded text-xs font-medium text-white disabled:opacity-50"
-                                  style={{ background: "var(--bz-accent-warm)" }}
+                                  style={{
+                                    background: "var(--bz-accent-warm)",
+                                  }}
                                 >
                                   {markingId === item.id ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />

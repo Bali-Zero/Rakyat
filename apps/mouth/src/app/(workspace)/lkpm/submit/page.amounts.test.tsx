@@ -283,3 +283,72 @@ describe("LKPM submit worker counts: whole numbers only", () => {
     expect(await submitAndReadPayload(container)).toMatchObject({ tki: 12 });
   });
 });
+
+describe("LKPM submit amounts: a paste with more than one line is never joined", () => {
+  it.each([
+    ["an amount field", () => amountInputs(document.body)[0]],
+    [
+      "a revenue field",
+      () =>
+        screen
+          .getByText("Pendapatan Triwulan")
+          .parentElement!.querySelector("input")!,
+    ],
+  ])(
+    "two lines pasted into %s are refused and nothing is sent",
+    async (_name, field) => {
+      const { container } = render(<WorkspaceLKPMSubmitPage />);
+      const input = field();
+      await chooseCompany();
+
+      const user = userEvent.setup();
+      await user.click(input);
+      await user.paste("1500000\n2000000");
+
+      expect(input).toHaveValue("");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Paste one amount only",
+      );
+      expect(submitButton()).toBeDisabled();
+      await forceSubmitAndSettle(container);
+      expect(postMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("two lines pasted into TKI are refused, the old count stays and nothing is sent", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const tki = screen.getByPlaceholderText("Jumlah karyawan lokal");
+    await chooseCompany();
+
+    const user = userEvent.setup();
+    await user.type(tki, "3");
+    await user.paste("12\r\n5");
+
+    expect(tki).toHaveValue("3");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Paste one number only",
+    );
+    expect(submitButton()).toBeDisabled();
+    await forceSubmitAndSettle(container);
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("a single-line paste after a refused one clears the message and sends 1500000", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+    await chooseCompany();
+
+    const user = userEvent.setup();
+    await user.click(investment);
+    await user.paste("1500000\n2000000");
+    expect(investment).toHaveValue("");
+
+    await user.paste("1.500.000\n");
+
+    expect(investment).toHaveValue("1.500.000");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await submitAndReadPayload(container)).toMatchObject({
+      building_domestic: 1500000,
+    });
+  });
+});
