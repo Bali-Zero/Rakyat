@@ -23,6 +23,7 @@ from __future__ import annotations
 import importlib.metadata
 import io
 import logging
+import os
 import sys
 
 import pytest
@@ -485,65 +486,74 @@ class TestUpload413DocumentTooLarge:
     _TEST_FRAMING_ALLOWANCE_BYTES = 200
     _TEST_BODY_LIMIT = _TEST_MAX_UPLOAD_BYTES + _TEST_FRAMING_ALLOWANCE_BYTES  # 1200
 
-    @staticmethod
-    def _serving_globals(app: FastAPI) -> dict:
-        """The module globals the mounted upload endpoint ACTUALLY runs
-        against (read off the route registered on the router `_app` mounts;
-        FastAPI >= 0.16x includes routers lazily, so `app.routes` no longer
-        lists the APIRoute itself). Bounds are patched here, not on the `garuda_documents_router`
-        name this file imported: a patch only bounds the request if it lands in
-        the namespace `_parse_upload_request` reads at call time, and the
-        precondition below proves it did instead of assuming it."""
-        endpoint = next(
-            route.endpoint
-            for route in garuda_documents_router.router.routes
-            if getattr(route, "operation_id", None) == "uploadIntakeDocument"
-        )
-        return endpoint.__globals__
-
     def _patch_bounds(self, monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:
-        served = self._serving_globals(app)
         monkeypatch.setattr(
-            served["byte_validation"], "MAX_UPLOAD_BYTES", self._TEST_MAX_UPLOAD_BYTES
+            garuda_documents_router.byte_validation,
+            "MAX_UPLOAD_BYTES",
+            self._TEST_MAX_UPLOAD_BYTES,
         )
-        monkeypatch.setitem(
-            served,
+        monkeypatch.setattr(
+            garuda_documents_router,
             "_MULTIPART_FRAMING_ALLOWANCE_BYTES",
             self._TEST_FRAMING_ALLOWANCE_BYTES,
         )
-        # Precondition, distinct from the property under test: the body_limit
-        # the endpoint will compute is the small one. If this fails the test
-        # setup is broken (the patch is not in force), not the streaming bound.
-        assert self._effective_body_limit(app) == self._TEST_BODY_LIMIT, (
-            "bounds patch is not in force for the mounted endpoint; "
-            + self._bounds_diagnostics(app)
-        )
-
-    def _effective_body_limit(self, app: FastAPI) -> int:
-        served = self._serving_globals(app)
-        return (
+        # Precondition, separate from the property under test: the body_limit
+        # `_parse_upload_request` will compute is the small one. The message is
+        # built only if this fails.
+        served = garuda_documents_router._parse_upload_request.__globals__
+        computed = (
             served["byte_validation"].MAX_UPLOAD_BYTES
             + served["_MULTIPART_FRAMING_ALLOWANCE_BYTES"]
         )
+        assert computed == self._TEST_BODY_LIMIT, (
+            f"bounds patch not in force (computed body_limit={computed}, "
+            f"expected {self._TEST_BODY_LIMIT}); " + self._bounds_diagnostics(app)
+        )
+
+    @staticmethod
+    def _find_upload_endpoint(routes) -> object | None:
+        """Walks `routes`, descending into FastAPI's lazily included routers
+        (`_IncludedRouter.original_router`), for the upload endpoint."""
+        for route in routes:
+            if getattr(route, "operation_id", None) == "uploadIntakeDocument":
+                return route.endpoint
+            inner = getattr(route, "original_router", None)
+            if inner is not None:
+                found = TestUpload413DocumentTooLarge._find_upload_endpoint(inner.routes)
+                if found is not None:
+                    return found
+        return None
 
     def _bounds_diagnostics(self, app: FastAPI) -> str:
-        served = self._serving_globals(app)
-        mod_name = served.get("__name__")
-        in_modules = sys.modules.get(mod_name)
-        bv = served["byte_validation"]
+        """Diagnostics only: never called on a green run (it is evaluated
+        only inside an assertion message). Describes which namespace the
+        request reads its bounds from and what the environment is."""
+        patched_ns = vars(garuda_documents_router)
+        endpoint = self._find_upload_endpoint(app.routes)
+        endpoint_ns = getattr(endpoint, "__globals__", None)
+        parse_ns = garuda_documents_router._parse_upload_request.__globals__
+        router_file = os.path.realpath(garuda_documents_router.__file__)
+        same_file = {
+            name: (vars(mod) is patched_ns)
+            for name, mod in list(sys.modules.items())
+            if getattr(mod, "__file__", None) and os.path.realpath(mod.__file__) == router_file
+        }
+        bv = parse_ns.get("byte_validation")
         versions = {
             pkg: importlib.metadata.version(pkg)
             for pkg in ("starlette", "fastapi", "python-multipart", "httpx", "anyio")
         }
         return (
-            f"router module {mod_name!r}: "
-            f"is the module this file imported={served is vars(garuda_documents_router)}, "
-            f"is sys.modules entry={in_modules is not None and vars(in_modules) is served}; "
-            f"_MULTIPART_FRAMING_ALLOWANCE_BYTES={served['_MULTIPART_FRAMING_ALLOWANCE_BYTES']}; "
-            f"byte_validation.MAX_UPLOAD_BYTES={bv.MAX_UPLOAD_BYTES}; "
-            f"computed body_limit={self._effective_body_limit(app)}; "
-            f"byte_validation {bv.__name__!r} is sys.modules entry="
-            f"{sys.modules.get(bv.__name__) is bv}; versions={versions}"
+            f"endpoint __globals__ is vars(garuda_documents_router)="
+            f"{endpoint_ns is patched_ns if endpoint_ns is not None else 'endpoint not found'}; "
+            f"_parse_upload_request.__globals__ is vars(garuda_documents_router)="
+            f"{parse_ns is patched_ns}; "
+            f"sys.modules keys for the router file (name: is the patched module)={same_file}; "
+            f"_parse_upload_request reads from module {parse_ns.get('__name__')!r} "
+            f"file {parse_ns.get('__file__')!r}: "
+            f"_MULTIPART_FRAMING_ALLOWANCE_BYTES={parse_ns.get('_MULTIPART_FRAMING_ALLOWANCE_BYTES')}, "
+            f"MAX_UPLOAD_BYTES={getattr(bv, 'MAX_UPLOAD_BYTES', None)}; "
+            f"xdist worker={os.environ.get('PYTEST_XDIST_WORKER')}; versions={versions}"
         )
 
     async def test_oversized_upload_with_no_content_length_is_still_413(
