@@ -107,7 +107,7 @@ class DynamicPricingService:
     # prefix when the same amount also includes a currency suffix.
     COST_PATTERNS = [
         # Keep the Rp span and allow local suffixes such as "jutanya".
-        (r"Rp\s*" + _FIGURE + rf"[^\S\r\n]*({SCALE_WORD})?", False, True),
+        (r"Rp\s*" + _FIGURE + rf"\s*({SCALE_WORD})?", False, True),
         (r"\$\s*" + _SCALED_FIGURE, True, False),
         (r"USD\s*" + _SCALED_FIGURE, True, True),
         (_SCALED_FIGURE + r"\s*IDR", False, False),

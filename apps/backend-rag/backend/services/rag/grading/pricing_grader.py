@@ -24,9 +24,12 @@ _SCALE = rf"(?:{_SPACE}({SCALE_WORD})\b)?"
 _DURATION = rf"{_SPACE}\d+{_SPACE}(?:hari|bulan|tahun|minggu|days?|weeks?|months?|years?)\b"
 _SUFFIX_CODE = rf"(?:USD|IDR)\b(?:(?!{_SPACE}[.,]?\d)|(?={_DURATION}))"
 _PRICE = re.compile(
-    rf"(\$|\bUSD|\bIDR|\bRp\.?){_SPACE}[.,]?({_NUMBER}){_SCALE}"
+    # Rupiah catalogue entries wrap before the unit. For a dollar prefix,
+    # keep a new English heading ("Million dollar business") separate.
+    rf"(?:(?P<usd>\$|\bUSD)|\bIDR|\bRp\.?)\s*[.,]?({_NUMBER})"
+    rf"(?:(?(usd){_SPACE}|\s*)({SCALE_WORD})\b)?"
     rf"|(?<![\w.,])({_NUMBER}){_SCALE}\s*(dollar(?:s|nya)?|rupiah(?:nya)?|{_SUFFIX_CODE})\b"
-    rf"|(?<![\w.,])({_NUMBER}){_SPACE}({IDR_SCALE_WORD})\b",
+    rf"|(?<![\w.,])({_NUMBER})\s*({IDR_SCALE_WORD})\b",
     re.IGNORECASE,
 )
 
@@ -39,10 +42,8 @@ def contains_pricing(text: str) -> bool:
 def _prices(text: str, *, evidence: bool = False) -> set[tuple[str, Decimal]]:
     prices: set[tuple[str, Decimal]] = set()
     for match in _PRICE.finditer(text):
-        prefix, number, scale, suffix_number, suffix_scale, suffix, local, local_scale = (
-            match.groups()
-        )
-        marker = (prefix or suffix or "IDR").upper()
+        usd, number, scale, suffix_number, suffix_scale, suffix, local, local_scale = match.groups()
+        marker = (usd or suffix or "IDR").upper()
         currency = "USD" if marker in {"$", "USD"} or marker.startswith("DOLLAR") else "IDR"
         try:
             amount = price_amount(

@@ -245,3 +245,21 @@ def test_scenario_preserves_the_usd_scale_once(app: FastAPI, text: str, usd: int
     quote = response.json()
     assert quote["total_setup_cost"] == usd * IDR_PER_USD_ROUGH
     assert [item["amount"] for item in quote["cost_items"]] == [quote["total_setup_cost"]]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Rp 5\njuta", 5_000_000),
+        ("Rp 500\r\n  ribu", 500_000),
+        ("Rp 1,5\njutanya", 1_500_000),
+        ("Rp 2\nmillion", 2_000_000),
+    ],
+)
+def test_scenario_preserves_wrapped_rupiah_scales(app: FastAPI, text: str, expected: int) -> None:
+    sources = {PRICING: _source(PRICING, [{"text": f"Incorporation: {text}"}])}
+    response = _wire(app, _service(sources)).post(
+        "/api/pricing/scenario", json={"scenario": SCENARIO}
+    )
+    assert response.status_code == 200
+    assert response.json()["total_setup_cost"] == expected

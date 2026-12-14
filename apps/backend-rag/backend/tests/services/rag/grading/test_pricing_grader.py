@@ -206,3 +206,25 @@ def test_bare_indonesian_scale_uses_the_same_amount_as_rp(
         grade = PricingGrader().grade(ctx)
         assert grade.decision == decision
         assert grade.score == (1.0 if decision == GradeDecision.PASS else 0.0)
+
+
+@pytest.mark.parametrize(
+    ("wrapped", "equivalent", "incorrect"),
+    [
+        ("Rp 5\njuta", "IDR 5,000,000", "Rp 5"),
+        ("Rp 500\r\n  ribu", "Rp 500.000", "Rp 500"),
+        ("5\njutanya", "5 juta", "Rp 5"),
+        ("Rp 2\nmillion", "IDR 2,000,000", "Rp 2"),
+    ],
+)
+def test_grader_preserves_wrapped_rupiah_scales(
+    wrapped: str, equivalent: str, incorrect: str
+) -> None:
+    assert contains_pricing(wrapped)
+    ctx = GradingContext(answer=equivalent, retrieved_documents=[RetrievedDoc(content=wrapped)])
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+    ctx.answer = incorrect
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+    ctx.answer = wrapped
+    ctx.retrieved_documents = [RetrievedDoc(content=incorrect)]
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
