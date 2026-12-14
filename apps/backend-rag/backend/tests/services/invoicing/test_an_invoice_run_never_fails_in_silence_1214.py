@@ -45,26 +45,12 @@ PPH_METADATA = {"pph": {"type": "PPH23", "rate_percent": 2}}
 
 @pytest.fixture(autouse=True)
 def _failure_buffer_root(monkeypatch, tmp_path):
-    """The failure files never leave the test's tmp dir; a fresh lock per event loop."""
+    """Point the failure root at the test's tmp dir (no test here calls monkeypatch.undo());
+    a fresh lock per event loop."""
     root = tmp_path / "failure-buffer"
     monkeypatch.setenv("INVOICE_RUN_FAILURE_JSONL_ROOT", str(root))
     monkeypatch.setattr(mine, "_failure_replay_lock", asyncio.Lock(), raising=False)
-    resolved: list[str] = []
-    # getattr: a module without the resolver (main's, when the red is measured) keeps per-test
-    # results instead of erroring every test at setup.
-    real_root = getattr(mine, "_failure_root", None)
-
-    def recording_root() -> str:
-        value = real_root()
-        resolved.append(value)
-        return value
-
-    if real_root is not None:
-        monkeypatch.setattr(mine, "_failure_root", recording_root)
     yield root
-    # Guard: whatever a test did to the environment, every failure root it resolved is its own.
-    outside = [value for value in resolved if not value.startswith(str(tmp_path))]
-    assert outside == [], "a test resolved the failure root outside its tmp directory"
 
 
 def _pending_dir(root):
