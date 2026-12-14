@@ -536,6 +536,12 @@ def _detect_language(text: str) -> str:
     Covers the top Bali visitor demographics: Russian, Chinese, Korean,
     Japanese, Indonesian, and major European languages.
     """
+    # Japanese mixes kanji (CJK ideographs) with kana, and often opens with a
+    # kanji: any kana anywhere means Japanese, before the first-script scan
+    # below would read that opening kanji as Chinese.
+    if any(0x3040 <= ord(char) <= 0x30FF for char in text):
+        return "ja"
+
     # Check by Unicode script (most reliable for non-Latin)
     for char in text:
         cp = ord(char)
