@@ -64,6 +64,30 @@ const UNIQUE_HOMEPAGE_POSITIONS = new Set<PublishPosition>([
   "insight_3",
 ]);
 
+// The proxied cover of an uploaded staging item. A cover the backend cannot
+// serve (missing file, session gone) falls back to a line of text, not a
+// broken-image icon.
+function CoverPreview({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <p className="text-[12px] mb-4" style={{ color: "var(--bz-text-2)" }}>
+        Cover uploaded (preview could not be loaded)
+      </p>
+    );
+  }
+  return (
+    <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
+      <img
+        src={src}
+        alt={alt}
+        className="w-full h-full object-cover"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
 export default function NewsRoomPage() {
   const [items, setItems] = useState<StagingItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1113,9 +1137,16 @@ export default function NewsRoomPage() {
                   className="w-full h-full object-cover"
                 />
               </div>
+            ) : /^covers\/[^/]+$/.test(previewItem.cover_image) ? (
+              // An uploaded cover is a staging-relative path ('covers/<id>.jpg');
+              // the backend serves it to a signed-in session through the proxy.
+              <CoverPreview
+                // one remount per item, so a failed load never sticks to the next
+                key={previewItem.id}
+                src={`/api/intel/staging/${encodeURIComponent(previewItem.type)}/${encodeURIComponent(previewItem.id)}/cover`}
+                alt={previewItem.title}
+              />
             ) : (
-              // An uploaded cover is a staging-relative path ('covers/<id>.jpg')
-              // with no serving route; it cannot be rendered here.
               <p
                 className="text-[12px] mb-4"
                 style={{ color: "var(--bz-text-2)" }}

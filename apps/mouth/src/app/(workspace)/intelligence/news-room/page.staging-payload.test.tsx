@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import NewsRoomPage from "./page";
@@ -179,10 +179,44 @@ describe("News Room: the preview reads the raw staging payload (h28)", () => {
     expect(link).toHaveAttribute("href", "https://source.example/news-a");
   });
 
-  it("renders no img for a staging-relative cover path and says so", async () => {
+  it("serves a staging-relative cover through the proxied cover route", async () => {
     const { user, container } = await openPage([article("news-a", ALPHA)]);
     vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
       rawStagingPayload({ cover_image: "covers/news-a.jpg" }),
+    );
+
+    await user.click(eyeButton(container));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByRole("img")).toHaveAttribute(
+      "src",
+      "/api/intel/staging/news/news-a/cover",
+    );
+    expect(
+      within(dialog).queryByText("Cover uploaded (no preview in this dialog)"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("falls back to a line of text when the cover fails to load", async () => {
+    const { user, container } = await openPage([article("news-a", ALPHA)]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload({ cover_image: "covers/news-a.jpg" }),
+    );
+
+    await user.click(eyeButton(container));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.error(within(dialog).getByRole("img"));
+
+    expect(within(dialog).queryByRole("img")).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Cover uploaded (preview could not be loaded)"),
+    ).toBeInTheDocument();
+  });
+
+  it("does not request a cover for a path that is not covers/<file>", async () => {
+    const { user, container } = await openPage([article("news-a", ALPHA)]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload({ cover_image: "covers/../secrets/x.jpg" }),
     );
 
     await user.click(eyeButton(container));
