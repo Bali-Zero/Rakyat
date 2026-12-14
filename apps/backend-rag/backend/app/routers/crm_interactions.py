@@ -618,7 +618,7 @@ async def create_interaction_from_conversation(
     """
     Auto-create interaction record from a chat conversation
 
-    This is called automatically when a chat session ends or at intervals
+    Attaches the transcript of one conversation to a client found by normalised e-mail.
     """
     user_email_from_token = (current_user.get("email") or "").lower()
     user_is_admin = is_crm_admin(current_user)
