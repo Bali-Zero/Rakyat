@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import io
 import pathlib
+import time
 import tokenize
 from typing import Any
 
@@ -658,7 +659,9 @@ _ADVERSARIAL_SCOPE_CASES: tuple[tuple[str, str, bool], ...] = (
         "     FOR SHARE;\n"
         "    RETURN NEW;\n"
         "END;",
-        True,
+        # Fail closed (be-visa-h12): PostgreSQL cannot store this body, so the
+        # preflight refuses to judge it instead of guessing the tail is code.
+        False,
     ),
     (
         "unclosed_dollar_quote_tail_still_genuinely_unscoped",
@@ -775,6 +778,132 @@ def test_active_lookups_are_scoped_resists_adversarial_bodies(
     body: str, expected: bool
 ) -> None:
     assert operational_preflight._active_lookups_are_scoped(body) is expected
+
+
+_UNSCOPED_LOOKUP = (
+    "    SELECT id INTO STRICT policy\n"
+    "      FROM public.visa_decision_retention_policies\n"
+    "     WHERE environment = NEW.environment\n"
+    "       AND effective_period @> NEW.evaluated_at;\n"
+)
+_SCOPED_LOOKUP = _UNSCOPED_LOOKUP.replace(
+    "WHERE environment = NEW.environment\n",
+    "WHERE environment = NEW.environment\n       AND policy_scope = 'VISA_DECISION'\n",
+)
+
+# Inputs the two failed reviews turned into false greens, each placed before an
+# UNSCOPED lookup. The preflight must refuse to judge every one.
+_FALSE_GREEN_NOISE = {
+    "E-prefix-escaped-quote": "RAISE NOTICE E'can\\'t';",
+    "lowercase-e-prefix": "RAISE NOTICE e'can\\'t';",
+    "quoted-identifier-with-quote": 'PERFORM 1 AS "it\'s";',
+    "continuation-after-newline": "RAISE NOTICE E'a'\n    'b\\'c';",
+    "continuation-after-comment": "RAISE NOTICE E'a' -- one constant\n    'b\\'c';",
+    "continuation-after-vertical-tab": "RAISE NOTICE E'a' \x0b\n 'b\\'c';",
+    "dollar-inside-identifier": "PERFORM a$E'\\';",
+    "non-ascii-in-code": "PERFORM \u20acE'\\';",
+    "nested-block-comment": "/* outer /* inner */ don't */",
+    "non-ascii-dollar-tag": "RAISE NOTICE $\u00e9$ it's $\u00e9$;",
+    "plain-literal-with-backslash": "RAISE NOTICE 'a\\b';",
+    "form-feed": "PERFORM 1;\x0c",
+}
+
+
+def _noisy_unscoped_body(noise: str) -> str:
+    return f"BEGIN\n    {noise}\n{_UNSCOPED_LOOKUP}    RETURN NEW;\nEND;"
+
+
+@pytest.mark.parametrize("noise", list(_FALSE_GREEN_NOISE.values()), ids=list(_FALSE_GREEN_NOISE))
+def test_unjudgeable_body_before_an_unscoped_lookup_is_refused(noise: str) -> None:
+    """GUILT (be-visa-h12). Each construct used to flip the masker's quote
+    parity and hide the unscoped lookup behind it (a false green)."""
+
+    body = _noisy_unscoped_body(noise)
+    assert operational_preflight._unjudgeable_construct(body) is not None
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+def test_carriage_return_ending_a_line_comment_is_refused() -> None:
+    """GUILT (be-visa-h12). PostgreSQL ends `--` at CR, the masker at LF."""
+
+    body = (
+        "BEGIN\n    SELECT id INTO STRICT policy FROM public.p\n"
+        "     WHERE environment = NEW.environment -- by env\r"
+        " AND effective_period @> NEW.evaluated_at;\nEND;"
+    )
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("noise", list(_FALSE_GREEN_NOISE.values()), ids=list(_FALSE_GREEN_NOISE))
+async def test_scoped_binder_check_is_red_and_says_why_for_an_unjudgeable_body(
+    noise: str,
+) -> None:
+    connection = FakePreflightConnection()
+    binder = "bind_visa_decision_retention_policy"
+    connection.binder_bodies[binder] = _noisy_unscoped_body(noise)
+
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert binder in check.detail
+    assert "binder body uses" in check.detail
+    assert "cannot judge" in check.detail
+
+
+@pytest.mark.asyncio
+async def test_unjudgeable_and_unscoped_binders_are_both_reported() -> None:
+    connection = FakePreflightConnection()
+    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(
+        "RAISE NOTICE E'x';"
+    )
+    connection.binder_bodies["bind_visa_evaluate_idempotency_retention_policy"] = (
+        "BEGIN\n" + _UNSCOPED_LOOKUP + "END;"
+    )
+
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert "cannot judge" in check.detail
+    assert "migration 289 is NOT live" in check.detail
+    assert "bind_visa_evaluate_idempotency_retention_policy" in check.detail
+
+
+_PLAIN_NOISE = {
+    "doubled-quote-escape": "RAISE NOTICE 'it''s fine';",
+    "line-comment-with-quote": "-- it's a comment, E' and \"too\"",
+    "block-comment-with-quote": "/* don't E' */",
+    "dollar-quoted-raise": "RAISE NOTICE $$ it's E' $$;",
+    "tagged-dollar-quote": "RAISE NOTICE $msg$ it's -- not a comment $msg$;",
+    "plain-quoted-identifier": 'PERFORM 1 AS "plain_name";',
+    "positional-parameter": "PERFORM $1;",
+}
+
+
+@pytest.mark.parametrize("noise", list(_PLAIN_NOISE.values()), ids=list(_PLAIN_NOISE))
+def test_plain_noise_is_judged_not_refused(noise: str) -> None:
+    """INNOCENCE (be-visa-h12). Quotes inside comments and dollar quotes, doubled
+    quotes and ordinary identifiers stay in the plain subset: the scoped body is
+    green and the unscoped one is still red for the right reason."""
+
+    scoped = f"BEGIN\n    {noise}\n{_SCOPED_LOOKUP}END;"
+    unscoped = f"BEGIN\n    {noise}\n{_UNSCOPED_LOOKUP}END;"
+    assert operational_preflight._unjudgeable_construct(scoped) is None
+    assert operational_preflight._active_lookups_are_scoped(scoped) is True
+    assert operational_preflight._active_lookups_are_scoped(unscoped) is False
+
+
+@pytest.mark.parametrize(
+    "run",
+    [" ", "-", "$", "0$", "/*", "'", "$a$", '"'],
+    ids=["spaces", "dashes", "dollars", "digit-dollar", "comment-openers", "quotes", "tags", "dq"],
+)
+def test_the_preflight_lexing_is_linear_on_adversarial_input(run: str) -> None:
+    body = run * (200_000 // len(run))
+    started = time.perf_counter()
+    assert operational_preflight._active_lookups_are_scoped(body) is not None
+    assert time.perf_counter() - started < 1.0
+    started = time.perf_counter()
+    operational_preflight._noise_mask(body)
+    assert time.perf_counter() - started < 1.0
 
 
 def test_noise_mask_covers_line_comment_but_not_the_newline_or_surrounding_code() -> None:

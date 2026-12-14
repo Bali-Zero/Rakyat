@@ -58,6 +58,92 @@ _ACTIVE_LOOKUP_RE = re.compile(r"(?<!NEW\.)(?<!\w)effective_period\s*@>", re.IGN
 # How far from a lookup the predicate may sit and still plausibly belong to the
 # same SELECT. Deliberately generous: this is a smoke alarm, not a SQL parser.
 _SCOPE_WINDOW_LINES = 10
+_DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
+# Characters whose lexing differs across PostgreSQL versions or that the masker
+# does not model: backslash, CR, VT, FF, and anything outside ASCII.
+_UNMODELLED_CHAR_RE = re.compile(r"[\\\r\x0b\x0c]|[^\x00-\x7f]")
+_IDENT_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$")
+
+
+def _unjudgeable_construct(body: str) -> str | None:
+    """Name the first construct outside the plain SQL subset `_noise_mask` knows.
+
+    The preflight is a smoke alarm before ENFORCE: a false green is the only
+    unacceptable outcome, a false red on an exotic body is acceptable if it says
+    why. So anything the masker could lex differently from PostgreSQL (an E''
+    escape, a quoted identifier holding a quote, a string continuation, a
+    nested comment, a CR ending a `--` comment) is refused, not guessed.
+    One forward pass over the same states as the masker; None means plain.
+    """
+
+    found = _UNMODELLED_CHAR_RE.search(body)
+    if found:
+        char = found.group(0)
+        if char == "\\":
+            return "a backslash"
+        if char.isascii():
+            return "a carriage return, vertical tab or form feed"
+        return "a non-ASCII character"
+    i, n = 0, len(body)
+    after_literal = False  # only whitespace and comments since a literal closed
+    while i < n:
+        char = body[i]
+        if char in " \t\n":
+            i += 1
+        elif body.startswith("--", i):
+            end = body.find("\n", i)
+            i = n if end == -1 else end
+        elif body.startswith("/*", i):
+            end = body.find("*/", i + 2)
+            if end == -1:
+                return "an unterminated block comment"
+            if body.startswith("/*/", i) or "/*" in body[i + 2 : end]:
+                return "a nested block comment"
+            i = end + 2
+        else:
+            previous = body[i - 1] if i else ""
+            if char == "'":
+                if previous in _IDENT_CHARS or previous == "&":
+                    return "a prefixed string literal (E'', U&'', B'', X'', N'' or a type glued to a literal)"
+                if after_literal:
+                    return "a string continuation"
+                k = i + 1
+                while True:
+                    end = body.find("'", k)
+                    if end == -1:
+                        return "an unterminated string literal"
+                    if body.startswith("'", end + 1):
+                        k = end + 2
+                        continue
+                    break
+                i = end + 1
+                after_literal = True
+                continue
+            if char == '"':
+                end = body.find('"', i + 1)
+                if end == -1:
+                    return "an unterminated quoted identifier"
+                content = body[i + 1 : end]
+                if body.startswith('"', end + 1) or any(
+                    mark in content for mark in ("'", "--", "/*", "$")
+                ):
+                    return "a quoted identifier holding a quote, comment marker or dollar sign"
+                i = end + 1
+            elif char == "$":
+                if previous in _IDENT_CHARS:
+                    return "a dollar sign inside an identifier"
+                tag = _DOLLAR_TAG_RE.match(body, i)
+                if tag:
+                    end = body.find(tag.group(0), tag.end())
+                    if end == -1:
+                        return "an unterminated dollar quote"
+                    i = end + len(tag.group(0))
+                else:
+                    i += 1
+            else:
+                i += 1
+            after_literal = False
+    return None
 
 
 def _noise_mask(body: str) -> list[bool]:
@@ -117,7 +203,7 @@ def _noise_mask(body: str) -> list[bool]:
                 if closing:
                     break
         elif body[i] == "$":
-            tag = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", body[i:])
+            tag = _DOLLAR_TAG_RE.match(body, i)
             if tag:
                 token = tag.group(0)
                 end = body.find(token, i + len(token))
@@ -151,9 +237,12 @@ def _active_lookups_are_scoped(body: str) -> bool:
     with no lookup at all is vacuously fine — it is not the shape 289 repairs.
 
     Both the lookups and the predicates are counted only where they are real
-    code, per `_noise_mask`.
+    code, per `_noise_mask`. A body with a construct `_unjudgeable_construct`
+    names is never judged scoped: it fails closed for every caller.
     """
 
+    if _unjudgeable_construct(body) is not None:
+        return False
     mask = _noise_mask(body)
     line_start: list[int] = [0]
     for index, char in enumerate(body):
@@ -670,27 +759,47 @@ async def collect_preflight_checks(
     for row in scoped_binder_rows:
         found_binders.setdefault(row["proname"], []).append(row["prosrc"])
     unscoped_binders: list[str] = []
+    unjudgeable: list[str] = []
     for binder in SCOPE_BOUND_RETENTION_BINDERS:
         bodies = found_binders.get(binder)
         if not bodies:
             unscoped_binders.append(f"{binder}(absent)")
+            continue
+        construct = next(
+            (c for c in map(_unjudgeable_construct, bodies) if c is not None), None
+        )
+        if construct is not None:
+            unjudgeable.append(
+                f"{binder}: binder body uses {construct}: the preflight cannot "
+                "judge it; review by hand"
+            )
             continue
         if not all(_active_lookups_are_scoped(body) for body in bodies):
             unscoped_binders.append(binder)
     checks.append(
         PreflightCheck(
             name="binder:retention-policy-scoped",
-            ok=not unscoped_binders,
+            ok=not (unscoped_binders or unjudgeable),
             detail="both retention binders resolve by (environment, policy_scope)"
-            if not unscoped_binders
-            else (
-                "migration 289 is NOT live in this database: "
-                + ", ".join(unscoped_binders)
-                + " still resolve(s) the retention policy by environment alone, so a "
-                "second active policy in ANY scope makes every visa_decisions / "
-                "visa_evaluate_idempotency INSERT fail with the INTO STRICT ambiguity. "
-                "289's catalog guard declined (the runtime role does not own these "
-                "functions) -- re-apply it as visa_ledger_owner or a superuser."
+            if not (unscoped_binders or unjudgeable)
+            else " | ".join(
+                part
+                for part in (
+                    "; ".join(unjudgeable),
+                    (
+                        "migration 289 is NOT live in this database: "
+                        + ", ".join(unscoped_binders)
+                        + " still resolve(s) the retention policy by environment alone, "
+                        "so a second active policy in ANY scope makes every "
+                        "visa_decisions / visa_evaluate_idempotency INSERT fail with "
+                        "the INTO STRICT ambiguity. 289's catalog guard declined (the "
+                        "runtime role does not own these functions) -- re-apply it as "
+                        "visa_ledger_owner or a superuser."
+                    )
+                    if unscoped_binders
+                    else "",
+                )
+                if part
             ),
         )
     )
