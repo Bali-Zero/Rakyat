@@ -584,7 +584,9 @@ export default function PartnerDetailPage() {
     setIsActioning(true);
     try {
       await partnersApi.activatePartner(partnerId);
-      toastSuccess("Partner activated — welcome email sent");
+      // The activate route enqueues the welcome email in the outbox
+      // (enqueue_welcome); flush_outbox() sends it later. Say queued.
+      toastSuccess("Partner activated — welcome email queued");
       await loadPartner();
     } catch (err) {
       toastError("Failed to activate partner");
