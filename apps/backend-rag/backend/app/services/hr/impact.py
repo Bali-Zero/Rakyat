@@ -110,7 +110,9 @@ def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
     return result
 
 
-async def viewer(user: dict[str, Any], db: asyncpg.Pool) -> Viewer | None:
+async def viewer(
+    user: dict[str, Any], db: asyncpg.Pool | asyncpg.Connection, *, lock_accounts: bool = False
+) -> Viewer | None:
     ids = os.getenv("KITA_IMPACT_PAIR", "").split(",")
     rate = os.getenv("KITA_IMPACT_UNIT_IDR", "")
     uid = user.get("user_id")
@@ -137,7 +139,7 @@ async def viewer(user: dict[str, Any], db: asyncpg.Pool) -> Viewer | None:
     try:
         rows = await db.fetch(
             "SELECT id,lower(btrim(email)) AS email,role FROM team_members "
-            "WHERE id=ANY($1::varchar[]) AND active",
+            "WHERE id=ANY($1::varchar[]) AND active" + (" FOR SHARE" if lock_accounts else ""),
             ids,
             timeout=3,
         )

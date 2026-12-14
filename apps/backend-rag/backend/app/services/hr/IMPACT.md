@@ -1,19 +1,31 @@
-# Monthly impact pilot
+# Private impact simulation
 
-The private HR page estimates individual impact. No payment, entitlement, pay run, HR export, notification or ledger entry is created. Keep the pilot off until a pair and measurement protocol have been confirmed.
+Kita shows an estimate for one member. The simulation cannot grant entitlement, write to payroll or a bonus ledger, send a message or initiate a payment. The separate innovation estimate never uses the monthly limit.
 
-## Enablement
+## Availability
 
-Apply migration 479 after checking the production schema. Set KITA_IMPACT_PAIR server-side to exactly two different immutable team IDs separated by a comma, owner first. Set KITA_IMPACT_UNIT_IDR to a positive whole number of at most seven digits, kept fixed for the pilot. Identity, amounts and exports stay out of the repository. Omitting either setting disables the feature. Changing the unit causes prior statements to fail closed. Preserve the rule and conversion version for historical statements before any change.
+Ship migration 479 with the feature disabled. The server checks both active human accounts on each request and again inside the write transaction. The first account must also be an existing owner. A different administrator, an assistant or a service account cannot participate.
 
-Verify in staging with the two human sessions, an unrelated administrator, an inactive login and an assistant. Only the two active identities may see the link and load the data. Verify direct reads and writes, no caching, and the absence of body logging and session replay. Check desktop and mobile in both themes. To stop the pilot unset the pair and retain the history.
+Keep all settings private. Leave them unset unless the owner authorises a pilot.
+
+- `KITA_IMPACT_PAIR` contains two distinct immutable team IDs separated by a comma, owner first.
+- `KITA_IMPACT_UNIT_IDR` is the positive integer conversion for one unit, up to seven digits.
+- `KITA_IMPACT_START` is the first included Bali date in ISO form. Only the 90 days starting there count. The first and last months may be partial. Review can continue after the last day.
+- Optional `KITA_IMPACT_TARGETS` maps each agreed month (`YYYY-MM`) to measures with a two-integer array of baseline and target in basis points. The target must rise for `usage` and `completion` and fall for `contacts`. An omitted measure remains unavailable. Agree these rates before entering evidence for that month.
+
+The first record fixes the pair, start, unit and rules version. The first entry in a month also fixes its agreed targets. Changes fail closed. Disable by unsetting the pair and preserve the records. Do not revise historical settings or reuse the table for another pilot.
+
+## Independent evidence
+
+1. Agree the question, eligible population, comparison, dates, attribution, exclusions, observation period and source query in a private record. Freeze a reproducible snapshot including failures and reversals. Confirm authorisation before claiming an operational change.
+2. Issue a unique source reference per measurement and stable codes for all underlying benefits. Use opaque random references of 10–32 ASCII letters or digits, case insensitive. Keep the private register outside the app. Never use a name, account number, client identifier, URL, credential or raw document.
+3. The member enters counts and codes. A correction supersedes a pending submission and retains its history. After the period closes the owner independently reruns the source and re-enters the measurements and benefit codes without seeing the proposed figures. A mismatch cannot be verified. Reject with a reason if the source, attribution or coverage is uncertain.
+4. A member can contest a rejection or verification before signature. A contested amount leaves the estimate until reviewed. Only the owner can sign after all submissions have a decision. Signing locks the month, including the separate award review. An absent result remains unknown even when signed.
+
+Source and benefit fingerprints reserve the same result across months, categories and awards while a claim is active. Rejection releases the reservation. The owner must check for relabelled or partly overlapping benefits against the register. Matching inputs show reproducibility. The reviewer must still establish provenance.
 
 ## Measurement
 
-Before launch register the deployed PR, attributable owner, release date, primary outcome, matching control, eligibility, observation horizon, expected volumes, exclusion rules and fixed source query in the private work record. Use complete months for exposure from day one. For a mid-month release declare the first fully exposed Bali day and use the same dates in each month through the last day common to both. Require at least seven comparable days. Check weekday mix, holidays, uninterrupted exposure and competing changes. Review pre-trends, missing events, refunds, workload mix and attribution before accepting. Skip partial rollouts, unmatched cohorts or ambiguous ownership. An adjusted lift estimates a difference. It cannot establish causality on its own.
+See `impact_rules.py` for exact calculations. The server uses unrounded fractions for thresholds and applies only the highest eligible step. An empty cohort cannot prove zero errors. Check the complete attribution chain for new customers. Compare like populations and exclude tests, existing customers, duplicate or unsolicited records and reversals. Confirm actual use and costs for any financial benefit.
 
-Export one CSV with header `day,metric,pr,group,event_hash,value`. Use civil dates in Asia/Makassar, one metric key, one release number and either exposed or control. Derive each unique event hash in the trusted source with a consistent keyed SHA-256 pseudonym of its immutable event ID. Never export identifying fields, keys or source IDs. Include all eligible observations, including failures, for the previous and selected calendar months. Never truncate an oversized sample to fit. The limit is 12,000 observations. Freeze the source snapshot after each observation window matures. The owner reruns the query independently. A matching SHA-256 checks row equality after sorting. It cannot establish provenance. The database stores only summaries, file-level hashes and decision metadata. Identical cohorts and PRs cannot be reused while active. Check partial overlap and related work manually.
-
-Each of four samples needs at least 30 eligible observations. For duplicates the starting exposed sample needs at least ten duplicates. These are eligibility floors, not significance tests. Compare means or success rates in the desired direction. Subtract positive control improvement and never add a control decline. Apply the result to current exposed volume for hours, first payments, qualified leads and incremental net contribution. Express duplicate reduction relative to starting exposed rate and portal and latency changes in percentage points. Use exact fractions and the highest achieved tier for each metric. Only owner-verified results count toward the simulated monthly total.
-
-The three business counts and WhatsApp handoff rate are separate context. The latter counts created lead intents matched in under 24 hours. Drop the last day in both cohorts when the selected window ended at today's midnight and suppress rate comparison below 30 handoffs per cohort. A logged paid case may not be a first payment. Compare whole closed months or equal completed days for an open month. Missing sources stay unavailable. Never award the team delta to one person.
+The owner can compare aggregate handoffs, matches, invoices, portal writers and settlements over equal completed Bali days. The handoff comparison excludes the last day in both samples when a full follow-up day is missing. Missing data stays unavailable. These counts provide context only. No person receives automatic credit from team activity, releases or traffic.

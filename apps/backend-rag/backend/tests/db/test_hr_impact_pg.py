@@ -61,6 +61,26 @@ async def read(db, who=MEMBER):
 
 
 @pytest.mark.asyncio
+async def test_replace_pending_without_verifying_stale_figures(db_tx):
+    await setup(db_tx)
+    save = impact_records.append
+    await save(db_tx, MEMBER, MONTH, LAUNCH, cmd("submit", 0))
+    assert (await read(db_tx))["groups"][-1]["items"][0]["actions"] == ["submit"]
+    corrected = {"n": 11, "benefited": 0}
+    await save(db_tx, MEMBER, MONTH, END, cmd("submit", 1, values=corrected))
+    for rev in (1, 2):
+        with pytest.raises(HTTPException):
+            await save(db_tx, OWNER, MONTH, END, cmd("verify", rev))
+    await save(db_tx, OWNER, MONTH, END, cmd("verify", 2, values=corrected))
+    assert (await read(db_tx))["amount"] == 0
+    assert [r["facts"] for r in await impact_records.history(db_tx, MEMBER, MONTH)] == [
+        VALUES,
+        corrected,
+        corrected,
+    ]
+
+
+@pytest.mark.asyncio
 async def test_independent_decision_and_dispute(db_tx):
     await setup(db_tx)
     save = impact_records.append

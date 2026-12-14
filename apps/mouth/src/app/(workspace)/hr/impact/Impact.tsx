@@ -77,6 +77,11 @@ function Level({ item }: { item: Measure }) {
       {item.steps.length > 1 && (
         <small>Only the highest step reached counts.</small>
       )}
+      {item.rates && (
+        <p>
+          Sample rate · {item.rates[0]} before, {item.rates[1]} now (rounded)
+        </p>
+      )}
       {value !== null && (
         <p>
           <b>Measured</b> ·{" "}
@@ -159,7 +164,8 @@ function Detail({
               className={i === 0 && action !== "reject" ? s.primary : undefined}
               onClick={() => open({ action, item })}
             >
-              {action === "submit" && item.state === "rejected"
+              {action === "submit" &&
+              (item.state === "rejected" || item.state === "pending")
                 ? "Submit correction"
                 : actions[action]}
             </button>
@@ -246,7 +252,8 @@ function Activity({ context }: { context: Context | null | undefined }) {
 }
 
 function findNext(data: Statement) {
-  const all = [...data.groups.flatMap((g) => g.items), data.award];
+  const all = data.groups.flatMap((g) => g.items);
+  if (data.award.state !== "missing") all.push(data.award);
   const priority = data.owner
     ? ["disputed", "pending"]
     : ["rejected", "missing"];
@@ -308,11 +315,16 @@ export function Impact({
             Verified estimate
           </span>
           <div className={s.figure}>
-            {data.amount === null ? "Not verified yet" : money(data.amount)}
+            {data.amount === null
+              ? signed
+                ? "No verified amount"
+                : "Not verified yet"
+              : money(data.amount)}
           </div>
           <span>Monthly limit · {money(data.cap)}</span>
           <progress
             aria-label="Verified share of monthly limit"
+            aria-hidden={data.amount === null}
             value={data.amount ?? 0}
             max={data.cap}
           />
@@ -351,7 +363,9 @@ export function Impact({
               ) : (
                 <p>
                   {data.owner
-                    ? "Check sources now. Confirm results when the period ends."
+                    ? data.closed
+                      ? "Waiting for evidence from the member."
+                      : "Check sources now. Confirm results when the period ends."
                     : "Check the review history for each result."}
                 </p>
               )}

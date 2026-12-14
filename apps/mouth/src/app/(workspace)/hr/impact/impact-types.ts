@@ -17,6 +17,7 @@ export type Measure = {
   target: Step | null;
   amount: number | null;
   observed: number | null;
+  rates: [string, string] | null;
   values: Record<string, number> | null;
   source: string | null;
   history: {
@@ -110,7 +111,7 @@ export const stateLabel: Record<State, string> = {
   unconfigured: "Target not agreed",
   missing: "Needs evidence",
   pending: "Awaiting review",
-  disputed: "Under review",
+  disputed: "Review requested",
   verified: "Verified",
   rejected: "Rejected",
 };

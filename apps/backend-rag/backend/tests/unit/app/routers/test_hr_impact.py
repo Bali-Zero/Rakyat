@@ -21,7 +21,7 @@ from backend.app.services.hr.impact_rules import (
     calculate,
     measured,
 )
-from backend.app.services.hr.impact_statement import statement
+from backend.app.services.hr.impact_statement import comparison, statement
 
 MONTH = "2027-01"
 OPEN = date(2027, 1, 21)
@@ -100,6 +100,10 @@ def test_leads(lift, expected):
 
 
 def test_sales_and_integrity():
+    assert comparison("paid", sample(2, 8)) == ["2.00%", "8.00%"]
+    assert comparison("initiative", {"n": 2, "benefited": 1}) is None
+    with pytest.raises(EvidenceError):
+        calculate("paid", {**sample(0, 8), "base_n": 0, "attributed": 5}, 1)
     assert calculate("paid", {**sample(2, 8), "attributed": 4}, 1)[0] == 0
     assert calculate("paid", {**sample(2, 8), "attributed": 5}, 1)[0] == 18
     with pytest.raises(EvidenceError):
@@ -324,6 +328,12 @@ async def test_private_http_routes(monkeypatch):
         assert response.status_code == 200 and response.json()["month"] == MONTH
         assert "context" not in response.json() and "no-store" in response.headers["cache-control"]
         assert (await http.get(url + "2026-12")).status_code == 422
+        # Account disappeared between reading the request and starting the transaction.
+        assert (await http.post(url + MONTH, json=claim().model_dump())).status_code == 404
+        assert "FOR SHARE" in conn.fetch.await_args.args[0]
+        conn.fetch.side_effect = lambda sql, *a, **kw: (
+            database.fetch.return_value if "team_members" in sql else []
+        )
         assert (
             await http.post(url + MONTH, json=claim(action="verify").model_dump())
         ).status_code == 403

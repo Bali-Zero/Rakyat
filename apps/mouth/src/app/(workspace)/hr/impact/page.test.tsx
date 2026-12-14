@@ -32,6 +32,7 @@ const draft: Measure = {
   target: null,
   amount: null,
   observed: null,
+  rates: null,
   values: null,
   source: null,
   history: [],
@@ -194,6 +195,23 @@ describe("Private simulation", () => {
     });
     expect(await screen.findByText("Not verified yet")).toBeTruthy();
     expect(get).toHaveBeenLastCalledWith("/api/hr/impact/2027-01");
+  });
+  it("lets the member replace a pending claim and returns focus on dismissal", async () => {
+    const hero = await show(
+      fixture({ ...pending, actions: ["submit"], values: { n: 11 } }),
+    );
+    expect(within(hero).queryByRole("progressbar")).toBeNull();
+    const opener = screen.getByRole("button", { name: "Submit correction" });
+    opener.focus();
+    fireEvent.click(opener);
+    const box = within(screen.getByRole("dialog"));
+    expect(box.getByLabelText("Data points")).toHaveValue(11);
+    expect(box.getByLabelText("Source code")).toHaveValue(pending.source);
+    const cancel = box.getByRole("button", { name: "Close" });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(opener).toHaveFocus();
+    expect(post).not.toHaveBeenCalled();
   });
   it("collects evidence with no self-verification, scores or payroll request", async () => {
     await show(fixture(draft));

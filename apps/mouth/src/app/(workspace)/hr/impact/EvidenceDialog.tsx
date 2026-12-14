@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState, type FormEvent } from "react";
+import React, {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { X } from "lucide-react";
 import {
   actions,
@@ -51,10 +56,14 @@ export function EvidenceDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const measured = action === "submit" || action === "verify";
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
     const el = dialog.current!;
     el.showModal();
-    return () => el.close();
+    return () => {
+      el.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
   }, []);
 
   async function send(e: FormEvent<HTMLFormElement>) {
@@ -138,6 +147,12 @@ export function EvidenceDialog({
         {measured && item && (
           <>
             <p>{item.evidence}</p>
+            {action === "submit" && item.state === "pending" && (
+              <p className={s.tip}>
+                The new figures replace your pending submission. Both versions
+                stay in the review history.
+              </p>
+            )}
             {action === "verify" && (
               <p className={s.tip}>
                 Recreate the figures from the private source. Only an exact
@@ -147,8 +162,8 @@ export function EvidenceDialog({
             <fieldset disabled={saving}>
               <legend>Private evidence</legend>
               <p id="source-note">
-                Use the agreed reference codes from the private record. Keep
-                names, file links and customer details out of this form.
+                Copy the reference for this measurement from the agreed private
+                record. Never enter names, links or customer details.
               </p>
               <label>
                 Source code
@@ -162,7 +177,7 @@ export function EvidenceDialog({
                   aria-describedby="source-note"
                   placeholder="10–32 letters or digits"
                   readOnly={action === "verify"}
-                  defaultValue={action === "verify" ? (item.source ?? "") : ""}
+                  defaultValue={item.source ?? ""}
                 />
               </label>
               <label>
@@ -191,6 +206,9 @@ export function EvidenceDialog({
                     <input
                       type="number"
                       name={key}
+                      defaultValue={
+                        action === "submit" ? item.values?.[key] : undefined
+                      }
                       required
                       inputMode="numeric"
                       min={0}

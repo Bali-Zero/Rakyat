@@ -79,11 +79,17 @@ async def decide(
     request: Request,
     who: impact.Viewer = Depends(audience),
     pool: asyncpg.Pool = Depends(get_database_pool),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> JSONResponse:
     body = await read_submission(request)
     try:
         async with pool.acquire() as conn:
-            revision = await impact_records.append(conn, who, month, impact.today(), body)
+            async with conn.transaction():
+                # The body may have arrived slowly. Recheck both accounts and hold them
+                # through the decision so a concurrent deactivation cannot slip past.
+                if await impact.viewer(user, conn, lock_accounts=True) != who:
+                    raise impact.fail()
+                revision = await impact_records.append(conn, who, month, impact.today(), body)
     except (asyncpg.PostgresError, TimeoutError):
         raise impact.fail(503, "Could not confirm this change. Reload the statement.") from None
     return JSONResponse({"revision": revision}, headers=impact.PRIVATE)

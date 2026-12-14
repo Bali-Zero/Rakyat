@@ -169,7 +169,7 @@ def event(
     prev = latest.get(metric)
     state = prev["action"] if prev else None
     allowed = {
-        "submit": {None, "reject"},
+        "submit": {None, "submit", "reject"},
         "verify": {"submit", "dispute"},
         "reject": {"submit", "dispute", "verify"},
         "dispute": {"reject", "verify"},

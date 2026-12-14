@@ -25,9 +25,22 @@ def choices(owner: bool, state: str, closed: bool, signed: bool) -> list[str]:
         if state in {"pending", "disputed"}:
             return ["verify", "reject"] if closed else ["reject"]
         return ["reject"] if state == "verified" else []
-    return {"missing": ["submit"], "verified": ["dispute"], "rejected": ["submit", "dispute"]}.get(
-        state, []
-    )
+    return {
+        "missing": ["submit"],
+        "pending": ["submit"],
+        "verified": ["dispute"],
+        "rejected": ["submit", "dispute"],
+    }.get(state, [])
+
+
+def comparison(key: str, facts: dict[str, int]) -> list[str] | None:
+    """Display the sample rates separately from exact, unrounded eligibility."""
+    if key not in TARGETS | {"duplicates", "overwrites", "leads", "paid"}:
+        return None
+    return [
+        f"{facts['before'] * 100 / facts['base_n']:.2f}%",
+        f"{facts['after'] * 100 / facts['n']:.2f}%",
+    ]
 
 
 def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -59,6 +72,7 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
             "amount": record["estimate"] if record and state == "verified" else None,
             "observed": record["progress"] if record and visible else None,
             "values": record["facts"] if record and visible else None,
+            "rates": comparison(key, record["facts"]) if record and visible else None,
             "source": record["source_ref"] if record else None,
             "history": [
                 {
@@ -105,7 +119,9 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
         "amount": amount,
         "cap": cap,
         "pending": pending,
-        "missing": sum(i["state"] == "missing" for i in items.values()),
+        "missing": sum(
+            item["state"] == "missing" for key, item in items.items() if key != "innovation"
+        ),
         "unconfigured": sum(i["state"] == "unconfigured" for i in items.values()),
         "reasons": REASONS,
         "signed_at": rows[-1]["occurred_at"].isoformat() if signed else None,
