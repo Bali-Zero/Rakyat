@@ -989,3 +989,6 @@ apps/backend-rag/backend/data/team_members.json
 
 # Verifikator live local output (CI uploads it as an artifact)
 verifikator-out/
+
+# Local pabrik run logs
+.pabrik_log_*.txt
