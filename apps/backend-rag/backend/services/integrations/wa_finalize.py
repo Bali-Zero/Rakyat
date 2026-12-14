@@ -55,6 +55,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from typing import Any
 
 from backend.channels.format import format_rich_text
@@ -447,37 +448,41 @@ def _canonical_currency(cur: str) -> str:
     return _CURRENCY_MARKERS.get(c, "IDR")
 
 
-def _canonical_value(amount: str, multiplier: str | None) -> int | None:
-    """Integer value of an amount string, multiplier applied. None if unparseable."""
+_Amount = int | Fraction
+
+
+def _canonical_value(amount: str, multiplier: str | None) -> _Amount | None:
+    """Keep decimal places exact, including for the unmarked source tokens.
+
+    A one- or two-digit final group is fractional. Three trailing digits
+    retain the catalogue convention for thousands (e.g. Rp 3.500).
+    """
     s = amount.strip()
-    if not s:
-        return None
-    if multiplier:
-        # A decimal form is allowed before a multiplier ("3,5 juta"); a grouped
-        # form ("3.500 juta") canonicalizes by stripping separators.
-        normalized = s.replace(",", ".")
-        multiplier_value = int(_AMOUNT_MULTIPLIERS[multiplier.lower()])
-        if normalized.count(".") == 1 and len(normalized.split(".")[1]) <= 2:
-            whole, fraction = normalized.split(".")
-            if not whole.isdigit() or not fraction.isdigit():
-                return None
-            return (
-                int(whole) * multiplier_value
-                + int(fraction) * multiplier_value // 10 ** len(fraction)
-            )
-        digits = re.sub(r"[.,]", "", s)
-        if not digits.isdigit():
+    separator = max(s.rfind("."), s.rfind(","))
+    fraction = 0
+    if separator >= 0 and len(s) - separator in (2, 3):
+        s, tail = s[:separator], s[separator + 1 :]
+        if not tail.isdecimal():
             return None
-        return int(digits) * multiplier_value
+        fraction = int(tail.ljust(2, "0"))
     digits = re.sub(r"[.,]", "", s)
-    if not digits.isdigit():
+    if not digits.isdecimal():
         return None
-    return int(digits)
+    scale = int(_AMOUNT_MULTIPLIERS[multiplier.lower()]) if multiplier else 1
+    units, cents = divmod((int(digits) * 100 + fraction) * scale, 100)
+    return Fraction(units * 100 + cents, 100) if cents else units
 
 
-def _currency_amounts(text: str) -> list[tuple[str, int]]:
+def _display_value(value: _Amount) -> str:
+    if isinstance(value, int):
+        return str(value)
+    units, cents = divmod(int(value * 100), 100)
+    return f"{units}.{cents:02d}"
+
+
+def _currency_amounts(text: str) -> list[tuple[str, _Amount]]:
     """(currency_family, canonical_value) for every currency-marked amount in text."""
-    out: list[tuple[str, int]] = []
+    out: list[tuple[str, _Amount]] = []
     for m in _CURRENCY_AMOUNT_RE.finditer(text):
         cur = m.group("cur1") or m.group("cur2") or ""
         amt = m.group("amt1") or m.group("amt2") or ""
@@ -542,7 +547,7 @@ def _currency_amounts(text: str) -> list[tuple[str, int]]:
 #   source authorizes, because `price_sources` is a flat sequence of strings
 #   carrying no provenance, no currency family and no semantic role. Closing
 #   that is a data-contract change, not a predicate change.
-def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
+def _summable_operands(price_sources: Sequence[str], cur: str) -> set[_Amount]:
     """Source amounts eligible to be COMPONENTS of a two-part total.
 
     Deliberately much narrower than the membership set the veto uses. Two
@@ -570,7 +575,7 @@ def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
     duty, admin fee) still be a component; being currency-marked is the test
     that does the work the floor was failing to do.
     """
-    operands: set[int] = set()
+    operands: set[_Amount] = set()
     for src in price_sources:
         for family, value in _currency_amounts(src):
             if family == cur and value > 0:
@@ -578,7 +583,7 @@ def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
     return operands
 
 
-def _is_two_component_total(value: int, operands: set[int]) -> bool:
+def _is_two_component_total(value: _Amount, operands: set[_Amount]) -> bool:
     """True when ``value`` is the sum of two DISTINCT same-currency amounts.
 
     Two terms, not three: three let unrelated chunks be laundered into a
@@ -643,7 +648,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
     test_pricing_veto_does_not_distinguish_currency_families so it cannot rot
     into an unexamined assumption.
     """
-    source_values: set[int] = set()
+    source_values: set[_Amount] = set()
     for src in price_sources:
         for _cur, value in _currency_amounts(src):
             source_values.add(value)
@@ -655,7 +660,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
             if value is not None:
                 source_values.add(value)
     offenders: list[str] = []
-    operands_by_family: dict[str, set[int]] = {}
+    operands_by_family: dict[str, set[_Amount]] = {}
     for cur, value in _currency_amounts(text):
         if value < _VETO_FLOORS[cur]:
             continue
@@ -667,7 +672,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
         if cur not in operands_by_family:
             operands_by_family[cur] = _summable_operands(price_sources, cur)
         if not _is_two_component_total(value, operands_by_family[cur]):
-            offenders.append(f"{cur}:{value}")
+            offenders.append(f"{cur}:{_display_value(value)}")
     return offenders
 
 
