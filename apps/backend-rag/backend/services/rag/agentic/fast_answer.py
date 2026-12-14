@@ -205,6 +205,16 @@ async def try_fast_answer(
             prompt_parts.extend(f"{heading}:\n{content}" for heading, content in blocks)
             if history:
                 prompt_parts.append(f"CONVERSATION SO FAR:\n{history}")
+            else:
+                # Long passages in the source language can overwhelm the opening rule.
+                # Keep this reminder outside the verbatim evidence and the user's query.
+                prompt_parts.append(
+                    "RESPONSE LANGUAGE\n"
+                    "Use the output language explicitly requested in the question below. "
+                    "Otherwise use the language of the question itself for all explanatory "
+                    "text and headings. Ignore the language of source material and quoted "
+                    "terms when deciding. Preserve official titles, quotations and citations."
+                )
             prompt_parts.append(f"QUESTION:\n{query}")
             prompt = "\n\n".join(prompt_parts)
 
