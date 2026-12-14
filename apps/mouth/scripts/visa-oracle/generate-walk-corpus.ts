@@ -342,12 +342,23 @@ export function enumerateScenarios(): Scenario[] {
         });
       }
     } else if (category === "family" || category === "diaspora") {
+      if (category === "family") {
+        scenarios.push({
+          label: "offshore/family/visit_without_sponsor",
+          overrides: { ...base, sponsor_category: "NONE", stay_days: "60" },
+        });
+      }
       for (const relation of FAMILY_RELATIONS) {
         for (const nationality of SPONSOR_NATIONALITIES) {
           scenarios.push({
             label: `offshore/${category}/${relation}/spNat=${nationality}`,
             overrides: {
               ...base,
+              // Each of these family walks describes a specific sponsor.
+              // The default choice (NONE) is the separate visit above.
+              ...(category === "family"
+                ? { sponsor_category: "INDIVIDUAL" }
+                : {}),
               family_relation: relation,
               family_sponsor_nationalities: nationality,
             },
