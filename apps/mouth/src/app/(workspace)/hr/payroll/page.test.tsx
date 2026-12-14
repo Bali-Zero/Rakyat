@@ -1,8 +1,16 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { formatIDR } from "@balizero/core/utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PayrollPage from "./page";
+import { ApiError } from "@/lib/api/error-handler";
 
 const hrApiMock = vi.hoisted(() => ({
   listPayrollPeriods: vi.fn(),
@@ -196,5 +204,254 @@ describe("payroll page bonus runs", () => {
     expect(
       screen.getByText("No payroll periods yet.", { exact: false }),
     ).toBeVisible();
+  });
+});
+
+describe("payroll period actions", () => {
+  const row = (status: string) => ({
+    id: 4,
+    payroll_month: 11,
+    payroll_year: 2026,
+    status,
+    payslip_count: 1,
+    total_net: 1000,
+  });
+  // The answer of approve and mark-paid: the period row, without the list's totals.
+  const saved = (status: string) => ({
+    success: true,
+    period: { id: 4, payroll_month: 11, payroll_year: 2026, status },
+  });
+  const button = (name: string) => screen.findByRole("button", { name });
+  const holding = (status: string) =>
+    hrApiMock.listPayrollPeriods.mockResolvedValue({ periods: [row(status)] });
+  const unanswered = (call: ReturnType<typeof vi.fn>) => {
+    let answer: (value: unknown) => void = () => {};
+    call.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    return (value: unknown) => act(async () => answer(value));
+  };
+  const clickTwiceAtOnce = (element: HTMLElement) =>
+    act(async () => {
+      fireEvent.click(element);
+      fireEvent.click(element);
+    });
+
+  const ACTIONS = [
+    ["Approve", "calculated", "approvePayroll", "approved"],
+    ["Mark Paid", "approved", "markPayrollPaid", "paid"],
+  ] as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capsState.payrollWrite = true;
+    vi.mocked(window.confirm).mockReturnValue(true);
+    hrApiMock.listBonusRuns.mockResolvedValue({ runs: [] });
+  });
+
+  it.each(ACTIONS)(
+    "%s asks first, naming the period and the total, and Cancel sends nothing",
+    async (label, status, call) => {
+      holding(status);
+      vi.mocked(window.confirm).mockReturnValue(false);
+      render(<PayrollPage />);
+
+      await userEvent.click(await button(label));
+
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining("11/2026"),
+      );
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining(formatIDR(1000)),
+      );
+      expect(hrApiMock[call]).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: label })).toBeEnabled();
+    },
+  );
+
+  it.each(ACTIONS)(
+    "%s sends one request for two clicks and changes nothing until the answer",
+    async (label, status, call, next) => {
+      holding(status);
+      const answer = unanswered(hrApiMock[call]);
+      render(<PayrollPage />);
+      const action = await button(label);
+
+      await clickTwiceAtOnce(action);
+
+      expect(hrApiMock[call]).toHaveBeenCalledTimes(1);
+      expect(hrApiMock[call]).toHaveBeenCalledWith(4);
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(action).toBeDisabled();
+      expect(screen.getByText(status)).toBeInTheDocument();
+      expect(toastMock.success).not.toHaveBeenCalled();
+
+      await answer(saved(next));
+
+      expect(screen.getByText(next)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: label })).toBeNull();
+      expect(screen.getByText(/1 payslips/)).toHaveTextContent(
+        formatIDR(1000).replace(/\s/g, " "),
+      );
+      expect(toastMock.success).toHaveBeenCalledTimes(1);
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(hrApiMock[call]).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(ACTIONS)(
+    "%s shows the status the server returns, not the one it expected",
+    async (label, status, call) => {
+      holding(status);
+      hrApiMock[call].mockResolvedValue(saved("draft"));
+      render(<PayrollPage />);
+
+      await userEvent.click(await button(label));
+
+      expect(await screen.findByText("draft")).toBeInTheDocument();
+    },
+  );
+
+  it.each(ACTIONS)(
+    "%s refused: the error is shown, the status stays, and it can be tried again",
+    async (label, status, call) => {
+      holding(status);
+      hrApiMock[call].mockRejectedValue(new Error("Refused"));
+      render(<PayrollPage />);
+
+      await userEvent.click(await button(label));
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith("Refused"),
+      );
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(screen.getByText(status)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: label })).toBeEnabled(),
+      );
+      await userEvent.click(screen.getByRole("button", { name: label }));
+      expect(hrApiMock[call]).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(ACTIONS)(
+    "%s refused because the period moved on: the list is read again",
+    async (label, status, call, next) => {
+      hrApiMock.listPayrollPeriods
+        .mockResolvedValueOnce({ periods: [row(status)] })
+        .mockResolvedValueOnce({ periods: [row(next)] });
+      hrApiMock[call].mockRejectedValue(new Error("Not in that status"));
+      render(<PayrollPage />);
+
+      await userEvent.click(await button(label));
+
+      expect(await screen.findByText(next)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: label })).toBeNull();
+    },
+  );
+
+  describe("a calculated period and the month it is for", () => {
+    const NOT_OFFERED =
+      "This month changed after it was calculated (roster or bonuses). Recalculating a past month would use today's salaries and roster and remove payslips of people who have left, so it is not offered here. Ask the owner.";
+    const stale = () =>
+      new ApiError(
+        "Bonuses changed since this payroll was calculated; recalculate before approving",
+        409,
+      );
+    const header = () => button("Calculate Current Month");
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-14T04:00:00Z"));
+      holding("calculated");
+      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("says why a past month is not recalculated here, after a stale refusal", async () => {
+      hrApiMock.approvePayroll.mockRejectedValue(stale());
+      render(<PayrollPage />);
+
+      await userEvent.click(await button("Approve"));
+
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(NOT_OFFERED, {
+          duration: 15000,
+        }),
+      );
+      await waitFor(() =>
+        expect(hrApiMock.listPayrollPeriods).toHaveBeenCalledTimes(2),
+      );
+      expect(screen.queryByRole("button", { name: /Recalculate/ })).toBeNull();
+      expect(hrApiMock.calculatePayroll).not.toHaveBeenCalled();
+    });
+
+    it("keeps the server's words for the current month, which the header recalculates", async () => {
+      vi.setSystemTime(new Date("2026-11-30T15:00:00Z"));
+      const refusal = stale();
+      hrApiMock.approvePayroll.mockRejectedValue(refusal);
+      render(<PayrollPage />);
+
+      await userEvent.click(await button("Approve"));
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(refusal.message),
+      );
+      await userEvent.click(await header());
+
+      expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
+    });
+
+    it.each([
+      ["a server error", new ApiError("Internal server error", 500)],
+      ["a timeout", new Error("Request timeout")],
+    ])(
+      "reads the list again after %s, so the confirmation names the new total",
+      async (_label, failure) => {
+        hrApiMock.listPayrollPeriods
+          .mockResolvedValueOnce({ periods: [row("calculated")] })
+          .mockResolvedValueOnce({
+            periods: [{ ...row("calculated"), total_net: 2500 }],
+          });
+        hrApiMock.calculatePayroll.mockRejectedValue(failure);
+        vi.mocked(window.confirm).mockReturnValue(false);
+        render(<PayrollPage />);
+
+        await userEvent.click(await header());
+        await waitFor(() =>
+          expect(hrApiMock.listPayrollPeriods).toHaveBeenCalledTimes(2),
+        );
+        await userEvent.click(await button("Approve"));
+
+        expect(toastMock.error).toHaveBeenCalledWith(failure.message);
+        expect(window.confirm).toHaveBeenCalledWith(
+          `Approve payroll 11/2026, total net ${formatIDR(2500)}? This locks the period.`,
+        );
+      },
+    );
+
+    it("holds the header button during a row action, without calling it a calculation", async () => {
+      const answer = unanswered(hrApiMock.approvePayroll);
+      render(<PayrollPage />);
+      const calculate = await header();
+
+      await userEvent.click(await button("Approve"));
+
+      expect(calculate).toBeDisabled();
+      expect(calculate).toHaveTextContent("Calculate Current Month");
+      await answer(saved("approved"));
+      expect(calculate).toBeEnabled();
+    });
+  });
+
+  it("words the Mark Paid confirmation as a payment", async () => {
+    holding("approved");
+    vi.mocked(window.confirm).mockReturnValue(false);
+    render(<PayrollPage />);
+
+    await userEvent.click(await button("Mark Paid"));
+
+    expect(window.confirm).toHaveBeenCalledWith(
+      `Mark payroll 11/2026 as paid: total net ${formatIDR(1000)}. This cannot be undone.`,
+    );
   });
 });
