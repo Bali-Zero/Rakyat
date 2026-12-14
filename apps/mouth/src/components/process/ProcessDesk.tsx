@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { AlertTriangle, UserRound } from "lucide-react";
 import { PRACTICE_STEPS } from "@/app/(workspace)/process/[id]/practice-steps";
 import type {
   PracticeDesk,
   PracticeDeskColumnKey,
   PracticeDeskRow,
 } from "@/lib/types/practice-summary";
+import { initialsOf } from "@/lib/team-initials";
 
 export const DESK_ROWS_SHOWN = 8;
 
@@ -86,6 +88,23 @@ export function deskAge(
   return days <= 0 ? "today" : `${days}d`;
 }
 
+export function deskAgeTone(
+  row: PracticeDeskRow,
+  column: PracticeDeskColumnKey,
+): "danger" | "warning" | null {
+  const days = row.stage.days;
+  if (column === "authority" || days == null) return null;
+  if (days > 14) return "danger";
+  return days > 7 ? "warning" : null;
+}
+
+const AGE_CHIP = {
+  danger:
+    "rounded border border-[color:color-mix(in_srgb,var(--state-danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_12%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--bz-text-1)]",
+  warning:
+    "rounded border border-[color:color-mix(in_srgb,var(--state-warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--state-warning)_12%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--bz-text-1)]",
+};
+
 function DeskCard({
   row,
   column,
@@ -98,11 +117,15 @@ function DeskCard({
   const who = [row.client_name, row.family_member_name]
     .filter(Boolean)
     .join(" · ");
+  const assignee = row.assigned_to?.trim().toLowerCase().split("@")[0];
+  const tone = deskAgeTone(row, column);
+  const days = column === "authority" ? null : row.stage.days;
+  const late = (row.filing?.late_days ?? 0) > 0;
   return (
     <li>
       <Link
         href={`/process/${row.practice_id}`}
-        className="block rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-3 hover:bg-[var(--bz-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-accent)]"
+        className={`block rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-3 shadow-[var(--bz-shadow-card)] motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 hover:bg-[var(--bz-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-accent)] ${late ? "border-l-[3px] border-l-[var(--state-danger)]" : ""}`}
       >
         <span className="flex items-baseline gap-2 text-sm font-semibold text-[var(--bz-text-1)]">
           <span className="min-w-0 truncate">
@@ -117,16 +140,46 @@ function DeskCard({
             {who}
           </span>
         )}
-        {reason && (
-          <span className="mt-0.5 block text-xs text-[var(--bz-text-2)]">
-            {reason}
+        {reason &&
+          (late ? (
+            <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--bz-text-1)]">
+              <AlertTriangle
+                size={12}
+                aria-hidden="true"
+                className="shrink-0 text-[var(--state-danger)]"
+              />
+              {reason}
+            </span>
+          ) : (
+            <span className="mt-0.5 block text-xs text-[var(--bz-text-2)]">
+              {reason}
+            </span>
+          ))}
+        <span className="mt-2 flex items-center gap-2 text-xs text-[var(--bz-text-2)]">
+          <span
+            aria-hidden="true"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--bz-border)] bg-[var(--bz-surface)] text-[11px] font-semibold text-[var(--bz-text-1)]"
+          >
+            {assignee ? (
+              initialsOf(assignee.replace(/[._-]+/g, " ").trim())
+            ) : (
+              <UserRound size={12} />
+            )}
           </span>
-        )}
-        {age && (
-          <span className="mt-2 block text-xs text-[var(--bz-text-2)]">
-            {age}
-          </span>
-        )}
+          <span className="min-w-0 truncate">{assignee || "Unassigned"}</span>
+          {age && (
+            <span
+              title={
+                days == null
+                  ? undefined
+                  : `In this stage for ${days} ${days === 1 ? "day" : "days"}`
+              }
+              className={`ml-auto shrink-0 tabular-nums ${tone ? AGE_CHIP[tone] : ""}`}
+            >
+              {age}
+            </span>
+          )}
+        </span>
       </Link>
     </li>
   );
