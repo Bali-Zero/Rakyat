@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  PUBLIC_EXCLUDED_NAME_ALIASES,
+  PUBLIC_EXCLUDED_SLUGS,
+} from "@/lib/team-public-listing";
+import {
   buildVideoSitemapXml,
   getAllVideoShorts,
   type ResolvedVideoShort,
@@ -30,7 +34,22 @@ describe("/video-sitemap.xml route & builder", () => {
     );
 
     const urlCount = (xml.match(/<url>/g) ?? []).length;
-    expect(urlCount).toBeGreaterThanOrEqual(16);
+    expect(urlCount).toBeGreaterThanOrEqual(17);
+    expect(xml).toContain("<loc>https://balizero.com/team</loc>");
+    const teamTrlMatches =
+      xml.match(
+        /<video:content_loc>https:\/\/media\.balizero\.com\/team\/trailers\/TRL-[^<]+<\/video:content_loc>/g,
+      ) ?? [];
+    expect(teamTrlMatches).toHaveLength(9);
+    expect(xml).not.toContain("TRL-ADIT-01");
+    expect(xml).not.toContain("TRL-ANGEL-01");
+    const lowerXml = xml.toLowerCase();
+    for (const excluded of [
+      ...PUBLIC_EXCLUDED_SLUGS,
+      ...PUBLIC_EXCLUDED_NAME_ALIASES,
+    ]) {
+      expect(lowerXml).not.toContain(excluded.toLowerCase());
+    }
     expect(xml).not.toContain("/portal/");
     expect(xml).not.toContain("r2.cloudflarestorage.com");
   });
@@ -46,6 +65,55 @@ describe("/video-sitemap.xml route & builder", () => {
     expect(xml).not.toContain(
       "<loc>https://balizero.com/v/b2b-brokers-zoning-before-deposit</loc>",
     );
+  });
+
+  it("fails closed on adversarial extraPages paths and invalid trailer URLs", () => {
+    const validVideo = {
+      title: "Team Intro <One>",
+      description: "Desc & more",
+      videoUrl:
+        "https://media.balizero.com/team/trailers/TRL-ARI-01_the-bridge_Social_1080x1920.mp4",
+      posterUrl:
+        "https://media.balizero.com/team/trailers/covers/TRL-ARI-01_cover_4x5.jpg",
+      durationSec: 21,
+      uploadDate: "2026-12-14T02:39:00+08:00",
+      tags: ["team", "id"],
+    };
+
+    const xml = buildVideoSitemapXml([], "https://balizero.com", [
+      { pagePath: "/team", videos: [validVideo] },
+      { pagePath: "/portal/secret", videos: [validVideo] },
+      { pagePath: "/%70ortal/secret", videos: [validVideo] },
+      { pagePath: "/safe/../team", videos: [validVideo] },
+      { pagePath: "/team?x=1", videos: [validVideo] },
+      { pagePath: "/team#frag", videos: [validVideo] },
+      { pagePath: "https://evil.example/team", videos: [validVideo] },
+      { pagePath: "//evil.example/team", videos: [validVideo] },
+      {
+        pagePath: "/about",
+        videos: [
+          {
+            ...validVideo,
+            videoUrl: "https://media.balizero.com/portal/PTL-01.mp4",
+          },
+          {
+            ...validVideo,
+            posterUrl: "https://evil.example/poster.jpg",
+          },
+          {
+            ...validVideo,
+            uploadDate: null,
+          },
+        ],
+      },
+    ]);
+
+    expect(xml.match(/<url>/g)).toHaveLength(1);
+    expect(xml).toContain("<loc>https://balizero.com/team</loc>");
+    expect(xml).toContain("<video:title>Team Intro &lt;One&gt;</video:title>");
+    expect(xml).not.toContain("/about");
+    expect(xml).not.toContain("/portal/");
+    expect(xml).not.toContain("evil.example");
   });
 
   it("excludes non-HTTPS, missing uploadDate, or portal-private entries and escapes XML entities", () => {
