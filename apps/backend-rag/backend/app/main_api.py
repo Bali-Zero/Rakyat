@@ -932,6 +932,33 @@ def _spawn_lead_intents_purge_task(app: FastAPI) -> asyncio.Task | None:
     return asyncio.create_task(_run_lead_intents_purge_scheduler(app))
 
 
+async def _replay_invoice_failures_on_startup(app: FastAPI) -> None:
+    """One replay of the buffered invoice-run failures; best effort, logged by type only."""
+    try:
+        from backend.services.invoicing.invoice_service import InvoiceAutomationService
+
+        await InvoiceAutomationService.replay_pending_failures(app.state.db_pool)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error(
+            "invoice_run_failure_startup_replay_failed",
+            extra={
+                "context": {
+                    "event": "invoice_run_failure_startup_replay_failed",
+                    "exception_type": type(exc).__name__,
+                }
+            },
+        )
+
+
+def _spawn_invoice_failure_replay_task(app: FastAPI) -> asyncio.Task | None:
+    """Replay in a task, so it never delays startup; None without a ready pool."""
+    if getattr(app.state, "db_pool", None) is None:
+        return None
+    return asyncio.create_task(_replay_invoice_failures_on_startup(app))
+
+
 @asynccontextmanager
 async def lifespan_light(app: FastAPI):
     """
@@ -967,7 +994,10 @@ async def lifespan_light(app: FastAPI):
             app.state._lead_intents_purge_task = None
             app.state._first_proof_sweep_task = None
             app.state._proof_reminders_task = None
+            app.state._invoice_failure_replay_task = None
         else:
+            # Buffered invoice-run failures become visible even if no later run fails.
+            app.state._invoice_failure_replay_task = _spawn_invoice_failure_replay_task(app)
             try:
                 from backend.app.modules.notifications.scheduler import init_scheduler
 
