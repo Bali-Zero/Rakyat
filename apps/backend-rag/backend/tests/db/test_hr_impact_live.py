@@ -2195,3 +2195,87 @@ async def test_backfilled_first_start_invalidates_prior_delay_review(live_db, mo
         assert item(result, "stalls")["state"] == "changed"
         assert result["amount"] is None and result["provisional"] is None
         await post(http, decision(confirmed, "sign"), 409)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "undo", ["recent", "other_service", "before_match", "after_window", "deposit"]
+)
+async def test_recent_undo_only_refreshes_its_eligible_purchase_window(live_db, monkeypatch, undo):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        for i in range(1, 7):
+            await matched(db, i, STAMP)
+            await receipt(db, i, STAMP)
+        clock[0] = STAMP + timedelta(days=5)
+        if undo == "other_service":
+            await db.execute("UPDATE practices SET practice_type_id=2 WHERE id=6")
+            await db.execute("INSERT INTO practices(id,client_id,created_at) VALUES(7,6,$1)", STAMP)
+        if undo == "before_match":
+            await db.execute(
+                "UPDATE lead_intents SET matched_at=matched_at+interval '1 hour' WHERE matched_client_id='6'"
+            )
+        if undo == "deposit":
+            await db.execute(
+                "UPDATE reconciliation_log SET status_after='partial' WHERE practice_id=6"
+            )
+        await reverse(db, 6, clock[0] + timedelta(hours=int(undo == "after_window")))
+        current = await read(http)
+        paid = item(current, "paid")
+        assert paid["reading"]["expected"] == 7
+        if undo == "recent":
+            assert paid["observed"] == 5 and current["provisional"] == 126
+            assert datetime.fromisoformat(paid["reading"]["observed_at"]) == clock[0]
+        else:
+            assert paid["reading"]["status"] == "stale" and current["provisional"] is None
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_purchase_register_reuse_and_customer_gap_scope(live_db, monkeypatch):
+    from backend.app.services.hr import impact_receipts
+
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 90, PRE)
+        sample = 40
+        for i in range(1, sample + 1):
+            await matched(db, i, STAMP)
+            await receipt(db, i, STAMP)
+        clock[0] = CLOSE
+        assert item(await read(http), "paid")["observed"] == sample
+
+        # Bound repeated work independently of machine speed. With a small
+        # estimated join size, the old plan rescanned a full register once per
+        # pair of leads. Count the actual executions in the plan.
+        await db.execute("""ANALYZE pg_temp.clients,pg_temp.practices,pg_temp.invoices,pg_temp.reconciliation_log,
+                                    pg_temp.lead_intents,pg_temp.funnel_sessions,pg_temp.funnel_attributions""")
+        lo = STAMP.replace(day=1, hour=0)
+        result = await db.fetchval(
+            "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) " + impact_receipts._PAID,
+            ENTRY["article"],
+            ENTRY["journey"],
+            SERVICE,
+            CLOSE,
+            lo,
+            lo,
+            CLOSE,
+        )
+        pending = [json.loads(result)[0]["Plan"]]
+        while pending:
+            node = pending.pop()
+            if node.get("CTE Name") in {"bills", "changes", "scope"}:
+                assert node["Actual Loops"] <= sample * 4
+            pending.extend(node.get("Plans", []))
+
+        # Another service may hide an earlier purchase by the same customer.
+        await practice(db, 91, STAMP)
+        await db.execute(
+            "UPDATE practices SET payment_status='paid',practice_type_id=2 WHERE id=91"
+        )
+        assert item(await read(http), "paid")["observed"] == sample
+        await db.execute("UPDATE practices SET client_id=2 WHERE id=91")
+        assert item(await read(http), "paid")["reading"]["status"] == "incomplete"
