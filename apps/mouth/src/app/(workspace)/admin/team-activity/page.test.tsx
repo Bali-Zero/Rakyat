@@ -336,6 +336,23 @@ describe("team activity page", () => {
       expect(mock.mock.calls[2]).toEqual(mock.mock.calls[1]);
     });
 
+    it("shows the empty notice when the Retry answer has no rows", async () => {
+      mock
+        .mockRejectedValueOnce(new Error("synthetic failure"))
+        .mockResolvedValueOnce({
+          messages: [],
+          records: [],
+          actions: [],
+          total: 0,
+        });
+      await openTab();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+      await screen.findByText(empty);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
     it.each(["resolves", "rejects"])(
       "ignores a request for the old filter that %s late",
       async (outcome) => {
