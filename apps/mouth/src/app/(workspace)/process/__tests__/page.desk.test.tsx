@@ -473,6 +473,7 @@ describe("Desk view content", () => {
         ours: [row(1)],
         client: [row(2, { assigned_to: null })],
         accounting: [row(3, { assigned_to: " Staff.One@Example.test " })],
+        authority: [row(4, { assigned_to: "   " })],
       }),
     );
     render(<PratichePage />);
@@ -486,8 +487,11 @@ describe("Desk view content", () => {
     const stored = within(
       within(column("Accounting's turn")).getByRole("link"),
     );
-    expect(stored.getByText("staff.one")).toBeInTheDocument();
+    expect(stored.getByText("staff.one").textContent).toBe("staff.one");
     expect(stored.getByText("SO")).toBeInTheDocument();
+    expect(
+      within(column("At the authority")).getByText("Unassigned"),
+    ).toBeInTheDocument();
   });
 
   it("lifts a card on hover only when motion is allowed", async () => {
