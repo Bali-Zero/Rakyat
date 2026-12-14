@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -300,7 +300,9 @@ async def test_private_http_routes(monkeypatch):
     from backend.app.dependencies import get_current_user, get_database_pool
 
     monkeypatch.setattr(impact, "OWNER_EMAILS", {"owner@example.test"})
-    monkeypatch.setattr(impact, "today", lambda: OPEN)
+    monkeypatch.setattr(
+        impact, "now_bali", lambda: datetime.combine(OPEN, time.min, tzinfo=impact.BALI)
+    )
     monkeypatch.setenv("KITA_IMPACT_PAIR", "a,b")
     monkeypatch.setenv("KITA_IMPACT_UNIT_IDR", "7")
     monkeypatch.setenv("KITA_IMPACT_START", MEMBER.launch.isoformat())
@@ -342,7 +344,9 @@ async def test_private_http_routes(monkeypatch):
             await http.post(url + MONTH, json=claim(action="verify").model_dump())
         ).status_code == 403
         assert (await http.post(url + MONTH, json={"source": "PRIVATE_TEXT"})).status_code == 422
-        conn.fetchval.side_effect = [False, False, 1]
+        # History still probes the pilot. Overlap now reads the reserved code sets
+        # with fetch(), shared with automatic evidence and cross-period checks.
+        conn.fetchval.side_effect = [False, 1]
         response = await http.post(url + MONTH, json=claim().model_dump())
         assert response.status_code == 200 and response.json() == {"revision": 1}
         assert "no-store" in response.headers["cache-control"]

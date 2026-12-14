@@ -56,7 +56,17 @@ export function EvidenceDialog({
   const trigger = useRef<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const measured = action === "submit" || action === "verify";
+  const measured =
+    !item?.reading && (action === "submit" || action === "verify");
+  const dispute = action === "dispute" && !!item?.reading;
+  const latest =
+    item &&
+    [...data.groups.flatMap((g) => g.items), data.award].find(
+      (i) => i.key === item.key,
+    );
+  const changed = item?.reading
+    ? item.reading.token !== latest?.reading?.token
+    : action === "sign" && !data.can_sign;
   useLayoutEffect(() => {
     // The dialog can be temporarily hidden while access is rechecked.
     if (!trigger.current && document.activeElement instanceof HTMLElement)
@@ -72,7 +82,7 @@ export function EvidenceDialog({
 
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || changed) return;
     const form = new FormData(e.currentTarget);
     const decision: Decision = {
       action,
@@ -81,6 +91,7 @@ export function EvidenceDialog({
       revision: data.revision,
       attested: form.get("attested") === "on",
     };
+    if (item?.reading) decision.reading = item.reading.token;
     if (measured && item) {
       const refs = String(form.get("benefits") ?? "")
         .trim()
@@ -148,6 +159,26 @@ export function EvidenceDialog({
           {actions[action]}
           {item ? " · " + item.title : ""}
         </h2>
+        {item?.reading && !changed && (
+          <div className={s.tip}>
+            <b>{item.reading.origin}</b>
+            <p>
+              {item.reading.counted} of {item.reading.expected} records checked
+            </p>
+            {item.values &&
+              Object.entries(item.values).map(([k, v]) => (
+                <div className={s.between} key={k}>
+                  <span>{item.fields[k]}</span>
+                  <b>{v.toLocaleString("en-GB")}</b>
+                </div>
+              ))}
+            <p>
+              {dispute
+                ? "Choose what needs checking. This amount will be held for review."
+                : item.evidence}
+            </p>
+          </div>
+        )}
         {measured && item && (
           <>
             <p>{item.evidence}</p>
@@ -258,17 +289,35 @@ export function EvidenceDialog({
             </p>
           </div>
         )}
-        <label className={s.check}>
-          <input type="checkbox" required name="attested" disabled={saving} />
-          <span>{checks[action]}</span>
-        </label>
+        {changed ? (
+          <p role="alert" className={s.error}>
+            The source changed while this form was open. Close it and check the
+            new figures before continuing.
+          </p>
+        ) : (
+          !dispute && (
+            <label className={s.check}>
+              <input
+                type="checkbox"
+                required
+                name="attested"
+                disabled={saving}
+              />
+              <span>{checks[action]}</span>
+            </label>
+          )
+        )}
         {error && (
           <p className={s.error} role="alert">
             {error}
           </p>
         )}
         <div className={s.buttons}>
-          <button type="submit" className={s.primary} disabled={saving}>
+          <button
+            type="submit"
+            className={s.primary}
+            disabled={saving || changed}
+          >
             {saving ? "Saving…" : confirms[action]}
           </button>
           <button type="button" disabled={saving} onClick={dismiss}>
