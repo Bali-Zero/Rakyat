@@ -13,6 +13,8 @@ import {
 } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { PaymentProofs, type ProofRow } from "../_components/PaymentProofs";
+import { api } from "@/lib/api";
+import { PROOF_DONE } from "../_components/accountingMessages";
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
@@ -103,6 +105,98 @@ describe("proof files", () => {
     );
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(7));
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
+  });
+});
+
+describe("long lists keep the user's place", () => {
+  const stubFiles = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(["synthetic"]),
+      })),
+    );
+
+  it("keeps an older proof visible, with its Undo, right after it is attached", async () => {
+    stubFiles();
+    const newer = [1, 2, 3, 4, 5, 6].map((id) => row(id, { link: LINK }));
+    let toLink = [row(100, { has_file: false })];
+    let linked = newer;
+    get.mockImplementation(async (path: string) => {
+      if (path.includes("/invoices?"))
+        return [
+          {
+            id: 5,
+            number: "INV-SYN-1",
+            client: "Client A",
+            amount_idr: 1000000,
+            paid: true,
+            day: "2026-12-01",
+          },
+        ];
+      if (path.endsWith("/movement-span")) return [];
+      return path.endsWith("linked") ? linked : toLink;
+    });
+    vi.mocked(api.post).mockResolvedValue({});
+    render(<PaymentProofs />);
+    fireEvent.click(await screen.findByRole("button", { name: "Attach to…" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Attach to an invoice" }),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("Invoice number or client name"),
+      { target: { value: "INV-SYN" } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Search" }));
+    await within(dialog).findByText(/INV-SYN-1 · Client A/);
+    linked = [...newer, row(100, { has_file: false, version: 2, link: LINK })];
+    toLink = [];
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Attach to invoice INV-SYN-1",
+      }),
+    );
+    expect(await screen.findByText(PROOF_DONE)).toBeTruthy();
+    const mine = screen
+      .getByText("synthetic caption 100")
+      .closest('[data-testid="payment-proof"]');
+    expect(mine).toBeTruthy();
+    expect(
+      within(mine as HTMLElement).getByRole("button", { name: "Undo" }),
+    ).toBeTruthy();
+  });
+
+  it("moves focus to the first card Show more reveals, also when the button goes away", async () => {
+    stubFiles();
+    const rows = Array.from({ length: 27 }, (_, i) =>
+      row(i + 1, { link: LINK }),
+    );
+    get.mockImplementation(async (path: string) =>
+      path.endsWith("linked") ? rows : [],
+    );
+    render(<PaymentProofs />);
+    fireEvent.click(await screen.findByText("Attached"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("payment-proof")).toHaveLength(5),
+    );
+    const first = screen.getByRole("button", { name: "Show more (22 left)" });
+    first.focus();
+    fireEvent.click(first);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("payment-proof")).toHaveLength(25),
+    );
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6");
+    const last = screen.getByRole("button", { name: "Show more (2 left)" });
+    last.focus();
+    fireEvent.click(last);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("payment-proof")).toHaveLength(27),
+    );
+    expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("26");
   });
 });
 

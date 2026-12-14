@@ -89,7 +89,7 @@ function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) 
   // No actions = a read-only post (the other posts): no attach, no undo.
   const sides: Side[] = !actions ? [] : [...(link?.invoice ? [] : (["invoice"] as const)), ...(link?.transfer ? [] : (["bank_txn"] as const))];
   return (
-    <li className="flex gap-3 rounded-lg border bg-[var(--bz-card)] p-3" data-testid="payment-proof">
+    <li className="flex gap-3 rounded-lg border bg-[var(--bz-card)] p-3" data-testid="payment-proof" data-proof-id={row.id} tabIndex={-1}>
       <Thumb row={row} who={who} onOpen={() => setOpen(true)} />
       <div className="min-w-0 space-y-1 text-sm">
         <p className="font-semibold">{who}</p>
@@ -174,21 +174,50 @@ function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) 
   );
 }
 
-/** A read-only or attached list, five rows at first: each row fetches its file, so the rest waits for "Show more". */
-function ProofList({ rows, actions }: { rows: ProofRow[]; actions?: ProofActions }) {
+/**
+ * Five cards at first, twenty more per "Show more": each card fetches its file, so the rest waits.
+ * A proof in `pinned` (acted on in this mount) stays visible wherever it sits, so its Undo and its
+ * remaining attach action never fall behind the pagination. "Show more" moves focus to the first
+ * card it reveals, because the button itself goes away when the last cards appear.
+ */
+function usePaged(rows: ProofRow[], pinned: ReadonlySet<number>) {
   const [shown, setShown] = useState(PAGE);
+  const list = useRef<HTMLUListElement>(null);
+  const focusId = useRef<number | null>(null);
+  const visible = rows.filter((r, i) => i < shown || pinned.has(r.id));
+  const more = () => {
+    const seen = new Set(visible.map((r) => r.id));
+    focusId.current = rows.slice(shown).find((r) => !seen.has(r.id))?.id ?? null;
+    setShown((n) => n + 20);
+  };
+  useEffect(() => {
+    if (focusId.current === null) return;
+    list.current?.querySelector<HTMLElement>(`[data-proof-id="${focusId.current}"]`)?.focus();
+    focusId.current = null;
+  }, [shown]);
+  return { visible, hidden: rows.length - visible.length, list, more };
+}
+
+function ShowMore({ hidden, onClick, className }: { hidden: number; onClick: () => void; className: string }) {
+  if (hidden <= 0) return null;
+  return (
+    <Button variant="outline" size="sm" className={className} onClick={onClick}>
+      Show more ({hidden} left)
+    </Button>
+  );
+}
+
+/** A read-only or attached list. */
+function ProofList({ rows, actions, pinned }: { rows: ProofRow[]; actions?: ProofActions; pinned: ReadonlySet<number> }) {
+  const { visible, hidden, list, more } = usePaged(rows, pinned);
   return (
     <>
-      <ul className="mt-2 space-y-2">
-        {rows.slice(0, shown).map((r) => (
+      <ul ref={list} className="mt-2 space-y-2">
+        {visible.map((r) => (
           <ProofCard key={r.id} row={r} actions={actions} />
         ))}
       </ul>
-      {rows.length > shown && (
-        <Button variant="outline" size="sm" className="mt-2 max-sm:min-h-11" onClick={() => setShown((n) => n + 20)}>
-          Show more ({rows.length - shown} left)
-        </Button>
-      )}
+      <ShowMore hidden={hidden} onClick={more} className="mt-2 max-sm:min-h-11" />
     </>
   );
 }
@@ -217,12 +246,13 @@ function useProofs(state: "to_link" | "linked" | "other", wanted: boolean) {
 
 export function PaymentProofs() {
   const { load, reload } = useProofs("to_link", true);
-  const [shown, setShown] = useState(PAGE);
+  const [pinned, setPinned] = useState<ReadonlySet<number>>(new Set());
   const [attachedOpen, setAttachedOpen] = useState(false);
   const attached = useProofs("linked", attachedOpen);
   const [otherOpen, setOtherOpen] = useState(false);
   const other = useProofs("other", otherOpen);
   const rows = load.status === "ok" ? load.rows : [];
+  const paged = usePaged(rows, pinned);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -230,9 +260,10 @@ export function PaymentProofs() {
     await Promise.all([reload(), attachedOpen ? attached.reload() : Promise.resolve()]);
   };
   // One write at a time; a refused or stale attach re-reads both lists so the page shows what is true.
-  const write = async (path: string, body: Record<string, unknown>, done: string, opensAttached: boolean) => {
+  const write = async (id: number, path: string, body: Record<string, unknown>, done: string, opensAttached: boolean) => {
     if (working.current) return null;
     working.current = true;
+    setPinned((was) => new Set(was).add(id));
     setBusy(true);
     setNotice(null);
     try {
@@ -252,8 +283,8 @@ export function PaymentProofs() {
   };
   const actions: ProofActions = {
     busy,
-    attach: (row, target) => write(`${BASE}/${row.id}/link`, { ...target, version: row.version }, PROOF_DONE, true),
-    undo: (row, side) => write(`${BASE}/${row.id}/unlink`, { what: side, version: row.version }, PROOF_BACK, false),
+    attach: (row, target) => write(row.id, `${BASE}/${row.id}/link`, { ...target, version: row.version }, PROOF_DONE, true),
+    undo: (row, side) => write(row.id, `${BASE}/${row.id}/unlink`, { what: side, version: row.version }, PROOF_BACK, false),
   };
   return (
     <section className="mb-4 space-y-3" aria-label="Payment proofs" data-testid="payment-proofs">
@@ -275,16 +306,12 @@ export function PaymentProofs() {
       {load.status === "ok" && rows.length === 0 && (
         <p className="text-sm text-[var(--bz-text-2)]">No payment proofs are waiting.</p>
       )}
-      <ul className="space-y-2">
-        {rows.slice(0, shown).map((r) => (
+      <ul ref={paged.list} className="space-y-2">
+        {paged.visible.map((r) => (
           <ProofCard key={r.id} row={r} actions={actions} />
         ))}
       </ul>
-      {rows.length > shown && (
-        <Button variant="outline" size="sm" className="max-sm:min-h-11" onClick={() => setShown((n) => n + 20)}>
-          Show more ({rows.length - shown} left)
-        </Button>
-      )}
+      <ShowMore hidden={paged.hidden} onClick={paged.more} className="max-sm:min-h-11" />
       <details open={attachedOpen} onToggle={(e) => setAttachedOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold max-sm:min-h-11">Attached</summary>
         {attached.load.status === "loading" && <p className="text-sm text-[var(--bz-text-2)]">Getting the attached proofs…</p>}
@@ -292,7 +319,7 @@ export function PaymentProofs() {
         {attached.load.status === "ok" && attached.load.rows.length === 0 && (
           <p className="text-sm text-[var(--bz-text-2)]">No proof is attached yet.</p>
         )}
-        {attached.load.status === "ok" && <ProofList rows={attached.load.rows} actions={actions} />}
+        {attached.load.status === "ok" && <ProofList rows={attached.load.rows} actions={actions} pinned={pinned} />}
       </details>
       <details open={otherOpen} onToggle={(e) => setOtherOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold max-sm:min-h-11">
@@ -304,7 +331,7 @@ export function PaymentProofs() {
         {other.load.status === "ok" && other.load.rows.length === 0 && (
           <p className="text-sm text-[var(--bz-text-2)]">No other posts yet.</p>
         )}
-        {other.load.status === "ok" && <ProofList rows={other.load.rows} />}
+        {other.load.status === "ok" && <ProofList rows={other.load.rows} pinned={pinned} />}
       </details>
     </section>
   );
