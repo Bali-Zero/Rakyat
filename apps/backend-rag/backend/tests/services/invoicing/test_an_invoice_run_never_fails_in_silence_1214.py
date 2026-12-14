@@ -49,7 +49,19 @@ def _failure_buffer_root(monkeypatch, tmp_path):
     root = tmp_path / "failure-buffer"
     monkeypatch.setenv("INVOICE_RUN_FAILURE_JSONL_ROOT", str(root))
     monkeypatch.setattr(mine, "_failure_replay_lock", asyncio.Lock(), raising=False)
-    return root
+    resolved: list[str] = []
+    real_root = mine._failure_root
+
+    def recording_root() -> str:
+        value = real_root()
+        resolved.append(value)
+        return value
+
+    monkeypatch.setattr(mine, "_failure_root", recording_root)
+    yield root
+    # Guard: whatever a test did to the environment, every failure root it resolved is its own.
+    outside = [value for value in resolved if not value.startswith(str(tmp_path))]
+    assert outside == [], "a test resolved the failure root outside its tmp directory"
 
 
 def _pending_dir(root):
@@ -94,6 +106,10 @@ def _build(module, monkeypatch, *, real_generator: bool = False):
     monkeypatch.setattr(module, "ENTITIES", registry)
 
     conn = AsyncMock()
+    transaction = MagicMock()
+    transaction.__aenter__ = AsyncMock(return_value=None)
+    transaction.__aexit__ = AsyncMock(return_value=False)
+    conn.transaction = MagicMock(return_value=transaction)
     acquire = MagicMock()
     acquire.__aenter__ = AsyncMock(return_value=conn)
     acquire.__aexit__ = AsyncMock(return_value=False)
@@ -287,7 +303,13 @@ async def test_a_failure_after_the_client_mail_never_says_no_invoice_was_issued(
 async def test_a_failure_after_the_upsert_says_the_invoice_may_be_stored(monkeypatch) -> None:
     service, conn, _, _ = _build(mine, monkeypatch)
     _script(conn, practice=_practice(), client=client_data(), row=practice_row())
-    conn.fetchval = AsyncMock(side_effect=RuntimeError("document read failed"))
+
+    async def document_read_fails(sql, *args):
+        if "pg_advisory_xact_lock" in sql:  # the failure recorder's own lock still works
+            return None
+        raise RuntimeError("document read failed")
+
+    conn.fetchval = AsyncMock(side_effect=document_read_fails)
 
     result = await _run(service)(PRACTICE_ID, "agent@example.test")
 
@@ -782,6 +804,8 @@ async def test_a_failure_between_the_temp_write_and_the_replace_leaves_no_json_f
 ) -> None:
     service, conn = _failing_service(monkeypatch)
 
+    real_replace = os.replace
+
     def crash(src, dst):
         raise OSError("crash before the rename")
 
@@ -793,7 +817,7 @@ async def test_a_failure_between_the_temp_write_and_the_replace_leaves_no_json_f
     assert _pending_files(_failure_buffer_root) == []
     leftovers = list(_pending_dir(_failure_buffer_root).iterdir())
     assert len(leftovers) == 1 and leftovers[0].name.startswith(".tmp-")
-    monkeypatch.undo()
+    monkeypatch.setattr(mine.os, "replace", real_replace)  # undo only this test's own patch
     rows = _fake_activity_log(conn)
     await service._replay_pending_failures()
     assert rows == []
@@ -1042,3 +1066,196 @@ async def test_the_startup_entry_replays_a_pending_file_with_only_a_pool(
     assert len(rows) == 1 and rows[0][3] == mine._FAILURE_REPLAY_PERFORMED_BY
     assert _pending_files(_failure_buffer_root) == []
     assert len(_replayed_files(_failure_buffer_root)) == 1
+
+
+# ── round 2: per-file replay failures are logged (type and step only) ─────────────
+
+
+def _item_failed_records(caplog):
+    return [
+        r.context
+        for r in caplog.records
+        if getattr(r, "context", {}).get("event") == "invoice_run_failure_replay_item_failed"
+    ]
+
+
+async def _replay_with_healthy_tail(service, conn, root, bad_name, bad_bytes):
+    """One bad pending file sorted first, then a healthy one: the healthy one is still replayed."""
+    directory = _pending_dir(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / bad_name).write_bytes(bad_bytes)
+    healthy = "z" * 32
+    _put_pending(root, f"{healthy}.json", json.dumps(_entry(healthy, 7)))
+    rows = _fake_activity_log(conn)
+    await service._replay_pending_failures()
+    assert [r[1] for r in rows] == [7]
+    assert [p.name for p in _replayed_files(root)] == [f"{healthy}.json"]
+    assert bad_name in [p.name for p in _pending_files(root)]
+
+
+def _assert_one_item_line(caplog, step, exc_type, bad_name):
+    (context,) = _item_failed_records(caplog)
+    assert context["step"] == step and context["exception_type"] == exc_type
+    flat = json.dumps(context) + " ".join(r.getMessage() for r in caplog.records)
+    assert bad_name not in flat and "secret-text" not in flat  # a hash, never the name or text
+    assert set(context) == {"event", "step", "exception_type", "file_hash"}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_pending_file_logs_the_read_step(
+    monkeypatch, caplog, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    caplog.set_level(logging.ERROR)
+    await _replay_with_healthy_tail(
+        service, conn, _failure_buffer_root, "0-unreadable.json", b"\xff\xfe secret-text"
+    )
+    _assert_one_item_line(caplog, "read", "UnicodeDecodeError", "0-unreadable.json")
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_pending_file_logs_the_parse_step(
+    monkeypatch, caplog, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    caplog.set_level(logging.ERROR)
+    await _replay_with_healthy_tail(
+        service, conn, _failure_buffer_root, "0-bad.json", b"not json secret-text"
+    )
+    _assert_one_item_line(caplog, "parse", "JSONDecodeError", "0-bad.json")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_insert_logs_the_insert_step(
+    monkeypatch, caplog, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    caplog.set_level(logging.ERROR)
+    root = _failure_buffer_root
+    _put_pending(root, "0" * 32 + ".json", json.dumps(_entry("0" * 32, 1)))
+    healthy = "z" * 32
+    _put_pending(root, f"{healthy}.json", json.dumps(_entry(healthy, 7)))
+    rows = _fake_activity_log(conn)
+    inner = conn.execute.side_effect
+
+    async def first_refused(sql, *args):
+        if args[1] == 1:
+            raise RuntimeError("secret-text")
+        return await inner(sql, *args)
+
+    conn.execute = AsyncMock(side_effect=first_refused)
+
+    await service._replay_pending_failures()
+
+    _assert_one_item_line(caplog, "insert", "RuntimeError", "0" * 32 + ".json")
+    assert [r[1] for r in rows] == [7]
+    assert [p.name for p in _pending_files(root)] == ["0" * 32 + ".json"]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_move_logs_the_move_step(monkeypatch, caplog, _failure_buffer_root) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    caplog.set_level(logging.ERROR)
+    root = _failure_buffer_root
+    _put_pending(root, "0" * 32 + ".json", json.dumps(_entry("0" * 32, 1)))
+    healthy = "z" * 32
+    _put_pending(root, f"{healthy}.json", json.dumps(_entry(healthy, 7)))
+    rows = _fake_activity_log(conn)
+    real_move = mine._mark_failure_replayed
+
+    def first_move_refused(root_, name):
+        if name.startswith("0"):
+            raise OSError("secret-text")
+        return real_move(root_, name)
+
+    monkeypatch.setattr(mine, "_mark_failure_replayed", first_move_refused)
+
+    await service._replay_pending_failures()
+
+    _assert_one_item_line(caplog, "move", "OSError", "0" * 32 + ".json")
+    assert [p.name for p in _pending_files(root)] == ["0" * 32 + ".json"]
+    assert [p.name for p in _replayed_files(root)] == [f"{healthy}.json"]
+    assert sorted(r[1] for r in rows) == [1, 7]
+
+
+# ── round 2: the check and the insert are serialised across processes ─────────────
+
+_REAL_DSN = (
+    os.environ.get("GARUDA_L4_TEST_DSN")
+    or os.environ.get("INTAKE_TEST_DSN")
+    or "postgresql://nuzantara@localhost:54329/nuzantara_test"
+)
+
+
+@pytest.mark.asyncio
+async def test_the_lock_is_taken_before_the_check_and_both_run_in_one_transaction(
+    monkeypatch,
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    order: list[str] = []
+    conn.fetchval = AsyncMock(side_effect=lambda sql, *a: order.append(("lock", sql, a)))
+    conn.execute = AsyncMock(side_effect=lambda sql, *a: order.append(("insert", sql, a)))
+    conn.transaction.return_value.__aenter__.side_effect = lambda: order.append(("begin",))
+    conn.transaction.return_value.__aexit__.side_effect = lambda *a: order.append(("end",)) or False
+
+    await service._insert_failure_row(PRACTICE_ID, "agent@example.test", "d (run x)", "x")
+
+    assert [step[0] for step in order] == ["begin", "lock", "insert", "end"]
+    assert "pg_advisory_xact_lock(hashtextextended" in order[1][1]
+    assert order[1][2] == (mine._run_marker("x"), mine._FAILURE_RECORD_LOCK_SEED)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgres(
+    monkeypatch,
+) -> None:
+    """Real PostgreSQL, a scratch schema in an existing test database (no database created).
+
+    Eight statements of eight connections (the stand-in for eight processes, each with its own
+    asyncio lock) all insert the same run marker. Each is slowed between its NOT EXISTS check and
+    its insert by a sleep in the statement, so without the advisory lock they all see "absent".
+    """
+    schema = f"inv_run_lock_{os.getpid()}"
+    try:
+        admin = await asyncpg.connect(_REAL_DSN, timeout=3)
+    except (OSError, asyncpg.PostgresError, asyncio.TimeoutError) as exc:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"no test PostgreSQL reachable: {type(exc).__name__}")
+    try:
+        await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        await admin.execute(f'CREATE SCHEMA "{schema}"')
+        await admin.execute(
+            f'CREATE TABLE "{schema}".activity_log (id serial PRIMARY KEY, entity_type text,'
+            " entity_id integer, action text, performed_by text, description text)"
+        )
+        slowed = mine._FAILURE_INSERT_SQL.replace(
+            "WHERE NOT EXISTS (",
+            "WHERE (SELECT pg_sleep(0.3))::text IS NOT NULL AND NOT EXISTS (",
+        )
+        assert slowed != mine._FAILURE_INSERT_SQL
+        monkeypatch.setattr(mine, "_FAILURE_INSERT_SQL", slowed)
+        pool = await asyncpg.create_pool(
+            _REAL_DSN, min_size=8, max_size=8, server_settings={"search_path": schema}
+        )
+        try:
+            services = []
+            for _ in range(8):
+                service = mine.InvoiceAutomationService.__new__(mine.InvoiceAutomationService)
+                service.db_pool = pool
+                services.append(service)
+            run_id = "c" * 32
+            marker = mine._run_marker(run_id)
+            await asyncio.gather(
+                *(
+                    s._insert_failure_row(PRACTICE_ID, "agent@example.test", f"d {marker}", run_id)
+                    for s in services
+                )
+            )
+            count = await admin.fetchval(f'SELECT count(*) FROM "{schema}".activity_log')
+        finally:
+            await pool.close()
+        assert count == 1
+    finally:
+        await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        await admin.close()

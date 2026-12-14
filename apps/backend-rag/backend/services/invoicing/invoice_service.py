@@ -11,6 +11,7 @@ Orchestrates the complete invoice workflow:
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -243,6 +244,13 @@ WHERE NOT EXISTS (
 )
 """
 
+# Two processes (or two workers) can each see the run marker absent: NOT EXISTS alone is not
+# serialised. The check and the insert therefore run in ONE transaction on ONE connection, after
+# a transaction-scoped advisory lock keyed on the marker (released at commit or rollback); under
+# READ COMMITTED the insert that waited sees the other process's committed row.
+_FAILURE_RECORD_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended($1::text, $2::bigint))"
+_FAILURE_RECORD_LOCK_SEED = 0x1D2C0FA11  # module-own seed: shares no lock space with others
+
 # Recovery buffer for a run failure the database refused to take (ids and codes only), on the
 # api process's persistent volume (same root as services/observability/llm_cost_recorder.py).
 # One file per failure: written whole under a temp name, then renamed to ``<run_id>.json``, so a
@@ -323,22 +331,43 @@ def _write_failure_file(root: str, run_id: str, payload: str) -> None:
     _fsync_directory(pending)
 
 
-def _read_pending_failures(root: str) -> list[tuple[str, str]]:
+def _log_replay_item_failed(step: str, name: str, exc: BaseException) -> None:
+    """One line per failed pending file: step, exception TYPE, a hash of the basename. No text.
+
+    The basename is ``<run_id>.json`` (a uuid hex), ids only; it is hashed anyway so a stray
+    file name can never carry anything into a log.
+    """
+    logger.error(
+        "invoice_run_failure_replay_item_failed",
+        extra={
+            "context": {
+                "event": "invoice_run_failure_replay_item_failed",
+                "step": step,
+                "exception_type": type(exc).__name__,
+                "file_hash": hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:16],
+            }
+        },
+    )
+
+
+def _read_pending_failures(root: str) -> list[tuple[str, str | None]]:
     """``(name, text)`` of every pending record in name order; ``.tmp-*`` files are skipped."""
     pending = os.path.join(root, "pending")
     try:
         names = sorted(os.listdir(pending))
     except FileNotFoundError:
         return []
-    records: list[tuple[str, str]] = []
+    records: list[tuple[str, str | None]] = []
     for name in names:
         if name.startswith(_FAILURE_TEMP_PREFIX) or not name.endswith(".json"):
             continue
         try:
             with open(os.path.join(pending, name), encoding="utf-8") as handle:
                 records.append((name, handle.read()))
-        except (OSError, UnicodeDecodeError):
-            records.append((name, ""))  # unreadable: stays pending, fails to parse
+        except (OSError, UnicodeDecodeError) as exc:
+            # Unreadable: stays pending. ``None`` text tells the replay to log the read step.
+            records.append((name, None))
+            _log_replay_item_failed("read", name, exc)
     return records
 
 
@@ -782,16 +811,19 @@ class InvoiceAutomationService:
     async def _insert_failure_row(
         self, practice_id: int, performed_by: str, description: str, run_id: str
     ) -> None:
+        marker = _run_marker(run_id)
         async with self.db_pool.acquire() as conn:
-            await conn.execute(
-                _FAILURE_INSERT_SQL,
-                "practice",
-                practice_id,
-                "invoice_run_failed",
-                performed_by,
-                description,
-                _run_marker(run_id),
-            )
+            async with conn.transaction():
+                await conn.fetchval(_FAILURE_RECORD_LOCK_SQL, marker, _FAILURE_RECORD_LOCK_SEED)
+                await conn.execute(
+                    _FAILURE_INSERT_SQL,
+                    "practice",
+                    practice_id,
+                    "invoice_run_failed",
+                    performed_by,
+                    description,
+                    marker,
+                )
 
     @classmethod
     async def replay_pending_failures(cls, db_pool: Any) -> None:
@@ -814,6 +846,9 @@ class InvoiceAutomationService:
                 root = _failure_root()
                 records = await _thread_held_through_cancel(_read_pending_failures, root)
                 for name, text in records:
+                    if text is None:
+                        continue  # unreadable: the read step already logged it
+                    step = "parse"
                     try:
                         entry = json.loads(text)
                         replay_run_id = str(entry["run_id"])
@@ -826,16 +861,16 @@ class InvoiceAutomationService:
                             stored=bool(entry.get("invoice_may_be_persisted")),
                             run_id=replay_run_id,
                         )
-                    except (ValueError, KeyError, TypeError):
-                        continue
-                    try:
+                        step = "insert"
                         await self._insert_failure_row(
                             practice_id, _FAILURE_REPLAY_PERFORMED_BY, description, replay_run_id
                         )
+                        step = "move"
                         await _thread_held_through_cancel(_mark_failure_replayed, root, name)
                     except asyncio.CancelledError:
                         raise
-                    except Exception:
+                    except Exception as exc:
+                        _log_replay_item_failed(step, name, exc)
                         continue
         except asyncio.CancelledError:
             raise
