@@ -17,7 +17,7 @@ from collections import defaultdict
 from typing import Any
 
 from asyncpg import Pool
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
@@ -25,8 +25,9 @@ from backend.app.dependencies import (
     get_optional_database_pool,
     require_team_member,
 )
-from backend.services.integrations.whatsapp_service import whatsapp_service
 from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.integrations.wa_video_catalog import search_wa_video_clips
+from backend.services.integrations.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +74,19 @@ def _is_team_number(phone: str) -> bool:
 
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
+
+
+@router.get("/video-clips")
+async def search_whatsapp_video_clips(
+    q: str = Query(default="", max_length=120),
+    language: str | None = Query(default=None, pattern="^(en|id)$"),
+    series: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=10, ge=1, le=50),
+    current_user: dict = Depends(require_team_member),
+) -> dict[str, Any]:
+    """Search pre-vetted public WhatsApp quick-reply explainer clips (read-only)."""
+    _ = current_user
+    return search_wa_video_clips(q=q, language=language, series=series, limit=limit)
 
 
 @router.get("/conversations")
