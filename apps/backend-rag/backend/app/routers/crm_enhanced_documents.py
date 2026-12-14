@@ -1419,10 +1419,14 @@ async def upload_document_base64(
                         )
                         root_folder_id = ensure_result["root_folder_id"]
                     except Exception as e:
-                        logger.error("Failed to create root folder: %s", e)
+                        logger.error(
+                            "Failed to create root folder for client %s: %s",
+                            id_fact(client_id),
+                            error_word(e),
+                        )
                         raise HTTPException(
                             status_code=500,
-                            detail=f"Failed to create root folder: {e}",
+                            detail="Failed to create root folder",
                         ) from e
 
                 try:
@@ -1478,9 +1482,12 @@ async def upload_document_base64(
                         mime_type=data.mime_type,
                     )
                 except Exception as e:
-                    raise HTTPException(
-                        status_code=500, detail=f"Failed to upload to drive: {e}"
-                    ) from e
+                    logger.error(
+                        "Failed to upload to drive for client %s: %s",
+                        id_fact(client_id),
+                        error_word(e),
+                    )
+                    raise HTTPException(status_code=500, detail="Failed to upload to drive") from e
 
             # Create Document + optional Company Document atomically in ONE TX.
             subfolder_value_final = None
@@ -1880,8 +1887,8 @@ async def upload_document_base64(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Upload failed: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error("Upload failed for client %s: %s", id_fact(client_id), error_word(e))
+        raise HTTPException(status_code=500, detail="Upload failed") from e
 
 
 @router.post("/internal/clients/{client_id}/documents/upload", responses=_UPLOAD_CONFLICT)
