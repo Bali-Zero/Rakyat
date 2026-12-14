@@ -593,6 +593,19 @@ class IntelStagingService:
         archive_dir.mkdir(parents=True, exist_ok=True)
         archive_path = archive_dir / file_path.name
 
+        # Stamp the review decision time so analytics can count it; never
+        # overwrite a stamp an earlier writer already set.
+        stamp_field = {"approved": "approved_at", "rejected": "rejected_at"}.get(archive_type)
+        if stamp_field is not None:
+            try:
+                with open(file_path) as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and not data.get(stamp_field):
+                    data[stamp_field] = datetime.now(timezone.utc).isoformat()
+                    file_path.write_text(json.dumps(data, indent=2))
+            except Exception as e:
+                logger.warning("Failed to stamp %s on %s: %s", stamp_field, file_path, e)
+
         try:
             shutil.move(str(file_path), str(archive_path))
 

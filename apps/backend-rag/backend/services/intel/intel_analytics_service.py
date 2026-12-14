@@ -6,7 +6,9 @@ Handles analytics and metrics calculation for Intel articles.
 
 import json
 import logging
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from backend.app.core.constants import IntelConstants
@@ -14,6 +16,20 @@ from backend.app.metrics import intel_analytics_queries_total
 from backend.services.intel.intel_staging_service import IntelStagingService
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    """Parse an ISO 8601 timestamp; return None for missing/unparseable values.
+
+    A bad value (e.g. the scraper's literal "unknown" published_at) skips the
+    item instead of aborting the count.
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 class IntelAnalyticsService:
@@ -83,15 +99,13 @@ class IntelAnalyticsService:
                     try:
                         with open(file_path) as f:
                             data = json.load(f)
-                            ingested_at = data.get("ingested_at")
-                            if ingested_at:
-                                ingested_dt = datetime.fromisoformat(
-                                    ingested_at.replace("Z", "+00:00"),
-                                )
-                                if ingested_dt >= cutoff_date:
-                                    analytics["summary"]["total_approved"] += 1
-                                    analytics["type_breakdown"][archive_type]["approved"] += 1
-                                    analytics["type_breakdown"][archive_type]["processed"] += 1
+                            approved_dt = _parse_iso_datetime(
+                                data.get("approved_at") or data.get("ingested_at"),
+                            )
+                            if approved_dt and approved_dt >= cutoff_date:
+                                analytics["summary"]["total_approved"] += 1
+                                analytics["type_breakdown"][archive_type]["approved"] += 1
+                                analytics["type_breakdown"][archive_type]["processed"] += 1
                     except Exception as e:
                         logger.warning("Failed to process approved file %s: %s", file_path, e)
                         continue
@@ -103,38 +117,38 @@ class IntelAnalyticsService:
                     try:
                         with open(file_path) as f:
                             data = json.load(f)
-                            rejected_at = data.get("rejected_at") or data.get("ingested_at")
-                            if rejected_at:
-                                rejected_dt = datetime.fromisoformat(
-                                    rejected_at.replace("Z", "+00:00"),
-                                )
-                                if rejected_dt >= cutoff_date:
-                                    analytics["summary"]["total_rejected"] += 1
-                                    analytics["type_breakdown"][archive_type]["rejected"] += 1
-                                    analytics["type_breakdown"][archive_type]["processed"] += 1
+                            rejected_dt = _parse_iso_datetime(
+                                data.get("rejected_at") or data.get("ingested_at"),
+                            )
+                            if rejected_dt and rejected_dt >= cutoff_date:
+                                analytics["summary"]["total_rejected"] += 1
+                                analytics["type_breakdown"][archive_type]["rejected"] += 1
+                                analytics["type_breakdown"][archive_type]["processed"] += 1
                     except Exception as e:
                         logger.warning("Failed to process rejected file %s: %s", file_path, e)
                         continue
 
+            # Pending queue composition (same rule as the frontend
+            # detection-kind helper: only an exact "UPDATED" is an update).
+            for file_path in staging_dir.glob("*.json"):
+                try:
+                    with open(file_path) as f:
+                        data = json.load(f)
+                        if data.get("status") == "published":
+                            continue
+                        kind = "UPDATED" if data.get("detection_type") == "UPDATED" else "NEW"
+                        analytics["detection_type_breakdown"][kind] += 1
+                except Exception as e:
+                    logger.warning("Failed to process staging file %s: %s", file_path, e)
+                    continue
+
             # Count published (news only)
             if archive_type == "news":
-                published_dir = staging_dir / "archived" / "published"
-                if published_dir.exists():
-                    for file_path in published_dir.glob("*.json"):
-                        try:
-                            with open(file_path) as f:
-                                data = json.load(f)
-                                published_at = data.get("published_at")
-                                if published_at:
-                                    published_dt = datetime.fromisoformat(
-                                        published_at.replace("Z", "+00:00"),
-                                    )
-                                    if published_dt >= cutoff_date:
-                                        analytics["summary"]["total_published"] += 1
-                                        analytics["type_breakdown"]["news"]["published"] += 1
-                        except Exception as e:
-                            logger.warning("Failed to process published file %s: %s", file_path, e)
-                            continue
+                for _file_path, data in self._iter_published_items(staging_dir):
+                    published_dt = _parse_iso_datetime(data.get("published_at"))
+                    if published_dt and published_dt >= cutoff_date:
+                        analytics["summary"]["total_published"] += 1
+                        analytics["type_breakdown"]["news"]["published"] += 1
 
         analytics["summary"]["total_processed"] = (
             analytics["summary"]["total_approved"] + analytics["summary"]["total_rejected"]
@@ -164,6 +178,32 @@ class IntelAnalyticsService:
         )
 
         return analytics
+
+    def _iter_published_items(
+        self,
+        staging_dir: Path,
+    ) -> Iterator[tuple[Path, dict[str, Any]]]:
+        """Yield (path, data) for published news items.
+
+        Covers both legacy archived/published files and current items, which
+        stay in the staging root with status "published" after the publish
+        confirmation. Items still publication_pending are not published.
+        """
+        candidates = []
+        published_dir = staging_dir / "archived" / "published"
+        if published_dir.exists():
+            candidates.extend(published_dir.glob("*.json"))
+        candidates.extend(staging_dir.glob("*.json"))
+        for file_path in candidates:
+            try:
+                with open(file_path) as f:
+                    data = json.load(f)
+            except Exception as e:
+                logger.warning("Failed to process published file %s: %s", file_path, e)
+                continue
+            if published_dir not in file_path.parents and data.get("status") != "published":
+                continue
+            yield file_path, data
 
     def _generate_daily_trends(self, days: int) -> list[dict[str, Any]]:
         """
@@ -200,17 +240,17 @@ class IntelAnalyticsService:
                             try:
                                 with open(file_path) as f:
                                     data = json.load(f)
-                                    item_date = data.get("ingested_at") or data.get("rejected_at")
-                                    if item_date:
-                                        item_dt = datetime.fromisoformat(
-                                            item_date.replace("Z", "+00:00"),
-                                        )
-                                        if item_dt.strftime("%Y-%m-%d") == date_str:
-                                            daily["processed"] += 1
-                                            if status == "approved":
-                                                daily["approved"] += 1
-                                            else:
-                                                daily["rejected"] += 1
+                                    item_dt = _parse_iso_datetime(
+                                        data.get("approved_at")
+                                        or data.get("rejected_at")
+                                        or data.get("ingested_at"),
+                                    )
+                                    if item_dt and item_dt.strftime("%Y-%m-%d") == date_str:
+                                        daily["processed"] += 1
+                                        if status == "approved":
+                                            daily["approved"] += 1
+                                        else:
+                                            daily["rejected"] += 1
                             except Exception as e:
                                 logger.warning(
                                     "Failed to process daily trend file %s: %s",
@@ -221,26 +261,10 @@ class IntelAnalyticsService:
 
                 # Published (news only)
                 if archive_type == "news":
-                    published_dir = staging_dir / "archived" / "published"
-                    if published_dir.exists():
-                        for file_path in published_dir.glob("*.json"):
-                            try:
-                                with open(file_path) as f:
-                                    data = json.load(f)
-                                    published_at = data.get("published_at")
-                                    if published_at:
-                                        published_dt = datetime.fromisoformat(
-                                            published_at.replace("Z", "+00:00"),
-                                        )
-                                        if published_dt.strftime("%Y-%m-%d") == date_str:
-                                            daily["published"] += 1
-                            except Exception as e:
-                                logger.warning(
-                                    "Failed to process daily published file %s: %s",
-                                    file_path,
-                                    e,
-                                )
-                                continue
+                    for _file_path, data in self._iter_published_items(staging_dir):
+                        published_dt = _parse_iso_datetime(data.get("published_at"))
+                        if published_dt and published_dt.strftime("%Y-%m-%d") == date_str:
+                            daily["published"] += 1
 
             daily_trends.append(daily)
 

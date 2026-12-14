@@ -434,6 +434,40 @@ def test_archive_item_raises_for_missing_item(tmp_path: Path) -> None:
         service.archive_item("visa", "missing", "rejected")
 
 
+def test_archive_item_stamps_approved_at(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.save_staging_item("news", "news-1", {"title": "To approve"})
+
+    archive_path = service.archive_item("news", "news-1", "approved")
+
+    data = json.loads(archive_path.read_text())
+    stamped = datetime.fromisoformat(data["approved_at"].replace("Z", "+00:00"))
+    assert datetime.now(timezone.utc) - stamped < timedelta(minutes=1)
+    assert "rejected_at" not in data
+
+
+def test_archive_item_stamps_rejected_at(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.save_staging_item("visa", "visa-1", {"title": "To reject"})
+
+    archive_path = service.archive_item("visa", "visa-1", "rejected")
+
+    data = json.loads(archive_path.read_text())
+    stamped = datetime.fromisoformat(data["rejected_at"].replace("Z", "+00:00"))
+    assert datetime.now(timezone.utc) - stamped < timedelta(minutes=1)
+    assert "approved_at" not in data
+
+
+def test_archive_item_keeps_existing_decision_stamp(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    original = "2026-01-01T00:00:00+00:00"
+    service.save_staging_item("news", "news-1", {"title": "To approve", "approved_at": original})
+
+    archive_path = service.archive_item("news", "news-1", "approved")
+
+    assert json.loads(archive_path.read_text())["approved_at"] == original
+
+
 def test_backfill_enrichment_if_absent_writes_when_empty(tmp_path: Path) -> None:
     service = _service(tmp_path)
     service.save_staging_item("news", "news-1", {"source_url": "https://x", "enrichment": {}})
