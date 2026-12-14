@@ -189,3 +189,53 @@ async def test_unbound_later_itk_blocks_comparison_even_without_extracted_kind(d
     answer = await read(full=True)
     assert answer["document_conflicts"] == []
     assert answer["undated_permits"] == []
+
+
+@pytest.mark.parametrize(
+    "label,recognized",
+    [
+        ("ITK 180 Days (Arrival)", True),
+        (" itk 09-06-2032 ", True),
+        ("ITK 30 DAYS (arrival)", True),
+        ("ITK  02-10-2031", True),
+        ("ITK application receipt", False),
+        ("ITK 180 Days (Arrival) copy", False),
+        ("ITK 09-06-2032 invoice", False),
+        ("ITK-X", False),
+        ("NOT ITK", False),
+        ("ITK", True),
+    ],
+)
+async def test_unread_permit_label_has_one_effect_in_both_lists(dossier, label, recognized):
+    conn, read, today = dossier
+    await conn.execute(
+        """
+        INSERT INTO documents(id,client_id,document_category,document_type,
+                              status,practice_id,file_id,ocr_status)
+        VALUES (3,1,'immigration',$1,'active',1,'pending-file','pending')
+        """,
+        label,
+    )
+    report = await read(full=True)
+    assert bool(report["document_conflicts"]) is not recognized
+    assert report["undated_permits"] == (
+        [{"client_id": 1, "client_name": "Synthetic Holder", "document_id": 3, "added_on": today}]
+        if recognized
+        else []
+    )
+
+
+@pytest.mark.parametrize("label", ["ITK 180 Days (Arrival)", "ITK 09-06-2032"])
+async def test_decorated_family_permit_cannot_change_primary_review(dossier, label):
+    conn, read, _ = dossier
+    await conn.execute(
+        """
+        INSERT INTO documents(id,client_id,document_category,document_type,
+                              status,practice_id,file_id,ocr_status,family_member_id)
+        VALUES (3,1,'immigration',$1,'active',1,'family-file','pending',7)
+        """,
+        label,
+    )
+    report = await read(full=True)
+    assert report["document_conflicts"]
+    assert report["undated_permits"] == []

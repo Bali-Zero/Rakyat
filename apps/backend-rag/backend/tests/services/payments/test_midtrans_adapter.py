@@ -332,6 +332,17 @@ def test_capture_and_settlement_share_one_charge_event_id():
     assert capture.provider_event_id == settlement.provider_event_id
 
 
+def test_deny_is_a_retryable_attempt_but_expire_cancel_failure_are_not():
+    provider = _provider()
+    flags = {}
+    for status, code in (("deny", "202"), ("cancel", "202"), ("expire", "407"), ("failure", "202")):
+        body = _sign(_body(status_code=code, transaction_status=status))
+        event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+        assert isinstance(event, NormalizedFailureEvent)
+        flags[status] = event.attempt_only_while_checkout_open
+    assert flags == {"deny": True, "cancel": False, "expire": False, "failure": False}
+
+
 def test_cancel_parses_to_failure():
     provider = _provider()
     body = _sign(_body(status_code="202", transaction_status="cancel"))
@@ -433,3 +444,69 @@ async def test_verify_failure_event_accepts_authoritative_failure():
     body = _sign(_body(status_code="407", transaction_status="expire"))
     event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
     assert await provider.verify_failure_event(event) is event
+
+
+def _authoritative(status: str, transaction_id: str = "txn_test_1"):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"transaction_status": status, "transaction_id": transaction_id, "gross_amount": "790000.00"},
+        )
+
+    return _provider(handler)
+
+
+def _failure_from_body(provider, status: str, code: str = "202"):
+    body = _sign(_body(status_code=code, transaction_status=status))
+    event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+    assert isinstance(event, NormalizedFailureEvent)
+    return event
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_authoritative_deny_overrides_body_cancel():
+    # Unsigned body says cancel (terminal), Status API says deny: the
+    # attempt is retryable, so the flag must follow the authoritative class.
+    provider = _authoritative("deny")
+    event = _failure_from_body(provider, "cancel")
+    assert event.attempt_only_while_checkout_open is False
+    verified = await provider.verify_failure_event(event)
+    assert verified.attempt_only_while_checkout_open is True
+    assert verified.failure.outcome.name == "DECLINED_BY_ISSUER"
+    assert verified.provider_event_id == "txn_test_1:deny:202"
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_authoritative_cancel_overrides_body_deny():
+    # Unsigned body says deny (retryable), Status API says cancel: the
+    # checkout is over, so the flag must NOT keep the order awaiting.
+    provider = _authoritative("cancel")
+    event = _failure_from_body(provider, "deny")
+    assert event.attempt_only_while_checkout_open is True
+    verified = await provider.verify_failure_event(event)
+    assert verified.attempt_only_while_checkout_open is False
+    assert verified.failure.outcome.name == "EXPIRED"
+    assert verified.provider_event_id == "txn_test_1:cancel:202"
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_reclassified_identity_dedupes_with_genuine_delivery():
+    # A forged-class body and the genuine delivery of the authoritative
+    # status must land on ONE inbox identity.
+    provider = _authoritative("deny")
+    forged = await provider.verify_failure_event(_failure_from_body(provider, "cancel"))
+    genuine = await provider.verify_failure_event(_failure_from_body(provider, "deny"))
+    assert forged.provider_event_id == genuine.provider_event_id
+    # a duplicate delivery of the same forged body is stable too
+    again = await provider.verify_failure_event(_failure_from_body(provider, "cancel"))
+    assert again.provider_event_id == forged.provider_event_id
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_carry():
+    # signed code 407 only pairs with expire; a Status API cancel there
+    # is incoherent: quarantine, never act.
+    provider = _authoritative("cancel")
+    event = _failure_from_body(provider, "expire", code="407")
+    with pytest.raises(WebhookUnparseable, match="incoherent"):
+        await provider.verify_failure_event(event)
