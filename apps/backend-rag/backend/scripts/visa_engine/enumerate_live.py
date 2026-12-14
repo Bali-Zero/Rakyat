@@ -100,6 +100,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import stat
 import sys
@@ -144,6 +145,11 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 #: W1 -- consecutive-harness-red circuit breaker default. 401/403 have their
 #: own always-immediate rule and never consult this constant.
 DEFAULT_MAX_CONSECUTIVE_HARNESS_REDS = 3
+
+#: Bound on a server-supplied Retry-After value: a hostile or garbage header
+#: must never stall a live run for more than two minutes, and a negative value
+#: must never skip the wait.
+_RETRY_AFTER_MAX_SECONDS = 120.0
 
 #: W4 -- the two /health GETs (start + end) are outside --max-requests by
 #: design; declared here once so --dry-run and the report header read the
@@ -566,9 +572,12 @@ def _retry_after_seconds(response: httpx.Response, default: float) -> float:
     if not value:
         return default
     try:
-        return float(value)
+        seconds = float(value)
     except ValueError:
         return default
+    if not math.isfinite(seconds):
+        return default
+    return max(0.0, min(seconds, _RETRY_AFTER_MAX_SECONDS))
 
 
 async def run_walk(
