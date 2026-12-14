@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import * as partnersApi from "@/lib/api/partners/partners";
+import { commissionValueError } from "@/lib/api/partners/commission-value";
 import type {
   CreatePartnerBody,
   TaxWithholdingCategory,
@@ -204,7 +205,17 @@ export default function NewPartnerPage() {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email))
       errors.email = "Invalid email address";
     if (!form.pdp_consent) errors.pdp_consent = "PDP consent is required";
+    // The commission the operator typed is the commission that is saved: an
+    // out-of-range or emptied value is refused here, never sent (the backend
+    // would default an omitted value to 10).
+    const commissionProblem = commissionValueError(
+      form.default_commission_type,
+      form.default_commission_value,
+    );
+    if (commissionProblem)
+      errors.default_commission_value = commissionProblem;
     setFieldErrors(errors);
+    if (commissionProblem) setActiveSection("commission");
     return Object.keys(errors).length === 0;
   };
 
@@ -527,6 +538,7 @@ export default function NewPartnerPage() {
                         ? "e.g. 10"
                         : "e.g. 500000"
                     }
+                    error={fieldErrors.default_commission_value}
                   />
                 </FieldGroup>
               </div>
