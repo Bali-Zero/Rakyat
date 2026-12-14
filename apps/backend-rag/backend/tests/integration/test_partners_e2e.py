@@ -31,6 +31,13 @@ from backend.services.crm.partners.events import handle_practice_status_changed
 from backend.services.crm.partners.service import PartnersService
 
 
+@pytest.fixture(autouse=True)
+def _mail_configured(monkeypatch):
+    """flush_outbox checks the mail config first; the send itself is mocked."""
+    monkeypatch.setenv("NOTIFICATIONS_ENDPOINT", "http://mail.test/send-email")
+    monkeypatch.setenv("NOTIFICATIONS_X_API_KEY", "zz-test")
+
+
 @pytest.mark.asyncio
 async def test_full_flow_process_to_paid_email(
     db_conn,
