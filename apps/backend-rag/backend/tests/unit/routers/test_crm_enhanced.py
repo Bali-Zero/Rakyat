@@ -763,6 +763,67 @@ class TestUpdateClientProfile:
         mock_db_conn.execute.assert_not_awaited()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("invalid_dob", "match"),
+        [
+            ("2015-06-01", "MINORE"),
+            ("2200-01-01", "MINORE"),
+            ("9999-12-31", "MINORE|0001-01-01 or 9999-12-31"),
+            ("0001-01-01", "0001-01-01 or 9999-12-31"),
+        ],
+    )
+    async def test_update_invalid_birth_date_rejected_without_update(
+        self,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        admin_user: dict,
+        invalid_dob: str,
+        match: str,
+    ) -> None:
+        """Minors, future dates and asyncpg infinity sentinels fail model validation (422)."""
+        from pydantic import ValidationError
+
+        from backend.app.routers.crm_enhanced import ClientProfileUpdate, update_client_profile
+
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch("backend.app.routers.crm_enhanced.invalidate_cache", new=AsyncMock()),
+            pytest.raises(ValidationError, match=match),
+        ):
+            data = ClientProfileUpdate(date_of_birth=invalid_dob)
+            await update_client_profile(
+                client_id=42,
+                data=data,
+                pool=mock_db_pool,
+                current_user=admin_user,
+            )
+
+        mock_db_conn.execute.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_update_adult_birth_date_still_binds_date(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_enhanced import ClientProfileUpdate, update_client_profile
+
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch("backend.app.routers.crm_enhanced.invalidate_cache", new=AsyncMock()),
+        ):
+            result = await update_client_profile(
+                client_id=42,
+                data=ClientProfileUpdate(date_of_birth="1990-05-01"),
+                pool=mock_db_pool,
+                current_user=admin_user,
+            )
+
+        assert result["success"] is True
+        mock_db_conn.execute.assert_awaited_once()
+        assert mock_db_conn.execute.await_args.args[1:] == (date(1990, 5, 1), 42)
+
+    @pytest.mark.asyncio
     async def test_update_no_fields(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
     ) -> None:
@@ -1153,7 +1214,10 @@ class TestGeminiOcrPIIGate:
 
         drive = AsyncMock()
         drive.get_file_metadata.return_value = {
-            "id": "file-1", "size": "5", "trashed": False, "mimeType": "image/jpeg",
+            "id": "file-1",
+            "size": "5",
+            "trashed": False,
+            "mimeType": "image/jpeg",
         }
         drive.download_file_content.return_value = b"image"
         job = {"client_id": 42, "file_id": "file-1", "full_name": "Example"}
@@ -1161,7 +1225,10 @@ class TestGeminiOcrPIIGate:
             patch.object(processing.jobs, "claim", AsyncMock(return_value=job)),
             patch.object(processing, "ServiceAccountDriveService", return_value=drive),
             patch.object(processing, "_image_for_vision", return_value=(b"image", "image/jpeg")),
-            patch("backend.app.routers.documents_proxy.assert_drive_file_belongs_to_client", AsyncMock()),
+            patch(
+                "backend.app.routers.documents_proxy.assert_drive_file_belongs_to_client",
+                AsyncMock(),
+            ),
             patch("backend.llm.ollama_client.is_ollama_available", AsyncMock(return_value=False)),
             patch.object(processing.jobs, "finish", AsyncMock(return_value="deferred")) as finish,
         ):

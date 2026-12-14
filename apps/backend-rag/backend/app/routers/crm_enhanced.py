@@ -11,7 +11,7 @@ Provides endpoints for:
 import asyncio
 import logging
 import re as regex
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 import asyncpg
@@ -199,9 +199,13 @@ async def _gemini_ocr(image_data: bytes, mime_type: str, prompt: str) -> str:
                         f"OCR via Ollama {_OLLAMA_VISION_MODEL} (local): {len(content)} chars",
                     )
                     return content
-                logger.warning("Ollama vision returned empty; cloud OCR fallback is permanently disabled")
+                logger.warning(
+                    "Ollama vision returned empty; cloud OCR fallback is permanently disabled"
+                )
     except Exception as _e:
-        logger.warning("Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__)
+        logger.warning(
+            "Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__
+        )
 
     # Cloud Gemini OCR is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56):
     # record the degradation and raise so the caller falls back to manual handling.
@@ -984,6 +988,29 @@ class ClientProfileUpdate(BaseModel):
     @classmethod
     def validate_document_date(cls, value: str | None) -> str | None:
         return _validate_document_date_string(value)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_not_minor(cls, v: str | None) -> str | None:
+        """Block standalone profiles for minors and asyncpg date-infinity sentinels."""
+        if not v:
+            return v
+        try:
+            dob = datetime.strptime(v, "%Y-%m-%d").date()
+            if dob in (date.min, date.max):
+                raise ValueError("date_of_birth cannot be 0001-01-01 or 9999-12-31")
+            today = datetime.now(tz=timezone.utc).date()
+            age = (today - dob).days // 365
+            if age < 18:
+                raise ValueError(
+                    f"MINORE ({age} anni): i clienti under 18 non possono avere profilo singolo. "
+                    "Collegare al profilo del genitore tramite family members.",
+                )
+        except ValueError as e:
+            if "MINORE" in str(e) or "0001-01-01 or 9999-12-31" in str(e):
+                raise
+            # Invalid date format — handled elsewhere
+        return v
 
 
 # ============================================
