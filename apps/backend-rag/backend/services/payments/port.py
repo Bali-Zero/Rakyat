@@ -61,6 +61,12 @@ class NormalizedFailureEvent:
     provider_event_id: str
     provider_session_id: str
     failure: MappedFailure
+    # True when the provider reports a refused ATTEMPT while the checkout
+    # session itself stays payable (Midtrans `deny`: the buyer may retry
+    # with another card inside the same Snap session). The repository then
+    # keeps the order `awaiting_payment` until the recorded checkout
+    # window is over. Default False: every other failure is terminal.
+    attempt_only_while_checkout_open: bool = False
 
 
 @dataclass(frozen=True, slots=True)

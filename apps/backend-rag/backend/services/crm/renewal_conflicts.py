@@ -9,6 +9,10 @@ from backend.app.deps.crm_access import get_crm_user_filter
 from backend.app.deps.process_access import assignment_clause
 from backend.app.utils.client_pools import ensure_client_pools_validated
 
+# Filing labels only. Neither the duration nor the date in the label is
+# evidence of a stay deadline. Unread documents always require inspection.
+_ITK_LABEL = r"^ITK( +([0-9]{1,3} +DAYS +[(]ARRIVAL[)]|[0-9]{2}-[0-9]{2}-[0-9]{4}))?$"
+
 
 async def renewal_document_checks(
     conn: asyncpg.Connection,
@@ -21,7 +25,7 @@ async def renewal_document_checks(
     if owners == []:
         return [], []
     await ensure_client_pools_validated(conn)
-    params: list[Any] = [today, through]
+    params: list[Any] = [today, through, _ITK_LABEL]
     practice_scope = assignment_clause(owners, params)
     client_scope = assignment_clause(get_crm_user_filter(user), params, "c.assigned_to")
     # A document without a practice still needs a visible, completed immigration
@@ -38,12 +42,12 @@ async def renewal_document_checks(
             SELECT c.id AS client_id, c.full_name, c.visa_expiry_date AS profile_date,
                    d.id, d.issue_date, d.expiry_date, d.file_id, d.content_hash,
                    (d.created_at AT TIME ZONE 'Asia/Makassar')::date AS added_on,
-                   (d.practice_id IS NOT NULL AND lower(btrim(d.document_type)) = 'itk'
+                   (d.practice_id IS NOT NULL AND is_itk
                     AND nullif(btrim(d.file_id), '') IS NOT NULL
                     AND d.ocr_status = 'pending' AND d.ocr_extracted_data IS NULL
                     AND d.expiry_date IS NULL) AS undated,
                    upper(btrim(raw->>'visa_type')) AS kind,
-                   upper(btrim(d.document_type)) AS filed_type,
+                   is_itk, upper(btrim(d.document_type)) AS filed_type,
                    (c.status = 'active' AND d.ocr_status = 'completed'
                     AND nullif(btrim(d.file_id), '') IS NOT NULL
                     AND d.ocr_extracted_data->>'file_id' = d.file_id
@@ -57,7 +61,10 @@ async def renewal_document_checks(
                          OR upper(btrim(raw->>'passport_number')) = upper(btrim(c.passport_number)))
                    ) AS consistent
             FROM clients c JOIN documents d ON d.client_id = c.id
-            CROSS JOIN LATERAL (SELECT d.ocr_extracted_data->'raw_response' AS raw) evidence
+            CROSS JOIN LATERAL (
+                SELECT d.ocr_extracted_data->'raw_response' AS raw,
+                       upper(btrim(d.document_type)) ~ $3::text AS is_itk
+            ) evidence
             WHERE c.deleted_at IS NULL AND c.status IN ('active','lead','prospect')
               AND nullif(btrim(c.full_name), '') IS NOT NULL
               AND d.document_category = 'immigration' AND d.family_member_id IS NULL
@@ -80,7 +87,7 @@ async def renewal_document_checks(
             SELECT 1 FROM docs other WHERE other.client_id = s.client_id
               AND other.id NOT IN (s.id, v.id)
               AND ((other.kind = 'VISIT VISA' AND other.expiry_date = s.profile_date)
-                   OR (other.filed_type IN ('ITK','ITAS','KITAS','ITAP','KITAP')
+                   OR ((other.is_itk OR other.filed_type IN ('ITAS','KITAS','ITAP','KITAP'))
                        AND coalesce(other.issue_date, other.added_on) >= s.issue_date)
                    OR ((other.kind LIKE '%STAY PERMIT%' OR other.kind IN ('KITAS','ITAS','ITAP','KITAP'))
                        AND (other.issue_date IS NULL OR other.issue_date >= s.issue_date)))
