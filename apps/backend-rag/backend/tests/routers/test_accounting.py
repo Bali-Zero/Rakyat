@@ -491,7 +491,7 @@ class TestExportSheet:
             client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
             return client.post("/api/crm/accounting/export-sheet")
 
-    def test_clears_the_whole_tab_then_writes_from_a1(
+    def test_clears_only_the_export_columns_then_writes_from_a1(
         self, mock_db_pool, asya_user, monkeypatch
     ) -> None:
         calls: list[tuple] = []
@@ -507,16 +507,41 @@ class TestExportSheet:
 
         resp = self._run_export(
             mock_db_pool, asya_user, monkeypatch,
-            AsyncMock(return_value=[{"client_name": "Dina B"}]), FakeSheets, tab="Weekly Cashout",
+            AsyncMock(return_value=[{"client_name": "Placeholder Client A"}]), FakeSheets, tab="Weekly Cashout",
         )
         assert resp.status_code == 200
         assert calls == [
-            ("clear", "sheet-abc-123", "'Weekly Cashout'"),
+            ("clear", "sheet-abc-123", "'Weekly Cashout'!A:J"),
             ("write", "sheet-abc-123", "'Weekly Cashout'!A1"),
         ]
         body = resp.json()
         assert set(body) >= {"spreadsheet_id", "rows_exported", "updated_cells", "range"}
         assert body["range"] == "'Weekly Cashout'!A1"
+
+    def test_a_tab_name_with_a_single_quote_is_quoted_in_the_clear_range_too(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        calls: list[tuple] = []
+
+        class FakeSheets:
+            async def clear_range(self, spreadsheet_id, range_):
+                calls.append(("clear", range_))
+                return {}
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                calls.append(("write", range_))
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "Placeholder Client B"}]), FakeSheets,
+            tab="Cash's Out",
+        )
+        assert resp.status_code == 200
+        assert calls == [
+            ("clear", "'Cash''s Out'!A:J"),
+            ("write", "'Cash''s Out'!A1"),
+        ]
 
     def test_a_clear_failure_is_a_502_and_nothing_is_written(
         self, mock_db_pool, asya_user, monkeypatch

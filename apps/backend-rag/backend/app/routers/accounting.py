@@ -1549,9 +1549,18 @@ def _export_range() -> str:
     return f"'{safe}'!A1"
 
 
-def _export_tab(export_range: str) -> str:
-    """The whole tab in A1 notation: the quoted tab name, no cell part."""
-    return export_range.rsplit("!", 1)[0]
+def _export_clear_range(export_range: str) -> str:
+    """The export's own columns over every row: `'<tab>'!A:<last>`.
+
+    The last column is the one of the final EXPORT_HEADERS entry, so cells the
+    export never writes (columns past it, a totals row off to the side) are not
+    cleared with it.
+    """
+    n = len(cashout_service.EXPORT_HEADERS)
+    if not 1 <= n <= 26:
+        raise ValueError(f"export has {n} columns; the clear range supports 1..26")
+    last = chr(ord("A") + n - 1)
+    return f"{export_range.rsplit('!', 1)[0]}!A:{last}"
 
 
 # One page of the export read, and the most rows one export will carry. Past the cap the
@@ -1572,9 +1581,11 @@ async def export_to_sheet(
     pre-created+shared by Zero; we write into it via the existing SheetsService.
 
     Every row of the selection is exported (read page by page). The tab is
-    cleared before the new matrix is written from A1, so a shorter export never
-    leaves the previous export's rows below it. A write failure AFTER the clear
-    leaves the tab empty until the next Export (the data lives in the database).
+    cleared over the export's own columns (A through the last header, every row)
+    before the new matrix is written from A1, so a shorter export never leaves
+    the previous export's rows below it; cells outside those columns are kept.
+    A write failure AFTER the clear leaves the tab empty until the next Export
+    (the data lives in the database).
     """
     _require_accounting_access(current_user)
 
@@ -1617,7 +1628,7 @@ async def export_to_sheet(
         from backend.services.integrations.sheets_service import SheetsService
 
         svc = SheetsService()
-        await svc.clear_range(spreadsheet_id, _export_tab(export_range))
+        await svc.clear_range(spreadsheet_id, _export_clear_range(export_range))
         result = await svc.write_range(spreadsheet_id, export_range, values)
     except FileNotFoundError as exc:
         # SA credentials not present in this environment.

@@ -238,7 +238,7 @@ class TestExportRows:
         row = {
             "movement_date": "2026-06-25",
             "week_label": "2026-W26",
-            "client_name": "Pugu B",
+            "client_name": "Placeholder Client B",
             "category": "KITAS",
             "pnbp_idr": 1_000_000,
             "urgent_idr": 200_000,
@@ -253,7 +253,7 @@ class TestExportRows:
             "RPTKA-IMTA", "MARGIN", "FINAL PRICE", "NOTE",
         ]  # fmt: skip
         assert out[1] == [
-            "2026-06-25", "2026-W26", "Pugu B", "KITAS", "1000000", "200000",
+            "2026-06-25", "2026-W26", "Placeholder Client B", "KITAS", "1000000", "200000",
             "300000", "3000000", "4500000", "ref CIMB-1",
         ]  # fmt: skip
 
