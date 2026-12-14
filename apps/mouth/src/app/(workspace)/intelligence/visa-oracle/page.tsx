@@ -37,6 +37,10 @@ type SortType = "date-desc" | "date-asc" | "title-asc" | "title-desc";
 // archive). They are no longer in the queue: nothing can approve or reject them.
 const isInQueue = (item: StagingItem) => item.status !== "published";
 
+// Approving only starts a team vote, and that vote ran on Telegram (retired).
+const VOTE_UNAVAILABLE =
+  "The team vote ran on Telegram, which is retired, so nothing can be approved from this page for now.";
+
 // A source is offered as a link only when it is a web address.
 const webAddress = (value: string | null | undefined): string | null =>
   typeof value === "string" && /^https?:\/\//i.test(value.trim())
@@ -197,22 +201,25 @@ export default function VisaOraclePage() {
       component: "VisaOraclePage",
     });
 
-    sonnerToast("Ingest into Knowledge Base?", {
-      action: {
-        label: "Approve",
-        onClick: () => void doApprove(id),
+    sonnerToast(
+      "Send to the team vote? Nothing is added to the Knowledge Base by this click.",
+      {
+        action: {
+          label: "Approve",
+          onClick: () => void doApprove(id),
+        },
+        cancel: {
+          label: "Cancel",
+          onClick: () =>
+            logger.info("Approval cancelled by user", {
+              component: "VisaOraclePage",
+              action: "approve_cancelled",
+              itemType: "visa",
+              itemId: id,
+            }),
+        },
       },
-      cancel: {
-        label: "Cancel",
-        onClick: () =>
-          logger.info("Approval cancelled by user", {
-            component: "VisaOraclePage",
-            action: "approve_cancelled",
-            itemType: "visa",
-            itemId: id,
-          }),
-      },
-    });
+    );
     return;
   };
 
@@ -228,8 +235,8 @@ export default function VisaOraclePage() {
     try {
       await intelligenceApi.approveItem("visa", id);
       toast.success(
-        "Visa approved",
-        "Item has been ingested into visa_oracle collection successfully.",
+        "Sent to team vote",
+        "Nothing is added to the Knowledge Base by this click.",
       );
       setItems((prev) => prev.filter((i) => i.id !== id));
       dropSelection(new Set([id]));
@@ -255,8 +262,8 @@ export default function VisaOraclePage() {
         error as Error,
       );
       toast.error(
-        "Approval failed",
-        "Could not ingest item. Check backend logs.",
+        "Vote could not start",
+        `Nothing was added. ${VOTE_UNAVAILABLE}`,
       );
     } finally {
       setProcessing(null);
@@ -302,7 +309,7 @@ export default function VisaOraclePage() {
       return;
     }
     sonnerToast(
-      `Approve ${ids.length} item(s)? This will ingest them into the Knowledge Base.`,
+      `Approve ${ids.length} item(s)? This sends them to the team vote; nothing is added to the Knowledge Base by this click.`,
       {
         action: { label: "Approve", onClick: () => void doBulkApprove(ids) },
         cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
@@ -344,14 +351,15 @@ export default function VisaOraclePage() {
     }
 
     dropSelection(done);
-    const summary = `${results.success} approved, ${results.failed} failed.`;
-    if (results.failed === 0) toast.success("Bulk approval completed", summary);
+    const summary = `${results.success} sent to team vote, ${results.failed} failed.`;
+    if (results.failed === 0)
+      toast.success("Bulk send to vote completed", summary);
     else
       toast.error(
         results.success === 0
-          ? "Bulk approval failed"
-          : "Bulk approval partly failed",
-        summary,
+          ? "Bulk send to vote failed"
+          : "Bulk send to vote partly failed",
+        `${summary} Nothing was added. ${VOTE_UNAVAILABLE}`,
       );
 
     logger.info("Bulk approval completed", {
@@ -1007,12 +1015,12 @@ export default function VisaOraclePage() {
               >
                 {processing === item.id ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />{" "}
-                    Ingesting...
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Starting
+                    vote...
                   </>
                 ) : (
                   <>
-                    <Check className="w-3.5 h-3.5" /> Approve & Ingest
+                    <Check className="w-3.5 h-3.5" /> Approve for Vote
                   </>
                 )}
               </button>

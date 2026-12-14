@@ -71,6 +71,9 @@ export default function NewsRoomPage() {
   // run. The ref is what the handlers read (state is stale inside a running
   // handler); publishingIds mirrors it so the buttons are disabled.
   const inFlightRef = useRef<Set<string>>(new Set());
+  // Ids this page has sent successfully. Outside React state so it holds before
+  // the next render, and after a Sync that still reads the old status.
+  const queuedRef = useRef<Set<string>>(new Set());
   // One "Publish all" run at a time: a second click while one runs would send
   // every target again (the targets are captured before any of them is queued).
   const [bulkPublishing, setBulkPublishing] = useState(false);
@@ -231,7 +234,8 @@ export default function NewsRoomPage() {
 
     // An article already being sent (by its card or the preview) is not sent again.
     const targets = bulkTargets.filter(
-      (item) => !inFlightRef.current.has(item.id),
+      (item) =>
+        !inFlightRef.current.has(item.id) && !queuedRef.current.has(item.id),
     );
     if (targets.length === 0) {
       toast.error(
@@ -296,6 +300,7 @@ export default function NewsRoomPage() {
               bulkResponse.message || "Publication was not queued",
             );
           }
+          queuedRef.current.add(id);
           results.success++;
           queuedIds.push(id);
           setItems((prev) =>
@@ -399,6 +404,7 @@ export default function NewsRoomPage() {
     // since the list was fetched must not be sent again from this page.
     const liveItem = items.find((i) => i.id === item.id);
     if (
+      queuedRef.current.has(item.id) ||
       isQueuedOrPublished(item) ||
       (liveItem && isQueuedOrPublished(liveItem))
     ) {
@@ -451,6 +457,8 @@ export default function NewsRoomPage() {
         );
         return;
       }
+
+      queuedRef.current.add(item.id);
 
       logger.info("Item queued for publication", {
         component: "NewsRoomPage",
