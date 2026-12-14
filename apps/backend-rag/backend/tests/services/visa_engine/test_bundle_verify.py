@@ -1111,10 +1111,60 @@ class TestVerifiedStageMemo:
             verify_rule_pack(envelope, trust_store=revoked_trust_store, observed_at=_OBSERVED_AT)
 
     def test_memo_bounded_at_max_entries(self) -> None:
+        """A memo that never stores, or that evicts the NEWEST entry instead
+        of the oldest, must NOT pass: 9 byte-distinct envelopes are verified
+        and the memo must hold exactly the constant's worth — the FIRST
+        envelope evicted, the other 8 still present."""
+
+        keys: list[bytes] = []
         for _ in range(_VERIFIED_STAGE_MEMO_MAX_ENTRIES + 1):
             envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
             trust_store = _trust_store_with(public_key=public_key)
             result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
             assert result.unsigned_dev is False
+            memo_key = bundle_module._stage_memo_key(bundle_module._snapshot_envelope(envelope))
+            assert memo_key is not None
+            keys.append(memo_key)
 
-        assert len(bundle_module._VERIFIED_STAGE_MEMO) <= _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        memo = bundle_module._VERIFIED_STAGE_MEMO
+        assert len(memo) == _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        assert keys[0] not in memo
+        for key in keys[1:]:
+            assert key in memo
+
+    def test_memo_recency_touch_protects_entry_from_eviction(self) -> None:
+        """The memo is an LRU: re-reading envelope 1 (a memo HIT through the
+        real verify path moves it to newest), then inserting one more fresh
+        envelope must evict envelope 2 (now the oldest) while envelope 1
+        survives — a memo that ignores `move_to_end` on get would evict
+        envelope 1 instead."""
+
+        entries: list[tuple[bytes, object, StaticTrustStore]] = []
+        for _ in range(_VERIFIED_STAGE_MEMO_MAX_ENTRIES):
+            envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+            trust_store = _trust_store_with(public_key=public_key)
+            result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+            assert result.unsigned_dev is False
+            memo_key = bundle_module._stage_memo_key(bundle_module._snapshot_envelope(envelope))
+            assert memo_key is not None
+            entries.append((memo_key, envelope, trust_store))
+
+        first_key, first_envelope, first_trust_store = entries[0]
+        second_key = entries[1][0]
+
+        # Recency touch: a second verify of envelope 1 is a genuine memo HIT.
+        refreshed = verify_rule_pack(
+            first_envelope, trust_store=first_trust_store, observed_at=_OBSERVED_AT
+        )
+        assert refreshed.unsigned_dev is False
+
+        # One more fresh envelope: envelope 2 (now oldest) is evicted, not 1.
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+        assert result.unsigned_dev is False
+
+        memo = bundle_module._VERIFIED_STAGE_MEMO
+        assert len(memo) == _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        assert second_key not in memo
+        assert first_key in memo
