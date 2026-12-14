@@ -98,6 +98,23 @@ _ONLY_PERMIT = re.compile(
 _MULTIPLE = re.compile(r"\b(?:pt\s*pma|and|or|dan|atau|also|plus|another|new topic)\b|[;/&+]", re.I)
 
 
+# Positive formation context. A verb anywhere in a sentence about an
+# employer is not enough. Bind the action to the company it describes.
+_FORMATION = re.compile(
+    r"\b(?:pt\s*pma|company (?:formation|setup|set up|registration|incorporation)|"
+    r"(?:incorporat(?:e|ing)|form(?:ing)?|set(?:ting)? up|start(?:ing)?|register(?:ing)?|"
+    r"establish(?:ing)?|found(?:ing)?|creat(?:e|ing)|launch(?:ing)?|open(?:ing)?(?: up)?|"
+    r"need|want|(?:formation|registration|incorporation) of) "
+    r"(?:(?:a|an|my|our|the|new|own|foreign|indonesian|local|private|limited) ){0,5}company|"
+    r"(?:apri\w*|avvi\w*|costitu\w*|creare|fondare|costa|prezzo di|costo di|voglio|serve|"
+    r"(?:costituzione|apertura|registrazione) (?:di|della)) "
+    r"(?:(?:una|la|mia|nostra|nuova) ){0,3}società|"
+    r"(?:pendirian|(?:men)?dirikan|(?:mem)?buka|bikin|(?:mem)?buat|membangun|butuh|perlu|mau) "
+    r"(?:sebuah )?perusahaan)\b",
+    re.I,
+)
+
+
 def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> str | None:
     """Only the last visible user turn may select a previous service."""
     visible = [m for m in history or [] if m.get("role") in ("user", "assistant")][-6:]
@@ -115,22 +132,7 @@ def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> st
     if len(services) == 1:
         # Generic company references and the Italian past participle "visto"
         # are too weak to carry an indirect budget request by themselves.
-        if (
-            concrete
-            and services[0] == "business_setup"
-            and not re.search(
-                r"\b(?:pt\s*pma|incorporat\w*|formation|forming|setup|set(?:ting)? up|"
-                r"(?:need|want|open up) (?:a |my |our |the )?company|"
-                r"(?:butuh|perlu|mau) (?:sebuah )?perusahaan|"
-                r"(?:costa|prezzo di|costo di|voglio|serve) (?:una )?società|"
-                r"start\w*|regist\w*|establish\w*|founding|form|creat\w*|launch\w*|"
-                r"open(?:ing)? (?:a |my |the |our |an? new )?company|"
-                r"apri\w*|apertur\w*|avvi\w*|costitu\w*|crea\w*|fond\w*|"
-                r"pendirian|(?:men)?dirikan|(?:mem)?buka|bikin|(?:mem)?buat|membangun)\b",
-                last,
-                re.I,
-            )
-        ):
+        if concrete and services[0] == "business_setup" and not _FORMATION.search(last):
             return None
         if (
             concrete
@@ -214,14 +216,16 @@ _DISCUSSION = re.compile(
     r"the whole thing set (?:me|us) back)(?: please| all told)?$"
 )
 _COST_CUE = re.compile(
-    r"\b(?:charg(?:e|ed)|cost(?:s| wise)?|pay(?:ing)?|price|fees?|"
+    r"\b(?:charge|cost(?:s| wise)?|price|fees?|"
     r"set (?:me|us) back|run (?:me|us))\b"
 )
 _ID_COST = re.compile(
     r"\b(?:(?:kena|habis(?:nya)?|ongkosnya|biayanya|jatuhnya|bayar|nyisihin)"
     r"(?: kira kira)? berapa(?:an)?|"
     r"(?:dana|duit|biaya|anggaran|budget|bujet) (?:yang perlu (?:kami |saya )?siapkan )?(?:berapa|segede apa)|"
-    r"berapa (?:dana|duit|biaya|anggaran|budget|bujet) yang perlu (?:kami |saya )?(?:di)?siapkan)\b"
+    r"berapa (?:dana|duit|biaya|anggaran|budget|bujet) yang perlu (?:kami |saya )?(?:di)?siapkan)"
+    r"(?: (?:biar|sampai|buat) (?:urusan tadi beres|beres|kelar|beresin yang tadi))?"
+    r"(?: (?:ya|nih|sih|kak|mbak|dong|kira kira)){0,3}$"
 )
 _ID_REFERENCE = re.compile(
     r"\b(?:(?:yang|urusan|proses|layanan|jasa) (?:kita |kami )?(?:obrolin |bahas )?"
@@ -238,7 +242,7 @@ def _budget_continuation(text: str) -> bool:
     """Do not treat time or count units as an indirect service estimate."""
     if re.search(
         r"\b(?:days?|hours?|weeks?|minutes?|months?|years?|seconds?|tempo|giorn[oi]|mes[ei]|"
-        r"ann[oi]|or[ae]|minut[oi]|detik|menit|hari|jam|minggu|bulan|tahun|orang|kali|lama)\b",
+        r"ann[oi]|or[ae]|minut[oi]|detik|menit|hari|jam|minggu|pekan|bulan|bln|tahun|thn|orang|kali|lama(?:nya)?)\b",
         text,
     ):
         return False
@@ -246,7 +250,9 @@ def _budget_continuation(text: str) -> bool:
         _SET_ASIDE.search(text)
         or (
             re.search(r"\b(?:what|how much)\b", text)
-            and not re.search(r"\bin charge\b", text)
+            and not re.search(
+                r"\b(?:in charge|what if|employer|sponsor|paying|already paid)\b", text
+            )
             and _COST_CUE.search(text)
             and _DISCUSSION.search(text)
         )

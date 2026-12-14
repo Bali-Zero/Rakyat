@@ -12,6 +12,33 @@ def history(previous):
 @pytest.mark.parametrize(
     ("prior", "question", "expected"),
     [
+        ("Investor KITAS", "Yang tadi kita bahas, kena berapa pekan?", None),
+        ("PT PMA", "Urusan tadi habis berapa pekan?", None),
+        ("Investor KITAS", "Yang tadi kita bahas, kena berapa lamanya?", None),
+        ("Investor KITAS", "Proses tadi kena berapa bln?", None),
+        ("Investor KITAS", "Proses tadi kena berapa thn?", None),
+        ("Investor KITAS", "Yang tadi kita bahas, kena berapa kuartal?", None),
+        ("Investor KITAS", "What if my sponsor is paying for it?", None),
+        ("Investor KITAS", "What if my employer is paying for that?", None),
+        (
+            "My employer is a company registered in Jakarta.",
+            "What should I set aside for that?",
+            None,
+        ),
+        ("Our company sent me a form.", "What should I set aside for that?", None),
+        ("Our company launched a new website.", "How much should we set aside for that?", "all"),
+        ("Our company starts a new project.", "What should I set aside for that?", None),
+        (
+            "I need help with company formation.",
+            "How much should we set aside for that?",
+            "business_setup",
+        ),
+        (
+            "Saya butuh pendirian perusahaan.",
+            "Yang tadi kita bahas, kena berapa ya?",
+            "business_setup",
+        ),
+        ("I work for a company.", "What should I set aside for that?", None),
         ("I need a company in Bali.", "What would that set me back?", "business_setup"),
         (
             "Saya butuh perusahaan di Bali.",
