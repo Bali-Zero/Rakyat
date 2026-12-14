@@ -50,6 +50,25 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/djp-five-year-end-tax-priorities-bali-businesses-2026.mdx",
     "DJP",
   ],
+  // Four more tax guides with no service link (14 Dec 2026): PER-6/2026
+  // GloBE reporting, PP 20/2026 MSME final tax, SPP-TDLN digital VAT and
+  // e-marketplace sellers. Same rule: a topic word the card itself does not
+  // contain. No test names these files. The fifth of the batch, the GloBE
+  // registrations guide, opens with a self-closing InfoCard and is guarded in
+  // articles-tax-legal-services-tax-cta.self-closing.guard.test.ts.
+  [
+    "tax-legal/indonesia-issues-per-62026-global-minimum-tax-reporting-rules-formalized.mdx",
+    "GIR",
+  ],
+  [
+    "tax-legal/pp-20-2026-indonesia-0-5-percent-msme-final-tax.mdx",
+    "PT Perorangan",
+  ],
+  ["tax-legal/indonesia-spp-tdln-vat-foreign-digital-payments.mdx", "SPP-TDLN"],
+  [
+    "tax-legal/indonesia-tightens-tax-net-around-e-marketplace-sellers.mdx",
+    "e-Faktur",
+  ],
   // Five PT PMA treaty, tax-mail, GloBE and AIK guides (8 Dec 2026). Their
   // topic word is one the card itself does not contain. No twin is pinned by
   // a test.
