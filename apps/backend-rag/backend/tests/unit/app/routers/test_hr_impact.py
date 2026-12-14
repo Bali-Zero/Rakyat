@@ -280,3 +280,61 @@ async def test_missing_business_context_never_fills_personal_results():
     db.fetch.side_effect = TimeoutError()
     assert await impact.context(db, MEMBER.launch, MEMBER.stop, OPEN) is None
     db.fetch.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_private_http_routes(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from backend.app.dependencies import get_current_user, get_database_pool
+
+    monkeypatch.setattr(impact, "OWNER_EMAILS", {"owner@example.test"})
+    monkeypatch.setattr(impact, "today", lambda: OPEN)
+    monkeypatch.setenv("KITA_IMPACT_PAIR", "a,b")
+    monkeypatch.setenv("KITA_IMPACT_UNIT_IDR", "7")
+    monkeypatch.setenv("KITA_IMPACT_START", MEMBER.launch.isoformat())
+    monkeypatch.delenv("KITA_IMPACT_TARGETS", raising=False)
+    identity = {
+        "user_id": "b",
+        "email": "member@example.test",
+        "role": "consultant",
+        "auth_method": "jwt_header",
+    }
+    database = MagicMock()
+    database.fetch = AsyncMock(
+        return_value=[
+            {"id": "a", "email": "owner@example.test", "role": "admin"},
+            {"id": "b", "email": "member@example.test", "role": "consultant"},
+        ]
+    )
+    conn = database.acquire.return_value.__aenter__.return_value
+    conn.transaction = MagicMock()
+    conn.fetch = AsyncMock(return_value=[])
+    conn.fetchval = AsyncMock(return_value=False)
+    app = FastAPI()
+    app.include_router(api.router)
+    app.dependency_overrides[get_current_user] = lambda: identity
+    app.dependency_overrides[get_database_pool] = lambda: database
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        url = "/api/hr/impact/"
+        response = await http.get(url + "current")
+        assert response.status_code == 200 and response.json()["month"] == MONTH
+        assert "context" not in response.json() and "no-store" in response.headers["cache-control"]
+        assert (await http.get(url + "2026-12")).status_code == 422
+        assert (
+            await http.post(url + MONTH, json=claim(action="verify").model_dump())
+        ).status_code == 403
+        assert (await http.post(url + MONTH, json={"source": "PRIVATE_TEXT"})).status_code == 422
+        conn.fetchval.side_effect = [False, False, 1]
+        response = await http.post(url + MONTH, json=claim().model_dump())
+        assert response.status_code == 200 and response.json() == {"revision": 1}
+        assert "no-store" in response.headers["cache-control"]
+        identity.update(user_id="elsewhere", role="admin")
+        assert (await http.get(url + MONTH)).status_code == 404
+        assert (await http.post(url + MONTH, json={})).status_code == 404
+        monkeypatch.delenv("KITA_IMPACT_PAIR")
+        identity.update(user_id="a", email="owner@example.test")
+        assert (await http.get(url + "current")).status_code == 404

@@ -123,7 +123,11 @@ async def test_independent_decision_and_dispute(db_tx):
 @pytest.mark.asyncio
 async def test_context_reversals_and_no_automatic_credit(db_tx):
     await setup(db_tx)
-    counts = await impact.context(db_tx, LAUNCH, END, END)
+    early = await impact.context(db_tx, LAUNCH, END, END)
+    assert early["handoff_days"] == 30
+    assert [r["handoffs"] for r in early["samples"]] == [0, 1]
+    counts = await impact.context(db_tx, LAUNCH, END, date(2027, 2, 2))
+    assert counts["handoff_days"] == 31
     assert [r["matched"] for r in counts["samples"]] == [0, 1]
     assert [r["handoffs"] for r in counts["samples"]] == [1, 1]
     assert [r["settled"] for r in counts["samples"]] == [0, 0]
