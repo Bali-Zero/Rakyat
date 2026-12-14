@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { api } from "@/lib/api";
 import type { RenewalReview } from "@/lib/api/crm/crm.types";
@@ -15,6 +15,16 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
   const [review, setReview] = useState<RenewalReview | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [showFiles, setShowFiles] = useState(false);
+  const [addedOn, setAddedOn] = useState("");
+
+  function searchAllDates(value: string) {
+    setQuery(value);
+    setAddedOn("");
+    setShowFiles(Boolean(value.trim()));
+  }
 
   useEffect(() => {
     let active = true;
@@ -58,16 +68,77 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
       </p>
     );
 
-  const conflicts = review.document_conflicts ?? [];
-  const undated = review.undated_permits ?? [];
+  const needle = query.trim().toLowerCase();
+  const id = /^#?(\d+)$/.exec(needle)?.[1];
+  function matches(name: string | null, ...ids: number[]) {
+    if (id) return ids.some((value) => String(value) === id);
+    return !needle || name?.toLowerCase().includes(needle);
+  }
+
+  const conflicts = (review.document_conflicts ?? []).filter((pair) =>
+    matches(pair.holder, pair.permit_id, pair.visa_id, pair.client_id),
+  );
+  const files = (review.undated_permits ?? []).filter((file) =>
+    matches(file.client_name, file.document_id, file.client_id),
+  );
+  const practices = review.rows.filter((row) =>
+    matches(row.holder, row.practice_id),
+  );
+  const dates = [...new Set(files.map((file) => file.added_on))];
+  const undated = files.filter((file) => !addedOn || file.added_on === addedOn);
+  const hasResults = conflicts.length + files.length + practices.length > 0;
 
   return (
     <div className="px-3 pb-3">
       <p className="mb-2 text-xs text-[var(--bz-text-2)]">
-        {review.today} to {review.through} (Bali) · All activity months,
-        independent of board filters. Check the latest permit and any open case
-        before proceeding.
+        Permit dates and practice reviews · {review.today} to {review.through}{" "}
+        (Bali) · All activity months, independent of board filters. Check the
+        latest permit and any open case before proceeding.
       </p>
+      {(hasResults || query) && (
+        <div className="mb-3">
+          <div className="flex items-center gap-2">
+            <input
+              ref={search}
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Search renewals"
+              placeholder="Name or exact ID"
+              className="min-w-0 flex-1 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-surface)] px-3 py-2 text-base sm:max-w-md sm:text-sm"
+              value={query}
+              onChange={(event) => searchAllDates(event.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="py-2 text-sm text-[var(--bz-accent)] underline"
+                onClick={() => {
+                  searchAllDates("");
+                  search.current?.focus();
+                }}
+              >
+                Clear search
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-[var(--bz-text-2)]">
+            Holder or folder name · Document, client or case ID
+          </p>
+          <p role="status" className="mt-2 text-pretty text-xs font-medium">
+            {hasResults
+              ? [
+                  review.document_conflicts &&
+                    `Date checks (${conflicts.length})`,
+                  review.undated_permits && `Undated ITKs (${undated.length})`,
+                  `Cases (${practices.length})`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "No matching renewals."}
+          </p>
+        </div>
+      )}
       {conflicts.length > 0 && (
         <section
           aria-label="Stay permit date checks"
@@ -91,6 +162,9 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
                 >
                   <span className="col-span-2 break-words font-medium md:col-span-1">
                     {pair.holder}
+                    <span className="block text-xs text-[var(--bz-text-2)]">
+                      Client #{pair.client_id}
+                    </span>
                     <span className="block text-xs text-[var(--bz-accent)]">
                       Open Immigration
                     </span>
@@ -113,15 +187,38 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
           </ul>
         </section>
       )}
-      {undated.length > 0 && (
-        <details className="mb-3 rounded-lg border border-[var(--bz-border)] p-3">
+      {files.length > 0 && (
+        <details
+          open={showFiles}
+          onToggle={(event) => setShowFiles(event.currentTarget.open)}
+          className="mb-3 rounded-lg border border-[var(--bz-border)] p-3"
+        >
           <summary className="cursor-pointer text-sm font-semibold">
             Recent ITK files without dates ({undated.length})
+            {addedOn && ` · Added ${addedOn}`}
           </summary>
           <p className="mt-1 text-xs text-[var(--bz-text-2)]">
-            Added to the CRM in the past 30 days. Check the holder and expiry in
-            each file. The name identifies the client folder only.
+            Added to the CRM in the past 30 days, oldest uploads first. Open
+            Immigration to verify the holder and expiry in each file. The name
+            identifies the client folder only.
           </p>
+          {dates.length > 1 && (
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              Added to CRM
+              <select
+                value={addedOn}
+                onChange={(event) => setAddedOn(event.target.value)}
+                className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-surface)] p-2 text-base sm:text-sm"
+              >
+                <option value="">All dates ({files.length})</option>
+                {dates.map((date) => (
+                  <option key={date} value={date}>
+                    {date}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <ul className="max-h-72 divide-y divide-[var(--bz-border)] overflow-auto">
             {undated.map((file) => (
               <li key={file.document_id}>
@@ -132,6 +229,9 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
                 >
                   <span className="min-w-0 break-words font-medium">
                     {file.client_name} · ITK #{file.document_id}
+                    <span className="block text-xs text-[var(--bz-text-2)]">
+                      Client #{file.client_id}
+                    </span>
                   </span>
                   <span className="text-xs tabular-nums text-[var(--bz-text-2)]">
                     Added {file.added_on}
@@ -142,19 +242,17 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
           </ul>
         </details>
       )}
-      {review.rows.length > 0 && (
+      {practices.length > 0 && (
         <h3 className="px-2 text-sm font-semibold">
           Scheduled practice reviews
         </h3>
       )}
-      {review.rows.length === 0 ? (
-        conflicts.length === 0 &&
-        undated.length === 0 && (
-          <p className="text-sm">No renewal dates in this window.</p>
-        )
-      ) : (
+      {!hasResults && !needle && (
+        <p className="text-sm">No renewal dates in this window.</p>
+      )}
+      {practices.length > 0 && (
         <ul className="max-h-80 overflow-auto divide-y divide-[var(--bz-border)]">
-          {review.rows.map((row) => (
+          {practices.map((row) => (
             <li key={row.practice_id}>
               <Link
                 href={`/process/${row.practice_id}`}
@@ -211,7 +309,7 @@ export function RenewalReviewPanel({
         />
         Renewal review
         <span className="text-xs font-normal text-[var(--bz-text-2)]">
-          Visas and stay permits · Next 30 days
+          Next 30 days · Recent ITK uploads
         </span>
       </button>
       {open && <ReviewList identity={identity} />}
