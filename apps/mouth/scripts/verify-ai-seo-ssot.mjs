@@ -73,10 +73,10 @@ export function runStaticChecks(mouthDir) {
     if (/hello@balizero\.com/i.test(llms)) {
       errors.push("public/llms.txt still contains hello@balizero.com");
     }
-    if (!/36[.,]500[.,]000/.test(llms)) {
+    if (!/(?<!\d)36[.,]500[.,]000(?!\d)/.test(llms)) {
       errors.push("public/llms.txt missing E23 Onshore price 36,500,000");
     }
-    if (!/10[.,]000[.,]000/.test(llms)) {
+    if (!/(?<!\d)10[.,]000[.,]000(?!\d)/.test(llms)) {
       errors.push("public/llms.txt missing SLHS price 10,000,000");
     }
     if (/SLHS[^\n]*(?:Starting\s+from|A\s+partire\s+da)/i.test(llms)) {
@@ -159,12 +159,20 @@ export function runStaticChecks(mouthDir) {
       prices?.services_by_category?.company_services?.[
         "SLHS (Sertifikat Laik Higiene Sanitasi)"
       ];
-    if (!slhs || !String(slhs.price).includes("10.000.000")) {
+    const normalizedSlhs = String(slhs?.price ?? "")
+      .trim()
+      .replace(/,/g, ".")
+      .replace(/\s+/g, " ");
+    if (normalizedSlhs !== "10.000.000 IDR") {
       errors.push("bali-zero-prices.json SLHS price is not 10.000.000 IDR");
     }
     const onshore =
       prices?.services_by_category?.kitas_permits?.["Working KITAS (Altus/Onshore)"];
-    if (!onshore || !String(onshore.price).includes("36.500.000")) {
+    const normalizedOnshore = String(onshore?.price ?? "")
+      .trim()
+      .replace(/,/g, ".")
+      .replace(/\s+/g, " ");
+    if (normalizedOnshore !== "36.500.000 IDR") {
       errors.push("bali-zero-prices.json Working KITAS Onshore price is not 36.500.000 IDR");
     }
   }
@@ -304,12 +312,21 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
       const linkRes = await fetchImpl(`${origin}${targetPath}`, { redirect: "manual" });
       if (targetPath === "/chat" && (linkRes.status === 301 || linkRes.status === 308)) {
         const loc = linkRes.headers.get("location") || "";
-        if (!loc.startsWith("https://kita.balizero.com/chat")) {
+        let validChatRedirect = false;
+        try {
+          const resolved = new URL(loc, origin);
+          validChatRedirect =
+            resolved.origin === "https://kita.balizero.com" &&
+            (resolved.pathname === "/chat" || resolved.pathname.startsWith("/chat/"));
+        } catch {
+          validChatRedirect = false;
+        }
+        if (!validChatRedirect) {
           errors.push(`llms.txt URL /chat redirected to unexpected location '${loc}'`);
         }
         continue;
       }
-      if (linkRes.status >= 300) {
+      if (linkRes.status !== 200) {
         errors.push(`llms.txt URL ${targetPath} returned HTTP ${linkRes.status} (expected 200)`);
       }
     }
