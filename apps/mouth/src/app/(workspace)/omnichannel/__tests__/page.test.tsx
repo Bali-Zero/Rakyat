@@ -50,7 +50,10 @@ vi.mock("@/components/omnichannel/CRMPanel", () => ({
     onAssign: (email: string) => void;
   }) => (
     <div>
-      <button type="button" onClick={() => props.onAssign("staff@example.test")}>
+      <button
+        type="button"
+        onClick={() => props.onAssign("staff@example.test")}
+      >
         assign me
       </button>
       <div>{`ctx:${props.context?.client?.full_name ?? "none"}`}</div>
@@ -138,10 +141,10 @@ async function resolve(call: Call, value: unknown) {
   });
 }
 
-async function reject(call: Call) {
+async function reject(call: Call, error: Error = new Error("boom")) {
   await act(async () => {
     call.settled = true;
-    call.reject(new Error("boom"));
+    call.reject(error);
   });
 }
 
@@ -351,6 +354,8 @@ describe("omnichannel page stale answers", () => {
   });
 });
 
+const MAYBE_SAVED =
+  "The send failed, but the message may have been saved. Check the thread before sending it again. Your text is kept.";
 const NOTE = "Write an internal note...";
 const REPLY = "Type a reply...";
 
@@ -364,7 +369,10 @@ async function openA(channels?: string[]) {
 /** Settle the refresh that follows a successful POST (thread, then list). */
 async function settleRefresh(channels?: string[]) {
   await resolve(pending("/threads/A?"), detail("A", "Client A", channels));
-  await resolve(pending("/api/omnichannel/threads?"), { threads: [], total: 0 });
+  await resolve(pending("/api/omnichannel/threads?"), {
+    threads: [],
+    total: 0,
+  });
 }
 
 describe("omnichannel composer survives refreshes and failed sends", () => {
@@ -410,15 +418,13 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(JSON.parse(posts()[1].init?.body ?? "{}").channel).toBe("email");
   });
 
-  it("GUILT: a failed POST keeps the text and says it was not sent", async () => {
+  it("GUILT: a failed POST keeps the text and says it may have been saved", async () => {
     await openA();
     await send("precious text");
     await reject(pending("/threads/A/messages", "POST"));
 
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("precious text");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Not sent. Your text is kept.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(MAYBE_SAVED);
   });
 
   it("GUILT: two Enter presses while the POST is pending send once", async () => {
@@ -602,13 +608,95 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
 
     await reject(post);
     expect(screen.getByPlaceholderText(NOTE)).toHaveValue("stay here");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Not sent. Your text is kept.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(MAYBE_SAVED);
     expect(screen.queryByRole("status")).toBeNull();
 
     await click("pick B");
     await resolve(pending("/threads/B?"), detail("B", "Client B"));
     expect(screen.getByText("Client B")).toBeInTheDocument();
+  });
+
+  it("GUILT (C1): a pending POST that succeeds clears the wait line and no switch stays queued", async () => {
+    await openA();
+    await send("held");
+    await click("pick B");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    await resolve(pending("/threads/A/messages", "POST"), {});
+    await settleRefresh();
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Client A")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("/threads/B"))).toBe(false);
+  });
+
+  it("GUILT (C2): a failed reply keeps the text and the chosen channel", async () => {
+    await openA(["whatsapp", "email"]);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "email" },
+      });
+    });
+    await send("by mail");
+    await reject(pending("/threads/A/messages", "POST"));
+
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("by mail");
+    expect(screen.getByRole("combobox")).toHaveValue("email");
+  });
+
+  it.each([
+    ["a network error", new TypeError("Failed to fetch")],
+    ["a timeout", new Error("Request timeout")],
+    ["a 502", Object.assign(new Error("HTTP 502"), { statusCode: 502 })],
+    ["a 408", Object.assign(new Error("HTTP 408"), { statusCode: 408 })],
+  ])(
+    "GUILT: after %s the thread is reloaded and nothing is sent again",
+    async (_name, error) => {
+      await openA();
+      await click("Internal Note");
+      await send("maybe saved", NOTE);
+      await reject(pending("/threads/A/messages", "POST"), error);
+
+      const saved = detail("A", "Client A");
+      saved.messages.push({
+        ...saved.messages[0],
+        id: 2,
+        content: "the saved note",
+      });
+      await resolve(pending("/threads/A?"), saved);
+
+      expect(screen.getByText("the saved note")).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(MAYBE_SAVED);
+      expect(screen.getByPlaceholderText(NOTE)).toHaveValue("maybe saved");
+      expect(posts()).toHaveLength(1);
+    },
+  );
+
+  it("INNOCENCE: a refusal answered by the server still says Not sent", async () => {
+    await openA();
+    await send("a reply");
+    await reject(
+      pending("/threads/A/messages", "POST"),
+      Object.assign(new Error("nothing was saved"), { statusCode: 409 }),
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Not sent. Your text is kept.",
+    );
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("GUILT: the reload after a failure does not reach a thread picked meanwhile", async () => {
+    await openA();
+    await send("lost?");
+    await reject(pending("/threads/A/messages", "POST"));
+    const reload = pending("/threads/A?");
+
+    await click("pick B");
+    await resolve(pending("/threads/B?"), detail("B", "Client B"));
+    await resolve(reload, detail("A", "Client A"));
+
+    expect(screen.getByText("Client B")).toBeInTheDocument();
+    expect(screen.queryByText("Client A")).not.toBeInTheDocument();
   });
 });

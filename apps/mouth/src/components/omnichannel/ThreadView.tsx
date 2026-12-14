@@ -12,13 +12,16 @@ import {
   type ThreadMessage,
 } from "@/lib/api/omnichannel/omnichannel.types";
 
+/** "refused": the server answered no. "unknown": it may have saved the message. */
+export type SendOutcome = "sent" | "refused" | "unknown";
+
 interface ThreadViewProps {
   thread: Thread | null;
   messages: ThreadMessage[];
   onSendMessage: (
     content: string,
     opts: { channel?: string; isNote?: boolean },
-  ) => Promise<boolean>;
+  ) => Promise<SendOutcome>;
   onUpdateThread: (update: { status?: string; priority?: string }) => void;
 }
 
@@ -32,7 +35,9 @@ export function ThreadView({
   const [isNote, setIsNote] = useState(false);
   const [replyChannel, setReplyChannel] = useState<string | undefined>();
   const [isSending, setIsSending] = useState(false);
-  const [sendFailed, setSendFailed] = useState(false);
+  const [sendFailure, setSendFailure] = useState<"refused" | "unknown" | null>(
+    null,
+  );
   const sendingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -62,18 +67,18 @@ export function ThreadView({
     sendingRef.current = true;
     setIsSending(true);
     try {
-      const ok = await onSendMessage(text, {
+      const outcome = await onSendMessage(text, {
         channel: isNote ? undefined : replyChannel,
         isNote,
       });
-      if (ok) {
+      if (outcome === "sent") {
         // Clear only what was sent: a draft typed meanwhile stays
         setInput((cur) =>
           cur.startsWith(sentRaw) ? cur.slice(sentRaw.length).trimStart() : cur,
         );
-        setSendFailed(false);
+        setSendFailure(null);
       } else {
-        setSendFailed(true);
+        setSendFailure(outcome);
       }
     } finally {
       sendingRef.current = false;
@@ -218,7 +223,7 @@ export function ThreadView({
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
-              setSendFailed(false);
+              setSendFailure(null);
             }}
             onKeyDown={handleKeyDown}
             placeholder={
@@ -241,9 +246,11 @@ export function ThreadView({
             internal note, or answer from the channel itself.
           </p>
         )}
-        {sendFailed && (
+        {sendFailure && (
           <p role="alert" className="mt-1 text-xs text-red-500">
-            Not sent. Your text is kept.
+            {sendFailure === "refused"
+              ? "Not sent. Your text is kept."
+              : "The send failed, but the message may have been saved. Check the thread before sending it again. Your text is kept."}
           </p>
         )}
       </div>
