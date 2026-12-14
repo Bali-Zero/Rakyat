@@ -34,6 +34,10 @@ const INPUT_STYLE: React.CSSProperties = {
 const tint = (tone: string, pct: number) =>
   `color-mix(in srgb, ${tone} ${pct}%, transparent)`;
 
+// "500.000" parses as 500: take plain digits only, never a separator or exponent.
+const DIGITS_ONLY = /^\d+$/;
+const AMOUNT_HINT = "Enter digits only, no dots or commas (whole rupiah).";
+
 /** Keep what an upsert would otherwise blank (dates, notes) when one field changes. */
 function payloadOf(
   rate: BonusRate,
@@ -159,8 +163,8 @@ export default function HRSettingsPage() {
       return;
     }
     const amount = Number(trimmed);
-    if (!Number.isSafeInteger(amount) || amount < 0) {
-      setEditError("Enter a whole rupiah amount, 0 or more (no decimals).");
+    if (!DIGITS_ONLY.test(trimmed) || !Number.isSafeInteger(amount)) {
+      setEditError(AMOUNT_HINT);
       return;
     }
     if (await save(rate, { amount_idr: amount })) {
@@ -177,12 +181,11 @@ export default function HRSettingsPage() {
   };
 
   const handleCreate = async () => {
-    const amount = Number(newAmount);
-    if (!newCode || !newAmount || !Number.isFinite(amount) || amount < 0) {
-      return;
-    }
-    if (!Number.isSafeInteger(amount)) {
-      setCreateError("Enter a whole rupiah amount, 0 or more (no decimals).");
+    const trimmed = newAmount.trim();
+    if (!newCode || !trimmed) return;
+    const amount = Number(trimmed);
+    if (!DIGITS_ONLY.test(trimmed) || !Number.isSafeInteger(amount)) {
+      setCreateError(AMOUNT_HINT);
       return;
     }
     // Create is an upsert on the backend (ON CONFLICT practice_type_code), so it
@@ -346,8 +349,8 @@ export default function HRSettingsPage() {
               </label>
               <input
                 id="new-rate-amount"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
                 value={newAmount}
                 onChange={(e) => setNewAmount(e.target.value)}
                 placeholder="500000"
@@ -467,8 +470,8 @@ export default function HRSettingsPage() {
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center gap-1.5">
                               <input
-                                type="number"
-                                min={0}
+                                type="text"
+                                inputMode="numeric"
                                 aria-label="New amount"
                                 value={editAmount}
                                 onChange={(e) => {

@@ -304,3 +304,94 @@ describe("HR settings: a failed rates read and the amount guards", () => {
     expect(screen.getByLabelText("New amount")).toBeInTheDocument();
   });
 });
+
+const REFUSED = ["500.000", "1,500,000", "-5", "1e3", "12.5"];
+const DIGITS_ONLY = /Enter digits only, no dots or commas/;
+
+async function fillNewRate(
+  user: ReturnType<typeof userEvent.setup>,
+  amount: string,
+) {
+  await user.click(await screen.findByRole("button", { name: "Add Rate" }));
+  await user.click(
+    screen.getByRole("combobox", { name: "Service for the new rate" }),
+  );
+  await user.click(
+    within(screen.getByRole("listbox")).getByRole("option", {
+      name: "Fake annual report",
+    }),
+  );
+  await user.type(screen.getByLabelText("Amount (IDR)"), amount);
+}
+
+describe("HR settings: digits-only amounts and failed re-reads", () => {
+  it.each(REFUSED)("Create refuses %s and sends no request", async (amount) => {
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await fillNewRate(user, amount);
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(DIGITS_ONLY);
+    expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+  });
+
+  it.each(REFUSED)(
+    "an edit refuses %s and sends no request",
+    async (amount) => {
+      const user = userEvent.setup();
+      render(<HRSettingsPage />);
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Edit amount for Fake visa",
+        }),
+      );
+      const input = screen.getByLabelText("New amount");
+      await user.clear(input);
+      await user.type(input, amount);
+      await user.click(screen.getByRole("button", { name: "Save amount" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(DIGITS_ONLY);
+      expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Create sends a digits-only amount as the same number", async () => {
+    hrApiMock.upsertBonusRate.mockResolvedValue({
+      success: true,
+      rate: rate(9, "tax_fake_report", "", 500_000),
+    });
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await fillNewRate(user, "500000");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(hrApiMock.upsertBonusRate).toHaveBeenCalledWith({
+        practice_type_code: "tax_fake_report",
+        amount_idr: 500000,
+      }),
+    );
+  });
+
+  it("a rejected re-read before Create shows an alert and sends no POST", async () => {
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await fillNewRate(user, "300000");
+    hrApiMock.listBonusRates.mockRejectedValueOnce(new Error("timeout"));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /could not be re-read/,
+    );
+    expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+  });
+
+  it("a read that fails at load and again on Retry keeps the alert and no Add Rate", async () => {
+    hrApiMock.listBonusRates.mockRejectedValue(new Error("timeout"));
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(hrApiMock.listBonusRates).toHaveBeenCalledTimes(2),
+    );
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/could not be loaded/);
+    expect(screen.queryByRole("button", { name: "Add Rate" })).toBeNull();
+  });
+});
