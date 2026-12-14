@@ -86,3 +86,50 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
     expect(body.mood).toBe("structural");
   });
 });
+
+function relLuminance(hex: string): number {
+  const clean = hex.replace("#", "");
+  const channels = [0, 2, 4].map((i) => {
+    const v = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(fg: string, bg: string): number {
+  const l1 = relLuminance(fg);
+  const l2 = relLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+describe("DailyEditorialBox computed WCAG contrast across all 4 moods (light & dark)", () => {
+  it("meets >= 4.5:1 AA contrast for primary CTA, pills, and eyebrows", () => {
+    for (const mood of Object.keys(DAILY_EDITORIAL_MOODS) as EditorialMood[]) {
+      const t = getMoodTheme(mood);
+      expect(
+        contrastRatio(t.primaryInkLight, t.accentLight),
+        `${mood} light CTA`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(t.primaryInkDark, t.accentDark),
+        `${mood} dark CTA`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(t.badgeInkLight, t.badgeBgLight),
+        `${mood} light pill`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(t.badgeInkDark, t.badgeBgDark),
+        `${mood} dark pill`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(t.accentLight, t.surfaceTintLight),
+        `${mood} light eyebrow`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(t.accentDark, t.surfaceTintDark),
+        `${mood} dark eyebrow`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

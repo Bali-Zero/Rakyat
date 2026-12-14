@@ -41,6 +41,8 @@ export function DailyEditorialBox({
     "--ed-badge-ink-dark": mood.badgeInkDark,
     "--ed-border-light": mood.borderLight,
     "--ed-border-dark": mood.borderDark,
+    "--ed-primary-ink-light": mood.primaryInkLight,
+    "--ed-primary-ink-dark": mood.primaryInkDark,
   } as React.CSSProperties;
 
   const isHome = surface === "home";

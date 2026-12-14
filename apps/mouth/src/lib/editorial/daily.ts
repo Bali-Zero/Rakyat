@@ -55,11 +55,13 @@ export interface EditorialMoodTheme {
   badgeInkDark: string;
   borderLight: string;
   borderDark: string;
+  primaryInkLight: string;
+  primaryInkDark: string;
 }
 
 /**
  * Pinned R19 mood tokens. No color-mix(), no danger red tokens on Kita,
- * and WCAG AA contrast (>= 4.5:1) verified against both paper and Kita dark ink.
+ * and WCAG AA contrast (>= 4.5:1) verified across both light paper and Kita dark surface.
  */
 export const DAILY_EDITORIAL_MOODS: Record<EditorialMood, EditorialMoodTheme> =
   {
@@ -76,6 +78,8 @@ export const DAILY_EDITORIAL_MOODS: Record<EditorialMood, EditorialMoodTheme> =
       badgeInkDark: "#F4BBA5",
       borderLight: "#DFC3B5",
       borderDark: "#5A362B",
+      primaryInkLight: "#FFFFFF",
+      primaryInkDark: "#121A22",
     },
     opportunity: {
       mood: "opportunity",
@@ -90,6 +94,8 @@ export const DAILY_EDITORIAL_MOODS: Record<EditorialMood, EditorialMoodTheme> =
       badgeInkDark: "#9CE0C5",
       borderLight: "#BDD8CD",
       borderDark: "#2D5244",
+      primaryInkLight: "#FFFFFF",
+      primaryInkDark: "#121A22",
     },
     structural: {
       mood: "structural",
@@ -104,6 +110,8 @@ export const DAILY_EDITORIAL_MOODS: Record<EditorialMood, EditorialMoodTheme> =
       badgeInkDark: "#B4D0E8",
       borderLight: "#C3D0DC",
       borderDark: "#31495E",
+      primaryInkLight: "#FFFFFF",
+      primaryInkDark: "#121A22",
     },
     pulse: {
       mood: "pulse",
@@ -118,6 +126,8 @@ export const DAILY_EDITORIAL_MOODS: Record<EditorialMood, EditorialMoodTheme> =
       badgeInkDark: "#F0CC8E",
       borderLight: "#DFCCA9",
       borderDark: "#534226",
+      primaryInkLight: "#FFFFFF",
+      primaryInkDark: "#121A22",
     },
   };
 

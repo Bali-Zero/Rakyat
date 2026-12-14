@@ -10,7 +10,10 @@ import {
   getLatestDailyEditorial,
   getMoodTheme,
 } from "@/lib/editorial/daily";
-import { getEditorialArchive } from "@/lib/editorial/archive.server";
+import {
+  getEditorialArchive,
+  sourceArticleExists,
+} from "@/lib/editorial/archive.server";
 import "@/components/r19/home/home.css";
 
 export const revalidate = 60;
@@ -247,26 +250,60 @@ export default function DailyEditorialPage() {
                     gap: 10,
                   }}
                 >
-                  {latest.sources.map((src) => (
-                    <li
-                      key={src.slug}
-                      style={{
-                        padding: "10px 0",
-                        borderBottom: "1px solid #DAD8D1",
-                      }}
-                    >
-                      <Link
-                        href={src.url}
+                  {latest.sources.map((src) => {
+                    const live = sourceArticleExists(src.category, src.slug);
+                    return (
+                      <li
+                        key={src.slug}
                         style={{
-                          fontSize: 15,
-                          fontWeight: 600,
-                          color: "#1D2C3B",
+                          padding: "10px 0",
+                          borderBottom: "1px solid #DAD8D1",
                         }}
                       >
-                        {src.title} →
-                      </Link>
-                    </li>
-                  ))}
+                        {live ? (
+                          <Link
+                            href={src.url}
+                            style={{
+                              fontSize: 15,
+                              fontWeight: 600,
+                              color: "#1D2C3B",
+                            }}
+                          >
+                            {src.title} →
+                          </Link>
+                        ) : (
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: 10,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 15,
+                                fontWeight: 600,
+                                color: "#1D2C3B",
+                              }}
+                            >
+                              {src.title}
+                            </span>
+                            <Link
+                              href="/news"
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 600,
+                                color: "#435464",
+                              }}
+                            >
+                              Queued for Journal · Browse latest →
+                            </Link>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
 

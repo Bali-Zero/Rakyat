@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   getLatestDailyEditorial,
@@ -44,4 +44,31 @@ export function getEditorialArchive(): DailyEditorial[] {
   if (!entries.length) return [latest];
   entries.sort((a, b) => b.date.localeCompare(a.date));
   return entries;
+}
+
+export function sourceArticleExists(category: string, slug: string): boolean {
+  const cleanCat = category.replace(/[^a-z0-9-]/gi, "");
+  const cleanSlug = slug.replace(/[^a-z0-9-]/gi, "");
+  if (!cleanCat || !cleanSlug) return false;
+  const candidates = [
+    join(
+      process.cwd(),
+      "src",
+      "content",
+      "articles",
+      cleanCat,
+      `${cleanSlug}.mdx`,
+    ),
+    join(
+      process.cwd(),
+      "apps",
+      "mouth",
+      "src",
+      "content",
+      "articles",
+      cleanCat,
+      `${cleanSlug}.mdx`,
+    ),
+  ];
+  return candidates.some((p) => existsSync(p));
 }

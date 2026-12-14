@@ -8,6 +8,7 @@
   --ed-active-muted: #435464;
   --ed-active-card: #fffcf7;
   --ed-active-divider: #dad8d1;
+  --ed-active-primary-ink: var(--ed-primary-ink-light, #ffffff);
   position: relative;
   color: var(--ed-active-ink);
   font-family: var(--font-sans, "Manrope", system-ui, sans-serif);
@@ -24,6 +25,7 @@
   --ed-active-muted: var(--tx-secondary, #b8c2cc);
   --ed-active-card: var(--bz-card, #1d2731);
   --ed-active-divider: var(--bz-border, #2e3c4a);
+  --ed-active-primary-ink: var(--ed-primary-ink-dark, #121a22);
 }
 
 /* ── SURFACE 1: balizero.com Home band ── */
@@ -249,7 +251,7 @@
   min-height: 38px;
   padding: 8px 16px;
   background: var(--ed-active-accent);
-  color: #ffffff;
+  color: var(--ed-active-primary-ink);
   font-size: 13px;
   font-weight: 650;
   text-decoration: none;
