@@ -1041,7 +1041,9 @@ class TestSummary:
         # ... and evidence-complete cases in the open stages are excluded too, while an
         # OVERDUE open gate still counts (no lower bound on the deadline)
         assert "NOT stayguard_eligible" in due_query
-        assert "guarantee_proof_deadline <= CURRENT_DATE + 30" in due_query
+        assert "CURRENT_DATE" not in due_query
+        assert re.search(r"guarantee_proof_deadline <= \$\d+::date \+ 30", due_query)
+        assert e33_cases_module._bali_today() in due_params
         assert ">=" not in due_query
         # terminal stages must never appear in the "due" stage filter
         assert not any("epo" in p for p in due_params if isinstance(p, list))
@@ -1127,3 +1129,51 @@ class TestRouterStructure:
     def test_repository_and_scanner_imports_are_real(self) -> None:
         # Guards against a stale/renamed re-export in the router module.
         assert e33_cases_module.E33CaseRepository is E33CaseRepository
+
+
+class TestBaliCivilDay:
+    """At 23:30Z the server's UTC day is the 14th but Bali (WITA, UTC+8) is already the 15th."""
+
+    @staticmethod
+    def _freeze_utc_2330(monkeypatch) -> None:
+        from datetime import datetime, timezone
+
+        instant = datetime(2026, 12, 14, 23, 30, tzinfo=timezone.utc)
+
+        class _Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+        class _Date(date):
+            @classmethod
+            def today(cls):
+                return date(2026, 12, 14)
+
+        monkeypatch.setattr(e33_cases_module, "datetime", _Clock)
+        monkeypatch.setattr(e33_cases_module, "date", _Date)
+
+    def test_bali_today_is_the_wita_day(self, monkeypatch) -> None:
+        self._freeze_utc_2330(monkeypatch)
+
+        assert e33_cases_module._bali_today() == date(2026, 12, 15)
+
+    @pytest.mark.integration
+    def test_summary_binds_the_bali_date_for_the_30_day_window(
+        self, mock_db_pool, admin_user, monkeypatch
+    ) -> None:
+        self._freeze_utc_2330(monkeypatch)
+        pool, conn = mock_db_pool
+        client = TestClient(_make_app(pool, admin_user), raise_server_exceptions=False)
+        conn.fetch = AsyncMock(return_value=[])
+        conn.fetchval = AsyncMock(return_value=0)
+
+        with patch.object(
+            e33_cases_module,
+            "resolve_scan_switch",
+            AsyncMock(return_value=ScanSwitchState.ENABLED),
+        ):
+            assert client.get("/api/e33/summary").status_code == 200
+
+        assert date(2026, 12, 15) in conn.fetchval.call_args.args[1:]
+        assert date(2026, 12, 14) not in conn.fetchval.call_args.args[1:]

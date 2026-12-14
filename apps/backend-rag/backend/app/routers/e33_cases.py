@@ -341,6 +341,11 @@ class CaseCreateBody(BaseModel):
 _OFFICE_TZ = ZoneInfo("Asia/Makassar")
 
 
+def _bali_today() -> date:
+    # The Bali civil day; the server clock is UTC, a day behind Bali from 00:00 to 08:00 WITA.
+    return datetime.now(_OFFICE_TZ).date()
+
+
 def _latest_occurred_on() -> date:
     # Staff date events in Bali, which is ahead of the server's UTC clock.
     return max(date.today(), datetime.now(_OFFICE_TZ).date())
@@ -465,7 +470,7 @@ async def create_case(
                 raise
             raise unavailable from None
 
-    today = date.today()
+    today = _bali_today()
     case: E33Case | None = None
     last_error: asyncpg.UniqueViolationError | None = None
 
@@ -580,7 +585,7 @@ async def get_case(
     async with db_pool.acquire() as conn:
         dependents = await _fetch_dependent_links(conn, case.case_id, current_user)
     return _case_detail_dict(
-        case, client_name=client_name, today=date.today(), dependents=dependents
+        case, client_name=client_name, today=_bali_today(), dependents=dependents
     )
 
 
@@ -675,7 +680,7 @@ async def advance_case(
             dependents = await _fetch_dependent_links(conn, case.case_id, current_user)
 
     return _case_detail_dict(
-        case, client_name=client_name, today=date.today(), dependents=dependents
+        case, client_name=client_name, today=_bali_today(), dependents=dependents
     )
 
 
@@ -739,7 +744,7 @@ async def add_evidence(
             dependents = await _fetch_dependent_links(conn, case.case_id, current_user)
 
     return _case_detail_dict(
-        case, client_name=client_name, today=date.today(), dependents=dependents
+        case, client_name=client_name, today=_bali_today(), dependents=dependents
     )
 
 
@@ -772,10 +777,12 @@ async def get_summary(
         due_params = list(rbac_params)
         open_stage_values = sorted(s.value for s in GUARANTEE_GATE_OPEN_STAGES)
         due_params.append(open_stage_values)
+        stage_idx = len(due_params)
+        due_params.append(_bali_today())
         due_conditions = [
             "guarantee_proof_deadline IS NOT NULL",
-            "guarantee_proof_deadline <= CURRENT_DATE + 30",
-            f"stage = ANY(${len(due_params)}::text[])",
+            f"guarantee_proof_deadline <= ${len(due_params)}::date + 30",
+            f"stage = ANY(${stage_idx}::text[])",
             "NOT stayguard_eligible",
         ]
         if rbac_clause:
