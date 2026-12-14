@@ -854,6 +854,7 @@ export default function LeavePage() {
       toast.success("Leave request approved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to approve");
+      await refresh();
     } finally {
       setReviewingId(null);
     }
@@ -874,6 +875,7 @@ export default function LeavePage() {
       toast.success("Leave request rejected");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to reject");
+      await refresh();
     } finally {
       setReviewingId(null);
     }
@@ -1068,11 +1070,23 @@ export default function LeavePage() {
               >
                 Pending Approval
               </p>
-              <div className="space-y-2">
-                {toReview.map((req) => (
-                  <RequestRow key={req.id} req={req} isAdmin {...rejectProps} />
-                ))}
-              </div>
+              {requestsFailed ? (
+                <LoadError
+                  message="Could not load leave requests — pending requests may be waiting."
+                  onRetry={load}
+                />
+              ) : (
+                <div className="space-y-2">
+                  {toReview.map((req) => (
+                    <RequestRow
+                      key={req.id}
+                      req={req}
+                      isAdmin
+                      {...rejectProps}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

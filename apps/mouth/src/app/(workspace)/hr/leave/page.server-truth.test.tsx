@@ -229,7 +229,7 @@ describe("approve and reject re-read the server state", () => {
     );
   });
 
-  it("approve failure leaves the row pending with an error toast and no balance re-read", async () => {
+  it("approve failure on a still-pending row keeps it actionable with an error toast", async () => {
     getCapabilities.mockResolvedValue(adminCaps);
     listLeaveRequests.mockResolvedValue({ requests: [baseRequest] });
     approveLeave.mockRejectedValue(new Error("Server refused"));
@@ -240,9 +240,61 @@ describe("approve and reject re-read the server state", () => {
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Server refused"),
     );
-    expect(screen.getByTitle("Approve")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTitle("Approve")).not.toBeDisabled(),
+    );
     expect(screen.getByText("pending")).toBeInTheDocument();
-    expect(getLeaveBalance).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["approve", "reject"])(
+    "a failed %s re-reads requests and balances, so a row decided elsewhere leaves the queue",
+    async (decision) => {
+      getCapabilities.mockResolvedValue(adminCaps);
+      listLeaveRequests
+        .mockResolvedValueOnce({ requests: [baseRequest] })
+        .mockResolvedValueOnce({
+          requests: [{ ...baseRequest, status: "approved", can_review: false }],
+        });
+      approveLeave.mockRejectedValue(new Error("Request is not pending"));
+      rejectLeave.mockRejectedValue(new Error("Request is not pending"));
+
+      await renderPage();
+      if (decision === "approve") {
+        fireEvent.click(screen.getByTitle("Approve"));
+      } else {
+        fireEvent.click(screen.getByTitle("Reject"));
+        fireEvent.change(screen.getByPlaceholderText("Rejection reason..."), {
+          target: { value: "Schedule conflict" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      }
+
+      await waitFor(() =>
+        expect(
+          screen.getByText("No pending leave requests."),
+        ).toBeInTheDocument(),
+      );
+      expect(toastError).toHaveBeenCalledWith("Request is not pending");
+      expect(getLeaveBalance).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("the approver's My Leave block shows the error, not a stale actionable row, when the re-read after approve fails", async () => {
+    listLeaveRequests
+      .mockResolvedValueOnce({ requests: [baseRequest] })
+      .mockRejectedValueOnce(new Error("500"));
+
+    await renderPage();
+    fireEvent.click(screen.getByTitle("Approve"));
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("Leave request approved"),
+    );
+    expect(screen.queryByTitle("Approve")).toBeNull();
+    expect(screen.queryByTitle("Reject")).toBeNull();
+    expect(
+      screen.getByText(/pending requests may be waiting/),
+    ).toBeInTheDocument();
   });
 
   it("reject with a whitespace-only reason never calls the server", async () => {
