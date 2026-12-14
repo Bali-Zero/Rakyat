@@ -27,9 +27,14 @@ def normalize_company_name(name: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", strip_company_affixes(name))
 
 
+def fold_dotted_pt(name: str | None) -> str:
+    """A leading dotted "P.T." (any spacing or case) written as "PT"."""
+    return _DOTTED_PT.sub("PT ", name or "")
+
+
 def company_name_key(name: str | None) -> str:
     """The key two records of one company share; empty when nothing is left to compare."""
-    return normalize_company_name(_DOTTED_PT.sub("PT ", name or ""))
+    return normalize_company_name(fold_dotted_pt(name))
 
 
 def nib_digits(nib: str | None) -> str:
