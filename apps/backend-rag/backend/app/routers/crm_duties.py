@@ -25,12 +25,21 @@ from backend.app.utils.error_handlers import handle_database_error
 from backend.core.cache import invalidate_cache
 from backend.services.crm.duty_reads import company_duties, due_desk, today_wita
 from backend.services.crm.duty_writes import Creator, DutyRefused, decide_duty, open_duty
+from backend.services.crm.practice_periods import write_unit_of
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/crm/duties", tags=["crm-duties"])
 
 PERIOD_KEY = r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$"  # as PracticePeriodClaim
+
+
+def _period_key(value: str) -> str:
+    """The pattern's shape plus the write doors' year bound: a key of year 9999 or later is refused
+    like a malformed one, because its next period would not be a period key."""
+    if write_unit_of(value) is None:
+        raise ValueError("the period key is not a writable period")
+    return value
 
 
 def _no_nul(value: str | None, info: ValidationInfo) -> str | None:
@@ -52,6 +61,7 @@ class DutyOpening(BaseModel):
     request_id: UUID
 
     _nul = field_validator("duty_key", "assigned_to")(_no_nul)
+    _key = field_validator("period_key")(_period_key)
 
 
 class DutyDecision(BaseModel):
@@ -65,6 +75,7 @@ class DutyDecision(BaseModel):
     request_id: UUID
 
     _nul = field_validator("duty_key")(_no_nul)
+    _key = field_validator("period_key")(_period_key)
 
     @field_validator("reason")
     @classmethod

@@ -12,6 +12,7 @@ The period arithmetic and duty_window are pure and tested without a database. Th
 from __future__ import annotations
 
 import functools
+import logging
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ from backend.services.compliance.obligations_register import (
 from backend.services.crm.practice_cases import _state
 from backend.services.crm.practice_periods import unit_of
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+from backend.services.crm.welcome.log_facts import id_fact
+
+logger = logging.getLogger(__name__)
 
 WITA = ZoneInfo("Asia/Makassar")
 CLOSURE_TYPES = ("company_dissolving", "tax_close_pma_company", "tax_npwp_closing")
@@ -611,16 +615,23 @@ async def due_desk(
         info = companies[company]
         inputs = _company_inputs(info)
         claim_facts, decision_facts = _facts(rows, decisions.get((company, duty_key), []))
-        window = duty_window(
-            unit=duty["unit"],
-            opens=duty["opens"],
-            look_back=duty["look_back"],
-            fiscal_year_end=inputs.profile.fiscal_year_end,
-            claims=claim_facts,
-            decisions=decision_facts,
-            today=today,
-            active=company_is_active(info["company_status"]),
-        )
+        try:
+            window = duty_window(
+                unit=duty["unit"],
+                opens=duty["opens"],
+                look_back=duty["look_back"],
+                fiscal_year_end=inputs.profile.fiscal_year_end,
+                claims=claim_facts,
+                decisions=decision_facts,
+                today=today,
+                active=company_is_active(info["company_status"]),
+            )
+        except ValueError:
+            logger.warning(
+                "Due desk: a stored period key of company %s duty is not a period key: the group is skipped",
+                id_fact(company),
+            )
+            continue
         if not window.proposed:
             continue
         latest = next(
