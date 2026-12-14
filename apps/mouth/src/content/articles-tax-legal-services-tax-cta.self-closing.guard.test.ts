@@ -23,6 +23,9 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/balis-rp150000-tourist-levy-conservation-fee-or-revenue-play.mdx",
     "levy",
   ],
+  // GloBE registrations guide (14 Dec 2026): same self-closing Quick Summary.
+  // No test names this file.
+  ["tax-legal/indonesia-globe-tax-1460-registered-entities.mdx", "DDTCNews"],
 ];
 const CARD = /<InfoCard\b(?:[^>/]|\/(?!>))*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
