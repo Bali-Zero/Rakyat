@@ -12,6 +12,7 @@ Everything is synthetic.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime
 from unittest.mock import AsyncMock, MagicMock
@@ -178,6 +179,147 @@ async def test_a_row_that_moved_after_the_mail_is_refused_and_recorded(monkeypat
     assert len(rows) == 1
     assert "invoice_issuer_persistence_failed" in rows[0][-1]
     assert "may already have received" in rows[0][-1]
+
+
+def _log_texts(records):
+    parts = []
+    for record in records:
+        parts += [record.getMessage(), str(record.msg), repr(record.args), repr(record.exc_info)]
+        parts.append(repr(record.__dict__.get("context")))
+        if record.exc_text:
+            parts.append(record.exc_text)
+    return " ".join(parts)
+
+
+@pytest.mark.asyncio
+async def test_no_log_record_carries_the_exception_text_or_a_traceback(monkeypatch, caplog) -> None:
+    secret = "private@example.test"
+    service, conn, _, _ = _build(mine, monkeypatch)
+    service.trigger_on_sending_invoice = AsyncMock(side_effect=RuntimeError(secret))
+    conn.execute = AsyncMock(side_effect=RuntimeError(f"DB detail {secret}"))
+    monkeypatch.setattr(mine.asyncio, "sleep", AsyncMock())
+
+    with caplog.at_level(logging.DEBUG):
+        result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+
+    assert result["success"] is False and result["failure_recorded"] is False
+    assert secret not in _log_texts(caplog.records)
+    assert all(record.exc_info is None for record in caplog.records)
+    raised = [r for r in caplog.records if r.getMessage() == "invoice_run_raised"]
+    assert raised[0].context == {
+        "event": "invoice_run_raised",
+        "practice_id": PRACTICE_ID,
+        "error_code": "invoice_run_raised",
+        "exception_type": "RuntimeError",
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_client_mail_never_says_no_invoice_was_issued(
+    monkeypatch,
+) -> None:
+    service, conn, _, email_client = _build(mine, monkeypatch)
+    _script(conn, practice=_practice(), client=client_data(), row=practice_row())
+    monkeypatch.setattr(
+        mine, "record_email_result", AsyncMock(side_effect=RuntimeError("audit unavailable"))
+    )
+
+    result = await _run(service)(PRACTICE_ID, "agent@example.test")
+
+    assert email_client.post.await_count == 1 and _upsert_args(conn) is None
+    assert result["success"] is False and result["delivery_may_have_occurred"] is True
+    assert "invoice_may_be_persisted" not in result
+    (row,) = _failure_rows(conn)
+    assert "No invoice was issued" not in row[-1] and "use regenerate" not in row[-1]
+    assert "did not complete" in row[-1] and "may already have received" in row[-1]
+    assert "before regenerating" in row[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_upsert_says_the_invoice_may_be_stored(monkeypatch) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    _script(conn, practice=_practice(), client=client_data(), row=practice_row())
+    conn.fetchval = AsyncMock(side_effect=RuntimeError("document read failed"))
+
+    result = await _run(service)(PRACTICE_ID, "agent@example.test")
+
+    assert _upsert_args(conn) is not None
+    assert result["success"] is False
+    assert result["invoice_may_be_persisted"] is True
+    assert result["delivery_may_have_occurred"] is True
+    (row,) = _failure_rows(conn)
+    assert "No invoice was issued" not in row[-1] and "use regenerate" not in row[-1]
+    assert "invoice may already be stored" in row[-1]
+    assert "may already have received" in row[-1]
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_any_mail_or_upsert_keeps_the_plain_description(
+    monkeypatch,
+) -> None:
+    service, conn, _, email_client = _build(mine, monkeypatch)
+    _script(conn, practice=_practice(), client=client_data(), row=practice_row())
+    service._fetch_bill_to = AsyncMock(side_effect=RuntimeError("lookup failed"))
+
+    result = await _run(service)(PRACTICE_ID, "agent@example.test")
+
+    assert result["success"] is False
+    assert "delivery_may_have_occurred" not in result
+    assert "invoice_may_be_persisted" not in result
+    email_client.post.assert_not_called()
+    (row,) = _failure_rows(conn)
+    assert "No invoice was issued" in row[-1]
+
+
+@pytest.mark.asyncio
+async def test_the_failure_row_is_retried_and_stored_once_it_works(monkeypatch) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    sleep = AsyncMock()
+    monkeypatch.setattr(mine.asyncio, "sleep", sleep)
+    service.trigger_on_sending_invoice = AsyncMock(
+        return_value={"success": False, "error": "refused"}
+    )
+    conn.execute = AsyncMock(side_effect=[RuntimeError("down"), None])
+
+    result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+
+    assert result == {"success": False, "error": "refused"}
+    assert conn.execute.await_count == 2
+    assert [c.args[0] for c in sleep.await_args_list] == [0.5]
+
+
+@pytest.mark.asyncio
+async def test_a_recorder_that_never_works_is_tried_three_times_and_reported(
+    monkeypatch, caplog
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    sleep = AsyncMock()
+    monkeypatch.setattr(mine.asyncio, "sleep", sleep)
+    service.trigger_on_sending_invoice = AsyncMock(
+        return_value={"success": False, "error": "refused"}
+    )
+    conn.execute = AsyncMock(side_effect=RuntimeError("down"))
+
+    with caplog.at_level(logging.ERROR):
+        result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+
+    assert result["success"] is False and result["failure_recorded"] is False
+    assert conn.execute.await_count == 3
+    assert [c.args[0] for c in sleep.await_args_list] == [0.5, 2.0]
+    unrecorded = [r for r in caplog.records if r.getMessage() == "invoice_run_failure_unrecorded"]
+    assert len(unrecorded) == 1 and unrecorded[0].levelno == logging.ERROR
+    assert unrecorded[0].context["practice_id"] == PRACTICE_ID
+    assert unrecorded[0].context["error_code"] == "invoice_run_failed"
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_recorder_still_propagates(monkeypatch) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    service.trigger_on_sending_invoice = AsyncMock(return_value={"success": False})
+    conn.execute = AsyncMock(side_effect=asyncio.CancelledError())
+
+    with pytest.raises(asyncio.CancelledError):
+        await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
 
 
 def _normal(value):

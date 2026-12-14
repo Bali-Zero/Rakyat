@@ -224,6 +224,20 @@ def _row_pph(practice_row: Any, practice_id: int) -> tuple[PphWithholding | None
     return pph_from_metadata(metadata, practice_id=practice_id), pph_on_record(metadata)
 
 
+# Pauses before the 2nd and 3rd attempt to store a failed run (3 attempts in all).
+_FAILURE_RECORD_BACKOFF: tuple[float, ...] = (0.5, 2.0, 0.0)
+
+
+def _uncertainty(progress: dict[str, bool]) -> dict[str, bool]:
+    """The flags a failure result carries: only what can no longer be ruled out."""
+    flags: dict[str, bool] = {}
+    if progress.get("mail_requested"):
+        flags["delivery_may_have_occurred"] = True
+    if progress.get("invoice_may_be_persisted"):
+        flags["invoice_may_be_persisted"] = True
+    return flags
+
+
 class InvoiceAutomationService:
     """Handles automated invoice generation and distribution via Zoho Email or SMTP fallback."""
 
@@ -259,6 +273,9 @@ class InvoiceAutomationService:
         invoice_attempt_id = uuid.uuid4().hex
         email_sent = accounting_notified = drive_uploaded = email_attempted = False
         issuer_decision: InvoiceIssuerDecision | None = None
+        # What a failure can no longer rule out: the client mail request was made, or the
+        # invoices upsert succeeded (set inside _persist_invoice).
+        progress: dict[str, bool] = {"mail_requested": False, "invoice_may_be_persisted": False}
 
         try:
             # Step 1: Fetch practice and client data
@@ -365,6 +382,7 @@ class InvoiceAutomationService:
                     practice_id=practice_id,
                     client_id=client_data["id"],
                 )
+                progress["mail_requested"] = True
                 try:
                     await self._send_invoice_email_to_client(
                         client_email=client_data["email"],
@@ -494,6 +512,7 @@ class InvoiceAutomationService:
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
                 run_amounts=run_amounts,
+                progress=progress,
             )
 
             if email_sent:
@@ -517,7 +536,12 @@ class InvoiceAutomationService:
 
         except InvoiceAmountError as error:
             logger.error("Invoice refused for practice %s: %s", practice_id, error.code)
-            return {"success": False, "error": str(error), "error_code": error.code}
+            return {
+                "success": False,
+                "error": str(error),
+                "error_code": error.code,
+                **_uncertainty(progress),
+            }
         except InvoiceIssuerResolutionError as error:
             logger.error(
                 "invoice_issuer_resolution_failed",
@@ -534,6 +558,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": f"Invoice issuer resolution failed: {error.reason}",
                 "error_code": "invoice_issuer_resolution_failed",
+                **_uncertainty(progress),
             }
         except InvoiceIssuerPersistenceError as error:
             decision = issuer_decision
@@ -557,6 +582,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": f"Invoice issuer persistence failed: {error.reason}",
                 "error_code": "invoice_issuer_persistence_failed",
+                **_uncertainty(progress),
                 "delivery_may_have_occurred": True,
             }
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as error:
@@ -564,10 +590,10 @@ class InvoiceAutomationService:
                 f"Invoice automation failed for practice {practice_id} "
                 f"({type(error).__name__}): {error}",
             )
-            return {"success": False, "error": str(error)}
+            return {"success": False, "error": str(error), **_uncertainty(progress)}
         except Exception as error:
             logger.exception("Unexpected error in invoice automation for practice %s", practice_id)
-            return {"success": False, "error": str(error)}
+            return {"success": False, "error": str(error), **_uncertainty(progress)}
 
     async def run_automatic_invoice(self, practice_id: int, triggered_by: str) -> dict[str, Any]:
         """Background entry of the automatic run: a failure is never only a returned dict.
@@ -581,19 +607,36 @@ class InvoiceAutomationService:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.exception("Invoice run raised for practice %s", practice_id)
+            # Ids and codes only: the exception text can carry client data.
+            logger.error(
+                "invoice_run_raised",
+                extra={
+                    "context": {
+                        "event": "invoice_run_raised",
+                        "practice_id": practice_id,
+                        "error_code": "invoice_run_raised",
+                        "exception_type": type(exc).__name__,
+                    }
+                },
+            )
+            # Where the run stopped is unknown: assume the worst, never "nothing happened".
             result = {
                 "success": False,
                 "error": type(exc).__name__,
                 "error_code": "invoice_run_raised",
+                "delivery_may_have_occurred": True,
+                "invoice_may_be_persisted": True,
             }
-        if not result.get("success"):
-            await self._record_run_failure(practice_id, triggered_by, result)
+        if not result.get("success") and not await self._record_run_failure(
+            practice_id, triggered_by, result
+        ):
+            result["failure_recorded"] = False
         return result
 
     async def _record_run_failure(
         self, practice_id: int, triggered_by: str, result: dict[str, Any]
-    ) -> None:
+    ) -> bool:
+        """Log and store the failure; False when the durable row could not be written."""
         error = str(result.get("error") or "")
         code = result.get("error_code")
         if not code:
@@ -615,32 +658,65 @@ class InvoiceAutomationService:
                 }
             },
         )
-        # Only the generator's refusal text is kept: it names scripts, never the buyer.
-        detail = f" ({error[:300]})" if code == "invoice_pdf_failed" else ""
-        description = (
-            f"Automatic invoice run failed: {code}{detail}. "
-            "No invoice was issued; fix the record and use regenerate."
+        mail = bool(result.get("delivery_may_have_occurred"))
+        stored = bool(result.get("invoice_may_be_persisted"))
+        if mail or stored:
+            # Never claim "nothing happened" and never point at regenerate: a second run
+            # would mail and store a second invoice.
+            maybe = []
+            if stored:
+                maybe.append("the invoice may already be stored")
+            if mail:
+                maybe.append("the client may already have received the invoice mail")
+            description = (
+                f"Automatic invoice run failed: {code}. The run did not complete, "
+                f"{' and '.join(maybe)}. Check the practice invoice and the client mail log "
+                "before regenerating."
+            )
+        else:
+            # Only the generator's refusal text is kept: it names scripts, never the buyer.
+            detail = f" ({error[:300]})" if code == "invoice_pdf_failed" else ""
+            description = (
+                f"Automatic invoice run failed: {code}{detail}. "
+                "No invoice was issued; fix the record and use regenerate."
+            )
+        last_type = ""
+        for attempt, pause in enumerate(_FAILURE_RECORD_BACKOFF):
+            try:
+                async with self.db_pool.acquire() as conn:
+                    await conn.execute(
+                        """
+                        INSERT INTO activity_log (
+                            entity_type, entity_id, action, performed_by, description
+                        ) VALUES ($1, $2, $3, $4, $5)
+                        """,
+                        "practice",
+                        practice_id,
+                        "invoice_run_failed",
+                        triggered_by,
+                        description,
+                    )
+                return True
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                last_type = type(exc).__name__
+                if attempt < len(_FAILURE_RECORD_BACKOFF) - 1:
+                    await asyncio.sleep(pause)
+        # No other durable channel exists that does not depend on this same database
+        # (the bridge outbox is whitelisted by event type and is not used by invoicing).
+        logger.error(
+            "invoice_run_failure_unrecorded",
+            extra={
+                "context": {
+                    "event": "invoice_run_failure_unrecorded",
+                    "practice_id": practice_id,
+                    "error_code": code,
+                    "exception_type": last_type,
+                }
+            },
         )
-        if result.get("delivery_may_have_occurred"):
-            description += " The client may already have received the invoice mail."
-        try:
-            async with self.db_pool.acquire() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO activity_log (
-                        entity_type, entity_id, action, performed_by, description
-                    ) VALUES ($1, $2, $3, $4, $5)
-                    """,
-                    "practice",
-                    practice_id,
-                    "invoice_run_failed",
-                    triggered_by,
-                    description,
-                )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Could not record the failed invoice run of practice %s", practice_id)
+        return False
 
     async def _send_invoice_email_to_client(
         self,
@@ -984,6 +1060,7 @@ class InvoiceAutomationService:
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
         run_amounts: tuple[float, float, Any] | None = None,
+        progress: dict[str, bool] | None = None,
     ) -> None:
         """Persist the invoice; any database failure is a loud persistence error."""
         try:
@@ -994,6 +1071,7 @@ class InvoiceAutomationService:
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
                 run_amounts=run_amounts,
+                progress=progress,
             )
         except (asyncio.CancelledError, InvoiceIssuerPersistenceError):
             raise
@@ -1011,6 +1089,7 @@ class InvoiceAutomationService:
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
         run_amounts: tuple[float, float, Any] | None = None,
+        progress: dict[str, bool] | None = None,
     ) -> None:
         """Update practice with invoice information (dual-write: JSONB + invoices table).
 
@@ -1123,6 +1202,8 @@ class InvoiceAutomationService:
                         raise InvoiceIssuerPersistenceError(
                             "write_failed", getattr(fallback_exc, "sqlstate", None)
                         ) from None
+            if progress is not None:
+                progress["invoice_may_be_persisted"] = True
             if persisted is None or persisted["issuer_entity_key"] != issuer_decision.entity.key:
                 raise InvoiceIssuerPersistenceError("issuer_conflict")
             persisted_at = persisted["issuer_routed_at"]
