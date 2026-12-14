@@ -50,14 +50,17 @@ def _failure_buffer_root(monkeypatch, tmp_path):
     monkeypatch.setenv("INVOICE_RUN_FAILURE_JSONL_ROOT", str(root))
     monkeypatch.setattr(mine, "_failure_replay_lock", asyncio.Lock(), raising=False)
     resolved: list[str] = []
-    real_root = mine._failure_root
+    # getattr: a module without the resolver (main's, when the red is measured) keeps per-test
+    # results instead of erroring every test at setup.
+    real_root = getattr(mine, "_failure_root", None)
 
     def recording_root() -> str:
         value = real_root()
         resolved.append(value)
         return value
 
-    monkeypatch.setattr(mine, "_failure_root", recording_root)
+    if real_root is not None:
+        monkeypatch.setattr(mine, "_failure_root", recording_root)
     yield root
     # Guard: whatever a test did to the environment, every failure root it resolved is its own.
     outside = [value for value in resolved if not value.startswith(str(tmp_path))]
