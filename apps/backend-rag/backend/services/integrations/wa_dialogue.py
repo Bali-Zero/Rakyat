@@ -8,6 +8,7 @@ into a lookup and no factual answer is scripted here.
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from backend.services.misc.pricing_intent import has_pricing_intent
 
@@ -910,6 +911,133 @@ def _after_documents(query: str, history: list[dict[str, str]]) -> str | None:
     return _question(intent[0], 2, "work")
 
 
+# One closed continuation of a scripted abstention. A generated answer
+# mentioning a product or index is never authority for this transition.
+_STAGE_PROMPTS = {
+    "it": "Per il totale del KITAS da investitore, quale pratica vuoi verificare? Rispondi «dall’Indonesia», «dall’estero» o «rinnovo». Per cambiare servizio scrivi il nome completo.",
+    "en": "Which investor KITAS total should I check? Reply “from Indonesia”, “from abroad” or “renewal”. To switch services, name the other service.",
+    "id": "Total KITAS investor yang mana? Balas “dari Indonesia”, “dari luar Indonesia” atau “perpanjangan”. Untuk layanan lain, sebutkan nama layanannya.",
+}
+# Reply labels are not free-text classifiers. Only the advertised choices
+# and complete product names can generate these standalone questions.
+_STAGES = {
+    "it": {
+        "dall'indonesia": (
+            "onshore",
+            "il KITAS da investitore per una prima domanda dall’Indonesia",
+        ),
+        "dall'estero": ("offshore", "il KITAS da investitore per una prima domanda dall’estero"),
+        "rinnovo": ("renewal", "il KITAS da investitore per un rinnovo"),
+        "kitas di lavoro": ("work", "il KITAS di lavoro"),
+        "kitas da investitore": ("investor", "il KITAS da investitore"),
+    },
+    "en": {
+        "from indonesia": ("onshore", "the investor KITAS for a first application from Indonesia"),
+        "from abroad": ("offshore", "the investor KITAS for a first application from abroad"),
+        "renewal": ("renewal", "the investor KITAS for a renewal"),
+        "work kitas": ("work", "the work KITAS"),
+        "investor kitas": ("investor", "the investor KITAS"),
+    },
+    "id": {
+        "dari indonesia": ("onshore", "KITAS investor untuk pengajuan baru dari Indonesia"),
+        "dari luar indonesia": (
+            "offshore",
+            "KITAS investor untuk pengajuan baru dari luar Indonesia",
+        ),
+        "perpanjangan": ("renewal", "KITAS investor untuk perpanjangan"),
+        "kitas kerja": ("work", "KITAS kerja"),
+        "kitas investor": ("investor", "KITAS investor"),
+    },
+}
+_STAGE_QUESTIONS = {
+    (lang, selection): f"{_QUOTE_START[lang]} {product}?"
+    for lang, choices in _STAGES.items()
+    for selection, product in choices.values()
+}
+# A full product name can be written in another supported language.
+# Only the exact names below and the menu labels select catalogue rows.
+_PRODUCT_NAMES = {
+    key: selection
+    for choices in _STAGES.values()
+    for key, (selection, _) in choices.items()
+    if selection in {"work", "investor"}
+} | {
+    "working kitas": "work",
+    "kitas lavoro": "work",
+    "kitas per lavoro": "work",
+    "kitas investitore": "investor",
+    "investment kitas": "investor",
+    "kitas investimento": "investor",
+    "kitas per investimento": "investor",
+    "kitas investasi": "investor",
+}
+
+
+def _scripted_investor_turn(history: list[dict[str, str]]) -> bool:
+    from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
+
+    last = _pair(history)
+    if not last or not (scenario := _scenario(last[0])) or scenario[1] != "investment":
+        return False
+    if (
+        last[1] != _UNCERTAIN[scenario[0]]["investment"]
+        and last[1] not in STUB_MESSAGES["abstain"].values()
+    ):
+        return False
+    # The customer must independently have changed the verified checklist.
+    return _after_documents(last[0], history[:-2]) is not None
+
+
+def _stage_offer(history: list[dict[str, str]]) -> str | None:
+    pair = _pair(history)
+    if pair and (lang := _total_language(pair[0])) and pair[1] == _STAGE_PROMPTS[lang]:
+        if _scripted_investor_turn(history[:-2]):
+            return lang
+    return None
+
+
+_STAGE_SUFFIX = {"onshore": "Altus/Onshore", "offshore": "Offshore", "renewal": "Extend"}
+_PRICE_ROWS = re.compile(
+    r"(Working|Investor) KITAS(?: [0-9]+ Years?)? \((Altus/Onshore|Offshore|Extend)\)"
+)
+
+
+def prices_for_stage(
+    query: str, history: list[dict[str, str]], block: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Independently recheck the exact prompt and lookup, never classify free text."""
+    lang = _stage_offer(history)
+    if not lang:
+        return block
+    selection = next(
+        (
+            choice
+            for (locale, choice), question in _STAGE_QUESTIONS.items()
+            if locale == lang and query == question
+        ),
+        None,
+    )
+    if not selection:
+        return block
+    rows = block["results"].get("kitas_permits")
+    if not isinstance(rows, dict):
+        return None
+    product = "Working" if selection == "work" else "Investor"
+    stage = _STAGE_SUFFIX.get(selection)
+    selected = {}
+    for name, entry in rows.items():
+        match = _PRICE_ROWS.fullmatch(name) if isinstance(name, str) else None
+        if not match or match[1] != product or (stage and match[2] != stage):
+            continue
+        if (
+            isinstance(entry, dict)
+            and entry.get("name", name) == name
+            and (entry.get("price") or entry.get("tier_range"))
+        ):
+            selected[name] = entry
+    return {**block, "results": {"kitas_permits": selected}} if selected else None
+
+
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
     """Return a clarification or a self-contained question for grounded generation.
 
@@ -920,7 +1048,22 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     if question := _role_question(query, history) or _after_documents(query, history):
         return None, question
     if lang := _total_language(query):
+        if _scripted_investor_turn(history):
+            return _STAGE_PROMPTS[lang], query
         return _QUOTE_PROMPTS[lang], query
+    if lang := _stage_offer(history):
+        key = _phrase(query).replace("’", "'")
+        selection = _PRODUCT_NAMES.get(key)
+        if key in _STAGES[lang]:
+            selection = _STAGES[lang][key][0]
+        if selection:
+            return None, _STAGE_QUESTIONS[lang, selection]
+        # Keep the existing full-product path, including explicit duration
+        # and other services. A bare permit or term never selects a stage.
+        if _PRODUCT_REPLY.fullmatch(key) and (
+            key.startswith(("pt pma", "npwp")) or re.search(rf"\b{_QUOTE_PURPOSE}\b", key)
+        ):
+            return None, f"{_QUOTE_START[lang]} {_fragment(query)}?"
     if _PRODUCT_REPLY.fullmatch(_phrase(query)):
         previous = _pair(history)
         if (
