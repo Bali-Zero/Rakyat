@@ -10,7 +10,7 @@ from typing import Any
 
 import asyncpg
 
-from backend.app.services.hr import impact, impact_native, impact_observations
+from backend.app.services.hr import impact, impact_native, impact_observations, impact_receipts
 from backend.app.services.hr.impact import Viewer, digest, fail
 from backend.app.services.hr.impact_cohorts import BASELINE, NATIVE, Cohort, Window
 from backend.app.services.hr.impact_native import Sample
@@ -172,7 +172,9 @@ async def measure(
             # A missing or slow business relation rolls back only this savepoint.
             async with conn.transaction():
                 async with asyncio.timeout(0.7):
-                    if key in NATIVE:
+                    if key == "paid":
+                        sample = await impact_receipts.payments(conn, study, window, who.launch)
+                    elif key in NATIVE:
                         sample = await impact_native.compare(conn, key, study, window)
                     else:
                         sample = await impact_observations.collect(

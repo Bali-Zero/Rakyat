@@ -172,19 +172,19 @@ async def schemas(db):
       INSERT INTO practice_types VALUES (1,'example'),(2,'unrelated');
       CREATE TEMP TABLE practices(id int PRIMARY KEY,client_id int,practice_type_id int DEFAULT 1,
         created_at timestamptz,client_visible bool DEFAULT true,status text DEFAULT 'on_process',
-        payment_status text DEFAULT 'paid',paid_amount numeric DEFAULT 1);
+        payment_status text DEFAULT 'unpaid',paid_amount numeric DEFAULT 0);
       CREATE TEMP TABLE documents(id serial,practice_id int,client_id int,created_at timestamptz,
         uploaded_source text DEFAULT 'client',deleted_at timestamptz,is_archived bool,
         client_visible bool DEFAULT true,file_id text DEFAULT 'stub',file_url text,file_size_kb int DEFAULT 1,
         status text DEFAULT 'received');
       CREATE TEMP TABLE client_invitations(id serial,client_id int,created_at timestamptz,
         used_at timestamptz,expires_at timestamptz);
-      CREATE TEMP TABLE invoices(id int PRIMARY KEY,client_id int,practice_id int,
+      CREATE TEMP TABLE invoices(id int PRIMARY KEY,client_id int,practice_id int UNIQUE,
         amount_idr numeric DEFAULT 1,paid_amount_idr numeric DEFAULT 1,pph_expected_idr numeric,
         paid_date timestamptz,created_at timestamptz);
       CREATE TEMP TABLE reconciliation_log(id bigserial PRIMARY KEY, invoice_ids jsonb,practice_id int,
         status_before text DEFAULT 'unpaid',status_after text DEFAULT 'paid',reversal_of_id bigint,
-        amount_applied_idr bigint DEFAULT 1,confirmed_at timestamptz);
+        amount_applied_idr bigint DEFAULT 1,confirmed_at timestamptz,note text);
       CREATE TEMP TABLE practice_status_log(practice_id int,changed_at timestamptz,new_status text);
       CREATE TEMP TABLE lead_intents(id text PRIMARY KEY,context jsonb,source text,created_at timestamptz,
         whatsapp_url text DEFAULT 'opaque',matched_client_id text,matched_at timestamptz,expires_at timestamptz);
@@ -318,6 +318,7 @@ async def test_aging_absence_and_single_source_failure(live_db, monkeypatch):
 
 
 ENTRY = {"service": SERVICE, "article": "sample-article", "journey": "visa", "baseline": BASE}
+BUYERS = study("CUSTOMER0001", **ENTRY)
 LEADS = study("ENQUIRIES01", **ENTRY)
 
 
@@ -351,14 +352,46 @@ async def matched(db, i, stamp):
     return hashlib.sha256(f"visit:journey{i}".encode()).hexdigest()
 
 
+async def receipt(db, i, stamp, started=None):
+    await db.execute("UPDATE practices SET payment_status='paid',paid_amount=1 WHERE id=$1", i)
+    await db.execute(
+        "INSERT INTO invoices(id,practice_id,client_id,paid_date,created_at) "
+        "VALUES($1,$1,$1,$2,$2)",
+        i,
+        stamp,
+    )
+    await db.execute(
+        "INSERT INTO reconciliation_log(invoice_ids,practice_id,confirmed_at) "
+        "VALUES(jsonb_build_array($1::int),$1,$2)",
+        i,
+        stamp,
+    )
+    if started:
+        await db.execute("INSERT INTO practice_status_log VALUES($1,$2,'on_process')", i, started)
+
+
+async def reverse(db, i, stamp):
+    # Restore the money and dates as well as appending the immutable undo.
+    await db.execute("UPDATE practices SET payment_status='unpaid',paid_amount=0 WHERE id=$1", i)
+    await db.execute("UPDATE invoices SET paid_date=NULL,paid_amount_idr=0 WHERE practice_id=$1", i)
+    await db.execute(
+        """
+      INSERT INTO reconciliation_log(practice_id,reversal_of_id,confirmed_at,status_before,status_after,amount_applied_idr)
+      SELECT practice_id,id,$2,status_after,status_before,-amount_applied_idr FROM reconciliation_log WHERE practice_id=$1 AND reversal_of_id IS NULL
+    """,
+        i,
+        stamp,
+    )
+
+
 def observation(i, stamp, **data):
     return {"code": f"MEASURE{i:06}", "at": stamp.isoformat(), "data": data}
 
 
 @pytest.mark.asyncio
-async def test_controlled_leads(live_db, monkeypatch):
+async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
     db = live_db
-    async with clients(db, monkeypatch, {"leads": LEADS}) as (http, user, clock):
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
         await schemas(db)
         baseline_visit = await matched(db, 15, PRE)
         exposures = [observation(i, PRE, control=i > 10, handoff=None) for i in range(1, 21)]
@@ -380,8 +413,30 @@ async def test_controlled_leads(live_db, monkeypatch):
             x in json.dumps(initial)
             for x in ("journey1", "session-1", "sample-article", "contact-1")
         )
+        clock[0] += timedelta(hours=2)
+        for i in range(1, 5):
+            await receipt(db, i, STAMP + timedelta(hours=1))
+        assert item(await read(http), "paid")["observed"] == 4
+        await receipt(db, 5, STAMP + timedelta(hours=1))
+        crossed = await read(http)
+        assert crossed["provisional"] == 168
+        assert item(crossed, "paid")["observed"] == 5
+        await db.execute("""
+          INSERT INTO reconciliation_log(invoice_ids,practice_id,confirmed_at)
+          SELECT invoice_ids,practice_id,confirmed_at FROM reconciliation_log WHERE practice_id=1
+        """)
+        assert (await read(http))["provisional"] == 168
+        await reverse(db, 1, clock[0])
+        assert (await read(http))["provisional"] == 42
         await db.execute("UPDATE clients SET tags=ARRAY['spam'] WHERE id=2")
+        assert item(await read(http), "paid")["observed"] == 3
         assert item(await read(http), "leads")["reading"]["status"] == "attribution"
+        await db.execute("UPDATE clients SET created_at=created_at-interval '1 day' WHERE id=3")
+        await db.execute("UPDATE clients SET phone_normalized='contact-1' WHERE id=4")
+        await db.execute(
+            "UPDATE funnel_attributions SET client_id=gen_random_uuid() WHERE session_id='session-5'"
+        )
+        assert item(await read(http), "paid")["observed"] == 0
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
 
 
@@ -1070,3 +1125,335 @@ async def test_long_article_slug_and_typed_published_units(live_db, monkeypatch)
         assert item(await read(http), "leads")["reading"]["status"] == "unlinked"
         with pytest.raises(ValueError):
             await feeds.publish(db, who, MONTH, "leads", STAMP, 1, [["code", "at", "data"]])
+
+
+@pytest.mark.asyncio
+async def test_date_only_bank_receipt_does_not_wait_for_utc_midnight(live_db, monkeypatch):
+    # 00:00 UTC is the storage convention for a calendar date. A confirmed
+    # record can already exist early that morning in Bali.
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        early = datetime(2027, 1, 1, 0, tzinfo=BALI)
+        await matched(db, 1, early)
+        clock[0] = early + timedelta(hours=1)
+        await receipt(db, 1, clock[0])
+        await db.execute("UPDATE invoices SET paid_date='2027-01-01 00:00:00+00'")
+        assert item(await read(http), "paid")["observed"] == 1
+
+
+@pytest.mark.asyncio
+async def test_first_customer_is_unique_across_practices_and_service_ties(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await receipt(db, 1, STAMP)
+        await db.execute(
+            """
+          INSERT INTO practices(id,client_id,created_at,payment_status,paid_amount)
+          VALUES(2,1,$1,'paid',1)
+        """,
+            STAMP,
+        )
+        await db.execute(
+            """
+          INSERT INTO invoices(id,practice_id,client_id,paid_date,created_at)
+          VALUES(99,2,1,$1,$1)
+        """,
+            STAMP,
+        )
+        await db.execute(
+            """
+          INSERT INTO reconciliation_log(invoice_ids,practice_id,confirmed_at)
+          VALUES('[99]',2,$1)
+        """,
+            STAMP,
+        )
+        assert item(await read(http), "paid")["observed"] == 1
+        await db.execute("UPDATE practices SET practice_type_id=2 WHERE id=2")
+        assert item(await read(http), "paid")["reading"]["status"] == "incomplete"
+        await reverse(db, 2, clock[0])
+        assert item(await read(http), "paid")["observed"] == 1
+
+
+@pytest.mark.asyncio
+async def test_previous_bank_day_is_not_the_day_of_a_midnight_match(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP.replace(hour=0))
+        await receipt(db, 1, STAMP)
+        await db.execute("UPDATE invoices SET paid_date='2027-01-19 00:00:00+00'")
+        assert item(await read(http), "paid")["observed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_attribution_cannot_follow_the_customer_payment(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await receipt(db, 1, STAMP)
+        clock[0] += timedelta(hours=2)
+        await db.execute(
+            "UPDATE funnel_attributions SET converted_at=converted_at+interval '1 hour' WHERE session_id='session-1'"
+        )
+        assert item(await read(http), "paid")["observed"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conversion", [0, 1])
+async def test_bank_day_straddling_attribution_is_not_an_earned_customer(
+    live_db, monkeypatch, conversion
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await receipt(db, 1, STAMP)
+        clock[0] += timedelta(hours=4)
+        await db.execute(
+            "UPDATE funnel_attributions SET converted_at=$1 WHERE session_id='session-1'",
+            STAMP + timedelta(hours=conversion),
+        )
+        await db.execute("UPDATE invoices SET paid_date='2027-01-20 00:00:00+00'")
+        await db.execute("UPDATE reconciliation_log SET confirmed_at=$1", clock[0])
+        result = await read(http)
+        row = item(result, "paid")
+        if conversion:
+            # Invoice issuance already preceded authenticated conversion.
+            assert row["observed"] == 0 and result["provisional"] == 0
+        else:
+            assert row["reading"]["status"] == "incomplete" and result["provisional"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["unknown", "unconfirmed", "competitor", "later", "new"])
+async def test_customer_history_includes_undated_and_late_entries(live_db, monkeypatch, kind):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        posted = CLOSE + timedelta(hours=1)
+        prior = CLOSE - timedelta(hours=5)
+        clock[0] = CLOSE + timedelta(days=2)
+        bank = "2027-01-31 00:00:00+00"
+        if kind == "new":
+            await db.execute("UPDATE practices SET created_at=$1 WHERE id=1", posted)
+            await receipt(db, 1, posted, posted)
+            await db.execute("UPDATE invoices SET paid_date=$1::text::timestamptz", bank)
+            result = await read(http)
+            assert item(result, "paid")["observed"] == 1
+            return
+        await receipt(db, 1, prior, prior)
+        created = None if kind in ("unknown", "unconfirmed") else posted
+        await db.execute(
+            """INSERT INTO practices(id,client_id,created_at,payment_status,paid_amount,practice_type_id)
+         VALUES (2,1,$1,'paid',1,2)""",
+            created,
+        )
+        if kind != "unconfirmed":
+            await db.execute(
+                """INSERT INTO invoices(id,practice_id,client_id,created_at,paid_date)
+             VALUES (2,2,1,$1,$2::text::timestamptz)""",
+                posted,
+                bank if kind != "later" else posted.isoformat(),
+            )
+            await db.execute(
+                """INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at)
+             VALUES(2,$1::text::jsonb,$2)""",
+                "[2,999]" if kind == "later" else "[2]",
+                posted,
+            )
+        row = item(await read(http), "paid")
+        if kind == "later":
+            assert row["observed"] == 1
+        else:
+            assert row["reading"]["status"] == "incomplete"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_bank_day_cannot_establish_attribution(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await receipt(db, 1, STAMP)
+        await db.execute("UPDATE invoices SET paid_date='2027-01-20 00:00:00+00'")
+        await db.execute("UPDATE practices SET status='cancelled' WHERE id=1")
+        await db.execute("INSERT INTO practices(id,client_id,created_at) VALUES (2,1,$1)", STAMP)
+        clock[0] += timedelta(hours=1)
+        row = item(await read(http), "paid")
+        assert row["reading"]["status"] == "ready" and row["observed"] == 0
+
+
+async def instalment(db, case, deposit, balance):
+    await receipt(db, case, deposit)
+    await db.execute(
+        "UPDATE invoices SET amount_idr=2,paid_amount_idr=2,paid_date=$1 WHERE id=$2", balance, case
+    )
+    await db.execute("UPDATE practices SET paid_amount=2 WHERE id=$1", case)
+    await db.execute(
+        "UPDATE reconciliation_log SET status_after='partial' WHERE practice_id=$1", case
+    )
+    await db.execute(
+        """INSERT INTO reconciliation_log(practice_id,status_before,invoice_ids,confirmed_at)
+     VALUES($1,'partial',jsonb_build_array($1::int,$1::int),$2)""",
+        case,
+        balance,
+    )
+
+
+@pytest.mark.asyncio
+async def test_single_invoice_split_undo_and_repayment_across_months(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        later = "2027-02"
+        monkeypatch.setenv(
+            "KITA_IMPACT_COHORTS",
+            json.dumps({MONTH: {"paid": BUYERS}, later: {"paid": study("CUSTOMER0002", **ENTRY)}}),
+        )
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await instalment(db, 1, STAMP, CLOSE)
+        clock[0] = CLOSE + timedelta(hours=4)
+        assert item(await read(http), "paid")["observed"] == 0
+        assert item(await read(http, later), "paid")["observed"] == 1
+        await reverse(db, 1, clock[0])
+        assert item(await read(http, later), "paid")["observed"] == 0
+        await db.execute("UPDATE practices SET payment_status='paid',paid_amount=2 WHERE id=1")
+        assert item(await read(http, later), "paid")["reading"]["status"] == "incomplete"
+        clock[0] += timedelta(hours=1)
+        await db.execute("UPDATE invoices SET paid_amount_idr=2,paid_date=$1", clock[0])
+        await db.execute(
+            """INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at,amount_applied_idr)
+                VALUES(1,'[1]',$1,2)""",
+            clock[0],
+        )
+        assert item(await read(http, later), "paid")["observed"] == 1
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "deposit",
+        "reversed",
+        "missing",
+        "malformed",
+        "empty",
+        "orphan",
+        "reordered",
+        "undated",
+        "changed",
+        "unknown",
+        "too_late",
+        "amount",
+        "client",
+        "unsupported",
+        "extra",
+        "cleared",
+        "unconfirmed",
+    ],
+)
+async def test_broken_single_invoice_cannot_contribute(live_db, monkeypatch, issue):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        close = STAMP + timedelta(days=1)
+        await instalment(db, 1, STAMP, close)
+        clock[0] = close + timedelta(hours=26)
+        assert item(await read(http), "paid")["observed"] == 1
+        if issue == "reversed":
+            await db.execute(
+                """INSERT INTO reconciliation_log(practice_id,reversal_of_id,confirmed_at)
+                SELECT 1,id,$1 FROM reconciliation_log WHERE status_after='partial'""",
+                clock[0],
+            )
+        elif issue == "extra":
+            # Deliberately simulate a legacy database without the production constraint.
+            await db.execute(
+                "ALTER TABLE invoices RENAME TO constrained_bills;CREATE TEMP TABLE invoices AS TABLE constrained_bills"
+            )
+            await db.execute(
+                "INSERT INTO invoices(id,client_id,practice_id,created_at,paid_date) VALUES (9,1,1,$1,$1)",
+                STAMP,
+            )
+        else:
+            await db.execute(
+                {
+                    "deposit": "UPDATE reconciliation_log SET invoice_ids='[2]' WHERE status_after='partial'",
+                    "missing": "UPDATE reconciliation_log SET amount_applied_idr=0 WHERE status_after='partial'",
+                    "malformed": "UPDATE reconciliation_log SET invoice_ids='1'",
+                    "empty": "UPDATE reconciliation_log SET invoice_ids='[]'",
+                    "orphan": "UPDATE reconciliation_log SET invoice_ids='[1,999]'",
+                    "reordered": "UPDATE reconciliation_log SET confirmed_at=confirmed_at+interval '25 hours' WHERE status_after='partial'",
+                    "undated": "UPDATE reconciliation_log SET confirmed_at=NULL WHERE status_after='partial'",
+                    "changed": "UPDATE invoices SET paid_date=paid_date+interval '1 day'",
+                    "unknown": "UPDATE invoices SET paid_date=NULL",
+                    "too_late": "UPDATE reconciliation_log SET confirmed_at=confirmed_at+interval '10 days' WHERE status_after='paid'",
+                    "amount": "UPDATE invoices SET amount_idr=3",
+                    "client": "UPDATE invoices SET client_id=10",
+                    "unsupported": "UPDATE reconciliation_log SET note='unsupported'",
+                    "cleared": "UPDATE invoices SET paid_amount_idr=0,paid_date=NULL",
+                    "unconfirmed": "UPDATE reconciliation_log SET amount_applied_idr=0",
+                }[issue]
+            )
+        data = await read(http)
+        assert (
+            item(data, "paid")["reading"]["status"] == "incomplete" and data["provisional"] is None
+        )
+
+
+@pytest.mark.asyncio
+async def test_first_purchase_requires_recheck_on_financial_correction(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        await receipt(db, 1, STAMP)
+        clock[0] = CLOSE
+        owner(user)
+        before = await read(http)
+        await db.execute("UPDATE invoices SET amount_idr=12345,paid_amount_idr=12345")
+        await db.execute("UPDATE practices SET paid_amount=12345 WHERE id=1")
+        await db.execute("UPDATE reconciliation_log SET amount_applied_idr=12345")
+        after = await read(http)
+        assert item(before, "paid")["observed"] == item(after, "paid")["observed"] == 1
+        assert item(before, "paid")["reading"]["token"] != item(after, "paid")["reading"]["token"]
+        assert ": 12345" not in json.dumps(after)
+        await post(http, decision(before, "verify", "paid"), 409)
+        await post(http, decision(after, "verify", "paid"))
+
+
+@pytest.mark.asyncio
+async def test_orphaned_prior_closing_cannot_hide_behind_an_unpaid_flag(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, _, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        clock[0] += timedelta(hours=2)
+        await receipt(db, 1, clock[0])
+        await db.execute(
+            "INSERT INTO practices(id,client_id,practice_type_id,created_at) VALUES(2,1,2,$1)",
+            STAMP,
+        )
+        await db.execute(
+            "INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at) VALUES(2,'[99]',$1)",
+            STAMP,
+        )
+        assert item(await read(http), "paid")["reading"]["status"] == "incomplete"
