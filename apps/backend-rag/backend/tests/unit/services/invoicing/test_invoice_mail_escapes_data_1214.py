@@ -151,3 +151,57 @@ async def test_accounting_mail_plain_name_is_unchanged(service, posted):
     await _accounting_mail(service, PLAIN_NAME, PLAIN_NUMBER)
     entity = ENTITIES[DEFAULT_ENTITY_KEY]
     assert posted[0]["body"] == _expected_accounting_body(PLAIN_NAME, PLAIN_NUMBER, entity)
+
+
+HOSTILE_WHATSAPP = "+62 <x> & 8"
+HOSTILE_WHATSAPP_ESCAPED = "+62 &lt;x&gt; &amp; 8"
+
+
+@pytest.mark.asyncio
+async def test_cta_url_holds_only_digits_for_an_integer_id(service, posted):
+    await _accounting_mail(service, PLAIN_NAME, PLAIN_NUMBER)
+    assert 'href="https://kita.balizero.com/process/7"' in posted[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_cta_url_refuses_an_id_that_is_not_an_integer(service, posted):
+    with pytest.raises(ValueError):
+        await service._send_accounting_notification(
+            client_data={"full_name": PLAIN_NAME, "email": "client@example.com"},
+            practice_data={"id": '7"><script>'},
+            invoice_number=PLAIN_NUMBER,
+            pdf_bytes=b"x",
+            filename="f.pdf",
+            entity=ENTITIES[DEFAULT_ENTITY_KEY],
+            amount=1000.0,
+        )
+    assert posted == []
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_setting_is_escaped_in_both_mails(service, posted, monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "CLIENT_CONTACT_WHATSAPP", HOSTILE_WHATSAPP, raising=False)
+    await _client_mail(service, PLAIN_NAME, PLAIN_NUMBER)
+    await _accounting_mail(service, PLAIN_NAME, PLAIN_NUMBER)
+    for payload in posted:
+        assert HOSTILE_WHATSAPP_ESCAPED in payload["body"]
+        assert "<x>" not in payload["body"]
+
+
+def test_footer_whatsapp_plain_value_is_byte_identical(monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "CLIENT_CONTACT_WHATSAPP", "+62 811 0000 000", raising=False)
+    out = team_email_html(title="t", intro="i", signature="s")
+    assert "General: WhatsApp +62 811 0000 000 · balizero.com" in out
+
+
+def test_footer_whatsapp_hostile_value_is_escaped(monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "CLIENT_CONTACT_WHATSAPP", HOSTILE_WHATSAPP, raising=False)
+    out = team_email_html(title="t", intro="i", signature="s")
+    assert f"WhatsApp {HOSTILE_WHATSAPP_ESCAPED} ·" in out
+    assert "<x>" not in out

@@ -592,7 +592,8 @@ class InvoiceAutomationService:
             f"<p>Payment can be made via bank transfer to the details provided on the invoice.</p>"
             f"<p>We look forward to serving you!</p>"
             f"<p>Best regards,<br>Zantara — Bali Zero Team</p>"
-            f"<hr><small>For support: {ACCOUNTING_EMAIL} | WhatsApp: {settings.CLIENT_CONTACT_WHATSAPP}</small>"
+            f"<hr><small>For support: {_esc(ACCOUNTING_EMAIL, quote=True)} | WhatsApp: "
+            f"{_esc(str(settings.CLIENT_CONTACT_WHATSAPP), quote=True)}</small>"
         )
 
         cc_emails = list(INVOICE_CC_EMAILS)
@@ -698,7 +699,8 @@ class InvoiceAutomationService:
                 "</ol>"
             ),
             cta_label="Open practice in CRM",
-            cta_url=f"https://kita.balizero.com/process/{practice_data['id']}",
+            # int(): the practice id is an integer key, so only digits can reach the href.
+            cta_url=f"https://kita.balizero.com/process/{int(practice_data['id'])}",
             signature="Zantara CRM",
         )
 
