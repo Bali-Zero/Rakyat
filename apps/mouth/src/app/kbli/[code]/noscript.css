@@ -1,0 +1,30 @@
+/*
+ * The server streams the resolved page separately from the loading indicator.
+ * Only a browser with scripting disabled parses the contents of noscript as
+ * elements. Expose just that sheet, without relying on React's fragment IDs.
+ */
+/* An already assembled response has the normal contact link. */
+noscript > [data-kbli-static] {
+  display: none;
+}
+
+body > div[hidden] > noscript > [data-kbli-static] {
+  display: block;
+}
+
+body:has(> div[hidden] > noscript > [data-kbli-static])
+  > [role="status"][aria-label="Loading"] {
+  display: none;
+}
+
+/* Tailwind Preflight marks hidden elements as display:none !important in base. */
+@layer base {
+  body > div[hidden]:has(> noscript > [data-kbli-static]) {
+    display: block !important;
+  }
+}
+
+body > div[hidden]:has(> noscript > [data-kbli-static]) > :not(noscript) {
+  /* The interactive frame has an inline display style. */
+  display: none !important;
+}
