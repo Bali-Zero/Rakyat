@@ -51,7 +51,7 @@ from typing import Any
 
 from backend.core import score_provenance
 from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
-from backend.prompts.wa_action_guidance import action_guidance
+from backend.prompts.wa_action_guidance import action_guidance, source_guidance
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
@@ -63,7 +63,7 @@ from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.pricing.pricing_service import get_pricing_service
-from backend.services.rag.agentic import wa_sources
+from backend.services.rag.agentic import wa_public_references, wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.query_plan import QueryDomain, QueryPlan
@@ -973,7 +973,14 @@ def seal_evidence(
     persona_digest = _build_persona_digest()
     if conversation_style is not None:
         persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
-        persona_digest += action_guidance()
+        guidance = action_guidance()
+        persona_digest += guidance
+        if (
+            guidance
+            and dlp
+            and any(c["collection"] == wa_public_references.COLLECTION for c in chunks)
+        ):
+            persona_digest += source_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a

@@ -15,3 +15,16 @@ def action_guidance() -> str:
         "Keep important conditions and uncertainty. Finish with the next concrete step "
         "the reader can take, or one question about a missing detail."
     )
+
+
+def source_guidance() -> str:
+    """Only attached when a dated reference actually survived the package cap."""
+    return (
+        "\n\nUse the relevant official reference for its stated scope. Distinguish actors, "
+        "filing stages and conditions. Never present an item limited to a specific duration "
+        "or zone as universal. If the route is unclear, give the common items first, "
+        "then separate the conditional item and ask for the missing detail. "
+        "Distinguish tax registration from account access and never assume the applicant "
+        "has a NIK. For company ownership check the activity before concluding. "
+        "Name the relevant agency or regulation and article briefly in the reply."
+    )

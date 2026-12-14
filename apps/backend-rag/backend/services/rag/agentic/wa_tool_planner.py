@@ -16,6 +16,7 @@ from backend.core import score_provenance
 from backend.services.integrations.wa_identity import discovery_language
 from backend.services.misc.pricing_intent import has_pricing_intent
 from backend.services.rag.agentic import wa_package_builder as builder
+from backend.services.rag.agentic import wa_public_references
 from backend.services.rag.agentic.query_plan import QueryPlan
 from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_dlp import redact_package_fields
@@ -176,16 +177,19 @@ async def _run(
     inputs: dict[str, Any],
     results: dict[str, dict[str, Any]],
     deadline: float,
+    choosing: asyncio.Event,
 ) -> None:
     if _slots.locked() or asyncio.get_running_loop().time() >= deadline:
         return
     try:
         async with _slots:
+            choosing.set()
             response = await client.chat_async(
                 system=_INSTRUCTIONS,
                 messages=[{"role": "user", "content": json.dumps(inputs, ensure_ascii=False)}],
                 max_tokens=160,
             )
+            choosing.clear()
             task = asyncio.current_task()
             if (task and task.cancelling()) or asyncio.get_running_loop().time() >= deadline:
                 return
@@ -207,6 +211,10 @@ async def _run(
             if terms is None:
                 return
             search = " ".join([subject, *terms])
+            if "curated" in tools:
+                reference = wa_public_references.selected(inputs, subject, terms)
+                if reference:
+                    results["reference"] = reference
 
             async def collect(tool: str) -> None:
                 hit = await _read(core, tool, search, _TOPICS[subject])
@@ -218,6 +226,7 @@ async def _run(
                 for tool in tools:
                     group.create_task(collect(tool))
     except Exception:
+        choosing.clear()
         logger.info("wa_agent: optional plan unavailable")
 
 
@@ -240,7 +249,8 @@ async def with_tools(
     if loop.time() >= deadline:
         return await builder.build_context_package(**kwargs)
     results: dict[str, dict[str, Any]] = {}
-    extra = asyncio.create_task(_run(client, core, inputs, results, deadline))
+    choosing = asyncio.Event()
+    extra = asyncio.create_task(_run(client, core, inputs, results, deadline, choosing))
     extra.add_done_callback(_finished)
     # A single timer also bounds work while primary retrieval is slow.
     # Disarm it before requesting early cancellation to avoid a second
@@ -252,6 +262,12 @@ async def with_tools(
         remaining = min(EXTRA_WAIT, deadline - loop.time())
         if remaining > 0 and not extra.done():
             await asyncio.wait([extra], timeout=remaining)
+        # Only an outstanding choice at the time limit can use this
+        # recovery. A rejection, invalid payload or tool failure cannot.
+        if choosing.is_set() and (not extra.done() or loop.time() >= deadline):
+            reference = wa_public_references.on_deadline(inputs, kwargs["history"][-1]["content"])
+            if reference:
+                results["reference"] = reference
     finally:
         expiry.cancel()
         if not extra.done():
@@ -271,7 +287,15 @@ async def with_tools(
     }
     if results:
         # Collect only completed tools, in stable order even on timeout.
-        additional = [results[k] for k in sorted(results)]
+        # In a full pair of spare slots prefer the primary authority and
+        # a specialist index. Never evict the customer's original sources.
+        if "reference" in results:
+            order = ["reference", *sorted(results.keys() - {"reference", "curated"})]
+            if "curated" in results:
+                order.append("curated")
+        else:
+            order = sorted(results)
+        additional = [results[k] for k in order]
         try:
             return builder.seal_evidence(sources, additional=additional, **seal)
         except Exception:
