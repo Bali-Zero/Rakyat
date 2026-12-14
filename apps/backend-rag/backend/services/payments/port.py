@@ -19,7 +19,7 @@ by the Midtrans adapter; Xendit remains wired for cards). Tier (b)
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from backend.services.payments.terminal_taxonomy import MappedFailure
 
@@ -75,6 +75,10 @@ class NormalizedRefundEvent:
     provider_refund_id: str
     provider_charge_id: str
     provider_session_id: str
+    # What the provider actually reported. A chargeback is a dispute outcome,
+    # never the confirmation of a refund staff issued, so the consumer's
+    # OP-09 rule matches "refund" only.
+    kind: Literal["refund", "chargeback"] = "refund"
 
 
 @dataclass(frozen=True, slots=True)

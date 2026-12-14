@@ -199,6 +199,15 @@ def test_refund_parses_to_refund_event():
     body = _sign(_body(transaction_status="refund"))
     event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
     assert isinstance(event, NormalizedRefundEvent)
+    assert event.kind == "refund"
+
+
+def test_chargeback_parses_to_refund_event_of_kind_chargeback():
+    provider = _provider()
+    body = _sign(_body(transaction_status="chargeback"))
+    event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+    assert isinstance(event, NormalizedRefundEvent)
+    assert event.kind == "chargeback"
 
 
 # -- authoritative verification + confirm ------------------------------------

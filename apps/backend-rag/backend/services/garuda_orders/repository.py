@@ -1042,6 +1042,7 @@ class GarudaOrderRepository:
             )
             if (
                 order is not None
+                and event.kind == "refund"
                 and order["late_case_open"] is False
                 and order["late_case_resolution"] == "refunded_in_full"
                 and order["late_case_charge_id"] is not None
@@ -1050,7 +1051,8 @@ class GarudaOrderRepository:
                 # The provider confirming the refund staff already issued:
                 # `resolve_late_order(refunded_in_full)` called the provider on
                 # this very late charge and closed the case. Not a surprise, so
-                # no quarantine and no page -- no state change, no journal event,
+                # no quarantine and no page (a chargeback is not that
+                # confirmation and keeps the old path) -- no state change, no journal event,
                 # no outbox row; the inbox row commits as OP-09. A NULL
                 # `late_case_charge_id` never equals, so OP-08 cases stay as is.
                 await conn.execute(

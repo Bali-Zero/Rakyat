@@ -358,6 +358,7 @@ class MidtransPaymentProvider:
                 provider_refund_id=transaction_id,
                 provider_charge_id=transaction_id,
                 provider_session_id=order_id,
+                kind="chargeback" if tx_status == "chargeback" else "refund",
             )
         # partial_refund / partial_chargeback and anything unlisted:
         # never a full-refund event (the consumer would mark the whole

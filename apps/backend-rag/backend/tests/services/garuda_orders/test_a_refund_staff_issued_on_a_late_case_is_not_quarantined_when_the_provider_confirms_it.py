@@ -82,6 +82,18 @@ def _refund(
     )
 
 
+def _chargeback(session: str, *, charge: str = LATE_CHARGE) -> NormalizedRefundEvent:
+    # Shaped the way the Midtrans adapter parses a chargeback notification:
+    # same charge id, its own event identity, kind "chargeback".
+    return NormalizedRefundEvent(
+        provider_event_id=f"{charge}:chargeback:200",
+        provider_refund_id=charge,
+        provider_charge_id=charge,
+        provider_session_id=session,
+        kind="chargeback",
+    )
+
+
 async def _handle(repository, event: NormalizedRefundEvent) -> str:
     return await repository.handle_refund_event(
         event, canonical_payload_sha256=canonical_payload_sha256({"e": event.provider_event_id})
@@ -196,3 +208,56 @@ async def test_a_case_still_open_is_still_quarantined(pool, repository):
     order_id, session = await _order_with_late_case(pool, repository, tag="open", state="expired")
     assert await _handle(repository, _refund(session)) == "OP-F03"
     await _assert_quarantined(pool, order_id)
+
+
+@pytest.mark.asyncio
+async def test_a_chargeback_on_an_expired_order_with_a_refunded_case_is_still_quarantined(
+    pool, repository
+):
+    order_id, session = await _order_with_late_case(pool, repository, tag="cbexp", state="expired")
+    await _resolve(repository, order_id, "cbexp")
+    assert await _handle(repository, _chargeback(session)) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
+
+
+@pytest.mark.asyncio
+async def test_a_chargeback_on_a_refunded_order_with_a_refunded_case_is_still_quarantined(
+    pool, repository
+):
+    order_id, session = await _order_with_late_case(
+        pool, repository, tag="cbref", state="awaiting_payment"
+    )
+    await _resolve(repository, order_id, "cbref")
+    assert await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id) == (
+        "refunded"
+    )
+    assert await _handle(repository, _chargeback(session)) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
+
+
+@pytest.mark.asyncio
+async def test_a_refund_on_a_paid_order_with_a_refunded_case_is_op_09_and_the_order_stays_paid(
+    pool, repository
+):
+    # Legacy shape: an order paid by OP-02 after its late case was closed
+    # refunded_in_full. No current path produces it (resolve now moves the
+    # order to refunded), so the columns are set directly. On main this refund
+    # event was OP-06 (paid -> refunded with a refund_email row).
+    order_id, session = await _order_with_late_case(
+        pool, repository, tag="paid", state="awaiting_payment"
+    )
+    await pool.execute(
+        "UPDATE garuda_orders SET state = 'paid', late_case_open = FALSE, "
+        "late_case_resolution = 'refunded_in_full' WHERE order_id = $1",
+        order_id,
+    )
+    before = await _counts(pool, order_id)
+    assert await _handle(repository, _refund(session)) == "OP-09"
+    rows = await _inbox(pool)
+    assert [(r["outcome"], r["transition_id"], r["order_id"]) for r in rows] == [
+        ("committed", "OP-09", order_id)
+    ]
+    assert await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id) == (
+        "paid"
+    )
+    assert await _counts(pool, order_id) == before
