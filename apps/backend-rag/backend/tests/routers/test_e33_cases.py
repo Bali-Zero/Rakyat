@@ -1094,6 +1094,55 @@ class TestSummary:
         assert not any("epo" in p for p in due_params if isinstance(p, list))
         assert not any("status_change" in p for p in due_params if isinstance(p, list))
 
+    # be-visa-59: the summary's non-admin branch had no test, so a change that
+    # dropped the pool filter from either count would have shown every case.
+    @pytest.mark.integration
+    def test_team_member_summary_counts_only_their_pool(self, mock_db_pool, team_user) -> None:
+        pool, conn = mock_db_pool
+        client = TestClient(_make_app(pool, team_user), raise_server_exceptions=False)
+        conn.fetch = AsyncMock(return_value=[])
+        conn.fetchval = AsyncMock(return_value=0)
+        peers = {"team@balizero.com", "peer@balizero.com"}
+
+        with (
+            patch.object(e33_cases_module, "caller_pool_peers", return_value=peers),
+            patch.object(
+                e33_cases_module,
+                "resolve_scan_switch",
+                AsyncMock(return_value=ScanSwitchState.ENABLED),
+            ),
+        ):
+            response = client.get("/api/e33/summary")
+
+        assert response.status_code == 200
+        pool_clause = "LOWER(assigned_to) = ANY($1::text[])"
+        stage_query, *stage_params = conn.fetch.call_args.args
+        assert pool_clause in stage_query
+        assert stage_params == [sorted(peers)]
+        due_query, *due_params = conn.fetchval.call_args.args
+        assert pool_clause in due_query
+        assert due_params[0] == sorted(peers)
+
+    @pytest.mark.integration
+    def test_admin_summary_counts_every_case(self, mock_db_pool, admin_user) -> None:
+        pool, conn = mock_db_pool
+        client = TestClient(_make_app(pool, admin_user), raise_server_exceptions=False)
+        conn.fetch = AsyncMock(return_value=[])
+        conn.fetchval = AsyncMock(return_value=0)
+
+        with patch.object(
+            e33_cases_module,
+            "resolve_scan_switch",
+            AsyncMock(return_value=ScanSwitchState.ENABLED),
+        ):
+            response = client.get("/api/e33/summary")
+
+        assert response.status_code == 200
+        stage_query, *stage_params = conn.fetch.call_args.args
+        assert "assigned_to" not in stage_query
+        assert stage_params == []
+        assert "assigned_to" not in conn.fetchval.call_args.args[0]
+
 
 class TestGuaranteeGateOpen:
     @staticmethod
