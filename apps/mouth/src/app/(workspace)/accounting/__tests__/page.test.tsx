@@ -604,12 +604,25 @@ describe("Cash book, a table cut at the row limit", () => {
   it("a full answer says so under the table", async () => {
     await openBook(200);
     expect(screen.getByTestId("cashout-cut")).toHaveTextContent(
-      "Showing the newest 200 rows. Older rows may not be listed here, but the totals above count them. Export to Sheets has every row.",
+      "Showing the newest 200 rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.",
     );
   });
 
   it("an answer one row short of full says nothing", async () => {
     await openBook(199);
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("a short answer after a period change clears the notice", async () => {
+    await openBook(200);
+    expect(screen.getByTestId("cashout-cut")).toBeInTheDocument();
+    api.getCashout.mockResolvedValue([
+      cashoutRow(900, { client_name: "CONTOH KLIEN BARU" }),
+    ]);
+    fireEvent.change(screen.getByLabelText("Period"), {
+      target: { value: "october" },
+    });
+    await screen.findByText("CONTOH KLIEN BARU");
     expect(screen.queryByTestId("cashout-cut")).toBeNull();
   });
 });

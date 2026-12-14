@@ -474,7 +474,7 @@ function AccountingWorkspace({
               <CashoutTable rows={cashout} />
               {cashout.length >= CASH_BOOK_LIMIT && (
                 <p data-testid="cashout-cut" className="-mt-3 text-sm text-[var(--bz-text-2)]">
-                  {`Showing the newest ${CASH_BOOK_LIMIT} rows. Older rows may not be listed here, but the totals above count them. Export to Sheets has every row.`}
+                  {`Showing the newest ${CASH_BOOK_LIMIT} rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`}
                 </p>
               )}
             </>
