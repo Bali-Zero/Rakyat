@@ -34,6 +34,9 @@ from backend.services.crm.welcome.log_facts import (
 
 logger = logging.getLogger(__name__)
 
+# How long a flush owns the rows it claimed (a batch of 50 sends can take 25 min).
+OUTBOX_LEASE_MINUTES = 30
+
 # Commission state machine.
 # Source of truth: docs/superpowers/specs/2026-04-20-crm-partners-module.md §3.3 + §4.4.
 # v1 terminal states: paid, offset_applied, waived, repaid.
@@ -562,30 +565,57 @@ class PartnersRepository:
             return existing["id"]
         return row["id"]
 
-    async def list_pending_outbox(self, limit: int = 50) -> list[dict]:
-        """Return outbox rows ready to send, oldest first."""
+    async def claim_pending_outbox(
+        self, limit: int = 50, lease_minutes: int = OUTBOX_LEASE_MINUTES
+    ) -> list[dict]:
+        """Atomically lease due outbox rows (the oldest are picked, order of return is not kept).
+
+        The rows stay ``pending`` (the status CHECK has no in-flight state) but
+        their ``next_retry_at`` is pushed ``lease_minutes`` ahead in the same
+        statement that selects them (FOR UPDATE SKIP LOCKED), so a concurrent
+        flush cannot take a row this one is sending. A row that is neither
+        marked sent nor retried (crash, bookkeeping failure) becomes due again
+        when the lease expires.
+        """
         rows = await self.conn.fetch(
             """
-            SELECT id, email_type, partner_id, commission_id,
-                   to_email, cc_emails, subject, body_markdown,
-                   attempts, next_retry_at
-            FROM partner_email_outbox
-            WHERE status = 'pending' AND next_retry_at <= now()
-            ORDER BY next_retry_at ASC
-            LIMIT $1
+            UPDATE partner_email_outbox
+            SET next_retry_at = now() + make_interval(mins => $2)
+            WHERE id IN (
+                SELECT id FROM partner_email_outbox
+                WHERE status = 'pending' AND next_retry_at <= now()
+                ORDER BY next_retry_at ASC
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING id, email_type, partner_id, commission_id,
+                      to_email, cc_emails, subject, body_markdown,
+                      attempts, next_retry_at
             """,
             limit,
+            lease_minutes,
         )
         return [dict(r) for r in rows]
 
     async def mark_outbox_sent(self, outbox_id: UUID) -> None:
-        """Mark an outbox row as successfully sent."""
+        """Mark a pending outbox row as successfully sent."""
         await self.conn.execute(
             "UPDATE partner_email_outbox "
             "SET status='sent', sent_at=now(), last_error=NULL "
-            "WHERE id = $1",
+            "WHERE id = $1 AND status = 'pending'",
             outbox_id,
         )
+
+    async def requeue_failed_outbox(self, outbox_id: UUID) -> bool:
+        """Put a dead-lettered row back in the queue. True when a row changed."""
+        row = await self.conn.fetchrow(
+            "UPDATE partner_email_outbox "
+            "SET status='pending', attempts=0, next_retry_at=now() "
+            "WHERE id = $1 AND status = 'failed_dlq' "
+            "RETURNING id",
+            outbox_id,
+        )
+        return row is not None
 
     async def mark_outbox_retry(self, outbox_id: UUID, error: str) -> None:
         """Record a transient failure and apply exponential backoff.
@@ -596,9 +626,11 @@ class PartnersRepository:
           3rd failure → retry in 30 min
           4th failure → retry in  2 h
           5th+ failure → failed_dlq (no further retries)
+
+        Only a row that is still pending is touched.
         """
         row = await self.conn.fetchrow(
-            "SELECT attempts FROM partner_email_outbox WHERE id = $1",
+            "SELECT attempts FROM partner_email_outbox WHERE id = $1 AND status = 'pending'",
             outbox_id,
         )
         if row is None:
@@ -608,7 +640,7 @@ class PartnersRepository:
             await self.conn.execute(
                 "UPDATE partner_email_outbox "
                 "SET status='failed_dlq', attempts=$2, last_error=$3, next_retry_at=now() "
-                "WHERE id = $1",
+                "WHERE id = $1 AND status = 'pending'",
                 outbox_id,
                 attempts,
                 error,
@@ -620,7 +652,7 @@ class PartnersRepository:
             f"UPDATE partner_email_outbox "
             f"SET status='pending', attempts=$2, last_error=$3, "
             f"next_retry_at=now() + interval '{backoff_minutes} minutes' "
-            f"WHERE id = $1",
+            f"WHERE id = $1 AND status = 'pending'",
             outbox_id,
             attempts,
             error,
