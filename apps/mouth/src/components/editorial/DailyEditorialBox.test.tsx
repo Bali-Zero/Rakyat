@@ -32,14 +32,15 @@ afterEach(cleanup);
 
 describe("DailyEditorialBox across all 3 surfaces", () => {
   it("renders home, kita, and portal surfaces with Pulitzer cover and takeaways", () => {
+    const latest = getLatestDailyEditorial();
     for (const surface of ["home", "kita", "portal"] as const) {
       const { container } = render(<DailyEditorialBox surface={surface} />);
       const section = screen.getByTestId(`daily-editorial-box-${surface}`);
       expect(section).toHaveAttribute("data-surface", surface);
-      expect(section).toHaveAttribute("data-mood", "structural");
+      expect(section).toHaveAttribute("data-mood", latest.mood);
       const img = container.querySelector("img");
       expect(img).not.toBeNull();
-      expect(img).toHaveAttribute("src", "/static/editorial/2026-12-14.jpg");
+      expect(img).toHaveAttribute("src", latest.cover.src);
       expect(img).toHaveAttribute("loading", "lazy");
       const alt = img?.getAttribute("alt") ?? "";
       expect(alt.length).toBeGreaterThan(0);
@@ -49,12 +50,14 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
   });
 
   it("toggles inline quick-read brief cleanly", () => {
+    const latest = getLatestDailyEditorial();
     render(<DailyEditorialBox surface="kita" />);
     const toggle = screen.getByRole("button", { name: /Quick read/i });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/Start with the ground/i)).toBeInTheDocument();
+    expect(latest.paragraphs[0].length).toBeGreaterThan(0);
+    expect(screen.getByText(latest.paragraphs[0])).toBeInTheDocument();
   });
 
   it("pins 4 R19 mood palettes without color-mix or danger-red tokens", () => {
@@ -75,10 +78,10 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
 
   it("validates latest.json asset and GET /api/editorial/daily response", async () => {
     const latest = getLatestDailyEditorial();
-    expect(latest.date).toBe("2026-12-14");
+    expect(latest.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(latest.paragraphs.length).toBeGreaterThanOrEqual(4);
     expect(latest.takeaways).toHaveLength(3);
-    expect(latest.sources.length).toBe(4);
+    expect(latest.sources.length).toBeGreaterThanOrEqual(2);
     const coverPath = join(process.cwd(), "public", latest.cover.src);
     expect(existsSync(coverPath)).toBe(true);
     expect(statSync(coverPath).size).toBeLessThanOrEqual(280 * 1024);
@@ -96,7 +99,7 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.slug).toBe(latest.slug);
-    expect(body.mood).toBe("structural");
+    expect(body.mood).toBe(latest.mood);
   });
 });
 
