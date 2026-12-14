@@ -27,6 +27,7 @@ from __future__ import annotations
 import hmac
 import logging
 from datetime import datetime
+from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -34,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
 from backend.app.deps.database import get_database_pool
+from backend.services.integrations.wa_video_catalog import search_wa_video_clips
 
 logger = logging.getLogger(__name__)
 
@@ -430,6 +432,20 @@ async def release(
             raise HTTPException(status_code=404, detail="thread not found")
 
     return HandlingResponse(thread_id=updated["thread_id"], human_handling=updated["human_handling"])
+
+
+@router.get(
+    "/video-clips",
+    dependencies=[Depends(require_wa_inbox_key)],
+)
+async def list_wa_inbox_video_clips(
+    q: str = Query(default="", max_length=120),
+    language: str | None = Query(default=None, pattern="^(en|id)$"),
+    series: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    """Search public WhatsApp quick-reply explainer clips for meta inbox operators."""
+    return search_wa_video_clips(q=q, language=language, series=series, limit=limit)
 
 
 __all__ = ["require_wa_inbox_key", "router"]
