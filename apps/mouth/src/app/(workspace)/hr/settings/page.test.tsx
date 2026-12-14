@@ -207,3 +207,100 @@ describe("HR settings", () => {
     );
   });
 });
+
+describe("HR settings: a failed rates read and the amount guards", () => {
+  it("a rejected rates read shows an alert with Retry and no editable table or Add Rate", async () => {
+    hrApiMock.listBonusRates.mockRejectedValueOnce(new Error("timeout"));
+    render(<HRSettingsPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not be loaded/);
+    expect(
+      within(alert).getByRole("button", { name: "Retry" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Rate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add a tax rate/ })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Visa & KITAS rates" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Service for the new rate" }),
+    ).toBeNull();
+  });
+
+  it("a successful Retry shows the rates and the Add Rate button", async () => {
+    hrApiMock.listBonusRates.mockRejectedValueOnce(new Error("timeout"));
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    const visa = await screen.findByRole("region", {
+      name: "Visa & KITAS rates",
+    });
+    expect(within(visa).getByText("Fake visa")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Rate" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("refuses to create a rate for a service that already has one, and sends no POST", async () => {
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await user.click(await screen.findByRole("button", { name: "Add Rate" }));
+    await user.click(
+      screen.getByRole("combobox", { name: "Service for the new rate" }),
+    );
+    // Another admin created a rate for this service after the page loaded:
+    // the re-read just before Create sees it even though the picker did not.
+    hrApiMock.listBonusRates.mockResolvedValue({
+      rates: [
+        rate(1, "visa_fake", "Fake visa", 500_000, true, VISA_EXTRA),
+        rate(2, "company_fake", "Fake company", 750_000, false),
+        rate(9, "tax_fake_report", "Fake annual report", 100_000),
+      ],
+      count: 3,
+    });
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: "Fake annual report",
+      }),
+    );
+    await user.type(screen.getByLabelText("Amount (IDR)"), "300000");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/already exists/);
+    expect(alert).toHaveTextContent(/edit/i);
+    expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+  });
+
+  it("an emptied amount blocks the save inline and sends no request", async () => {
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit amount for Fake visa" }),
+    );
+    const input = screen.getByLabelText("New amount");
+    await user.clear(input);
+    await user.click(screen.getByRole("button", { name: "Save amount" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Enter an amount/,
+    );
+    expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+    // the editor stays open
+    expect(screen.getByLabelText("New amount")).toBeInTheDocument();
+  });
+
+  it("a decimal amount is refused in the page, not sent to the server as a 422", async () => {
+    const user = userEvent.setup();
+    render(<HRSettingsPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit amount for Fake visa" }),
+    );
+    const input = screen.getByLabelText("New amount");
+    await user.clear(input);
+    await user.type(input, "1500.5");
+    await user.click(screen.getByRole("button", { name: "Save amount" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/whole rupiah/i);
+    expect(hrApiMock.upsertBonusRate).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("New amount")).toBeInTheDocument();
+  });
+});
