@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from backend.app.services.hr import impact_live
 from backend.app.services.hr.impact import Viewer, fail
 from backend.app.services.hr.impact_records import REASONS, STATES, current
 from backend.app.services.hr.impact_rules import AREAS, MONTHLY_CAP, RULES, TARGETS, steps
@@ -43,8 +44,46 @@ def comparison(key: str, facts: dict[str, int]) -> list[str] | None:
     ]
 
 
-def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) -> dict[str, Any]:
+def apply_reading(
+    item: dict[str, Any],
+    who: Viewer,
+    month: str,
+    closed: bool,
+    signed: bool,
+    record: dict[str, Any] | None,
+    reading: dict[str, Any],
+) -> None:
+    key = item["key"]
+    state = impact_live.review_state(who, month, key, reading, record)
+    amount, progress = impact_live.amounts(who, month, key, reading)
+    values = (
+        reading["values"]
+        if reading["status"] not in {"stale", "delayed", "error", "incomplete"}
+        else {}
+    )
+    rate = comparison(key, values) if progress is not None else None
+    item.update(
+        reading=impact_live.expose(who, month, key, reading),
+        source=None,
+        state=state,
+        actions=impact_live.options(who.is_owner, closed, signed, state, reading["status"]),
+        amount=amount if state == "verified" else None,
+        provisional=amount if state in {"verified", "observed"} and not signed else None,
+        observed=progress,
+        values=values or None,
+        rates=rate,
+    )
+
+
+def statement(
+    who: Viewer,
+    month: str,
+    now: date,
+    rows: list[dict[str, Any]],
+    readings: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     start, end = who.interval(month, now)
+    readings = readings or {}
     signed = bool(rows and rows[-1]["action"] == "sign")
     closed = end <= now
     latest = current(rows)
@@ -56,7 +95,11 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
         if key in TARGETS and target is None:
             state = "unconfigured"
         # The owner must independently reconstruct the figures before seeing the member's values.
-        visible = record is not None and (not who.is_owner or state == "verified")
+        visible = (
+            record is not None
+            and (not who.is_owner or state == "verified")
+            and "snapshot" not in record
+        )
         items[key] = {
             "key": key,
             "title": r.title,
@@ -86,10 +129,18 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
                 if h["metric"] == key
             ],
         }
+        prior = record.get("snapshot") if record else None
+        reading = prior if signed else readings.get(key)
+        if reading is not None:
+            apply_reading(items[key], who, month, closed, signed, record, reading)
+        else:
+            items[key]["provisional"] = None if signed else items[key]["amount"]
+            items[key]["source_name"] = impact_live.SOURCES[key]
     groups = []
     for name, label in AREAS.items():
         entries = [items[k] for k, r in RULES.items() if r.area == name]
         amounts = [x["amount"] for x in entries if x["amount"] is not None]
+        provisional = [x["provisional"] for x in entries if x["provisional"] is not None]
         cap = sum(x["steps"][-1][1] for x in entries)
         groups.append(
             {
@@ -98,6 +149,7 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
                 "items": entries,
                 "cap": cap,
                 "amount": min(cap, sum(amounts)) if amounts else None,
+                "provisional": min(cap, sum(provisional)) if provisional else None,
             }
         )
     confirmed = [g["amount"] for g in groups if g["amount"] is not None]
@@ -105,7 +157,11 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
     amount = min(cap, sum(confirmed)) if confirmed else None
     if signed and rows[-1]["estimate"] != (amount or 0):
         raise fail(409, "Signature does not match the verified estimate.")
-    pending = sum(it["state"] in {"pending", "disputed"} for it in items.values())
+    running = [g["provisional"] for g in groups if g["provisional"] is not None]
+    pending = sum(
+        it["state"] in {"pending", "disputed", "changed", "observed", "unavailable"}
+        for it in items.values()
+    )
     return {
         "month": month,
         "months": who.months(now),
@@ -117,8 +173,10 @@ def statement(who: Viewer, month: str, now: date, rows: list[dict[str, Any]]) ->
         "groups": groups,
         "award": items["innovation"],
         "amount": amount,
+        "provisional": min(cap, sum(running)) if running else None,
         "cap": cap,
         "pending": pending,
+        "automatic": sum("reading" in item for key, item in items.items() if key != "innovation"),
         "missing": sum(
             item["state"] == "missing" for key, item in items.items() if key != "innovation"
         ),

@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from backend.app.dependencies import get_current_user, get_database_pool
-from backend.app.services.hr import impact, impact_records, impact_statement
+from backend.app.services.hr import impact, impact_live, impact_records, impact_statement
 from backend.app.utils.cookie_auth import validate_csrf
 
 router = APIRouter(prefix="/api/hr/impact", tags=["hr-impact"], include_in_schema=False)
@@ -57,16 +57,32 @@ async def statement(
     who: impact.Viewer = Depends(audience),
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> JSONResponse:
-    now = impact.today()
-    if month == "current":
-        month = who.months(now)[-1]
-    begin, end = who.interval(month, now)
     try:
         async with pool.acquire() as conn:
             async with conn.transaction(isolation="repeatable_read", readonly=True):
+                # Establish the snapshot before dating its source observations.
+                await conn.fetchval("SELECT 1", timeout=1)
+                checked = impact.now_bali()
+                now = checked.date()
+                if month == "current":
+                    month = who.months(now)[-1]
+                begin, end = who.interval(month, now)
                 rows = await impact_records.history(conn, who, month)
-        data = impact_statement.statement(who, month, now, rows)
-        if who.is_owner:
+                signed = bool(rows and rows[-1]["action"] == "sign")
+                readings = {} if signed else await impact_live.measure(conn, who, month, checked)
+                related = (
+                    {}
+                    if signed
+                    else await impact_live.availability(
+                        conn, begin, end, checked, set(impact_live.SOURCES) - set(readings)
+                    )
+                )
+        data = impact_statement.statement(who, month, now, rows, readings)
+        for group in data["groups"]:
+            for item in group["items"]:
+                item["related"] = related.get(item["key"])
+        data["checked_at"] = checked.isoformat()
+        if who.is_owner and not signed:
             data["context"] = await impact.context(pool, begin, end, now)
     except (asyncpg.PostgresError, TimeoutError):
         raise impact.fail(503, "Statement temporarily unavailable.") from None

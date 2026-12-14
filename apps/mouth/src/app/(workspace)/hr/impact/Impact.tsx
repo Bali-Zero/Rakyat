@@ -14,6 +14,7 @@ import {
   Users,
   Sparkles,
 } from "lucide-react";
+import { Measurement, nextStep } from "./Measurement";
 import { EvidenceDialog } from "./EvidenceDialog";
 import {
   actions,
@@ -108,10 +109,12 @@ function Detail({
   item,
   open,
   signed,
+  checked,
 }: {
   item: Measure;
   open: (v: Selection) => void;
   signed: boolean;
+  checked?: string;
 }) {
   return (
     <article className={s.detail} id={"metric-" + item.key} tabIndex={-1}>
@@ -119,9 +122,14 @@ function Detail({
         <h3>{item.title}</h3>
         <span className={s.state} data-state={item.state}>
           {stateLabel[item.state]}
-          {item.amount !== null ? " · " + money(item.amount) : ""}
+          {item.amount !== null
+            ? " · " + money(item.amount)
+            : item.provisional != null
+              ? " · " + money(item.provisional)
+              : ""}
         </span>
       </div>
+      <Measurement item={item} signed={signed} checked={checked} />
       <Level item={item} />
       {item.source && (
         <p>
@@ -130,11 +138,15 @@ function Detail({
       )}
       {item.values && (
         <details className={s.history}>
-          <summary>Reported figures</summary>
+          <summary>
+            {item.reading ? "What was measured" : "Reported figures"}
+          </summary>
           {Object.entries(item.fields).map(([key, label]) => (
             <div key={key} className={s.between}>
               <span>{label}</span>
-              <b>{item.values?.[key].toLocaleString("en-GB")}</b>
+              <b>
+                {item.values?.[key]?.toLocaleString("en-GB") ?? "Unavailable"}
+              </b>
             </div>
           ))}
         </details>
@@ -161,13 +173,23 @@ function Detail({
           {item.actions.map((action, i) => (
             <button
               key={action}
-              className={i === 0 && action !== "reject" ? s.primary : undefined}
+              className={
+                i === 0 &&
+                action !== "reject" &&
+                !(action === "submit" && item.source_name)
+                  ? s.primary
+                  : undefined
+              }
               onClick={() => open({ action, item })}
             >
               {action === "submit" &&
               (item.state === "rejected" || item.state === "pending")
                 ? "Submit correction"
-                : actions[action]}
+                : action === "submit" && item.source_name
+                  ? "Add missing evidence"
+                  : action === "verify" && item.reading
+                    ? "Review measurement"
+                    : actions[action]}
             </button>
           ))}
         </div>
@@ -177,8 +199,11 @@ function Detail({
 }
 
 function areaLabel(group: Group) {
+  if (group.provisional != null) return money(group.provisional);
   if (group.amount !== null) return money(group.amount);
   const states = group.items.map((i) => i.state);
+  if (states.includes("unavailable")) return stateLabel.unavailable;
+  if (states.includes("changed")) return stateLabel.changed;
   if (states.includes("disputed")) return stateLabel.disputed;
   if (states.includes("pending")) return stateLabel.pending;
   if (states.includes("rejected")) return stateLabel.rejected;
@@ -255,8 +280,10 @@ function findNext(data: Statement) {
   const all = data.groups.flatMap((g) => g.items);
   if (data.award.state !== "missing") all.push(data.award);
   const priority = data.owner
-    ? ["disputed", "pending"]
-    : ["rejected", "missing"];
+    ? ["disputed", "changed", "observed", "pending", "unavailable"]
+    : data.automatic
+      ? ["rejected", "observed", "unavailable"]
+      : ["rejected", "missing"];
   for (const state of priority) {
     const item = all.find((i) => i.state === state && i.actions.length > 0);
     if (item) return item;
@@ -283,6 +310,16 @@ export function Impact({
   const [selected, pick] = useState<Selection | null>(null);
   const signed = Boolean(data.signed_at);
   const next = signed ? null : findNext(data);
+  const live = !!data.checked_at && !signed;
+  const total = live ? (data.provisional ?? null) : data.amount;
+  const held = data.groups.some((g) =>
+    g.items.some((i) => ["disputed", "changed", "pending"].includes(i.state)),
+  );
+  const title = live
+    ? "Estimate so far"
+    : signed && data.checked_at
+      ? "Signed estimate"
+      : "Verified estimate";
   return (
     <div className={s.page} data-sentry-block="" data-private="">
       <header className={s.between}>
@@ -308,24 +345,32 @@ export function Impact({
           </select>
         </label>
       </header>
-      <section className={s.hero} aria-label="Verified estimate">
+      <section className={s.hero} aria-label={title}>
         <div>
           <span className={s.kicker}>
             <ClipboardCheck size={16} aria-hidden />
-            Verified estimate
+            {title}
           </span>
-          <div className={s.figure}>
-            {data.amount === null
+          <div className={s.figure} aria-live="polite" aria-atomic="true">
+            {total === null
               ? signed
                 ? "No verified amount"
-                : "Not verified yet"
-              : money(data.amount)}
+                : live
+                  ? held
+                    ? "Under review"
+                    : "Waiting for data"
+                  : "Not verified yet"
+              : money(total)}
           </div>
           <span>Monthly limit · {money(data.cap)}</span>
           <progress
-            aria-label="Verified share of monthly limit"
-            aria-hidden={data.amount === null}
-            value={data.amount ?? 0}
+            aria-label={
+              live
+                ? "Estimated share of monthly limit"
+                : "Verified share of monthly limit"
+            }
+            aria-hidden={total === null}
+            value={total ?? 0}
             max={data.cap}
           />
           <small>
@@ -341,10 +386,23 @@ export function Impact({
             </>
           ) : (
             <>
+              {live && (
+                <p className={s.confirmed}>
+                  {data.amount === null
+                    ? "Awaiting owner confirmation"
+                    : "Owner-confirmed · " + money(data.amount)}
+                </p>
+              )}
               <b>{data.pending} awaiting review</b>
               <p>
-                {data.missing} need evidence · {data.unconfigured} need an
-                agreed target
+                {data.automatic ? (
+                  <>
+                    {data.automatic} automatic · {data.missing} not linked
+                  </>
+                ) : (
+                  <>{data.missing} need evidence</>
+                )}{" "}
+                · {data.unconfigured} need an agreed target
               </p>
               {data.can_sign ? (
                 <button onClick={() => pick({ action: "sign" })}>
@@ -354,9 +412,11 @@ export function Impact({
                 <button onClick={() => reveal(next.key)}>
                   {data.owner
                     ? "Review"
-                    : next.state === "rejected"
-                      ? "Correct"
-                      : "Add evidence"}{" "}
+                    : next.reading
+                      ? "View"
+                      : next.state === "rejected"
+                        ? "Correct"
+                        : "Add evidence"}{" "}
                   · {next.title}
                   <ArrowRight size={16} aria-hidden />
                 </button>
@@ -364,9 +424,13 @@ export function Impact({
                 <p>
                   {data.owner
                     ? data.closed
-                      ? "Waiting for evidence from the member."
+                      ? data.automatic
+                        ? "Check unlinked measures and any exceptions."
+                        : "Waiting for evidence from the member."
                       : "Check sources now. Confirm results when the period ends."
-                    : "Check the review history for each result."}
+                    : data.automatic
+                      ? "Measurements update automatically when sources are linked."
+                      : "Check the review history for each result."}
                 </p>
               )}
             </>
@@ -374,15 +438,29 @@ export function Impact({
         </div>
       </section>
       <p className={s.note}>
-        90-day simulation only. No payment or change to salary. Only
-        independently verified results count.
+        {live && data.checked_at && (
+          <small>
+            Checked {at(data.checked_at)} · Refreshes every minute while visible
+          </small>
+        )}
+        90-day simulation only. No payment or change to salary. The owner signs
+        off each month.
       </p>
       <section className={s.list} aria-label="Six monthly areas">
         {data.groups.map((g) => {
           const Icon = icons[g.name] ?? Lightbulb;
           const pending = g.items.filter((i) =>
-            ["pending", "disputed"].includes(i.state),
+            [
+              "pending",
+              "disputed",
+              "changed",
+              "observed",
+              "unavailable",
+            ].includes(i.state),
           ).length;
+          const guide = g.items.find(
+            (i) => i.reading && i.state === "observed" && nextStep(i),
+          );
           return (
             <details key={g.name} className={s.group}>
               <summary>
@@ -394,6 +472,9 @@ export function Impact({
                   <small>
                     Up to {money(g.cap)}
                     {pending ? " · " + pending + " in review" : ""}
+                    {guide && (
+                      <span className={s.nextStep}>{nextStep(guide)}</span>
+                    )}
                   </small>
                 </span>
                 <span className={s.value}>{areaLabel(g)}</span>
@@ -405,6 +486,7 @@ export function Impact({
                   item={item}
                   open={pick}
                   signed={signed}
+                  checked={data.checked_at}
                 />
               ))}
             </details>
@@ -418,13 +500,20 @@ export function Impact({
             Innovation award<small>One-off · Outside the monthly limit</small>
           </span>
           <span className={s.value}>
-            {data.award.amount === null
-              ? stateLabel[data.award.state]
-              : money(data.award.amount)}
+            {data.award.provisional != null
+              ? money(data.award.provisional)
+              : data.award.amount === null
+                ? stateLabel[data.award.state]
+                : money(data.award.amount)}
           </span>
           <ChevronDown size={16} aria-hidden />
         </summary>
-        <Detail item={data.award} open={pick} signed={signed} />
+        <Detail
+          item={data.award}
+          open={pick}
+          signed={signed}
+          checked={data.checked_at}
+        />
       </details>
       {data.owner && <Activity context={data.context} />}
       <footer>

@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.app.services.hr import impact, impact_live, impact_observations
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
 from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
 
@@ -48,7 +49,8 @@ class Submission(BaseModel):
     source: Code | None = None
     benefits: list[Code] = Field(default_factory=list, max_length=128)
     values: dict[str, int] = Field(default_factory=dict, max_length=16)
-    attested: bool
+    attested: bool = False
+    reading: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     plan: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -105,7 +107,9 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
         if r["plan"] != who.plan(month) or r["revision"] != idx:
             raise fail(409, "Review the original monthly settings and history.")
         r["facts"] = json.loads(r["facts"])
-        if r["action"] != "sign":
+        if r["source_ref"] == impact_live.AUTO:
+            impact_live.validate_history(who, month, r)
+        elif r["action"] != "sign":
             key = r["metric"]
             try:
                 expected, progress = calculate(
@@ -121,12 +125,20 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
 
 
 def event(
-    body: Submission, who: Viewer, month: str, closed: bool, rows: list[dict[str, Any]]
+    body: Submission,
+    who: Viewer,
+    month: str,
+    closed: bool,
+    rows: list[dict[str, Any]],
+    readings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     action, metric = body.action, body.metric
     if who.is_owner != (action in {"verify", "reject", "sign"}):
         raise fail(403, "Action not permitted.")
-    if not body.attested:
+    readings = readings or {}
+    if metric not in readings and body.reading is not None:
+        raise fail(422, "Unexpected measurement reference.")
+    if not body.attested and not (action == "dispute" and metric in readings):
         raise fail(422, "Confirm the source and eligibility checks.")
     if body.revision != len(rows) or body.plan != who.plan(month):
         raise fail(409, "This statement changed. Reload before deciding.")
@@ -143,6 +155,11 @@ def event(
         raise fail(422, "Unexpected measurements.")
     latest = current(rows)
     if action == "sign":
+        if any(
+            k not in latest or latest[k]["evidence_hash"] != impact_live.token(who, month, k, v)
+            for k, v in readings.items()
+        ):
+            raise fail(409, "Review the latest measurements before signing.")
         if (
             metric
             or not latest
@@ -162,6 +179,12 @@ def event(
             "benefit_hashes": [],
             "evidence_hash": digest(fingerprints),
         }
+    if metric in readings:
+        if body.values or body.source or body.benefits or action == "submit":
+            raise fail(422, "Automatic measurements only accept a review or a dispute.")
+        return impact_live.decision(
+            who, month, metric, readings[metric], latest.get(metric), action, body.reading, closed
+        )
     if metric not in RULES:
         raise fail(422, "Unknown measure.")
     if metric in TARGETS and metric not in who.targets.get(month, {}):
@@ -199,22 +222,31 @@ async def append(
         # This deployment has one private pair. A per-month lock would let an award race a claim.
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('hr_impact_proofs'))")
         rows = await history(conn, who, month)
-        value = event(body, who, month, stop <= now, rows)
-        if body.action in {"submit", "dispute", "verify"}:
-            conflict = await conn.fetchval(
-                """WITH latest AS (
-                    SELECT DISTINCT ON (period,metric) action,benefit_hashes
-                    FROM hr_impact_proofs WHERE member_id=$1
-                      AND (period<>$2 OR metric<>$3) AND metric<>''
-                    ORDER BY period,metric,revision DESC
-                ) SELECT EXISTS(SELECT 1 FROM latest
-                             WHERE action<>'reject' AND benefit_hashes && $4::text[])""",
-                who.member,
-                period,
-                body.metric,
-                value["benefit_hashes"],
-            )
-            if conflict:
+        if rows and rows[-1]["action"] == "sign":
+            raise fail(409, "This month has been signed.")
+        checked = impact.now_bali()
+        if who.cohorts.get(month) and checked.date() != now:
+            raise fail(409, "The date changed. Reload this statement.")
+        readings = await impact_live.measure(conn, who, month, checked)
+        value = event(body, who, month, stop <= now, rows, readings)
+        if body.action in {"submit", "dispute", "verify"} and body.metric not in readings:
+            if body.action in {"submit", "verify"} and any(
+                reading["status"] == "error" for reading in readings.values()
+            ):
+                raise fail(409, "Wait for source checks before adding or verifying an exception.")
+            held = await impact_live.reserved(conn, who)
+            refs = set(value["benefit_hashes"])
+            # Keep the first claimant through corrections and disputes. A new
+            # reference must also be free of all open automatic observations.
+            fresh = refs.difference(held)
+            if (
+                any(held[ref] != (period, body.metric) for ref in refs if ref in held)
+                or any(fresh.intersection(v["refs"]) for v in readings.values())
+                or (
+                    fresh
+                    and fresh.intersection(await impact_observations.elsewhere(conn, who, month))
+                )
+            ):
                 raise fail(
                     409, "A source or benefit is already in use. Check other months and the award."
                 )
