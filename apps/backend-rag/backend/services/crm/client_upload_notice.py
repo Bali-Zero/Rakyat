@@ -90,7 +90,7 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
             cta_label="Open the practice in Kita",
             cta_url=f"https://kita.balizero.com/process/{practice_id}",
             signature="Zantara CRM",
-        ).replace("\n", " ")  # the sender turns every newline into <br>
+        ).replace("\n", " ")  # one line of HTML; posted as built (prebuilt_html=True)
         await _send_with_brevo_fallback(
             pool,
             recipient,
@@ -99,6 +99,7 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
             email_type="client_upload_team",
             practice_id=practice_id,
             client_id=row["client_id"],
+            prebuilt_html=True,
         )
         return "sent"
     except Exception as exc:
