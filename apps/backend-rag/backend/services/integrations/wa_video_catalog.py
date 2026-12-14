@@ -18,6 +18,66 @@ _RAW_URL_RE = re.compile(r"^https://media\.balizero\.com/[A-Za-z0-9/_.-]+$")
 _SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9/_.-]+$")
 _MAX_WA_VIDEO_BYTES = 16_000_000
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_BOT_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "apa",
+        "are",
+        "atau",
+        "bagaimana",
+        "bisa",
+        "can",
+        "costs",
+        "could",
+        "dan",
+        "dari",
+        "dengan",
+        "do",
+        "does",
+        "for",
+        "from",
+        "halo",
+        "hello",
+        "help",
+        "hi",
+        "how",
+        "in",
+        "info",
+        "ini",
+        "is",
+        "it",
+        "itu",
+        "jika",
+        "kalau",
+        "ke",
+        "kita",
+        "me",
+        "much",
+        "need",
+        "of",
+        "on",
+        "or",
+        "please",
+        "saya",
+        "selamat",
+        "the",
+        "this",
+        "to",
+        "tolong",
+        "untuk",
+        "want",
+        "what",
+        "when",
+        "where",
+        "which",
+        "with",
+        "yang",
+        "you",
+        "your",
+    }
+)
 
 
 def _validate_media_url(url: str, *, required_prefix: str, required_ext: str, label: str) -> str:
@@ -207,3 +267,53 @@ def search_wa_video_clips(
         "catalog_size": len(catalog),
         "series": list_wa_video_series(),
     }
+
+
+def match_wa_video_for_turn(
+    question: str,
+    language: str | None = None,
+    *,
+    min_score: int = 30,
+    min_keyword_hits: int = 2,
+) -> dict[str, Any] | None:
+    """Return a single validated WA clip matching a grounded customer turn, or None.
+
+    Only serves ``en`` and ``id`` catalogs; ignores common filler tokens and
+    requires at least ``min_keyword_hits`` domain token matches and ``min_score``
+    points so irrelevant turns never receive unsolicited clips.
+    """
+    lang = (language or "").strip().lower()
+    if lang not in {"en", "id"}:
+        return None
+    query_norm = (question or "").strip().lower()
+    if not query_norm:
+        return None
+
+    domain_tokens = {
+        tok
+        for tok in _TOKEN_RE.findall(query_norm)
+        if len(tok) >= 2 and tok not in _BOT_STOPWORDS
+    }
+    if len(domain_tokens) < min_keyword_hits:
+        return None
+
+    best: tuple[int, str, dict[str, Any]] | None = None
+    for clip in _load_catalog():
+        if clip["language"] != lang:
+            continue
+        kw_set = (
+            set(clip["keywords"])
+            | set(_TOKEN_RE.findall(clip["title"].lower()))
+            | set(_TOKEN_RE.findall(clip["series"].lower()))
+        )
+        overlap = len(domain_tokens & kw_set)
+        if overlap < min_keyword_hits:
+            continue
+        score = _score_clip(clip, query_norm, domain_tokens)
+        if score < min_score:
+            continue
+        candidate = (score, clip["video_id"], clip)
+        if best is None or (-candidate[0], candidate[1]) < (-best[0], best[1]):
+            best = candidate
+
+    return _public_clip_dict(best[2]) if best is not None else None

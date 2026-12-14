@@ -26,7 +26,10 @@ from backend.app.dependencies import (
     require_team_member,
 )
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.integrations.wa_video_catalog import search_wa_video_clips
+from backend.services.integrations.wa_video_catalog import (
+    get_wa_video_clip,
+    search_wa_video_clips,
+)
 from backend.services.integrations.whatsapp_service import whatsapp_service
 
 logger = logging.getLogger(__name__)
@@ -42,6 +45,15 @@ class SendWhatsAppRequest(BaseModel):
 
     phone: str = Field(..., description="Recipient phone with country code, e.g. +6281234567890")
     message: str = Field(..., min_length=1, max_length=4096, description="Message text")
+
+
+class SendWhatsAppVideoRequest(BaseModel):
+    """Validated request for outbound WhatsApp catalog video clips."""
+
+    phone: str = Field(..., min_length=6, max_length=32, description="Recipient phone with country code")
+    video_id: str = Field(..., min_length=2, max_length=64, description="Validated WA catalog clip ID")
+    caption: str | None = Field(default=None, max_length=1024, description="Optional caption override")
+    reply_to: str | None = Field(default=None, max_length=128, description="Optional Meta message ID to reply to")
 
 
 def _check_rate_limit(phone: str) -> bool:
@@ -340,3 +352,92 @@ async def send_whatsapp_message(
     except Exception as e:
         logger.error("WhatsApp send error: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to send WhatsApp message") from e
+
+
+@router.post("/send-video")
+async def send_whatsapp_video(
+    body: SendWhatsAppVideoRequest,
+    db: Pool | None = Depends(get_optional_database_pool),
+    current_user: dict = Depends(require_team_member),
+) -> dict[str, Any]:
+    """Send a catalog-validated WA quick-reply video clip to a known CRM/team recipient."""
+    clip = get_wa_video_clip(body.video_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="Video clip not found in catalog")
+
+    phone = body.phone.lstrip("+")
+
+    if not _check_rate_limit(phone):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded: max {_RATE_LIMIT_MAX} messages per phone per hour",
+        )
+
+    if _is_team_number(phone):
+        logger.info(
+            "whatsapp video send to team-allowlisted number (****%s)",
+            _normalize_phone(phone)[-4:],
+        )
+    elif db:
+        async with db.acquire() as conn:
+            recipient_known = await conn.fetchval(
+                """
+                SELECT EXISTS(
+                    SELECT 1 FROM clients
+                    WHERE phone LIKE $1 AND deleted_at IS NULL
+                    UNION ALL
+                    SELECT 1 FROM team_members
+                    WHERE whatsapp LIKE $1 AND COALESCE(active, true) = true
+                )
+                """,
+                f"%{phone[-10:]}%",
+            )
+            if not recipient_known:
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        f"Phone {body.phone} not found in CRM or team directory. "
+                        "Cannot send to unknown contacts."
+                    ),
+                )
+    else:
+        logger.warning("whatsapp video send refused: recipient check unavailable (no database)")
+        raise HTTPException(
+            status_code=503,
+            detail="Recipient validation is unavailable. Message not sent.",
+        )
+
+    if not _check_rate_limit(phone):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Rate limit exceeded: max {_RATE_LIMIT_MAX} messages per phone per hour",
+        )
+    _outbound_rate[phone].append(time.time())
+
+    final_caption = (body.caption if body.caption is not None else clip["caption"]).strip() or None
+    try:
+        result = await whatsapp_service.send_video(
+            phone=phone,
+            video_url=clip["video_url"],
+            caption=final_caption,
+            reply_to_message_id=body.reply_to,
+        )
+        messages = result.get("messages") if isinstance(result, dict) else None
+        wamid = (
+            messages[0].get("id")
+            if isinstance(messages, list) and messages and isinstance(messages[0], dict)
+            else None
+        )
+        logger.info(
+            "Outbound WA video %s sent to %s by %s",
+            clip["video_id"],
+            redact_identifier_for_log(phone),
+            current_user.get("email", "unknown"),
+        )
+        return {"success": True, "video_id": clip["video_id"], "message_id": wamid, "data": result}
+    except ValueError as e:
+        logger.error("WhatsApp video send failed: %s", e)
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    except Exception as e:
+        logger.error("WhatsApp video send error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to send WhatsApp video") from e
