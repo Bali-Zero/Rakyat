@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import asyncpg
@@ -40,14 +40,14 @@ def series(who: Viewer, month: str, key: str) -> str:
 
 
 async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[str]:
-    """Pending effect codes in other windows. Exclude baseline events and signed periods."""
+    """Instrument-only windows. Delay findings need a fresh register join in impact_live."""
     streams = []
     for other, studies in who.cohorts.items():
         if other == month:
             continue
         _, period, stop = impact.bounds(other)
         for key, study in studies.items():
-            if key not in _FIELDS:
+            if key not in _FIELDS or key == "stalls":
                 continue
             window = Window.of(
                 max(period, who.launch), min(stop, who.stop), impact.now_bali(), study
@@ -57,9 +57,7 @@ async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[st
                     series(who, other, key),
                     period,
                     window.start,
-                    # A late start can only be investigated once it has matured,
-                    # sometimes after the month or the pilot has ended.
-                    window.now + timedelta(microseconds=1) if key == "stalls" else window.end,
+                    window.end,
                     window.baseline,
                     window.before_end,
                 )
