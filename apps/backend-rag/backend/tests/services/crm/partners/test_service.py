@@ -192,7 +192,7 @@ async def test_deactivate_partner_soft_delete_preserves_history(
 
 @pytest.mark.asyncio
 async def test_create_rejects_partner_with_internal_email(svc, user_factory):
-    """create_partner raises ConflictError (409) when email matches a team/admin user.
+    """create_partner raises ConflictError (409) when email matches an active staff member.
 
     CATA-5: user_factory uses @test.invalid domain so the row is cleaned up
     automatically by db_conn teardown.
