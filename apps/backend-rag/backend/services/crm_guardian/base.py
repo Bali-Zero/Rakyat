@@ -14,6 +14,7 @@ import glob
 import json
 import logging
 import os
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -49,6 +50,21 @@ class Rule(str, Enum):
 TEST_NAME_MARKERS: tuple[str, ...] = ("test", "demo", "autocheck")
 OWNER_CLIENT_ID = 68  # Antonello Siano — always excluded
 
+_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def _name_word_tokens(name: str) -> list[str]:
+    """Split a display name into lowercase word tokens.
+
+    Tokens are separated by any non-alphanumeric character and by camelCase
+    boundaries: "TestUser" -> ["test", "user"], "TEST_RUN" -> ["test", "run"],
+    "Sim_ad038dcc" -> ["sim", "ad038dcc"]. Test-data classification only fires
+    when a whole token equals a marker; a token that merely contains one
+    ("Testini", "Contestabile", "Demos") is not a match.
+    """
+    spaced = _CAMEL_BOUNDARY_RE.sub(" ", name)
+    return [tok.lower() for tok in re.split(r"[^0-9A-Za-z]+", spaced) if tok]
+
 
 def compute_rule(plan_row: dict, *, exceptions: set[tuple[str, str]] | None = None) -> Rule:
     """Classify one client from the deep_audit plan.jsonl row into an action rule.
@@ -75,8 +91,8 @@ def compute_rule(plan_row: dict, *, exceptions: set[tuple[str, str]] | None = No
     if status == "archived":
         return Rule.SKIP_ARCHIVED
 
-    name = plan_row.get("full_name", "").lower()
-    if any(m in name for m in TEST_NAME_MARKERS):
+    name = plan_row.get("full_name") or ""
+    if any(tok in TEST_NAME_MARKERS for tok in _name_word_tokens(name)):
         return Rule.R1_TEST_DATA
 
     has_canonical = bool(plan_row.get("has_canonical"))
