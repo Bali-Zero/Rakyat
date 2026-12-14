@@ -8,7 +8,9 @@ into a lookup and no factual answer is scripted here.
 from __future__ import annotations
 
 import re
+from typing import Any
 
+from backend.services.integrations import wa_kitas_quote
 from backend.services.misc.pricing_intent import has_pricing_intent
 
 _TOPICS = frozenset({"KITAS", "KITAP", "PT PMA", "NPWP", "E33G", "E28A"})
@@ -216,10 +218,9 @@ _QUOTE_PROMPTS = {
     "en": "Which service and duration, if applicable, should I check in the official price list?",
     "id": "Untuk cek total di daftar harga resmi, layanan apa dan berapa lama jika ada pilihan durasi?",
 }
-_QUOTE_START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
 _QUOTE_PURPOSE = "(?:" + "|".join(map(re.escape, (*_CHOICES, "working"))) + ")"
 _PRODUCT_REPLY = re.compile(
-    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap)(?: (?:di |per )?{_QUOTE_PURPOSE})?)"
+    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap) (?:di |da |per )?{_QUOTE_PURPOSE})"
     r"(?: (?:per |for |selama )?(?:un|due|one|two|satu|dua|[1-9]|1[0-2]) "
     r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?"
 )
@@ -910,7 +911,117 @@ def _after_documents(query: str, history: list[dict[str, str]]) -> str | None:
     return _question(intent[0], 2, "work")
 
 
+_TYPED_REQUESTS = {_phrase(q): request for q, request in _REQUESTS.items() if _phrase(q)}
+_SHORT_PRICES = {
+    "quanto costa": "it",
+    "e quanto costa": "it",
+    "quanto costa in tutto": "it",
+    "how much": "en",
+    "and how much": "en",
+    "berapa biayanya": "id",
+}
+
+
+def _price_language(text: str) -> str | None:
+    return _SHORT_PRICES.get(_phrase(text)) or _total_language(text)
+
+
+def quote_evidence(query: str, block: dict[str, Any]) -> dict[str, Any] | None:
+    return wa_kitas_quote.restrict_prices(query, block, _CHOICES)
+
+
+def _confirmed_product(history: list[dict[str, str]]) -> str | None:
+    """Only the last customer exchange can justify a narrower price question."""
+    from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
+
+    history = history[-12:]
+    last = _pair(history)
+    if not last:
+        return None
+    raw, reply = last
+    if _price_language(raw):
+        return None
+    older = history[:-2]
+    # Reuse the ordinary lookup only for a user-declared type or a verified
+    # checklist sequence. A generic pronoun cannot authorize price evidence.
+    clarification, question = _resolve_lookup(raw, older)
+    if clarification:
+        return None
+    request = _REQUESTS.get(question) or _TYPED_REQUESTS.get(_phrase(question))
+    if request:
+        if question != raw and not (
+            _choice(raw)
+            or _pivot(raw)
+            or _scenario(raw)
+            or _employer(raw, _pair(older))
+            or _after_documents(raw, older)
+        ):
+            return None
+        purpose = request[2]
+    elif _WORK_CHECKLIST.fullmatch(_phrase(raw)) or _role_question(raw, older):
+        purpose = "work"
+    else:
+        explicit = wa_kitas_quote.scope(raw, _CHOICES)
+        purpose = explicit.purpose if explicit else wa_kitas_quote.product(_phrase(raw), _CHOICES)
+    if purpose == "local":
+        purpose = "work"
+    if purpose not in ("work", "investment"):
+        return None
+    # An exact system fallback can preserve the customer's selection for
+    # a question, never a price. Free prose must affirm the same product.
+    if reply in STUB_MESSAGES["abstain"].values() or any(
+        reply == choices.get(purpose) for choices in _UNCERTAIN.values()
+    ):
+        return purpose
+    text = reply.partition("📜")[0].strip()
+    if _negative(text) or _changes_service(text, purpose) or _TASK_CHANGE.search(text):
+        return None
+    # A question offering two purposes can omit the second permit noun.
+    # A choice of locations alone does not change the service.
+    if _ALTERNATIVE.search(text):
+        options = {_CHOICES.get(word) for word in re.findall(r"\w+", text.casefold())}
+        if options - {None, purpose}:
+            return None
+    if purpose == "work" and _DIFFERENT_SCOPE.search(text):
+        return None
+    return purpose if wa_kitas_quote.corroborates(purpose, text, _OWN_INDEX[purpose]) else None
+
+
+def _quote_reply(query: str, history: list[dict[str, str]]) -> str | None:
+    last = _pair(history)
+    if not last or not (lang := _price_language(last[0])):
+        return None
+    if last[1] != _QUOTE_PROMPTS[lang]:
+        product = _confirmed_product(history[:-2])
+        if not product or last[1] != wa_kitas_quote.prompt(lang, product):
+            return None
+        if selection := wa_kitas_quote.selection(lang, product, _phrase(query)):
+            return selection
+        if pivot := _pivot(query):
+            return wa_kitas_quote.product_question(*pivot)
+        if role := _choice(query):
+            return wa_kitas_quote.product_question(lang, role)
+    elif not _total_language(last[0]):
+        return None
+    candidate = f"{wa_kitas_quote.START[lang]} {_fragment(query)}?"
+    if _PRODUCT_REPLY.fullmatch(_phrase(query)) or wa_kitas_quote.scope(candidate, _CHOICES):
+        return candidate
+    return None
+
+
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
+    """Ask for missing quote details, otherwise keep the ordinary lookup path."""
+    if lang := _price_language(query):
+        product = _confirmed_product(history)
+        if product:
+            return wa_kitas_quote.prompt(lang, product), query
+        return (_QUOTE_PROMPTS[lang] if _total_language(query) else None), query
+    if question := _quote_reply(query, history):
+        return None, question
+    return _resolve_lookup(query, history)
+
+
+def _resolve_lookup(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
     """Return a clarification or a self-contained question for grounded generation.
 
     A fragment like "lavoro" can only complete a known clarification. Keep
@@ -919,16 +1030,6 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     """
     if question := _role_question(query, history) or _after_documents(query, history):
         return None, question
-    if lang := _total_language(query):
-        return _QUOTE_PROMPTS[lang], query
-    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
-        previous = _pair(history)
-        if (
-            previous
-            and (lang := _total_language(previous[0]))
-            and previous[1] == _QUOTE_PROMPTS[lang]
-        ):
-            return None, f"{_QUOTE_START[lang]} {_fragment(query)}?"
 
     intent = _INTENTS.get(_phrase(query))
     followup = _MORE.get(_phrase(query)) or intent
