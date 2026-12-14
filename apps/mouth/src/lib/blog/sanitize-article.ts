@@ -1,6 +1,13 @@
 import type { Author } from "./types";
 
 const EXA_PREFIX_RE = /^\s*Exa\s*:\s*/i;
+const RECOGNIZED_BALI_ZERO_AUTHOR_NAMES = new Set([
+  "bali zero research team",
+  "bali zero editorial",
+  "bali zero editorial team",
+  "bali zero team",
+  "zantara ai",
+]);
 const EXA_MARKDOWN_LINK_RE = /\[Exa:\s*([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi;
 const BARE_EXA_LINE_RE = /^[ \t]*(?:>\s*)?Exa:\s*(https?:\/\/\S+|[^\n]+)$/gim;
 const BOLD_HEADING_BOTH_RE = /^(\s*)\*\*(\#{2,6}\s+[^\n]+?)\*\*\s*$/gm;
@@ -26,7 +33,11 @@ export function sanitizeArticleAuthor(rawAuthor: unknown): Author {
 
   if (typeof rawAuthor === "string") {
     const trimmed = rawAuthor.trim();
-    if (!trimmed || EXA_PREFIX_RE.test(trimmed)) {
+    if (
+      !trimmed ||
+      EXA_PREFIX_RE.test(trimmed) ||
+      !RECOGNIZED_BALI_ZERO_AUTHOR_NAMES.has(trimmed.toLowerCase())
+    ) {
       return { ...BALI_ZERO_EDITORIAL_AUTHOR };
     }
     return {

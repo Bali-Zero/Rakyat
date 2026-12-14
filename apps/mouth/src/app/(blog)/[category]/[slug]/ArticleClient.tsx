@@ -306,11 +306,16 @@ export function ArticleClient({
                 Drafted with Zantara Research
               </span>
             )}
-            <span className="text-xs text-[var(--r19-muted)]">
-              {`Last verified: ${formatArticleDate(
+            {(() => {
+              const verifiedDate = formatArticleDate(
                 article.updatedAt || article.publishedAt || article.createdAt,
-              )}`}
-            </span>
+              );
+              return verifiedDate ? (
+                <span className="text-xs text-[var(--r19-muted)]">
+                  {`Last verified: ${verifiedDate}`}
+                </span>
+              ) : null;
+            })()}
             {article.reviewedBy && (
               <span className="text-xs text-[var(--r19-muted)]">
                 {`Reviewed by ${article.reviewedBy}`}

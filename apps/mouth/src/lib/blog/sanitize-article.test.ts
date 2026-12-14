@@ -21,6 +21,21 @@ describe("sanitizeArticleAuthor", () => {
     expect(author).toEqual(BALI_ZERO_EDITORIAL_AUTHOR);
   });
 
+  it("replaces third-party publication string authors with Bali Zero Editorial", () => {
+    expect(sanitizeArticleAuthor("Tempo English - Immigration")).toEqual(
+      BALI_ZERO_EDITORIAL_AUTHOR,
+    );
+    expect(sanitizeArticleAuthor("Indonesia Expat")).toEqual(
+      BALI_ZERO_EDITORIAL_AUTHOR,
+    );
+  });
+
+  it("preserves recognized Bali Zero string bylines", () => {
+    const author = sanitizeArticleAuthor("Bali Zero Research Team");
+    expect(author.name).toBe("Bali Zero Research Team");
+    expect(author.role).toBe("Regulatory Research Team");
+  });
+
   it("preserves genuine author records untouched", () => {
     const author = sanitizeArticleAuthor({
       id: "bz-editorial",
