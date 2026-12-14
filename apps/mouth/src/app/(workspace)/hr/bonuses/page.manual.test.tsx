@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import BonusesPage from "./page";
@@ -314,6 +315,58 @@ describe("row actions", () => {
       expect(screen.queryByText(/Weekend filing/)).toBeNull(),
     );
   });
+
+  const footer = () => {
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    return rows[rows.length - 1];
+  };
+
+  it("approve marks the row approved and counts it in the approved total", async () => {
+    hrApiMock.approveBonus.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    render(<BonusesPage />);
+    await openPeople(user);
+    const row = screen.getByText("visa fake").closest("li")!;
+    // footer columns: pending, approved, total
+    expect(footer()).toHaveTextContent("Rp 800.000Rp 200.000Rp 1.000.000");
+    await user.click(within(row).getByRole("button", { name: /Approve/ }));
+    expect(hrApiMock.approveBonus).toHaveBeenCalledWith(1);
+    await waitFor(() =>
+      expect(within(row).getByText("approved")).toBeInTheDocument(),
+    );
+    expect(footer()).toHaveTextContent("Rp 200.000Rp 800.000Rp 1.000.000");
+    expect(toast.success).toHaveBeenCalledWith("Bonus approved");
+  });
+
+  it.each([
+    ["approve", "approveBonus", "visa fake", [/Approve/]],
+    ["reject", "rejectBonus", "visa fake", [/Reject/, /Yes, reject/]],
+    ["delete", "deleteBonus", /Weekend filing/, [/Delete/, /Yes, delete/]],
+  ] as const)(
+    "a refused %s leaves the row and the totals and shows the server message",
+    async (_action, method, text, clicks) => {
+      hrApiMock[method].mockRejectedValue(
+        new Error("Payroll for that month is already approved"),
+      );
+      const user = userEvent.setup();
+      render(<BonusesPage />);
+      await openPeople(user);
+      const row = screen.getByText(text).closest("li")!;
+      const before = footer().textContent;
+      for (const name of clicks) {
+        await user.click(within(row).getByRole("button", { name }));
+      }
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Payroll for that month is already approved",
+        ),
+      );
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(within(row).getByText("pending")).toBeInTheDocument();
+      expect(footer().textContent).toBe(before);
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("Add bonus", () => {

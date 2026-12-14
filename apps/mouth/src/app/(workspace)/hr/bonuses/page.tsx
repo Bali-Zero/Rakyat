@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import * as hrApi from "@/lib/api/hr/hr";
+import { ApiError } from "@/lib/api/error-handler";
 import type {
   Bonus,
   BonusHistoricalRecord,
@@ -73,6 +74,11 @@ function downloadCsv(filename: string, csv: string): void {
   URL.revokeObjectURL(url);
 }
 
+// The PDF recap and the employee list are HR-admin reads: a 403 is the answer a
+// team member gets, any other failure leaves the page not knowing.
+const isForbidden = (err: unknown) =>
+  err instanceof ApiError && err.statusCode === 403;
+
 /** One chip per month that has a bonus run state (Nov 2026 on); none before, and none while the month is still open. */
 function BonusRunChip({ run }: { run: BonusRun | undefined }) {
   if (!run || (run.status === "open" && !run.due)) return null;
@@ -115,6 +121,47 @@ export default function BonusesPage() {
   // month is not in the ledger": an empty ledger and a failed load look the same.
   const [ledgerFailed, setLedgerFailed] = useState(false);
 
+  const [recapFailed, setRecapFailed] = useState(false);
+  // Without the employee list nobody can be told apart as off payroll, so
+  // neither the CSV nor the member table may be built.
+  const [rosterFailed, setRosterFailed] = useState(false);
+
+  const loadRecap = React.useCallback(async () => {
+    try {
+      // HR-admin only. Team members get a 403 and the reconciliation strip
+      // simply stays hidden for them.
+      const hist = await hrApi.listBonusHistorical();
+      if (!Array.isArray(hist?.records)) throw new Error("No list of records");
+      setHistorical(hist.records);
+      setRecapFailed(false);
+    } catch (err) {
+      setHistorical([]);
+      setRecapFailed(!isForbidden(err));
+    }
+  }, []);
+
+  const loadRoster = React.useCallback(async () => {
+    try {
+      // HR-admin only: every active member is a row of the per-member table,
+      // the tax team included, and the Add bonus form picks from the same list.
+      const emp = await hrApi.listEmployees();
+      if (!Array.isArray(emp?.employees)) {
+        throw new Error("No list of employees");
+      }
+      // Off-payroll people never get a payroll bonus, so they are no row and no option.
+      const all = emp.employees;
+      setEmployees(all.filter((e) => e.on_payroll !== false));
+      setOffPayroll(
+        new Set(all.filter((e) => e.on_payroll === false).map((e) => e.id)),
+      );
+      setRosterFailed(false);
+    } catch (err) {
+      setEmployees([]);
+      setOffPayroll(new Set());
+      setRosterFailed(!isForbidden(err));
+    }
+  }, []);
+
   const loadBonuses = React.useCallback(async () => {
     try {
       const data = await hrApi.listBonuses();
@@ -140,28 +187,8 @@ export default function BonusesPage() {
       } catch {
         setRuns(new Map());
       }
-      try {
-        // HR-admin only. Team members get a 403 and the reconciliation strip
-        // simply stays hidden for them.
-        const hist = await hrApi.listBonusHistorical();
-        setHistorical(hist.records || []);
-      } catch {
-        setHistorical([]);
-      }
-      try {
-        // HR-admin only: every active member is a row of the per-member table,
-        // the tax team included, and the Add bonus form picks from the same list.
-        const emp = await hrApi.listEmployees();
-        // Off-payroll people never get a payroll bonus, so they are no row and no option.
-        const all = emp.employees || [];
-        setEmployees(all.filter((e) => e.on_payroll !== false));
-        setOffPayroll(
-          new Set(all.filter((e) => e.on_payroll === false).map((e) => e.id)),
-        );
-      } catch {
-        setEmployees([]);
-        setOffPayroll(new Set());
-      }
+      await loadRecap();
+      await loadRoster();
       try {
         const types = await hrApi.listBonusPracticeTypes();
         setPracticeTypes(types.practice_types || []);
@@ -171,7 +198,7 @@ export default function BonusesPage() {
       setLoading(false);
     }
     load();
-  }, [loadBonuses]);
+  }, [loadBonuses, loadRecap, loadRoster]);
 
   const handleApprove = async (id: number) => {
     try {
@@ -510,7 +537,7 @@ export default function BonusesPage() {
                 bonusesToCsv(csvMonths),
               )
             }
-            disabled={csvMonths.length === 0}
+            disabled={rosterFailed || csvMonths.length === 0}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bz-surface)] text-[var(--bz-text-1)] hover:bg-[var(--surface-raised)] text-sm transition-colors disabled:opacity-40"
           >
             <Download size={14} />
@@ -520,6 +547,32 @@ export default function BonusesPage() {
       </div>
 
       <EditorialTabs state={editorial} />
+
+      {(rosterFailed || recapFailed) && (
+        <div
+          role="alert"
+          className="border rounded-xl p-4 text-sm flex flex-wrap items-center justify-between gap-3"
+          style={{ ...PANEL, color: "var(--bz-text-1)" }}
+        >
+          <span>
+            {rosterFailed &&
+              "The employee list could not be loaded, so off-payroll people cannot be left out: the CSV export and the member totals are off until it loads. "}
+            {recapFailed &&
+              "The PDF recap could not be loaded: an incomplete month shows no warning. Check before paying."}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (rosterFailed) void loadRoster();
+              if (recapFailed) void loadRecap();
+            }}
+            className="border rounded-lg px-3 py-1.5 text-sm font-medium"
+            style={{ borderColor: "var(--bz-border)" }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {kpis.map((kpi) => (
@@ -593,7 +646,7 @@ export default function BonusesPage() {
       )}
 
       {/* ─── Total per member, across the selected months ─────────── */}
-      {memberRows.length > 0 && (
+      {!rosterFailed && memberRows.length > 0 && (
         <MemberTable
           rows={memberRows}
           monthCount={csvMonths.length}
