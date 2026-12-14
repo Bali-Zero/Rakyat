@@ -115,6 +115,7 @@ describe("ReviewPage queue longer than one page", () => {
       "/api/intake/review/queue?status=review_pending&limit=100&offset=50",
     );
     expect(screen.getByText("doc_120")).toBeInTheDocument();
+    expect(screen.getByText("doc_1")).toBeInTheDocument();
   });
 
   it("shows no Load more when the total fits in what is shown", async () => {
