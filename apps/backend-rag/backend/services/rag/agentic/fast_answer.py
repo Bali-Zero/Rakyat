@@ -382,7 +382,7 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
         )
         or re.match(
             r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:['’]s)? )?"
-            r"(?:postal|zip) code\b(?! (?:area|region|zone|district)\b)",
+            r"(?:postal|zip) code\b(?=\s*(?:$|[,;:]|(?:field|box|form)\b))",
             right,
             re.I,
         )
@@ -407,8 +407,14 @@ def _billing_reference(prefix: str) -> bool:
         if not earlier:
             return False
         clause = parts[-1][earlier.end() :]
+        # A second classification or an explicit comparison reopens the
+        # lookup. Only a separate bill reference should be consumed here.
         if re.search(
-            r"\b(?:code|codice|kode) (?:on|printed on|di|sull[ao]|riportato)\b", clause, re.I
+            r"\b(?:codes?|codic[ei]|kode|kegiatan|activity|attività|klasifikasi|"
+            r"same as|sama dengan|uguale|stesso|confront\w*|compar\w*|different from|"
+            r"versus|vs|equivalent|berbeda|banding\w*)\b",
+            clause,
+            re.I,
         ):
             return False
     if _ANNOTATED_BILL.search(clause):

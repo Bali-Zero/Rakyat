@@ -8,6 +8,14 @@ from backend.services.rag.agentic.fast_answer import _resolve_kbli_codes
 @pytest.mark.parametrize(
     ("question", "codes"),
     [
+        ("Is KBLI 56101 the same as my invoice code, number 56303?", ["56101", "56303"]),
+        ("Is KBLI 56101 the same as the one on my invoice, number 56303?", ["56101", "56303"]),
+        ("Il KBLI 56101 è uguale al codice della fattura, numero 56303?", ["56101", "56303"]),
+        ("KBLI 56101 sama dengan kode faktur saya, nomor 56303?", ["56101", "56303"]),
+        ("Can I open 56101 in the postal code of Ubud?", ["56101"]),
+        ("Can I open 56101 in a postal code outside Denpasar?", ["56101"]),
+        ("What is KBLI 56101 compared to invoice ref. 56303?", ["56101", "56303"]),
+        ("I use KBLI 56101. My invoice number is 12345.", ["56101"]),
         ("Can I open 56101 in our postal code?", ["56101"]),
         ("Can I run 56101 in Ubud's postal code?", ["56101"]),
         ("Is KBLI 56101 the same as the code on my invoice, number 56303?", ["56101", "56303"]),
