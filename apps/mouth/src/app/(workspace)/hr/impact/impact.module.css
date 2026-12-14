@@ -97,6 +97,7 @@
 .context { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); color: var(--muted); font-size: 12px; }
 .context > div { padding: 18px; }
 .context > div + div { border-left: 1px solid var(--line); }
+.handoffs { margin-top: 12px; padding: 16px 18px; background: var(--soft); border-radius: var(--bz-product-radius, 12px); }
 .compare { flex-wrap: wrap; margin: 6px 0; }
 .compare strong { font-size: 28px; color: var(--bz-text-1); }
 .compare span { display: inline-flex; align-items: center; gap: 2px; font-weight: 700; }

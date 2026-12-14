@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS hr_impact_proofs (
     member_id varchar(36) NOT NULL REFERENCES team_members(id),
     CHECK (owner_id <> member_id),
     period date NOT NULL CHECK (extract(day FROM period) = 1),
+    start_day smallint NOT NULL CHECK (start_day BETWEEN 1 AND 31),
     metric text NOT NULL,
     version text NOT NULL,
     pr integer NOT NULL CHECK (pr > 0),

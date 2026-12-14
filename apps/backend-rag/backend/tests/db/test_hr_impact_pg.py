@@ -17,11 +17,14 @@ async def test_decision_and_scope(db_tx, monkeypatch):
     await db_tx.execute("""
         CREATE TEMP TABLE team_members (id varchar(36) PRIMARY KEY);
         INSERT INTO team_members VALUES ('a'), ('b'), ('c');
-        CREATE TEMP TABLE lead_intents (matched_at timestamptz, matched_client_id int);
+        CREATE TEMP TABLE lead_intents
+            (matched_at timestamptz, matched_client_id int, created_at timestamptz);
         CREATE TEMP TABLE portal_messages (created_at timestamptz, client_id int, direction text);
         CREATE TEMP TABLE reconciliation_log
             (confirmed_at timestamptz, practice_id int, status_after text);
-        INSERT INTO lead_intents VALUES ('2026-10-31 16:00:00+00', 7), ('2026-11-01 00:00:00+00', 7);
+        INSERT INTO lead_intents VALUES
+            ('2026-10-31 16:00:00+00', 7, '2026-10-31 15:59:59+00'),
+            ('2026-11-02 00:00:00+00', 7, '2026-11-01 00:00:00+00');
     """)
     path = Path(__file__).parents[2] / "db/migrations_v2/479_hr_impact_proofs.sql"
     up = path.read_text().split("-- === ROLLBACK ===")[0]
@@ -50,6 +53,8 @@ async def test_decision_and_scope(db_tx, monkeypatch):
     assert replay.value.status_code == 409
     statement = json.loads((await api.statement("2026-11", member, db_tx)).body)
     assert [s["matched"] for s in statement["signals"]] == [0, 1]
+    assert [s["handoffs"] for s in statement["signals"]] == [1, 1]
+    assert [s["matched_day"] for s in statement["signals"]] == [1, 0]
     assert statement["records"][0]["state"] == "verified"
     assert statement["records"][0]["amount"] == 150
     other = await api.statement("2026-11", Viewer("a", "c", False, 10), db_tx)

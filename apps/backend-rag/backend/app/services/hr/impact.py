@@ -147,11 +147,17 @@ def score(metric: str, totals: list[int], sizes: list[int]) -> dict[str, Any]:
     }
 
 
-def measure(month: str, metric: str, pr: int, rows: str) -> dict[str, Any]:
+def measure(
+    month: str, metric: str, pr: int, rows: str, start_day: int = 1
+) -> dict[str, Any]:
     """Validate a six-column extract. Keep counts, sums and two file-level fingerprints."""
     prev, start, end = bounds(month)
     if metric not in RULES or not 0 < pr < 10000000 or len(rows) > 1500000:
         raise HTTPException(422, "Invalid evidence")
+    # Match calendar days after a mid-month release. Never include pre-release traffic.
+    last_day = min((start - prev).days, (end - start).days)
+    if start_day < 1 or (start_day > 1 and last_day - start_day < 6):
+        raise HTTPException(422, "Need seven comparable days after launch")
     sizes, totals, seen = [0] * 4, [0] * 4, set()
     lines = rows.removeprefix("\ufeff").strip().splitlines()
     if not lines or lines[0] != "day,metric,pr,group,event_hash,value" or len(lines) > 12001:
@@ -165,6 +171,7 @@ def measure(month: str, metric: str, pr: int, rows: str) -> dict[str, Any]:
             if (
                 stamp.isoformat() != day
                 or not prev <= stamp < end
+                or (start_day > 1 and not start_day <= stamp.day <= last_day)
                 or number != str(pr)
                 or key != metric
                 or group not in ("exposed", "control")
@@ -197,11 +204,22 @@ WITH windows AS (
   SELECT * FROM unnest($1::timestamptz[], $2::timestamptz[]) AS w(lo,hi)
 )
 SELECT
+  h.handoffs, h.matched_day,
   (SELECT count(DISTINCT matched_client_id) FROM lead_intents
    WHERE matched_at >= lo AND matched_at < hi) AS matched,
   (SELECT count(DISTINCT client_id) FROM portal_messages
    WHERE direction='client_to_team' AND created_at >= lo AND created_at < hi) AS writers,
   (SELECT count(DISTINCT practice_id) FROM reconciliation_log
    WHERE status_after='paid' AND confirmed_at >= lo AND confirmed_at < hi) AS settled
-FROM windows ORDER BY lo
+FROM windows
+CROSS JOIN LATERAL (
+    SELECT count(*) AS handoffs,
+           count(*) FILTER (
+             WHERE matched_client_id IS NOT NULL AND matched_at >= created_at
+               AND matched_at < created_at + interval '24 hours'
+           ) AS matched_day
+    FROM lead_intents
+    WHERE created_at >= lo AND created_at < hi - $3::int * interval '24 hours'
+) h
+ORDER BY lo
 """

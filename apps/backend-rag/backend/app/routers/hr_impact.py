@@ -62,7 +62,7 @@ async def statement(
     _, start, end = impact.bounds(month)
     proofs = await pool.fetch(
         """
-        SELECT id,metric,pr,version,digest,totals,sizes,amount,state,submitted_at,reviewed_at
+        SELECT id,metric,pr,start_day,version,digest,totals,sizes,amount,state,submitted_at,reviewed_at
         FROM hr_impact_proofs WHERE owner_id=$1 AND member_id=$2 AND period=$3 ORDER BY id DESC
         """,
         who.owner,
@@ -85,9 +85,12 @@ async def statement(
             }
         )
     signals = None
+    # Drop the last day from both handoff cohorts if the selected day is still maturing.
+    lag = int(upper[1].date() == now)
     if lower[1] < upper[1]:
         try:
-            signals = [dict(r) for r in await pool.fetch(impact.SIGNALS, lower, upper, timeout=4)]
+            activity = await pool.fetch(impact.SIGNALS, lower, upper, lag, timeout=4)
+            signals = [dict(r) for r in activity]
         except (asyncpg.PostgresError, TimeoutError):
             signals = None
     rules = {
@@ -104,6 +107,7 @@ async def statement(
             "rules": rules,
             "records": records,
             "signals": signals,
+            "lag": lag,
             "days": [(b - a).days for a, b in zip(lower, upper, strict=True)],
         },
         headers=PRIVATE,
@@ -115,6 +119,7 @@ class Submission(BaseModel):
     action: Literal["submit", "verify", "return"]
     metric: str = Field(max_length=12)
     pr: int = Field(gt=0, lt=10000000)
+    start_day: int = Field(default=1, ge=1, le=31)
     rows: str = Field(default="", max_length=1500000)
     record: int | None = Field(default=None, gt=0, le=2**53 - 1)
     attested: bool = False
@@ -140,7 +145,7 @@ async def decide(
     if body.action != "return":
         if not body.attested:
             raise HTTPException(422, "Source check required")
-        result = impact.measure(month, body.metric, body.pr, body.rows)
+        result = impact.measure(month, body.metric, body.pr, body.rows, body.start_day)
         if result["weight"] is None:
             raise HTTPException(422, "Insufficient evidence")
         digest = result["digest"]
@@ -149,8 +154,8 @@ async def decide(
         record = await pool.fetchval(
             """
             INSERT INTO hr_impact_proofs
-               (owner_id,member_id,period,metric,pr,version,digest,sizes,totals,amount,cohort)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+               (owner_id,member_id,period,metric,pr,version,digest,sizes,totals,amount,cohort,start_day)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
             ON CONFLICT DO NOTHING RETURNING id
             """,
             *key,
@@ -160,6 +165,7 @@ async def decide(
             result["totals"],
             amount,
             result["cohort"],
+            body.start_day,
         )
     else:
         state = "verified" if body.action == "verify" else "returned"
@@ -167,7 +173,7 @@ async def decide(
             """
             UPDATE hr_impact_proofs SET state=$7,reviewed_at=now()
              WHERE owner_id=$1 AND member_id=$2 AND period=$3 AND metric=$4 AND pr=$5
-               AND id=$6 AND state='pending' AND version=$8
+               AND id=$6 AND state='pending' AND version=$8 AND start_day=$11
                AND ($7='returned' OR (digest=$9 AND amount=$10))
              RETURNING id
             """,
@@ -177,6 +183,7 @@ async def decide(
             version,
             digest,
             amount,
+            body.start_day,
         )
     if not record:
         raise HTTPException(409, "Conflicting evidence or decision")

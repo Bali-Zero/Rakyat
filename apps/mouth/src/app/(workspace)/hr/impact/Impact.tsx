@@ -11,6 +11,7 @@ import s from "./impact.module.css";
 type Rule = { label: string; unit: string; goal: string; steps: [number, number][] };
 type Proof = {
   id: number;
+  start_day: number;
   pr: number;
   metric: string;
   state: "pending" | "verified" | "returned";
@@ -24,7 +25,13 @@ type Proof = {
   submitted_at: string;
   reviewed_at: string | null;
 };
-type Signal = { matched: number; writers: number; settled: number };
+type Signal = {
+  matched: number;
+  writers: number;
+  settled: number;
+  handoffs: number;
+  matched_day: number;
+};
 export type Statement = {
   owner: boolean;
   closed: boolean;
@@ -34,6 +41,7 @@ export type Statement = {
   rules: Record<string, Rule>;
   records: Proof[];
   signals: [Signal, Signal] | null;
+  lag: number;
   days: [number, number];
 };
 type Evidence = {
@@ -43,6 +51,7 @@ type Evidence = {
   rows: string;
   attested: boolean;
   record?: number;
+  start_day: number;
 };
 type Props = { data: Statement; save: (e: Evidence) => Promise<void> };
 const icons = {
@@ -84,6 +93,31 @@ function value(p: Proof, r: Rule, i: number) {
   return num(Math.round(ratio * 10000) / 100) + "%";
 }
 
+function Handoffs({ pair, lag }: { pair: [Signal, Signal]; lag: number }) {
+  const [prev, now] = pair;
+  const sufficient = Math.min(prev.handoffs, now.handoffs) >= 30;
+  const rate = (r: Signal) => 100 * r.matched_day / r.handoffs;
+  const pct = (n: number) => Math.round(n * 100) / 100;
+  return (
+    <div className={s.handoffs}>
+      <b>Website to WhatsApp · Matched in 24 hours</b>
+      <div className={s.compare}>
+        {sufficient ? (
+          <>
+            <strong>{num(pct(rate(now)))}%</strong>
+            <span>{delta(pct(rate(now) - rate(prev)))} points</span>
+            <small>vs {num(pct(rate(prev)))}% previously</small>
+          </>
+        ) : <span>Fewer than 30 handoffs in at least one period</span>}
+      </div>
+      <small>
+        {num(now.matched_day)} of {num(now.handoffs)} handoffs · Previous {num(prev.matched_day)} of {num(prev.handoffs)}
+        {lag ? " · Last day excluded from both periods to allow 24 hours" : ""}
+      </small>
+    </div>
+  );
+}
+
 function Source({ data }: { data: Statement }) {
   const labels = { matched: "Matched contacts", writers: "Portal senders", settled: "Paid cases logged" };
   const signals = data.signals;
@@ -115,9 +149,10 @@ function Source({ data }: { data: Statement }) {
       ) : (
         <p role="status">{data.days[1] === 0 ? "No completed days yet." : "Activity data unavailable. No estimate was substituted."}</p>
       )}
+      {signals?.length === 2 && <Handoffs pair={signals} lag={data.lag}/>}
       <details>
         <summary>What the numbers mean</summary>
-        <p>Distinct customers matched to enquiries, customers who wrote in the portal and cases logged as paid in reconciliation. Counts can include returning customers. Growth alone does not establish individual impact.</p>
+        <p>Distinct customers matched to enquiries, customers who wrote in the portal and cases logged as paid in reconciliation. Counts can include returning customers. The 24-hour rate counts website handoffs by creation date, including repeat visits. A match is not a qualified prospect. Growth alone does not establish individual impact.</p>
       </details>
     </section>
   );
@@ -145,6 +180,10 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
   const [pr, setPr] = useState("");
   const [back, setBack] = useState(false);
   const number = p?.pr ?? Number(pr);
+  const [first, setFirst] = useState("");
+  const startDay = p?.start_day ?? Number(first.slice(-2));
+  const lastDay = Math.min(...data.days);
+  const eligible = (p || first.startsWith(data.month + "-")) && startDay > 0 && startDay <= lastDay - 6;
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
@@ -167,7 +206,7 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
           return;
         }
       }
-      await save({ action, metric, pr: number, rows, record: p?.id, attested: checked });
+      await save({ action, metric, pr: number, rows, record: p?.id, attested: checked, start_day: startDay });
       onClose();
     } catch (err) {
       const code = (err as { statusCode?: number })?.statusCode;
@@ -187,6 +226,12 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
         <button aria-label="Close details" disabled={busy} onClick={onClose}><X size={19}/></button>
       </div>
       <p>{period(data.month)} · {rule.unit}</p>
+      {data.closed && startDay > 0 && (
+        <p>
+          {startDay === 1 ? "Two complete months" : eligible ? "Days " + startDay + "–" + lastDay + " in both months" : "Fewer than seven matched days. No estimate."}
+          {" · "}Bali time
+        </p>
+      )}
       {p && (
         <>
           <div className={s.summary}>
@@ -232,7 +277,8 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
         </p>
         <code>day,metric,pr,group,event_hash,value</code>
         <p>
-          Confirm ownership, release at the month boundary, source coverage and comparable cohorts.
+          Confirm ownership, release timing, coverage and comparable cohorts. From day one use full months.
+          For a later release start on the first fully exposed day in both months. Stop on the last day common to both months. At least seven comparable days are required.
           Exclude tests and concurrent changes. Matching files prove row equality. Review attribution separately. Only totals, sample sizes, fingerprints and decision metadata are retained.
         </p>
       </details>
@@ -241,6 +287,12 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
           <h3>{data.owner ? "Independent review" : "Submit evidence"}</h3>
           {!data.owner && <label>Release PR number<input type="number" min="1" max="9999999" value={pr}
             onChange={(e) => { setPr(e.target.value); setChecked(false); }}/></label>}
+          {!data.owner && (
+            <label>First full day after release · Bali time
+              <input type="date" min={data.month + "-01"} max={data.month + "-" + (lastDay - 6)}
+                value={first} onChange={(e) => { setFirst(e.target.value); setChecked(false); }}/>
+            </label>
+          )}
           <label>{data.owner ? "Independent export" : "Monthly export"}
             <input type="file" accept=".csv,text/csv" onChange={(e) => { setFile(e.target.files?.[0]); setChecked(false); }}/>
           </label>
@@ -248,7 +300,7 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)}/>
             I checked release ownership, coverage, attribution and exclusions against the source. No benefit is claimed twice.
           </label>
-          <button className={s.cta} disabled={busy || !file || !checked || !number}
+          <button className={s.cta} disabled={busy || !file || !checked || !number || !eligible}
             onClick={() => act(data.owner ? "verify" : "submit")}>
             {data.owner ? "Verify matching evidence" : "Send for review"}
           </button>
@@ -269,7 +321,7 @@ function Review({ data, metric, onClose, save }: Props & { metric: string; onClo
           <h3>Review history · Bali time</h3>
           {history.map((h) => (
             <p key={h.id}>#{h.pr} · Submitted {day(h.submitted_at)}<br/>
-              {status[h.state]} {h.reviewed_at && day(h.reviewed_at)}</p>
+              {status[h.state]} {h.reviewed_at && day(h.reviewed_at)} · From day {h.start_day}</p>
           ))}
         </>
       )}

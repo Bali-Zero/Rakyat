@@ -103,6 +103,13 @@ def test_measure():
     data = sample()
     rows = data.splitlines()
     result = impact.measure("2026-11", "portal", 53, data)
+    assert impact.measure("2026-11", "portal", 53, data, 12) == result
+    for first_day in (13, 25):
+        with pytest.raises(HTTPException):
+            impact.measure("2026-11", "portal", 53, data, first_day)
+    extra = data.replace("10-12", "10-31")
+    with pytest.raises(HTTPException):
+        impact.measure("2026-11", "portal", 53, extra, 12)
     assert result["sizes"] == [30] * 4
     assert result["totals"] == [0, 30, 0, 0]
     assert result["weight"] == 15

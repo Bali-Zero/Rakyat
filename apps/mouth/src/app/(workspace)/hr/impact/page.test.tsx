@@ -9,13 +9,13 @@ vi.mock("@/lib/api", () => ({ api: { get, post } }));
 vi.mock("@/lib/format/work-day", () => ({ workDayOf: () => "2026-12-14" }));
 
 const pending = {
-  id: 9, pr: 41, metric: "portal", state: "pending" as const, digest: "a".repeat(64),
+  id: 9, start_day: 11, pr: 41, metric: "portal", state: "pending" as const, digest: "a".repeat(64),
   totals: [40, 65, 50, 55], sizes: [100, 100, 100, 100], lift: 20, observed: 25,
   control: 5, amount: 150, submitted_at: "2026-12-01T00:00:00Z", reviewed_at: null,
 };
 const data: Statement = {
   owner: true, current: "2026-12", month: "2026-11", closed: true,
-  days: [31, 30], signals: null, version: "test",
+  days: [31, 30], lag: 0, signals: null, version: "test",
   rules: {
     portal: { label: "Self-service", unit: "completion", goal: "points", steps: [[10, 150]] },
     time: { label: "Time saved", unit: "minutes", goal: "hours", steps: [[20, 100]] },
@@ -74,6 +74,7 @@ describe("Private impact", () => {
     fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
     const button = screen.getByRole("button", { name: "Verify matching evidence" });
     expect(button).toBeDisabled();
+    expect(screen.getByText(/Days 11–30 in both months/)).toBeTruthy();
     expect(screen.getByText(/Control improvement/)).toHaveTextContent("+5");
     fireEvent.change(screen.getByLabelText("Independent export"), {
       target: { files: [{ size: csv.length, text: async () => csv }] },
@@ -84,7 +85,7 @@ describe("Private impact", () => {
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Evidence differs/);
     expect(post).toHaveBeenCalledWith("/api/hr/impact/2026-11", {
-      metric: "portal", pr: 41, record: 9, action: "verify", attested: true, rows: csv,
+      metric: "portal", pr: 41, record: 9, start_day: 11, action: "verify", attested: true, rows: csv,
     });
   });
 
@@ -96,10 +97,11 @@ describe("Private impact", () => {
   });
 
   it("keeps team growth separate from an unscored month", async () => {
-    const row = { matched: 100, writers: 15, settled: 0 };
-    await showClosed({ ...data, owner: false, records: [], signals: [row, { ...row, matched: 120 }] });
+    const row = { matched: 100, writers: 15, settled: 0, handoffs: 100, matched_day: 20 };
+    await showClosed({ ...data, owner: false, records: [], signals: [row, { ...row, matched: 120, matched_day: 25 }] });
     expect(screen.getByText("+20%")).toBeTruthy();
     expect(screen.getByText("No base")).toBeTruthy();
+    expect(screen.getByText("+5 points")).toBeTruthy();
     expect(screen.getByText("No verified results")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Self-service/ }));
     expect(screen.getByRole("button", { name: "Send for review" })).toBeDisabled();
