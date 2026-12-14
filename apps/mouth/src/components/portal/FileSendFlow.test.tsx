@@ -13,7 +13,7 @@ type MockState =
   | { status: "idle" }
   | { status: "uploading"; progress: number }
   | { status: "done"; file: unknown }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; httpStatus?: number };
 
 const hook = vi.hoisted(() => ({
   state: { status: "idle" } as MockState,
@@ -24,6 +24,7 @@ const hook = vi.hoisted(() => ({
 }));
 
 const listMatters = vi.hoisted(() => vi.fn());
+const getDocuments = vi.hoisted(() => vi.fn());
 
 vi.mock("@/hooks/useVaultUpload", () => ({
   useVaultUpload: () => ({
@@ -36,10 +37,10 @@ vi.mock("@/hooks/useVaultUpload", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
-  api: { portal: { listMatters } },
+  api: { portal: { listMatters, getDocuments } },
 }));
 
-import FileSendFlow, { uploadPhase } from "./FileSendFlow";
+import FileSendFlow, { isAmbiguousFailure, uploadPhase } from "./FileSendFlow";
 
 function pickFile(file: File) {
   fireEvent.change(screen.getByTestId("chat-attach-input"), {
@@ -58,6 +59,8 @@ beforeEach(() => {
   hook.canRetry = true;
   listMatters.mockReset();
   listMatters.mockResolvedValue({ matters: [] });
+  getDocuments.mockReset();
+  getDocuments.mockResolvedValue([]);
 });
 
 describe("FileSendFlow", () => {
@@ -281,5 +284,71 @@ describe("FileSendFlow", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("treats only unanswered, 5xx, 409 and unreadable 2xx errors as maybe-saved", () => {
+    const err = (httpStatus?: number) => ({
+      status: "error" as const,
+      message: "x",
+      httpStatus,
+    });
+    expect(isAmbiguousFailure(err(undefined))).toBe(true);
+    expect(isAmbiguousFailure(err(502))).toBe(true);
+    expect(isAmbiguousFailure(err(409))).toBe(true);
+    expect(isAmbiguousFailure(err(200))).toBe(true);
+    expect(isAmbiguousFailure(err(415))).toBe(false);
+    expect(isAmbiguousFailure(err(413))).toBe(false);
+  });
+
+  it("posts the bubble when the upload answer is lost but the Vault has the file", async () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />,
+    );
+    pickFile(pdf());
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    fireEvent.click(screen.getByTestId("flow-next"));
+
+    getDocuments.mockResolvedValue([
+      {
+        id: 1,
+        name: "old.pdf",
+        type: "passport",
+        uploadDate: "2020-01-01T00:00:00Z",
+      },
+      {
+        id: 2,
+        name: "passport.pdf",
+        type: "passport",
+        uploadDate: new Date().toISOString(),
+      },
+    ]);
+    hook.state = {
+      status: "error",
+      message: "Upload failed (504)",
+      httpStatus: 504,
+    };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(getDocuments).toHaveBeenCalledWith("passport");
+    expect(onSubmit.mock.calls[0][0]).toContain("passport.pdf");
+    await waitFor(() =>
+      expect(screen.queryByTestId("file-send-flow")).toBeNull(),
+    );
+  });
+
+  it("does not look in the Vault on a real refusal", async () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />,
+    );
+    pickFile(pdf());
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    fireEvent.click(screen.getByTestId("flow-next"));
+    hook.state = { status: "error", message: "Unsupported", httpStatus: 415 };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+    expect(getDocuments).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

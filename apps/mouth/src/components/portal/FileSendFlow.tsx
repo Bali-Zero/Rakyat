@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { PortalMatter } from "@/lib/api/portal/portal.types";
 import { useVaultUpload, type UploadState } from "@/hooks/useVaultUpload";
+import { buildFileMessage } from "@/lib/portal/fileMessage";
 import {
   MAX_SIZE_BYTES,
   MAX_SIZE_MB_LABEL,
@@ -95,6 +96,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   const [matterId, setMatterId] = useState<number | undefined>(practiceId);
   const [note, setNote] = useState("");
   const sentRef = useRef(false);
+  const sendStartedRef = useRef(0);
   const [elapsed, setElapsed] = useState(0);
 
   const open = file !== null;
@@ -138,14 +140,44 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
     return () => clearInterval(id);
   }, [working]);
 
-  // After upload succeeds, post the chat bubble once, then close.
-  useEffect(() => {
-    if (state.status !== "done" || !file || sentRef.current) return;
+  // Post the chat bubble once, then close.
+  function postBubble(savedName: string) {
+    if (sentRef.current) return;
     sentRef.current = true;
     const label =
       ALL_TYPES.find((t) => t.value === docType)?.label ?? "Document";
-    const content = `📎 ${label}: ${file.name}${note.trim() ? `\n${note.trim()}` : ""}\n(Saved to Vault)`;
+    const content = buildFileMessage({ label, fileName: savedName, note });
     void Promise.resolve(onSubmitMessage(content, matterId)).finally(close);
+  }
+
+  useEffect(() => {
+    if (state.status !== "done" || !file) return;
+    postBubble(state.file.name || file.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.status]);
+
+  // The server can save the file and still lose the answer (a timeout, a
+  // gateway error, a body the client cannot read). The file is then in the
+  // Vault while the chat says nothing. On such an error, look in the Vault
+  // once: a document of this type saved since Send counts as sent.
+  useEffect(() => {
+    if (state.status !== "error" || !file || sentRef.current) return;
+    if (!isAmbiguousFailure(state)) return;
+    const since = sendStartedRef.current - 60_000;
+    let alive = true;
+    api.portal
+      .getDocuments(docType)
+      .then((docs) => {
+        if (!alive) return;
+        const saved = docs.find(
+          (d) => Date.parse(d.uploadDate) >= since && d.type === docType,
+        );
+        if (saved) postBubble(saved.name || file.name);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.status]);
 
@@ -189,6 +221,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
     if (!canNext) return;
     if (!isLast) return setStep(steps[idx + 1]);
     setStep("sending");
+    sendStartedRef.current = Date.now();
     upload(file!, {
       documentType: docType,
       practiceId: matterId ?? null,
@@ -552,4 +585,17 @@ function UploadProgress({
       )}
     </div>
   );
+}
+
+/**
+ * An error that does not say the file was refused: no HTTP answer, a 5xx, or
+ * a 2xx the client could not read. Other 4xx are real refusals.
+ */
+export function isAmbiguousFailure(state: UploadState): boolean {
+  if (state.status !== "error") return false;
+  const code = state.httpStatus;
+  if (code === undefined || code === 0) return true;
+  // 409 = "a file with this name was uploaded less than an hour ago": an
+  // earlier try of this very file may be the one that got saved.
+  return code >= 500 || code === 409 || (code >= 200 && code < 300);
 }
