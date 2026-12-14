@@ -1,0 +1,113 @@
+"""Check the first processing start after full payment and verify unresolved causes."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import asyncpg
+
+from backend.app.services.hr import impact_observations
+from backend.app.services.hr.impact import Viewer, digest
+from backend.app.services.hr.impact_cohorts import Cohort, Window
+from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOUT, Sample
+from backend.app.services.hr.impact_receipts import AT, RECEIPTS
+from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
+
+# Include delayed confirmations and cases whose payment cannot be placed.
+# The before-update trigger touches practices.updated_at on every edit. An
+# older unchanged paid case can predate this window. Never time a payment
+# or award a timely start from the creation or modification timestamp.
+_STALLS = f"""
+WITH bounds AS (
+ SELECT $1::timestamptz AS lo,$2::timestamptz AS hi,$3::timestamptz AS as_of
+), touched AS MATERIALIZED (
+ SELECT i.practice_id FROM invoices i CROSS JOIN bounds b
+ WHERE i.paid_date>=b.lo AND i.paid_date<b.hi+interval '1 day'
+   AND {AT}>=b.lo AND {AT}<b.hi
+ UNION
+ SELECT r.practice_id FROM reconciliation_log r JOIN practices p ON p.id=r.practice_id CROSS JOIN bounds b
+ WHERE r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
+   AND r.amount_applied_idr>0 AND r.reversal_of_id IS NULL
+   AND (r.confirmed_at>=b.lo OR r.confirmed_at IS NULL)
+   AND (r.confirmed_at<b.hi OR ((p.created_at IS NULL OR p.created_at<b.hi)
+       AND NOT EXISTS (SELECT FROM invoices i WHERE i.practice_id=p.id AND i.paid_date IS NOT NULL)))
+ UNION
+ SELECT p.id FROM practices p CROSS JOIN bounds b
+ WHERE p.payment_status='paid' AND (p.created_at IS NULL OR p.created_at<b.hi)
+   AND (p.created_at IS NULL OR p.updated_at IS NULL OR p.updated_at<p.created_at OR p.updated_at>=b.lo)
+   AND NOT EXISTS (SELECT FROM invoices i WHERE i.practice_id=p.id AND i.paid_date IS NOT NULL)
+   AND NOT EXISTS (SELECT FROM reconciliation_log r WHERE r.practice_id=p.id
+                   AND r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
+                   AND r.confirmed_at<b.lo AND r.amount_applied_idr>0 AND ({STANDING_CONFIRMATION_SQL}))
+), scope AS (
+ SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at
+ FROM touched v JOIN practices p ON p.id=v.practice_id
+ JOIN practice_types t ON p.practice_type_id=t.id
+ JOIN clients c ON p.client_id=c.id
+ WHERE {ELIGIBLE_CLIENT} AND t.code=$4
+)
+{RECEIPTS}
+SELECT encode(sha256(convert_to('case:'||s.practice::text,'UTF8')),'hex') AS ref,
+       s.paid, s.upper_at AS latest_paid,s.checked AS confirmed,s.stamp,
+       (SELECT min(h.changed_at) FROM practice_status_log h
+         WHERE h.practice_id=s.practice AND h.new_status='on_process'
+           AND h.changed_at>=s.paid AND h.changed_at<=b.as_of) AS started
+  FROM settled s CROSS JOIN bounds b WHERE s.paid>=b.lo AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
+UNION ALL
+SELECT NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
+ORDER BY ref LIMIT 5002
+"""
+
+
+async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w: Window) -> Sample:
+    rows = await conn.fetch(_STALLS, w.start, w.until, w.now, c.service, timeout=TIMEOUT)
+    s = Sample(expected=len(rows), issue="empty" if not rows else "")
+    s.fingerprint = digest([[str(v) for v in row.values()] for row in rows])
+    if any(r["ref"] is None for r in rows):
+        s.issue = "incomplete"
+        s.counted = sum(r["ref"] is not None for r in rows)
+        return s
+    if len(rows) > LIMIT or len({r["ref"] for r in rows}) != len(rows):
+        return Sample(issue="incomplete")
+    unresolved: dict[str, datetime] = {}
+    for r in rows:
+        paid, end, started, confirmed = r["paid"], r["latest_paid"], r["started"], r["confirmed"]
+        if not confirmed or confirmed < paid or confirmed > w.now:
+            s.issue = "incomplete"
+            continue
+        s.latest = max(s.latest or paid, confirmed, started or paid)
+        if (w.now - end).total_seconds() < 86400:
+            if s.issue != "incomplete":
+                s.issue = "maturing"
+        elif started is None or started < end or (started - paid).total_seconds() > 86400:
+            s.issue = s.issue or "cause"
+            unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), started or paid)
+        else:
+            s.counted += 1
+            s.benefits.append(r["ref"])
+    if s.counted:
+        s.facts = {"n": s.counted, "late": 0}
+    # A newly paid case can postpone the estimate without releasing valid
+    # findings on other, already mature cases for use in another period.
+    if not unresolved or s.issue not in {"cause", "maturing"}:
+        return s
+    source, events = await impact_observations.observation_window(conn, who, month, "stalls", w)
+    if source.issue:
+        return s
+    by_case = {e["data"]["case"]: e["data"]["system"] for e in events}
+    if len(by_case) != len(events) or by_case.keys() != unresolved.keys():
+        return s
+    if any(datetime.fromisoformat(e["at"]) < unresolved[e["data"]["case"]] for e in events):
+        return s
+    # A finding answers one question. The operating register, checked above,
+    # determines completeness through close, even after a quiet last week.
+    if source.latest and s.latest:
+        s.latest = max(s.latest, source.latest)
+    s.fingerprint = digest([s.fingerprint, source.fingerprint])
+    s.benefits.extend(unresolved)
+    s.benefits.extend(e["ref"] for e in events)
+    s.counted += len(events)
+    s.facts = {"n": s.counted, "late": sum(by_case.values())}
+    if s.issue != "maturing":
+        s.issue = "" if s.counted == s.expected else "incomplete"
+    return s

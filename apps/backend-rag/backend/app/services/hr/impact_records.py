@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.services.hr import impact, impact_live, impact_observations
+from backend.app.services.hr import impact, impact_live
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
 from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
 
@@ -239,13 +239,21 @@ async def append(
             # Keep the first claimant through corrections and disputes. A new
             # reference must also be free of all open automatic observations.
             fresh = refs.difference(held)
+            try:
+                foreign = await impact_live.elsewhere(conn, who, month, checked) if fresh else set()
+            except (
+                asyncpg.PostgresError,
+                TimeoutError,
+                ValueError,
+                TypeError,
+                OverflowError,
+                KeyError,
+            ) as e:
+                raise fail(409, "Wait for checks in the other months.") from e
             if (
                 any(held[ref] != (period, body.metric) for ref in refs if ref in held)
                 or any(fresh.intersection(v["refs"]) for v in readings.values())
-                or (
-                    fresh
-                    and fresh.intersection(await impact_observations.elsewhere(conn, who, month))
-                )
+                or fresh.intersection(foreign)
             ):
                 raise fail(
                     409, "A source or benefit is already in use. Check other months and the award."
