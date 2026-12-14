@@ -65,10 +65,18 @@ export function PortalVideoGuideDrawer({
   }, []);
 
   useEffect(() => {
-    if (open && guides.length === 0 && !listLoading) {
+    if (!open) {
+      requestSeqRef.current += 1;
+      setPlayData(null);
+      setPlayError(null);
+      setPlayLoading(false);
+      setListError(null);
+      return;
+    }
+    if (guides.length === 0 && !listLoading && !listError) {
       void loadGuides();
     }
-  }, [open, guides.length, listLoading, loadGuides]);
+  }, [open, guides.length, listLoading, listError, loadGuides]);
 
   const selectGuide = useCallback(async (videoId: string) => {
     const seq = ++requestSeqRef.current;
@@ -93,12 +101,6 @@ export function PortalVideoGuideDrawer({
   }, []);
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      requestSeqRef.current += 1;
-      setPlayData(null);
-      setPlayError(null);
-      setPlayLoading(false);
-    }
     onOpenChange(nextOpen);
   };
 

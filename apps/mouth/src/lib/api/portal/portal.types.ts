@@ -723,4 +723,3 @@ export interface PortalVideoPlayPayload extends PortalVideoGuide {
   poster_url: string;
   expires_in: number;
 }
-

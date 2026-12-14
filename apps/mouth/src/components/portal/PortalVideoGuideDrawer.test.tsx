@@ -146,4 +146,27 @@ describe("PortalVideoGuideDrawer", () => {
       screen.getByRole("button", { name: /Retry playback/i }),
     ).toBeInTheDocument();
   });
+
+  it("stops after one failed catalog fetch and only retries on explicit click", async () => {
+    const user = userEvent.setup();
+    mockGetVideoGuides
+      .mockRejectedValueOnce(new Error("503"))
+      .mockResolvedValueOnce({ items: [SAMPLE_GUIDE], total: 1 });
+
+    render(<PortalVideoGuideDrawer open={true} onOpenChange={vi.fn()} />);
+
+    expect(
+      await screen.findByText(/Unable to load video guides right now/i),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockGetVideoGuides).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: /Try again/i }));
+
+    expect(
+      await screen.findByRole("button", { name: /Welcome & Live Milestones/i }),
+    ).toBeInTheDocument();
+    expect(mockGetVideoGuides).toHaveBeenCalledTimes(2);
+  });
 });
