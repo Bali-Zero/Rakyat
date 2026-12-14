@@ -25,7 +25,7 @@ import jinja2
 
 from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.partners.sterilize import sterilize_service_type_for_partner
-from backend.services.crm.welcome.log_facts import uuid_fact
+from backend.services.crm.welcome.log_facts import error_word, uuid_fact
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.pricing.pricing_service import (
     _entry_display_price,
@@ -394,9 +394,9 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
                 await repo.mark_outbox_retry(row["id"], str(e)[:500])
             except Exception as book_err:
                 logger.error(
-                    "flush_outbox: retry bookkeeping failed for outbox %s (%s)",
-                    row["id"],
-                    type(book_err).__name__,
+                    "flush_outbox: retry bookkeeping failed for outbox %s: %s error",
+                    uuid_fact(row["id"]),
+                    error_word(book_err),
                 )
             if new_attempts >= 5:
                 dlq += 1
@@ -408,9 +408,9 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
             await repo.mark_outbox_sent(row["id"])
         except Exception as book_err:
             logger.error(
-                "flush_outbox: sent mail not marked for outbox %s (%s)",
-                row["id"],
-                type(book_err).__name__,
+                "flush_outbox: sent mail not marked for outbox %s: %s error",
+                uuid_fact(row["id"]),
+                error_word(book_err),
             )
         try:
             # Also stamp the idempotency column on the source record.
@@ -420,9 +420,9 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
                 await repo.mark_commission_email_sent(row["commission_id"])
         except Exception as book_err:
             logger.error(
-                "flush_outbox: sent mail not stamped on its source for outbox %s (%s)",
-                row["id"],
-                type(book_err).__name__,
+                "flush_outbox: sent mail not stamped on its source for outbox %s: %s error",
+                uuid_fact(row["id"]),
+                error_word(book_err),
             )
     return {"sent": sent, "retried": retried, "dlq": dlq}
 

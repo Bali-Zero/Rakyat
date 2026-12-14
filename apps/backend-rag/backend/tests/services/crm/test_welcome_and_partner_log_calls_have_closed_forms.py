@@ -506,6 +506,14 @@ CHAINS: dict[str, dict[str, Chain]] = {
         ),
     },
     "partners.emails": {
+        "flush_outbox": Chain(
+            reads=('row["id"]',),
+            producers={
+                "repo": ("assign", "PartnersRepository(conn)"),
+                "pending": ("assign", "await repo.claim_pending_outbox(limit=limit)"),
+                "row": ("for", "pending"),
+            },
+        ),
         "enqueue_commission_earned": _COMMISSION_READ,
         "send_commission_earned": _COMMISSION_READ,
     },
@@ -848,6 +856,24 @@ TABLE: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
             ("uuid_fact(commission_id)",),
         ),
         (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: retry bookkeeping failed for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: sent mail not marked for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: sent mail not stamped on its source for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
             "send_welcome",
             "logger.warning",
             "send_welcome: partner %s not found — skip",
@@ -940,7 +966,7 @@ def test_the_table_reads_the_whole_of_every_module() -> None:
         "welcome_email_service": 17,
         "welcome_practice_service": 18,
         "welcome_whatsapp_service": 8,
-        "partners.emails": 15,
+        "partners.emails": 18,
         "partners.repository": 3,
     }
 
