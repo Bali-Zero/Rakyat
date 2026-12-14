@@ -121,3 +121,49 @@ describe("primaryDeclineCode", () => {
     expect(primaryDeclineCode([])).toBeNull();
   });
 });
+
+describe("buildDeclineEducation — a reason code outside the enum", () => {
+  const unknown = "SOME_FUTURE_CODE" as DeclineCode;
+
+  it("does not crash and gives a neutral generic reason", () => {
+    const edu = buildDeclineEducation(unknown, baseAnswers);
+    expect(edu.code).toBeNull();
+    expect(edu.mirror).toBe("We looked at the answers you just gave us.");
+    expect(edu.forbids).toBe(
+      "We can't confirm a Visa on Arrival for this check right now.",
+    );
+    expect(edu.alternative.length).toBeGreaterThan(0);
+    expect(edu.routeKind).toBe("whatsapp");
+  });
+
+  it("invents no specific reason: it matches none of the known sentences", () => {
+    const edu = buildDeclineEducation(unknown, baseAnswers);
+    for (const code of ALL_CODES) {
+      const known = buildDeclineEducation(code, baseAnswers);
+      expect(edu.forbids).not.toBe(known.forbids);
+      expect(edu.mirror).not.toBe(known.mirror);
+    }
+  });
+
+  it("treats inherited object keys as unknown too", () => {
+    const edu = buildDeclineEducation(
+      "constructor" as DeclineCode,
+      baseAnswers,
+    );
+    expect(edu.code).toBeNull();
+  });
+
+  it("reads in Indonesian when asked", async () => {
+    const { voaCopy } = await import("../../app/visa/voa/voa-copy");
+    const edu = buildDeclineEducation(unknown, baseAnswers, voaCopy("id"));
+    expect(edu.mirror).toBe(
+      "Kami telah melihat jawaban yang baru Anda berikan.",
+    );
+  });
+
+  it("keeps the real code on a known one", () => {
+    expect(buildDeclineEducation("GROUP_CASE", baseAnswers).code).toBe(
+      "GROUP_CASE",
+    );
+  });
+});

@@ -55,7 +55,7 @@ function expectedMagazineUrls() {
           names.has(filename) &&
           eligibleFile(path.join(dir, filename), locale)
         ) {
-          languages[locale] = `${bare}?lang=${locale}`;
+          languages[locale] = `${BASE_URL}/${locale}/${normalizeCategory(folder.name)}/${slug}`;
         }
       }
       const alternates =
@@ -106,5 +106,6 @@ it("serializes exactly the indexable article URLs and their reciprocal alternate
   }
   expect(errors).toEqual([]);
   expect([...expected.keys()].filter((url) => !seen.has(url))).toEqual([]);
-  expect([...expected.keys()].some((url) => url.includes("?lang="))).toBe(true);
+  expect([...expected.keys()].some((url) => url.includes("/it/"))).toBe(true);
+  expect([...expected.keys()].some((url) => url.includes("?lang="))).toBe(false);
 }, 120_000);

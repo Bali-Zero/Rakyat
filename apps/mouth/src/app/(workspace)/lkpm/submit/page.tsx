@@ -44,11 +44,97 @@ const MODAL_TETAP_SINGLE = [
 
 const QUARTERS = ["Q1", "Q2", "Q3", "Q4"] as const;
 
-const parsePastedAmount = (value: string) => {
-  const text = value.trim();
-  if (text.includes("-") || !/\d/.test(text)) return null;
-  const wholeAmount = text.replace(/[.,]\d{1,2}$/, "");
-  return parseInt(wholeAmount.replace(/\D/g, ""), 10) || 0;
+const formatAmount = (n: number) =>
+  n > 0 ? new Intl.NumberFormat("id-ID").format(n) : "";
+
+const AMOUNT_DECIMAL_MESSAGE = "Whole rupiah only: remove the decimal part";
+const AMOUNT_INVALID_MESSAGE =
+  "Enter a whole rupiah amount, e.g. 1500000 or 1.500.000";
+const WORKER_DECIMAL_MESSAGE = "Whole numbers only: remove the decimal part";
+const WORKER_INVALID_MESSAGE = "Enter a whole number of workers";
+const AMOUNT_PASTE_MESSAGE = "Paste one amount only";
+const WORKER_PASTE_MESSAGE = "Paste one number only";
+
+// LKPM amounts are whole rupiah (backend LKPMClientSubmission declares every
+// amount field as int) and end up in a client's official government report, so
+// a refused input is fine and a guessed amount is not. Accepted: digits with an
+// optional "Rp"/"IDR" marker (any case, before or after) and thousands
+// separators that are all dots or all commas, every group after the first
+// exactly 3 digits. Everything else — a decimal part of any length, an
+// exponent, trailing text or punctuation, parentheses, a minus sign, mixed
+// separators, internal whitespace, a value above Number.MAX_SAFE_INTEGER — is
+// refused: the field keeps the typed text, shows why, and blocks Submit.
+type ParsedAmount =
+  { ok: true; amount: number } | { ok: false; message: string };
+
+const parseWholeRupiah = (raw: string): ParsedAmount => {
+  let text = raw.trim();
+  const prefix = /^(?:rp|idr)\s?/i.exec(text);
+  if (prefix) {
+    text = text.slice(prefix[0].length);
+  } else {
+    const suffix = /\s?(?:rp|idr)$/i.exec(text);
+    if (suffix) text = text.slice(0, text.length - suffix[0].length);
+  }
+  text = text.trim();
+  if (text === "" || !/^[\d.,]+$/.test(text)) {
+    return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  }
+  if (/^(?:\d{1,3}(?:[.,]\d{3})*|\d+)[.,]\d{1,2}$/.test(text)) {
+    return { ok: false, message: AMOUNT_DECIMAL_MESSAGE };
+  }
+  let digits: string | null = null;
+  if (/^\d+$/.test(text)) digits = text;
+  else if (/^\d{1,3}(?:\.\d{3})+$/.test(text)) digits = text.replace(/\./g, "");
+  else if (/^\d{1,3}(?:,\d{3})+$/.test(text)) digits = text.replace(/,/g, "");
+  if (digits === null) return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  const amount = Number(digits);
+  if (!Number.isSafeInteger(amount)) {
+    return { ok: false, message: AMOUNT_INVALID_MESSAGE };
+  }
+  return { ok: true, amount };
+};
+
+const parseWorkerCount = (
+  raw: string,
+): { ok: true; count: number } | { ok: false; message: string } => {
+  if (/^\d+$/.test(raw)) {
+    const count = Number(raw);
+    return Number.isSafeInteger(count)
+      ? { ok: true, count }
+      : { ok: false, message: WORKER_INVALID_MESSAGE };
+  }
+  return /^\d+[.,]\d+$/.test(raw)
+    ? { ok: false, message: WORKER_DECIMAL_MESSAGE }
+    : { ok: false, message: WORKER_INVALID_MESSAGE };
+};
+
+// Flat investment fields matching backend LKPMClientSubmission.
+const INVESTMENT_FIELDS = [
+  "equipment_domestic",
+  "equipment_import",
+  "building_domestic",
+  "building_import",
+  "vehicle_domestic",
+  "vehicle_import",
+  "land",
+  "working_capital",
+  "other",
+] as const;
+
+// The payload value of a field is the strict parse of the text on screen, with
+// an empty field meaning 0. A text that does not parse contributes 0, but such
+// a text also blocks Submit, so it is never sent.
+const amountValue = (text: string) => {
+  if (text.trim() === "") return 0;
+  const parsed = parseWholeRupiah(text);
+  return parsed.ok ? parsed.amount : 0;
+};
+
+const workerValue = (text: string) => {
+  if (text.trim() === "") return 0;
+  const parsed = parseWorkerCount(text);
+  return parsed.ok ? parsed.count : 0;
 };
 
 interface CRMCompany {
@@ -82,25 +168,43 @@ export default function WorkspaceLKPMSubmitPage() {
   const [quarter, setQuarter] = useState<string>(QUARTERS[0]);
   const [year, setYear] = useState<number>(currentYear);
 
-  // Investment data — flat keys matching backend LKPMClientSubmission
-  const [investment, setInvestment] = useState<Record<string, number>>({
-    equipment_domestic: 0,
-    equipment_import: 0,
-    building_domestic: 0,
-    building_import: 0,
-    vehicle_domestic: 0,
-    vehicle_import: 0,
-    land: 0,
-    working_capital: 0,
-    other: 0,
-  });
+  // Investment data. Every amount field and both worker counts hold exactly
+  // the text the operator typed or pasted — never reformatted while typing —
+  // and the payload integers are the strict parse of that text. A text that
+  // does not parse shows its message and blocks Submit.
+  const [investmentText, setInvestmentText] = useState<Record<string, string>>(
+    {},
+  );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const investment: Record<string, number> = Object.fromEntries(
+    INVESTMENT_FIELDS.map((field) => [
+      field,
+      amountValue(investmentText[field] ?? ""),
+    ]),
+  );
 
-  const [tki, setTki] = useState(0);
-  const [tka, setTka] = useState(0);
-  const [revenueQuarterly, setRevenueQuarterly] = useState(0);
-  const [revenueAnnual, setRevenueAnnual] = useState(0);
+  const [tkiText, setTkiText] = useState("");
+  const [tkaText, setTkaText] = useState("");
+  const tki = workerValue(tkiText);
+  const tka = workerValue(tkaText);
+  const [revenueQuarterlyText, setRevenueQuarterlyText] = useState("");
+  const [revenueAnnualText, setRevenueAnnualText] = useState("");
+  const revenueQuarterly = amountValue(revenueQuarterlyText);
+  const revenueAnnual = amountValue(revenueAnnualText);
   const [obstacles, setObstacles] = useState("");
   const [plans, setPlans] = useState("");
+
+  const hasInvalidAmounts =
+    [
+      ...INVESTMENT_FIELDS.map((field) => investmentText[field] ?? ""),
+      revenueQuarterlyText,
+      revenueAnnualText,
+    ].some((text) => text.trim() !== "" && !parseWholeRupiah(text).ok) ||
+    [tkiText, tkaText].some(
+      (text) => text.trim() !== "" && !parseWorkerCount(text).ok,
+    ) ||
+    // A refused paste leaves the old text, which may parse: block on its message.
+    Object.keys(fieldErrors).length > 0;
 
   // Debounced company search
   useEffect(() => {
@@ -144,36 +248,94 @@ export default function WorkspaceLKPMSubmitPage() {
     };
   }, []);
 
-  const updateInvestment = (field: string, value: string) => {
-    const num = parseInt(value.replace(/\D/g, ""), 10) || 0;
-    setInvestment((prev) => ({ ...prev, [field]: num }));
+  const setFieldError = (field: string, message: string) =>
+    setFieldErrors((prev) => ({ ...prev, [field]: message }));
+  const clearFieldError = (field: string) =>
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+
+  // The field keeps the text as typed or pasted; validity is derived from it.
+  const validateAmountText = (field: string, text: string) => {
+    if (text.trim() === "") {
+      clearFieldError(field);
+      return;
+    }
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) clearFieldError(field);
+    else setFieldError(field, parsed.message);
   };
 
-  const handleInvestmentPaste = (
-    field: string,
-    e: React.ClipboardEvent<HTMLInputElement>,
+  // A text input drops line breaks from a paste, joining two amounts into one.
+  const refuseMultilinePaste =
+    (field: string, message: string) =>
+    (e: React.ClipboardEvent<HTMLInputElement>) => {
+      if (!/[\r\n]/.test(e.clipboardData.getData("text").trim())) return;
+      e.preventDefault();
+      setFieldError(field, message);
+    };
+
+  const updateInvestment = (field: string, value: string) => {
+    setInvestmentText((prev) => ({ ...prev, [field]: value }));
+    validateAmountText(field, value);
+  };
+
+  const updateRevenue = (
+    value: string,
+    field: "revenueQuarterly" | "revenueAnnual",
   ) => {
-    e.preventDefault();
-    const amount = parsePastedAmount(e.clipboardData.getData("text"));
-    if (amount !== null) {
-      setInvestment((prev) => ({ ...prev, [field]: amount }));
+    (field === "revenueQuarterly"
+      ? setRevenueQuarterlyText
+      : setRevenueAnnualText)(value);
+    validateAmountText(field, value);
+  };
+
+  // On blur a field that parses is reformatted for display; one that does not
+  // keeps the text the operator sees, with its message still under it.
+  const blurInvestment = (field: string) => {
+    const text = investmentText[field] ?? "";
+    if (text.trim() === "") return;
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) {
+      setInvestmentText((prev) => ({
+        ...prev,
+        [field]: formatAmount(parsed.amount),
+      }));
     }
   };
 
-  const handleRevenuePaste = (
-    e: React.ClipboardEvent<HTMLInputElement>,
-    setRevenue: (amount: number) => void,
-  ) => {
-    e.preventDefault();
-    const amount = parsePastedAmount(e.clipboardData.getData("text"));
-    if (amount !== null) setRevenue(amount);
+  const blurRevenue = (field: "revenueQuarterly" | "revenueAnnual") => {
+    const text =
+      field === "revenueQuarterly" ? revenueQuarterlyText : revenueAnnualText;
+    if (text.trim() === "") return;
+    const parsed = parseWholeRupiah(text);
+    if (parsed.ok) {
+      (field === "revenueQuarterly"
+        ? setRevenueQuarterlyText
+        : setRevenueAnnualText)(formatAmount(parsed.amount));
+    }
   };
 
-  const formatNumber = (n: number) =>
-    n > 0 ? new Intl.NumberFormat("id-ID").format(n) : "";
+  const updateWorkerCount = (raw: string, field: "tki" | "tka") => {
+    (field === "tki" ? setTkiText : setTkaText)(raw);
+    if (raw.trim() === "") {
+      clearFieldError(field);
+      return;
+    }
+    const parsed = parseWorkerCount(raw);
+    if (parsed.ok) clearFieldError(field);
+    else setFieldError(field, parsed.message);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Nothing is sent while any amount or worker count does not parse; the
+    // button is disabled too, this guard is for a submit forced past it.
+    if (hasInvalidAmounts) return;
 
     if (!selectedCompany) {
       error(
@@ -535,40 +697,52 @@ export default function WorkspaceLKPMSubmitPage() {
                     {cat.hint}
                   </p>
                 </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatNumber(investment[`${cat.key}_domestic`])}
-                  onChange={(e) =>
-                    updateInvestment(`${cat.key}_domestic`, e.target.value)
-                  }
-                  onPaste={(e) =>
-                    handleInvestmentPaste(`${cat.key}_domestic`, e)
-                  }
-                  aria-label={`${cat.label} - Domestik`}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatNumber(investment[`${cat.key}_import`])}
-                  onChange={(e) =>
-                    updateInvestment(`${cat.key}_import`, e.target.value)
-                  }
-                  onPaste={(e) => handleInvestmentPaste(`${cat.key}_import`, e)}
-                  aria-label={`${cat.label} - Impor`}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      `${cat.key}_domestic`,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
+                    value={investmentText[`${cat.key}_domestic`] ?? ""}
+                    onChange={(e) =>
+                      updateInvestment(`${cat.key}_domestic`, e.target.value)
+                    }
+                    onBlur={() => blurInvestment(`${cat.key}_domestic`)}
+                    aria-label={`${cat.label} - Domestik`}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError message={fieldErrors[`${cat.key}_domestic`]} />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      `${cat.key}_import`,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
+                    value={investmentText[`${cat.key}_import`] ?? ""}
+                    onChange={(e) =>
+                      updateInvestment(`${cat.key}_import`, e.target.value)
+                    }
+                    onBlur={() => blurInvestment(`${cat.key}_import`)}
+                    aria-label={`${cat.label} - Impor`}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError message={fieldErrors[`${cat.key}_import`]} />
+                </div>
               </div>
             ))}
 
@@ -586,20 +760,29 @@ export default function WorkspaceLKPMSubmitPage() {
                     {field.hint}
                   </p>
                 </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatNumber(investment[field.key])}
-                  onChange={(e) => updateInvestment(field.key, e.target.value)}
-                  onPaste={(e) => handleInvestmentPaste(field.key, e)}
-                  aria-label={field.label}
-                  placeholder="0"
-                  className="w-full rounded-lg border px-3 py-2 text-sm text-right col-span-2"
-                  style={{
-                    background: "var(--bz-surface)",
-                    borderColor: "var(--bz-border)",
-                  }}
-                />
+                <div className="col-span-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    onPaste={refuseMultilinePaste(
+                      field.key,
+                      AMOUNT_PASTE_MESSAGE,
+                    )}
+                    value={investmentText[field.key] ?? ""}
+                    onChange={(e) =>
+                      updateInvestment(field.key, e.target.value)
+                    }
+                    onBlur={() => blurInvestment(field.key)}
+                    aria-label={field.label}
+                    placeholder="0"
+                    className="w-full rounded-lg border px-3 py-2 text-sm text-right"
+                    style={{
+                      background: "var(--bz-surface)",
+                      borderColor: "var(--bz-border)",
+                    }}
+                  />
+                  <FieldError message={fieldErrors[field.key]} />
+                </div>
               </div>
             ))}
           </div>
@@ -627,11 +810,15 @@ export default function WorkspaceLKPMSubmitPage() {
           <input
             type="text"
             inputMode="numeric"
-            value={formatNumber(investment.working_capital)}
+            onPaste={refuseMultilinePaste(
+              "working_capital",
+              AMOUNT_PASTE_MESSAGE,
+            )}
+            value={investmentText.working_capital ?? ""}
             onChange={(e) =>
               updateInvestment("working_capital", e.target.value)
             }
-            onPaste={(e) => handleInvestmentPaste("working_capital", e)}
+            onBlur={() => blurInvestment("working_capital")}
             aria-label="Total modal kerja untuk 1 siklus operasional"
             placeholder="Total modal kerja untuk 1 siklus operasional"
             className="w-full rounded-lg border px-3 py-2 text-sm text-right"
@@ -640,6 +827,7 @@ export default function WorkspaceLKPMSubmitPage() {
               borderColor: "var(--bz-border)",
             }}
           />
+          <FieldError message={fieldErrors.working_capital} />
         </section>
 
         {/* Tenaga Kerja */}
@@ -660,10 +848,11 @@ export default function WorkspaceLKPMSubmitPage() {
                 TKI (Tenaga Kerja Indonesia)
               </label>
               <input
-                type="number"
-                min="0"
-                value={tki || ""}
-                onChange={(e) => setTki(Number(e.target.value) || 0)}
+                type="text"
+                inputMode="numeric"
+                onPaste={refuseMultilinePaste("tki", WORKER_PASTE_MESSAGE)}
+                value={tkiText}
+                onChange={(e) => updateWorkerCount(e.target.value, "tki")}
                 placeholder="Jumlah karyawan lokal"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
                 style={{
@@ -671,6 +860,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.tki} />
             </div>
             <div>
               <label
@@ -680,10 +870,11 @@ export default function WorkspaceLKPMSubmitPage() {
                 TKA (Tenaga Kerja Asing)
               </label>
               <input
-                type="number"
-                min="0"
-                value={tka || ""}
-                onChange={(e) => setTka(Number(e.target.value) || 0)}
+                type="text"
+                inputMode="numeric"
+                onPaste={refuseMultilinePaste("tka", WORKER_PASTE_MESSAGE)}
+                value={tkaText}
+                onChange={(e) => updateWorkerCount(e.target.value, "tka")}
                 placeholder="Pemegang KITAS"
                 className="w-full rounded-lg border px-3 py-2 text-sm"
                 style={{
@@ -691,6 +882,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.tka} />
             </div>
           </div>
         </section>
@@ -715,13 +907,15 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
-                value={formatNumber(revenueQuarterly)}
+                onPaste={refuseMultilinePaste(
+                  "revenueQuarterly",
+                  AMOUNT_PASTE_MESSAGE,
+                )}
+                value={revenueQuarterlyText}
                 onChange={(e) =>
-                  setRevenueQuarterly(
-                    parseInt(e.target.value.replace(/\D/g, ""), 10) || 0,
-                  )
+                  updateRevenue(e.target.value, "revenueQuarterly")
                 }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueQuarterly)}
+                onBlur={() => blurRevenue("revenueQuarterly")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -729,6 +923,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.revenueQuarterly} />
             </div>
             <div>
               <label
@@ -740,13 +935,13 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
-                value={formatNumber(revenueAnnual)}
-                onChange={(e) =>
-                  setRevenueAnnual(
-                    parseInt(e.target.value.replace(/\D/g, ""), 10) || 0,
-                  )
-                }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueAnnual)}
+                onPaste={refuseMultilinePaste(
+                  "revenueAnnual",
+                  AMOUNT_PASTE_MESSAGE,
+                )}
+                value={revenueAnnualText}
+                onChange={(e) => updateRevenue(e.target.value, "revenueAnnual")}
+                onBlur={() => blurRevenue("revenueAnnual")}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -754,6 +949,7 @@ export default function WorkspaceLKPMSubmitPage() {
                   borderColor: "var(--bz-border)",
                 }}
               />
+              <FieldError message={fieldErrors.revenueAnnual} />
             </div>
           </div>
         </section>
@@ -813,7 +1009,7 @@ export default function WorkspaceLKPMSubmitPage() {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={isSubmitting || !selectedCompany}
+            disabled={isSubmitting || !selectedCompany || hasInvalidAmounts}
             className="px-6 py-2.5 rounded-lg text-sm font-medium text-white flex items-center gap-2 disabled:opacity-50"
             style={{ background: "var(--bz-accent-warm)" }}
           >
@@ -831,5 +1027,18 @@ export default function WorkspaceLKPMSubmitPage() {
         </div>
       </form>
     </div>
+  );
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className="text-xs mt-1 text-left"
+      style={{ color: "var(--state-danger)" }}
+    >
+      {message}
+    </p>
   );
 }

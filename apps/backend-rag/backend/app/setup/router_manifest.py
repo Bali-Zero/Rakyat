@@ -412,6 +412,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="portal_drive", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_family", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_matters", process_groups=_API, tags=("portal",)),
+    RouterEntry(name="portal_media", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_invite", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notifications", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notification_prefs", process_groups=_API, tags=("portal",)),
@@ -568,7 +569,7 @@ workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cas
 hr_impact
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
-portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters
+portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
 portal_notifications portal_notification_prefs portal_process_timeline compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control legal_ingest naga
@@ -602,7 +603,7 @@ observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
 hr_impact
 hr_editorial hr_people intake_gate
 notifications notifications_admin cron_notifiers portal portal_admin portal_billing
-portal_dashboard portal_drive portal_family portal_invite portal_matters
+portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
 portal_notifications portal_notification_prefs portal_process_timeline crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control websocket twitter

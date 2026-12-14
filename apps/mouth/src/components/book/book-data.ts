@@ -59,74 +59,74 @@ export const CHAPTERS: Chapter[] = [
   {
     id: "manifesto",
     index: 1,
-    title: "5.000 clienti. 6 anni. Un'eredità dal 2006.",
+    title: "5,000 clients. 6 years. A legacy since 2006.",
     subtitle:
-      "Da CV Bayu Santero a Bali Zero — vent'anni di storia al tuo servizio.",
+      "From CV Bayu Santero to Bali Zero — twenty years of history at your service.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Luxury_gold_to_black_gradient,_smooth_color_transition,_premium_c_4ad0a879-3d92-41e8-beab-ff42dc499fb8.png",
-    heroImageAlt: "Manifesto Bali Zero",
+    heroImageAlt: "Bali Zero Manifesto",
   },
   {
     id: "origin",
     index: 2,
-    title: "L'incontro che ha cambiato tutto.",
+    title: "The meeting that changed everything.",
     subtitle:
-      "2020. Un bule con una visione. Un imprenditore balinese con 14 anni di esperienza. Insieme.",
+      "2020. An expat with a vision. A Balinese entrepreneur with 14 years of experience. Together.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Dark_luxury_gradient_background,_subtle_gold_foil_texture,_deep_n_4ccbbd81-3a9a-4ab6-b22a-948bb50a73c5.png",
-    heroImageAlt: "La storia di Bali Zero",
+    heroImageAlt: "The Bali Zero story",
   },
   {
     id: "team",
     index: 3,
-    title: "22 persone. Un obiettivo.",
+    title: "22 people. One goal.",
     subtitle:
-      "Esperti locali e internazionali. Tutti dedicati al tuo successo in Indonesia.",
+      "Local and international specialists. All dedicated to your success in Indonesia.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Subtle_geometric_pattern,_golden_lines_on_dark_background,_minima_3d95f5d2-0f4e-477c-bc1f-a6f750466cce.png",
-    heroImageAlt: "Il team Bali Zero",
+    heroImageAlt: "The Bali Zero team",
   },
   {
     id: "services",
     index: 4,
-    title: "Prezzi reali. Nessuna sorpresa.",
+    title: "Real prices. No surprises.",
     subtitle:
-      "Visti, aziende, tasse, proprietà. Tutto trasparente, tutto verificabile.",
+      "Visas, companies, tax, property. Everything transparent, everything verifiable.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Modern_checkmark_icon,_golden_gradient,_minimalist_success_symbol_b57bcd74-0803-4cd1-9af7-9caffae712be.png",
-    heroImageAlt: "Servizi Bali Zero",
+    heroImageAlt: "Bali Zero Services",
     showZantaraCTA: true,
   },
   {
     id: "impact",
     index: 5,
-    title: "L'unica agenzia AI in Indonesia.",
-    subtitle: "I competitor shrinkano. Noi cresciamo.",
+    title: "The only AI-first agency in Indonesia.",
+    subtitle: "Competitors shrink. We grow.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Abstract_AI_brain,_neural_network_visualization,_golden_glowing_c_bf1f9cb1-c9df-481c-9bc7-05928ddf38de.png",
-    heroImageAlt: "Impatto Bali Zero",
+    heroImageAlt: "Bali Zero Impact",
     showZantaraCTA: true,
   },
   {
     id: "technology",
     index: 6,
-    title: "Zantara: il tuo consulente, 24/7.",
+    title: "Zantara: your advisor, 24/7.",
     subtitle:
-      "L'unico AI assistant nel settore dei servizi legali e di immigrazione in Indonesia.",
+      "The only AI assistant in Indonesia's legal and immigration services sector.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Elegant_data_flow_visualization,_golden_particles_moving,_dark_te_15e4c14b-15d5-4cae-bb42-622662505408.png",
-    heroImageAlt: "Tecnologia Zantara",
+    heroImageAlt: "Zantara Technology",
     showZantaraCTA: true,
   },
   {
     id: "contact",
     index: 7,
-    title: "Il primo passo è semplice.",
+    title: "The first step is simple.",
     subtitle:
-      "Un messaggio. Una chiamata. Il tuo futuro in Indonesia inizia qui.",
+      "One message. One call. Your future in Indonesia starts here.",
     heroImage:
       "/static/image_art/Bali_zero_hq_Dark_luxury_gradient_background,_subtle_gold_foil_texture,_deep_n_6c06b85d-1ad6-4a48-a729-23b80947e173.png",
-    heroImageAlt: "Contatti Bali Zero",
+    heroImageAlt: "Contact Bali Zero",
   },
 ];
 
@@ -152,8 +152,8 @@ export const STATS = {
   teamSize: 22,
   aiTools: 96, // MCP tools in production
   legalDocs: "66K+", // indexed legal documents
-  kbliCodes: "9.612", // KBLI 2025 navigator
-  channels: 4, // WhatsApp, Telegram, Web, Instagram
+  kbliCodes: "1,559", // 5-digit operational KBLI 2025 codes (9,612 full multi-level hierarchy & historical mappings)
+  channels: 4, // WhatsApp, Web Chat, Instagram, Email
   kbliNavigatorUrl: "https://kita.balizero.com/kbli",
 };
 
@@ -170,42 +170,42 @@ export const MILESTONES: Milestone[] = [
   {
     year: "2006",
     label: "CV Bayu Santero",
-    description: "Pak Zainal Abidin fonda CV Bayu Santero a Bali. Le radici.",
+    description: "Pak Zainal Abidin founds CV Bayu Santero in Bali. The roots.",
   },
   {
     year: "2020",
-    label: "Nasce Bali Zero",
+    label: "Bali Zero is born",
     description:
-      "L'incontro tra Zero e Pak Zainal genera qualcosa di nuovo. Una visione europea, un'expertise locale ventennale.",
+      "The meeting between Zero and Pak Zainal creates something new: an international vision backed by twenty years of local expertise.",
   },
   {
     year: "2021",
-    label: "Portal clienti",
-    description: "Primo sistema di tracking pratiche per i clienti.",
+    label: "Client Portal",
+    description: "First client case-tracking platform.",
   },
   {
     year: "2023",
     label: "Zantara AI",
     description:
-      "Lancio di Zantara — il primo AI assistant del settore in Indonesia. 24/7 su WhatsApp, Telegram, Web.",
+      "Launch of Zantara — Indonesia's first AI assistant in the legal and immigration sector, 24/7 on WhatsApp and Web.",
   },
   {
     year: "2024",
     label: "KBLI Navigator",
     description:
-      "9.612 codici KBLI 2025 indicizzati e navigabili. Unico in Indonesia.",
+      "1,559 5-digit operational KBLI 2025 codes indexed and searchable (within a 9,612-node full hierarchy & historical mapping). Unique in Indonesia.",
   },
   {
     year: "2025",
-    label: "5.000 clienti",
+    label: "5,000 clients",
     description:
-      "Superata la soglia dei 5.000 clienti serviti. I competitor shrinkano. Noi cresciamo.",
+      "Crossed the 5,000-client milestone. Competitors shrink; we grow.",
   },
   {
     year: "2026",
-    label: "Il futuro",
+    label: "The future",
     description:
-      "Knowledge graph con 56K nodi. 66K documenti legali. L'unica agenzia AI-first in Indonesia.",
+      "56K-node knowledge graph. 66K+ legal documents. Indonesia's only AI-first advisory firm.",
   },
 ];
 
@@ -221,8 +221,19 @@ export const LOCALE_LABELS: Record<Locale, string> = {
   zh: "中文",
 };
 
+export interface ChapterCopy {
+  title: string;
+  subtitle: string;
+  heroImageAlt: string;
+}
+
 export interface BookTranslations {
   chapters: string[];
+  chapterCopy: Record<string, ChapterCopy>;
+  viewAllServices: string;
+  askZantara: string;
+  contactViaWhatsApp: string;
+  contactMemberPrompt: string;
   coverTagline: string;
   coverSubtitle: string;
   scrollDown: string;
@@ -250,6 +261,9 @@ export interface BookTranslations {
   teamDepts: Record<string, string>;
 }
 
+const CORPORATE_COPYRIGHT =
+  "© 2026 Bali Zero · PT BAYU BALI NOL (trading as Bali Zero) · CV BAYU SANTERO heritage / PT BALI NOL IMPRESARIAT / PT BALI NOL KONSULTAN";
+
 export const TRANSLATIONS: Record<Locale, BookTranslations> = {
   en: {
     chapters: [
@@ -262,6 +276,53 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Technology",
       "Contact",
     ],
+    chapterCopy: {
+      manifesto: {
+        title: "5,000 clients. 6 years. A legacy since 2006.",
+        subtitle:
+          "From CV Bayu Santero to Bali Zero — twenty years of history at your service.",
+        heroImageAlt: "Bali Zero Manifesto",
+      },
+      origin: {
+        title: "The meeting that changed everything.",
+        subtitle:
+          "2020. An expat with a vision. A Balinese entrepreneur with 14 years of experience. Together.",
+        heroImageAlt: "The Bali Zero story",
+      },
+      team: {
+        title: "22 people. One goal.",
+        subtitle:
+          "Local and international specialists. All dedicated to your success in Indonesia.",
+        heroImageAlt: "The Bali Zero team",
+      },
+      services: {
+        title: "Real prices. No surprises.",
+        subtitle:
+          "Visas, companies, tax, property. Everything transparent, everything verifiable.",
+        heroImageAlt: "Bali Zero Services",
+      },
+      impact: {
+        title: "The only AI-first agency in Indonesia.",
+        subtitle: "Competitors shrink. We grow.",
+        heroImageAlt: "Bali Zero Impact",
+      },
+      technology: {
+        title: "Zantara: your advisor, 24/7.",
+        subtitle:
+          "The only AI assistant in Indonesia's legal and immigration services sector.",
+        heroImageAlt: "Zantara Technology",
+      },
+      contact: {
+        title: "The first step is simple.",
+        subtitle:
+          "One message. One call. Your future in Indonesia starts here.",
+        heroImageAlt: "Contact Bali Zero",
+      },
+    },
+    viewAllServices: "View all services on balizero.com/services",
+    askZantara: "Ask Zantara",
+    contactViaWhatsApp: "Contact via WhatsApp",
+    contactMemberPrompt: "Hi, I would like to speak with {name} from the Bali Zero team",
     coverTagline: "Bali Zero — The AI-first Indonesia experts",
     coverSubtitle:
       "Your guide to doing business in Bali, built on 20 years of expertise.",
@@ -278,12 +339,12 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "While competitors lose personnel (−8% to −23% annually), Bali Zero grows. The difference? We are the only ones with an AI stack in production.",
     headcountYoY: "Headcount YoY",
     techBody:
-      "Zantara — our AI assistant — runs across 4 channels simultaneously, grounded in a knowledge graph of 56,000 nodes and 10 live vector collections. No hallucinations. Just citations.",
+      "Zantara — our AI assistant — runs across 4 channels simultaneously, grounded in a knowledge graph of 56,000 nodes, 1,559 5-digit operational KBLI 2025 codes (9,612 across the full multi-level hierarchy & historical mappings), and 10 live vector collections. No hallucinations. Just citations.",
     techStats: [
       { n: "56K", l: "Knowledge graph nodes" },
       { n: "93K", l: "Indexed documents" },
       { n: "4", l: "Live AI channels" },
-      { n: "9,612", l: "KBLI 2025 codes" },
+      { n: "1,559", l: "KBLI 2025 5-digit codes" },
       { n: "<2s", l: "Avg. response time" },
       { n: "8/10", l: "RAG quality score" },
     ],
@@ -291,7 +352,7 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Ready to set up your business in Bali? Our team is available on WhatsApp every day.",
     contactCta:
       "Hi, I found you through the Brand Book and would like to learn more.",
-    copyright: "© 2025 Bali Zero · PT Bali Zero Investama",
+    copyright: CORPORATE_COPYRIGHT,
     askOnWhatsApp: "Ask on WhatsApp",
     mostPopular: "Most popular",
     forCompanies: "For companies",
@@ -324,6 +385,53 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Tecnologia",
       "Contatti",
     ],
+    chapterCopy: {
+      manifesto: {
+        title: "5.000 clienti. 6 anni. Un'eredità dal 2006.",
+        subtitle:
+          "Da CV Bayu Santero a Bali Zero — vent'anni di storia al tuo servizio.",
+        heroImageAlt: "Manifesto Bali Zero",
+      },
+      origin: {
+        title: "L'incontro che ha cambiato tutto.",
+        subtitle:
+          "2020. Una visione internazionale. Un imprenditore balinese con 14 anni di esperienza. Insieme.",
+        heroImageAlt: "La storia di Bali Zero",
+      },
+      team: {
+        title: "22 persone. Un obiettivo.",
+        subtitle:
+          "Esperti locali e internazionali. Tutti dedicati al tuo successo in Indonesia.",
+        heroImageAlt: "Il team Bali Zero",
+      },
+      services: {
+        title: "Prezzi reali. Nessuna sorpresa.",
+        subtitle:
+          "Visti, aziende, tasse, proprietà. Tutto trasparente, tutto verificabile.",
+        heroImageAlt: "Servizi Bali Zero",
+      },
+      impact: {
+        title: "L'unica agenzia AI in Indonesia.",
+        subtitle: "I competitor si riducono. Noi cresciamo.",
+        heroImageAlt: "Impatto Bali Zero",
+      },
+      technology: {
+        title: "Zantara: il tuo consulente, 24/7.",
+        subtitle:
+          "L'unico assistente AI nel settore dei servizi legali e di immigrazione in Indonesia.",
+        heroImageAlt: "Tecnologia Zantara",
+      },
+      contact: {
+        title: "Il primo passo è semplice.",
+        subtitle:
+          "Un messaggio. Una chiamata. Il tuo futuro in Indonesia inizia qui.",
+        heroImageAlt: "Contatti Bali Zero",
+      },
+    },
+    viewAllServices: "Vedi tutti i servizi su balizero.com/services",
+    askZantara: "Chiedi a Zantara",
+    contactViaWhatsApp: "Contatta via WhatsApp",
+    contactMemberPrompt: "Ciao, vorrei parlare con {name} del team Bali Zero",
     coverTagline: "Bali Zero — Esperti AI-first in Indonesia",
     coverSubtitle:
       "La tua guida per fare business a Bali, costruita su 20 anni di esperienza.",
@@ -340,12 +448,12 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Mentre i competitor perdono personale (−8% a −23% annuo), Bali Zero cresce. La differenza? Siamo gli unici con un AI stack in produzione.",
     headcountYoY: "Variazione organico YoY",
     techBody:
-      "Zantara — il nostro assistente AI — opera su 4 canali simultaneamente, radicato in un knowledge graph di 56.000 nodi. Nessuna allucinazione. Solo citazioni.",
+      "Zantara — il nostro assistente AI — opera su 4 canali simultaneamente, radicato in un knowledge graph di 56.000 nodi e 1.559 codici operativi KBLI 2025 a 5 cifre (9.612 considerando l'intera gerarchia multi-livello e le mappature storiche). Nessuna allucinazione. Solo citazioni.",
     techStats: [
       { n: "56K", l: "Nodi knowledge graph" },
       { n: "93K", l: "Documenti indicizzati" },
       { n: "4", l: "Canali AI attivi" },
-      { n: "9.612", l: "Codici KBLI 2025" },
+      { n: "1.559", l: "Codici KBLI 2025 (5 cifre)" },
       { n: "<2s", l: "Tempo di risposta medio" },
       { n: "8/10", l: "Score qualità RAG" },
     ],
@@ -353,7 +461,7 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Pronto ad aprire la tua azienda a Bali? Il nostro team è disponibile su WhatsApp ogni giorno.",
     contactCta:
       "Ciao, vi ho trovati attraverso il Brand Book e vorrei saperne di più.",
-    copyright: "© 2025 Bali Zero · PT Bali Zero Investama",
+    copyright: CORPORATE_COPYRIGHT,
     askOnWhatsApp: "Chiedi su WhatsApp",
     mostPopular: "Più richiesto",
     forCompanies: "Per aziende",
@@ -386,6 +494,53 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Teknologi",
       "Kontak",
     ],
+    chapterCopy: {
+      manifesto: {
+        title: "5.000 klien. 6 tahun. Warisan sejak 2006.",
+        subtitle:
+          "Dari CV Bayu Santero ke Bali Zero — dua puluh tahun sejarah melayani Anda.",
+        heroImageAlt: "Manifesto Bali Zero",
+      },
+      origin: {
+        title: "Pertemuan yang mengubah segalanya.",
+        subtitle:
+          "2020. Visi global bertemu pengusaha Bali berpengalaman 14 tahun. Bersama.",
+        heroImageAlt: "Kisah Bali Zero",
+      },
+      team: {
+        title: "22 spesialis. Satu tujuan.",
+        subtitle:
+          "Tim lokal dan internasional yang berdedikasi untuk kesuksesan Anda di Indonesia.",
+        heroImageAlt: "Tim Bali Zero",
+      },
+      services: {
+        title: "Harga transparan. Tanpa kejutan.",
+        subtitle:
+          "Visa, perusahaan, pajak, properti. Semua jelas dan dapat diverifikasi.",
+        heroImageAlt: "Layanan Bali Zero",
+      },
+      impact: {
+        title: "Satu-satunya agensi AI-first di Indonesia.",
+        subtitle: "Pesaing menyusut. Kami bertumbuh.",
+        heroImageAlt: "Dampak Bali Zero",
+      },
+      technology: {
+        title: "Zantara: penasihat Anda, 24/7.",
+        subtitle:
+          "Satu-satunya asisten AI di sektor layanan hukum dan imigrasi Indonesia.",
+        heroImageAlt: "Teknologi Zantara",
+      },
+      contact: {
+        title: "Langkah pertama itu sederhana.",
+        subtitle:
+          "Satu pesan. Satu panggilan. Masa depan Anda di Indonesia dimulai di sini.",
+        heroImageAlt: "Kontak Bali Zero",
+      },
+    },
+    viewAllServices: "Lihat semua layanan di balizero.com/services",
+    askZantara: "Tanya Zantara",
+    contactViaWhatsApp: "Hubungi via WhatsApp",
+    contactMemberPrompt: "Halo, saya ingin berbicara dengan {name} dari tim Bali Zero",
     coverTagline: "Bali Zero — Ahli Indonesia AI-first",
     coverSubtitle:
       "Panduan Anda berbisnis di Bali, dibangun dari 20 tahun pengalaman.",
@@ -402,12 +557,12 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Sementara pesaing kehilangan personel (−8% hingga −23% per tahun), Bali Zero tumbuh. Perbedaannya? Kami satu-satunya dengan AI stack dalam produksi.",
     headcountYoY: "Perubahan headcount YoY",
     techBody:
-      "Zantara — asisten AI kami — beroperasi di 4 saluran secara bersamaan, didukung knowledge graph dengan 56.000 node.",
+      "Zantara — asisten AI kami — beroperasi di 4 saluran secara bersamaan, didukung knowledge graph dengan 56.000 node dan 1.559 kode operasional KBLI 2025 5-digit (9.612 termasuk seluruh hierarki multi-level & pemetaan historis).",
     techStats: [
       { n: "56K", l: "Node knowledge graph" },
       { n: "93K", l: "Dokumen terindeks" },
       { n: "4", l: "Saluran AI aktif" },
-      { n: "9.612", l: "Kode KBLI 2025" },
+      { n: "1.559", l: "Kode KBLI 2025 (5 digit)" },
       { n: "<2d", l: "Waktu respons rata-rata" },
       { n: "8/10", l: "Skor kualitas RAG" },
     ],
@@ -415,7 +570,7 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Siap mendirikan bisnis Anda di Bali? Tim kami tersedia di WhatsApp setiap hari.",
     contactCta:
       "Halo, saya menemukan Anda melalui Brand Book dan ingin tahu lebih lanjut.",
-    copyright: "© 2025 Bali Zero · PT Bali Zero Investama",
+    copyright: CORPORATE_COPYRIGHT,
     askOnWhatsApp: "Tanya di WhatsApp",
     mostPopular: "Paling populer",
     forCompanies: "Untuk perusahaan",
@@ -448,6 +603,53 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Технологии",
       "Контакты",
     ],
+    chapterCopy: {
+      manifesto: {
+        title: "5 000 клиентов. 6 лет. Наследие с 2006 года.",
+        subtitle:
+          "От CV Bayu Santero до Bali Zero — двадцать лет истории на вашей стороне.",
+        heroImageAlt: "Манифест Bali Zero",
+      },
+      origin: {
+        title: "Встреча, изменившая всё.",
+        subtitle:
+          "2020. Новое видение и 14-летний локальный опыт. Вместе.",
+        heroImageAlt: "История Bali Zero",
+      },
+      team: {
+        title: "22 специалиста. Одна цель.",
+        subtitle:
+          "Местные и международные эксперты, работающие на ваш успех в Индонезии.",
+        heroImageAlt: "Команда Bali Zero",
+      },
+      services: {
+        title: "Честные цены. Без сюрпризов.",
+        subtitle:
+          "Визы, компании, налоги, недвижимость. Прозрачно и проверяемо.",
+        heroImageAlt: "Услуги Bali Zero",
+      },
+      impact: {
+        title: "Единственное AI-first агентство в Индонезии.",
+        subtitle: "Конкуренты сокращаются. Мы растём.",
+        heroImageAlt: "Влияние Bali Zero",
+      },
+      technology: {
+        title: "Zantara: ваш советник 24/7.",
+        subtitle:
+          "Единственный AI-ассистент в сфере юридических и иммиграционных услуг Индонезии.",
+        heroImageAlt: "Технологии Zantara",
+      },
+      contact: {
+        title: "Первый шаг прост.",
+        subtitle:
+          "Одно сообщение. Один звонок. Ваше будущее в Индонезии начинается здесь.",
+        heroImageAlt: "Контакты Bali Zero",
+      },
+    },
+    viewAllServices: "Все услуги на balizero.com/services",
+    askZantara: "Спросить Zantara",
+    contactViaWhatsApp: "Связаться в WhatsApp",
+    contactMemberPrompt: "Привет, я хотел(а) бы поговорить с {name} из команды Bali Zero",
     coverTagline: "Bali Zero — AI-first эксперты в Индонезии",
     coverSubtitle:
       "Ваш путеводитель по бизнесу на Бали, основанный на 20-летнем опыте.",
@@ -464,12 +666,12 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Пока конкуренты теряют персонал (−8% до −23% в год), Bali Zero растёт. Разница? Мы единственные с AI-стеком в продакшне.",
     headcountYoY: "Изменение штата г/г",
     techBody:
-      "Zantara — наш AI-ассистент — работает на 4 каналах одновременно, основан на графе знаний из 56 000 узлов.",
+      "Zantara — наш AI-ассистент — работает на 4 каналах одновременно, основан на графе знаний из 56 000 узлов и 1 559 операционных кодов KBLI 2025 (9 612 с учётом всей многоуровневой иерархии и исторических сопоставлений).",
     techStats: [
       { n: "56К", l: "Узлов в графе знаний" },
       { n: "93К", l: "Индексированных документов" },
       { n: "4", l: "Активных AI-каналов" },
-      { n: "9 612", l: "Кодов KBLI 2025" },
+      { n: "1 559", l: "Кодов KBLI 2025 (5 цифр)" },
       { n: "<2с", l: "Среднее время ответа" },
       { n: "8/10", l: "Оценка качества RAG" },
     ],
@@ -477,7 +679,7 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "Готовы открыть бизнес на Бали? Наша команда доступна в WhatsApp каждый день.",
     contactCta:
       "Привет, я нашёл вас через Brand Book и хотел бы узнать больше.",
-    copyright: "© 2025 Bali Zero · PT Bali Zero Investama",
+    copyright: CORPORATE_COPYRIGHT,
     askOnWhatsApp: "Написать в WhatsApp",
     mostPopular: "Самый популярный",
     forCompanies: "Для компаний",
@@ -501,6 +703,47 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
   },
   zh: {
     chapters: ["封面", "宣言", "起源", "团队", "服务", "影响", "技术", "联系"],
+    chapterCopy: {
+      manifesto: {
+        title: "5,000位客户。6年历程。始于2006年的传承。",
+        subtitle: "从 CV Bayu Santero 到 Bali Zero —— 二十年历史为您服务。",
+        heroImageAlt: "Bali Zero 宣言",
+      },
+      origin: {
+        title: "改变一切的相遇。",
+        subtitle: "2020年。国际视野与14年巴厘岛本地经验的结合。",
+        heroImageAlt: "Bali Zero 起源",
+      },
+      team: {
+        title: "22位专家。一个目标。",
+        subtitle: "本地与国际专业团队，致力于您在印度尼西亚的成功。",
+        heroImageAlt: "Bali Zero 团队",
+      },
+      services: {
+        title: "透明定价。绝无隐藏费用。",
+        subtitle: "签证、公司、税务、房产。一切公开透明，有据可查。",
+        heroImageAlt: "Bali Zero 服务",
+      },
+      impact: {
+        title: "印度尼西亚唯一AI先行机构。",
+        subtitle: "竞争对手收缩，我们持续增长。",
+        heroImageAlt: "Bali Zero 影响力",
+      },
+      technology: {
+        title: "Zantara：您的24/7全天候顾问。",
+        subtitle: "印度尼西亚法律与移民服务领域唯一的AI助手。",
+        heroImageAlt: "Zantara 技术",
+      },
+      contact: {
+        title: "迈出第一步很简单。",
+        subtitle: "一条消息，一通电话，开启您在印度尼西亚的未来。",
+        heroImageAlt: "联系 Bali Zero",
+      },
+    },
+    viewAllServices: "在 balizero.com/services 查看全部服务",
+    askZantara: "咨询 Zantara",
+    contactViaWhatsApp: "通过 WhatsApp 联系",
+    contactMemberPrompt: "您好，我想与 Bali Zero 团队的 {name} 沟通",
     coverTagline: "Bali Zero — 印度尼西亚AI先行专家",
     coverSubtitle: "您的巴厘岛商业指南，建立在20年专业经验之上。",
     scrollDown: "滚动探索",
@@ -516,19 +759,19 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       "当竞争对手失去员工（每年-8%至-23%）时，Bali Zero在增长。原因是什么？我们是唯一在生产中拥有AI技术栈的公司。",
     headcountYoY: "年度人员变化",
     techBody:
-      "Zantara——我们的AI助手——同时在4个频道上运行，基于拥有56,000个节点的知识图谱。没有幻觉，只有引用。",
+      "Zantara——我们的AI助手——同时在4个频道上运行，基于拥有56,000个节点的知识图谱与1,559个5位KBLI 2025运营代码（含完整多级架构与历史映射共9,612条）。没有幻觉，只有引用。",
     techStats: [
       { n: "5.6万", l: "知识图谱节点" },
       { n: "9.3万", l: "已索引文档" },
       { n: "4", l: "活跃AI频道" },
-      { n: "9,612", l: "KBLI 2025代码" },
+      { n: "1,559", l: "KBLI 2025 5位代码" },
       { n: "<2秒", l: "平均响应时间" },
       { n: "8/10", l: "RAG质量评分" },
     ],
     contactBody:
       "准备好在巴厘岛建立您的业务了吗？我们的团队每天在WhatsApp上为您服务。",
     contactCta: "您好，我通过品牌手册找到了您，想了解更多信息。",
-    copyright: "© 2025 Bali Zero · PT Bali Zero Investama",
+    copyright: CORPORATE_COPYRIGHT,
     askOnWhatsApp: "在WhatsApp上咨询",
     mostPopular: "最受欢迎",
     forCompanies: "面向公司",

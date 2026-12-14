@@ -4,7 +4,6 @@ import {
   CRITICAL_PALETTE,
   NEW_PALETTE,
   UPDATED_PALETTE,
-  NEUTRAL_PALETTE,
 } from "./article-palette";
 
 describe("getArticlePalette (P1.5 state-driven accent)", () => {
@@ -33,11 +32,14 @@ describe("getArticlePalette (P1.5 state-driven accent)", () => {
     ).toBe(UPDATED_PALETTE);
   });
 
-  it("falls back to the neutral brand palette for unknown states", () => {
+  it("reads scraper_auto and any non-UPDATED value as NEW", () => {
+    // The scraper writes detection_type "scraper_auto"; only an exact
+    // "UPDATED" is an update, everything else is new (detectionKind).
+    expect(getArticlePalette({ detection_type: "scraper_auto" })).toBe(
+      NEW_PALETTE,
+    );
     expect(
-      getArticlePalette({
-        detection_type: "UNKNOWN" as unknown as "NEW",
-      }),
-    ).toBe(NEUTRAL_PALETTE);
+      getArticlePalette({ detection_type: "UNKNOWN" as unknown as "NEW" }),
+    ).toBe(NEW_PALETTE);
   });
 });

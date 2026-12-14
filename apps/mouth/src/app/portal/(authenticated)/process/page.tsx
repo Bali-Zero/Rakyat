@@ -14,6 +14,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  PlayCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
@@ -49,6 +50,15 @@ const FileUploadField = dynamic(
 const ProcessStepper = dynamic(
   () =>
     import("@/components/portal").then((m) => ({ default: m.ProcessStepper })),
+  { ssr: false },
+);
+
+// Lazy: PortalVideoGuideDrawer only fetches on user click
+const PortalVideoGuideDrawer = dynamic(
+  () =>
+    import("@/components/portal/PortalVideoGuideDrawer").then((m) => ({
+      default: m.PortalVideoGuideDrawer,
+    })),
   { ssr: false },
 );
 import { usePortalProcessTimeline } from "@/hooks/usePortalProcessTimeline";
@@ -854,6 +864,7 @@ export default function PortalProcessPage() {
     position: number;
     total: number;
   } | null>(null);
+  const [guidesOpen, setGuidesOpen] = useState(false);
 
   // Load profile and documents — stable reference, no toast dependency in deps
   const loadData = useCallback(
@@ -1057,20 +1068,32 @@ export default function PortalProcessPage() {
       {/* Header — Day masthead (GARUDA Day Edition): copper rule + Cormorant
           serif headline per concept (--font-serif, wired on <html>); Inter
           everywhere else. */}
-      <section>
-        <div
-          aria-hidden="true"
-          className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
-        />
-        <h1
-          className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
-          style={{ fontFamily: "var(--font-serif)" }}
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div
+            aria-hidden="true"
+            className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
+          />
+          <h1
+            className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
+            style={{ fontFamily: "var(--font-serif)" }}
+          >
+            My Processes
+          </h1>
+          <p className="text-sm mt-1" style={{ color: "var(--tx-secondary)" }}>
+            Track your active processes and upload required documents
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setGuidesOpen(true)}
+          className="self-start sm:self-auto"
         >
-          My Processes
-        </h1>
-        <p className="text-sm mt-1" style={{ color: "var(--tx-secondary)" }}>
-          Track your active processes and upload required documents
-        </p>
+          <PlayCircle className="w-4 h-4 mr-2" />
+          Video guides
+        </Button>
       </section>
 
       {/* Stats Cards */}
@@ -1209,6 +1232,12 @@ export default function PortalProcessPage() {
         isUploading={isUploading}
         flowPosition={uploadFlow?.position}
         flowTotal={uploadFlow?.total}
+      />
+
+      {/* Video Guides Drawer */}
+      <PortalVideoGuideDrawer
+        open={guidesOpen}
+        onOpenChange={setGuidesOpen}
       />
     </div>
   );

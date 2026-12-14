@@ -431,6 +431,7 @@ describe("Add bonus", () => {
       reason: "Closing the annual file",
       practice_type_code: "tax_fake_report",
       awarded_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      client_request_id: expect.any(String),
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(hrApiMock.listBonuses.mock.calls.length).toBe(calls + 1);
@@ -448,6 +449,103 @@ describe("Add bonus", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add bonus" }));
     await waitFor(() => expect(hrApiMock.createManualBonus).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("Add bonus idempotency key", () => {
+  let nextId = 0;
+  let uuidSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    nextId = 0;
+    uuidSpy = vi
+      .spyOn(crypto, "randomUUID")
+      .mockImplementation(
+        () => `uuid-${++nextId}` as ReturnType<typeof crypto.randomUUID>,
+      );
+  });
+  afterEach(() => uuidSpy.mockRestore());
+
+  async function fillAndSubmit(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: HTMLElement,
+    amount: string,
+  ) {
+    await user.selectOptions(within(dialog).getByLabelText("Person"), "1");
+    await user.type(within(dialog).getByLabelText("Amount (IDR)"), amount);
+    await user.type(within(dialog).getByLabelText(/Reason/), "Late extra");
+    await user.click(within(dialog).getByRole("button", { name: "Add bonus" }));
+    await waitFor(() => expect(hrApiMock.createManualBonus).toHaveBeenCalled());
+  }
+
+  const sentIds = () =>
+    hrApiMock.createManualBonus.mock.calls.map(
+      (call) => (call[0] as { client_request_id?: string }).client_request_id,
+    );
+
+  it("a retry of an unconfirmed submit sends the SAME client_request_id", async () => {
+    hrApiMock.createManualBonus
+      .mockRejectedValueOnce(new Error("Request failed"))
+      .mockResolvedValue({ success: true, bonus: { id: 99 } });
+    const user = userEvent.setup();
+    render(<BonusesPage />);
+    await user.click(await screen.findByRole("button", { name: "Add bonus" }));
+    const dialog = await screen.findByRole("dialog");
+    await fillAndSubmit(user, dialog, "1000");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    // The draft is intact; pressing Add bonus again resends the same payload.
+    await user.click(within(dialog).getByRole("button", { name: "Add bonus" }));
+    await waitFor(() =>
+      expect(hrApiMock.createManualBonus).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = sentIds();
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("editing the amount between the two sends a DIFFERENT client_request_id", async () => {
+    hrApiMock.createManualBonus
+      .mockRejectedValueOnce(new Error("Request failed"))
+      .mockResolvedValue({ success: true, bonus: { id: 99 } });
+    const user = userEvent.setup();
+    render(<BonusesPage />);
+    await user.click(await screen.findByRole("button", { name: "Add bonus" }));
+    const dialog = await screen.findByRole("dialog");
+    await fillAndSubmit(user, dialog, "1000");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const amount = within(dialog).getByLabelText("Amount (IDR)");
+    await user.clear(amount);
+    await user.type(amount, "2000");
+    await user.click(within(dialog).getByRole("button", { name: "Add bonus" }));
+    await waitFor(() =>
+      expect(hrApiMock.createManualBonus).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = sentIds();
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+  });
+
+  it("a new bonus after a success gets a new client_request_id", async () => {
+    hrApiMock.createManualBonus.mockResolvedValue({
+      success: true,
+      bonus: { id: 99 },
+    });
+    const user = userEvent.setup();
+    render(<BonusesPage />);
+    await user.click(await screen.findByRole("button", { name: "Add bonus" }));
+    await fillAndSubmit(user, await screen.findByRole("dialog"), "1000");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Add bonus" }));
+    await fillAndSubmit(user, await screen.findByRole("dialog"), "1000");
+    await waitFor(() =>
+      expect(hrApiMock.createManualBonus).toHaveBeenCalledTimes(2),
+    );
+    const [first, second] = sentIds();
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
   });
 });
 

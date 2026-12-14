@@ -142,8 +142,9 @@ export function DuxCommandDeckPanel({
               className="h-full transition-all"
               style={{
                 width: `${Math.min(100, Math.max(0, pct))}%`,
-                backgroundColor:
-                  pct >= gatePct ? "var(--state-success)" : "var(--state-info)",
+                backgroundColor: scorecard.threshold_met
+                  ? "var(--state-success)"
+                  : "var(--state-info)",
               }}
             />
           </div>

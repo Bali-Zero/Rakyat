@@ -28,10 +28,11 @@ import csv
 import dataclasses
 import io
 import logging
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -39,6 +40,7 @@ from pydantic import BaseModel, EmailStr, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.services.crm.partners.commission_engine import CommissionEngine
+from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.partners.service import (
     INTERNAL_ROLES_ALWAYS_ALLOWED as _SERVICE_INTERNAL_ROLES,
 )
@@ -248,6 +250,49 @@ def _is_partner_role(user: dict[str, Any]) -> bool:
     """True if the user is logged in as a partner (not internal team)."""
     role = (user.get("role") or "").strip().lower()
     return role == "partner"
+
+
+# Partner-facing projections (FIX-1212 be-crm-h50/h73): a partner reads its own
+# rows, never the staff-side columns. These are ALLOW-LISTS: a column added to
+# the dataclass later stays hidden until it is listed here on purpose.
+_PARTNER_COMMISSION_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "entry_type",
+    "status",
+    "base_amount_idr",
+    "gross_amount_idr",
+    "withholding_amount_idr",
+    "net_amount_idr",
+    "accrued_at",
+    "approved_at",
+    "paid_at",
+    "paid_via",
+    "receipt_type",
+    "created_at",
+)
+_PARTNER_REFERRAL_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "share_percent",
+    "referred_at",
+)
+
+
+def _row_dict(row: Any) -> dict[str, Any]:
+    return dataclasses.asdict(row) if dataclasses.is_dataclass(row) else dict(row)
+
+
+def _partner_safe_commission(row: Any) -> dict[str, Any]:
+    """The commission columns a partner may see (no staff ids, reasons or keys)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_COMMISSION_FIELDS}
+
+
+def _partner_safe_referral(row: Any) -> dict[str, Any]:
+    """The referral columns a partner may see (no notes, staff id or practice id)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_REFERRAL_FIELDS}
 
 
 def _require_admin(user: dict[str, Any]) -> None:
@@ -534,9 +579,7 @@ async def me_commissions(
             raise HTTPException(status_code=403, detail="no partner profile linked to this user")
         svc = PartnersService(conn)
         commissions = await svc.repo.list_commissions_for_partner(row["partner_id"])
-        payloads = [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        payloads = [_partner_safe_commission(c) for c in commissions]
         for payload in payloads:
             # asyncpg returns NUMERIC columns as Decimal. Without an explicit
             # response model FastAPI serializes those values as strings, which
@@ -552,6 +595,26 @@ async def me_commissions(
         return payloads
 
 
+_EXPORT_TZ = ZoneInfo("Asia/Makassar")  # WITA, as the other CRM business-date code
+
+
+def _parse_export_bound(value: str, *, end_of_day: bool) -> datetime:
+    """Parse a finance-export bound into an aware datetime.
+
+    Naive datetimes and date-only values are read in WITA. The SQL upper bound is
+    exclusive (`<`), so a date-only upper bound becomes the NEXT day's start and
+    covers its whole day; a date-only lower bound is that day's start.
+    """
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.fromisoformat(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=_EXPORT_TZ)
+    if end_of_day:
+        day += timedelta(days=1)
+    return datetime.combine(day, time.min, tzinfo=_EXPORT_TZ)
+
+
 @router.get("/finance/export")
 async def finance_export(
     from_: str = Query(..., alias="from"),
@@ -562,12 +625,15 @@ async def finance_export(
     """Finance CSV export. Admin + finance permission required."""
     _require_admin(user)
     _require_finance(user)
-    # Validate ISO format before hitting SQL — bad input → 400 not 500
+    # Parse into aware datetimes (asyncpg rejects str for timestamptz).
+    # Bad input → 400 not 500; from later than to → 422.
     try:
-        datetime.fromisoformat(from_)
-        datetime.fromisoformat(to)
+        start = _parse_export_bound(from_, end_of_day=False)
+        end = _parse_export_bound(to, end_of_day=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"invalid date format (expected ISO): {e}")
+    if start > end:
+        raise HTTPException(status_code=422, detail="'from' must not be later than 'to'")
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
@@ -582,8 +648,8 @@ async def finance_export(
                   AND pc.created_at <  $2::timestamptz
                 ORDER BY pc.created_at ASC
                 """,
-                from_,
-                to,
+                start,
+                end,
             )
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -821,7 +887,9 @@ async def list_referrals(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         refs = await svc.repo.list_referrals_for_partner(partner_id)
-        return [dataclasses.asdict(r) if dataclasses.is_dataclass(r) else dict(r) for r in refs]
+        if _is_partner_role(user):
+            return [_partner_safe_referral(r) for r in refs]
+        return [_row_dict(r) for r in refs]
 
 
 @router.post("/{partner_id}/referrals", status_code=status.HTTP_201_CREATED)
@@ -967,9 +1035,9 @@ async def list_commissions(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         commissions = await svc.repo.list_commissions_for_partner(partner_id)
-        return [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        if _is_partner_role(user):
+            return [_partner_safe_commission(c) for c in commissions]
+        return [_row_dict(c) for c in commissions]
 
 
 @router.get("/{partner_id}/audit-log")
@@ -1083,13 +1151,45 @@ async def flush_email_outbox(
     _require_finance(user)
     try:
         async with pool.acquire() as conn:
-            from backend.services.crm.partners.emails import flush_outbox
+            from backend.services.crm.partners.emails import (
+                MailNotConfiguredError,
+                flush_outbox,
+            )
 
-            return await flush_outbox(conn, limit=limit)
+            try:
+                return await flush_outbox(conn, limit=limit)
+            except MailNotConfiguredError:
+                logger.error("flush_email_outbox: mail endpoint is not configured")
+                raise HTTPException(status_code=503, detail="mail sending is not configured")
     except HTTPException:
         raise
     except Exception:
         logger.exception("flush_email_outbox failed")
+        raise HTTPException(status_code=500, detail="internal error")
+
+
+@router.post("/outbox/{outbox_id}/requeue")
+async def requeue_email_outbox(
+    outbox_id: UUID,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """Put one dead-lettered (failed_dlq) outbox row back in the queue. Admin + finance only.
+
+    Returns {'requeued': True}; 404 when no such failed_dlq row exists.
+    """
+    _require_admin(user)
+    _require_finance(user)
+    try:
+        async with pool.acquire() as conn:
+            if not await PartnersRepository(conn).requeue_failed_outbox(outbox_id):
+                raise HTTPException(status_code=404, detail="no dead-lettered outbox row")
+        logger.info("requeue_email_outbox: requeued outbox %s", outbox_id)
+        return {"requeued": True}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("requeue_email_outbox failed")
         raise HTTPException(status_code=500, detail="internal error")
 
 

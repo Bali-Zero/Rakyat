@@ -119,4 +119,40 @@ describe("ArticleClient R19 skin guard", () => {
     );
     assertNoForbiddenClasses(html);
   });
+
+  it("replaces AI Generated label with Drafted with Zantara Research and Last verified without Exa leaks", () => {
+    const html = renderToString(
+      <ArticleClient
+        category="business"
+        slug="pt-pma-guide"
+        initialArticle={article({
+          author: {
+            id: "exa",
+            name: "Exa: taxindo.co.id",
+            avatar: "/static/zantara-avatar.png",
+            role: "External",
+            isAI: false,
+          },
+          reviewedBy: undefined,
+        })}
+      />,
+    );
+    expect(html).not.toContain("AI Generated");
+    expect(html).not.toContain("Exa:");
+    expect(html).toContain("Drafted with Zantara Research");
+    expect(html).toContain("Last verified:");
+    expect(html).toContain("Bali Zero Editorial");
+    expect(html).not.toContain("Reviewed by");
+  });
+
+  it("renders Reviewed by only when reviewedBy is explicitly populated", () => {
+    const html = renderToString(
+      <ArticleClient
+        category="business"
+        slug="pt-pma-guide"
+        initialArticle={article({ reviewedBy: "Zero" })}
+      />,
+    );
+    expect(html).toContain("Reviewed by Zero");
+  });
 });

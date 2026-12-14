@@ -99,6 +99,19 @@ interface ProposalSummary {
   created_at: string;
 }
 
+interface QueuePage {
+  items: ProposalSummary[];
+  total: number;
+}
+
+/** First page size; the backend accepts a limit of up to 200. */
+const QUEUE_PAGE = 50;
+
+function queueUrl(limit: number, offset: number): string {
+  const base = `/api/intake/review/queue?status=review_pending&limit=${limit}`;
+  return limit === QUEUE_PAGE ? base : `${base}&offset=${offset}`;
+}
+
 interface OcrPage {
   page_number: number;
   text: string;
@@ -401,6 +414,12 @@ export default function ReviewPage() {
     return viewerIsAdmin; // NULL received_by rows are admin-only by contract
   }
   const [items, setItems] = useState<ProposalSummary[]>([]);
+  // Rows the server holds past the loaded ones (0 = the whole queue is here).
+  const [notLoaded, setNotLoaded] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  // Bumped by every full load: a late "Load more" of an older one is dropped.
+  const queueLoadRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -475,30 +494,74 @@ export default function ReviewPage() {
   );
   const [queueSearch, setQueueSearch] = useState("");
 
+  // Identity boundary, not a cosmetic choice: a failed reload (401/403, or an
+  // account switch) must never leave a PREVIOUS viewer's rows on screen under
+  // a fresh "N documents are waiting for your decision" heading with copper
+  // pills painted for someone else.
+  const failQueue = useCallback((e: unknown, action: string) => {
+    logger.error(
+      "review queue load failed",
+      { component: "ReviewPage", action },
+      e instanceof Error ? e : new Error(String(e)),
+    );
+    setItems([]);
+    setNotLoaded(0);
+    setError("Could not load the review queue.");
+  }, []);
+
   const loadQueue = useCallback(async () => {
+    queueLoadRef.current += 1;
     setLoading(true);
     setError(null);
+    setMoreError(null);
     try {
-      const res = await api.get<{ items: ProposalSummary[] }>(
-        "/api/intake/review/queue?status=review_pending&limit=50",
-      );
-      setItems(res.items ?? []);
+      const res = await api.get<QueuePage>(queueUrl(QUEUE_PAGE, 0));
+      const page = res.items ?? [];
+      setItems(page);
+      setNotLoaded(Math.max(0, (res.total ?? page.length) - page.length));
     } catch (e) {
-      logger.error(
-        "review queue load failed",
-        { component: "ReviewPage", action: "loadQueue" },
-        e instanceof Error ? e : new Error(String(e)),
-      );
-      // Identity boundary, not a cosmetic choice: a failed reload (401/403,
-      // or an account switch) must never leave a PREVIOUS viewer's rows
-      // on screen under a fresh "N documents are waiting for your
-      // decision" heading with copper pills painted for someone else.
-      setItems([]);
-      setError("Could not load the review queue.");
+      failQueue(e, "loadQueue");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [failQueue]);
+
+  // The server pages by offset, oldest first, and rows decided elsewhere move
+  // later ones towards the front. Each next page therefore overlaps the loaded
+  // rows by one page and is deduplicated by id.
+  const loadMore = useCallback(async () => {
+    const load = queueLoadRef.current;
+    const offset = Math.max(0, items.length - QUEUE_PAGE);
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const res = await api.get<QueuePage>(queueUrl(QUEUE_PAGE * 2, offset));
+      if (load !== queueLoadRef.current) return;
+      const page = res.items ?? [];
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.proposal_id));
+        return [...prev, ...page.filter((p) => !seen.has(p.proposal_id))];
+      });
+      setNotLoaded(Math.max(0, res.total - offset - page.length));
+    } catch (e) {
+      if (load !== queueLoadRef.current) return;
+      if (
+        e instanceof ApiError &&
+        (e.statusCode === 401 || e.statusCode === 403)
+      ) {
+        failQueue(e, "loadMore");
+      } else {
+        setMoreError("Could not load more documents.");
+        logger.warn("review queue next page failed", {
+          component: "ReviewPage",
+          action: "loadMore",
+          metadata: { error: String(e) },
+        });
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [items.length, failQueue]);
 
   useEffect(() => {
     void loadQueue();
@@ -1215,15 +1278,24 @@ export default function ReviewPage() {
   // the page itself marked "Another operator". A masthead that claims
   // ownership the rows deny is the same defect as copper-from-status, one
   // typographic level up.
+  //
+  // With rows still unloaded, the whole total is claimed as "yours" only for a
+  // non-admin (the server scopes that queue to their own chats).
+  const total = items.length + notLoaded;
+  const allYours = yoursCount === items.length;
   const queueSubtitle = loading
     ? undefined
-    : items.length === 0
+    : total === 0
       ? "Nothing is waiting for you."
       : yoursCount === 0
-        ? `Nothing here is yours to decide — ${items.length} in the queue.`
-        : yoursCount === items.length
-          ? `${yoursCount} document${yoursCount === 1 ? "" : "s"} ${yoursCount === 1 ? "is" : "are"} waiting for your decision.`
-          : `${yoursCount} of ${items.length} documents ${yoursCount === 1 ? "is" : "are"} waiting for your decision.`;
+        ? notLoaded > 0
+          ? `Nothing in the ${items.length} shown is yours to decide — ${total} in the queue.`
+          : `Nothing here is yours to decide — ${total} in the queue.`
+        : allYours && (notLoaded === 0 || !viewerIsAdmin)
+          ? `${total} document${total === 1 ? "" : "s"} ${total === 1 ? "is" : "are"} waiting for your decision.`
+          : notLoaded > 0
+            ? `${yoursCount} of the ${items.length} shown ${yoursCount === 1 ? "is" : "are"} waiting for your decision — ${total} in the queue.`
+            : `${yoursCount} of ${total} documents ${yoursCount === 1 ? "is" : "are"} waiting for your decision.`;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -1268,13 +1340,13 @@ export default function ReviewPage() {
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>
-      ) : !error && items.length === 0 ? (
+      ) : !error && total === 0 ? (
         <EmptyState>Nothing is waiting for you.</EmptyState>
       ) : (
         <>
           <DeskStrip
             count={queueItems.length}
-            countLabel={`${queueItems.length} in the queue`}
+            countLabel={`${queueItems.length} ${notLoaded > 0 ? "shown" : "in the queue"}`}
             filters={
               // DeskStrip clips its filter group with overflow-hidden and lets
               // `right` keep its width, so at 390 the render showed ONLY "All"
@@ -1469,6 +1541,33 @@ export default function ReviewPage() {
           </HairlineGrid>
           {queueItems.length === 0 && (
             <EmptyState>No document matches this filter.</EmptyState>
+          )}
+          {notLoaded > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <span
+                className="text-[12px] text-[var(--tx-secondary)]"
+                style={TABULAR}
+              >
+                Showing {items.length} of {total}
+              </span>
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+                className={cn(
+                  "min-h-11 rounded-md border border-[var(--bz-border)] px-3 text-[12px] font-[650] text-[var(--tx-pure)]",
+                  "hover:bg-[var(--bz-card-hover)] disabled:opacity-60",
+                  FOCUS,
+                )}
+              >
+                Load more
+              </button>
+              {moreError && (
+                <DeskNotice tone="warn" role="alert">
+                  {moreError}
+                </DeskNotice>
+              )}
+            </div>
           )}
         </>
       )}

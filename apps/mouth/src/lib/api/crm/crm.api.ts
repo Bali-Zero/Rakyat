@@ -893,13 +893,16 @@ export class CrmApi {
   async updateDocument(
     clientId: number,
     docId: number,
-    updates: Partial<
-      DocumentCreate & {
-        status: string;
-        is_archived: boolean;
-        client_visible: boolean;
-      }
-    >,
+    updates: Omit<
+      Partial<
+        DocumentCreate & {
+          status: string;
+          is_archived: boolean;
+          client_visible: boolean;
+        }
+      >,
+      "expiry_date"
+    > & { expiry_date?: string | null },
   ): Promise<{ success: boolean }> {
     return this.client.request<{ success: boolean }>(
       `/api/crm/clients/${clientId}/documents/${docId}`,

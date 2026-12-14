@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 async function ready(
-  props: { onCancel?: () => void } = {},
+  props: { onCancel?: () => void; onDone?: (day: string) => void } = {},
   companyName = "BNK",
   invoiceText: RegExp = /INV-1/,
 ) {
@@ -884,7 +884,8 @@ describe("CashReceiptForm", () => {
   });
 
   it("asks the day the cash was received and reads it back in words", async () => {
-    await ready();
+    const onDone = vi.fn();
+    await ready({ onDone });
     const day = screen.getByLabelText("Date received") as HTMLInputElement;
     expect(screen.queryByLabelText("Effective date")).toBeNull();
     fireEvent.change(day, { target: { value: "2026-11-30" } });
@@ -905,6 +906,9 @@ describe("CashReceiptForm", () => {
       movement_date: "2026-11-30",
       amount_idr: 100,
     });
+    // the page is told the day that was saved, as the form's own date
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(onDone).toHaveBeenCalledWith("2026-11-30");
   });
 
   it("Cancel leaves with nothing sent, before and after an invoice is chosen", async () => {

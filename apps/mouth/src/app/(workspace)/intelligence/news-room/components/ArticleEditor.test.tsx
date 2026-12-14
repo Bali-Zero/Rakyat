@@ -113,15 +113,44 @@ describe("ArticleEditor", () => {
 
   it("sends only a changed category", async () => {
     renderEditor();
-    await userEvent.selectOptions(screen.getByRole("combobox"), "visa");
+    await userEvent.selectOptions(screen.getByRole("combobox"), "tax");
 
     await save();
 
     await waitFor(() =>
       expect(intelligenceApi.editItem).toHaveBeenCalledWith("news", item.id, {
-        category: "visa",
+        category: "tax",
       }),
     );
+  });
+
+  it("does not offer the singular 'visa' category option", () => {
+    renderEditor();
+
+    const values = screen
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+
+    expect(values).toEqual([
+      "visas",
+      "property",
+      "business",
+      "news",
+      "tax",
+      "living",
+    ]);
+  });
+
+  it("keeps a legacy category displayed and selectable without rewriting it", async () => {
+    const { onOpenChange } = renderEditor({ category: "visa" });
+
+    const combobox = screen.getByRole("combobox") as HTMLSelectElement;
+    expect(combobox.value).toBe("visa");
+
+    await save();
+
+    expect(intelligenceApi.editItem).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("closes without requesting or saving when nothing changed", async () => {

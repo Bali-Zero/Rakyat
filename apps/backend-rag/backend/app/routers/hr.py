@@ -12,6 +12,7 @@ import logging
 import re
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response
@@ -46,6 +47,7 @@ from backend.app.services.hr.hr_overview_compose import (
 )
 from backend.app.services.hr.hr_overview_models import MyHrOverview
 from backend.app.services.hr.hr_service import (
+    BonusClientRequestReuseError,
     BonusPeriodLockedError,
     BonusRunRefusedError,
     HRCardError,
@@ -106,6 +108,9 @@ class ManualBonusCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
     practice_type_code: str | None = Field(default=None, max_length=50)
     awarded_on: date | None = None
+    # Idempotency key of one submit attempt (migration 480): a retry of the same
+    # payload reuses it and cannot duplicate the bonus. Old clients omit it.
+    client_request_id: UUID | None = None
 
     @model_validator(mode="after")
     def reason_has_text(self) -> ManualBonusCreate:
@@ -724,7 +729,10 @@ async def create_manual_bonus(
             practice_type_code=data.practice_type_code,
             awarded_on=data.awarded_on or business_today(),
             created_by=(current_user.get("email") or "").lower(),
+            client_request_id=data.client_request_id,
         )
+    except BonusClientRequestReuseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except BonusPeriodLockedError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except OffPayrollError:

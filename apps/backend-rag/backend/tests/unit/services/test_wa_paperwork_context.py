@@ -164,3 +164,31 @@ def test_no_reaching_through_interruption():
         HISTORY + [{"role": "assistant", "content": "manual"}],
     ):
         assert dialogue.resolve_turn(FOLLOW, h) == (None, FOLLOW)
+
+
+@pytest.mark.parametrize(
+    "transition",
+    [
+        "Ora parliamo della patente.",
+        "Adesso parliamo di locazioni.",
+        "Cambio argomento.",
+        "Let's move on to the lease.",
+        "Switch to the other question.",
+        "Ganti topik ke sewa rumah.",
+        "Beralih ke pertanyaan lain.",
+    ],
+)
+def test_explicit_shift_ends_role_context_even_after_an_employer_list(transition):
+    answer = "Per il KITAS di lavoro servono foto. All'azienda servono invece RPTKA e NIB. "
+    for prefix in (ANSWER, answer):
+        h = _pair(OPEN, prefix + " Detail." * 40 + " " + transition)
+        assert dialogue.resolve_turn(FOLLOW, h) == (None, FOLLOW)
+
+
+@pytest.mark.parametrize(
+    "documents", ["RPTKA e NIB", "il NIB e la pratica RPTKA", "i documenti RPTKA e OSS"]
+)
+def test_contrast_between_parties_is_not_a_service_switch(documents):
+    answer = f"Per il KITAS servono foto. All'azienda servono invece {documents}."
+    _, question = dialogue.resolve_turn(FOLLOW, _pair(OPEN, answer))
+    assert "datore di lavoro" in question

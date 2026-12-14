@@ -81,7 +81,7 @@ export const TEAM_ROSTER: RosterMember[] = [
   {
     slug: "ruslana",
     name: "Ruslana",
-    role: "Board Member",
+    role: "Board Member & Special Advisory",
     dept: "leadership",
     email: "ruslana@balizero.com",
     photo: "/static/team/ruslana-2026-11.jpg",

@@ -106,12 +106,13 @@ async def test_pricing_read_by_the_synthesis_with_no_figure_is_not_an_outage() -
 async def test_partial_data_with_one_failed_source_is_unchanged() -> None:
     sources = {
         "kbli": _failed("kbli"),
-        "legal": {"collection": "legal", "results": [CHUNK], "result_count": 1, "success": True},
+        PRICING: {"collection": PRICING, "results": [CHUNK], "result_count": 1, "success": True},
     }
-    # The direct search also reports an error: items were extracted, so no raise.
+    # The synthesis already carried the price list, so the direct search is skipped.
     service = _service(sources, SEARCH_ERROR)
     result = await service.calculate_pricing("Contoh scenario")
 
+    service.search.search.assert_not_awaited()
     assert result.total_setup_cost == 5_000_000
     assert len(result.cost_items) == 1
     assert result.key_assumptions == [
@@ -121,6 +122,22 @@ async def test_partial_data_with_one_failed_source_is_unchanged() -> None:
         "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
     ]
     assert result.confidence == pytest.approx(0.5 * 0.4 + (1 / 10) * 0.3 + (1 / 6) * 0.3)
+
+
+@pytest.mark.asyncio
+async def test_partial_failure_with_a_failed_direct_search_is_an_outage() -> None:
+    # The synthesis did not carry the price list, so the DIRECT SEARCH runs and answers
+    # SEARCH_ERROR. An unrelated source failed and another one read a figure, but that
+    # figure is not official: the price list was not read, so it is an outage.
+    sources = {
+        "kbli": _failed("kbli"),
+        "legal": {"collection": "legal", "results": [CHUNK], "result_count": 1, "success": True},
+    }
+    service = _service(sources, SEARCH_ERROR)
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
+
+    service.search.search.assert_awaited_once()
 
 
 LEGAL_CHUNK = {"id": "l1", "text": "Legal filing fee: Rp 5.000.000 one time."}
@@ -155,7 +172,9 @@ async def test_substituted_direct_search_extracts_nothing_and_is_an_outage() -> 
 
 
 @pytest.mark.asyncio
-async def test_substituted_direct_search_keeps_only_the_other_oracle_item() -> None:
+async def test_substituted_direct_search_leaves_a_non_official_item_uncounted() -> None:
+    # The only figure is from another collection (not the price list), and the direct
+    # search was substituted: nothing official was read, so it is an outage, not a quote.
     sources = {
         "legal": {
             "collection": "legal",
@@ -166,11 +185,8 @@ async def test_substituted_direct_search_keeps_only_the_other_oracle_item() -> N
     }
     answer = {"results": [LEGAL_CHUNK], "collection_substituted": True}
     service = _service(sources, answer)
-    result = await service.calculate_pricing("Contoh scenario")
-
-    assert [item.amount for item in result.cost_items] == [2_000_000]
-    assert {item.source_oracle for item in result.cost_items} == {"legal"}
-    assert result.total_setup_cost == 2_000_000
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
 
 
 @pytest.mark.asyncio
@@ -370,7 +386,7 @@ def test_level_three_still_reaches_the_service_and_answers_200(
     app: FastAPI, client: TestClient
 ) -> None:
     sources = {
-        "legal": {"collection": "legal", "results": [CHUNK], "result_count": 1, "success": True}
+        PRICING: {"collection": PRICING, "results": [CHUNK], "result_count": 1, "success": True}
     }
     app.state.cross_oracle_synthesis_service = MagicMock()
     app.state.cross_oracle_synthesis_service.synthesize = AsyncMock(

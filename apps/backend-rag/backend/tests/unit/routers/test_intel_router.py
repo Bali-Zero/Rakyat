@@ -224,6 +224,47 @@ class TestEditStagingItem:
         )
         assert response.status_code == 404
 
+    def test_edit_rejects_category_outside_editor_set(self, client, mock_services):
+        stored = {"title": "Old Title", "content": "Old Content", "category": "news"}
+        mock_services["staging"].load_staging_item.return_value = stored
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"category": "visa"},
+        )
+        assert response.status_code == 422
+        assert "visa" in response.json()["detail"]
+        mock_services["staging"].save_staging_item.assert_not_called()
+        assert stored["category"] == "news"
+
+    def test_edit_accepts_offered_category(self, client, mock_services):
+        mock_services["staging"].load_staging_item.return_value = {
+            "title": "Old Title",
+            "content": "Old Content",
+            "category": "news",
+        }
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"category": "visas"},
+        )
+        assert response.status_code == 200
+        assert response.json()["updated_fields"]["category"] == "visas"
+
+    def test_edit_without_category_keeps_stored_value(self, client, mock_services):
+        mock_services["staging"].load_staging_item.return_value = {
+            "title": "Old Title",
+            "content": "Old Content",
+            "category": "news",
+        }
+
+        response = client.put(
+            "/api/intel/staging/news/item1",
+            json={"title": "New Title", "category": None},
+        )
+        assert response.status_code == 200
+        assert "category" not in response.json()["updated_fields"]
+
 
 # ── upload_cover_image ──────────────────────────────────────────────────────
 
@@ -260,6 +301,115 @@ class TestUploadCoverImage:
             json={"cover_image_base64": "!!!not_base64!!!"},
         )
         assert response.status_code == 400
+
+
+# ── get_staging_cover_image ─────────────────────────────────────────────────
+
+_PNG = b"\x89PNG\r\n\x1a\n" + b"cover-bytes"
+
+
+def _stage_cover(mock_services, tmp_path, name="item1.png", reference="covers/item1.png"):
+    covers = tmp_path / "covers"
+    covers.mkdir(exist_ok=True)
+    if name:
+        (covers / name).write_bytes(_PNG)
+    mock_services["staging"].get_staging_dir.return_value = tmp_path
+    mock_services["staging"].load_staging_item.return_value = {
+        "title": "T",
+        "cover_image": reference,
+    }
+
+
+class TestGetStagingCoverImage:
+    def test_serves_bytes_with_safe_headers(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path)
+
+        response = client.get("/api/intel/staging/news/item1/cover")
+
+        assert response.status_code == 200
+        assert response.content == _PNG
+        assert response.headers["content-type"] == "image/png"
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["cache-control"] == "private"
+
+    def test_media_type_follows_the_item_extension(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path, "item1.jpg", "covers/item1.jpg")
+
+        response = client.get("/api/intel/staging/news/item1/cover")
+
+        assert response.headers["content-type"] == "image/jpeg"
+
+    def test_bad_item_id_is_400(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path)
+
+        response = client.get("/api/intel/staging/news/bad id!/cover")
+
+        assert response.status_code == 400
+
+    def test_unknown_type_is_400(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path)
+
+        assert client.get("/api/intel/staging/other/item1/cover").status_code == 400
+
+    @pytest.mark.parametrize("reference", ["covers/item1.svg", "covers/item1.py", "covers/item1"])
+    def test_disallowed_extension_is_400(self, client, mock_services, tmp_path, reference):
+        _stage_cover(mock_services, tmp_path, "item1.svg", reference)
+
+        response = client.get("/api/intel/staging/news/item1/cover")
+
+        assert response.status_code == 400
+
+    def test_missing_file_is_404(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path, name=None)
+
+        assert client.get("/api/intel/staging/news/item1/cover").status_code == 404
+
+    def test_item_without_cover_is_404(self, client, mock_services, tmp_path):
+        mock_services["staging"].get_staging_dir.return_value = tmp_path
+        mock_services["staging"].load_staging_item.return_value = {"title": "T"}
+
+        assert client.get("/api/intel/staging/news/item1/cover").status_code == 404
+
+    def test_missing_item_is_404(self, client, mock_services, tmp_path):
+        mock_services["staging"].get_staging_dir.return_value = tmp_path
+        mock_services["staging"].load_staging_item.return_value = None
+
+        assert client.get("/api/intel/staging/news/item1/cover").status_code == 404
+
+    def test_symlink_out_of_covers_dir_is_refused(self, client, mock_services, tmp_path):
+        outside = tmp_path / "secret.png"
+        outside.write_bytes(b"outside")
+        covers = tmp_path / "covers"
+        covers.mkdir()
+        (covers / "item1.png").symlink_to(outside)
+        mock_services["staging"].get_staging_dir.return_value = tmp_path
+        mock_services["staging"].load_staging_item.return_value = {
+            "cover_image": "covers/item1.png"
+        }
+
+        response = client.get("/api/intel/staging/news/item1/cover")
+
+        assert response.status_code == 404
+        assert b"outside" not in response.content
+
+    def test_traversal_item_id_never_reaches_the_disk(self, client, mock_services, tmp_path):
+        _stage_cover(mock_services, tmp_path)
+
+        response = client.get("/api/intel/staging/news/..%2Fitem1/cover")
+
+        assert response.status_code in (400, 404)
+        assert response.content != _PNG
+
+    def test_requires_a_session(self, mock_services, tmp_path):
+        from backend.app.routers.intel import router
+
+        _stage_cover(mock_services, tmp_path)
+        bare = FastAPI()
+        bare.include_router(router)
+
+        response = TestClient(bare).get("/api/intel/staging/news/item1/cover")
+
+        assert response.status_code == 401
 
 
 # ── reject_staging_item ─────────────────────────────────────────────────────

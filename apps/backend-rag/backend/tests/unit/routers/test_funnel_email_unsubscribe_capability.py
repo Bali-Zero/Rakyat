@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from backend.app.dependencies import get_database_pool
 from backend.app.routers import funnel_email
 from backend.services.notifications.funnel_email import repository as repo_module
+from backend.tests.conftest import leave_no_sentry_client_behind
 
 TOKEN = "kbli" + "x" * 24
 PATH = f"/api/funnel_email/unsubscribe/{TOKEN}"
@@ -93,7 +94,8 @@ def sentry_events():
     finally:
         sentry_sdk.flush()
         sentry_sdk.get_client().close()
-        sentry_sdk.init()  # no DSN: leave a disabled client for the other tests
+        # NOT `sentry_sdk.init()`: with no DSN that binds an ACTIVE client (see the helper).
+        leave_no_sentry_client_behind()
 
 
 def _serialized(envelopes) -> tuple[int, str]:

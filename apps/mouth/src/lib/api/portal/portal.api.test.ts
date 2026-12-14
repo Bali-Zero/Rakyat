@@ -770,4 +770,57 @@ describe("PortalApi", () => {
       expect(result).toEqual(mockResponse);
     });
   });
+
+  describe("video guides", () => {
+    it("fetches portal video guides with optional category filter", async () => {
+      const payload = {
+        items: [
+          {
+            video_id: "PTL-01",
+            title: "Welcome & Live Milestones",
+            summary: "Track every milestone in your portal.",
+            category: "onboarding",
+            duration_sec: 18.21,
+            milestone_tags: ["inquiry"],
+          },
+        ],
+        total: 1,
+      };
+      mockRequest.mockResolvedValue({ success: true, data: payload });
+
+      const result = await portalApi.getVideoGuides("onboarding");
+
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/media/guides?category=onboarding",
+        { method: "GET" },
+      );
+      expect(result).toEqual(payload);
+    });
+
+    it("fetches short-lived presigned playback URL for a guide", async () => {
+      const payload = {
+        video_id: "PTL-01",
+        title: "Welcome & Live Milestones",
+        summary: "Track every milestone in your portal.",
+        category: "onboarding",
+        duration_sec: 18.21,
+        milestone_tags: ["inquiry"],
+        video_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/portal/ptl-01/PTL-01.mp4",
+        poster_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/posters/portal/ptl-01/PTL-01.jpg",
+        expires_in: 300,
+      };
+      mockRequest.mockResolvedValue({ success: true, data: payload });
+
+      const result = await portalApi.getVideoGuidePlay("PTL-01");
+
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/media/guides/PTL-01/play",
+        { method: "GET" },
+      );
+      expect(result.expires_in).toBe(300);
+      expect(result.video_url).toContain("r2.cloudflarestorage.com");
+    });
+  });
 });

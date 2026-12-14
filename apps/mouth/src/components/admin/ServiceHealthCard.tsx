@@ -13,7 +13,7 @@ interface ServiceHealthCardProps {
   name: string;
   status: ServiceStatus;
   message: string;
-  latency?: number;
+  latency?: number | null;
   metadata?: Record<string, unknown>;
   icon?: React.ElementType;
 }
@@ -84,12 +84,16 @@ export function ServiceHealthCard({
               <span
                 className={cn(
                   "font-mono",
-                  latency > 1000
-                    ? "text-[var(--state-warning)]"
-                    : "text-[var(--state-success)]",
+                  typeof latency !== "number"
+                    ? "text-muted-foreground"
+                    : latency > 1000
+                      ? "text-[var(--state-warning)]"
+                      : "text-[var(--state-success)]",
                 )}
               >
-                {latency.toFixed(1)}ms
+                {typeof latency === "number"
+                  ? `${latency.toFixed(1)}ms`
+                  : "n/a"}
               </span>
             </div>
           )}

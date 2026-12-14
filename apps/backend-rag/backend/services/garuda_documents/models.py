@@ -36,6 +36,10 @@ class DocumentKind(str, Enum):
     PASSPORT_BIODATA = "PASSPORT_BIODATA"
 
 
+# Contract maxLength of ReviewField.value.
+REVIEW_FIELD_VALUE_MAX_LENGTH = 512
+
+
 @dataclass(frozen=True)
 class ReviewField:
     field_path: PassportReviewFieldName
@@ -43,7 +47,7 @@ class ReviewField:
     confirmation_required: bool
 
     def __post_init__(self) -> None:
-        if len(self.value) > 512:
+        if len(self.value) > REVIEW_FIELD_VALUE_MAX_LENGTH:
             raise ValueError("ReviewField.value exceeds contract maxLength 512")
 
 

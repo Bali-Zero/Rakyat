@@ -31,6 +31,13 @@ from backend.services.crm.partners.events import handle_practice_status_changed
 from backend.services.crm.partners.service import PartnersService
 
 
+@pytest.fixture(autouse=True)
+def _mail_configured(monkeypatch):
+    """flush_outbox checks the mail config first; the send itself is mocked."""
+    monkeypatch.setenv("NOTIFICATIONS_ENDPOINT", "http://mail.test/send-email")
+    monkeypatch.setenv("NOTIFICATIONS_X_API_KEY", "zz-test")
+
+
 @pytest.mark.asyncio
 async def test_full_flow_process_to_paid_email(
     db_conn,
@@ -290,9 +297,14 @@ async def test_the_edit_pages_request_reaches_the_row_and_its_audit_row(
     )
     assert len(audit) == 1
     before, after = json.loads(audit[0]["before_json"]), json.loads(audit[0]["after_json"])
-    assert before["bank_account_number"] == "1234567890"
+    assert before["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert Decimal(before["default_commission_value"]) == Decimal("10")
-    assert after == {**_EDIT_PAGE_BODY, "default_commission_value": "12.5"}
+    # the stored holder was empty, so it really changed; the npwp was sent empty again
+    assert after == {
+        **{k: v for k, v in _EDIT_PAGE_BODY.items() if k != "npwp"},
+        "bank_account_holder": "[changed]",
+        "default_commission_value": "12.5",
+    }
 
 
 @pytest.mark.asyncio

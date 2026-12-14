@@ -4,16 +4,23 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { LazyMotion, domAnimation, m, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import { X } from "lucide-react";
-import type { TeamMember } from "./book-data";
-import { CONTACTS } from "./book-data";
+import type { Locale, TeamMember } from "./book-data";
+import { CONTACTS, TRANSLATIONS } from "./book-data";
 
 interface TeamModalProps {
   member: TeamMember | null;
   open: boolean;
   onClose: () => void;
+  locale?: Locale;
 }
 
-export function TeamModal({ member, open, onClose }: TeamModalProps) {
+export function TeamModal({
+  member,
+  open,
+  onClose,
+  locale = "en",
+}: TeamModalProps) {
+  const t = TRANSLATIONS[locale];
   return (
     <LazyMotion features={domAnimation}>
       <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -63,12 +70,12 @@ export function TeamModal({ member, open, onClose }: TeamModalProps) {
                   </div>
 
                   <a
-                    href={`${CONTACTS.whatsappUrl}?text=Ciao, vorrei parlare con ${encodeURIComponent(member.name)} del team Bali Zero`}
+                    href={`${CONTACTS.whatsappUrl}?text=${encodeURIComponent(t.contactMemberPrompt.replace("{name}", member.name))}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="block w-full text-center py-3 bg-[#25D366] text-[var(--accent-whatsapp-ink)] rounded-xl font-[family-name:var(--font-montserrat)] font-medium hover:bg-[#1fb855] transition-colors"
                   >
-                    Contatta via WhatsApp
+                    {t.contactViaWhatsApp}
                   </a>
                 </m.div>
               )}

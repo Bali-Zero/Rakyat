@@ -9,6 +9,13 @@ import {
   getTierSetFloorPrice,
 } from "@/lib/pricing-snapshot";
 import { useEffect, useState } from "react";
+import {
+  SSOT_ADDRESS,
+  SSOT_CONTACT_POINTS,
+  SSOT_DESCRIPTION,
+  SSOT_FOUNDING_DATE,
+  SSOT_LEGAL_NAME,
+} from "./ssot-organization";
 
 interface ServiceOfferBase {
   "@type": "Offer";
@@ -174,23 +181,12 @@ export function DynamicJsonLd() {
         url: `${baseUrl}/contact`,
         mainEntity: {
           "@type": "Organization",
+          "@id": `${baseUrl}/#organization`,
           name: "Bali Zero",
-          url: baseUrl,
-          contactPoint: [
-            {
-              "@type": "ContactPoint",
-              telephone: `+${WA_NUMBER}`,
-              contactType: "customer service",
-              availableLanguage: ["English", "Indonesian"],
-              areaServed: "ID",
-            },
-            {
-              "@type": "ContactPoint",
-              email: "info@balizero.com",
-              contactType: "customer service",
-              availableLanguage: ["English", "Indonesian"],
-            },
-          ],
+          url: `${baseUrl}/`,
+          foundingDate: SSOT_FOUNDING_DATE,
+          address: SSOT_ADDRESS,
+          contactPoint: SSOT_CONTACT_POINTS,
         },
       };
       schemas.push(contactPageSchema);
@@ -207,22 +203,18 @@ export function DynamicJsonLd() {
         url: `${baseUrl}/team`,
         mainEntity: {
           "@type": "Organization",
+          "@id": `${baseUrl}/#organization`,
           name: "Bali Zero",
+          legalName: SSOT_LEGAL_NAME,
           alternateName: "Bali Zero Team",
-          url: baseUrl,
-          description:
-            "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia. Trusted by 1000+ expats.",
-          foundingDate: "2023",
+          url: `${baseUrl}/`,
+          description: SSOT_DESCRIPTION,
+          foundingDate: SSOT_FOUNDING_DATE,
           numberOfEmployees: {
             "@type": "QuantitativeValue",
             value: "10-50",
           },
-          address: {
-            "@type": "PostalAddress",
-            addressLocality: "Bali",
-            addressRegion: "Bali",
-            addressCountry: "ID",
-          },
+          address: SSOT_ADDRESS,
         },
       };
       schemas.push(aboutPageSchema);

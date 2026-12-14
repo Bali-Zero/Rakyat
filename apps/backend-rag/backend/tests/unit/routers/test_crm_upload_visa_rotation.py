@@ -106,6 +106,8 @@ def _pool(world, family=None):
             return NEW_ID
         if "content_hash" in sql:
             return None
+        if sql.lstrip().startswith("SELECT 1 FROM client_family_members"):
+            return 1  # the member belongs to the client
         raise AssertionError(f"unexpected fetchval: {sql[:80]}")
 
     async def fetch(sql, *args):

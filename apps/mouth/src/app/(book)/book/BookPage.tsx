@@ -155,7 +155,7 @@ function ServicesSection({ locale }: { locale: Locale }) {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 text-accent-warm font-[family-name:var(--font-montserrat)] text-sm hover:text-[#e09870] transition-colors group"
         >
-          <span>View all services on balizero.com/services</span>
+          <span>{t.viewAllServices}</span>
           <span className="group-hover:translate-x-1 transition-transform">
             →
           </span>
@@ -235,9 +235,9 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
       <ChapterSection id="manifesto">
         <ChapterHero
           image={CHAPTERS[1].heroImage}
-          imageAlt={CHAPTERS[1].heroImageAlt}
-          title={CHAPTERS[1].title}
-          subtitle={CHAPTERS[1].subtitle}
+          imageAlt={t.chapterCopy.manifesto.heroImageAlt}
+          title={t.chapterCopy.manifesto.title}
+          subtitle={t.chapterCopy.manifesto.subtitle}
         />
         <div className="px-8 md:px-16 py-12 max-w-3xl">
           <p className="font-[family-name:var(--font-montserrat)] text-white/70 text-lg leading-relaxed mb-6">
@@ -254,9 +254,9 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
       <ChapterSection id="origin">
         <ChapterHero
           image={CHAPTERS[2].heroImage}
-          imageAlt={CHAPTERS[2].heroImageAlt}
-          title={CHAPTERS[2].title}
-          subtitle={CHAPTERS[2].subtitle}
+          imageAlt={t.chapterCopy.origin.heroImageAlt}
+          title={t.chapterCopy.origin.title}
+          subtitle={t.chapterCopy.origin.subtitle}
         />
         <div className="px-8 md:px-16 py-12 max-w-3xl">
           <p className="font-[family-name:var(--font-montserrat)] text-white/70 text-lg leading-relaxed mb-6">
@@ -272,9 +272,9 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
       <ChapterSection id="team">
         <ChapterHero
           image={CHAPTERS[3].heroImage}
-          imageAlt={CHAPTERS[3].heroImageAlt}
-          title={CHAPTERS[3].title}
-          subtitle={CHAPTERS[3].subtitle}
+          imageAlt={t.chapterCopy.team.heroImageAlt}
+          title={t.chapterCopy.team.title}
+          subtitle={t.chapterCopy.team.subtitle}
         />
         <TeamGrid locale={locale} members={teamMembers} />
       </ChapterSection>
@@ -283,37 +283,37 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
       <ChapterSection id="services">
         <ChapterHero
           image={CHAPTERS[4].heroImage}
-          imageAlt={CHAPTERS[4].heroImageAlt}
-          title={CHAPTERS[4].title}
-          subtitle={CHAPTERS[4].subtitle}
+          imageAlt={t.chapterCopy.services.heroImageAlt}
+          title={t.chapterCopy.services.title}
+          subtitle={t.chapterCopy.services.subtitle}
         />
         <ServicesSection locale={locale} />
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 6: Impact ─────────────────────────────────────────────────── */}
       <ChapterSection id="impact">
         <ChapterHero
           image={CHAPTERS[5].heroImage}
-          imageAlt={CHAPTERS[5].heroImageAlt}
-          title={CHAPTERS[5].title}
-          subtitle={CHAPTERS[5].subtitle}
+          imageAlt={t.chapterCopy.impact.heroImageAlt}
+          title={t.chapterCopy.impact.title}
+          subtitle={t.chapterCopy.impact.subtitle}
         />
         <div className="px-8 md:px-16 py-12 max-w-3xl">
           <p className="font-[family-name:var(--font-montserrat)] text-white/70 text-lg leading-relaxed">
             {t.impactBody}
           </p>
         </div>
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 7: Technology ─────────────────────────────────────────────── */}
       <ChapterSection id="technology">
         <ChapterHero
           image={CHAPTERS[6].heroImage}
-          imageAlt={CHAPTERS[6].heroImageAlt}
-          title={CHAPTERS[6].title}
-          subtitle={CHAPTERS[6].subtitle}
+          imageAlt={t.chapterCopy.technology.heroImageAlt}
+          title={t.chapterCopy.technology.title}
+          subtitle={t.chapterCopy.technology.subtitle}
         />
         <div className="px-8 md:px-16 py-12 max-w-3xl">
           <p className="font-[family-name:var(--font-montserrat)] text-white/70 text-lg leading-relaxed mb-10">
@@ -322,9 +322,10 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {t.techStats.map((s) => {
               const isKbli =
-                s.n.includes("1,563") ||
-                s.n.includes("1.563") ||
-                s.n.includes("1 563");
+                s.n.includes("1,559") ||
+                s.n.includes("1.559") ||
+                s.n.includes("1 559") ||
+                s.n.includes("1559");
               return (
                 <div
                   key={s.l}
@@ -350,16 +351,16 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
             })}
           </div>
         </div>
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 8: Contact ────────────────────────────────────────────────── */}
       <ChapterSection id="contact">
         <ChapterHero
           image={CHAPTERS[7].heroImage}
-          imageAlt={CHAPTERS[7].heroImageAlt}
-          title={CHAPTERS[7].title}
-          subtitle={CHAPTERS[7].subtitle}
+          imageAlt={t.chapterCopy.contact.heroImageAlt}
+          title={t.chapterCopy.contact.title}
+          subtitle={t.chapterCopy.contact.subtitle}
         />
         <div className="px-8 md:px-16 py-16 text-center max-w-2xl mx-auto">
           <p className="font-[family-name:var(--font-montserrat)] text-white/60 text-lg mb-10 leading-relaxed">

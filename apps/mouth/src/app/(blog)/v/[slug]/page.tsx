@@ -8,6 +8,7 @@ import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import {
   appendPartnerRef,
   buildPartnerWhatsAppGreeting,
+  buildVideoBreadcrumbJsonLd,
   buildVideoJsonLd,
   formatTimestamp,
   getAllVideoShorts,
@@ -59,6 +60,17 @@ export async function generateMetadata({
             }],
           }
         : {}),
+      ...(short.videoUrl
+        ? {
+            videos: [{
+              url: short.videoUrl,
+              secureUrl: short.videoUrl,
+              type: "video/mp4",
+              width: isWide ? 1920 : 1080,
+              height: isWide ? 1080 : 1920,
+            }],
+          }
+        : {}),
     },
   };
 }
@@ -101,6 +113,24 @@ export default async function VideoShortPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildVideoJsonLd(short, ORIGIN)) }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(buildVideoBreadcrumbJsonLd(short, ORIGIN)) }}
+      />
+
+      <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-2 text-xs opacity-75">
+        <Link href="/" className="hover:underline underline-offset-4">
+          Home
+        </Link>
+        <span aria-hidden="true">/</span>
+        <Link href="/v" className="hover:underline underline-offset-4">
+          Video Briefings
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page" className="font-medium opacity-100">
+          {short.title}
+        </span>
+      </nav>
 
       {partnerRef ? (
         <div role="note" className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-xl border border-current/20 bg-current/[0.04] px-4 py-2 text-xs font-medium">
@@ -112,6 +142,7 @@ export default async function VideoShortPage({
         <div className={isWide ? "lg:col-span-6" : "lg:col-span-5"}>
           <ZeroVideoPlayer
             priority
+            defaultOpenTranscript
             title={short.title}
             tag={short.tag}
             headline={short.headline}

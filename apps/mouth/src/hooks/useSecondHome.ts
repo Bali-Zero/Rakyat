@@ -58,9 +58,17 @@ export function useSecondHomeCase(caseId: string | undefined | null) {
   });
 }
 
+/**
+ * The three write hooks below POST non-idempotent requests (no client id, no
+ * idempotency key, no server-side dedupe). The app-wide mutation default is
+ * `retry: 1`, which would silently re-send a timed-out POST and could create
+ * a duplicate case, append evidence twice, or turn a committed advance into a
+ * 409. They opt out explicitly; the error reaches the caller instead.
+ */
 export function useCreateSecondHomeCase() {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: (data: CreateCaseParams) => api.secondHome.createCase(data),
     onSuccess: (created) => {
       queryClient.setQueryData(
@@ -75,6 +83,7 @@ export function useCreateSecondHomeCase() {
 export function useAdvanceSecondHomeCase(caseId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: (data: AdvanceCaseParams) =>
       api.secondHome.advanceCase(caseId, data),
     onSuccess: (updated) => {
@@ -90,6 +99,7 @@ export function useAdvanceSecondHomeCase(caseId: string) {
 export function useAddSecondHomeEvidence(caseId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    retry: false,
     mutationFn: (data: AddEvidenceParams) =>
       api.secondHome.addEvidence(caseId, data),
     onSuccess: (updated) => {

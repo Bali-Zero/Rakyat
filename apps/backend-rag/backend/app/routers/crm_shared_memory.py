@@ -529,9 +529,12 @@ async def get_team_overview(
             overview = {}
 
             # Total clients
-            total_clients_row = await conn.fetchrow(
-                "SELECT COUNT(*) as count FROM clients WHERE status = 'active'",
-            )
+            clients_query = "SELECT COUNT(*) as count FROM clients WHERE status = 'active'"
+            clients_params: list = []
+            if assigned_filter is not None:
+                clients_query += " AND LOWER(assigned_to) = ANY($1::text[])"
+                clients_params.append(assigned_filter)
+            total_clients_row = await conn.fetchrow(clients_query, *clients_params)
             overview["total_active_clients"] = (
                 total_clients_row["count"] if total_clients_row else 0
             )
@@ -552,47 +555,73 @@ async def get_team_overview(
             overview["practices_by_status"] = {row["status"]: row["count"] for row in status_rows}
 
             # Practices by team member
-            team_member_rows = await conn.fetch(
-                """
+            team_member_query = """
                 SELECT assigned_to, COUNT(*) as count
                 FROM practices
                 WHERE assigned_to IS NOT NULL
                 AND status IN ('inquiry', 'waiting_documents', 'sending_invoice', 'on_process')
                 GROUP BY assigned_to
                 ORDER BY count DESC
-                """,
-            )
+                """
+            team_member_params: list = []
+            if assigned_filter is not None:
+                team_member_query = """
+                    SELECT p.assigned_to AS assigned_to, COUNT(*) as count
+                    FROM practices p
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.assigned_to IS NOT NULL
+                    AND p.status IN ('inquiry', 'waiting_documents', 'sending_invoice', 'on_process')
+                    AND LOWER(c.assigned_to) = ANY($1::text[])
+                    GROUP BY p.assigned_to
+                    ORDER BY count DESC
+                    """
+                team_member_params.append(assigned_filter)
+            team_member_rows = await conn.fetch(team_member_query, *team_member_params)
             overview["active_practices_by_team_member"] = [dict(row) for row in team_member_rows]
 
             # Upcoming renewals (next N days)
-            renewals_row = await conn.fetchrow(
-                """
+            renewals_query = """
                 SELECT COUNT(*) as count
                 FROM practices
                 WHERE expiry_date IS NOT NULL
                 AND expiry_date > CURRENT_DATE
                 AND expiry_date <= CURRENT_DATE + INTERVAL '1 day' * $1
-                """,
-                RENEWALS_DASHBOARD_DAYS,
-            )
+                """
+            renewals_params: list = [RENEWALS_DASHBOARD_DAYS]
+            if assigned_filter is not None:
+                renewals_query = """
+                    SELECT COUNT(*) as count
+                    FROM practices p
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.expiry_date IS NOT NULL
+                    AND p.expiry_date > CURRENT_DATE
+                    AND p.expiry_date <= CURRENT_DATE + INTERVAL '1 day' * $1
+                    AND LOWER(c.assigned_to) = ANY($2::text[])
+                    """
+                renewals_params.append(assigned_filter)
+            renewals_row = await conn.fetchrow(renewals_query, *renewals_params)
             overview["renewals_next_30_days"] = renewals_row["count"] if renewals_row else 0
 
             # Recent interactions (last N days)
-            interactions_row = await conn.fetchrow(
-                """
+            interactions_query = """
                 SELECT COUNT(*) as count
                 FROM interactions
                 WHERE interaction_date >= NOW() - INTERVAL '1 day' * $1
-                """,
-                DEFAULT_RECENT_DAYS,
-            )
+                """
+            interactions_params: list = [DEFAULT_RECENT_DAYS]
+            if assigned_filter is not None:
+                interactions_query += (
+                    " AND (LOWER(team_member) = ANY($2::text[]) OR client_id IN"
+                    " (SELECT id FROM clients WHERE LOWER(assigned_to) = ANY($2::text[])))"
+                )
+                interactions_params.append(assigned_filter)
+            interactions_row = await conn.fetchrow(interactions_query, *interactions_params)
             overview["interactions_last_7_days"] = (
                 interactions_row["count"] if interactions_row else 0
             )
 
             # Practice types distribution
-            type_rows = await conn.fetch(
-                """
+            type_query = """
                 SELECT
                     pt.code,
                     pt.name,
@@ -602,8 +631,24 @@ async def get_team_overview(
                 WHERE p.status IN ('inquiry', 'waiting_documents', 'sending_invoice', 'on_process')
                 GROUP BY pt.code, pt.name
                 ORDER BY count DESC
-                """,
-            )
+                """
+            type_params: list = []
+            if assigned_filter is not None:
+                type_query = """
+                    SELECT
+                        pt.code,
+                        pt.name,
+                        COUNT(p.id) as count
+                    FROM practices p
+                    JOIN practice_types pt ON p.practice_type_id = pt.id
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.status IN ('inquiry', 'waiting_documents', 'sending_invoice', 'on_process')
+                    AND LOWER(c.assigned_to) = ANY($1::text[])
+                    GROUP BY pt.code, pt.name
+                    ORDER BY count DESC
+                    """
+                type_params.append(assigned_filter)
+            type_rows = await conn.fetch(type_query, *type_params)
             overview["active_practices_by_type"] = [dict(row) for row in type_rows]
 
             return overview
