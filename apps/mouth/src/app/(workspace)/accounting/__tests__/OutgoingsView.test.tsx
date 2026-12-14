@@ -498,6 +498,51 @@ describe("OutgoingsView", () => {
     expect(screen.getAllByTestId(/^outgoing-\d+$/)).toHaveLength(3);
   });
 
+  it("falls back to All when a reload empties the kind that was selected", async () => {
+    const withoutPnbp: OutgoingsResponse = {
+      ...DATA,
+      items: DATA.items.filter((i) => i.kind !== "government_fee"),
+      by_kind: DATA.by_kind.filter((k) => k.kind !== "government_fee"),
+      n: 2,
+    };
+    api.getOutgoings
+      .mockResolvedValueOnce(DATA)
+      .mockResolvedValue(withoutPnbp);
+    api.justifyOutgoing.mockResolvedValue({
+      txn_id: 1,
+      justification_id: 1,
+      state: "justified",
+    });
+    render(<OutgoingsView />);
+    await screen.findByTestId("outgoing-1");
+    const filter = () => screen.getByRole("group", { name: "Filter by kind" });
+    fireEvent.click(within(filter()).getByRole("button", { name: /^PNBP/ }));
+    expect(
+      screen.getAllByTestId(/^outgoing-\d+$/).map((r) => r.dataset.testid),
+    ).toEqual(["outgoing-1"]);
+    // justify the last PNBP: the reload answers without that kind
+    fireEvent.click(screen.getByTestId("justify-1"));
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(api.justifyOutgoing).toHaveBeenCalledWith(1, {
+        category: "pnbp_case",
+      }),
+    );
+    await screen.findByTestId("outgoing-2");
+    // the other kinds are on screen again and the All button is the active one
+    expect(
+      screen.getAllByTestId(/^outgoing-\d+$/).map((r) => r.dataset.testid),
+    ).toEqual(["outgoing-3", "outgoing-2"]);
+    expect(
+      within(filter()).getByRole("button", { name: /^All/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(filter())
+        .getAllByRole("button")
+        .filter((b) => b.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(1);
+  });
+
   it("makes the state buttons and every kind chip a 44 px phone tap target", async () => {
     api.getOutgoings.mockResolvedValue(DATA);
     render(<OutgoingsView />);
