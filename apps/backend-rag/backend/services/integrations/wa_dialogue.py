@@ -260,8 +260,9 @@ def _quote_reply(
             return wa_kitas_quote.product_question(lang, choice)
     elif prior[1] != _QUOTE_PROMPTS[lang] or not _total_language(prior[0]):
         return None
-    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
-        return f"{wa_kitas_quote.START[lang]} {_fragment(query)}?"
+    candidate = f"{wa_kitas_quote.START[lang]} {_fragment(query)}?"
+    if _PRODUCT_REPLY.fullmatch(_phrase(query)) or wa_kitas_quote.scope(candidate, _CHOICES):
+        return candidate
     return None
 
 
@@ -342,6 +343,8 @@ def _topic(user: str, assistant: str) -> str | None:
     if not labels or labels[0] != topic or _negative(assistant):
         return None
     if topic == "KITAS":
+        if (request := _declared_request(user)) and _changes_service(assistant, request.purpose):
+            return None
         assistant = _PAPERWORK_CONTRAST.sub(r"\1", assistant)
     if topic == "KITAS" and (
         _OTHER.search(assistant)
@@ -515,6 +518,7 @@ _REQUESTS = {
     for kind in range(3)
     for purpose in (*_PURPOSES, *_WORK_DETAILS)
 }
+_TYPED_REQUESTS = {_phrase(q): request for q, request in _REQUESTS.items() if _phrase(q)}
 _MORE = {
     "documenti": ("it", 1),
     "tempi": ("it", 2),
@@ -653,12 +657,47 @@ def lookup_progress(query: str, history: list[dict[str, str]]) -> tuple[str, str
     return question, text
 
 
+# A permit type must modify the permit itself: a job title, sponsor or
+# example elsewhere in the answer cannot select a new service.
+_PERMIT_TYPES = {
+    **_CHOICES,
+    "working": "work",
+    "worker": "work",
+    "familiare": "family",
+    "dependent": "family",
+    "lavoro da remoto": "remote",
+    "kerja jarak jauh": "remote",
+    "remote work": "remote",
+    "remote worker": "remote",
+    "student": "other",
+    "studio": "other",
+    "pelajar": "other",
+    "education": "other",
+}
+_TYPE = "|".join(map(re.escape, sorted(_PERMIT_TYPES, key=len, reverse=True)))
+_TYPED_PERMIT = re.compile(
+    rf"\b(?:({_TYPE}) k?itas|k?itas (?:(?:di|da|per|for|untuk) )?({_TYPE}))\b"
+)
+
+
+def _conflicting_permit(content: str, purpose: str) -> bool:
+    plain = re.sub(r"[\s*_:()/–—-]+", " ", content.casefold())
+    named = [_PERMIT_TYPES[m[1] or m[2]] for m in _TYPED_PERMIT.finditer(plain)]
+    if not named:
+        return False
+    selected = "work" if purpose == "local" else purpose
+    # A primary named permit with its own code can be followed by an example.
+    # A different primary or an unanchored comparison cannot confirm a choice.
+    return named[0] != selected or (len(set(named)) > 1 and not _OWN_INDEX[purpose].search(content))
+
+
 def _changes_service(reply: str, purpose: str) -> bool:
     # Ignore the index belonging to an already selected category. An
     # unrelated code or a switch to a different service still ends it.
     checked = _OWN_INDEX[purpose].sub("", reply)
     return bool(
-        _NO_PERMIT.search(reply)
+        _conflicting_permit(reply.partition("📜")[0], purpose)
+        or _NO_PERMIT.search(reply)
         or _SWITCH.search(_SPONSOR_CONTRAST.sub(r"\1", reply))
         or _COMPARE.search(reply)
         or _OTHER.search(checked)
@@ -736,9 +775,13 @@ def _asks_filing_location(content: str) -> bool:
     )
 
 
-def _named_request(text: str) -> _KitasRequest | None:
-    """Combine a short task and a complete named service, in either order."""
+def _declared_request(text: str) -> _KitasRequest | None:
+    """Read the same user-declared purpose on both replay and topic fallback."""
     phrase = _phrase(text)
+    if request := _REQUESTS.get(text) or _TYPED_REQUESTS.get(phrase):
+        return _KitasRequest(*request[1:])
+    if scope := wa_kitas_quote.scope(text, _CHOICES):
+        return _KitasRequest(0, scope.purpose, pricing=True)
     if _WORK_CHECKLIST.fullmatch(phrase):
         return _KitasRequest(1, "work")
     first, _, rest = phrase.partition(" ")
@@ -747,6 +790,8 @@ def _named_request(text: str) -> _KitasRequest | None:
         intent = _MORE.get(label)
         if intent and (purpose := wa_kitas_quote.product(subject, _CHOICES)):
             return _KitasRequest(intent[1], purpose)
+    if purpose := _explicit_purpose(text):
+        return _KitasRequest(0, purpose)
     return None
 
 
@@ -779,20 +824,14 @@ def _active_request(history: list[dict[str, str]]) -> _KitasRequest | None:
         pivot = _pivot(user)
         intent = _MORE.get(_phrase(user)) or _INTENTS.get(_phrase(user))
         lookup = _quote_reply(user, previous, active) or user
-        if scope := wa_kitas_quote.scope(lookup, _CHOICES):
-            active = _KitasRequest(0, scope[0], pricing=True)
-        elif asked and (selection := pivot[1] if pivot else choice):
+        if asked and (selection := pivot[1] if pivot else choice):
             active = _KitasRequest(asked[1], selection)
-        elif user in _REQUESTS:
-            active = _KitasRequest(*_REQUESTS[user][1:])
-        elif named := _named_request(user):
+        elif named := _declared_request(lookup):
             active = named
         elif active and active.purpose == "work" and _role_question(user, history[: end - 2]):
             # The ledger stores the original fragment, never its resolved
             # search question. Apply exactly the same role check on replay.
             active = _KitasRequest(1, "work")
-        elif selected := _explicit_purpose(user):
-            active = _KitasRequest(0, selected)
         elif active and active.purpose == "work" and (employer := _employer(user, previous)):
             active = active._replace(purpose=employer[1])
         elif active and pivot:
@@ -933,7 +972,7 @@ def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
     if not question:
         return None
     prior = _pair(history)
-    if not prior or _named_request(prior[0]) != _KitasRequest(1, "work"):
+    if not prior or _declared_request(prior[0]) != _KitasRequest(1, "work"):
         return None
     # The employer paperwork in the answer can confirm the scope. It can
     # never contribute words, facts or service codes to the new question.
@@ -1033,6 +1072,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         selected
         and previous
         and previous[1] in _PROMPTS.values()
+        and not _changes_service(assistant, selected)
         and _topic("KITAS", assistant) == "KITAS"
     ):
         return None, _question(*intent, selected)

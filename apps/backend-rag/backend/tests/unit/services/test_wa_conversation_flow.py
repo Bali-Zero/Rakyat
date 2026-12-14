@@ -418,3 +418,111 @@ def test_only_a_local_employer_preserves_the_work_quote():
     _, lookup = dialogue.resolve_turn("rinnovo", local + _pair(TOTAL, prompt))
     assert "KITAS di lavoro" in lookup and "rinnovo" in lookup
     assert dialogue.resolve_turn(TOTAL, remote) == dialogue.resolve_turn(TOTAL, [])
+
+
+@pytest.mark.parametrize(
+    "question,reply",
+    [
+        (
+            "How long does an investment KITAS take?",
+            "Processing time for a work KITAS varies. Are you in Indonesia or abroad?",
+        ),
+        ("KITAS di lavoro", "I tempi del KITAS da investitore dipendono dalla domanda."),
+        ("KITAS investor", "Waktu proses KITAS kerja berbeda."),
+        ("Investor KITAS", "Student KITAS processing time varies."),
+        ("Work KITAS", "For the **family KITAS**, please check with the sponsor."),
+        ("KITAS lavoro", "Per il KITAS per pensione, verifichiamo la durata."),
+        ("KITAS kerja", "KITAS kerja jarak jauh."),
+        ("KITAS di lavoro", "Il KITAS - investitore ha requisiti diversi."),
+    ],
+)
+def test_explicitly_different_permit_overrides_generic_kitas_confirmation(question, reply):
+    history = _pair(question, reply)
+    assert dialogue.resolve_turn("What is the total?", history) == dialogue.resolve_turn(
+        "What is the total?", []
+    )
+    for fragment in ("And for work?", "documenti", "tempi"):
+        assert dialogue.resolve_turn(fragment, history) == (None, fragment)
+
+
+def test_a_menu_cannot_restore_the_previous_permit_after_an_explicit_switch():
+    menu = dialogue.resolve_turn("Come si richiede il KITAS?", [])[0]
+    history = _pair("Come si richiede il KITAS?", menu) + _pair(
+        "investimento", "Il KITAS di lavoro richiede una verifica."
+    )
+    assert dialogue.resolve_turn("Quanto tempo ci vuole?", history) == (
+        None,
+        "Quanto tempo ci vuole?",
+    )
+
+
+@pytest.mark.parametrize(
+    "question,product,variant",
+    [
+        ("how much is the investor KITAS for a renewal?", "Investor KITAS", "Extend"),
+        ("HOW MUCH IS A WORKING KITAS FOR A RENEWAL", "Working KITAS", "Extend"),
+        (
+            "Quanto costa il KITAS da investitore per una prima domanda dall'estero?",
+            "Investor KITAS",
+            "Offshore",
+        ),
+        (
+            "Quanto costa KITAS lavoro   per una prima domanda dall’Indonesia!",
+            "Working KITAS",
+            "Onshore",
+        ),
+        ("berapa biaya kitas kerja untuk perpanjangan?", "Working KITAS", "Extend"),
+        ("Berapa biaya KITAS investor dari luar Indonesia", "Investor KITAS", "Offshore"),
+    ],
+)
+async def test_typed_route_restricts_both_catalogue_and_support(question, product, variant):
+    from backend.tests.unit.services.rag.agentic.test_wa_agent_evidence import build
+
+    package, evidence = await build(question, AsyncMock(return_value={"results": []}))
+    categories = package.pricing_block["results"]
+    assert list(categories) == ["kitas_permits"]
+    [name] = categories["kitas_permits"]
+    assert name.startswith(product) and variant in name and name in evidence
+    assert ("Investor KITAS" if product == "Working KITAS" else "Working KITAS") not in evidence
+
+
+@pytest.mark.parametrize(
+    "question,product",
+    [
+        ("How much is a work KITAS for one year?", "Working KITAS"),
+        ("Quanto costa KITAS lavoro per 12 mesi?", "Working KITAS"),
+        ("Quanto costa il KITAS da investitore per due anni?", "Investor KITAS"),
+        ("Berapa biaya KITAS investor selama dua tahun?", "Investor KITAS"),
+        ("How much is a work KITAS for 13 months?", None),
+        ("Quanto costa KITAS investimento per un anno?", None),
+    ],
+)
+async def test_explicit_term_keeps_only_matching_official_validity(question, product):
+    from backend.tests.unit.services.rag.agentic.test_wa_agent_evidence import build
+
+    package, evidence = await build(question, AsyncMock(return_value={"results": []}))
+    if not product:
+        assert package.pricing_block is None and not evidence
+        return
+    results = package.pricing_block["results"]
+    assert list(results) == ["kitas_permits"]
+    assert product in evidence and all(k.startswith(product) for k in results["kitas_permits"])
+    if product == "Working KITAS":
+        assert all(v.get("validity") == "1 year" for v in results["kitas_permits"].values())
+
+
+def test_explicit_stage_and_new_role_override_the_earlier_quote_together():
+    prompt, _ = dialogue.resolve_turn(TOTAL, INVESTOR)
+    h = INVESTOR + _pair(TOTAL, prompt)
+    q = "KITAS di lavoro per un rinnovo"
+    assert dialogue.resolve_turn(q, h) == (None, f"Quanto costa {q}?")
+    mixed = q + " o permesso famiglia?"
+    assert dialogue.resolve_turn(mixed, h) == (None, mixed)
+
+
+def test_user_typed_timeline_matches_the_generated_form_without_losing_case_or_qualifiers():
+    q = "how long does an investment kitas take"
+    assert dialogue.resolve_turn(q, []) == (None, q)
+    for text, expected in [(q, True), (q + " if I also work remotely", False)]:
+        ask, _ = dialogue.resolve_turn("What is the total?", _pair(text, "Investor KITAS E28A."))
+        assert ("investor KITAS" in ask) == expected

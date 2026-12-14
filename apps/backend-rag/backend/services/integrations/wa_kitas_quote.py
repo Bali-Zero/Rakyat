@@ -7,7 +7,7 @@ original thread, any amounts in it and the assistant's examples stay out.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 _SERVICES = {
     "it": {"work": "il KITAS di lavoro", "investment": "il KITAS da investitore"},
@@ -45,9 +45,15 @@ _QUESTIONS = {
     for purpose, service in services.items()
     for route, options in _OPTIONS[lang].items()
 }
-_SELECTED = {q: (purpose, route) for (_, purpose, route), q in _QUESTIONS.items()}
+
+
+def _key(text: str) -> str:
+    """Normalize for recognition only. Never rewrite the evidence or the customer turn."""
+    return " ".join(text.casefold().replace("’", "'").split()).rstrip("?! .")
+
+
 _REPLIES = {
-    (lang, option.casefold().replace("'", "’")): route
+    (lang, _key(option)): route
     for lang, routes in _OPTIONS.items()
     for route, forms in routes.items()
     for form in forms
@@ -61,7 +67,7 @@ def prompt(lang: str, purpose: str) -> str | None:
 
 
 def selection(lang: str, purpose: str, phrase: str) -> str | None:
-    route = _REPLIES.get((lang, phrase.replace("'", "’")))
+    route = _REPLIES.get((lang, _key(phrase)))
     return _QUESTIONS[lang, purpose, route] if route and purpose in _SERVICES[lang] else None
 
 
@@ -70,8 +76,8 @@ def product_question(lang: str, purpose: str) -> str | None:
     return f"{START[lang]} {service}?" if service else None
 
 
-# Restrict only complete, unqualified product selections and the exact
-# questions above. A comparison, duration, or extra request stays intact.
+# A selection must consume the whole product phrase. A comparison or
+# extra request must not be reduced to a price for just one product.
 _PRODUCT = re.compile(
     r"(?:(?:il|un|the|a|an) )?"
     r"(?:kitas (?:(?:da|di|per) )?(?P<after>\w+)|(?P<before>\w+) kitas)",
@@ -79,6 +85,37 @@ _PRODUCT = re.compile(
 )
 _LABELS = {"work": "Working KITAS", "investment": "Investor KITAS"}
 _ROUTES = {"onshore": "Altus/Onshore", "offshore": "Offshore", "extend": "Extend"}
+_NUMBERS = {
+    "un": 1,
+    "one": 1,
+    "satu": 1,
+    "due": 2,
+    "two": 2,
+    "dua": 2,
+    "tre": 3,
+    "three": 3,
+    "tiga": 3,
+}
+_TERM = re.compile(
+    r"(?:^| )(?:(?:per|for|selama) )?(" + "|".join(_NUMBERS) + r"|[0-9]{1,3}) "
+    r"(ann[oi]|mes[ei]|years?|months?|tahun|bulan)$"
+)
+
+
+def _term(text: str) -> tuple[str, int | None]:
+    match = _TERM.search(text)
+    if not match:
+        return text, None
+    count, unit = match.groups()
+    quantity = int(count) if count.isdigit() else _NUMBERS[count]
+    months = quantity * 12 if unit in {"anno", "anni", "year", "years", "tahun"} else quantity
+    return text[: match.start()], months
+
+
+class _Quote(NamedTuple):
+    purpose: str
+    route: str | None
+    months: int | None
 
 
 def product(phrase: str, choices: dict[str, str]) -> str | None:
@@ -88,16 +125,23 @@ def product(phrase: str, choices: dict[str, str]) -> str | None:
     return None
 
 
-def scope(query: str, choices: dict[str, str]) -> tuple[str, str | None] | None:
+def scope(query: str, choices: dict[str, str]) -> _Quote | None:
     """The quote and the next turn must agree on what the customer selected."""
-    if query in _SELECTED:
-        return _SELECTED[query]
-    phrase = query.casefold().rstrip("?! .")
-    for start in START.values():
-        if phrase.startswith(start.casefold() + " "):
-            purpose = product(phrase[len(start) + 1 :], choices)
-            if purpose and purpose in _LABELS:
-                return purpose, None
+    phrase = _key(query)
+    for lang, start in START.items():
+        if not phrase.startswith(start.casefold() + " "):
+            continue
+        subject, months = _term(phrase[len(start) + 1 :])
+        # A typed question and a generated one use the same stage vocabulary.
+        # Try every matching suffix because "a renewal" also ends "for a renewal".
+        for (locale, suffix), route in _REPLIES.items():
+            if locale == lang and subject.endswith(" " + suffix):
+                purpose = product(subject.removesuffix(" " + suffix), choices)
+                if purpose and purpose in _LABELS:
+                    return _Quote(purpose, route, months)
+        purpose = product(subject, choices)
+        if purpose and purpose in _LABELS:
+            return _Quote(purpose, None, months)
     return None
 
 
@@ -108,17 +152,23 @@ def restrict_prices(
     selected_scope = scope(query, choices)
     if not selected_scope:
         return block
-    purpose, route = selected_scope
+    purpose, route, months = selected_scope
     results = block.get("results")
     rows = results.get("kitas_permits") if isinstance(results, dict) else None
     if not isinstance(rows, dict):
         return None
     suffix = f" ({_ROUTES[route]})" if route else ""
-    selected = {
-        name: entry
-        for name, entry in rows.items()
-        if isinstance(name, str)
-        and name.startswith(_LABELS[purpose] + " ")
-        and name.endswith(suffix)
-    }
+    selected = {}
+    for name, entry in rows.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        if not name.startswith(_LABELS[purpose] + " ") or not name.endswith(suffix):
+            continue
+        if months is not None:
+            # Processing duration is not permit validity. Some official
+            # products encode validity only in the public service title.
+            validity = entry.get("validity") or name.partition(" (")[0]
+            if not isinstance(validity, str) or _term(_key(validity))[1] != months:
+                continue
+        selected[name] = entry
     return {**block, "results": {"kitas_permits": selected}} if selected else None
