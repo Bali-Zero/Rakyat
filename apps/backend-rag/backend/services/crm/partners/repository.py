@@ -67,6 +67,7 @@ _AUDIT_MASKED_TAIL_FIELDS = frozenset(
     {"nik", "npwp", "bank_account_number", "iban", "ewallet_number"}
 )
 _AUDIT_MARKED_FIELDS = frozenset({"bank_account_holder", "fiscal_address"})
+AUDIT_SENSITIVE_FIELDS = _AUDIT_MASKED_TAIL_FIELDS | _AUDIT_MARKED_FIELDS
 _AUDIT_MASK = "\u2022\u2022\u2022\u2022"
 _AUDIT_CHANGED_MARKER = "[changed]"
 

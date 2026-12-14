@@ -2225,17 +2225,16 @@ class TestUpdatePartnerEmptiesAField:
             "phone": "+62 811 000 000",
             "company_name": "Zz Agency",
             "work_role": None,
-            "npwp": None,
             "bank_name": "Bank Lama",
             "bank_account_number": "\u2022\u2022\u2022\u20227890",
-            "bank_account_holder": "[changed]",
             "tax_withholding_category": "tbd",
             "default_commission_type": "percentage",
             "default_commission_value": "10.0",
         }
+        # the holder and the npwp were sent unchanged: a sensitive field is audited only
+        # when its value really changed
         assert json.loads(audit[5]) == {
-            **body,
-            "bank_account_holder": "[changed]",
+            **{k: v for k, v in body.items() if k not in ("npwp", "bank_account_holder")},
             "default_commission_value": "12.5",
         }
 

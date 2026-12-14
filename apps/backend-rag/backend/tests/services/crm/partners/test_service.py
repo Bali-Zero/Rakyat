@@ -461,3 +461,73 @@ async def test_update_partner_audit_clear_stays_none_and_short_values_are_hidden
     assert entry.after_json["nik"] == MASK
     assert entry.before_json["iban"] == MASK + "4321"
     assert entry.after_json["iban"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_omits_sensitive_fields_resent_unchanged(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Same Test",
+        email="same@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        bank_account_holder="Zz Holder",
+        fiscal_address="Jl. Contoh 2",
+        iban=None,
+    )
+    await svc.update_partner(
+        pid,
+        actor_user=admin,
+        actor_role="admin",
+        nik="3171000000001111",
+        bank_account_holder=" Zz Holder ",
+        fiscal_address="Jl. Contoh 2",
+        iban="",
+        full_name="Same Renamed",
+    )
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"full_name": "Same Test"}
+    assert entry.after_json == {"full_name": "Same Renamed"}
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_marks_a_really_changed_holder(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Holder Test",
+        email="holder@example.test",
+        entity_type="individual",
+        created_by=admin,
+        bank_account_holder="Zz Holder",
+    )
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", bank_account_holder="Yy")
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"bank_account_holder": "[changed]"}
+    assert entry.after_json == {"bank_account_holder": "[changed]"}
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_mixed_edit_keeps_only_the_changed_sensitive_field(
+    svc, user_factory
+):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Mixed Test",
+        email="mixed@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        bank_account_holder="Zz Holder",
+    )
+    await svc.update_partner(
+        pid,
+        actor_user=admin,
+        actor_role="admin",
+        nik="3171000000003333",
+        bank_account_holder="Zz Holder",
+        full_name="Mixed Renamed",
+    )
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"nik": MASK + "1111", "full_name": "Mixed Test"}
+    assert entry.after_json == {"nik": MASK + "3333", "full_name": "Mixed Renamed"}

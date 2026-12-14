@@ -299,8 +299,9 @@ async def test_the_edit_pages_request_reaches_the_row_and_its_audit_row(
     before, after = json.loads(audit[0]["before_json"]), json.loads(audit[0]["after_json"])
     assert before["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert Decimal(before["default_commission_value"]) == Decimal("10")
+    # the stored holder was empty, so it really changed; the npwp was sent empty again
     assert after == {
-        **_EDIT_PAGE_BODY,
+        **{k: v for k, v in _EDIT_PAGE_BODY.items() if k != "npwp"},
         "bank_account_holder": "[changed]",
         "default_commission_value": "12.5",
     }
