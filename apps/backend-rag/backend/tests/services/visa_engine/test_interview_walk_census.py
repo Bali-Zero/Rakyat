@@ -2451,6 +2451,25 @@ def _load_walks() -> dict[str, dict[str, Any]]:
     return walks
 
 
+def test_unsponsored_visit_shortcut_matches_the_signed_stay_boundary(
+    walks: dict[str, dict[str, Any]],
+) -> None:
+    """Probe what the engine needs if the UI skips the family questions."""
+    label = "offshore/family/visit_without_sponsor"
+    facts = walks[label]["overrides"]
+    for days in (180, 181):
+        stay = {**facts["intent.stay_days"], "value": days}
+        result = _evaluate({**facts, "intent.stay_days": stay}, label, as_of=_AS_OF)["actual"]
+        if days == 180:
+            assert result["candidates"] == ["C1"]
+        else:
+            assert result["state"] == "NEEDS_INPUT"
+            assert set(result["missing_facts"]) == {
+                "family.relation_to_sponsor",
+                "family.sponsor_nationalities",
+            }
+
+
 def _evaluate_walks(walks: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Evaluate every walk through ``gold_coverage_eval._evaluate`` — the same
     verify → compile → evaluate → apply_public_policy_adapters path the gold

@@ -148,6 +148,28 @@ describe("Family visit without a sponsor", () => {
     trip_scope: "single",
     sponsor_category: "NONE",
   };
+  it.each(["180", "181", "365", "unsure"])(
+    "keeps the family questions reachable when the visit limit is exceeded or unknown (%s)",
+    (duration) => {
+      let state = answer(startOffshore("family"), "trip_scope", "single");
+      state = answer(state, "sponsor_category", "NONE");
+      state = answer(state, "stay_days", duration);
+      if (duration === "180") {
+        expectQuestion(state, "review_gate");
+        return;
+      }
+      expectQuestion(state, "family_relation");
+      state = answer(state, "family_relation", "SPOUSE");
+      expectQuestion(state, "marital_status");
+      expect(getCategoryQuestionIds(state.facts)).toContain(
+        "family_sponsor_nationalities",
+      );
+      state = reduce(state, { type: "EDIT", questionId: "stay_days" });
+      state = answer(state, "stay_days", "60");
+      expectQuestion(state, "review_gate");
+      expect(state.facts.family_relation).toBeUndefined();
+    },
+  );
   it("asks only about stay length, then disclosures, and lets the visitor change their mind", () => {
     let state = answer(startOffshore("family"), "trip_scope", "single");
     state = answer(state, "sponsor_category", "NONE");

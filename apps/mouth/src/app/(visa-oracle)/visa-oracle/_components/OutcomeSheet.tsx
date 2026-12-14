@@ -856,7 +856,7 @@ function CandidateCard({
       <span
         key={language}
         className="oracle-tabular-nums oracle-no-print"
-        aria-live="polite"
+        aria-live={hasMethods && !method ? "off" : "polite"}
         aria-atomic="true"
       >
         <span aria-hidden="true">
@@ -1205,7 +1205,9 @@ export function OutcomeSheet({
   const visitDays = /^\d+$/.test(facts.stay_days ?? "")
     ? Number(facts.stay_days)
     : 0;
-  const visitStart =
+  const simpleVisit =
+    outcome.provenance === "ENGINE" &&
+    outcome.conditions.length === 0 &&
     facts.category === "tourism" &&
     facts.in_indonesia === "no" &&
     facts.trip_scope === "single" &&
@@ -1217,11 +1219,7 @@ export function OutcomeSheet({
       (candidate) =>
         candidate.legal.status === "SUPPORTED" &&
         candidate.operational.status !== "TEMPORARILY_UNAVAILABLE",
-    )
-      ? visitDays <= 30
-        ? "B1"
-        : "C1"
-      : null;
+    );
   const social = socialActivityCheck(facts);
   const summary = buildShareSummary(
     language,
@@ -1733,11 +1731,10 @@ export function OutcomeSheet({
           )}
           {study.candidates.some((candidate) => candidate.code === "B1") &&
             study.candidates.some((candidate) => candidate.code === "C1") &&
-            (visitStart ? (
+            (simpleVisit ? (
               <p>
                 <strong>
-                  {translate(language, "outcome.visit_start", {
-                    code: visitStart,
+                  {translate(language, "outcome.visit_length", {
                     days: visitDays,
                   })}
                 </strong>{" "}

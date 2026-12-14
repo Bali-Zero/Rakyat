@@ -257,7 +257,9 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       });
       expect(
         screen.getByText(
-          language === "en" ? /Start with B1/ : /Mulai dengan B1/,
+          language === "en"
+            ? "You chose a 21-day stay."
+            : "Anda berencana tinggal 21 hari.",
         ),
       ).toBeVisible();
       const [first, second] = screen
@@ -271,6 +273,11 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       });
       const checks = () => first.getAllByRole("checkbox");
       expect(checks()).toHaveLength(4);
+      expect(
+        first
+          .getByRole("group", { name: /B1/ })
+          .querySelectorAll('[aria-live="polite"]'),
+      ).toHaveLength(0);
       fireEvent.click(online);
       expect(online).toHaveAttribute("aria-pressed", "true");
       expect(checks()).toHaveLength(3);
@@ -295,17 +302,19 @@ describe("OutcomeSheet — honest five-state rendering", () => {
   );
 
   it.each<Language>(["en", "id"])(
-    "suggests a starting point only for a simple visit covered by both candidates in %s",
+    "summarizes a simple visit without changing the engine's order in %s",
     (language) => {
       const b1 = { ...CANDIDATE, id: "b1", code: "B1" };
       const c1 = { ...CANDIDATE, id: "c1", code: "C1" };
-      for (const [days, pattern, lead] of [
-        ["30", "SINGLE", "B1"],
-        ["31", "SINGLE", "C1"],
-        ["60", "SINGLE", "C1"],
-        ["61", "SINGLE", null],
-        ["unsure", "SINGLE", null],
-        ["21", "MULTIPLE", null],
+      for (const [days, pattern, simple, condition] of [
+        ["30", "SINGLE", true],
+        ["31", "SINGLE", true],
+        ["45", "SINGLE", true],
+        ["60", "SINGLE", true],
+        ["61", "SINGLE", false],
+        ["unsure", "SINGLE", false],
+        ["21", "MULTIPLE", false],
+        ["21", "SINGLE", false, reason],
       ] as const) {
         const view = renderSheet("SUPPORTED_CANDIDATES", language, {
           facts: {
@@ -319,14 +328,21 @@ describe("OutcomeSheet — honest five-state rendering", () => {
             ...common(),
             state: "SUPPORTED_CANDIDATES",
             candidates: [c1, b1],
+            conditions: condition ? [condition] : [],
           },
         });
-        const suggestion = screen.queryByText(
-          language === "en" ? /Start with [BC]1/ : /Mulai dengan [BC]1/,
+        const summary = screen.queryByText(
+          /^(You chose a \d+-day stay|Anda berencana tinggal \d+ hari)\.$/,
         );
-        if (lead) expect(suggestion).toHaveTextContent(lead);
-        else expect(suggestion).toBeNull();
-        expect(screen.getAllByRole("article")).toHaveLength(2);
+        if (simple) expect(summary).toHaveTextContent(days);
+        else expect(summary).toBeNull();
+        expect(
+          screen.queryByText(/Start with [BC]1|Mulai dengan [BC]1/),
+        ).toBeNull();
+        const cards = screen.getAllByRole("article");
+        expect(cards).toHaveLength(2);
+        expect(within(cards[0]).getByText("C1")).toBeVisible();
+        expect(within(cards[1]).getByText("B1")).toBeVisible();
         view.unmount();
       }
     },

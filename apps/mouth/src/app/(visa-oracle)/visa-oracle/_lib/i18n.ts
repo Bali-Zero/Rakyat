@@ -1072,7 +1072,7 @@ const en = {
   "outcome.b1_method": "How will you apply for B1?",
   "outcome.b1_online": "Online",
   "outcome.b1_arrival": "On arrival",
-  "outcome.visit_start": "Start with {{code}} for your {{days}}-day visit.",
+  "outcome.visit_length": "You chose a {{days}}-day stay.",
   "outcome.short_comparison":
     "Your nationality allows B1 on arrival for 30 days, extendable once. C1 covers up to 60 days without an extension. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or equivalent.",
   "outcome.checked": "{{code}} documents checked: {{done}} of {{total}}",
@@ -2319,7 +2319,7 @@ const id: Record<Keys, string> = {
   "outcome.b1_method": "Bagaimana Anda akan mengajukan B1?",
   "outcome.b1_online": "Daring",
   "outcome.b1_arrival": "Saat kedatangan",
-  "outcome.visit_start": "Mulai dengan {{code}} untuk kunjungan {{days}} hari.",
+  "outcome.visit_length": "Anda berencana tinggal {{days}} hari.",
   "outcome.short_comparison":
     "Dengan kewarganegaraan Anda, B1 bisa diperoleh saat kedatangan untuk 30 hari dan diperpanjang sekali. C1 memberi izin tinggal awal 60 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
   "outcome.checked": "Dokumen {{code}} yang ditandai: {{done}} dari {{total}}",
