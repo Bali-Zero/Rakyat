@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
-import { AggregateRatingJsonLd } from "./JsonLd";
+import { WA_NUMBER } from "@/lib/whatsapp-utm";
+import {
+  AggregateRatingJsonLd,
+  LocalBusinessJsonLd,
+  OrganizationJsonLd,
+} from "./JsonLd";
 
 /**
  * AggregateRatingJsonLd is rendered from the ROOT layout
@@ -91,5 +96,73 @@ describe("AggregateRatingJsonLd reads its figures from trust-figures", () => {
     });
     expect(typeof schema.url).toBe("string");
     expect(typeof schema["@id"]).toBe("string");
+  });
+});
+
+function parseJsonLd(element: React.JSX.Element): Record<string, unknown> {
+  const html = renderToStaticMarkup(element);
+  const openTag = html.indexOf("<script");
+  const start = html.indexOf(">", openTag) + 1;
+  const end = html.lastIndexOf("</script>");
+  return JSON.parse(html.slice(start, end));
+}
+
+describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate identity and NAP", () => {
+  it("LocalBusinessJsonLd carries the verified NAP, hours, email, and corporate genealogy", () => {
+    const schema = parseJsonLd(<LocalBusinessJsonLd />);
+    expect(schema["@type"]).toBe("ProfessionalService");
+    expect(schema.foundingDate).toBe("2006");
+    expect(schema.telephone).toBe(`+${WA_NUMBER}`);
+    expect(schema.email).toBe("zantara@balizero.com");
+    expect(schema.address).toEqual({
+      "@type": "PostalAddress",
+      streetAddress: "Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara",
+      addressLocality: "Badung",
+      addressRegion: "Bali",
+      postalCode: "80361",
+      addressCountry: "ID",
+    });
+    expect(schema.openingHoursSpecification).toEqual([
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        opens: "09:00",
+        closes: "17:00",
+      },
+    ]);
+    expect(schema.parentOrganization).toEqual({
+      "@type": "Organization",
+      legalName: "CV BAYU SANTERO",
+      foundingDate: "2006",
+    });
+    expect(schema.subOrganization).toEqual([
+      {
+        "@type": "Organization",
+        legalName: "PT BALI NOL IMPRESARIAT",
+        foundingDate: "2020",
+      },
+      {
+        "@type": "Organization",
+        legalName: "PT BALI NOL KONSULTAN",
+        foundingDate: "2022",
+      },
+      {
+        "@type": "Organization",
+        legalName: "PT BAYU BALI NOL",
+        foundingDate: "2025",
+      },
+    ]);
+  });
+
+  it("OrganizationJsonLd aligns with the same SSOT genealogy, address, and contact points", () => {
+    const schema = parseJsonLd(<OrganizationJsonLd />);
+    expect(schema.foundingDate).toBe("2006");
+    expect(schema.email).toBe("zantara@balizero.com");
+    expect(schema.telephone).toBe(`+${WA_NUMBER}`);
+    expect(schema.parentOrganization).toEqual({
+      "@type": "Organization",
+      legalName: "CV BAYU SANTERO",
+      foundingDate: "2006",
+    });
   });
 });

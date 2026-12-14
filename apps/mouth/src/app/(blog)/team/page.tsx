@@ -77,7 +77,6 @@ const LEADERSHIP: TeamMember[] = compose([
   },
   {
     slug: "ruslana",
-    roleOverride: "Special Advisory",
   },
   {
     slug: "dian",

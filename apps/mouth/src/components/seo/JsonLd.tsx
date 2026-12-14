@@ -12,6 +12,56 @@ import { WA_NUMBER } from "@/lib/whatsapp-utm";
 
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
+const SSOT_ADDRESS = {
+  "@type": "PostalAddress",
+  streetAddress: "Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara",
+  addressLocality: "Badung",
+  addressRegion: "Bali",
+  postalCode: "80361",
+  addressCountry: "ID",
+} as const;
+
+const SSOT_PARENT_ORG = {
+  "@type": "Organization",
+  legalName: "CV BAYU SANTERO",
+  foundingDate: "2006",
+} as const;
+
+const SSOT_SUB_ORGS = [
+  {
+    "@type": "Organization",
+    legalName: "PT BALI NOL IMPRESARIAT",
+    foundingDate: "2020",
+  },
+  {
+    "@type": "Organization",
+    legalName: "PT BALI NOL KONSULTAN",
+    foundingDate: "2022",
+  },
+  {
+    "@type": "Organization",
+    legalName: "PT BAYU BALI NOL",
+    foundingDate: "2025",
+  },
+] as const;
+
+const SSOT_TELEPHONE = `+${WA_NUMBER}`;
+
+const SSOT_CONTACT_POINTS = [
+  {
+    "@type": "ContactPoint",
+    contactType: "customer support",
+    telephone: SSOT_TELEPHONE,
+    email: "zantara@balizero.com",
+    availableLanguage: ["en", "id", "it", "ru", "fr"],
+  },
+  {
+    "@type": "ContactPoint",
+    contactType: "general inquiries",
+    email: "info@balizero.com",
+  },
+] as const;
+
 // Organization schema - for brand presence
 export function OrganizationJsonLd() {
   const schema = {
@@ -20,28 +70,21 @@ export function OrganizationJsonLd() {
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
     alternateName: "Bali Zero Team",
-    url: baseUrl,
+    url: `${baseUrl}/`,
     logo: `${baseUrl}/static/balizero-logo-clean.png`,
+    foundingDate: "2006",
+    telephone: SSOT_TELEPHONE,
+    email: "zantara@balizero.com",
     sameAs: [
       "https://www.linkedin.com/company/balizero",
       "https://www.instagram.com/balizero0",
       "https://www.facebook.com/balizero",
-      "https://wa.me/628213454721",
+      `https://wa.me/${WA_NUMBER}`,
     ],
-    contactPoint: {
-      "@type": "ContactPoint",
-      telephone: `+${WA_NUMBER}`,
-      contactType: "customer service",
-      availableLanguage: ["English", "Indonesian"],
-    },
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Kerobokan",
-      addressLocality: "Bali",
-      addressRegion: "Bali",
-      postalCode: "80361",
-      addressCountry: "ID",
-    },
+    parentOrganization: SSOT_PARENT_ORG,
+    subOrganization: SSOT_SUB_ORGS,
+    contactPoint: SSOT_CONTACT_POINTS,
+    address: SSOT_ADDRESS,
     description:
       "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia.",
   };
@@ -62,29 +105,29 @@ export function LocalBusinessJsonLd() {
     "@type": "ProfessionalService",
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
+    url: `${baseUrl}/`,
+    logo: `${baseUrl}/static/balizero-logo-clean.png`,
     image: `${baseUrl}/static/balizero-logo-clean.png`,
-    url: baseUrl,
-    telephone: `+${WA_NUMBER}`,
-    email: "info@balizero.com",
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Kerobokan",
-      addressLocality: "Kerobokan",
-      addressRegion: "Bali",
-      postalCode: "80361",
-      addressCountry: "ID",
-    },
+    foundingDate: "2006",
+    telephone: SSOT_TELEPHONE,
+    email: "zantara@balizero.com",
+    address: SSOT_ADDRESS,
     geo: {
       "@type": "GeoCoordinates",
       latitude: -8.4095,
       longitude: 115.1889,
     },
-    openingHoursSpecification: {
-      "@type": "OpeningHoursSpecification",
-      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-      opens: "09:00",
-      closes: "18:00",
-    },
+    openingHoursSpecification: [
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        opens: "09:00",
+        closes: "17:00",
+      },
+    ],
+    parentOrganization: SSOT_PARENT_ORG,
+    subOrganization: SSOT_SUB_ORGS,
+    contactPoint: SSOT_CONTACT_POINTS,
     priceRange: "$$",
     areaServed: {
       "@type": "Country",
