@@ -19,6 +19,7 @@ from backend.services.crm.nlm_dossier_synthesizer import (
     SoftFacts,
     _format_conversation,
     strip_pii,
+    strip_pii_extra,
     synthesize_client_dossier,
 )
 
@@ -379,3 +380,107 @@ class TestSynthesizerDeterminism:
             client_id=1, display_name="X", messages=[]
         )
         assert result is None
+
+
+class TestLocalPhoneAndNameMasking:
+    """Guilt AND innocence for the cloud-fallback masking (synthetic data only)."""
+
+    @pytest.mark.parametrize(
+        "number",
+        [
+            "081200000000",
+            "0812 0000 0000",
+            "0812-0000-0000",
+            "0812.0000.0000",
+            "(0812) 0000 0000",
+            "6281200000000",
+            "62 812 0000 0000",
+            "+62 812 0000 0000",
+        ],
+    )
+    def test_phone_forms_masked(self, number):
+        out = strip_pii(f"Please call {number} tomorrow.")
+        # 13-digit 62... is also caught earlier by the NIB pattern: masked either way
+        assert "-MASKED]" in out
+        assert "0000" not in out
+        assert out.endswith("tomorrow.")
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Deadline 2026-12-14 confirmed",
+            "Meeting on 14/12/2026 at office",
+            "Meeting on 14.12.2026 14:30 at office",
+            "Meeting 01-12-2026 14:30",
+            "Quote Rp 15.000.000 approved",
+            "Quote Rp 62.000.000.000 approved",
+            "Paid 15000000 yesterday",
+            "KBLI 62019 selected",
+            "Year 2026 plan",
+            "See practice #2005 please",
+            "Room 0812 is free",
+            "Version 0.5 ready",
+            "Ordinary words only here",
+        ],
+    )
+    def test_non_phones_preserved(self, text):
+        assert strip_pii(text) == text
+
+    def test_local_number_not_part_of_longer_token(self):
+        assert "[PHONE-MASKED]" not in strip_pii("ref AB081200000000")
+
+    def test_first_name_only_masked(self):
+        out = strip_pii_extra("Budi asked about the quote", client_display_name="Budi Contoh")
+        assert "Budi" not in out and "[CLIENT]" in out
+
+    def test_surname_only_masked(self):
+        out = strip_pii_extra("Mr. Contoh called, CONTOH again", client_display_name="Budi Contoh")
+        assert "Contoh" not in out and "CONTOH" not in out
+
+    def test_full_name_still_masked(self):
+        out = strip_pii_extra("budi contoh paid", client_display_name="Budi Contoh")
+        assert "budi" not in out.lower().replace("[client]", "")
+
+    def test_ordinary_lowercase_word_equal_to_name_token_kept(self):
+        out = strip_pii_extra(
+            "The client sent an example", client_display_name="Client Example"
+        )
+        assert out == "The client sent an example"
+
+    def test_short_name_tokens_ignored(self):
+        out = strip_pii_extra("Bo and Li met on Monday", client_display_name="Bo Li Wan")
+        assert "Bo and Li" in out
+
+    @pytest.mark.asyncio
+    async def test_cloud_fallback_prompt_has_no_local_number_or_name(self):
+        messages = [
+            {
+                "message_date": datetime(2026, 5, 1, tzinfo=timezone.utc),
+                "direction": "inbound",
+                "team_member_email": None,
+                "body": "Budi here, my number is 0812 0000 0000 or 6281200000000",
+                "message_text": None,
+            }
+        ]
+        mock_claude = AsyncMock(return_value=None)
+        with (
+            patch(
+                "backend.services.crm.nlm_dossier_synthesizer._call_ollama_json",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "backend.services.crm.nlm_dossier_synthesizer._call_claude_json",
+                new=mock_claude,
+            ),
+        ):
+            result = await synthesize_client_dossier(
+                client_id=1,
+                display_name="Budi Contoh",
+                messages=messages,
+                claude_fallback=True,
+            )
+        assert result is None
+        prompt = mock_claude.await_args.args[0]
+        assert "0812" not in prompt and "6281200000000" not in prompt
+        assert "Budi" not in prompt
+        assert "[PHONE-MASKED]" in prompt
