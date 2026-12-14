@@ -1,4 +1,4 @@
-"""Check the first processing start after full payment and verify unresolved causes."""
+"""Check delivery after full payment and verify unresolved causes."""
 
 from __future__ import annotations
 
@@ -12,6 +12,12 @@ from backend.app.services.hr.impact_cohorts import Cohort, Window
 from backend.app.services.hr.impact_native import LIMIT, TIMEOUT, Sample
 from backend.app.services.hr.impact_receipts import AT, RECEIPTS
 from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
+from backend.services.crm.practice_state_machine import LEGACY_STATE_MAP
+
+_PROCESSING = (
+    "on_process",
+    *(raw for raw, stage in LEGACY_STATE_MAP.items() if stage == "on_process"),
+)
 
 # Service obligations survive cancellation and changes to account activity.
 # Exclude only explicit non-customer markers. A possible alias or an
@@ -68,39 +74,42 @@ WITH bounds AS (
 {RECEIPTS}
 SELECT encode(sha256(convert_to('case:'||s.practice::text,'UTF8')),'hex') AS ref,
        s.paid, s.upper_at AS latest_paid,s.checked AS confirmed,s.stamp,
-       history.started,history.last_start,history.trail,delivery.delivered_at,
-       CASE WHEN delivery.delivered_at<=history.closed_at
+       history.last_event,history.trail,delivery.delivered_at,
+       CASE WHEN p.status='completed' AND delivery.delivered_at>=s.checked
+                  AND delivery.delivered_at<=history.closed_at
                   AND (history.conflict IS NULL OR history.conflict<history.closed_at)
             THEN history.closed_at END AS completed
   FROM settled s CROSS JOIN bounds b
   JOIN scope p ON p.id=s.practice
   LEFT JOIN practice_delivery_completions delivery
-    ON p.status='completed' AND delivery.practice_id=p.id AND delivery.service_code=$4
-   AND delivery.delivered_at BETWEEN s.checked AND b.as_of
+    ON delivery.practice_id=p.id AND delivery.service_code=$4
+   AND delivery.delivered_at BETWEEN s.paid AND b.as_of
  CROSS JOIN LATERAL (
-   -- Confirm and link can start a waiting invoice themselves. Only independent
-   -- origins qualify. Preserve every transition for the next review.
-   SELECT min(changed_at) FILTER (WHERE new_status='on_process'
-                                AND old_status IN ('inquiry','waiting_documents')) AS started,
-          max(changed_at) FILTER (WHERE new_status='on_process') AS last_start,
-          max(changed_at) FILTER (WHERE old_status='on_process' AND new_status='completed') AS closed_at,
-          max(changed_at) FILTER (WHERE new_status IS DISTINCT FROM 'completed'
-                                 OR old_status IS DISTINCT FROM 'on_process') AS conflict,
+   -- A payment can start processing by itself. Only a delivered service
+   -- proves work. Even after reopening, every event dates the next review.
+   SELECT max(changed_at) AS last_event,
+          max(changed_at) FILTER (WHERE kind.is_closure) AS closed_at,
+          max(changed_at) FILTER (WHERE kind.is_closure IS NOT TRUE) AS conflict,
           encode(sha256(convert_to(string_agg(jsonb_build_array(
              extract(epoch FROM changed_at),old_status,new_status)::text,','
              ORDER BY changed_at,old_status,new_status),'UTF8')),'hex') AS trail
    FROM practice_status_log h
+   CROSS JOIN LATERAL (
+     SELECT h.new_status='completed' AND h.old_status=ANY($5::text[]) AS is_closure
+   ) kind
    WHERE h.practice_id=s.practice AND h.changed_at>=s.paid AND h.changed_at<=b.as_of
  ) history
  WHERE s.paid>=b.lo AND s.paid<b.hi AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
 UNION ALL
-SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
+SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
 ORDER BY ref LIMIT 5002
 """
 
 
 async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w: Window) -> Sample:
-    rows = await conn.fetch(_STALLS, w.start, w.until, w.now, c.service, timeout=TIMEOUT)
+    rows = await conn.fetch(
+        _STALLS, w.start, w.until, w.now, c.service, _PROCESSING, timeout=TIMEOUT
+    )
     s = Sample(expected=len(rows), issue="empty" if not rows else "")
     s.fingerprint = digest([[str(v) for v in row.values()] for row in rows])
     if any(r["ref"] is None for r in rows):
@@ -111,18 +120,13 @@ async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w
         return Sample(issue="incomplete")
     unresolved: dict[str, datetime] = {}
     for r in rows:
-        paid, end, started, confirmed = r["paid"], r["latest_paid"], r["started"], r["confirmed"]
+        paid, end, confirmed = r["paid"], r["latest_paid"], r["confirmed"]
         if not confirmed or confirmed < paid or confirmed > w.now:
             s.issue = "incomplete"
             continue
-        # The first independent start decides timeliness. A separate delivery
-        # and closure can also prove the case was already done by the deadline.
         completed = r["completed"]
-        deadline = paid + timedelta(days=1)
-        timely = (started is not None and end <= started <= deadline) or (
-            completed is not None and end <= completed <= deadline
-        )
-        last = max(r["last_start"] or paid, completed or paid)
+        timely = completed is not None and end <= completed <= paid + timedelta(hours=24)
+        last = max(r["last_event"] or paid, r["delivered_at"] or paid)
         s.latest = max(s.latest or paid, confirmed, last)
         if (w.now - end).total_seconds() < 86400:
             if s.issue != "incomplete":

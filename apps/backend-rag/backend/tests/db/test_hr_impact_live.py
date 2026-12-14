@@ -355,7 +355,7 @@ async def matched(db, i, stamp):
     return hashlib.sha256(f"visit:journey{i}".encode()).hexdigest()
 
 
-async def receipt(db, i, stamp, started=None):
+async def receipt(db, i, stamp, delivered=None):
     await db.execute("UPDATE practices SET payment_status='paid',paid_amount=1 WHERE id=$1", i)
     await db.execute(
         "INSERT INTO invoices(id,practice_id,client_id,paid_date,created_at) "
@@ -369,12 +369,22 @@ async def receipt(db, i, stamp, started=None):
         i,
         stamp,
     )
-    if started:
-        await db.execute(
-            "INSERT INTO practice_status_log VALUES($1,$2,'on_process','waiting_documents')",
-            i,
-            started,
-        )
+    if delivered:
+        await completion(db, i, delivered)
+
+
+async def completion(db, i, at):
+    await db.execute(
+        "INSERT INTO practice_delivery_completions(practice_id,service_code,delivered_at) "
+        "VALUES($1,$2,$3) ON CONFLICT(practice_id) DO UPDATE SET delivered_at=excluded.delivered_at",
+        i,
+        SERVICE,
+        at,
+    )
+    await db.execute(
+        "INSERT INTO practice_status_log VALUES($1,$2,'completed','on_process')", i, at
+    )
+    await db.execute("UPDATE practices SET status='completed' WHERE id=$1", i)
 
 
 async def reverse(db, i, stamp):
@@ -1467,7 +1477,7 @@ async def test_orphaned_prior_closing_cannot_hide_behind_an_unpaid_flag(live_db,
 
 
 @pytest.mark.asyncio
-async def test_starts_maturity_causes_and_undo(live_db, monkeypatch):
+async def test_deliveries_maturity_causes_and_undo(live_db, monkeypatch):
     db = live_db
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
@@ -1508,7 +1518,7 @@ async def test_starts_maturity_causes_and_undo(live_db, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_prior_start_cannot_hide_missing_post_payment_start(live_db, monkeypatch):
+async def test_prior_delivery_cannot_hide_missing_post_payment_work(live_db, monkeypatch):
     db = live_db
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
@@ -1560,7 +1570,7 @@ async def test_unknown_settlement_never_improves_a_covered_case(live_db, monkeyp
 
 
 @pytest.mark.asyncio
-async def test_date_only_requires_maturity_and_a_provable_start(live_db, monkeypatch):
+async def test_date_only_requires_maturity_and_a_provable_delivery(live_db, monkeypatch):
     db = live_db
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
@@ -1879,10 +1889,7 @@ async def test_installments_start_one_clock_in_the_balance_month(live_db, monkey
         )
         await practice(db, 1, STAMP)
         await instalment(db, 1, STAMP, CLOSE)
-        await db.execute(
-            "INSERT INTO practice_status_log VALUES(1,$1,'on_process','waiting_documents')",
-            CLOSE + timedelta(hours=22),
-        )
+        await completion(db, 1, CLOSE + timedelta(hours=22))
         clock[0] = CLOSE + timedelta(days=2)
         assert (await read(http))["provisional"] is None
         assert (await read(http, later))["provisional"] == 35
@@ -1930,10 +1937,7 @@ async def test_repayment_cannot_reuse_signed_customer_or_case(live_db, monkeypat
             "INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at) VALUES (1,'[1]',$1)",
             clock[0],
         )
-        await db.execute(
-            "INSERT INTO practice_status_log VALUES(1,$1,'on_process','waiting_documents')",
-            clock[0],
-        )
+        await completion(db, 1, clock[0])
         clock[0] += timedelta(hours=25)
         again = await read(http, later)
         for key in sources:
@@ -1997,17 +2001,15 @@ async def test_incomplete_case_identity_cannot_improve_service_coverage(live_db,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("first", ["ambiguous", "late", "timely"])
-async def test_later_processing_start_rechecks_findings_and_unsigned_review(
-    live_db, monkeypatch, first
-):
+async def test_later_transition_rechecks_findings_and_unsigned_review(live_db, monkeypatch, first):
     import hashlib
 
     db = live_db
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
         await practice(db, 1, PRE)
-        start = STAMP + timedelta(hours={"ambiguous": -3, "late": 25, "timely": 2}[first])
-        await receipt(db, 1, STAMP, start)
+        delivered = STAMP + timedelta(hours={"ambiguous": -3, "late": 25, "timely": 2}[first])
+        await receipt(db, 1, STAMP, delivered)
         if first == "ambiguous":
             await db.execute(
                 "UPDATE invoices SET paid_date='2027-01-20 00:00:00+00',created_at=$1", PRE
@@ -2037,19 +2039,16 @@ async def test_later_processing_start_rechecks_findings_and_unsigned_review(
         assert changed["reading"]["token"] != item(before, "stalls")["reading"]["token"]
         assert datetime.fromisoformat(changed["reading"]["observed_at"]) == second
         await post(http, decision(reviewed, "sign"), 409)
-        if first == "timely":
-            assert changed["reading"]["status"] == "ready"
-        else:
-            assert changed["reading"]["status"] == "cause"
-            await feeds.publish(
-                db,
-                who,
-                MONTH,
-                "stalls",
-                second,
-                1,
-                [observation(66, second, case=case, system=True)],
-            )
+        assert changed["reading"]["status"] == "cause"
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "stalls",
+            second,
+            1,
+            [observation(66, second, case=case, system=first != "timely")],
+        )
         await post(http, decision(await read(http), "verify", "stalls"))
         assert (await read(http))["amount"] == (35 if first == "timely" else 0)
 
@@ -2079,9 +2078,7 @@ async def test_unsigned_balance_moves_once_after_an_undo_and_repayment(live_db, 
             "INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at) VALUES(1,'[1]',$1)",
             CLOSE,
         )
-        await db.execute(
-            "INSERT INTO practice_status_log VALUES(1,$1,'on_process','waiting_documents')", CLOSE
-        )
+        await completion(db, 1, CLOSE)
         clock[0] = CLOSE + timedelta(days=1)
         for m in (MONTH, later):
             current = await read(http, m)
@@ -2185,7 +2182,7 @@ async def test_finding_boundary_and_polarity(live_db, monkeypatch, finding):
 
 
 @pytest.mark.asyncio
-async def test_backfilled_first_start_invalidates_prior_delay_review(live_db, monkeypatch):
+async def test_backfilled_event_invalidates_prior_delay_review(live_db, monkeypatch):
     import hashlib
 
     db = live_db
@@ -2307,6 +2304,8 @@ async def test_purchase_register_reuse_and_customer_gap_scope(live_db, monkeypat
         "cancelled",
         "completed",
         "on_process",
+        "inquiry",
+        "waiting_documents",
     ],
 )
 async def test_payment_transition_is_not_proof_of_work(live_db, monkeypatch, origin):
@@ -2316,8 +2315,12 @@ async def test_payment_transition_is_not_proof_of_work(live_db, monkeypatch, ori
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
         await practice(db, 1, PRE)
-        await receipt(db, 1, STAMP, STAMP + timedelta(microseconds=100))
-        await db.execute("UPDATE practice_status_log SET old_status=$1", origin)
+        await receipt(db, 1, STAMP)
+        await db.execute(
+            "INSERT INTO practice_status_log VALUES(1,$1,'on_process',$2)",
+            STAMP + timedelta(microseconds=100),
+            origin,
+        )
         clock[0] = CLOSE
         waiting = await read(http)
         row = item(waiting, "stalls")
@@ -2337,16 +2340,17 @@ async def test_payment_transition_is_not_proof_of_work(live_db, monkeypatch, ori
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("elapsed", "status"), [(24, "ready"), (25, "cause")])
-async def test_payment_transition_can_have_a_later_independent_start(
-    live_db, monkeypatch, elapsed, status
-):
+@pytest.mark.parametrize("elapsed", [24, 25])
+async def test_status_only_is_never_work(live_db, monkeypatch, elapsed):
     db = live_db
     async with clients(db, monkeypatch, {"stalls": STALL}) as (http, _, clock):
         await schemas(db)
         await practice(db, 1, PRE)
-        await receipt(db, 1, STAMP, STAMP + timedelta(minutes=1))
-        await db.execute("UPDATE practice_status_log SET old_status='sending_invoice'")
+        await receipt(db, 1, STAMP)
+        await db.execute(
+            "INSERT INTO practice_status_log VALUES(1,$1,'on_process','sending_invoice')",
+            STAMP + timedelta(minutes=1),
+        )
         await db.execute(
             "INSERT INTO practice_status_log VALUES(1,$1,'waiting_documents','on_process')",
             STAMP + timedelta(hours=1),
@@ -2357,8 +2361,8 @@ async def test_payment_transition_can_have_a_later_independent_start(
         )
         clock[0] = CLOSE
         state = await read(http)
-        assert item(state, "stalls")["reading"]["status"] == status
-        assert state["provisional"] == (35 if status == "ready" else None)
+        assert item(state, "stalls")["reading"]["status"] == "cause"
+        assert state["provisional"] is None
 
 
 @pytest.mark.asyncio
@@ -2381,8 +2385,11 @@ async def test_unresolved_timing_never_shows_a_partial_zero(live_db, monkeypatch
 
 async def delivered_after_payment(db, receipt_at, closed_at):
     await practice(db, 1, PRE)
-    await receipt(db, 1, STAMP, STAMP + timedelta(milliseconds=50))
-    await db.execute("UPDATE practice_status_log SET old_status='sending_invoice'")
+    await receipt(db, 1, STAMP)
+    await db.execute(
+        "INSERT INTO practice_status_log VALUES(1,$1,'on_process','sending_invoice')",
+        STAMP + timedelta(milliseconds=50),
+    )
     await db.execute(
         "INSERT INTO practice_delivery_completions VALUES(1,$1,$2)", SERVICE, receipt_at
     )
@@ -2504,3 +2511,134 @@ async def test_independent_progress_invalidates_unsigned_review_only(live_db, mo
         await db.execute("UPDATE practice_delivery_completions SET service_code='unrelated'")
         await db.execute("UPDATE practice_status_log SET old_status=NULL")
         assert await read(http) == saved
+
+
+async def cause_record(db, who, at, published, system=False):
+    import hashlib
+
+    case = hashlib.sha256(b"case:1").hexdigest()
+    await feeds.publish(
+        db, who, MONTH, "stalls", published, 1, [observation(81, at, case=case, system=system)]
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("later", ["waiting_documents", "cancelled"])
+@pytest.mark.parametrize("delivery_hours", [10, 30])
+async def test_conflict_cannot_restore_an_expired_finding(
+    live_db, monkeypatch, later, delivery_hours
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        feb = "2027-02"
+        monkeypatch.setenv(
+            "KITA_IMPACT_COHORTS",
+            json.dumps({MONTH: {"stalls": STALL}, feb: {"reporting": study("REPORT00003")}}),
+        )
+        delivery = STAMP + timedelta(hours=delivery_hours)
+        await delivered_after_payment(db, delivery, delivery)
+        who = await impact.viewer(user, db)
+        clock[0] = STAMP + timedelta(hours=25)
+        await cause_record(db, who, clock[0], clock[0])
+        assert (await read(http))["provisional"] == 35
+        clock[0] = STAMP + timedelta(hours=30)
+        assert item(await read(http), "stalls")["reading"]["status"] == (
+            "cause" if delivery_hours == 30 else "ready"
+        )
+        change = clock[0] + timedelta(hours=1)
+        await db.execute("UPDATE practices SET status=$1", later)
+        await db.execute(
+            "INSERT INTO practice_status_log VALUES(1,$1,$2,'completed')", change, later
+        )
+        clock[0] = CLOSE + timedelta(days=2)
+        held = await read(http)
+        assert item(held, "stalls")["reading"]["status"] == "cause"
+        assert datetime.fromisoformat(item(held, "stalls")["reading"]["observed_at"]) == change
+        assert held["provisional"] is None
+        await feeds.publish(
+            db,
+            who,
+            feb,
+            "reporting",
+            clock[0],
+            1,
+            [observation(81, clock[0], accurate=True, approved=True)],
+        )
+        assert item(await read(http, feb), "reporting")["reading"]["status"] == "ready"
+        await cause_record(db, who, change - timedelta(microseconds=1), clock[0])
+        assert item(await read(http), "stalls")["reading"]["status"] == "cause"
+        clock[0] += timedelta(seconds=1)
+        await cause_record(db, who, change, clock[0])
+        for month, metric in ((MONTH, "stalls"), (feb, "reporting")):
+            assert item(await read(http, month), metric)["reading"]["status"] == "overlap"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["status", "receipt", "receipt_reopened", "other_service"])
+async def test_ineligible_delivery_advances_finding_date_only_for_same_service(
+    live_db, monkeypatch, source
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await receipt(db, 1, STAMP)
+        close = STAMP + timedelta(hours=30)
+        if source in ("receipt", "other_service"):
+            await db.execute("UPDATE practices SET status='completed'")
+            await db.execute(
+                "INSERT INTO practice_status_log VALUES(1,$1,'completed','on_process')",
+                STAMP + timedelta(hours=10),
+            )
+        who = await impact.viewer(user, db)
+        clock[0] = STAMP + timedelta(hours=25)
+        await cause_record(db, who, clock[0], clock[0])
+        before = await read(http)
+        assert before["provisional"] == 35
+        if source == "status":
+            await db.execute("UPDATE practices SET status='completed'")
+            await db.execute(
+                "INSERT INTO practice_status_log VALUES(1,$1,'completed','on_process')", close
+            )
+        else:
+            await db.execute(
+                "INSERT INTO practice_delivery_completions VALUES(1,$1,$2)",
+                "unrelated" if source == "other_service" else SERVICE,
+                close,
+            )
+        clock[0] = close - timedelta(microseconds=1)
+        assert (await read(http))["provisional"] == 35
+        clock[0] = close
+        result = await read(http)
+        row = item(result, "stalls")
+        if source == "other_service":
+            assert row["reading"]["status"] == "ready" and result["provisional"] == 35
+        else:
+            assert result["provisional"] is None and row["reading"]["status"] == "cause"
+            assert datetime.fromisoformat(row["reading"]["observed_at"]) == close
+            assert row["reading"]["token"] != item(before, "stalls")["reading"]["token"]
+            await cause_record(db, who, close, clock[0], system=True)
+            assert (await read(http))["provisional"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "origin", ["approved", "submitted_to_gov", "in_progress", "waiting_payment", None]
+)
+async def test_closure_uses_delivery_processing_aliases(live_db, monkeypatch, origin):
+    from backend.services.crm.practice_state_machine import normalize_state
+
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, _, clock):
+        await schemas(db)
+        delivery = STAMP + timedelta(hours=1)
+        await delivered_after_payment(db, delivery, delivery + timedelta(seconds=1))
+        await db.execute(
+            "UPDATE practice_status_log SET old_status=$1 WHERE new_status='completed'", origin
+        )
+        clock[0] = CLOSE
+        row = item(await read(http), "stalls")
+        eligible = normalize_state(origin or "") == "on_process"
+        assert row["reading"]["status"] == ("ready" if eligible else "cause")
+        assert row["provisional"] == (35 if eligible else None)
