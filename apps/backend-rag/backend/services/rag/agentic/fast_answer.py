@@ -187,6 +187,12 @@ async def try_fast_answer(
             prompt_parts = [_RULES.format(today=today)]
             if "get_pricing" in tools_called:
                 prompt_parts.append(
+                    "Quote only the services the user asked about, including an unambiguous "
+                    "follow-up. For each requested service, use its own entry in PRICING. "
+                    "Do not add prices for related services merely because the business type, "
+                    "DOCUMENTS or catalogue suggests them. Preserve applicable variants, "
+                    "inclusions and exclusions of the requested service. If an amount is "
+                    "missing, leave its confirmation to the team.\n"
                     "When quoting a permit, distinguish processing options from validity. "
                     "Onshore, offshore and extension describe application routes. "
                     "If variants have the same validity, state the shared duration once "
