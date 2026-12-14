@@ -122,7 +122,10 @@ NO_STAY_PERMIT = "NO_STAY_PERMIT"
 #: catalog ever breaks the "E-prefix means LIMITED_STAY/PERMANENT_STAY"
 #: convention, this pattern must be revisited — it is not a closed
 #: enumeration and cannot detect its own staleness.
-_STAY_PERMIT_STATUS_CODE_SHAPE = re.compile(r"^E\d+[A-Z]?$")
+#: ASCII digits and ``fullmatch``, like the package's other shape checks:
+#: ``$`` also matches before a trailing newline and ``\d`` accepts any
+#: Unicode digit, so ``"E23\n"`` or ``"E٢٣"`` would pass as a stay permit.
+_STAY_PERMIT_STATUS_CODE_SHAPE = re.compile(r"E[0-9]+[A-Z]?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -906,7 +909,7 @@ class FactRegistry:
             # 2026-08-24 REWORKED note for why this must never be
             # overridden.
             return KnownFact(value=False)
-        if not _STAY_PERMIT_STATUS_CODE_SHAPE.match(code_value):
+        if not _STAY_PERMIT_STATUS_CODE_SHAPE.fullmatch(code_value):
             # Neither a recognized visit-class code nor shaped like a
             # LIMITED_STAY/PERMANENT_STAY product code — genuinely
             # ungrounded (could be a typo, a legacy code, or a real permit
