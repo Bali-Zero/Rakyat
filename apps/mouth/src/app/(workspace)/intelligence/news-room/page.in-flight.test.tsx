@@ -173,10 +173,12 @@ function eyeButtons(container: HTMLElement): HTMLElement[] {
 beforeEach(() => {
   vi.clearAllMocks();
   releases = {};
-  vi.mocked(intelligenceApi.getPreview).mockImplementation(async (_type, id) => ({
-    ...(ARTICLES.find((item) => item.id === id) as StagingItem),
-    content: "Body of the draft.",
-  }));
+  vi.mocked(intelligenceApi.getPreview).mockImplementation(
+    async (_type, id) => ({
+      ...(ARTICLES.find((item) => item.id === id) as StagingItem),
+      content: "Body of the draft.",
+    }),
+  );
   publishMock.mockImplementation(async (_type, id) => queued(id));
 });
 
@@ -418,7 +420,9 @@ describe("News Room: an article is released only by the request that owns it", (
 
     // A Sync brings the article back as queued; the dialog keeps its old copy.
     vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
-      items: [article("news-a", ALPHA, "2025-01-03T12:00:00Z", "publication_pending")],
+      items: [
+        article("news-a", ALPHA, "2025-01-03T12:00:00Z", "publication_pending"),
+      ],
       count: 1,
     });
     const sync = [...container.querySelectorAll("button")].find(
@@ -459,5 +463,135 @@ describe("News Room: an article is released only by the request that owns it", (
     await user.click(cardButtons()[1]);
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     expect(sentIds()).toEqual(["news-b", "news-b", "news-b"]);
+  });
+});
+
+describe("News Room: what one path has sent stays queued for every other path", () => {
+  const publishAllButton = () =>
+    screen.getByRole("button", { name: "Publish all" });
+
+  // A Sync whose answer left the server before the publish completed: the list
+  // says "pending" again, and only the page's own record knows better.
+  async function syncStaleList(user: User) {
+    await user.click(
+      screen
+        .getAllByRole("button")
+        .find((b) => b.textContent?.trim() === "Sync") as HTMLElement,
+    );
+    await waitFor(() => expect(cardButtons()).toHaveLength(2));
+  }
+
+  it("Publish all clicked before the render that follows a card publish does not send it again", async () => {
+    holdEveryRequest();
+    const { user } = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+    await user.click(cardButtons()[0]);
+
+    // Inside one act() React renders nothing until the end: the request has
+    // succeeded, but the click still runs the handler of the previous render.
+    await act(async () => {
+      releases["news-a"]();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      fireEvent.click(publishAllButton());
+    });
+
+    expect(sentIds()).toEqual(["news-a", "news-b"]);
+    await act(async () => releases["news-b"]());
+  });
+
+  it("an article sent by its card is not sent again after a stale Sync", async () => {
+    const { user } = await openPage();
+    await givePositionToEveryCard(user);
+    await user.click(cardButtons()[0]);
+    await screen.findAllByText("Queued");
+    await syncStaleList(user);
+
+    await user.click(cardButtons()[0]);
+    await select(user, ALPHA);
+    await user.click(publishAllButton());
+
+    expect(sentIds()).toEqual(["news-a"]);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Already queued",
+      expect.any(String),
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      "Nothing to publish",
+      expect.any(String),
+    );
+  });
+
+  it("an article sent by Publish all is refused by its card after a stale Sync", async () => {
+    const { user } = await openPage();
+    await select(user, ALPHA);
+    await givePositionToEveryCard(user);
+    await user.click(publishAllButton());
+    await screen.findAllByText("Queued");
+    await syncStaleList(user);
+
+    await user.click(cardButtons()[0]);
+
+    expect(sentIds()).toEqual(["news-a"]);
+    expect(toast.error).toHaveBeenCalledWith(
+      "Already queued",
+      expect.any(String),
+    );
+  });
+
+  it("a Publish all success shows the article as Queued and takes its card Publish away", async () => {
+    const { user } = await openPage();
+    await select(user, ALPHA);
+    await givePositionToEveryCard(user);
+
+    await user.click(publishAllButton());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.queryAllByText("Queued")).not.toHaveLength(0);
+    expect(cardButtons()).toHaveLength(1);
+  });
+
+  it("a Publish all answer of 'not queued' leaves the article free to send again", async () => {
+    publishMock.mockResolvedValueOnce({
+      ...queued("news-a"),
+      success: false,
+      message: "Slug already exists",
+    });
+    const { user } = await openPage();
+    await select(user, ALPHA);
+    await givePositionToEveryCard(user);
+    await user.click(publishAllButton());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Bulk publication incomplete",
+        expect.any(String),
+      ),
+    );
+
+    await user.click(cardButtons()[0]);
+
+    expect(sentIds()).toEqual(["news-a", "news-a"]);
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Already queued",
+      expect.any(String),
+    );
+  });
+
+  it("two Publish all clicks handled in one frame send each article once", async () => {
+    holdEveryRequest();
+    const { user } = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+
+    await act(async () => {
+      fireEvent.click(publishAllButton());
+      fireEvent.click(publishAllButton());
+    });
+    await act(async () => releases["news-a"]());
+    await waitFor(() => expect(sentIds()).toContain("news-b"));
+    await act(async () => releases["news-b"]());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(sentIds()).toEqual(["news-a", "news-b"]);
   });
 });
