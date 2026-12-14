@@ -68,7 +68,7 @@ ogImage: "/static/insights/immigration/e33g-remote-worker-visa-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
-source_sha256: "696baf041db8d0aa0442bdb64c83b38fa191f8ee01dada527a44c1de781bac11"
+source_sha256: "4d362d979e185402a062e2b0103c8c86d250b7f6b1ebb7a273a6e2690ae0bbb7"
 ---
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 
@@ -83,7 +83,7 @@ import {
 
 # Visa E33G pour Travailleurs à Distance 2026 : Le Visa Nomade Digital de l'Indonésie
 
-Si vous êtes un travailleur à distance gagnant plus de 60 000 USD par an d'un employeur ou de clients étrangers, le visa E33G pour Travailleurs à Distance (également appelé "Visa Pekerja Jarak Jauh") est le visa nomade digital officiel de l'Indonésie. Il vous permet de vivre à Bali ou n'importe où en Indonésie pendant 1 à 2 ans sans avoir besoin de créer une entreprise, d'obtenir une autorisation de travail RPTKA, ou de payer des frais mensuels DKP-TKA.
+Si vous êtes un travailleur à distance gagnant plus de 60 000 USD par an dans le cadre d'un contrat de travail actif avec une entreprise étrangère, le visa E33G pour Travailleurs à Distance (également appelé "Visa Pekerja Jarak Jauh") est le visa nomade digital officiel de l'Indonésie. Il vous permet de vivre à Bali ou n'importe où en Indonésie pendant 1 à 2 ans sans avoir besoin de créer une entreprise, d'obtenir une autorisation de travail RPTKA, ou de payer des frais mensuels DKP-TKA.
 
 Ce guide couvre tout ce que vous devez savoir sur les exigences, les coûts, le processus de demande et les implications fiscales du visa E33G à partir de 2026.
 
@@ -105,7 +105,7 @@ L'Immigration indonésienne utilise désormais un **système hybride** pour les 
 
 <InfoCard variant="note" title="Visa E33G pour Travailleurs à Distance (Visa Nomade Digital)">
 Un permis de séjour limité (ITAS/KITAS) pour les ressortissants étrangers qui :
-- Travaillent à distance pour une entreprise ou des clients EN DEHORS de l'Indonésie
+- Travaillent à distance avec un contrat de travail actif pour une entreprise EN DEHORS de l'Indonésie (les freelances purs sans contrat d'employeur étranger nécessitent une vérification d'éligibilité individuelle)
 - Gagnent un minimum de 60 000 USD par an (5 000 USD/mois)
 - Ne travaillent pas pour des entreprises ou entités indonésiennes
 - Ont un contrat de travail valide ou une preuve de revenu à distance
@@ -187,14 +187,14 @@ L'immigration accepte plusieurs formes de preuves :
 
 1. **Contrat de travail** - D'un employeur étranger indiquant un salaire de 5 000 USD+/mois
 2. **Relevés bancaires** - Des 3 à 6 derniers mois montrant des dépôts constants de 5 000 USD+/mois
-3. **Contrats clients** - Si freelance, des contrats avec des clients étrangers totalisant 60 000 USD+/an
+3. **Vérification de l'employeur** - Preuve d'immatriculation de l'employeur étranger ou fiches de paie totalisant 60 000 USD+/an (les freelances sans contrat d'employeur étranger nécessitent une vérification d'éligibilité individuelle)
 4. **Déclarations fiscales** - La déclaration fiscale de l'année précédente montrant un revenu de 60 000 USD+
 5. **Enregistrement de la société** - Si vous possédez une société étrangère, une preuve d'activité + des relevés bancaires
 
 <InfoCard variant="warning" title="La source de revenu DOIT être étrangère">
 **Critique :** Votre revenu doit provenir de :
 - Une entreprise établie EN DEHORS de l'Indonésie
-- Des clients situés EN DEHORS de l'Indonésie
+- Un revenu d'emploi à l'étranger dûment justifié hors d'Indonésie
 - Un travail à distance effectué pour des entités étrangères
 
 **Vous NE POUVEZ PAS :**
@@ -243,7 +243,7 @@ Violation = révocation du visa + possible expulsion.
         "Valide pour": "1 an, renouvelable",
         "Peut travailler pour des entreprises indonésiennes":
           "Oui (société sponsor)",
-        "Prix Bali Zero (Offshore)": "34 500 000 IDR (Onshore 36 000 000 IDR)",
+        "Prix Bali Zero (Offshore)": "34 500 000 IDR (Onshore 36 500 000 IDR)",
       },
     },
     {
@@ -266,7 +266,7 @@ Violation = révocation du visa + possible expulsion.
 
 **Quand choisir l'E33G :**
 
-- Vous travaillez à distance uniquement pour un employeur/des clients étrangers
+- Vous disposez d'un contrat de travail actif avec un employeur étranger (les freelances sans contrat employeur nécessitent une évaluation d'éligibilité)
 - Vous ne voulez pas créer d'entreprise indonésienne
 - Vous gagnez plus de 60 000 USD/an
 - Vous voulez le visa le moins cher à long terme
@@ -296,8 +296,8 @@ Violation = révocation du visa + possible expulsion.
       status: "required",
       tips: [
         "Relevés bancaires (6 derniers mois)",
-        "Contrat de travail ou contrats clients",
-        "Passeport avec 24 mois+ de validité",
+        "Contrat de travail actif avec un employeur étranger",
+        "Passeport avec 6 mois+ de validité (18 mois+ recommandés pour séjours pluriannuels)",
         "Preuve de revenu de 60 000 USD+/an",
         "Vérification des antécédents (certaines nationalités)",
       ],
@@ -396,7 +396,7 @@ Violation = révocation du visa + possible expulsion.
   items={[
     {
       id: "passport",
-      label: "Passeport (validité 24+ mois)",
+      label: "Passeport (validité 6+ mois ; 18+ mois recommandés pour séjours pluriannuels)",
       description: "Original plus 3 copies de la page photo",
       required: true,
       category: "personal",
@@ -425,9 +425,9 @@ Violation = révocation du visa + possible expulsion.
     },
     {
       id: "employment-contract",
-      label: "Contrat de travail OU contrats clients",
+      label: "Contrat de travail actif",
       description:
-        "D'un employeur/clients étrangers, montrant un arrangement de travail à distance",
+        "Contrat de travail actif d'un employeur étranger, attestant le travail à distance",
       required: true,
       category: "financial",
     },
@@ -649,7 +649,7 @@ Si vous séjournez en Indonésie pendant **plus de 183 jours sur une période de
 
 **VRAI :**
 
-- Nécessite des CONTRATS avec des clients étrangers
+- Nécessite un CONTRAT DE TRAVAIL actif avec un employeur étranger (les freelances nécessitent une vérification d'éligibilité individuelle)
 - Relevés bancaires montrant un revenu régulier
 - Déclarations fiscales ou enregistrement d'entreprise comme preuve
 - Relevés de processeurs de paiement (PayPal, Wise, etc.)
@@ -679,7 +679,7 @@ Identiques à la demande initiale :
 
 - Relevés bancaires montrant un revenu continu de 60 000 USD+/an
 - Contrat de travail toujours valide
-- Passeport avec 24 mois+ de validité
+- Passeport avec 6 mois+ de validité (18 mois+ recommandés pour séjours pluriannuels)
 - Preuve de conformité fiscale (si résident fiscal)
 
 ---
@@ -802,7 +802,7 @@ Lorsque vous prolongez l'E33G (frais d'extension 10 000 000 IDR) :
 **Contactez Bali Zero pour le visa E33G Travailleur à Distance :**
 
 <HeaderWhatsAppCTA />
-- **Email :** hello@balizero.com
+- **Email :** zantara@balizero.com
 - **Prix :** 13 000 000 IDR (offshore) incluant le parrainage + tout le support immigration
 - **Traitement :** 5-7 jours ouvrables pour l'approbation du VITAS
 

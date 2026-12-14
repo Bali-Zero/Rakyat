@@ -46,7 +46,7 @@ faq:
     answer: "No. L'E33G vieta rigorosamente di lavorare per aziende o entità indonesiane. Il reddito deve provenire esclusivamente dall'estero."
   - question: "Devo pagare le tasse in Indonesia con l'E33G?"
     answer: "Se rimani più di 183 giorni in un anno, diventi residente fiscale indonesiano. Consulta un esperto per i trattati contro le doppie imposizioni."
-source_sha256: "696baf041db8d0aa0442bdb64c83b38fa191f8ee01dada527a44c1de781bac11"
+source_sha256: "4d362d979e185402a062e2b0103c8c86d250b7f6b1ebb7a273a6e2690ae0bbb7"
 ---
 
 import {
@@ -63,7 +63,7 @@ import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
 # Visto E33G per lavoratori da remoto 2026: guida al visto per nomadi digitali in Indonesia
 
-Se sei un lavoratore da remoto che guadagna oltre USD 60.000 all'anno da un datore di lavoro o clienti esteri, il visto E33G Remote Worker (chiamato anche "Visa Pekerja Jarak Jauh") è il visto ufficiale dell'Indonesia per nomadi digitali. Ti consente di vivere a Bali o in qualsiasi parte dell'Indonesia per 1 anno alla volta, rinnovabile fino a un totale di 6 anni, senza dover costituire una società, ottenere un'autorizzazione al lavoro RPTKA o pagare le commissioni mensili DKP-TKA.
+Se sei un lavoratore da remoto che guadagna oltre USD 60.000 all'anno con un contratto di lavoro attivo presso una società estera, il visto E33G Remote Worker (chiamato anche "Visa Pekerja Jarak Jauh") è il visto ufficiale dell'Indonesia per nomadi digitali. Ti consente di vivere a Bali o in qualsiasi parte dell'Indonesia per 1 anno alla volta, rinnovabile fino a un totale di 6 anni, senza dover costituire una società, ottenere un'autorizzazione al lavoro RPTKA o pagare le commissioni mensili DKP-TKA.
 
 <KeyTakeaway>
   **In breve:** E33G è il visto per nomadi digitali / lavoratori da remoto dell'Indonesia.
@@ -96,7 +96,7 @@ L'Immigrazione indonesiana utilizza ora un **sistema ibrido** per le richieste K
 
 <InfoCard variant="note" title="E33G Remote Worker Visa (Digital Nomad Visa)">
 Un permesso di soggiorno limitato (ITAS/KITAS) per cittadini stranieri che:
-- Lavorano da remoto per una società o clienti FUORI dall'Indonesia
+- Lavorano da remoto con un contratto di lavoro attivo per una società FUORI dall'Indonesia (i freelance puri senza contratto con datore estero richiedono valutazione individuale dell'idoneità)
 - Guadagnano almeno USD 60.000 all'anno (USD 5.000/mese)
 - Non lavorano per società o entità indonesiane
 - Dispongono di un contratto di lavoro valido o di prova di reddito da remoto
@@ -178,14 +178,14 @@ L'Immigrazione accetta diverse forme di prova:
 
 1. **Contratto di lavoro** - Del datore di lavoro estero, con stipendio di USD 5.000+/mese
 2. **Estratti conto bancari** - Ultimi 3-6 mesi, con depositi costanti di USD 5.000+/mese
-3. **Contratti con clienti** - Se freelance, contratti con clienti esteri per un totale di USD 60K+/anno
+3. **Verifica del datore di lavoro** - Prova della registrazione della società estera o buste paga per un totale di USD 60K+/anno (i freelance puri senza contratto con datore estero richiedono valutazione individuale dell'idoneità)
 4. **Dichiarazioni dei redditi** - Dichiarazione dei redditi dell'anno precedente che mostra un reddito di USD 60K+
 5. **Registrazione della società** - Se possiedi una società estera, prova dell'attività + estratti conto bancari
 
 <InfoCard variant="warning" title="Income Source MUST Be Foreign">
 **Fondamentale:** il tuo reddito deve provenire da:
 - Società costituita FUORI dall'Indonesia
-- Clienti situati FUORI dall'Indonesia
+- Reddito da lavoro estero documentato al di fuori dell'Indonesia
 - Lavoro da remoto svolto per entità estere
 
 **NON PUOI:**
@@ -233,7 +233,7 @@ Violazione = revoca del visto + possibile espulsione.
         "Income Requirement": "None",
         "Valid For": "1 year, renewable",
         "Can Work for Indonesian Companies": "Yes (sponsoring company)",
-        "Bali Zero Price (Offshore)": "IDR 34,500,000 (Onshore IDR 36,000,000)",
+        "Bali Zero Price (Offshore)": "IDR 34,500,000 (Onshore IDR 36,500,000)",
       },
     },
     {
@@ -255,7 +255,7 @@ Violazione = revoca del visto + possibile espulsione.
 
 **Quando scegliere E33G:**
 
-- Lavori da remoto esclusivamente per datore di lavoro/clienti esteri
+- Hai un contratto di lavoro attivo con un datore estero (i freelance puri senza contratto richiedono valutazione individuale dell'idoneità)
 - Non vuoi costituire una società indonesiana
 - Guadagni USD 60K+/anno
 - Vuoi il visto più lineare per lavoratori da remoto a lungo termine
@@ -285,8 +285,8 @@ Violazione = revoca del visto + possibile espulsione.
       status: "required",
       tips: [
         "Bank statements (last 6 months)",
-        "Employment contract or client contracts",
-        "Passport with 24+ months validity",
+        "Active employment contract with a foreign employer",
+        "Passport with 6+ months validity (18+ months recommended for multi-year stay permits)",
         "Proof of USD 60K+/year income",
         "Background check (some nationalities)",
       ],
@@ -385,7 +385,7 @@ Violazione = revoca del visto + possibile espulsione.
   items={[
     {
       id: "passport",
-      label: "Passport (24+ months validity)",
+      label: "Passport (6+ months validity; 18+ months recommended for multi-year stay permits)",
       description: "Original plus 3 copies of photo page",
       required: true,
       category: "personal",
@@ -413,9 +413,9 @@ Violazione = revoca del visto + possibile espulsione.
     },
     {
       id: "employment-contract",
-      label: "Employment contract OR client contracts",
+      label: "Active employment contract",
       description:
-        "From foreign employer/clients, showing remote work arrangement",
+        "Active employment contract from foreign employer, showing remote work arrangement",
       required: true,
       category: "financial",
     },
@@ -636,7 +636,7 @@ Se rimani in Indonesia per **più di 183 giorni in un periodo di 12 mesi**, dive
 
 **CORRETTO:**
 
-- Servono CONTRATTI con clienti esteri
+- Serve un CONTRATTO DI LAVORO attivo con un datore estero (i freelance richiedono valutazione individuale dell'idoneità)
 - Estratti conto che mostrino reddito regolare
 - Dichiarazioni dei redditi o registrazione dell'attività come prova
 - Estratti conto dei processori di pagamento (PayPal, Wise, ecc.)
@@ -666,7 +666,7 @@ Gli stessi della domanda iniziale:
 
 - Estratti conto bancari che mostrino il continuo reddito di USD 60K+/anno
 - Contratto di lavoro ancora valido
-- Passaporto con validità di oltre 24 mesi
+- Passaporto con validità minima di 6+ mesi (18+ mesi consigliati per permessi di soggiorno pluriennali)
 - Prova della conformità fiscale (se residente fiscale)
 
 ---
@@ -791,7 +791,7 @@ Quando estendi E33G (commissione di estensione IDR 10.000.000):
 **Contatta Bali Zero per il visto E33G Remote Worker:**
 
 - <HeaderWhatsAppCTA />
-- **Email:** visa@balizero.com
+- **Email:** zantara@balizero.com
 - **Prezzo:** IDR 13.000.000 (offshore), incluso sponsor + tutta l'assistenza per l'immigrazione
 - **Elaborazione:** 5-7 giorni lavorativi per l'approvazione VITAS
 
