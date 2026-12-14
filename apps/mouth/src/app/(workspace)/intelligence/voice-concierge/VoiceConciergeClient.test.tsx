@@ -1378,4 +1378,127 @@ describe("VoiceConciergeClient", () => {
       expect(listHas(CONTROL_ANSWER)).toBe(true);
     });
   });
+
+  describe("a failed transcribe read", () => {
+    const POLICY = {
+      requires_network: false,
+      allows_cloud_fallback: false,
+      pii_boundary: "local_only",
+    };
+    async function recordWithTranscribe(reply: () => Response) {
+      const user = userEvent.setup();
+      class Recorder {
+        static isTypeSupported(): boolean {
+          return true;
+        }
+        mimeType = "audio/webm";
+        ondataavailable: ((event: BlobEvent) => void) | null = null;
+        onstop: (() => void) | null = null;
+        state: RecordingState = "inactive";
+        start(): void {
+          this.state = "recording";
+          this.ondataavailable?.({
+            data: new Blob(["voice-audio"], { type: this.mimeType }),
+          } as BlobEvent);
+        }
+        stop(): void {
+          this.state = "inactive";
+          this.onstop?.();
+        }
+      }
+      Object.defineProperty(globalThis, "MediaRecorder", {
+        configurable: true,
+        value: Recorder,
+      });
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: vi.fn().mockResolvedValue({
+            getTracks: () => [{ stop: vi.fn() }],
+          }),
+        },
+      });
+      vi.mocked(global.fetch).mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.endsWith("/status")) {
+          return new Response(
+            JSON.stringify({
+              browser_speech_provider: "disabled",
+              text_concierge_provider: "local-demo",
+              local_audio: {
+                enabled: true,
+                ready: false,
+                roundtrip_ready: true,
+                turn_detection_ready: false,
+                source: "backend",
+                providers: {
+                  stt: {
+                    name: "whisper.cpp",
+                    available: true,
+                    detail: "ready",
+                    policy: POLICY,
+                  },
+                  vad: {
+                    name: "silero-vad",
+                    available: false,
+                    detail: "runtime installed, not wired",
+                    policy: POLICY,
+                  },
+                  tts: {
+                    name: "chatterbox-v3",
+                    available: true,
+                    detail: "ready",
+                    policy: POLICY,
+                  },
+                },
+                constraints: ["local_only"],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/transcribe")) return reply();
+        throw new Error(`unexpected request ${url}`);
+      });
+      render(<VoiceConciergeClient />);
+      const voiceButton = await screen.findByRole("button", {
+        name: "Start voice input",
+      });
+      await waitFor(() => expect(voiceButton).toBeEnabled());
+      await user.click(voiceButton);
+      await user.click(
+        screen.getByRole("button", { name: "Stop voice input" }),
+      );
+    }
+
+    it("shows the fixed message for a non-JSON 502 body, never a parser error", async () => {
+      await recordWithTranscribe(
+        () => new Response("<html>Bad Gateway</html>", { status: 502 }),
+      );
+      expect(
+        await screen.findByText("Local transcription failed"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
+    });
+
+    it("shows the fixed message for a JSON 200 null body, without crashing", async () => {
+      await recordWithTranscribe(() => new Response("null", { status: 200 }));
+      expect(
+        await screen.findByText("Local transcription failed"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Cannot read|undefined|null/)).toBeNull();
+    });
+
+    it("keeps showing the message a JSON error body carries", async () => {
+      await recordWithTranscribe(
+        () =>
+          new Response(JSON.stringify({ error: "Bridge is warming up" }), {
+            status: 503,
+          }),
+      );
+      expect(
+        await screen.findByText("Bridge is warming up"),
+      ).toBeInTheDocument();
+    });
+  });
 });
