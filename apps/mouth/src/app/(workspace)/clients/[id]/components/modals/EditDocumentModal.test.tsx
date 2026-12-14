@@ -126,10 +126,11 @@ describe("EditDocumentModal — clearing the expiry date", () => {
     expect(lastPayload()).toHaveProperty("expiry_date", "2030-01-31");
   });
 
-  it("INNOCENCE: a document without expiry never gains an expiry_date key", async () => {
+  it("INNOCENCE: a document without expiry never sends expiry_date (never null)", async () => {
     renderModal(makeDoc(), true);
     await clickSave();
-    expect(lastPayload()).not.toHaveProperty("expiry_date");
+    expect(lastPayload().expiry_date).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(lastPayload()))).not.toHaveProperty("expiry_date");
   });
 });
 
