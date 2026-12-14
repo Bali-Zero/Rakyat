@@ -27,6 +27,7 @@ const forbidden: Record<Lang, string[]> = {
     "satisfying\\s+domicile\\s+requirements",
     "physical\\s+or\\s+virtual\\s+office\\s+address",
     "downgrade\\s+to\\s+a\\s+virtual\\s+office",
+    "downgrade\\s+office\\s+to\\s+virtual\\s+office",
   ],
   ".id": [
     "100%\\s+legal",
@@ -35,6 +36,7 @@ const forbidden: Record<Lang, string[]> = {
     "menjaga\\s+alamat\\s+perusahaan\\s+Anda\\s+tetap\\s+valid",
     "alamat\\s+kantor\\s+fisik\\s+atau\\s+virtual",
     "menurunkan\\s+ke\\s+kantor\\s+virtual",
+    "turunkan\\s+kantor\\s+ke\\s+kantor\\s+virtual",
   ],
   ".it": [
     "legali\\s+al\\s+100%",
@@ -44,6 +46,7 @@ const forbidden: Record<Lang, string[]> = {
     "mantiene\\s+l'indirizzo\\s+della\\s+società\\s+valido",
     "ufficio\\s+fisico\\s+o\\s+virtuale\\s+\\(leasing",
     "passare\\s+a\\s+un\\s+ufficio\\s+virtuale\\s+per\\s+ridurre",
+    "passare\\s+dall'ufficio\\s+fisico\\s+a\\s+uno\\s+virtuale",
   ],
   ".fr": [
     "100\\s?%\\s+légaux",
@@ -53,6 +56,7 @@ const forbidden: Record<Lang, string[]> = {
     "maintient\\s+la\\s+validité\\s+de\\s+l'adresse",
     "physique\\s+ou\\s+virtuel\\s+\\(bail",
     "passer\\s+à\\s+un\\s+bureau\\s+virtuel\\s+pour\\s+réduire",
+    "passer\\s+d'un\\s+bureau\\s+physique\\s+à\\s+un\\s+bureau\\s+virtuel",
   ],
   ".ru": [
     "на\\s+100%\\s+легальны",
@@ -62,6 +66,7 @@ const forbidden: Record<Lang, string[]> = {
     "сохраняет\\s+юридический\\s+адрес\\s+вашей\\s+компании\\s+действительным",
     "физический\\s+или\\s+виртуальный\\s+адрес\\s+офиса",
     "перейти\\s+на\\s+виртуальный\\s+офис,\\s+чтобы\\s+сократить",
+    "переведите\\s+офис\\s+на\\s+виртуальный",
   ],
 };
 const asRe = (l: Lang) => new RegExp(forbidden[l].join("|"), "giu");
@@ -109,6 +114,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     ["", "Registered business address satisfying domicile requirements, mail handling"],
     ["", "3. Physical or virtual office address (minimum 1-year lease)"],
     ["", "you can downgrade to a virtual office to reduce costs"],
+    ["", "- Downgrade office to virtual office"],
     ["", "this keeps your company address valid and is the most cost-effective"],
     [".id", "Virtual office 100% legal dan diterima oleh:"],
     [".id", "Alamat kantor virtual yang terdaftar memenuhi persyaratan domisili perusahaan"],
@@ -116,6 +122,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     [".id", "ini menjaga alamat perusahaan Anda tetap valid dan merupakan"],
     [".id", "3. Alamat kantor fisik atau virtual (sewa minimal 1 tahun)"],
     [".id", "Anda dapat menurunkan ke kantor virtual untuk mengurangi biaya."],
+    [".id", "- Turunkan kantor ke kantor virtual"],
     [".it", "I Virtual Office sono legali al 100% e accettati da:"],
     [".it", "Un indirizzo di ufficio virtuale registrato soddisfa il requisito di domicilio aziendale"],
     [".it", "è accettata da OSS e dall'amministrazione locale"],
@@ -123,6 +130,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     [".it", "questo mantiene l'indirizzo della società valido ed è"],
     [".it", "3. Indirizzo ufficio fisico o virtuale (leasing minimo 1 anno)"],
     [".it", "potete passare a un ufficio virtuale per ridurre i costi."],
+    [".it", "- Passare dall'ufficio fisico a uno virtuale"],
     [".fr", "Les bureaux virtuels sont 100% légaux et acceptés par :"],
     [".fr", "satisfait à l'exigence de domicile de l'entreprise"],
     [".fr", "est acceptée par l'OSS et le gouvernement local"],
@@ -130,6 +138,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     [".fr", "cela maintient la validité de l'adresse de votre entreprise"],
     [".fr", "3. Adresse de bureau physique ou virtuel (bail minimum d'un an)"],
     [".fr", "vous pouvez passer à un bureau virtuel pour réduire les coûts."],
+    [".fr", "- Passer d'un bureau physique à un bureau virtuel"],
     [".ru", "Виртуальные офисы на 100% легальны и принимаются:"],
     [".ru", "удовлетворяет требованию юридического адреса компании для учреждения PT PMA"],
     [".ru", "принимается OSS и местными органами власти"],
@@ -137,6 +146,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     [".ru", "это сохраняет юридический адрес вашей компании действительным и является"],
     [".ru", "3. Физический или виртуальный адрес офиса (минимум 1 год аренды)"],
     [".ru", "вы можете перейти на виртуальный офис, чтобы сократить расходы."],
+    [".ru", "- Переведите офис на виртуальный"],
   ] as [Lang, string][])("flags the old claim [%s] %s", (l, sample) => {
     expect(claimHits(l, sample).length).toBeGreaterThan(0);
   });
@@ -148,6 +158,7 @@ describe("virtual office as PT PMA domicile in Bali is not settled", () => {
     ["", "Many PT PMAs use a virtual office as their registered address."],
     ["", "Virtual Office (Bali): IDR 5,000,000 -- Registered business address, mail handling"],
     ["", "Virtual office in Jakarta is accepted for a PT PMA."],
+    ["", "- Consider a virtual office (check the activity and address with OSS and the DPMPTSP first)"],
     ["", "Office setup (virtual or physical)"],
     [".id", "Banyak PT PMA menggunakan virtual office sebagai alamat terdaftarnya."],
     [".id", "Kantor Virtual (Bali): IDR 5.000.000 -- Alamat bisnis terdaftar"],
