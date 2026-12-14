@@ -178,8 +178,6 @@ export const metadata: Metadata = {
     "reply-to": "info@balizero.com",
     "geo.region": "ID-BA",
     "geo.placename": "Bali, Indonesia",
-    "geo.position": "-8.4095;115.1889",
-    ICBM: "-8.4095, 115.1889",
   },
 };
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { BrandWordmark } from "./BrandWordmark";
 import { NavWhatsAppCTA } from "@/components/site/NavWhatsAppCTA";
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
@@ -87,29 +88,16 @@ export function SiteHeader() {
           </a>
         ))}
         <a
-          aria-label="My account"
+          aria-label="My Bali Zero"
           className="account"
           href="https://my.balizero.com/"
           onClick={() => setOpen(false)}
         >
-          <span aria-hidden="true" className="account-my">
-            My
-          </span>
-          <span aria-hidden="true" className="account-brand">
-            <img
-              alt=""
-              className="brand-logo-3-img"
-              decoding="async"
-              height="120"
-              src="/assets/r19/brand-3.webp"
-              width="120"
-            />
-            <span>ALI</span>
-            <span className="brand-zero">
-              ZER
-              <span className="brand-om-circle" />
-            </span>
-          </span>
+          <BrandWordmark
+            brandClassName="account-brand"
+            prefix="My "
+            prefixClassName="account-my"
+          />
           <span aria-hidden="true" className="account-arrow">
             ↗
           </span>
@@ -134,7 +122,7 @@ export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="hero entry-hero">
       <img
-        alt="Sunset illustration of traditional Balinese artisans beside a river, connected by a bridge to a futuristic cultural design atelier"
+        alt="Bali Zero — Indonesian visas, company setup, tax, and property advisory in Bali"
         fetchPriority="high"
         src="/assets/r19/hero-sunset-future.webp"
         srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
