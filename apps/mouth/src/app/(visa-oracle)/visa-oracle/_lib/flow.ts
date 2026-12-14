@@ -1294,6 +1294,20 @@ export function getCategoryQuestionIds(facts: OracleFacts): readonly string[] {
   }
 
   if (category === "family") {
+    // A single-purpose adult visitor with no sponsor has no sponsor details
+    // to supply. Leave those facts unasked. Minors always pass through the
+    // guardian question before reaching the family branch.
+    if (
+      facts.sponsor_category === "NONE" &&
+      facts.in_indonesia === "no" &&
+      facts.holds_stay_permit === "no" &&
+      facts.trip_scope === "single" &&
+      facts.birth_date &&
+      facts.birth_date !== "unsure" &&
+      facts.guardian_consent === undefined &&
+      facts.family_relation === undefined
+    )
+      return ["sponsor_category", "stay_days"];
     return familyQuestionIds(facts);
   }
 

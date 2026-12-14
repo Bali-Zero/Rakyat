@@ -233,7 +233,7 @@ const en = {
     "Choose the party that provides or backs your permit, not who pays your day-to-day bills.",
   "q.sponsor_category.opt.NONE": "No sponsor — I qualify on my own",
   "q.sponsor_category.opt.INDIVIDUAL":
-    "An individual (a family or personal sponsor)",
+    "My spouse, another relative or a personal sponsor",
   "q.sponsor_category.opt.EMPLOYER": "An employer — a company in Indonesia",
   "q.sponsor_category.opt.EDUCATION": "An educational institution",
   "q.sponsor_category.opt.INVESTMENT": "An investment or company I own",
@@ -1069,6 +1069,12 @@ const en = {
   "outcome.path_counter": "Path {{index}} of {{total}}",
   "outcome.jump_to": "Go to {{code}}",
   "outcome.back_to_paths": "Back to visa options",
+  "outcome.b1_method": "How will you apply for B1?",
+  "outcome.b1_online": "Online",
+  "outcome.b1_arrival": "On arrival",
+  "outcome.visit_start": "Start with {{code}} for your {{days}}-day visit.",
+  "outcome.short_comparison":
+    "Your nationality allows B1 on arrival for 30 days, extendable once. C1 covers up to 60 days without an extension. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or equivalent.",
   "outcome.checked": "{{code}} documents checked: {{done}} of {{total}}",
   "outcome.checked_on": "Checked on {{date}} against the sources above.",
   "outcome.checked_on_plain": "Checked on {{date}}.",
@@ -1496,7 +1502,7 @@ const id: Record<Keys, string> = {
   "q.sponsor_category.opt.NONE":
     "Tidak ada sponsor — saya memenuhi syarat sendiri",
   "q.sponsor_category.opt.INDIVIDUAL":
-    "Perorangan (sponsor keluarga atau pribadi)",
+    "Suami atau istri, anggota keluarga lain, atau penjamin pribadi",
   "q.sponsor_category.opt.EMPLOYER": "Pemberi kerja — perusahaan di Indonesia",
   "q.sponsor_category.opt.EDUCATION": "Institusi pendidikan",
   "q.sponsor_category.opt.INVESTMENT": "Investasi atau perusahaan milik saya",
@@ -2310,6 +2316,12 @@ const id: Record<Keys, string> = {
   "outcome.path_counter": "Jalur {{index}} dari {{total}}",
   "outcome.jump_to": "Lihat {{code}}",
   "outcome.back_to_paths": "Kembali ke pilihan visa",
+  "outcome.b1_method": "Bagaimana Anda akan mengajukan B1?",
+  "outcome.b1_online": "Daring",
+  "outcome.b1_arrival": "Saat kedatangan",
+  "outcome.visit_start": "Mulai dengan {{code}} untuk kunjungan {{days}} hari.",
+  "outcome.short_comparison":
+    "Dengan kewarganegaraan Anda, B1 bisa diperoleh saat kedatangan untuk 30 hari dan diperpanjang sekali. C1 memberi izin tinggal awal 60 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
   "outcome.checked": "Dokumen {{code}} yang ditandai: {{done}} dari {{total}}",
   "outcome.checked_on": "Diperiksa pada {{date}} berdasarkan sumber di atas.",
   "outcome.checked_on_plain": "Diperiksa pada {{date}}.",

@@ -265,6 +265,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "secondhome_property_title",
   "sponsor_category",
   "stay_days",
+  "trip_scope",
   "wants_onshore_conversion",
 ];
 
@@ -410,6 +411,12 @@ export function countExactWalks(
         const value = facts[key];
         if (!value) return "";
         if (computeNext === computeNextNode) {
+          // Only the family branch distinguishes single from mixed purposes.
+          // Other categories still explore each answer, then share the suffix.
+          if (key === "trip_scope")
+            return facts.category === "family"
+              ? String(value === "single")
+              : "";
           // Work replays this itinerary question only when it was answered.
           if (key === "entry_pattern")
             return facts.category === "work" ? "1" : "";

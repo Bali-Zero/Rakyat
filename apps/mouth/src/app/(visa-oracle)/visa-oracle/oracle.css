@@ -2970,6 +2970,46 @@ html[data-oracle-theme-bootstrap="dark"]
 .oracle-atlas .oracle-documents fieldset {
   min-width: 0;
 }
+.oracle-filing-method {
+  margin: var(--space-3) 0;
+  padding: 0;
+  border: 0;
+}
+.oracle-filing-method legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.oracle-filing-method > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.oracle-filing-method button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  min-height: 46px;
+  border: 1px solid var(--atlas-copper);
+  border-radius: var(--radius-md);
+  background: var(--oracle-bg-elevated);
+  color: var(--atlas-copper);
+  font-weight: 600;
+  cursor: pointer;
+}
+.oracle-filing-method [aria-pressed="true"] {
+  color: var(--oracle-bg-elevated);
+  background: var(--atlas-copper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media print {
+  .oracle-filing-method:has([aria-pressed="true"]) [aria-pressed="false"] {
+    display: none;
+  }
+}
 .oracle-atlas .oracle-candidate-card > .oracle-question__back {
   color: var(--atlas-copper);
 }

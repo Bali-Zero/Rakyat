@@ -142,6 +142,48 @@ function startOffshore(category?: string): FlowState {
   return state;
 }
 
+describe("Family visit without a sponsor", () => {
+  const visitor = {
+    ...startOffshore("family").facts,
+    trip_scope: "single",
+    sponsor_category: "NONE",
+  };
+  it("asks only about stay length, then disclosures, and lets the visitor change their mind", () => {
+    let state = answer(startOffshore("family"), "trip_scope", "single");
+    state = answer(state, "sponsor_category", "NONE");
+    expectQuestion(state, "stay_days");
+    state = answer(state, "stay_days", "60");
+    expectQuestion(state, "review_gate");
+    expect(
+      Object.keys(state.facts).filter((key) => key.startsWith("family_")),
+    ).toEqual([]);
+    state = reduce(reduce(state, { type: "BACK" }), { type: "BACK" });
+    expectQuestion(state, "sponsor_category");
+    state = answer(state, "sponsor_category", "INDIVIDUAL");
+    expectQuestion(state, "family_relation");
+    state = answer(state, "family_relation", "SPOUSE");
+    state = reduce(state, { type: "EDIT", questionId: "sponsor_category" });
+    state = answer(state, "sponsor_category", "NONE");
+    expectQuestion(state, "stay_days");
+    expect(state.facts.family_relation).toBeUndefined();
+  });
+
+  it.each<OracleFacts>([
+    { sponsor_category: "unsure" },
+    { sponsor_category: "INDIVIDUAL" },
+    { guardian_consent: "yes" },
+    { birth_date: "unsure" },
+    { category: "diaspora" },
+    { trip_scope: "multiple" },
+    { in_indonesia: "yes" },
+    { holds_stay_permit: "yes" },
+  ])("retains the detailed questions for %o", (changes) => {
+    expect(getCategoryQuestionIds({ ...visitor, ...changes })).toContain(
+      "family_relation",
+    );
+  });
+});
+
 const CATEGORY_CASES: ReadonlyArray<{
   category: (typeof CATEGORY_KEYS)[number];
   branch: readonly [questionId: string, value: string][];
