@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Activity, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import {
+  acceptResponse,
+  isSameIdentity,
+  readSessionIdentity,
+  useSessionIdentity,
+  type SessionIdentity,
+} from "@/lib/auth/session-identity";
 import { Impact } from "./Impact";
 import type { Statement } from "./impact-types";
 
@@ -9,54 +16,68 @@ const denied = (err: unknown) =>
   [401, 403, 404].includes((err as { statusCode?: number })?.statusCode ?? 0);
 
 export default function ImpactPage() {
+  const identity = useSessionIdentity();
+  if (!identity) return <p role="status">Sign in to view your statement.</p>;
+  return (
+    <BoundStatement
+      key={JSON.stringify([identity.sub, identity.epoch])}
+      identity={identity}
+    />
+  );
+}
+
+function BoundStatement({ identity }: { identity: SessionIdentity }) {
   const [month, setMonth] = useState("current");
   const [refresh, reload] = useState(0);
+  const [checking, setChecking] = useState(true);
   const [result, setResult] = useState<Statement | "denied" | "failed" | null>(
     null,
   );
   const generation = useRef(0);
   useEffect(() => {
-    const invalidate = () => {
-      generation.current++;
-    };
     const clear = () => {
-      invalidate();
+      generation.current++;
       setResult(null);
     };
-    const check = () => {
-      clear();
-      const attempt = generation.current;
+    const check = async () => {
+      const attempt = ++generation.current;
+      setChecking(true);
       if (document.visibilityState === "hidden") return;
-      api
-        .get<Statement>("/api/hr/impact/" + month)
-        .then((data) => {
-          if (attempt === generation.current)
-            setResult(
-              data?.groups?.length === 6 &&
-                data.months?.includes(data.month) &&
-                (month === "current" || data.month === month)
-                ? data
-                : "failed",
-            );
-        })
-        .catch((err) => {
-          if (attempt === generation.current)
-            setResult(denied(err) ? "denied" : "failed");
-        });
+      try {
+        const response = await api.requestWithCredential<Statement>(
+          "/api/hr/impact/" + month,
+        );
+        if (attempt !== generation.current) return;
+        if (!acceptResponse(response, identity)) {
+          setResult("denied");
+          return;
+        }
+        const data = response.data;
+        setResult(
+          data?.groups?.length === 6 &&
+            data.months?.includes(data.month) &&
+            (month === "current" || data.month === month)
+            ? data
+            : "failed",
+        );
+      } catch (err) {
+        if (attempt === generation.current)
+          setResult(denied(err) ? "denied" : "failed");
+      } finally {
+        if (attempt === generation.current) setChecking(false);
+      }
     };
-    check();
+    void check();
     document.addEventListener("visibilitychange", check);
     window.addEventListener("pageshow", check);
     window.addEventListener("pagehide", clear);
-    window.addEventListener("storage", check);
     return () => {
-      invalidate();
+      generation.current++;
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
       window.removeEventListener("pagehide", clear);
-      window.removeEventListener("storage", check);
     };
-  }, [month, refresh]);
+  }, [identity, month, refresh]);
 
   if (result === "denied") return <p role="status">Page unavailable</p>;
   if (result === "failed") {
@@ -71,28 +92,59 @@ export default function ImpactPage() {
   }
   if (!result || (month !== "current" && result.month !== month))
     return <p role="status">Loading…</p>;
+  // A tab switch to the source register hides the dialog until the server
+  // confirms access. Only the same viewer and statement can resume its draft.
   return (
-    <Impact
-      data={result}
-      navigate={(key) => {
-        setResult(null);
-        setMonth(key);
-      }}
-      save={async (body) => {
-        const attempt = generation.current;
-        try {
-          await api.post("/api/hr/impact/" + result.month, body);
-        } catch (err) {
-          if (attempt === generation.current && denied(err))
-            setResult("denied");
-          throw err;
-        }
-        if (attempt === generation.current) {
-          setResult(null);
-          setMonth(result.month);
-          reload((n) => n + 1);
-        }
-      }}
-    />
+    <>
+      {checking && <p role="status">Checking access…</p>}
+      <Activity mode={checking ? "hidden" : "visible"}>
+        <Impact
+          key={JSON.stringify([
+            result.owner,
+            result.month,
+            result.plan,
+            result.revision,
+            result.closed,
+          ])}
+          data={result}
+          navigate={(key) => {
+            setResult(null);
+            setMonth(key);
+          }}
+          save={async (body) => {
+            const attempt = generation.current;
+            if (
+              checking ||
+              document.visibilityState === "hidden" ||
+              !isSameIdentity(identity, readSessionIdentity())
+            ) {
+              setResult("denied");
+              throw new Error("Check your session.");
+            }
+            try {
+              const response = await api.requestWithCredential(
+                "/api/hr/impact/" + result.month,
+                {
+                  method: "POST",
+                  body: JSON.stringify(body),
+                },
+              );
+              if (attempt !== generation.current) return;
+              if (!acceptResponse(response, identity)) {
+                setResult("denied");
+                return;
+              }
+            } catch (err) {
+              if (attempt === generation.current && denied(err))
+                setResult("denied");
+              throw err;
+            }
+            setResult(null);
+            setMonth(result.month);
+            reload((n) => n + 1);
+          }}
+        />
+      </Activity>
+    </>
   );
 }

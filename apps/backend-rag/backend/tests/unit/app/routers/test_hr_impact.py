@@ -237,6 +237,10 @@ async def test_pair_only_and_inactive_partner(monkeypatch):
 
 
 def test_role_replay_and_isolation():
+    replacement = impact.Viewer("a", "c", False, MEMBER.unit, MEMBER.launch)
+    with pytest.raises(HTTPException) as stale:
+        event(claim(), replacement, MONTH, False, [])
+    assert stale.value.status_code == 409
     for actor, cmd in (
         (OWNER, claim()),
         (MEMBER, claim(action="verify")),

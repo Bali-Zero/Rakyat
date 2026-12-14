@@ -8,11 +8,31 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { notifySessionChanged } from "@/lib/auth/session-signal";
+import { tokenFor } from "@/lib/auth/session-test-utils";
 import Page from "./page";
 import type { Measure, Statement } from "./impact-types";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: { get, post } }));
+const { get, post, transport } = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  transport: { subject: "test" as string | null },
+}));
+vi.mock("@/lib/api", () => ({
+  api: {
+    requestWithCredential: async (
+      path: string,
+      options?: { method: string; body: string },
+    ) => {
+      const sentSub = transport.subject;
+      const data =
+        options?.method === "POST"
+          ? await post(path, JSON.parse(options.body))
+          : await get(path);
+      return { data, sentSub };
+    },
+  },
+}));
 
 const draft: Measure = {
   key: "time",
@@ -136,6 +156,8 @@ describe("Private simulation", () => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
   });
   beforeEach(() => {
+    transport.subject = "test";
+    localStorage.setItem("auth_token", tokenFor("test"));
     get.mockReset();
     post.mockReset();
   });
@@ -177,7 +199,7 @@ describe("Private simulation", () => {
       )
       .mockRejectedValueOnce({ statusCode: 403 });
     act(() => {
-      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new StorageEvent("storage", { key: "auth_token" }));
     });
     expect(screen.queryByText("Rp 20")).toBeNull();
     act(() => {
@@ -185,6 +207,84 @@ describe("Private simulation", () => {
     });
     expect(await screen.findByText("Page unavailable")).toBeInTheDocument();
     await act(async () => resolve(fixture(verified)));
+    expect(screen.queryByText(/Rp/)).toBeNull();
+  });
+  it.each([false, true])(
+    "rechecks access without losing figures after a register visit (owner %s)",
+    async (owner) => {
+      const data = fixture(owner ? pending : draft, owner);
+      await show(data);
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: owner ? "Check source" : "Add evidence",
+        }),
+      );
+      const field = screen.getByLabelText("Benefit codes");
+      fireEvent.change(field, { target: { value: "RESULT00001" } });
+      fireEvent.change(screen.getByLabelText("Data points"), {
+        target: { value: "21" },
+      });
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "user_profile" }),
+        );
+      });
+      expect(get).toHaveBeenCalledTimes(1);
+      let resolve!: (data: Statement) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise<Statement>((r) => {
+            resolve = r;
+          }),
+      );
+      const visibility = vi.spyOn(document, "visibilityState", "get");
+      try {
+        visibility.mockReturnValue("hidden");
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(field).not.toBeVisible();
+        expect(get).toHaveBeenCalledTimes(1);
+        visibility.mockReturnValue("visible");
+        act(() => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(field).not.toBeVisible();
+        await act(async () => resolve(data));
+        const box = within(await screen.findByRole("dialog"));
+        expect(box.getByLabelText("Benefit codes")).toHaveValue("RESULT00001");
+        expect(box.getByLabelText("Data points")).toHaveValue(21);
+        get.mockResolvedValueOnce({ ...data, revision: data.revision + 1 });
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.queryByDisplayValue("RESULT00001")).toBeNull();
+        expect(post).not.toHaveBeenCalled();
+      } finally {
+        visibility.mockRestore();
+      }
+    },
+  );
+  it("drops drafts when the session ends and refuses responses without a matching bearer", async () => {
+    await show(fixture(draft));
+    fireEvent.click(screen.getByRole("button", { name: "Add evidence" }));
+    fireEvent.change(screen.getByLabelText("Benefit codes"), {
+      target: { value: "RESULT00001" },
+    });
+    act(() => {
+      localStorage.removeItem("auth_token");
+      notifySessionChanged();
+    });
+    expect(screen.queryByDisplayValue("RESULT00001")).toBeNull();
+    expect(screen.queryByText(/Rp/)).toBeNull();
+    transport.subject = null;
+    get.mockResolvedValueOnce(fixture(verified));
+    act(() => {
+      localStorage.setItem("auth_token", tokenFor("test"));
+      notifySessionChanged();
+    });
+    expect(await screen.findByText("Page unavailable")).toBeVisible();
     expect(screen.queryByText(/Rp/)).toBeNull();
   });
   it("uses a fresh month after navigation", async () => {

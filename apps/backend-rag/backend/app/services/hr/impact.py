@@ -83,7 +83,16 @@ class Viewer:
         return max(start, self.launch), min(end, self.stop)
 
     def plan(self, month: str) -> str:
-        return digest([VERSION, self.unit, self.launch.isoformat(), self.targets.get(month, {})])
+        return digest(
+            [
+                VERSION,
+                self.owner,
+                self.member,
+                self.unit,
+                self.launch.isoformat(),
+                self.targets.get(month, {}),
+            ]
+        )
 
 
 def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
