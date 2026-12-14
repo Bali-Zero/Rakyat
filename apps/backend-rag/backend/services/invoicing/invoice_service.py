@@ -228,8 +228,10 @@ def _row_pph(practice_row: Any, practice_id: int) -> tuple[PphWithholding | None
 # Pauses before the 2nd and 3rd attempt to store a failed run (3 attempts in all).
 _FAILURE_RECORD_BACKOFF: tuple[float, ...] = (0.5, 2.0, 0.0)
 
-# The row is inserted only while no row with the same description exists for the practice:
-# a retry after a lost acknowledgement, or a replay of a buffered line, adds nothing twice.
+# The row is inserted only while no row of this practice already carries the run marker
+# "(run <run_id>)" in its description: a retry after a lost acknowledgement, or a replay of a
+# buffered line, adds nothing twice. The key is the marker, never the description text: a
+# replayed line has no PDF refusal detail, so its description differs from the original's.
 _FAILURE_INSERT_SQL = """
 INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
 SELECT $1::text, $2::integer, $3::text, $4::text, $5::text
@@ -238,7 +240,7 @@ WHERE NOT EXISTS (
     WHERE entity_type = 'practice'
       AND entity_id = $2::integer
       AND action = 'invoice_run_failed'
-      AND description = $5::text
+      AND position($6::text in description) > 0
 )
 """
 
@@ -256,6 +258,11 @@ def _failure_jsonl_path() -> str:
     return os.path.join(os.getenv("INVOICE_RUN_FAILURE_JSONL_ROOT", "/data"), _FAILURE_JSONL_NAME)
 
 
+def _run_marker(run_id: str) -> str:
+    """The exact marker every failure description ends with; the dedup key of one run."""
+    return f"(run {run_id})"
+
+
 def _failure_description(
     code: str, *, mail: bool, stored: bool, run_id: str, detail: str = ""
 ) -> str:
@@ -271,21 +278,36 @@ def _failure_description(
         return (
             f"Automatic invoice run failed: {code}. The run did not complete, "
             f"{' and '.join(maybe)}. Check the practice invoice and the client mail log "
-            f"before regenerating. (run {run_id})"
+            f"before regenerating. {_run_marker(run_id)}"
         )
     return (
         f"Automatic invoice run failed: {code}{detail}. "
-        f"No invoice was issued; fix the record and use regenerate. (run {run_id})"
+        f"No invoice was issued; fix the record and use regenerate. {_run_marker(run_id)}"
     )
 
 
 def _append_failure_line(path: str, line: str) -> None:
     """Append one line and fsync it (runs in a thread, never on the event loop)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = memoryview(line.encode("utf-8"))
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
     try:
-        os.write(fd, line.encode("utf-8"))
-        os.fsync(fd)
+        start = os.fstat(fd).st_size
+        try:
+            # os.write may take fewer bytes than asked: write until the whole line is in.
+            while data:
+                written = os.write(fd, data)
+                if written <= 0:
+                    raise OSError("short write")
+                data = data[written:]
+            os.fsync(fd)
+        except BaseException:
+            # Never leave half a line: it would corrupt the next append and cannot replay.
+            try:
+                os.ftruncate(fd, start)
+            except OSError:
+                pass
+            raise
     finally:
         os.close(fd)
 
@@ -313,6 +335,26 @@ def _rewrite_failure_lines(path: str, lines: list[str]) -> None:
             os.unlink(temp_path)
         except OSError:
             pass
+        raise
+
+
+async def _thread_held_through_cancel(function: Any, *args: Any) -> Any:
+    """Run blocking file I/O in a thread; a cancellation waits for the thread to finish.
+
+    The caller holds ``_failure_jsonl_lock``: it must not be released while the worker
+    thread still reads, rewrites or appends, or a later run's line could be erased.
+    """
+    task = asyncio.ensure_future(asyncio.to_thread(function, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.wait({task})
+            except asyncio.CancelledError:
+                continue
+        if not task.cancelled():
+            task.exception()  # consumed: the cancellation is what propagates
         raise
 
 
@@ -726,7 +768,7 @@ class InvoiceAutomationService:
         return result
 
     async def _insert_failure_row(
-        self, practice_id: int, performed_by: str, description: str
+        self, practice_id: int, performed_by: str, description: str, run_id: str
     ) -> None:
         async with self.db_pool.acquire() as conn:
             await conn.execute(
@@ -736,7 +778,18 @@ class InvoiceAutomationService:
                 "invoice_run_failed",
                 performed_by,
                 description,
+                _run_marker(run_id),
             )
+
+    @classmethod
+    async def replay_pending_failures(cls, db_pool: Any) -> None:
+        """Startup entry: replay the buffer once (best effort, never raises but on cancel).
+
+        Only the pool is needed, so the Drive and generator collaborators are not built.
+        """
+        service = cls.__new__(cls)
+        service.db_pool = db_pool
+        await service._replay_pending_failures()
 
     async def _replay_pending_failures(self) -> None:
         """Insert the buffered failure lines (idempotent), then drop them from the file.
@@ -747,13 +800,14 @@ class InvoiceAutomationService:
         try:
             async with _failure_jsonl_lock:
                 path = _failure_jsonl_path()
-                lines = await asyncio.to_thread(_read_failure_lines, path)
+                lines = await _thread_held_through_cancel(_read_failure_lines, path)
                 if not lines:
                     return
                 kept: list[str] = []
                 for raw in lines:
                     try:
                         entry = json.loads(raw)
+                        replay_run_id = str(entry["run_id"])
                         practice_id = entry["practice_id"]
                         if not isinstance(practice_id, int) or isinstance(practice_id, bool):
                             raise ValueError
@@ -761,21 +815,21 @@ class InvoiceAutomationService:
                             str(entry["error_code"]),
                             mail=bool(entry.get("delivery_may_have_occurred")),
                             stored=bool(entry.get("invoice_may_be_persisted")),
-                            run_id=str(entry["run_id"]),
+                            run_id=replay_run_id,
                         )
                     except (ValueError, KeyError, TypeError):
                         kept.append(raw)
                         continue
                     try:
                         await self._insert_failure_row(
-                            practice_id, _FAILURE_REPLAY_PERFORMED_BY, description
+                            practice_id, _FAILURE_REPLAY_PERFORMED_BY, description, replay_run_id
                         )
                     except asyncio.CancelledError:
                         raise
                     except Exception:
                         kept.append(raw)
                 if len(kept) != len(lines):
-                    await asyncio.to_thread(_rewrite_failure_lines, path, kept)
+                    await _thread_held_through_cancel(_rewrite_failure_lines, path, kept)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -811,7 +865,7 @@ class InvoiceAutomationService:
         line = json.dumps(entry, ensure_ascii=False) + "\n"
         try:
             async with _failure_jsonl_lock:
-                await asyncio.to_thread(_append_failure_line, _failure_jsonl_path(), line)
+                await _thread_held_through_cancel(_append_failure_line, _failure_jsonl_path(), line)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -877,7 +931,7 @@ class InvoiceAutomationService:
         await self._replay_pending_failures()
         for attempt, pause in enumerate(_FAILURE_RECORD_BACKOFF):
             try:
-                await self._insert_failure_row(practice_id, triggered_by, description)
+                await self._insert_failure_row(practice_id, triggered_by, description, run_id)
                 return True
             except asyncio.CancelledError:
                 raise

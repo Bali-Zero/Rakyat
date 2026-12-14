@@ -160,7 +160,7 @@ async def test_a_refused_pdf_leaves_a_durable_row_with_the_code_and_the_practice
     assert len(rows) == 1
     row = rows[0]
     assert row[1:4] == ("practice", PRACTICE_ID, "invoice_run_failed")
-    description = row[-1]
+    description = row[-2]
     assert "invoice_pdf_failed" in description
     assert "CYRILLIC" in description
     assert CYRILLIC not in description
@@ -186,7 +186,7 @@ async def test_a_run_that_raises_is_recorded_too(monkeypatch) -> None:
 
     assert result["success"] is False
     rows = _failure_rows(conn)
-    assert len(rows) == 1 and "invoice_run_raised" in rows[0][-1]
+    assert len(rows) == 1 and "invoice_run_raised" in rows[0][-2]
 
 
 @pytest.mark.asyncio
@@ -205,8 +205,8 @@ async def test_a_row_that_moved_after_the_mail_is_refused_and_recorded(monkeypat
     assert result["success"] is False
     rows = _failure_rows(conn)
     assert len(rows) == 1
-    assert "invoice_issuer_persistence_failed" in rows[0][-1]
-    assert "may already have received" in rows[0][-1]
+    assert "invoice_issuer_persistence_failed" in rows[0][-2]
+    assert "may already have received" in rows[0][-2]
 
 
 def _log_texts(records):
@@ -259,9 +259,9 @@ async def test_a_failure_after_the_client_mail_never_says_no_invoice_was_issued(
     assert result["success"] is False and result["delivery_may_have_occurred"] is True
     assert "invoice_may_be_persisted" not in result
     (row,) = _failure_rows(conn)
-    assert "No invoice was issued" not in row[-1] and "use regenerate" not in row[-1]
-    assert "did not complete" in row[-1] and "may already have received" in row[-1]
-    assert "before regenerating" in row[-1]
+    assert "No invoice was issued" not in row[-2] and "use regenerate" not in row[-2]
+    assert "did not complete" in row[-2] and "may already have received" in row[-2]
+    assert "before regenerating" in row[-2]
 
 
 @pytest.mark.asyncio
@@ -277,9 +277,9 @@ async def test_a_failure_after_the_upsert_says_the_invoice_may_be_stored(monkeyp
     assert result["invoice_may_be_persisted"] is True
     assert result["delivery_may_have_occurred"] is True
     (row,) = _failure_rows(conn)
-    assert "No invoice was issued" not in row[-1] and "use regenerate" not in row[-1]
-    assert "invoice may already be stored" in row[-1]
-    assert "may already have received" in row[-1]
+    assert "No invoice was issued" not in row[-2] and "use regenerate" not in row[-2]
+    assert "invoice may already be stored" in row[-2]
+    assert "may already have received" in row[-2]
 
 
 @pytest.mark.asyncio
@@ -297,7 +297,7 @@ async def test_a_failure_before_any_mail_or_upsert_keeps_the_plain_description(
     assert "invoice_may_be_persisted" not in result
     email_client.post.assert_not_called()
     (row,) = _failure_rows(conn)
-    assert "No invoice was issued" in row[-1]
+    assert "No invoice was issued" in row[-2]
 
 
 @pytest.mark.asyncio
@@ -472,8 +472,8 @@ def _fake_activity_log(conn, *, lose_ack_on=()):
     async def execute(sql, *args):
         calls["n"] += 1
         assert "WHERE NOT EXISTS" in sql
-        entity_id, description = args[1], args[4]
-        if not any(r[1] == entity_id and r[4] == description for r in rows):
+        entity_id, marker = args[1], args[5]
+        if not any(r[1] == entity_id and marker in r[4] for r in rows):
             rows.append(args)
         if calls["n"] in lose_ack_on:
             raise asyncpg.exceptions.ConnectionDoesNotExistError("ack lost")
@@ -502,8 +502,8 @@ async def test_a_persist_write_whose_ack_is_lost_counts_as_possibly_stored(monke
     assert result["invoice_may_be_persisted"] is True
     assert result["delivery_may_have_occurred"] is True
     (row,) = _failure_rows(conn)
-    assert "No invoice was issued" not in row[-1] and "use regenerate" not in row[-1]
-    assert "invoice may already be stored" in row[-1]
+    assert "No invoice was issued" not in row[-2] and "use regenerate" not in row[-2]
+    assert "invoice may already be stored" in row[-2]
 
 
 @pytest.mark.asyncio
@@ -531,10 +531,11 @@ async def test_the_failure_insert_is_keyed_on_the_run_and_is_not_exists_guarded(
     await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
 
     sql, *args = conn.execute.call_args.args
-    assert "WHERE NOT EXISTS" in sql and "description = $5" in sql
+    assert "WHERE NOT EXISTS" in sql and "position($6::text in description) > 0" in sql
     assert "action = 'invoice_run_failed'" in sql and "entity_id = $2" in sql
     assert args[:4] == ["practice", PRACTICE_ID, "invoice_run_failed", "agent@example.test"]
     assert args[4].endswith(")") and " (run " in args[4]
+    assert args[5] == args[4][args[4].rindex("(run ") :]
 
 
 @pytest.mark.asyncio
@@ -799,3 +800,172 @@ async def test_a_cancelled_replay_propagates(monkeypatch, _failure_buffer_root) 
     with pytest.raises(asyncio.CancelledError):
         await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
     assert len(_buffer_lines(_failure_buffer_root)) == 1
+
+
+# ── G09 spec round 2: one run one row, whole lines, cancellation, startup ────────
+
+
+@pytest.mark.asyncio
+async def test_a_pdf_refused_run_whose_insert_loses_its_ack_is_replayed_into_one_row(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    monkeypatch.setattr(mine.asyncio, "sleep", AsyncMock())
+    service.trigger_on_sending_invoice = AsyncMock(
+        return_value={"success": False, "error": "PDF generation failed: refusal detail"}
+    )
+    rows = _fake_activity_log(conn, lose_ack_on={1, 2, 3})
+
+    result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+
+    assert "failure_recorded" not in result
+    assert len(rows) == 1 and "refusal detail" in rows[0][4]
+    (pending,) = _buffer_lines(_failure_buffer_root)
+    assert pending["run_id"] in rows[0][4]
+
+    await service._replay_pending_failures()
+
+    assert len(rows) == 1
+    assert _buffer_lines(_failure_buffer_root) == []
+
+
+def test_a_short_write_is_completed_into_one_whole_replayable_line(monkeypatch, tmp_path) -> None:
+    real_write = os.write
+    sizes: list[int] = []
+
+    def short(fd, data):
+        sizes.append(real_write(fd, bytes(data)[:12]))
+        return sizes[-1]
+
+    monkeypatch.setattr(mine.os, "write", short)
+    path = str(tmp_path / "buffer.jsonl")
+    line = json.dumps({"run_id": "r" * 32, "practice_id": 1, "error_code": "x" * 40}) + "\n"
+
+    mine._append_failure_line(path, line)
+
+    assert sizes[0] == 12 and len(sizes) > 1
+    assert open(path, encoding="utf-8").read() == line
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_stops_short_is_unrecorded_and_leaves_no_partial_line(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    monkeypatch.setattr(mine.asyncio, "sleep", AsyncMock())
+    service.trigger_on_sending_invoice = AsyncMock(
+        return_value={"success": False, "error": "refused"}
+    )
+    conn.execute = AsyncMock(side_effect=RuntimeError("down"))
+    real_write = os.write
+    calls = {"n": 0}
+
+    def stops_after_twelve(fd, data):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return real_write(fd, bytes(data)[:12])
+        return 0
+
+    monkeypatch.setattr(mine.os, "write", stops_after_twelve)
+
+    result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+
+    assert result["failure_recorded"] is False
+    path = _buffer_file(_failure_buffer_root)
+    assert not path.exists() or path.read_text() == ""
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_during_the_rewrite_keeps_the_lock_until_the_thread_is_done(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    import threading
+
+    service, conn, _, _ = _build(mine, monkeypatch)
+    _failure_buffer_root.mkdir(parents=True)
+    _buffer_file(_failure_buffer_root).write_text(
+        json.dumps(
+            {"run_id": "a" * 32, "practice_id": PRACTICE_ID, "error_code": "invoice_run_failed"}
+        )
+        + "\n"
+    )
+    conn.execute = AsyncMock()
+    entered, gate = threading.Event(), threading.Event()
+    real_rewrite = mine._rewrite_failure_lines
+
+    def blocked_rewrite(path, lines):
+        entered.set()
+        assert gate.wait(10)
+        real_rewrite(path, lines)
+
+    monkeypatch.setattr(mine, "_rewrite_failure_lines", blocked_rewrite)
+    loop = asyncio.get_running_loop()
+
+    replay = asyncio.ensure_future(service._replay_pending_failures())
+    assert await loop.run_in_executor(None, entered.wait, 10)
+    replay.cancel()
+    append = asyncio.ensure_future(
+        service._buffer_failure(
+            PRACTICE_ID + 1, "agent@example.test", "invoice_run_failed", False, False, "b" * 32
+        )
+    )
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not append.done() and not replay.done()
+
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await replay
+    assert await append is True
+    assert [e["run_id"] for e in _buffer_lines(_failure_buffer_root)] == ["b" * 32]
+
+
+@pytest.mark.asyncio
+async def test_startup_replays_the_buffer_once_and_a_failure_never_blocks(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from backend.app import main_api
+
+    replayed: list[object] = []
+
+    async def replay(db_pool):
+        replayed.append(db_pool)
+
+    monkeypatch.setattr(mine.InvoiceAutomationService, "replay_pending_failures", replay)
+    pool = object()
+    app = SimpleNamespace(state=SimpleNamespace(db_pool=pool))
+
+    task = main_api._spawn_invoice_failure_replay_task(app)
+    await task
+    assert replayed == [pool]
+
+    async def boom(db_pool):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(mine.InvoiceAutomationService, "replay_pending_failures", boom)
+    await main_api._spawn_invoice_failure_replay_task(app)  # logs by type, never raises
+
+    assert (
+        main_api._spawn_invoice_failure_replay_task(SimpleNamespace(state=SimpleNamespace()))
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_startup_entry_replays_a_buffered_line_with_only_a_pool(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    rows = _fake_activity_log(conn)
+    _failure_buffer_root.mkdir(parents=True)
+    _buffer_file(_failure_buffer_root).write_text(
+        json.dumps(
+            {"run_id": "c" * 32, "practice_id": PRACTICE_ID, "error_code": "invoice_run_failed"}
+        )
+        + "\n"
+    )
+
+    await mine.InvoiceAutomationService.replay_pending_failures(service.db_pool)
+
+    assert len(rows) == 1 and rows[0][3] == mine._FAILURE_REPLAY_PERFORMED_BY
+    assert _buffer_lines(_failure_buffer_root) == []
