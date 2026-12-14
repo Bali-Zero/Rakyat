@@ -10,7 +10,13 @@ from typing import Any
 
 import asyncpg
 
-from backend.app.services.hr import impact, impact_native, impact_observations, impact_receipts
+from backend.app.services.hr import (
+    impact,
+    impact_delays,
+    impact_native,
+    impact_observations,
+    impact_receipts,
+)
 from backend.app.services.hr.impact import Viewer, digest, fail
 from backend.app.services.hr.impact_cohorts import BASELINE, NATIVE, Cohort, Window
 from backend.app.services.hr.impact_native import Sample
@@ -41,6 +47,8 @@ EXPLAIN = {
     "incomplete": "Coverage is incomplete. No estimate for this measure.",
     "target": "Agree the starting rate and goal before estimating.",
     "delayed": "The source is late. Waiting for an update.",
+    "maturing": "Waiting for a full day after payment.",
+    "cause": "A start time or the cause of a delay still needs checking.",
     "stale": "The last observation is out of date.",
     "error": "Could not check this source. The page will try again.",
     "overlap": "This benefit may already be in use. Check the overlap.",
@@ -151,6 +159,32 @@ async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[dat
     return result
 
 
+async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str, now: datetime) -> set[str]:
+    """Re-evaluate only open months with published delay findings (at most three)."""
+    async with asyncio.timeout(0.7):
+        refs = await impact_observations.elsewhere(conn, who, month)
+        for other, studies in who.cohorts.items():
+            study = studies.get("stalls")
+            if not study or other == month:
+                continue
+            _, period, stop = impact.bounds(other)
+            if not await conn.fetchval(
+                """SELECT EXISTS (SELECT FROM hr_impact_observations WHERE series=$1)
+                   AND NOT EXISTS (SELECT FROM hr_impact_proofs WHERE period=$2 AND action='sign')""",
+                impact_observations.series(who, other, "stalls"),
+                period,
+                timeout=impact_native.TIMEOUT,
+            ):
+                continue
+            w = Window.of(max(period, who.launch), min(stop, who.stop), now, study)
+            sample = await impact_delays.stalls(conn, who, other, study, w)
+            # Pending findings compete before the sample reaches its minimum.
+            # They establish durable ownership only through a ready review.
+            if sample.issue in {"", "maturing"}:
+                refs.update(sample.benefits)
+        return refs
+
+
 async def measure(
     conn: asyncpg.Connection, who: Viewer, month: str, now: datetime
 ) -> dict[str, dict[str, Any]]:
@@ -161,8 +195,8 @@ async def measure(
     registered = await reserved(conn, who)
     try:
         async with conn.transaction():
-            foreign = await impact_observations.elsewhere(conn, who, month)
-    except (asyncpg.PostgresError, TimeoutError):
+            foreign = await elsewhere(conn, who, month, now)
+    except (asyncpg.PostgresError, TimeoutError, ValueError, TypeError, OverflowError, KeyError):
         foreign = None
     period = impact.bounds(month)[1]
     readings = {}
@@ -172,7 +206,9 @@ async def measure(
             # A missing or slow business relation rolls back only this savepoint.
             async with conn.transaction():
                 async with asyncio.timeout(0.7):
-                    if key == "paid":
+                    if key == "stalls":
+                        sample = await impact_delays.stalls(conn, who, month, study, window)
+                    elif key == "paid":
                         sample = await impact_receipts.payments(conn, study, window, who.launch)
                     elif key in NATIVE:
                         sample = await impact_native.compare(conn, key, study, window)
@@ -198,7 +234,7 @@ async def measure(
     if foreign is not None:
         contenders.update(foreign)
     for key, reading in readings.items():
-        if foreign is None and key not in NATIVE:
+        if foreign is None and (key not in NATIVE or key == "stalls"):
             reading["status"] = "error"
         clash = any(
             registered[ref] != (period, key) if ref in registered else contenders[ref] > 1

@@ -23,6 +23,7 @@ from backend.app.services.hr.impact_rules import MAX_CURRENCY
 _FIELDS = {
     "time": {"minutes", "overhead", "overlap"},
     "leads": {"control", "handoff"},
+    "stalls": {"case", "system"},
     "duplicates": {"duplicate"},
     "overwrites": {"incorrect"},
     "integrity": {"recurrence"},
@@ -39,14 +40,14 @@ def series(who: Viewer, month: str, key: str) -> str:
 
 
 async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[str]:
-    """Pending effect codes in other windows. Exclude baseline events and signed periods."""
+    """Instrument-only windows. Delay findings need a fresh register join in impact_live."""
     streams = []
     for other, studies in who.cohorts.items():
         if other == month:
             continue
         _, period, stop = impact.bounds(other)
         for key, study in studies.items():
-            if key not in _FIELDS:
+            if key not in _FIELDS or key == "stalls":
                 continue
             window = Window.of(
                 max(period, who.launch), min(stop, who.stop), impact.now_bali(), study
@@ -110,6 +111,8 @@ def _validate(key: str, item: dict[str, Any], water: datetime) -> datetime:
             _check(type(value) is int and int(field == "minutes") <= value <= 1440)
         elif field == "handoff":
             _check(value is None or _hash(value))
+        elif field == "case":
+            _check(_hash(value))
         elif field == "kind":
             _check(value in ("gross", "delivery", "upkeep"))
         elif field == "idr":

@@ -25,8 +25,8 @@ BASELINE = {
     "overwrites",
     "integrity",
 }
-SERVICE = {"usage", "completion", "leads", "paid"}
-NATIVE = {"usage", "completion", "speed", "paid"}
+SERVICE = {"usage", "completion", "leads", "paid", "stalls"}
+NATIVE = {"usage", "completion", "speed", "paid", "stalls"}
 
 
 class Cohort(BaseModel):
@@ -75,7 +75,6 @@ def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
             or not isinstance(studies, dict)
             or not studies
             or set(studies) - RULES.keys()
-            or "stalls" in studies
         ):
             raise ValueError
         result[key] = {}
