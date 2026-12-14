@@ -148,14 +148,16 @@ def _is_number(v: object) -> bool:
 
 
 def _as_rating(v: object) -> float | None:
-    """A self-rating counts only if it is a finite number in [0, 1]; else unrated (None)."""
+    """Absent / non-numeric -> None (unrated, as on main). A number outside [0, 1]
+    (NaN, inf, negative, >1) is a BAD rating, not an absent one: it maps to 0.0 so the
+    existing average drags the field under CONFIDENCE_THRESHOLD (fail closed)."""
     if not _is_number(v):
         return None
     try:
         r = float(v)  # type: ignore[arg-type]  # huge ints raise OverflowError
     except OverflowError:
-        return None
-    return r if math.isfinite(r) and 0.0 <= r <= 1.0 else None
+        return 0.0
+    return r if math.isfinite(r) and 0.0 <= r <= 1.0 else 0.0
 
 
 async def extract_passport_biodata_dual_pass(
