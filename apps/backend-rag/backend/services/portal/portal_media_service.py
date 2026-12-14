@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import boto3
@@ -195,7 +196,7 @@ _PORTAL_VIDEO_GUIDES: tuple[PortalVideoGuide, ...] = (
     PortalVideoGuide(
         video_id="PTL-15",
         title="Exiting Cleanly (EPO & ERP)",
-        summary="How Exit Permit Only and Exit Re-Entry Permit close an active stay permit cleanly.",
+        summary="How onshore Exit Permit Only (EPO, filed in Indonesia) and offshore stay-permit termination (ERP Tidak Kembali / TSP, filed from abroad) close an active stay permit cleanly.",
         category="visa",
         duration_sec=18.75,
         milestone_tags=("visa", "completed"),
@@ -234,16 +235,9 @@ def _validate_r2_endpoint(raw_endpoint: str) -> str:
     return normalized
 
 
-def _create_r2_client() -> tuple[Any, str]:
-    access_key = _unwrap_secret(settings.cf_r2_access_key_id)
-    secret_key = _unwrap_secret(settings.cf_r2_secret_access_key)
-    endpoint = _validate_r2_endpoint(_unwrap_secret(settings.cf_r2_endpoint))
-    bucket = (settings.cf_r2_portal_bucket or "").strip()
-
-    if not access_key or not secret_key or not bucket:
-        raise PortalMediaUnavailableError("Portal media storage credentials unavailable")
-
-    client = boto3.client(
+@lru_cache(maxsize=4)
+def _get_cached_r2_client(endpoint: str, access_key: str, secret_key: str) -> Any:
+    return boto3.client(
         "s3",
         endpoint_url=endpoint,
         aws_access_key_id=access_key,
@@ -253,7 +247,18 @@ def _create_r2_client() -> tuple[Any, str]:
         # matching the portal CSP wildcard and Cloudflare's TLS SAN.
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
     )
-    return client, bucket
+
+
+def _create_r2_client() -> tuple[Any, str]:
+    access_key = _unwrap_secret(settings.cf_r2_access_key_id)
+    secret_key = _unwrap_secret(settings.cf_r2_secret_access_key)
+    endpoint = _validate_r2_endpoint(_unwrap_secret(settings.cf_r2_endpoint))
+    bucket = (settings.cf_r2_portal_bucket or "").strip()
+
+    if not access_key or not secret_key or not bucket:
+        raise PortalMediaUnavailableError("Portal media storage credentials unavailable")
+
+    return _get_cached_r2_client(endpoint, access_key, secret_key), bucket
 
 
 def list_portal_video_guides(category: str | None = None) -> list[dict[str, Any]]:

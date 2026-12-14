@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { PortalVideoGuideDrawer } from "./PortalVideoGuideDrawer";
@@ -168,5 +168,71 @@ describe("PortalVideoGuideDrawer", () => {
       await screen.findByRole("button", { name: /Welcome & Live Milestones/i }),
     ).toBeInTheDocument();
     expect(mockGetVideoGuides).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after one empty catalog fetch and renders an empty-state message", async () => {
+    mockGetVideoGuides.mockResolvedValue({ items: [], total: 0 });
+
+    render(<PortalVideoGuideDrawer open={true} onOpenChange={vi.fn()} />);
+
+    expect(
+      await screen.findByText(/No video guides are available right now\./i),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockGetVideoGuides).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("handles video load errors (such as expired signed URLs) and refreshes link on retry", async () => {
+    const user = userEvent.setup();
+    mockGetVideoGuides.mockResolvedValue({
+      items: [SAMPLE_GUIDE],
+      total: 1,
+    });
+    mockGetVideoGuidePlay
+      .mockResolvedValueOnce({
+        ...SAMPLE_GUIDE,
+        video_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/portal/ptl-01/v.mp4?X-Amz-Signature=initial",
+        poster_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/posters/portal/ptl-01/v.jpg",
+        expires_in: 300,
+      })
+      .mockResolvedValueOnce({
+        ...SAMPLE_GUIDE,
+        video_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/portal/ptl-01/v.mp4?X-Amz-Signature=refreshed",
+        poster_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/posters/portal/ptl-01/v.jpg",
+        expires_in: 300,
+      });
+
+    render(<PortalVideoGuideDrawer open={true} onOpenChange={vi.fn()} />);
+
+    const guideBtn = await screen.findByRole("button", {
+      name: /Welcome & Live Milestones/i,
+    });
+    await user.click(guideBtn);
+
+    await waitFor(() => {
+      expect(document.querySelector("video")).not.toBeNull();
+    });
+
+    const videoEl = document.querySelector("video")!;
+    fireEvent.error(videoEl);
+
+    expect(
+      await screen.findByText(
+        /Your private video link expired or could not load\. Refresh the link to try again\./i,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Retry playback/i }));
+
+    await waitFor(() => {
+      expect(mockGetVideoGuidePlay).toHaveBeenCalledTimes(2);
+      const refreshedVideo = document.querySelector("video");
+      expect(refreshedVideo?.getAttribute("src")).toContain("refreshed");
+    });
   });
 });
