@@ -393,28 +393,33 @@ _UNSCOPED_BINDER_BODY = (
 
 class _OverloadedBinderConnection(FakePreflightConnection):
     """The catalog returns two bodies under one binder name, the unscoped one
-    first, and records the binder query it was asked."""
+    first or last, and records the binder query it was asked."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, unscoped_first: bool = True) -> None:
         super().__init__()
         self.binder_queries: list[str] = []
+        self.unscoped_first = unscoped_first
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         rows = await super().fetch(query, *args)
         if "FROM pg_catalog.pg_proc" in query and "prosrc" in query:
             self.binder_queries.append(query)
             name = "bind_visa_decision_retention_policy"
-            rows = [{"proname": name, "prosrc": _UNSCOPED_BINDER_BODY}, *rows]
+            extra = {"proname": name, "prosrc": _UNSCOPED_BINDER_BODY}
+            rows = [extra, *rows] if self.unscoped_first else [*rows, extra]
         return rows
 
 
 @pytest.mark.asyncio
-async def test_scoped_binder_check_fails_when_any_body_of_a_binder_is_unscoped() -> None:
+@pytest.mark.parametrize("unscoped_first", [True, False], ids=["unscoped-first", "unscoped-last"])
+async def test_scoped_binder_check_fails_when_any_body_of_a_binder_is_unscoped(
+    unscoped_first: bool,
+) -> None:
     """GUILT (be-visa-h11). Two bodies under one name used to collapse into a
     dict where the last row won, so a scoped copy returned last hid an unscoped
-    one. Every body must carry the scope predicate."""
+    one. Every body must carry the scope predicate, in either order."""
 
-    connection = _OverloadedBinderConnection()
+    connection = _OverloadedBinderConnection(unscoped_first=unscoped_first)
     check = await _scoped_binder_check(connection)
     assert check.ok is False
     assert "bind_visa_decision_retention_policy" in check.detail
@@ -434,29 +439,73 @@ async def test_scoped_binder_lookup_reads_only_the_public_schema() -> None:
 
 @pytest.mark.parametrize(
     "noise",
-    ["RAISE NOTICE E'can\\'t';", 'PERFORM 1 AS "it\'s";'],
-    ids=["e-string-escaped-quote", "quoted-identifier"],
+    [
+        "RAISE NOTICE E'can\\'t';",
+        "RAISE NOTICE e'can\\'t';",
+        'PERFORM 1 AS "it\'s";',
+        "RAISE NOTICE E'a'\n    'b\\'c';",
+        "RAISE NOTICE E'a' -- one constant\n    'b\\'c';",
+        "PERFORM a$E'\\';",
+        "PERFORM €E'\\';",
+        "/* outer /* inner */ don't */",
+        "RAISE NOTICE $é$ it's $é$;",
+    ],
+    ids=[
+        "e-string-escaped-quote",
+        "lowercase-e-string-escaped-quote",
+        "quoted-identifier",
+        "e-string-continued-after-a-newline",
+        "e-string-continued-after-a-comment",
+        "dollar-inside-the-identifier-before-e",
+        "non-ascii-symbol-before-e",
+        "nested-comment",
+        "non-ascii-dollar-tag",
+    ],
 )
 def test_noise_before_an_unscoped_lookup_never_hides_it(noise: str) -> None:
-    """GUILT (be-visa-h12). A quote that is text, inside an E'' literal or a
-    quoted identifier, used to flip quote parity and mask the real unscoped
-    lookup after it, so the check went vacuously green."""
+    """GUILT (be-visa-h12). A quote that is text, inside an E'' literal, a
+    continued E'' constant, a nested comment, a quoted identifier or a dollar
+    quote, used to flip quote parity and mask the real unscoped lookup after
+    it, so the check went vacuously green. PostgreSQL's own lexing rules decide
+    (scan.l): an identifier may hold `$` and any non-ASCII character, so `a$E'` and
+    `€E'` are no E prefix."""
 
     body = _UNSCOPED_BINDER_BODY.replace("BEGIN\n", "BEGIN\n    " + noise + "\n", 1)
     assert operational_preflight._active_lookups_are_scoped(_UNSCOPED_BINDER_BODY) is False
     assert operational_preflight._active_lookups_are_scoped(body) is False
 
 
+def test_a_dollar_inside_an_identifier_opens_no_dollar_quote() -> None:
+    """GUILT. `x$q$` is one identifier in PostgreSQL, so it opens no `$q$`
+    quote that a later `y$q$` would close over the unscoped lookup."""
+
+    body = _UNSCOPED_BINDER_BODY.replace("BEGIN\n", "BEGIN\n    PERFORM x$q$;\n", 1).replace(
+        "    RETURN NEW;", "    PERFORM y$q$;\n    RETURN NEW;", 1
+    )
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
 @pytest.mark.parametrize(
     "noise",
-    ["PERFORM some_name'\\';", "RAISE NOTICE e'path \\\\ done';"],
-    ids=["plain-literal-after-a-word-ending-in-e", "e-string-escaped-backslash"],
+    [
+        "PERFORM some_name'\\';",
+        "RAISE NOTICE e'path\\\\';",
+        "RAISE NOTICE 'a'\n    'b\\';",
+        "RAISE NOTICE E'a' \v\n    'b\\';",
+    ],
+    ids=[
+        "plain-literal-after-a-word-ending-in-e",
+        "e-string-escaped-backslash",
+        "plain-constant-continued-keeps-plain-rules",
+        "vertical-tab-before-the-newline-ends-the-constant",
+    ],
 )
 def test_literals_still_end_where_postgres_ends_them(noise: str) -> None:
     """INNOCENCE: only a standalone E prefix opens an escape string, so a plain
-    literal with a backslash ends at its second quote, and an escaped backslash
-    in an E'' literal does not swallow the closing quote. Either mistake would
-    mask the unscoped lookup and turn this red check green."""
+    literal with a backslash ends at its second quote, an escaped backslash
+    right before the closing quote of an E'' literal does not swallow it, and a
+    plain constant continued on the next line keeps plain rules. Any of these
+    mistakes would mask the unscoped lookup and turn this red check green."""
 
     body = _UNSCOPED_BINDER_BODY.replace("BEGIN\n", "BEGIN\n    " + noise + "\n", 1)
     assert operational_preflight._active_lookups_are_scoped(body) is False

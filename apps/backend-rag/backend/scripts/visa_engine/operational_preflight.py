@@ -60,8 +60,55 @@ _ACTIVE_LOOKUP_RE = re.compile(r"(?<!NEW\.)(?<!\w)effective_period\s*@>", re.IGN
 _SCOPE_WINDOW_LINES = 10
 
 
+# PostgreSQL's scan.l: ident_start is [A-Za-z\200-\377_], ident_cont adds digits
+# and `$`. A dollar-quote tag uses the same letters, without `$`.
+def _is_ident_start(char: str) -> bool:
+    return ord(char) >= 0x80 or char == "_" or (char.isascii() and char.isalpha())
+
+
 def _is_word_char(char: str) -> bool:
-    return char.isalnum() or char == "_"
+    return _is_ident_start(char) or char == "$" or (char.isascii() and char.isdigit())
+
+
+def _inside_identifier(body: str, pos: int) -> bool:
+    """True when `body[pos]` would continue an identifier, as in `x$q$` or `aE'`."""
+    j = pos - 1
+    while j >= 0 and _is_word_char(body[j]):
+        if _is_ident_start(body[j]):
+            return True
+        j -= 1
+    return False
+
+
+_DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_\x80-\U0010ffff][A-Za-z0-9_\x80-\U0010ffff]*)?\$")
+
+
+def _string_continues(body: str, i: int) -> int | None:
+    """Where the next part of the same constant opens, if one follows `body[i:]`.
+
+    Two literals separated by whitespace that holds a newline (`--` comments
+    included) are ONE constant, and the second part keeps the first part's
+    escapes (scan.l `quotecontinue`). Before the first newline only [ \\t\\f]
+    and comments may appear; after it, any space. Returns the index just past
+    the opening quote of the next part, or None.
+    """
+    n = len(body)
+    saw_newline = False
+    while i < n:
+        char = body[i]
+        if char in "\n\r":
+            saw_newline = True
+            i += 1
+        elif char in " \t\f" or (saw_newline and char == "\v"):
+            i += 1
+        elif body.startswith("--", i):
+            while i < n and body[i] not in "\n\r":
+                i += 1
+        elif char == "'" and saw_newline:
+            return i + 1
+        else:
+            return None
+    return None
 
 
 def _noise_mask(body: str) -> list[bool]:
@@ -101,17 +148,29 @@ def _noise_mask(body: str) -> list[bool]:
                 mask[i] = True
                 i += 1
         elif body.startswith("/*", i):
-            while i < n and not body.startswith("*/", i):
-                mask[i] = True
-                i += 1
-            for _ in range(min(2, n - i)):
-                mask[i] = True
-                i += 1
+            # C-style comments nest in PostgreSQL: `/* a /* b */ c */` is one.
+            depth = 0
+            while i < n:
+                if body.startswith("/*", i):
+                    depth += 1
+                elif body.startswith("*/", i):
+                    depth -= 1
+                    if depth == 0:
+                        mask[i] = mask[i + 1] = True
+                        i += 2
+                        break
+                else:
+                    mask[i] = True
+                    i += 1
+                    continue
+                mask[i] = mask[i + 1] = True
+                i += 2
         elif body[i] == "'":
             # An E'...' literal also ends a backslash escape: in E'can\'t' the
             # middle quote is text, and reading it as the end would flip every
-            # quote after it and mask the real lookup (be-visa-h12).
-            escapes = i > 0 and body[i - 1] in "eE" and (i < 2 or not _is_word_char(body[i - 2]))
+            # quote after it and mask the real lookup (be-visa-h12). The E is a
+            # prefix only when it does not continue an identifier (`aE'`, `a$E'`).
+            escapes = i > 0 and body[i - 1] in "eE" and not _inside_identifier(body, i - 1)
             mask[i] = True
             i += 1
             while i < n:
@@ -123,14 +182,20 @@ def _noise_mask(body: str) -> list[bool]:
                 mask[i] = True
                 i += 1
                 if closing:
-                    break
+                    resume = _string_continues(body, i)
+                    if resume is None:
+                        break
+                    # The same constant goes on, with the same escape rules.
+                    while i < resume:
+                        mask[i] = True
+                        i += 1
         elif body[i] == '"':
             # A quoted identifier is code, so it stays unmasked, but a quote or
             # a `--` inside it must not start a literal or a comment.
             close = body.find('"', i + 1)
             i = n if close == -1 else close + 1
-        elif body[i] == "$":
-            tag = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", body[i:])
+        elif body[i] == "$" and not _inside_identifier(body, i):
+            tag = _DOLLAR_TAG_RE.match(body, i)
             if tag:
                 token = tag.group(0)
                 end = body.find(token, i + len(token))
