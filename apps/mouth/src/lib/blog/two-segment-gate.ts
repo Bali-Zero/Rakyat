@@ -58,19 +58,14 @@ export const STATIC_PARAM_VALUES: Readonly<Record<string, readonly string[]>> =
 export type TwoSegmentVerdict = "pass" | "not-found";
 
 /**
- * - "pass": not a two-segment path, a real route owns it, or its first segment
- *   is an article category. A valid category with an unknown slug stays a 200
- *   with noindex: whether the slug exists depends on backend articles that
- *   appear at runtime, and no decision made before rendering can know them.
- * - "not-found": no route and no article category can serve it.
+ * True when a two-segment path (`/{first}/{second}`) is owned by a concrete
+ * non-article Next.js route in `PUBLIC_TWO_SEGMENT_ROUTES` (rather than
+ * `(blog)/[category]/[slug]`).
  */
-export function classifyTwoSegmentPath(routePath: string): TwoSegmentVerdict {
-  const segments = routePath.split("/").filter(Boolean);
-  if (segments.length !== 2) return "pass";
-  const [first, second] = segments;
-  // A dotted value is a file request, and the proxy's early return owns those.
-  if (second.includes(".")) return "pass";
-
+export function isOwnedPublicTwoSegmentRoute(
+  first: string,
+  second: string,
+): boolean {
   const own = Object.prototype.hasOwnProperty.call(
     PUBLIC_TWO_SEGMENT_ROUTES,
     first,
@@ -84,8 +79,26 @@ export function classifyTwoSegmentPath(routePath: string): TwoSegmentVerdict {
     )
       ? STATIC_PARAM_VALUES[first]
       : undefined;
-    if (!known || known.includes(second)) return "pass";
-  } else if (own?.includes(second)) return "pass";
+    return !known || known.includes(second);
+  }
+  return Boolean(own?.includes(second));
+}
+
+/**
+ * - "pass": not a two-segment path, a real route owns it, or its first segment
+ *   is an article category. A valid category with an unknown slug stays a 200
+ *   with noindex: whether the slug exists depends on backend articles that
+ *   appear at runtime, and no decision made before rendering can know them.
+ * - "not-found": no route and no article category can serve it.
+ */
+export function classifyTwoSegmentPath(routePath: string): TwoSegmentVerdict {
+  const segments = routePath.split("/").filter(Boolean);
+  if (segments.length !== 2) return "pass";
+  const [first, second] = segments;
+  // A dotted value is a file request, and the proxy's early return owns those.
+  if (second.includes(".")) return "pass";
+
+  if (isOwnedPublicTwoSegmentRoute(first, second)) return "pass";
 
   return Object.prototype.hasOwnProperty.call(CATEGORY_SEO, first)
     ? "pass"

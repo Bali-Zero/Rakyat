@@ -887,6 +887,10 @@ describe("Middleware - Phase B article locale subfolder 301 redirects", () => {
       "https://balizero.com/fr/visas/kitas-guide",
     ],
     [
+      "https://balizero.com/property/buying-property-bali-foreigners-guide?lang=it",
+      "https://balizero.com/it/property/buying-property-bali-foreigners-guide",
+    ],
+    [
       "https://balizero.com/it/visas/kitas-guide?lang=en",
       "https://balizero.com/visas/kitas-guide",
     ],
@@ -910,6 +914,8 @@ describe("Middleware - Phase B article locale subfolder 301 redirects", () => {
     "https://balizero.com/visa/voa?lang=id",
     "https://balizero.com/visa-oracle?lang=it",
     "https://balizero.com/services/visa?lang=it",
+    "https://balizero.com/property/eligibility?lang=it",
+    "https://balizero.com/taxes/gap?lang=id",
     "https://balizero.com/?lang=it",
     "https://balizero.com/visas/e33g-guide?lang=de",
   ])("leaves non-article or unsupported ?lang= route untouched: %s", (url) => {

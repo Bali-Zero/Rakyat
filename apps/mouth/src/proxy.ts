@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { normalizeHostname } from "@/lib/hostname";
-import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
+import {
+  classifyTwoSegmentPath,
+  isOwnedPublicTwoSegmentRoute,
+} from "@/lib/blog/two-segment-gate";
 
 /**
  * Multi-domain Middleware
@@ -679,6 +682,7 @@ export function proxy(request: NextRequest) {
       segments.length === 2 &&
       !segments[1].includes(".") &&
       hasCanonicalOrAliasedLang &&
+      !isOwnedPublicTwoSegmentRoute(segments[0], segments[1]) &&
       (CANONICAL_ARTICLE_CATEGORIES.has(segments[0]) ||
         Object.prototype.hasOwnProperty.call(CATEGORY_REDIRECTS, segments[0]))
     ) {
@@ -698,6 +702,7 @@ export function proxy(request: NextRequest) {
       segments.length === 3 &&
       !segments[2].includes(".") &&
       ARTICLE_LOCALE_PREFIXES.has(segments[0]) &&
+      !isOwnedPublicTwoSegmentRoute(segments[1], segments[2]) &&
       (CANONICAL_ARTICLE_CATEGORIES.has(segments[1]) ||
         Object.prototype.hasOwnProperty.call(CATEGORY_REDIRECTS, segments[1]))
     ) {
