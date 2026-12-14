@@ -2089,3 +2089,109 @@ async def test_cancelling_a_case_does_not_erase_an_unreversed_delay(live_db, mon
         assert item(await read(http), "stalls")["reading"]["status"] == "cause"
         await reverse(db, 2, clock[0])
         assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        ("inactive", "cause"),
+        ("soft_delete", "cause"),
+        ("cancel_and_archive", "cause"),
+        ("timely_inactive", "ready"),
+        ("timely_deleted", "ready"),
+        ("internal", "excluded"),
+        ("spam", "excluded"),
+        ("duplicate", "excluded"),
+        ("test", "excluded"),
+        ("sandbox", "excluded"),
+        ("marked_status", "excluded"),
+        ("uncertain_flag", "incomplete"),
+        ("blank", "incomplete"),
+    ],
+)
+async def test_paid_case_survives_client_lifecycle(live_db, monkeypatch, change, expected):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, _, clock):
+        await schemas(db)
+        timely = change.startswith("timely")
+        for i in (1, 2):
+            await practice(db, i, STAMP)
+            await receipt(db, i, STAMP, STAMP + timedelta(hours=1 if i == 1 or timely else 25))
+        clock[0] = STAMP + timedelta(hours=26)
+        if not timely:
+            assert item(await read(http), "stalls")["reading"]["status"] == "cause"
+        if change in ("inactive", "timely_inactive", "cancel_and_archive"):
+            await db.execute("UPDATE clients SET status='inactive' WHERE id=2")
+            if change == "cancel_and_archive":
+                await db.execute("UPDATE practices SET status='cancelled' WHERE id=2")
+        elif change in ("soft_delete", "timely_deleted"):
+            await db.execute("UPDATE clients SET deleted_at=$1 WHERE id=2", clock[0])
+        elif change in ("blank", "marked_status"):
+            await db.execute(
+                "UPDATE clients SET status=$1 WHERE id=2", " " if change == "blank" else "Spam"
+            )
+        else:
+            flag = "test_candidate" if change == "uncertain_flag" else " " + change.upper() + " "
+            await db.execute("UPDATE clients SET tags=ARRAY[$1::text] WHERE id=2", flag)
+        data = await read(http)
+        row = item(data, "stalls")["reading"]
+        if expected == "excluded":
+            assert row["status"] == "ready" and row["expected"] == 1
+        else:
+            assert row["status"] == expected and row["expected"] == 2
+        assert data["provisional"] == (35 if expected in {"ready", "excluded"} else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finding", ["exact", "system", "early", "duplicate", "extra"])
+async def test_finding_boundary_and_polarity(live_db, monkeypatch, finding):
+    import hashlib
+
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        for i in (1, 2):
+            await practice(db, i, STAMP)
+            await receipt(db, i, STAMP, STAMP if i == 2 else None)
+        clock[0] += timedelta(hours=24)
+        who = await impact.viewer(user, db)
+        case = hashlib.sha256(b"case:1").hexdigest()
+        at = clock[0] - timedelta(seconds=int(finding == "early"))
+        events = [observation(31, at, case=case, system=finding == "system")]
+        if finding in {"duplicate", "extra"}:
+            other = case if finding == "duplicate" else hashlib.sha256(b"case:2").hexdigest()
+            events.append(observation(32, at, case=other, system=False))
+        await feeds.publish(db, who, MONTH, "stalls", clock[0], len(events), events)
+        result = await read(http)
+        assert case not in json.dumps(result)
+        assert result["provisional"] == {"exact": 35, "system": 0}.get(finding)
+        if finding in {"early", "duplicate", "extra"}:
+            assert item(result, "stalls")["reading"]["status"] == "cause"
+
+
+@pytest.mark.asyncio
+async def test_backfilled_first_start_invalidates_prior_delay_review(live_db, monkeypatch):
+    import hashlib
+
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 1, STAMP)
+        late = STAMP + timedelta(hours=26)
+        await receipt(db, 1, STAMP, late)
+        clock[0] = CLOSE
+        owner(user)
+        who = await impact.viewer(user, db)
+        event = observation(39, late, case=hashlib.sha256(b"case:1").hexdigest(), system=True)
+        await feeds.publish(db, who, MONTH, "stalls", clock[0], 1, [event])
+        await post(http, decision(await read(http), "verify", "stalls"))
+        confirmed = await read(http)
+        assert confirmed["can_sign"] and confirmed["amount"] == 0
+        await db.execute(
+            "INSERT INTO practice_status_log VALUES(1,$1,'on_process')", STAMP + timedelta(hours=20)
+        )
+        result = await read(http)
+        assert item(result, "stalls")["state"] == "changed"
+        assert result["amount"] is None and result["provisional"] is None
+        await post(http, decision(confirmed, "sign"), 409)

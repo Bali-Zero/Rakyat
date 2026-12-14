@@ -9,9 +9,22 @@ import asyncpg
 from backend.app.services.hr import impact_observations
 from backend.app.services.hr.impact import Viewer, digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
-from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOUT, Sample
+from backend.app.services.hr.impact_native import LIMIT, TIMEOUT, Sample
 from backend.app.services.hr.impact_receipts import AT, RECEIPTS
 from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
+
+# Service obligations survive cancellation and changes to account activity.
+# Exclude only explicit non-customer markers. A possible alias or an
+# unidentified client must never improve coverage by dropping a case.
+_SERVICE_CLIENT = """
+ CASE
+   WHEN EXISTS (SELECT FROM unnest(array_append(c.tags::text[],c.status::text)) flag
+      WHERE lower(btrim(flag)) IN ('test','sandbox','internal','spam','duplicate')) THEN false
+   WHEN EXISTS (SELECT FROM unnest(array_append(c.tags::text[],c.status::text)) flag
+      WHERE lower(flag) ~ '(test|sandbox|internal|spam|duplicate)') THEN NULL
+   WHEN c.deleted_at IS NOT NULL OR nullif(btrim(c.status),'') IS NOT NULL THEN true
+ END
+"""
 
 # Include delayed confirmations and cases whose payment cannot be placed.
 # The before-update trigger touches practices.updated_at on every edit. An
@@ -41,7 +54,7 @@ WITH bounds AS (
                    AND r.confirmed_at<b.lo AND r.amount_applied_idr>0 AND ({STANDING_CONFIRMATION_SQL}))
 ), candidates AS (
  SELECT p.id,c.id AS client_id,p.paid_amount,p.payment_status,p.created_at,
-        t.code,({ELIGIBLE_CLIENT}) AS eligible
+        t.code,({_SERVICE_CLIENT}) AS eligible
  FROM touched v JOIN practices p ON p.id=v.practice_id
  LEFT JOIN practice_types t ON p.practice_type_id=t.id
  LEFT JOIN clients c ON p.client_id=c.id
