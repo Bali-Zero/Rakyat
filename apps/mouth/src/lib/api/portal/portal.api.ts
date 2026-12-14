@@ -35,6 +35,8 @@ import type {
   PortalMatter,
   PortalStay,
   PortalMatterDetail,
+  PortalVideoGuidesResponse,
+  PortalVideoPlayPayload,
 } from "./portal.types";
 import type { TimelineResponse } from "../types/timeline.types";
 
@@ -789,5 +791,26 @@ export class PortalApi {
       "/api/portal/notifications/read-all",
       { method: "POST" },
     );
+  }
+
+  // ============================================================================
+  // Video Guides (Private R2 Presigned Explainers)
+  // ============================================================================
+
+  async getVideoGuides(category?: string): Promise<PortalVideoGuidesResponse> {
+    const query = category ? `?category=${encodeURIComponent(category)}` : "";
+    const response = await this.client.request<
+      PortalApiResponse<PortalVideoGuidesResponse>
+    >(`/api/portal/media/guides${query}`, { method: "GET" });
+    return response.data!;
+  }
+
+  async getVideoGuidePlay(videoId: string): Promise<PortalVideoPlayPayload> {
+    const response = await this.client.request<
+      PortalApiResponse<PortalVideoPlayPayload>
+    >(`/api/portal/media/guides/${encodeURIComponent(videoId)}/play`, {
+      method: "GET",
+    });
+    return response.data!;
   }
 }
