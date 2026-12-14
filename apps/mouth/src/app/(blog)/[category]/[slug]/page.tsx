@@ -9,7 +9,10 @@ import {
 } from "@/lib/blog/articles";
 import { resolveContentLocale } from "@/i18n/content-locale";
 import { LOCALES, LOCALE_NAMES } from "@/i18n/types";
-import { articleLanguageUrl } from "@/lib/blog/article-language-urls";
+import {
+  articleLanguageUrl,
+  type ArticleBodyLinks,
+} from "@/lib/blog/article-language-urls";
 import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { generateArticleMetadata } from "@/lib/blog/metadata";
 import { CATEGORY_SEO } from "@/lib/blog/category-seo";
@@ -41,6 +44,27 @@ const readArticle = cache((category: string, slug: string, lang?: string) =>
     : getArticleBySlug(category, slug),
 );
 const indexableLocales = cache(getIndexableArticleLocales);
+
+// Resolve only routes mentioned by this article. The same request cache serves
+// repeated links, the article head and its language switcher.
+function articleBodyLinks(
+  source: string,
+  locale: ArticleBodyLinks["locale"],
+): ArticleBodyLinks | undefined {
+  if (locale === "en") return;
+  const targets: Record<string, string> = {};
+  const route =
+    /(?:^|[\s(<"'])((https:\/\/balizero\.com)?\/(?:insights\/)?([\w-]+)\/([\w-]+)\/?)(?=[?#\s)"'>]|$)/g;
+  for (const [, path, origin, category, slug] of source.matchAll(route)) {
+    // /news has its own router, even though "news" is an MDX folder alias.
+    if (category === "news") continue;
+    const canonical = resolveCategoryAlias(category);
+    if (canonical && indexableLocales(canonical, slug).includes(locale)) {
+      targets[path] = `${origin ?? ""}/${canonical}/${slug}`;
+    }
+  }
+  return { locale, targets };
+}
 
 // Static file paths that should NOT be handled by this route
 // 'images' included for backward compatibility (old URLs should 404, not render broken page)
@@ -223,8 +247,9 @@ export default async function ArticlePage({ params, searchParams }: PageProps) {
     publishedAt: article.publishedAt?.toISOString() ?? null,
   };
   let mdxBody: ReactNode = null;
+  const bodyLinks = articleBodyLinks(article.content, contentLocale);
   try {
-    mdxBody = await renderMDXBody(stripImports(article.content));
+    mdxBody = await renderMDXBody(stripImports(article.content), bodyLinks);
   } catch (err) {
     // The markdown fallback must receive the same localized article as the head.
     logger.error(
@@ -275,6 +300,7 @@ export default async function ArticlePage({ params, searchParams }: PageProps) {
         slug={slug}
         initialArticle={initialArticle}
         mdxBody={mdxBody}
+        fallbackLinks={mdxBody ? undefined : bodyLinks}
       />
     </>
   );
