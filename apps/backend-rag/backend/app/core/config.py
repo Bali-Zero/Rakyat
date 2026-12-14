@@ -1364,6 +1364,28 @@ class Settings(BaseSettings):
         default="https://balizero.com",
         description="Bali Zero public website URL for article publishing. Set via BALIZERO_WEBSITE_URL env var",
     )
+    cf_r2_access_key_id: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Cloudflare R2 S3-compatible access key ID for private portal media signing",
+    )
+    cf_r2_secret_access_key: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Cloudflare R2 S3-compatible secret access key for private portal media signing",
+    )
+    cf_r2_endpoint: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Canonical Cloudflare R2 S3 endpoint URL (https://<account_id>.r2.cloudflarestorage.com)",
+    )
+    cf_r2_portal_bucket: str = Field(
+        default="balizero-portal-media",
+        description="Private Cloudflare R2 bucket name for client portal milestone explainers",
+    )
     qdrant_default_url: str = Field(
         default="http://localhost:6333",
         description="Qdrant fallback URL when QDRANT_URL is not set. Set via QDRANT_DEFAULT_URL env var",
