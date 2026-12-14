@@ -40,9 +40,9 @@ describe("/video-sitemap.xml route & builder", () => {
       xml.match(
         /<video:content_loc>https:\/\/media\.balizero\.com\/team\/trailers\/TRL-[^<]+<\/video:content_loc>/g,
       ) ?? [];
-    expect(teamTrlMatches).toHaveLength(9);
-    expect(xml).not.toContain("TRL-ADIT-01");
-    expect(xml).not.toContain("TRL-ANGEL-01");
+    expect(teamTrlMatches).toHaveLength(11);
+    expect(xml).toContain("TRL-ADIT-01");
+    expect(xml).toContain("TRL-ANGEL-01");
     const lowerXml = xml.toLowerCase();
     for (const excluded of [
       ...PUBLIC_EXCLUDED_SLUGS,

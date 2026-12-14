@@ -149,13 +149,13 @@ describe("/team — the public directory", () => {
     }
   });
 
-  it("renders the 9 certified Indonesian trailer triggers with zero SSR <video> tags and full E-E-A-T JSON-LD", async () => {
+  it("renders the 11 certified Indonesian trailer triggers with zero SSR <video> tags and full E-E-A-T JSON-LD", async () => {
     await renderTeamPage();
 
     const triggers = screen.getAllByRole("button", {
       name: /Watch \d+-second Indonesian intro video for /i,
     });
-    expect(triggers).toHaveLength(9);
+    expect(triggers).toHaveLength(11);
     expect(document.querySelectorAll("video")).toHaveLength(0);
 
     const ldScript = document.querySelector(
@@ -171,7 +171,7 @@ describe("/team — the public directory", () => {
     const persons = parsed["@graph"].filter((n) => n["@type"] === "Person");
     const videos = parsed["@graph"].filter((n) => n["@type"] === "VideoObject");
     expect(persons).toHaveLength(34);
-    expect(videos).toHaveLength(9);
+    expect(videos).toHaveLength(11);
     expect(
       videos.every(
         (v) =>
@@ -179,8 +179,8 @@ describe("/team — the public directory", () => {
           v.contentUrl.startsWith("https://media.balizero.com/team/trailers/"),
       ),
     ).toBe(true);
-    expect(html()).not.toContain("TRL-ADIT-01");
-    expect(html()).not.toContain("TRL-ANGEL-01");
+    expect(html()).toContain("TRL-ADIT-01");
+    expect(html()).toContain("TRL-ANGEL-01");
   });
 
   it("contains keyboard Tab and Shift+Tab focus inside an open trailer modal on /team", async () => {
