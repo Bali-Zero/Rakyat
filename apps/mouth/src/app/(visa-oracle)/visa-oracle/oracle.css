@@ -1848,7 +1848,7 @@ html[data-oracle-theme-bootstrap="dark"]
   gap: 1.5rem;
   min-width: 12rem;
   padding: 12px 28px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-full);
   background: var(--atlas-copper);
   color: var(--oracle-bg-elevated);
@@ -2042,18 +2042,15 @@ html[data-oracle-theme-bootstrap="dark"]
   right: 3.5%;
   bottom: 3.8%;
 }
-/* A3: the WhyWeAsk trigger's box used to sit under the "No" pill (its
-   container measured 515-640px wide). `width:max-content` + a ch/cqw cap
-   keeps it sized to its own label; the open panel renders as a paper card
-   ABOVE the trigger via `column-reverse` (the panel is the trigger's later
-   DOM sibling). */
+/* Keep the open explanation between the map pins. The longer Indonesian
+   answer takes up more room on the left. */
 [data-presentation="world"] .oracle-whyweask {
   position: absolute;
-  left: 50%;
+  left: 56%;
   bottom: 3.8%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: min(44ch, 40cqw);
+  max-width: min(44ch, 24cqw);
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
@@ -2101,7 +2098,7 @@ html[data-oracle-theme-bootstrap="dark"]
   flex: 1;
   min-width: 0;
   min-height: max(54px, 4.8cqw);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--oracle-bg-elevated);
   font: 500 max(22px, 2.1cqw)/1.2 var(--atlas-serif);
