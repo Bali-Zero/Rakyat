@@ -9,6 +9,13 @@ import {
   getTierSetFloorPrice,
 } from "@/lib/pricing-snapshot";
 import { useEffect, useState } from "react";
+import {
+  SSOT_ADDRESS,
+  SSOT_CONTACT_POINTS,
+  SSOT_FOUNDING_DATE,
+  SSOT_PARENT_ORG,
+  SSOT_SUB_ORGS,
+} from "./ssot-organization";
 
 interface ServiceOfferBase {
   "@type": "Offer";
@@ -174,23 +181,12 @@ export function DynamicJsonLd() {
         url: `${baseUrl}/contact`,
         mainEntity: {
           "@type": "Organization",
+          "@id": `${baseUrl}/#organization`,
           name: "Bali Zero",
-          url: baseUrl,
-          contactPoint: [
-            {
-              "@type": "ContactPoint",
-              telephone: `+${WA_NUMBER}`,
-              contactType: "customer service",
-              availableLanguage: ["English", "Indonesian"],
-              areaServed: "ID",
-            },
-            {
-              "@type": "ContactPoint",
-              email: "info@balizero.com",
-              contactType: "customer service",
-              availableLanguage: ["English", "Indonesian"],
-            },
-          ],
+          url: `${baseUrl}/`,
+          foundingDate: SSOT_FOUNDING_DATE,
+          address: SSOT_ADDRESS,
+          contactPoint: SSOT_CONTACT_POINTS,
         },
       };
       schemas.push(contactPageSchema);
@@ -207,22 +203,20 @@ export function DynamicJsonLd() {
         url: `${baseUrl}/team`,
         mainEntity: {
           "@type": "Organization",
+          "@id": `${baseUrl}/#organization`,
           name: "Bali Zero",
           alternateName: "Bali Zero Team",
-          url: baseUrl,
+          url: `${baseUrl}/`,
           description:
-            "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia. Trusted by 1000+ expats.",
-          foundingDate: "2023",
+            "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia.",
+          foundingDate: SSOT_FOUNDING_DATE,
+          parentOrganization: SSOT_PARENT_ORG,
+          subOrganization: SSOT_SUB_ORGS,
           numberOfEmployees: {
             "@type": "QuantitativeValue",
             value: "10-50",
           },
-          address: {
-            "@type": "PostalAddress",
-            addressLocality: "Bali",
-            addressRegion: "Bali",
-            addressCountry: "ID",
-          },
+          address: SSOT_ADDRESS,
         },
       };
       schemas.push(aboutPageSchema);

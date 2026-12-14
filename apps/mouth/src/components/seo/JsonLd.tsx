@@ -9,6 +9,14 @@
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
 import { WA_NUMBER } from "@/lib/whatsapp-utm";
+import {
+  SSOT_ADDRESS,
+  SSOT_CONTACT_POINTS,
+  SSOT_FOUNDING_DATE,
+  SSOT_PARENT_ORG,
+  SSOT_SUB_ORGS,
+  SSOT_TELEPHONE,
+} from "./ssot-organization";
 
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
@@ -20,28 +28,21 @@ export function OrganizationJsonLd() {
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
     alternateName: "Bali Zero Team",
-    url: baseUrl,
+    url: `${baseUrl}/`,
     logo: `${baseUrl}/static/balizero-logo-clean.png`,
+    foundingDate: SSOT_FOUNDING_DATE,
+    telephone: SSOT_TELEPHONE,
+    email: "zantara@balizero.com",
     sameAs: [
       "https://www.linkedin.com/company/balizero",
       "https://www.instagram.com/balizero0",
       "https://www.facebook.com/balizero",
-      "https://wa.me/628213454721",
+      `https://wa.me/${WA_NUMBER}`,
     ],
-    contactPoint: {
-      "@type": "ContactPoint",
-      telephone: `+${WA_NUMBER}`,
-      contactType: "customer service",
-      availableLanguage: ["English", "Indonesian"],
-    },
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Kerobokan",
-      addressLocality: "Bali",
-      addressRegion: "Bali",
-      postalCode: "80361",
-      addressCountry: "ID",
-    },
+    parentOrganization: SSOT_PARENT_ORG,
+    subOrganization: SSOT_SUB_ORGS,
+    contactPoint: SSOT_CONTACT_POINTS,
+    address: SSOT_ADDRESS,
     description:
       "Expert visa, immigration, company setup, and business consulting services in Bali, Indonesia.",
   };
@@ -62,29 +63,24 @@ export function LocalBusinessJsonLd() {
     "@type": "ProfessionalService",
     "@id": `${baseUrl}/#organization`,
     name: "Bali Zero",
+    url: `${baseUrl}/`,
+    logo: `${baseUrl}/static/balizero-logo-clean.png`,
     image: `${baseUrl}/static/balizero-logo-clean.png`,
-    url: baseUrl,
-    telephone: `+${WA_NUMBER}`,
-    email: "info@balizero.com",
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Kerobokan",
-      addressLocality: "Kerobokan",
-      addressRegion: "Bali",
-      postalCode: "80361",
-      addressCountry: "ID",
-    },
-    geo: {
-      "@type": "GeoCoordinates",
-      latitude: -8.4095,
-      longitude: 115.1889,
-    },
-    openingHoursSpecification: {
-      "@type": "OpeningHoursSpecification",
-      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
-      opens: "09:00",
-      closes: "18:00",
-    },
+    foundingDate: SSOT_FOUNDING_DATE,
+    telephone: SSOT_TELEPHONE,
+    email: "zantara@balizero.com",
+    address: SSOT_ADDRESS,
+    openingHoursSpecification: [
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+        opens: "09:00",
+        closes: "17:00",
+      },
+    ],
+    parentOrganization: SSOT_PARENT_ORG,
+    subOrganization: SSOT_SUB_ORGS,
+    contactPoint: SSOT_CONTACT_POINTS,
     priceRange: "$$",
     areaServed: {
       "@type": "Country",
@@ -357,11 +353,7 @@ export function AggregateRatingJsonLd() {
       reviewCount: String(GOOGLE_REVIEW_COUNT),
     },
     priceRange: "$$",
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: "Bali",
-      addressCountry: "ID",
-    },
+    address: SSOT_ADDRESS,
   };
 
   return (
