@@ -41,6 +41,7 @@ class FakeConn:
         ]
         self.inserted: list[str] = []
         self.links: list[tuple[int, int]] = []
+        self.locks: list[str] = []
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
         if "FROM client_company_links" in sql:
@@ -58,6 +59,8 @@ class FakeConn:
         raise AssertionError(f"unexpected fetchval: {sql}")
 
     async def execute(self, sql: str, *args: Any) -> None:
+        if "pg_advisory_xact_lock" in sql:
+            self.locks.append(args[0])
         if sql.startswith("INSERT INTO client_company_links"):
             self.links.append((args[0], args[1]))
 
@@ -124,3 +127,49 @@ async def test_search_finds_a_company_stored_with_the_dotted_form() -> None:
 def test_match_tier_takes_the_crm_key_of_a_stored_name() -> None:
     key = company_name_key("P.T. Example Nusa")
     assert invoice_company.match_tier(key, ["example", "nusa"]) == 0
+
+
+def name_locks(conn: FakeConn) -> set[str]:
+    return {lock for lock in conn.locks if lock.startswith("invoice-company:name:")}
+
+
+async def test_a_dotted_name_takes_both_name_locks_so_old_machines_serialise_with_new() -> None:
+    conn = FakeConn([(7, EXISTING, None)])
+    await resolve(conn, "P.T. Example Nusa")
+    assert name_locks(conn) == {
+        "invoice-company:name:examplenusa",  # the CRM key (this release)
+        "invoice-company:name:ptexamplenusa",  # the plain normaliser (machines still on main)
+    }
+
+
+async def test_a_plain_name_takes_one_name_lock() -> None:
+    conn = FakeConn([(7, EXISTING, None)])
+    await resolve(conn, "PT Example Nusa")
+    assert name_locks(conn) == {"invoice-company:name:examplenusa"}
+
+
+@pytest.mark.parametrize(
+    ("stored", "typed"),
+    [
+        ("PTX Holdings", "P.T. X Holdings"),
+        ("P.T. Example Nusa", "PTExample Nusa"),
+    ],
+)
+async def test_a_match_the_plain_normaliser_made_is_still_reused(stored: str, typed: str) -> None:
+    conn = FakeConn([(7, stored, None)])
+    assert await resolve(conn, typed) == 7
+    assert conn.inserted == []
+
+
+async def test_search_ranks_a_dotted_stored_name_by_its_crm_key() -> None:
+    # Key: "examplenusa" is an exact match (tier 0); the plain normaliser would say tier 2.
+    conn = FakeConn([(7, "P.T. Example Nusa", None), (8, "PT Example Nusa Baru", None)])
+    found = await search_companies(conn, 1, "Example Nusa")  # type: ignore[arg-type]
+    assert [row["id"] for row in found] == [7, 8]
+
+
+async def test_search_keeps_a_match_only_the_plain_normaliser_makes() -> None:
+    # "pt" is a word of the plain form "ptexamplenusa" and not of the key "examplenusa".
+    conn = FakeConn([(7, "P.T. Example Nusa", None)])
+    found = await search_companies(conn, 1, "example pt")  # type: ignore[arg-type]
+    assert [row["id"] for row in found] == [7]
