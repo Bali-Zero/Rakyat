@@ -160,7 +160,13 @@ class MatchRequest(BaseModel):
     @field_validator("nationality")
     @classmethod
     def _normalise_iso(cls, v: str) -> str:
-        return v.strip().upper()
+        # The length bounds above run on the raw text: re-check after the
+        # normalisation, or "  " would be stored as "" and offered visas, and a
+        # ligature such as "ﬃ" would upper-case past VARCHAR(3) into a 500.
+        v = v.strip().upper()
+        if not (2 <= len(v) <= 3 and v.isascii() and v.isalpha()):
+            raise ValueError("nationality must be a 2- or 3-letter country code")
+        return v
 
 
 class MatchResponse(BaseModel):
