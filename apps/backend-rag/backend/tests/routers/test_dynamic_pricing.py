@@ -17,6 +17,7 @@ from backend.app.dependencies import get_current_user
 def app() -> FastAPI:
     application = FastAPI()
     application.include_router(dynamic_pricing_module.router)
+    application.include_router(dynamic_pricing_module.scenario_router)
     application.dependency_overrides[get_current_user] = lambda: {"id": "1", "role": "admin"}
     return application
 

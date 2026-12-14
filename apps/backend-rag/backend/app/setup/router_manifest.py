@@ -215,9 +215,18 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # While this router was _RAG-only there was NO pricing route on the public
     # surface at all, so every client-facing price was necessarily a hardcoded
     # literal. Only GET /api/pricing/service is auth-exempt (see
-    # backend/app/auth/public_endpoints.py); /all, /search and /scenario keep
-    # requiring auth on both processes.
+    # backend/app/auth/public_endpoints.py); /all and /search keep requiring
+    # auth on both processes. POST /scenario is split out below: it reads
+    # search_service + cross_oracle_synthesis_service, which only the rag
+    # process init wires, so on the api process it must NOT be a local route —
+    # the rag_proxy catch-all (HEAVY_PREFIXES "/api/pricing") forwards it.
     RouterEntry(name="dynamic_pricing", process_groups=_BOTH, tags=("pricing",)),
+    RouterEntry(
+        name="dynamic_pricing",
+        attr="scenario_router",
+        process_groups=_RAG,
+        tags=("pricing",),
+    ),
     # ── E33 Second Home (internal console, F4a case entrance) ──
     RouterEntry(name="e33_cases", process_groups=_API, tags=("e33",)),
     # ── EventBus ──
@@ -568,7 +577,8 @@ intel_scraper intel_analytics intel_observability webhooks messaging_identity zo
 google_drive documents_proxy team_drive sheets admin_crm_kg admin_drive_auth
 admin_drive_health admin_email_health admin_pii admin_rate_limit admin_drive_refresh
 admin_drive_setup admin_self_healing admin_zoho_auth frontend_metrics llm_costs newsletter
-blog_ask article_composer asset_upload news performance prime prime_v2 dynamic_pricing dream
+blog_ask article_composer asset_upload news performance prime prime_v2 dynamic_pricing
+dynamic_pricing:scenario_router dream
 identity knowledge knowledge_visa knowledge_activity team team_activity team_analytics media
 voice image_generation query_analytics workflow_analytics workflow_queue
 admin_conversation_cleanup admin_practice_auto_create admin_logs admin_team_activity
@@ -611,7 +621,7 @@ autonomous_agents autonomous_execution agentic_rag kg_agentic conversations
 assistants_control_board crm_clients crm_client_drafts intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
 legal_ingest naga oracle_universal intel intel_scraper intel_analytics
 intel_lake intel_observability kbli_notebook kbli_notebook_chat blog_ask news
-dynamic_pricing dream identity knowledge knowledge_visa voice whatsapp_chat wa_package
+dynamic_pricing dynamic_pricing:scenario_router dream identity knowledge knowledge_visa voice whatsapp_chat wa_package
 dashboard dashboard_featured_articles dashboard_summary
 """.split()
 
