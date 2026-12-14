@@ -884,6 +884,26 @@ def _build_enriched_article(data: dict[str, Any]) -> Any:
     )
 
 
+# news_items.category CHECK constraint (migrations/migration_038_news_items.py).
+_NEWS_ITEMS_CATEGORIES = frozenset(
+    {"immigration", "business", "tax", "property", "lifestyle", "tech", "legal"}
+)
+
+# Editor categories whose news_items value is the content-folder name, not the
+# editor name: content/articles/immigration is served at /visas/,
+# content/articles/lifestyle at /living/.
+_EDITOR_TO_NEWS_ITEMS_CATEGORY = {
+    "visas": "immigration",
+    "living": "lifestyle",
+}
+
+
+def _news_items_category(category: str) -> str:
+    """Map a staging category onto the news_items CHECK-constraint set."""
+    mapped = _EDITOR_TO_NEWS_ITEMS_CATEGORY.get(category, category)
+    return mapped if mapped in _NEWS_ITEMS_CATEGORIES else "business"
+
+
 def enforce_staging_guards(data: dict[str, Any], item_id: str) -> None:
     """Run every guard input the publish path will see, before any side effect.
 
@@ -1329,16 +1349,7 @@ async def _publish_staging_item(
                         priority_val = "medium"
 
                     # Map category to valid news_items constraint values
-                    valid_categories = {
-                        "immigration",
-                        "business",
-                        "tax",
-                        "property",
-                        "lifestyle",
-                        "tech",
-                        "legal",
-                    }
-                    news_category = category if category in valid_categories else "business"
+                    news_category = _news_items_category(category)
 
                     # news_items.slug has no unique constraint on prod (only a plain
                     # index), so ON CONFLICT (slug) raises; guard by existence instead.

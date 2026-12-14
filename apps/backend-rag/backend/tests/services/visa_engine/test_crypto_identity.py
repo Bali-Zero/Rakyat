@@ -32,7 +32,12 @@ from backend.services.visa_engine.errors import (
     FactsFingerprintKeyError,
     FactsFingerprintKeyUnavailableError,
 )
-from backend.services.visa_engine.evaluator import _placeholder_identity_provider, evaluate
+from backend.services.visa_engine.evaluator import (
+    TEST_FACTS_FINGERPRINT_KEY_ID,
+    TEST_FACTS_FINGERPRINT_PLACEHOLDER_KEY,
+    _placeholder_identity_provider,
+    evaluate,
+)
 from backend.tests.services.visa_engine import _builders as B
 from backend.tests.services.visa_engine.conftest import make_applicant_facts
 
@@ -318,6 +323,52 @@ class TestEngineHmacKeyRing:
 
         keyring = resolve_engine_hmac_keyring(Environment.PRODUCTION, _EFFECTIVE_AT)
         assert [key.kid for key in keyring.verification_keys] == ["active"]
+
+    # be-visa-6: without operator key material only TEST may fall back to the
+    # public placeholder; STAGING and PRODUCTION must refuse to seal with it.
+    @pytest.mark.parametrize("raw", [None, "", "   "])
+    @pytest.mark.parametrize("environment", [Environment.STAGING, Environment.PRODUCTION])
+    def test_staging_and_production_refuse_the_placeholder_without_key_material(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        environment: Environment,
+        raw: str | None,
+    ) -> None:
+        if raw is None:
+            monkeypatch.delenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, raising=False)
+        else:
+            monkeypatch.setenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, raw)
+
+        with pytest.raises(FactsFingerprintKeyUnavailableError, match=environment.value):
+            resolve_engine_hmac_keyring(environment, _EFFECTIVE_AT)
+
+    @pytest.mark.parametrize("raw", [None, "   "])
+    def test_test_environment_falls_back_to_the_placeholder(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        raw: str | None,
+    ) -> None:
+        if raw is None:
+            monkeypatch.delenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, raising=False)
+        else:
+            monkeypatch.setenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, raw)
+
+        keyring = resolve_engine_hmac_keyring(Environment.TEST, _EFFECTIVE_AT)
+        assert keyring.minting_key.kid == TEST_FACTS_FINGERPRINT_KEY_ID
+        assert keyring.minting_key.secret == TEST_FACTS_FINGERPRINT_PLACEHOLDER_KEY
+        assert keyring.minting_key.environment is Environment.TEST
+        assert keyring.verification_keys == (keyring.minting_key,)
+
+    @pytest.mark.parametrize("environment", list(Environment))
+    def test_naive_moment_is_refused(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        environment: Environment,
+    ) -> None:
+        monkeypatch.delenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, raising=False)
+
+        with pytest.raises(FactsFingerprintKeyUnavailableError, match="timezone-aware"):
+            resolve_engine_hmac_keyring(environment, _EFFECTIVE_AT.replace(tzinfo=None))
 
 
 # ---------------------------------------------------------------------------

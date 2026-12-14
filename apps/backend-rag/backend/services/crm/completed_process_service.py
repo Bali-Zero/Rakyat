@@ -11,6 +11,7 @@ and skips it when the client has no email. A second client mail from this servic
 duplicate, so it was removed (owner decision 2026-11-12).
 """
 
+import html
 import os
 from typing import Any
 
@@ -165,11 +166,11 @@ class CompletedProcessService:
 
         subject = f"[TEAM] ✅ Process Completed - {client_name} ({service_name})"
         body = team_email_html(
-            title=f"✅ Process Completed — {client_name}",
+            title=f"✅ Process Completed — {html.escape(client_name)}",
             intro=intro,
             meta_rows=[
-                ("Client", client_name),
-                ("Service", service_name),
+                ("Client", html.escape(client_name)),
+                ("Service", html.escape(service_name)),
                 ("Practice ID", f"#{practice_id}"),
                 ("Status", "✅ COMPLETED"),
             ],
@@ -230,7 +231,7 @@ class CompletedProcessService:
             if prebuilt_html:
                 html_body = body
             else:
-                html_body = body.replace("\n", "<br>")
+                html_body = html.escape(body, quote=False).replace("\n", "<br>")
                 if include_logo:
                     html_body = f"{logo_header_html()}{html_body}"
             payload: dict = {"to": to_email, "subject": subject, "body": html_body}

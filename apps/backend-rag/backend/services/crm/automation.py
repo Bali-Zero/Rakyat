@@ -13,6 +13,7 @@ Shared helpers (_fetch_practice_data, _fetch_client_data,
 _send_with_brevo_fallback, _log_activity) are used by ProcessAutomationService.
 """
 
+import html
 import os
 from typing import Any
 
@@ -171,8 +172,12 @@ async def _send_with_brevo_fallback(
     email_type: str,
     practice_id: int | None = None,
     client_id: int | None = None,
+    prebuilt_html: bool = False,
 ) -> None:
     """Send email via Brevo. No provider fallback (2026-09-27, removed).
+
+    ``body`` is plain text, escaped here before its newlines become ``<br>``; a caller with HTML
+    already built (and escaped) passes ``prebuilt_html=True`` and it is posted as it is.
 
     A Zoho fallback used to sit here but called
     ``ZohoEmailService.send_email`` with the wrong keyword arguments
@@ -203,7 +208,7 @@ async def _send_with_brevo_fallback(
         client_id=client_id,
     )
     try:
-        html_body = body.replace("\n", "<br>")
+        html_body = body if prebuilt_html else html.escape(body, quote=False).replace("\n", "<br>")
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 _EMAIL_API_URL,

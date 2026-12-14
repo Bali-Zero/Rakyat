@@ -6,6 +6,7 @@ Handles automated notification when practice status changes to 'waiting_document
 - Sends email to client asking them to upload/send required documents
 """
 
+import html
 import os
 from typing import Any
 
@@ -150,17 +151,18 @@ class WaitingDocumentsService:
         practice_data: dict,
     ) -> None:
         """Notify team leader that documents need to be collected from the client."""
-        practice_type = practice_data.get("practice_type_name", "Immigration Service")
+        # the key is present with NULL for a practice with no type: fall back, never escape None
+        practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         practice_id = practice_data["id"]
 
         subject = f"[TEAM] 📋 Documents Needed — {client_name} ({practice_type})"
 
         body_html = team_email_html(
-            title=f"📋 Documents Needed — {client_name}",
+            title=f"📋 Documents Needed — {html.escape(client_name)}",
             intro="This practice has moved to the <b>Document Collection</b> phase and needs your attention. A request email has already been sent to the client automatically.",
             meta_rows=[
-                ("Client", client_name),
-                ("Service", practice_type),
+                ("Client", html.escape(client_name)),
+                ("Service", html.escape(practice_type)),
                 ("Practice ID", f"#{practice_id}"),
             ],
             body_html=(
@@ -295,7 +297,7 @@ Zantara — Bali Zero Team
             if prebuilt_html:
                 html_body = body
             else:
-                html_body = body.replace("\n", "<br>")
+                html_body = html.escape(body, quote=False).replace("\n", "<br>")
                 if include_logo:
                     html_body = f"{logo_header_html()}{html_body}"
             payload: dict = {"to": to_email, "subject": subject, "body": html_body}

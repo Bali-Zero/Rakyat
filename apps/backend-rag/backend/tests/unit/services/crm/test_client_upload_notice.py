@@ -84,6 +84,7 @@ async def test_the_attempt_is_logged_under_the_type_and_practice_the_throttle_re
         "email_type": "client_upload_team",
         "practice_id": 5,
         "client_id": 3,
+        "prebuilt_html": True,  # team_email_html is built and escaped here
     }
 
 
