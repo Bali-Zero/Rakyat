@@ -251,6 +251,49 @@ def _is_partner_role(user: dict[str, Any]) -> bool:
     return role == "partner"
 
 
+# Partner-facing projections (FIX-1212 be-crm-h50/h73): a partner reads its own
+# rows, never the staff-side columns. These are ALLOW-LISTS: a column added to
+# the dataclass later stays hidden until it is listed here on purpose.
+_PARTNER_COMMISSION_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "entry_type",
+    "status",
+    "base_amount_idr",
+    "gross_amount_idr",
+    "withholding_amount_idr",
+    "net_amount_idr",
+    "accrued_at",
+    "approved_at",
+    "paid_at",
+    "paid_via",
+    "receipt_type",
+    "created_at",
+)
+_PARTNER_REFERRAL_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "share_percent",
+    "referred_at",
+)
+
+
+def _row_dict(row: Any) -> dict[str, Any]:
+    return dataclasses.asdict(row) if dataclasses.is_dataclass(row) else dict(row)
+
+
+def _partner_safe_commission(row: Any) -> dict[str, Any]:
+    """The commission columns a partner may see (no staff ids, reasons or keys)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_COMMISSION_FIELDS}
+
+
+def _partner_safe_referral(row: Any) -> dict[str, Any]:
+    """The referral columns a partner may see (no notes, staff id or practice id)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_REFERRAL_FIELDS}
+
+
 def _require_admin(user: dict[str, Any]) -> None:
     """Raise 403 if user is not admin-equivalent (email allowlist or legacy role)."""
     if not _is_admin_user(user):
@@ -535,9 +578,7 @@ async def me_commissions(
             raise HTTPException(status_code=403, detail="no partner profile linked to this user")
         svc = PartnersService(conn)
         commissions = await svc.repo.list_commissions_for_partner(row["partner_id"])
-        payloads = [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        payloads = [_partner_safe_commission(c) for c in commissions]
         for payload in payloads:
             # asyncpg returns NUMERIC columns as Decimal. Without an explicit
             # response model FastAPI serializes those values as strings, which
@@ -845,7 +886,9 @@ async def list_referrals(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         refs = await svc.repo.list_referrals_for_partner(partner_id)
-        return [dataclasses.asdict(r) if dataclasses.is_dataclass(r) else dict(r) for r in refs]
+        if _is_partner_role(user):
+            return [_partner_safe_referral(r) for r in refs]
+        return [_row_dict(r) for r in refs]
 
 
 @router.post("/{partner_id}/referrals", status_code=status.HTTP_201_CREATED)
@@ -991,9 +1034,9 @@ async def list_commissions(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         commissions = await svc.repo.list_commissions_for_partner(partner_id)
-        return [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        if _is_partner_role(user):
+            return [_partner_safe_commission(c) for c in commissions]
+        return [_row_dict(c) for c in commissions]
 
 
 @router.get("/{partner_id}/audit-log")
