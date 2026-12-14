@@ -387,7 +387,7 @@ def test_api_cancelled_read_is_not_cached_and_frees_the_lock(monkeypatch) -> Non
 
         with patch.object(health_mod, "_fetch_rag_worker_ready", fetch):
             first = asyncio.create_task(health_mod._rag_worker_view())
-            await first_started.wait()
+            await asyncio.wait_for(first_started.wait(), timeout=5)
             second = asyncio.create_task(health_mod._rag_worker_view())
             for _ in range(5):  # let the second caller reach the lock
                 await asyncio.sleep(0)
