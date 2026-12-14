@@ -376,7 +376,7 @@ async def receipt(db, i, stamp, delivered=None):
 async def completion(db, i, at):
     await db.execute(
         "INSERT INTO practice_delivery_completions(practice_id,service_code,delivered_at) "
-        "VALUES($1,$2,$3) ON CONFLICT(practice_id) DO UPDATE SET delivered_at=excluded.delivered_at",
+        "VALUES($1,$2,$3) ON CONFLICT(practice_id) DO NOTHING",
         i,
         SERVICE,
         at,
@@ -1937,8 +1937,13 @@ async def test_repayment_cannot_reuse_signed_customer_or_case(live_db, monkeypat
             "INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at) VALUES (1,'[1]',$1)",
             clock[0],
         )
-        await completion(db, 1, clock[0])
+        await reclose(db, clock[0] + timedelta(minutes=1))
         clock[0] += timedelta(hours=25)
+        pending = await read(http, later)
+        assert item(pending, "paid")["reading"]["status"] == "overlap"
+        assert item(pending, "stalls")["reading"]["status"] == "cause"
+        assert pending["provisional"] is None
+        await cause_record(db, await impact.viewer(user, db), clock[0], clock[0], month=later)
         again = await read(http, later)
         for key in sources:
             assert item(again, key)["reading"]["status"] == "overlap"
@@ -2056,7 +2061,7 @@ async def test_later_transition_rechecks_findings_and_unsigned_review(live_db, m
 @pytest.mark.asyncio
 async def test_unsigned_balance_moves_once_after_an_undo_and_repayment(live_db, monkeypatch):
     db = live_db
-    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, _, clock):
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
         await schemas(db)
         later = "2027-02"
         monkeypatch.setenv(
@@ -2078,8 +2083,13 @@ async def test_unsigned_balance_moves_once_after_an_undo_and_repayment(live_db, 
             "INSERT INTO reconciliation_log(practice_id,invoice_ids,confirmed_at) VALUES(1,'[1]',$1)",
             CLOSE,
         )
-        await completion(db, 1, CLOSE)
+        await reclose(db, CLOSE + timedelta(minutes=1))
         clock[0] = CLOSE + timedelta(days=1)
+        current = await read(http, later)
+        assert item(current, "stalls")["reading"]["status"] == "cause"
+        assert current["provisional"] is None
+        assert (await read(http))["provisional"] == 35
+        await cause_record(db, await impact.viewer(user, db), clock[0], clock[0], month=later)
         for m in (MONTH, later):
             current = await read(http, m)
             row = item(current, "stalls")["reading"]
@@ -2513,12 +2523,12 @@ async def test_independent_progress_invalidates_unsigned_review_only(live_db, mo
         assert await read(http) == saved
 
 
-async def cause_record(db, who, at, published, system=False):
+async def cause_record(db, who, at, published, system=False, *, month=MONTH):
     import hashlib
 
     case = hashlib.sha256(b"case:1").hexdigest()
     await feeds.publish(
-        db, who, MONTH, "stalls", published, 1, [observation(81, at, case=case, system=system)]
+        db, who, month, "stalls", published, 1, [observation(81, at, case=case, system=system)]
     )
 
 
@@ -2642,3 +2652,67 @@ async def test_closure_uses_delivery_processing_aliases(live_db, monkeypatch, or
         eligible = normalize_state(origin or "") == "on_process"
         assert row["reading"]["status"] == ("ready" if eligible else "cause")
         assert row["provisional"] == (35 if eligible else None)
+
+
+async def reclose(db, at):
+    """Replay a full cancellation and reopening on the original service."""
+    from itertools import pairwise
+
+    from backend.services.crm.practice_state_machine import VALID_TRANSITIONS
+
+    path = (
+        "completed",
+        "cancelled",
+        "inquiry",
+        "waiting_documents",
+        "sending_invoice",
+        "on_process",
+    )
+    for step, (old, new) in enumerate(pairwise(path), start=1):
+        assert new in VALID_TRANSITIONS[old]
+        await db.execute(
+            "INSERT INTO practice_status_log VALUES(1,$1,$2,$3)",
+            at - timedelta(seconds=len(path) - step),
+            new,
+            old,
+        )
+    await db.execute("UPDATE practices SET status='on_process' WHERE id=1")
+    await completion(db, 1, at)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [0, 1])
+async def test_reclosure_keeps_one_receipt_and_uses_the_last_closure(live_db, monkeypatch, extra):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, _, clock):
+        await schemas(db)
+        await practice(db, 1, STAMP)
+        first = STAMP + timedelta(hours=1)
+        await receipt(db, 1, STAMP, first)
+        await reclose(db, STAMP + timedelta(hours=24, microseconds=extra))
+        assert await db.fetchval("SELECT delivered_at FROM practice_delivery_completions") == first
+        clock[0] = STAMP + timedelta(hours=25)
+        row = item(await read(http), "stalls")
+        assert row["reading"]["status"] == ("cause" if extra else "ready")
+        assert row["provisional"] == (None if extra else 35)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("automatic", [True, False])
+async def test_paid_case_guidance_explains_the_proof(live_db, monkeypatch, automatic):
+    async with clients(
+        live_db, monkeypatch, {"stalls": STALL} if automatic else {"usage": PORTAL}
+    ) as (
+        http,
+        user,
+        _,
+    ):
+        await schemas(live_db)
+        for actor in (member, owner):
+            actor(user)
+            row = item(await read(http), "stalls")
+            assert bool(row.get("reading")) is automatic
+            assert "system delays" in row["title"].lower()
+            assert "delivery and closure" in row["evidence"]
+            assert "owner must verify the cause independently" in row["evidence"]
+            assert "status alone" in row["example"]
