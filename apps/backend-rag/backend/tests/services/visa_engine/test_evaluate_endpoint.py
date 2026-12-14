@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import uuid
+from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -69,7 +70,11 @@ from backend.services.visa_engine.bundle import (
     verify_rule_pack,
 )
 from backend.services.visa_engine.compiler import CompiledRulePack, build_compiled_pack
-from backend.services.visa_engine.crypto import FactsFingerprintKey, resolve_engine_hmac_keyring
+from backend.services.visa_engine.crypto import (
+    FACTS_FINGERPRINT_KEYS_ENV_VAR,
+    FactsFingerprintKey,
+    resolve_engine_hmac_keyring,
+)
 from backend.services.visa_engine.decision_seal import seal_decision, verify_decision_seal
 from backend.services.visa_engine.documentation_catalog import catalogue_codes
 from backend.services.visa_engine.enums import (
@@ -6181,6 +6186,163 @@ async def test_idempotency_missing_or_revoked_response_key_fails_closed(
             minting_key=new_key,
             verification_keys=replay_keys,
         )
+
+
+def _hmac_key_env_entry(key: FactsFingerprintKey, *, revoked_at: datetime | None = None) -> dict:
+    entry = {
+        "kid": key.kid,
+        "secret": urlsafe_b64encode(key.secret).rstrip(b"=").decode(),
+        "environment": key.environment.value,
+        "valid_from": key.valid_from.isoformat(),
+    }
+    if revoked_at is not None:
+        entry["revoked_at"] = revoked_at.isoformat()
+    return entry
+
+
+@pytest.mark.integration
+@pytest.mark.database
+@pytest.mark.parametrize("key_state", ["dropped", "revoked"])
+async def test_idempotency_unknown_request_key_fails_integrity_not_conflict(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+    key_state: str,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="request-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="request-new", secret_byte=b"n", now=now)
+    canonical_request = f'{{"request_key":"{key_state}"}}'.encode()
+    reservation = await idempotency.reserve(
+        db_pool,
+        key_sha256=hashlib.sha256(canonical_request).digest(),
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=old_key,
+        verification_keys=(new_key, old_key),
+    )
+
+    entries = [_hmac_key_env_entry(new_key)]
+    if key_state == "revoked":
+        entries.append(_hmac_key_env_entry(old_key, revoked_at=now - timedelta(seconds=1)))
+    monkeypatch.setenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, json.dumps(entries))
+    replay_ring = resolve_engine_hmac_keyring(Environment.TEST, now)
+    assert replay_ring.minting_key.kid == new_key.kid
+    assert old_key.kid not in {key.kid for key in replay_ring.verification_keys}
+
+    with pytest.raises(
+        IdempotencyIntegrityError,
+        match="idempotency reservation signed by an unavailable key",
+    ):
+        await idempotency.reserve(
+            db_pool,
+            key_sha256=reservation.key_sha256,
+            canonical_request=canonical_request,
+            environment="TEST",
+            minting_key=replay_ring.minting_key,
+            verification_keys=replay_ring.verification_keys,
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_idempotency_known_request_key_replays_and_conflicts_on_mismatch(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="overlap-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="overlap-new", secret_byte=b"n", now=now)
+    key_sha256 = b"u" * 32
+    canonical_request = b'{"request_key":"overlap"}'
+    reservation = await idempotency.reserve(
+        db_pool,
+        key_sha256=key_sha256,
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=new_key,
+        verification_keys=(new_key, old_key),
+    )
+    assert reservation.response is None
+
+    replay = await idempotency.reserve(
+        db_pool,
+        key_sha256=key_sha256,
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=new_key,
+        verification_keys=(old_key, new_key),
+    )
+    assert replay.reserved_at == reservation.reserved_at
+    assert replay.request_hmac == reservation.request_hmac
+    assert replay.request_hmac_key_id == new_key.kid
+
+    with pytest.raises(IdempotencyConflictError, match="bound to another request"):
+        await idempotency.reserve(
+            db_pool,
+            key_sha256=key_sha256,
+            canonical_request=b'{"request_key":"overlap-different"}',
+            environment="TEST",
+            minting_key=new_key,
+            verification_keys=(old_key, new_key),
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_public_evaluation_rotated_out_request_key_is_unavailable_not_conflict(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    monkeypatch.setenv(evaluate_path.EVALUATE_ENVIRONMENT_ENV, "TEST")
+    monkeypatch.setenv(evaluate_path.EVALUATE_MODE_ENV, "SHADOW")
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="public-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="public-new", secret_byte=b"n", now=now)
+    calls: list[datetime] = []
+
+    async def _frozen_temp(*args: object, **kwargs: object) -> dict:
+        evaluation_time = kwargs["evaluation_time"]
+        assert isinstance(evaluation_time, datetime)
+        calls.append(evaluation_time)
+        return evaluate_path.build_temp_unavailable_body(
+            now=evaluation_time,
+            code="RULE_PACK_UNAVAILABLE",
+        )
+
+    monkeypatch.setattr(evaluate_path, "run_evaluation", _frozen_temp)
+    request = VisaOracleEvaluateRequest.model_validate(
+        _wire_payload(_facts_with_purposes(["TOURISM"]))
+    )
+    kwargs = {
+        "request": request,
+        "traffic_source": "real",
+        "request_category_hint": None,
+        "request_trace": "trace-rotated-request-key",
+        "canonical_request": b'{"canonical":"rotated-request-key"}',
+        "idempotency_key": "rotated-out-request-key",
+    }
+    monkeypatch.setenv(
+        FACTS_FINGERPRINT_KEYS_ENV_VAR,
+        json.dumps([_hmac_key_env_entry(old_key)]),
+    )
+    first = await evaluate_path.run_public_evaluation(db_pool, **kwargs)
+    assert first.decision.outage is not None
+    assert first.decision.outage.code == "RULE_PACK_UNAVAILABLE"
+
+    monkeypatch.setenv(
+        FACTS_FINGERPRINT_KEYS_ENV_VAR,
+        json.dumps([_hmac_key_env_entry(new_key)]),
+    )
+    rotated = await evaluate_path.run_public_evaluation(db_pool, **kwargs)
+    assert rotated.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
+    assert rotated.decision.outage is not None
+    assert rotated.decision.outage.code == "IDEMPOTENCY_UNAVAILABLE"
+    assert len(calls) == 1
 
 
 @pytest.mark.integration
