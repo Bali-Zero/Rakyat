@@ -20,6 +20,7 @@ from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
 from backend.app.utils.logging_utils import get_logger, log_database_operation, log_success
 from backend.core.cache import cached, invalidate_cache
+from backend.db.repositories.client_repository import _normalize_email
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = get_logger(__name__)
@@ -646,13 +647,29 @@ async def create_interaction_from_conversation(
                 # Same answer for "not yours" and "does not exist".
                 raise HTTPException(status_code=404, detail="Conversation not found")
 
-            # Get or create client by email
+            normalized_email = _normalize_email(client_email)
+            was_new_client = False
+
+            # Get or create a live client by normalized email.
             client_row = await conn.fetchrow(
-                "SELECT id FROM clients WHERE email = $1",
-                client_email,
+                """
+                SELECT id FROM clients
+                WHERE lower(btrim(email)) = $1 AND deleted_at IS NULL
+                """,
+                normalized_email,
             )
 
             if not client_row:
+                deleted_client_row = await conn.fetchrow(
+                    """
+                    SELECT id FROM clients
+                    WHERE lower(btrim(email)) = $1 AND deleted_at IS NOT NULL
+                    """,
+                    normalized_email,
+                )
+                if deleted_client_row:
+                    raise HTTPException(status_code=409, detail="client_identity_unresolved")
+
                 # Create new client (prospect)
                 new_client_row = await conn.fetchrow(
                     """
@@ -660,14 +677,15 @@ async def create_interaction_from_conversation(
                     VALUES ($1, $2, $3, $4, $5)
                     RETURNING id
                     """,
-                    client_email.split("@")[0],  # Use email prefix as temp name
-                    client_email,
+                    (normalized_email or "").split("@")[0],  # Use email prefix as temp name
+                    normalized_email,
                     "prospect",
                     datetime.now(tz=timezone.utc),
                     team_member,
                 )
                 if new_client_row:
                     client_row = new_client_row
+                    was_new_client = True
                     log_success(
                         logger,
                         "Auto-created prospect client",
@@ -746,7 +764,7 @@ async def create_interaction_from_conversation(
                 "success": True,
                 "interaction_id": interaction_row["id"],
                 "client_id": client_id,
-                "was_new_client": client_row is not None,
+                "was_new_client": was_new_client,
             }
 
     except HTTPException:

@@ -398,6 +398,89 @@ def test_create_interaction_from_conversation_happy_path(client, mock_db_conn):
     assert "interaction_id" in data
 
 
+def test_create_interaction_from_conversation_matches_normalized_live_client(client, mock_db_conn):
+    """A padded, mixed-case address must attach to the live client."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        {"id": 42},
+        {"id": 99},
+    ]
+
+    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
+        response = client.post(
+            "/api/crm/interactions/from-conversation",
+            params={
+                "conversation_id": 1,
+                "client_email": "  Existing.Client@Example.Test  ",
+                "team_member": "admin@example.test",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["was_new_client"] is False
+    client_lookup = mock_db_conn.fetchrow.call_args_list[1]
+    assert "lower(btrim(email)) = $1" in client_lookup.args[0].lower()
+    assert "deleted_at is null" in client_lookup.args[0].lower()
+    assert client_lookup.args[1] == "existing.client@example.test"
+    assert not any(
+        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
+    )
+
+
+def test_create_interaction_from_conversation_creates_normalized_client(client, mock_db_conn):
+    """A new prospect must be stored with the normalized email address."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        None,
+        None,
+        {"id": 43},
+        {"id": 99},
+    ]
+
+    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
+        response = client.post(
+            "/api/crm/interactions/from-conversation",
+            params={
+                "conversation_id": 1,
+                "client_email": "  New.Client@Example.Test  ",
+                "team_member": "admin@example.test",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["was_new_client"] is True
+    insert_call = next(
+        call
+        for call in mock_db_conn.fetchrow.call_args_list
+        if "INSERT INTO clients" in call.args[0]
+    )
+    assert insert_call.args[2] == "new.client@example.test"
+
+
+def test_create_interaction_from_conversation_refuses_deleted_client_email(client, mock_db_conn):
+    """A deleted client email must not be reattached or inserted again."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        None,
+        {"id": 81},
+    ]
+
+    response = client.post(
+        "/api/crm/interactions/from-conversation",
+        params={
+            "conversation_id": 1,
+            "client_email": "archived.client@example.test",
+            "team_member": "admin@example.test",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "client_identity_unresolved"
+    assert not any(
+        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
+    )
+
+
 def test_create_interaction_from_conversation_unauthorized(client, mock_db_conn, mock_current_user):
     """Should return 403 when non-admin creates for another team member."""
     # Override to non-admin user
