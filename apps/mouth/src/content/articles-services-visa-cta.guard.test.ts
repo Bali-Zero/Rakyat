@@ -104,6 +104,16 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/bali-overstay-case-visa-validity-stay-permit-checks.mdx",
     "overstay",
   ],
+  // Five long multi-company, address-change, work-permit and RPTKA guides
+  // (14 Dec 2026). A topic word the card itself does not contain. No test
+  // names these files, so only the English files change. Skipped:
+  // immigration-lounge-bali-malls-2026, whose English file is written in
+  // Italian.
+  ["immigration/multiple-kitas-indonesia.mdx", "holding company"],
+  ["immigration/kitas-address-change-procedure.mdx", "SKTT"],
+  ["immigration/work-permit-timeline.mdx", "Rush"],
+  ["immigration/work-permit-costs.mdx", "DKP-TKA"],
+  ["immigration/rptka-imta-explained.mdx", "Notifikasi"],
   // Five bridging, residency, C1 crackdown, investor-permit and holiday-closure
   // guides (8 Dec 2026). A topic word the card itself does not contain. No twin
   // is pinned by a test.
