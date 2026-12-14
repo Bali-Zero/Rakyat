@@ -13,6 +13,7 @@ Everything is synthetic.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -1194,6 +1195,47 @@ async def test_the_lock_is_taken_before_the_check_and_both_run_in_one_transactio
     assert order[1][2] == (mine._run_marker("x"), mine._FAILURE_RECORD_LOCK_SEED)
 
 
+_PG_DEADLINE = 20  # seconds for the whole interleaving: a deadline, never a delay
+_PG_COMMAND_TIMEOUT = 10  # seconds per database command, on every connection and the pool
+_PG_CLEANUP_TIMEOUT = 5  # seconds per cleanup step
+
+# A transaction-scoped advisory lock on a bigint key shows in pg_locks as classid = high 32 bits,
+# objid = low 32 bits, objsubid = 1. The key is computed by the database from the module's inputs.
+_WAITING_ON_KEY_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+    " AND pid = $1 AND objsubid = 1"
+    " AND ((classid::bigint << 32) | objid::bigint) = $2::bigint)"
+)
+
+
+async def _close_connection(conn) -> None:
+    try:
+        await asyncio.wait_for(conn.close(), _PG_CLEANUP_TIMEOUT)
+    except Exception:  # noqa: BLE001 - a hung close falls back to dropping the socket
+        conn.terminate()
+
+
+async def _close_pool(pool) -> None:
+    try:
+        await asyncio.wait_for(pool.close(), _PG_CLEANUP_TIMEOUT)
+    except Exception:  # noqa: BLE001 - a hung close falls back to dropping every connection
+        pool.terminate()
+
+
+async def _reap(task: asyncio.Task) -> None:
+    """Leave the task finished and observed: cancel and await it, or consume its outcome."""
+    if not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), _PG_CLEANUP_TIMEOUT)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+        except Exception:  # noqa: BLE001 - the task's own failure, observed here
+            pass
+    elif not task.cancelled():
+        task.exception()
+
+
 @pytest.mark.asyncio
 async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgres() -> None:
     """Real PostgreSQL, a scratch schema in an existing test database (no database created).
@@ -1201,38 +1243,59 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
     Deterministic interleaving, no sleep: a side connection takes the module's lock for the run
     marker and inserts the marker row WITHOUT committing. The code under test then records the
     same run on another connection. The test polls by queries only (bounded by a count) until the
-    task is done or its backend shows a not-granted advisory lock in pg_locks, then commits the
-    side transaction. With the lock the task was seen waiting and one row remains; without it the
-    task finishes at once on a snapshot that cannot see the side row, and two rows remain.
+    task is done or its backend waits on the advisory lock of THAT marker's key in pg_locks, then
+    commits the side transaction. With the lock the task was seen waiting and one row remains;
+    without it the task finishes at once on a snapshot that cannot see the side row, and two rows
+    remain. Everything is bounded by a deadline and every resource is released on every path.
     """
     schema = f"inv_run_lock_{os.getpid()}"
-    try:
-        admin = await asyncpg.connect(_REAL_DSN, timeout=3)
-    except (OSError, asyncpg.PostgresError, asyncio.TimeoutError) as exc:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip(f"no test PostgreSQL reachable: {type(exc).__name__}")
-    try:
-        await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
-        await admin.execute(f'CREATE SCHEMA "{schema}"')
-        await admin.execute(
-            f'CREATE TABLE "{schema}".activity_log (id serial PRIMARY KEY, entity_type text,'
-            " entity_id integer, action text, performed_by text, description text)"
-        )
-        lock_sql = getattr(mine, "_FAILURE_RECORD_LOCK_SQL", None)
-        lock_seed = getattr(mine, "_FAILURE_RECORD_LOCK_SEED", None)
-        run_id = "c" * 32
-        marker = mine._run_marker(run_id)
-        settings = {"search_path": schema}
-        side = await asyncpg.connect(_REAL_DSN, server_settings=settings)
-        pool = await asyncpg.create_pool(
-            _REAL_DSN, min_size=1, max_size=1, server_settings=settings
-        )
-        side_tx = side.transaction()
-        task: asyncio.Task | None = None
+    waiting = False
+    count = None
+    async with contextlib.AsyncExitStack() as stack:
         try:
+            admin = await asyncpg.connect(_REAL_DSN, timeout=3, command_timeout=_PG_COMMAND_TIMEOUT)
+        except (OSError, asyncpg.PostgresError, asyncio.TimeoutError) as exc:
+            if os.environ.get("CI"):
+                raise
+            pytest.skip(f"no test PostgreSQL reachable: {type(exc).__name__}")
+        stack.push_async_callback(_close_connection, admin)
+
+        async def drop_schema() -> None:
+            await asyncio.wait_for(
+                admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'), _PG_CLEANUP_TIMEOUT
+            )
+
+        async with asyncio.timeout(_PG_DEADLINE):
+            await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            await admin.execute(f'CREATE SCHEMA "{schema}"')
+            stack.push_async_callback(drop_schema)
+            await admin.execute(
+                f'CREATE TABLE "{schema}".activity_log (id serial PRIMARY KEY, entity_type text,'
+                " entity_id integer, action text, performed_by text, description text)"
+            )
+            lock_sql = getattr(mine, "_FAILURE_RECORD_LOCK_SQL", None)
+            lock_seed = getattr(mine, "_FAILURE_RECORD_LOCK_SEED", None)
+            run_id = "c" * 32
+            marker = mine._run_marker(run_id)
+            key = await admin.fetchval(
+                "SELECT hashtextextended($1::text, $2::bigint)", marker, lock_seed
+            )
+            settings = {"search_path": schema}
+            side = await asyncpg.connect(
+                _REAL_DSN, server_settings=settings, command_timeout=_PG_COMMAND_TIMEOUT
+            )
+            stack.push_async_callback(_close_connection, side)
+            pool = await asyncpg.create_pool(
+                _REAL_DSN,
+                min_size=1,
+                max_size=1,
+                server_settings=settings,
+                command_timeout=_PG_COMMAND_TIMEOUT,
+            )
+            stack.push_async_callback(_close_pool, pool)
             async with pool.acquire() as conn:
                 pid = await conn.fetchval("SELECT pg_backend_pid()")
+            side_tx = side.transaction()
             await side_tx.start()
             if lock_sql is not None:
                 await side.fetchval(lock_sql, marker, lock_seed)
@@ -1252,35 +1315,20 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
                     PRACTICE_ID, "agent@example.test", f"d {marker}", run_id
                 )
             )
-            waiting = False
+            stack.push_async_callback(_reap, task)
             for _ in range(2000):
                 if task.done():
                     break
-                waiting = bool(
-                    await admin.fetchval(
-                        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"
-                        " AND NOT granted AND pid = $1)",
-                        pid,
-                    )
-                )
+                waiting = await admin.fetchval(_WAITING_ON_KEY_SQL, pid, key)
                 if waiting:
+                    # the oracle names the run-marker lock, not just any lock of that backend
+                    other = await admin.fetchval("SELECT $1::bigint # 1", key)
+                    assert not await admin.fetchval(_WAITING_ON_KEY_SQL, pid, other)
                     break
             else:
                 pytest.fail("the recording neither finished nor waited on the advisory lock")
             await side_tx.commit()
             await task
             count = await admin.fetchval(f'SELECT count(*) FROM "{schema}".activity_log')
-        finally:
-            if task is not None and not task.done():
-                task.cancel()
-            try:
-                await side_tx.rollback()
-            except Exception:  # noqa: BLE001 - already committed or never started
-                pass
-            await side.close()
-            await pool.close()
-        assert waiting, "the recording did not wait on the run-marker advisory lock"
-        assert count == 1, f"expected exactly one row for the run, found {count}"
-    finally:
-        await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
-        await admin.close()
+    assert waiting, "the recording did not wait on the run-marker advisory lock"
+    assert count == 1, f"expected exactly one row for the run, found {count}"
