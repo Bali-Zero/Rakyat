@@ -642,6 +642,16 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
 
     expect(screen.getByPlaceholderText(REPLY)).toHaveValue("by mail");
     expect(screen.getByRole("combobox")).toHaveValue("email");
+
+    // The failed send reloads the thread; a resend after it must still carry
+    // the channel that was chosen, not fall back to an undefined one.
+    await resolve(
+      pending("/threads/A?"),
+      detail("A", "Client A", ["whatsapp", "email"]),
+    );
+    await send("by mail again");
+    expect(posts()).toHaveLength(2);
+    expect(JSON.parse(posts()[1].init?.body ?? "{}").channel).toBe("email");
   });
 
   it.each([
@@ -649,6 +659,7 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     ["a timeout", new Error("Request timeout")],
     ["a 502", Object.assign(new Error("HTTP 502"), { statusCode: 502 })],
     ["a 408", Object.assign(new Error("HTTP 408"), { statusCode: 408 })],
+    ["a 500", Object.assign(new Error("HTTP 500"), { statusCode: 500 })],
   ])(
     "GUILT: after %s the thread is reloaded and nothing is sent again",
     async (_name, error) => {
