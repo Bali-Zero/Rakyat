@@ -129,3 +129,42 @@ describe("useDashboardData identity isolation", () => {
     });
   });
 });
+
+describe("useDashboardData hasData", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("is false before anything loaded", () => {
+    const { result } = renderHook(() => useDashboardData(""), {
+      wrapper: wrapperFor(createClient()),
+    });
+    expect(result.current.hasData).toBe(false);
+  });
+
+  it("stays true, with the old summary, when a later refresh fails", async () => {
+    const queryClient = createClient();
+    vi.mocked(dashboardApi.getDashboardSummary).mockResolvedValueOnce(
+      summaryFor("member@example.test"),
+    );
+    const { result } = renderHook(
+      () => useDashboardData("member@example.test"),
+      { wrapper: wrapperFor(queryClient) },
+    );
+    await waitFor(() => expect(result.current.hasData).toBe(true));
+    expect(result.current.isError).toBe(false);
+
+    // The hook retries a failed read twice with backoff before it errors.
+    vi.mocked(dashboardApi.getDashboardSummary).mockRejectedValue(
+      new Error("refresh down"),
+    );
+    void queryClient.refetchQueries({
+      queryKey: dashboardQueryKey("member@example.test"),
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true), {
+      timeout: 8000,
+    });
+    expect(result.current.hasData).toBe(true);
+    expect(result.current.user.email).toBe("member@example.test");
+  }, 15000);
+});

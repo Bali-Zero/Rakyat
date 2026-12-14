@@ -51,16 +51,23 @@ function formatIdr(amount: number | null | undefined): string {
   return `IDR ${Math.round(amount).toLocaleString("en-US")}`;
 }
 
+// Forbidden is decided on the numeric HTTP status whenever the error has one
+// (ApiError carries `status` and `statusCode`, lib/api/error-handler.ts): only
+// 403 is forbidden, so a 5xx whose text happens to mention "admin" is an
+// ordinary failure. A 401 is left to the API client's own session handling and
+// shows the normal banner here. The message regex is the fallback for errors
+// that carry no numeric status at all.
 function isForbiddenError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
-  const maybeStatus =
-    (err as { status?: number; statusCode?: number }).status ??
-    (err as { statusCode?: number }).statusCode;
-  if (maybeStatus === 403) return true;
-  if (err instanceof Error && /\b403\b|denied|admin/i.test(err.message)) {
-    return true;
-  }
-  return false;
+  const e = err as { status?: unknown; statusCode?: unknown };
+  const numeric =
+    typeof e.status === "number"
+      ? e.status
+      : typeof e.statusCode === "number"
+        ? e.statusCode
+        : null;
+  if (numeric !== null) return numeric === 403;
+  return err instanceof Error && /\b403\b|denied/i.test(err.message);
 }
 
 export default function AssistantsControlBoardPage() {
@@ -227,10 +234,7 @@ export default function AssistantsControlBoardPage() {
 
   const handleRateDuxCard = useCallback(
     async (card: DuxDecisionCardOut, nextFeedback: DuxFeedbackValue | null) => {
-      if (
-        forbiddenRef.current ||
-        pendingCardIdsRef.current.has(card.card_id)
-      ) {
+      if (forbiddenRef.current || pendingCardIdsRef.current.has(card.card_id)) {
         return;
       }
       pendingCardIdsRef.current.add(card.card_id);

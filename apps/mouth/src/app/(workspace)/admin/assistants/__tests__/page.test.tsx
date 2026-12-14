@@ -349,6 +349,66 @@ describe("admin/assistants control board", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the error banner, not the forbidden panel, for a 500 whose text mentions admin, and Refresh calls the API again", async () => {
+    const err = Object.assign(
+      new Error("Failed to query admin roster: upstream timeout"),
+      { status: 500 },
+    );
+    mocks.getAssistantsControlBoard.mockRejectedValueOnce(err);
+
+    render(<AssistantsControlBoardPage />);
+
+    expect(
+      await screen.findByText(/Failed to query admin roster/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Admin access required/i)).toBeNull();
+
+    const callsBefore = mocks.getAssistantsControlBoard.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
+    await waitFor(() => {
+      expect(mocks.getAssistantsControlBoard.mock.calls.length).toBe(
+        callsBefore + 1,
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText(/Failed to query admin roster/)).toBeNull();
+    });
+    expect(screen.queryByText(/Admin access required/i)).toBeNull();
+  });
+
+  it("decides on statusCode too: a 502 mentioning denied/403 is not forbidden", async () => {
+    const err = Object.assign(new Error("gateway denied 403 upstream"), {
+      statusCode: 502,
+    });
+    mocks.getAssistantsControlBoard.mockRejectedValueOnce(err);
+
+    render(<AssistantsControlBoardPage />);
+
+    expect(await screen.findByText(/gateway denied/)).toBeInTheDocument();
+    expect(screen.queryByText(/Admin access required/i)).toBeNull();
+  });
+
+  it("falls back to the message only when the error has no numeric status", async () => {
+    mocks.getAssistantsControlBoard.mockRejectedValueOnce(
+      new Error("403 Forbidden"),
+    );
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText(/Admin access required/i),
+    ).toBeInTheDocument();
+  });
+
+  it("a status-less error that only says admin is a plain failure", async () => {
+    mocks.getAssistantsControlBoard.mockRejectedValueOnce(
+      new Error("Failed to query admin roster"),
+    );
+    render(<AssistantsControlBoardPage />);
+    expect(
+      await screen.findByText(/Failed to query admin roster/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Admin access required/i)).toBeNull();
+  });
+
   it("renders all 6 boundaries, drafts links, read-only finance queue, and zero mutation buttons", async () => {
     render(<AssistantsControlBoardPage />);
 
