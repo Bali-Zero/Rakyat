@@ -728,7 +728,7 @@ html[data-oracle-theme-bootstrap="dark"]
 
 /* ─── Confirmation card ─────────────────────────────────────────────────── */
 .oracle-confirmation__section + .oracle-confirmation__section {
-  margin-top: var(--space-5);
+  margin-top: 1.25rem;
 }
 .oracle-confirmation__group-title {
   margin: 0 0 var(--space-2);
@@ -866,16 +866,13 @@ html[data-oracle-theme-bootstrap="dark"]
 
 .oracle-candidate-list {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-6);
 }
 .oracle-candidate-card {
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--oracle-border-strong);
   border-radius: var(--oracle-radius-card);
   background: var(--oracle-bg-elevated);
-}
-.oracle-candidate-card > * + * {
-  margin-top: var(--space-5);
 }
 .oracle-candidate-card__header {
   display: flex;
@@ -891,7 +888,7 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 .oracle-candidate-card__details {
   display: grid;
-  gap: var(--space-5);
+  gap: 1.25rem;
 }
 .oracle-axis-grid {
   display: grid;
@@ -1087,7 +1084,7 @@ html[data-oracle-theme-bootstrap="dark"]
   align-items: center;
   gap: var(--space-2);
   min-height: 44px;
-  padding: 0 var(--space-5);
+  padding: 0 1.25rem;
   border-radius: var(--radius-md);
   background: var(--accent-whatsapp);
   /* Finding #11: was #ffffff (~1.98:1, failing AA) — see the
@@ -1439,10 +1436,40 @@ html[data-oracle-theme-bootstrap="dark"]
   position: sticky;
   top: 0;
   z-index: 8;
-  justify-content: space-between;
-  background: color-mix(in srgb, var(--oracle-bg-elevated) 82%, transparent);
+  padding-block: 10px;
+  flex-wrap: wrap;
+  background: color-mix(in srgb, var(--oracle-bg) 94%, transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+.oracle-root.oracle-atlas {
+  overflow-x: clip;
+}
+.oracle-atlas-header .oracle-topbar__actions {
+  margin-left: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.oracle-atlas-header .oracle-question__back {
+  min-width: 44px;
+  justify-content: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+}
+.oracle-atlas-header .oracle-question__back:is(:hover, [aria-expanded="true"]) {
+  color: var(--oracle-ink);
+  background: var(--oracle-bg-elevated);
+}
+.oracle-atlas-header .oracle-toggle-group button {
+  min-width: 44px;
+}
+.oracle-atlas-header .oracle-toggle-group button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -5px;
+}
+.oracle-root.oracle-atlas :is(button, a, input, select, summary, textarea) {
+  scroll-margin-top: 8rem;
 }
 .oracle-atlas-brand {
   display: flex;
@@ -1470,7 +1497,7 @@ html[data-oracle-theme-bootstrap="dark"]
   font-style: italic;
   color: var(--atlas-copper);
 }
-@media (min-width: 40rem) {
+@media (min-width: 76rem) {
   .oracle-atlas-header__wordmark {
     display: block;
   }
@@ -1482,20 +1509,12 @@ html[data-oracle-theme-bootstrap="dark"]
   display: none;
 }
 
-/* D3: "Talk to a consultant" before an outcome exists, as a compact
-   floating tool anchored to the header's own box (position:sticky is
-   still a valid containing block for an absolutely positioned
-   descendant) — `top:100%` is therefore "right under the header",
-   whatever the header's actual height turns out to be, with no flow
-   height of its own to push the scene down. The inline "plan this with
-   Bali Zero" card after an outcome (BUILD-SPEC §6) is a different,
-   unwrapped instance of the same component and is untouched by this
-   rule. */
-.oracle-root.oracle-atlas .oracle-atlas-consult-float {
-  position: absolute;
-  top: 100%;
-  right: var(--oracle-gutter);
-  z-index: 9;
+/* The contact trigger participates in the header layout. Only its panel floats. */
+.oracle-atlas-header__wordmark {
+  margin-left: var(--space-4);
+}
+.oracle-atlas-header .oracle-atlas-brand {
+  flex: none;
 }
 .oracle-root.oracle-atlas .oracle-atlas-consult-float .oracle-consultant {
   width: auto;
@@ -1504,23 +1523,19 @@ html[data-oracle-theme-bootstrap="dark"]
   padding: 0;
   margin: 0;
 }
-.oracle-root.oracle-atlas
-  .oracle-atlas-consult-float
-  .oracle-consultant__toggle {
-  background: color-mix(in srgb, var(--oracle-bg-elevated) 92%, transparent);
-  border: 1px solid var(--atlas-rule);
-  padding: var(--space-2) var(--space-3);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+.oracle-atlas-consult-float .oracle-consultant__toggle {
+  color: var(--atlas-copper);
+  border: 1px solid var(--oracle-border);
 }
 .oracle-root.oracle-atlas
   .oracle-atlas-consult-float
   .oracle-consultant__panel {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  right: min(16px, var(--oracle-gutter));
   margin: 0;
   width: min(420px, calc(100vw - 32px));
-  max-height: 70dvh;
+  max-height: min(70dvh, calc(100dvh - 100% - 20px));
   overflow: auto;
   background: var(--oracle-bg-elevated);
   border: 1px solid var(--atlas-rule);
@@ -1532,48 +1547,87 @@ html[data-oracle-theme-bootstrap="dark"]
   .oracle-consultant__panel[hidden] {
   display: none;
 }
-/* The float's own `top:100%` (right under the header) needs no mobile
-   nudge — see the `.oracle-atlas-stage-wordmark` mobile rule below for the
-   actual three-way clearance fix (float / wordmark / question h1), all
-   measured with a live geometry probe rather than a screenshot guess. */
-
+@media (max-width: 70rem) {
+  .oracle-atlas-header {
+    gap: var(--space-1);
+    padding-inline: var(--oracle-gutter);
+  }
+  .oracle-atlas-header .oracle-topbar__actions {
+    gap: var(--space-1);
+  }
+  .oracle-atlas-header .oracle-question__back:has(svg) {
+    padding-inline: 0;
+  }
+  .oracle-atlas-header .oracle-question__back:has(svg) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 44rem) {
+  .oracle-atlas-header .oracle-clear-save {
+    flex-basis: 100%;
+    font-size: var(--text-sm);
+  }
+}
+@media (max-width: 36rem) {
+  .oracle-atlas-header {
+    padding: 8px clamp(6px, calc(50vw - 154px), 16px);
+    gap: 2px;
+  }
+  .oracle-atlas-brand img {
+    width: 24px;
+    height: 24px;
+  }
+  .oracle-atlas-brand b {
+    display: none;
+  }
+  .oracle-atlas-header .oracle-topbar__actions {
+    gap: 2px;
+  }
+  .oracle-atlas .oracle-submit {
+    width: 100%;
+    justify-content: center;
+  }
+}
 /* ─── Scenery: stage layout (entry / world / permit) ────────────────────── */
 .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-main {
   position: relative;
-  width: min(100vw, 160dvh);
-  aspect-ratio: 1.6;
+  width: min(100%, max(880px, 143svh));
   margin-inline: auto;
   container-type: inline-size;
-  overflow: hidden;
-  display: block;
   padding: 0;
-  max-width: none;
-  background: var(--oracle-bg);
-  border-radius: var(--oracle-radius-card);
+  flex: none;
 }
 .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-scenery {
   position: absolute;
-  inset: 0;
-  z-index: 0;
+  inset: 0 0 auto;
+  aspect-ratio: 1.6;
+  pointer-events: none;
+  mask-image: linear-gradient(to top, transparent, black 18%);
 }
-.oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-main__content {
+.oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-map-stage::after,
+.oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-permit-art::after {
+  content: "";
   position: absolute;
   inset: 0;
+  background: linear-gradient(var(--oracle-bg), transparent 55%);
+}
+.oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-permit-art::after {
+  background: linear-gradient(90deg, var(--oracle-bg), transparent 75%);
+}
+.oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-labels span {
+  color: var(--oracle-ink);
+  text-shadow: 0 1px 4px var(--oracle-bg);
+}
+.oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-main__content {
+  position: relative;
   max-width: none;
-  width: 100%;
-  pointer-events: none;
+  min-height: 62.5cqw;
 }
-.oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-main__content > * {
-  pointer-events: auto;
-}
-/* A1: the presentation element rendered here IS `div.oracle-question`,
-   which still carries the legacy (off-limits, non-atlas) reading-width rule
-   `.oracle-main__content > .oracle-question{max-width:46rem}` — with
-   `position:absolute;inset:0` also declared on `[data-presentation]` below,
-   an over-constrained box resolves against that 46rem cap instead of the
-   full stage, so every stage question (world/permit) painted its content
-   against a 736px box: headline/hint left-aligned, "Yes" pin landing on
-   Africa. Reset it here so the world/permit box equals the stage box. */
 .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-question {
   max-width: none;
   margin: 0;
@@ -1741,24 +1795,20 @@ html[data-oracle-theme-bootstrap="dark"]
 
 /* ─── Entry (framing) ────────────────────────────────────────────────────── */
 .oracle-atlas-entry {
-  position: absolute;
-  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 49cqw 0 24px;
+  gap: 18px;
 }
 .oracle-atlas-entry__title {
   position: absolute;
-  top: 9.4%;
-  left: 0;
+  top: 4cqw;
   width: 100%;
   margin: 0;
   text-align: center;
-  font-family: var(--atlas-serif);
-  font-weight: 400;
-  font-size: 9.6cqw;
-  line-height: 1;
+  font: 400 9.6cqw/1 var(--atlas-serif);
   letter-spacing: -0.045em;
-  /* A4: this 1.13 horizontal stretch belonged to the prototype's `.globe`
-     map, not to the title — it made the box render 1627px at a 1440px
-     stage (clipped-control failure at every desktop width). */
 }
 .oracle-atlas-entry__title em {
   /* D12: every other wordmark (header, stage) renders "Oracle" in italic
@@ -1768,119 +1818,78 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 .oracle-atlas-entry__subtitle {
   position: absolute;
-  top: calc(9.4% + 10cqw);
-  left: 0;
-  width: 100%;
-  margin: 0;
+  top: 14.2cqw;
   text-align: center;
-  font-size: 3.55cqw;
+  margin: 0;
+  font-size: 3.45cqw;
   line-height: 1.1;
   letter-spacing: -0.025em;
-  color: var(--oracle-ink);
 }
 .oracle-atlas-entry__body {
   position: absolute;
-  top: calc(9.4% + 15cqw);
-  left: 50%;
-  width: min(52ch, 84%);
-  transform: translateX(-50%);
-  margin: 0;
+  top: 19.6cqw;
+  max-width: 54ch;
   text-align: center;
-  font-size: 1.05cqw;
+  margin: 0;
+  text-wrap: balance;
+  font-size: clamp(14px, 1.22cqw, 18px);
   line-height: 1.5;
   color: var(--oracle-ink-muted);
 }
 .oracle-atlas-start {
-  position: absolute;
-  top: 79.2%;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 1.3cqw;
-  padding: 0.45cqw 1.1cqw;
+  justify-content: center;
+  gap: 1.5rem;
+  min-width: 12rem;
+  padding: 12px 28px;
   border: 0;
-  background: transparent;
-  color: var(--atlas-copper);
-  font: 2.7cqw var(--atlas-serif);
+  border-radius: var(--radius-full);
+  background: var(--atlas-copper);
+  color: var(--oracle-bg-elevated);
+  box-shadow: 0 5px 14px
+    color-mix(in srgb, var(--atlas-copper) 20%, transparent);
+  font: 500 clamp(1.45rem, 2.4cqw, 2rem)/1.2 var(--atlas-serif);
   cursor: pointer;
-  transition:
-    transform 140ms ease,
-    filter 180ms ease;
 }
 .oracle-atlas-start:hover {
-  filter: brightness(0.88);
+  background: var(--oracle-ink);
 }
 .oracle-atlas-start:active {
-  transform: translateX(-50%) scale(0.95);
+  transform: scale(0.98);
 }
-.oracle-atlas-start__dot {
-  display: block;
-  background: var(--atlas-copper);
-  border: 0.65cqw solid var(--oracle-bg-elevated);
-  border-radius: 50%;
-  width: 4.3cqw;
-  height: 4.3cqw;
-  box-shadow: 0 0.35cqw 0.7cqw rgba(0, 0, 0, 0.2);
-  animation: atlas-start-breathe 2.8s ease-in-out infinite;
-}
-@keyframes atlas-start-breathe {
-  0%,
-  100% {
-    box-shadow:
-      0 0.35cqw 0.7cqw rgba(0, 0, 0, 0.2),
-      0 0 0 0 color-mix(in srgb, var(--atlas-copper) 20%, transparent);
-  }
-  55% {
-    box-shadow:
-      0 0.35cqw 0.7cqw rgba(0, 0, 0, 0.2),
-      0 0 0 0.7cqw color-mix(in srgb, var(--atlas-copper) 0%, transparent);
-  }
-}
-/* A5: `top:87%` + `width:max(60%,24rem)` + left-aligned text overlapped
-   Start by 4-5px (EN/ID at 1280/1440) and read off-centre. Anchored below
-   Start's own box (79.2% + its breathing-dot height) and sized to its
-   content instead. */
 .oracle-atlas-save {
-  position: absolute;
-  top: calc(79.2% + 6.2cqw);
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
-  gap: 1cqw;
+  gap: 12px;
   align-items: flex-start;
-  width: fit-content;
-  max-width: min(88%, 640px);
+  width: min(100%, 34rem);
   color: var(--oracle-ink);
 }
 .oracle-atlas-save input {
-  accent-color: var(--atlas-copper);
-  width: 1.5cqw;
-  height: 1.5cqw;
-  min-width: 20px;
-  min-height: 20px;
-  margin: 0.2cqw 0 0;
+  width: 20px;
+  height: 20px;
   flex: none;
+  margin: 0;
+  cursor: pointer;
 }
 .oracle-atlas-save label {
   display: block;
-  text-align: left;
-  font-size: max(12px, 1cqw);
+  font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 .oracle-atlas-save small {
   display: block;
-  text-align: left;
-  font-size: max(11px, 0.86cqw);
-  max-width: 60ch;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
   color: var(--oracle-ink-muted);
-  margin-top: 0.35cqw;
 }
 
 /* ─── Stage question wordmark (world / permit) ──────────────────────────── */
 .oracle-atlas-stage-wordmark {
   position: absolute;
-  top: 8.6%;
+  top: 5.6%;
   left: 0;
   width: 100%;
   text-align: center;
@@ -1932,10 +1941,10 @@ html[data-oracle-theme-bootstrap="dark"]
   text-align: center;
   font-size: max(13px, 1.25cqw);
 }
-@media (min-width: 701px) {
+@media (min-width: 56rem) {
   [data-presentation="world"] {
     gap: 0.7cqw;
-    padding: 16.25% 6% 0;
+    padding: 13.5cqw 6% 0;
   }
 }
 [data-presentation="world"] .oracle-atlas-choices {
@@ -1956,7 +1965,7 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 .oracle-atlas-choice[data-answer="no"] {
   left: 24.3%;
-  top: 77.3%;
+  top: 73%;
   --atlas-choice: var(--oracle-ink);
 }
 .oracle-atlas-choice[data-answer="yes"] {
@@ -1977,11 +1986,12 @@ html[data-oracle-theme-bootstrap="dark"]
 .oracle-atlas-pill {
   border: 1px solid var(--atlas-choice);
   background: var(--atlas-choice);
-  color: #fffaf2;
+  color: var(--oracle-bg-elevated);
   border-radius: 3cqw;
   box-shadow: 0 0.35cqw 0.8cqw rgba(0, 0, 0, 0.22);
   padding: 0.62cqw 1.55cqw;
-  font: 1.65cqw/1.25 var(--atlas-serif);
+  font: max(18px, 1.65cqw)/1.25 var(--atlas-serif);
+  min-height: 44px;
   white-space: nowrap;
   animation: atlas-choice-breathe 2.8s ease-in-out infinite;
 }
@@ -2066,20 +2076,12 @@ html[data-oracle-theme-bootstrap="dark"]
    a positioned ancestor never shifts an absolutely positioned child's
    containing block). */
 [data-presentation="permit"] {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 1.4cqw;
   width: 52%;
-  padding: 21% 8% 0 8%;
+  padding: 16cqw 5cqw 2rem;
+  gap: 1cqw;
 }
 [data-presentation="permit"] .oracle-question__back {
-  position: absolute;
-  left: 3.5%;
-  bottom: 3.8%;
-  font-size: 1.1cqw;
+  order: 2;
 }
 [data-presentation="permit"] .oracle-headline {
   margin: 0;
@@ -2091,28 +2093,22 @@ html[data-oracle-theme-bootstrap="dark"]
 [data-presentation="permit"] .oracle-question__hint {
   margin: 0;
   text-align: center;
-  font-size: 1.15cqw;
-}
-[data-presentation="permit"] .oracle-whyweask {
-  font-size: 0.9cqw;
-}
-[data-presentation="permit"] .oracle-question__notice {
-  font-size: 0.85cqw;
+  font-size: max(15px, 1.15cqw);
+  margin-top: 8px;
 }
 [data-presentation="permit"] .oracle-atlas-permit-options {
-  display: flex;
-  gap: 1.1cqw;
-  text-align: center;
+  flex-direction: row;
+  gap: 12px;
 }
 .oracle-atlas-permit-answer {
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 5.4cqw;
-  border: 0.16cqw solid #fffaf2;
-  border-radius: 3cqw;
-  color: #fffaf2;
-  font: 2.5cqw/1.2 var(--atlas-serif);
+  min-height: max(54px, 4.8cqw);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--oracle-bg-elevated);
+  font: 500 max(22px, 2.1cqw)/1.2 var(--atlas-serif);
   box-shadow: 0 0.45cqw 0.9cqw rgba(0, 0, 0, 0.17);
   cursor: pointer;
   transition:
@@ -2168,29 +2164,45 @@ html[data-oracle-theme-bootstrap="dark"]
     linear-gradient(
       90deg,
       color-mix(in srgb, var(--oracle-bg) 95%, transparent) 0%,
-      color-mix(in srgb, var(--oracle-bg) 89%, transparent) 25%,
-      color-mix(in srgb, var(--oracle-bg) 54%, transparent) 45%,
-      transparent 66%
+      color-mix(in srgb, var(--oracle-bg) 91%, transparent) 32%,
+      color-mix(in srgb, var(--oracle-bg) 77%, transparent) 51%,
+      transparent 69%
     ),
     linear-gradient(0deg, var(--oracle-bg) 0%, transparent 24%);
 }
 .oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-main__content {
   position: relative;
   z-index: 1;
-  width: min(550px, 49vw);
-  padding: 126px max(5.8vw, 28px) 42px;
+  width: min(44rem, 51vw);
+  padding: clamp(28px, 6vh, 72px) 3vw 48px clamp(28px, 7vw, 160px);
 }
-.oracle-root.oracle-atlas[data-scene-layout="landscape"][data-scene="watershed"]
-  .oracle-main__content {
-  width: min(610px, 52vw);
+.oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-atlas-main {
+  padding: 0;
 }
-/* D1/D3: confirmation, review-gate and verdict share the "confluence"
-   scene id and need the widest column — the verdict card, outcome
-   reasons, candidate list and the inline consultant card all read as
-   too narrow/centred otherwise. */
-.oracle-root.oracle-atlas[data-scene-layout="landscape"][data-scene="confluence"]
+.oracle-root.oracle-atlas[data-scene-layout="landscape"]:is(
+    [data-scene="watershed"],
+    [data-scene="confluence"]
+  )
   .oracle-main__content {
-  width: min(680px, 56vw);
+  width: min(51rem, 58vw);
+}
+.oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-question {
+  gap: var(--space-4);
+}
+
+.oracle-question__context {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: -10px;
+}
+.oracle-question__context .oracle-question__back {
+  flex: none;
+}
+.oracle-question__context .oracle-atlas-eyebrow {
+  margin: 0;
+  text-align: right;
 }
 .oracle-atlas-eyebrow {
   font: 600 0.7rem/1.5 var(--font-sans, Arial, sans-serif);
@@ -2417,7 +2429,7 @@ html[data-oracle-theme-bootstrap="dark"]
 .oracle-atlas-route__ledger {
   list-style: none;
   padding: 0;
-  margin: var(--space-5) 0 var(--space-6);
+  margin: 1.25rem 0 var(--space-6);
   border-top: 1px solid var(--atlas-rule);
 }
 .oracle-atlas-route__ledger li {
@@ -2518,12 +2530,11 @@ html[data-oracle-theme-bootstrap="dark"]
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
-  min-height: 4.6rem;
-  background: var(--oracle-bg-elevated);
+  min-height: 4.25rem;
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--oracle-bg-elevated) 90%, transparent);
   border: 1px solid var(--oracle-border-strong);
-  /* D10: the atlas language uses near-sharp corners, not the default
-     pill radius `.oracle-tile` otherwise inherits. */
-  border-radius: 2px;
+  border-radius: var(--radius-md);
 }
 .oracle-root.oracle-atlas[data-scene-layout="landscape"]
   .oracle-atlas-branch:hover,
@@ -2546,31 +2557,89 @@ html[data-oracle-theme-bootstrap="dark"]
   min-width: 0;
 }
 
-/* D10: landscape's plain (non-stage) option cards — the prototype's
-   `.answer-option` look (near-sharp corners, rule border, slide-right on
-   hover) instead of the default pill-radius card. */
 .oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-option-card {
-  border-radius: 2px;
+  border-radius: var(--radius-md);
   border-color: var(--oracle-border-strong);
   background: var(--oracle-bg-elevated);
-  transition:
-    background 160ms ease,
-    border-color 160ms ease,
-    transform 160ms ease;
+  min-height: 52px;
+  padding: 14px 16px;
 }
 .oracle-root.oracle-atlas[data-scene-layout="landscape"]
-  .oracle-option-card:hover {
+  .oracle-option-card:enabled:hover,
+.oracle-atlas .oracle-checklist__item:hover {
   border-color: var(--atlas-copper);
-  background: var(--oracle-bg);
-  transform: translateX(4px);
 }
-
+.oracle-root.oracle-atlas[data-scene-layout="landscape"]
+  .oracle-submit:not(:disabled) {
+  color: var(--oracle-bg-elevated);
+  background: var(--atlas-copper);
+  border-color: transparent;
+}
+.oracle-root.oracle-atlas[data-scene-layout="landscape"]
+  .oracle-submit:enabled:hover {
+  background: var(--oracle-ink);
+}
+.oracle-atlas .oracle-form-control {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-md);
+}
+.oracle-atlas .oracle-number-input {
+  flex-direction: row;
+  align-items: center;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--oracle-border-strong);
+  padding-right: 1rem;
+  background: var(--oracle-bg-elevated);
+}
+.oracle-atlas .oracle-number-input .oracle-form-control {
+  flex: 1;
+  border: none;
+}
+.oracle-atlas .oracle-number-input:focus-within {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 2px;
+}
+.oracle-atlas .oracle-number-input input:focus-visible {
+  outline: none;
+}
+.oracle-atlas .oracle-question .oracle-headline + .oracle-question__hint {
+  margin-top: 8px;
+}
+.oracle-atlas .oracle-notsure {
+  border-style: solid;
+  border-color: var(--oracle-border);
+  background: var(--oracle-bg);
+}
+.oracle-atlas .oracle-notsure:hover {
+  color: var(--atlas-copper);
+  border-color: var(--atlas-copper);
+}
+.oracle-atlas .oracle-checklist__item {
+  align-items: flex-start;
+  line-height: 1.55;
+  min-width: 0;
+}
+.oracle-atlas .oracle-checklist__item input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  cursor: pointer;
+}
+.oracle-atlas .oracle-checklist__item:has(:checked) {
+  border-color: var(--atlas-copper);
+  background: color-mix(
+    in srgb,
+    var(--atlas-copper) 7%,
+    var(--oracle-bg-elevated)
+  );
+}
 /* ─── Motion pause / reduced motion (scoped to .oracle-atlas only) ───────── */
 .oracle-root.oracle-atlas[data-motion="paused"]
   :is(
     .oracle-atlas-scenery,
     .oracle-atlas-scenery *,
-    .oracle-atlas-start__dot,
     .oracle-atlas-pin,
     .oracle-atlas-pill,
     .oracle-atlas-orbit
@@ -2583,7 +2652,6 @@ html[data-oracle-theme-bootstrap="dark"]
     :is(
       .oracle-atlas-scenery,
       .oracle-atlas-scenery *,
-      .oracle-atlas-start__dot,
       .oracle-atlas-pin,
       .oracle-atlas-pill,
       .oracle-atlas-orbit
@@ -2593,358 +2661,196 @@ html[data-oracle-theme-bootstrap="dark"]
   }
 }
 
-/* ─── Responsive: stage ≤700px (FIX-ROUND-2 §B — prototype mobile values,
-   header 64px is OUTSIDE `<main>`) ───────────────────────────────────── */
-@media (max-width: 700px) {
+/* Below tablet width keep the art in its own row. Font size, language,
+   disclosures and saved sessions can all change the height above it. */
+@media (max-width: 55.999rem) {
   .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-main {
-    width: 100%;
-    aspect-ratio: auto;
-    min-height: 780px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    padding: clamp(14px, 3.5svh, 40px) var(--oracle-gutter) 28px;
+    gap: clamp(6px, 1.4svh, 12px);
   }
-  /* B1: content now flows (scenery stays the absolute layer behind it) —
-     the desktop `inset:0` stage box only made sense against a fixed
-     1.6-aspect canvas. */
-  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-main__content {
+  .oracle-atlas[data-scene-layout="stage"]
+    :is(
+      .oracle-atlas-scenery,
+      .oracle-atlas-stage-wordmark,
+      .oracle-atlas-entry > *,
+      .oracle-question > *
+    ) {
+    grid-column: 1/-1;
+  }
+  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-main__content,
+  .oracle-root.oracle-atlas .oracle-atlas-entry,
+  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-question {
+    display: contents;
+  }
+  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-scenery {
     position: relative;
-    inset: auto;
-    min-height: 780px;
+    order: 1;
+    width: min(100vw, 38rem, 42svh);
+    mask-image:
+      linear-gradient(transparent, black 21%, black 81%, transparent),
+      linear-gradient(to right, transparent, black 7%, black 93%, transparent);
+    mask-composite: intersect;
   }
-  .oracle-atlas-header {
-    min-height: 64px;
-    height: auto;
-    padding: 10px 18px;
-    gap: 8px;
-    row-gap: 6px;
-  }
-  /* D8: at 320-390px "BALI ZERO", "Your route" and "Pause motion" wrapped
-     to two lines. The brand text is decorative once the logo carries the
-     mark (visually hidden, not `display:none`, so it stays in the
-     accessible tree); every header control keeps its label on one line
-     with tighter padding instead. */
-  .oracle-atlas-brand {
-    gap: 6px;
-  }
-  .oracle-atlas-brand img {
-    width: 26px;
-    height: 26px;
-  }
-  .oracle-atlas-brand b {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  /* A10: with the resume opt-in active, the header can carry FIVE controls
-     (Your route, Pause motion, Clear saved interview, the language toggle
-     pair, the theme toggle) at once — measured total width exceeds even
-     390px on one line. `flex-wrap` lets the actions group break onto a
-     second (or third) row, right-aligned, instead of clipping past the
-     viewport edge; the header's own `min-height`/`height:auto` above lets
-     it grow to fit however many rows that takes. */
-  .oracle-topbar__actions {
-    gap: 6px;
-    row-gap: 6px;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .oracle-atlas-header .oracle-question__back {
-    font-size: 11px;
-    white-space: nowrap;
-    min-height: 0;
-  }
-
-  /* ── Entry: flow column instead of the desktop absolute stack ── */
-  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-entry {
-    position: relative;
-    inset: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    padding: 32px 20px 28px;
-    min-height: 780px;
-    box-sizing: border-box;
+  .oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-map-stage::after,
+  .oracle-atlas[data-oracle-theme="dark"] .oracle-atlas-permit-art::after,
+  .oracle-root.oracle-atlas .oracle-atlas-labels {
+    display: none;
   }
   .oracle-atlas-entry__title {
     position: static;
-    top: auto;
-    left: auto;
-    width: auto;
-    font-size: min(18cqw, 72px);
+    font-size: clamp(3rem, 18cqw, 6rem);
   }
   .oracle-atlas-entry__subtitle {
     position: static;
-    top: auto;
-    left: auto;
-    width: auto;
-    font-size: clamp(18px, 6cqw, 26px);
+    font-size: clamp(1.3rem, 6.3cqw, 2rem);
   }
   .oracle-atlas-entry__body {
     position: static;
-    top: auto;
-    left: auto;
-    transform: none;
-    width: auto;
-    max-width: 34ch;
-    font-size: 15px;
+    max-width: 38ch;
+    font-size: 0.9375rem;
   }
   .oracle-atlas-start {
-    position: static;
-    top: auto;
-    left: auto;
-    transform: none;
-    /* Pushes Start (and the save block after it) to the bottom of the
-       flow column, below the island art band, never over it. */
-    margin-top: auto;
-    gap: 12px;
-    font-size: 28px;
-  }
-  .oracle-atlas-start__dot {
-    width: 48px;
-    height: 48px;
-    border-width: 8px;
+    order: 2;
   }
   .oracle-atlas-save {
-    position: static;
-    top: auto;
-    left: auto;
-    bottom: auto;
-    transform: none;
-    width: 100%;
-    max-width: none;
+    order: 3;
+    margin-top: 12px;
   }
-  .oracle-atlas-save label {
-    font-size: 12px;
-  }
-  .oracle-atlas-save small {
-    font-size: 11px;
-  }
-
-  /* ── Island/world map: a band under the header, not a full-bleed
-     background (prototype's `.art{top:220px}` minus the 64px header) ── */
-  .oracle-root.oracle-atlas[data-scene-layout="stage"] .oracle-atlas-map {
-    object-fit: contain;
-  }
-  .oracle-root.oracle-atlas[data-scene="entry"] .oracle-atlas-map-stage {
-    top: 156px;
-    bottom: auto;
-    height: 62.5vw;
-  }
-  .oracle-root.oracle-atlas[data-scene="world"] .oracle-atlas-map-stage,
-  .oracle-root.oracle-atlas[data-scene="paper"] .oracle-atlas-map-stage {
-    top: 206px;
-    bottom: auto;
-    height: 62.5vw;
-  }
-
-  /* Three-way mobile clearance (float / wordmark / question h1), measured
-     with a Playwright geometry probe across 320/390 x en/id x world/permit
-     (2026-09-27) rather than a single screenshot: the consult float's
-     bottom sits at header-bottom+36px in every combination, and the
-     question h1's own top sits at header-bottom+76px in the tightest case
-     (world, both widths) — a 40px window total. A first attempt that only
-     pushed the wordmark down (to clear the float) cleared the float but
-     then collided with the h1 instead (measured 23-31px overlap) — the
-     window is too narrow for the original 40px hero size at ANY position.
-     Shrunk to font-size:28px (~31px line box) and centered in the window
-     at top:41px, leaving ~4-5px clear on both sides in every measured
-     combination. */
   .oracle-atlas-stage-wordmark {
-    font-size: 28px;
-    top: 41px;
+    position: static;
+    font-size: 1.7rem;
   }
-
-  /* ── World: pins measured from the map band's own 206px top ── */
-  [data-presentation="world"] {
-    padding: 76px 20px 0;
-  }
-  [data-presentation="world"] .oracle-headline {
-    font-size: 28px;
-    line-height: 1.15;
+  [data-presentation] .oracle-headline {
+    font-size: clamp(1.65rem, 7.9cqw, 2.55rem);
+    line-height: 1.1;
+    text-wrap: balance;
   }
   [data-presentation="world"] .oracle-question__hint {
-    font-size: 13px;
-  }
-  [data-presentation="world"] .oracle-atlas-choice[data-answer="no"] {
-    left: 26%;
-    top: calc(206px + 48.3vw);
-  }
-  [data-presentation="world"] .oracle-atlas-choice[data-answer="yes"] {
-    left: 78%;
-    top: calc(206px + 41.7vw);
-  }
-  .oracle-atlas-pill {
-    font-size: 14px;
-    padding: 11px 12px;
-    min-height: 44px;
-    white-space: normal;
-    width: 150px;
-  }
-  /* Measured: 150px overflows the 320px viewport under the "yes" pin's
-     78% left offset — only "no" keeps the wider pill. */
-  [data-presentation="world"]
-    .oracle-atlas-choice[data-answer="yes"]
-    .oracle-atlas-pill {
-    width: 125px;
+    font-size: 0.9375rem;
   }
   [data-presentation="world"] .oracle-whyweask {
-    bottom: 134px;
-  }
-  /* D4 (carried forward): `.oracle-question__back`/`.oracle-notsure` are
-     sized in `cqw` (container-relative to the stage box) — at mobile
-     widths that computes to a few px (measured ~4px), unreadable. Fixed
-     px restores a legible, tappable control. Lost in the §B mobile
-     rewrite until re-measured on desktop-en-03-permit.jpg — restored. */
-  [data-presentation="world"] .oracle-question__back,
-  [data-presentation="permit"] .oracle-question__back {
-    font-size: 16px;
-  }
-  [data-presentation="world"] .oracle-notsure {
-    font-size: 16px;
-  }
-  [data-presentation="world"] .oracle-question__back {
-    left: 18px;
-    bottom: 72px;
-  }
-  [data-presentation="world"] .oracle-notsure {
-    right: 18px;
-    bottom: 72px;
-  }
-
-  /* ── Permit: flow column, Back moved to the end (measured Back⟷Not-sure
-     collision 58×30 at 320/390 when Back kept its desktop corner slot) ── */
-  [data-presentation="permit"] {
-    position: relative;
-    inset: auto;
-    width: auto;
-    padding: 84px 24px 28px;
-  }
-  [data-presentation="permit"] .oracle-question__back {
     position: static;
-    left: auto;
-    bottom: auto;
-    order: 99;
+    transform: none;
+    flex-direction: column;
+    max-width: 100%;
+    gap: 0;
   }
-  [data-presentation="permit"] .oracle-headline {
-    font-size: 28px;
-    line-height: 1.15;
+  [data-presentation="world"] .oracle-whyweask__panel {
+    box-shadow: none;
   }
-  [data-presentation="permit"] .oracle-question__hint {
-    font-size: 15px;
-  }
-  [data-presentation="permit"] .oracle-whyweask,
-  [data-presentation="permit"] .oracle-question__notice {
-    font-size: 13px;
-  }
-  /* Legibility over the permit art: a paper chip behind the two
-     controls that sit directly on the photo. */
-  [data-presentation="permit"] .oracle-notsure,
-  [data-presentation="permit"] .oracle-whyweask__trigger {
-    background: color-mix(in srgb, var(--oracle-bg-elevated) 92%, transparent);
-    padding: 6px 10px;
-    border-radius: 6px;
-  }
+  [data-presentation="world"] .oracle-atlas-choices,
   [data-presentation="permit"] .oracle-atlas-permit-options {
+    order: 2;
+    width: min(100%, 32rem);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .oracle-atlas-permit-answer {
-    min-height: 64px;
-    font-size: 22px;
+  .oracle-atlas-choice {
+    position: static;
+    transform: none;
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
   }
-  /* Permit art band: `top:285px` (prototype) minus the 64px header, with a
-     top-fading wash so the headline reads on paper, not photo. */
-  .oracle-root.oracle-atlas[data-scene="paper"] .oracle-atlas-permit-art {
-    top: 221px;
-    bottom: 0;
+  .oracle-atlas-choice:active {
+    transform: scale(0.98);
   }
-  .oracle-root.oracle-atlas[data-scene="paper"]
-    .oracle-atlas-permit-art::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 40%;
-    z-index: 1;
-    background: linear-gradient(180deg, var(--oracle-bg) 0%, transparent 100%);
+  .oracle-atlas-pin,
+  .oracle-atlas-pill > span {
+    display: none;
+  }
+  .oracle-atlas-pill {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    padding: 10px;
+    font: 500 clamp(1rem, 5cqw, 1.25rem)/1.2 var(--atlas-serif);
+    overflow-wrap: anywhere;
+    min-height: 60px;
+    white-space: normal;
+    border-radius: var(--radius-md);
+    text-wrap: balance;
+    animation: none;
   }
 
-  @media (max-width: 350px) {
-    [data-presentation="permit"] .oracle-headline {
-      font-size: 26px;
-    }
+  .oracle-atlas[data-scene-layout="stage"] .oracle-question .oracle-notsure {
+    position: static;
+    order: 3;
+    grid-column: 2;
+    justify-self: end;
   }
-}
-
-/* ─── Responsive: landscape ≤700px (journey.css mobile rules) ───────────── */
-@media (max-width: 700px) {
+  .oracle-atlas[data-scene-layout="stage"]
+    .oracle-question
+    .oracle-question__back {
+    position: static;
+    order: 3;
+    grid-column: 1;
+    justify-self: start;
+  }
+  .oracle-root.oracle-atlas[data-scene="paper"] .oracle-atlas-scenery {
+    max-height: 24svh;
+  }
+  .oracle-root.oracle-atlas[data-scene="paper"] .oracle-atlas-permit-still {
+    object-position: right 65%;
+  }
+  .oracle-root.oracle-atlas[data-scene-layout="landscape"] {
+    --atlas-band: clamp(130px, 24svh, 240px);
+  }
+  .oracle-root.oracle-atlas[data-scene="confluence"] {
+    --atlas-band: clamp(105px, 17svh, 180px);
+  }
   .oracle-root.oracle-atlas .oracle-atlas-scene-art {
-    top: 64px;
-    height: 290px;
+    height: var(--atlas-band);
     min-height: 0;
   }
   .oracle-root.oracle-atlas .oracle-atlas-scene-art img {
-    object-position: 80% 52%;
+    object-position: 80% 51%;
   }
   .oracle-root.oracle-atlas .oracle-atlas-scene-wash {
-    background: linear-gradient(0deg, var(--oracle-bg) 0%, transparent 42%);
+    background: linear-gradient(to top, var(--oracle-bg), transparent 48%);
   }
-  /* The desktop-only `[data-scene="confluence"] .oracle-main__content{width:
-     min(680px,56vw)}` rule (D1/D3, above) carries ONE MORE attribute
-     selector than this reset, so it OUT-SPECIFIES a plain
-     `[data-scene-layout="landscape"] .oracle-main__content` regardless of
-     media query or source order — at 390px, 56vw resolves to ~218px, an
-     unreadably skinny column on every verdict/confirmation/review-gate
-     screen. Naming `[data-scene="confluence"]` explicitly here matches its
-     specificity so cascade order (this rule is later in the file) decides. */
   .oracle-root.oracle-atlas[data-scene-layout="landscape"]
     .oracle-main__content,
-  .oracle-root.oracle-atlas[data-scene-layout="landscape"][data-scene="watershed"]
-    .oracle-main__content,
-  .oracle-root.oracle-atlas[data-scene-layout="landscape"][data-scene="confluence"]
+  .oracle-root.oracle-atlas[data-scene-layout="landscape"]:is(
+      [data-scene="watershed"],
+      [data-scene="confluence"]
+    )
     .oracle-main__content {
     width: 100%;
-    padding: 300px 24px 28px;
+    max-width: 42rem;
+    margin-inline: auto;
+    padding: var(--atlas-band) var(--oracle-gutter) 36px;
   }
-  .oracle-atlas-branch-caption {
-    display: none;
+  .oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-tiles {
+    gap: 10px;
   }
-  /* A9 (carried over from FIX-ROUND-2): the watershed tile/arrow crowding
-     at 390/320 — glyph + label + arrow no longer fit the desktop sizing
-     inside a ~150px-wide mobile tile. The ≤360px one-column grid already
-     exists (`.oracle-tiles{grid-template-columns:minmax(0,1fr)}` above);
-     this is the tile's own internal sizing. Measured on a live 390px
-     two-column screenshot: FIX-ROUND-2's literal 28px glyph / 17px label /
-     8px gap left "employment"/"Retirement"/"Something" one character too
-     wide, wrapping a single orphan letter onto its own line — tightened
-     further here so the common English words fit on one line; the longer
-     Indonesian "ketenagakerjaan" still wraps to a second line, which grows
-     the tile taller, not a mid-word orphan. */
   .oracle-root.oracle-atlas[data-scene-layout="landscape"]
     .oracle-atlas-branch {
-    padding: 10px 8px;
-    gap: 6px;
-    min-height: 86px;
+    padding: 10px;
+    gap: 8px;
+    min-height: 68px;
   }
   .oracle-root.oracle-atlas[data-scene-layout="landscape"]
     .oracle-atlas-branch
     .oracle-atlas-glyph {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
   }
   .oracle-root.oracle-atlas[data-scene-layout="landscape"]
     .oracle-atlas-branch
     span:not(.oracle-atlas-branch__arrow) {
-    font-size: 16px;
+    font-size: 1.1rem;
     line-height: 1.2;
-    min-width: 0;
     overflow-wrap: anywhere;
   }
   .oracle-atlas-branch__arrow {
-    font-size: 13px;
+    display: none;
   }
 }
 
@@ -2958,11 +2864,112 @@ html[data-oracle-theme-bootstrap="dark"]
   > .oracle-verdict-card {
   max-width: none;
 }
-.oracle-root.oracle-atlas .oracle-candidate-card {
-  padding: 25px 27px;
-  border: 1px solid var(--atlas-rule);
-  border-radius: 2px;
+.oracle-atlas .oracle-outcome .oracle-outcome__section-title {
+  font: 600 1rem/1.4 var(--font-sans);
+}
+.oracle-atlas
+  .oracle-outcome
+  .oracle-documents__heading
+  .oracle-outcome__section-title {
+  align-items: baseline;
+}
+.oracle-atlas .oracle-documents__heading svg {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.oracle-atlas .oracle-outcome {
+  margin-top: 1.25rem;
+  gap: var(--space-6);
+  overflow-wrap: anywhere;
+}
+.oracle-atlas .oracle-verdict-card {
+  border: 0;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+}
+.oracle-atlas .oracle-outcome__section-title svg,
+.oracle-atlas .oracle-verdict-card .oracle-headline svg {
+  flex: none;
+}
+.oracle-atlas .oracle-path-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+.oracle-path-links button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 46px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--atlas-copper);
+  color: var(--atlas-copper);
   background: var(--oracle-bg-elevated);
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+.oracle-path-links button:hover {
+  background: var(--atlas-copper);
+  color: var(--oracle-bg-elevated);
+}
+.oracle-atlas .oracle-candidate-list {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 1.25rem;
+}
+.oracle-root.oracle-atlas .oracle-candidate-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid var(--oracle-border);
+  border-top: 3px solid var(--atlas-copper);
+  border-radius: var(--radius-md);
+  background: var(--oracle-bg-elevated);
+}
+.oracle-atlas .oracle-candidate-card:focus-within {
+  border-color: var(--atlas-copper);
+}
+.oracle-atlas .oracle-candidate-card__title {
+  scroll-margin-top: 12rem;
+}
+
+.oracle-atlas .oracle-documents__heading {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  align-items: baseline;
+}
+.oracle-atlas .oracle-documents__heading > span {
+  white-space: nowrap;
+  color: var(--atlas-copper);
+  font-weight: 600;
+}
+.oracle-atlas .oracle-documents > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  min-height: 44px;
+  color: var(--atlas-copper);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 500;
+}
+.oracle-atlas .oracle-documents > a svg {
+  flex: none;
+}
+.oracle-atlas .oracle-documents fieldset {
+  min-width: 0;
+}
+.oracle-atlas .oracle-candidate-card > .oracle-question__back {
+  color: var(--atlas-copper);
+}
+.oracle-atlas .oracle-candidate-card summary {
+  min-height: 44px;
 }
 .oracle-root.oracle-atlas .oracle-candidate-card__header {
   display: flex;
@@ -2977,19 +2984,20 @@ html[data-oracle-theme-bootstrap="dark"]
   gap: var(--space-3);
 }
 .oracle-root.oracle-atlas .oracle-candidate-card .oracle-eyebrow {
-  font: 600 11px/1.4 var(--font-sans, Arial, sans-serif);
+  font: 700 14px/1.4 var(--font-sans, Arial, sans-serif);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--atlas-copper);
   margin: 0;
 }
 .oracle-root.oracle-atlas .oracle-candidate-card__index {
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 13px;
+  letter-spacing: 0.03em;
   color: var(--oracle-ink-muted);
 }
 .oracle-root.oracle-atlas .oracle-candidate-card__title {
-  font: 400 30px/1.15 var(--atlas-serif);
+  font: 400 clamp(1.65rem, 3vw, 2.2rem)/1.12 var(--atlas-serif);
+  text-wrap: balance;
   color: var(--oracle-ink);
   margin: 0;
 }

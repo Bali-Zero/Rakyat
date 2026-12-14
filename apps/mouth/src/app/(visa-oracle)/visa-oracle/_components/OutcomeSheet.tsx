@@ -3,7 +3,9 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   CalendarClock,
   Check,
   CircleAlert,
@@ -797,6 +799,7 @@ function CandidateCard({
   total,
   checkedDocs,
   onToggleDoc,
+  onReturnToPaths,
   facts,
   onEditMissingInput,
 }: {
@@ -808,9 +811,13 @@ function CandidateCard({
   total: number;
   checkedDocs: ReadonlySet<string>;
   onToggleDoc: (key: string) => void;
+  onReturnToPaths: () => void;
   facts?: OracleFacts;
   onEditMissingInput?: (questionId: string) => void;
 }) {
+  const done = candidate.documents.filter((doc) =>
+    checkedDocs.has(`${candidate.id}:${doc.id}`),
+  ).length;
   return (
     <article className="oracle-candidate-card">
       <header className="oracle-candidate-card__header">
@@ -825,7 +832,11 @@ function CandidateCard({
             </span>
           )}
         </div>
-        <h2 className="oracle-candidate-card__title">
+        <h2
+          className="oracle-candidate-card__title"
+          tabIndex={-1}
+          data-path-title={index}
+        >
           {candidateDisplayName(
             candidate.code,
             localized(candidate.name, language),
@@ -930,11 +941,29 @@ function CandidateCard({
         )}
 
       {candidate.documents.length > 0 && (
-        <section>
-          <h3 className="oracle-outcome__section-title">
-            <FileCheck aria-hidden="true" size={18} />
-            {translate(language, "outcome.checklist_title")}
-          </h3>
+        <section className="oracle-documents">
+          <div className="oracle-documents__heading">
+            <h3 className="oracle-outcome__section-title">
+              <FileCheck aria-hidden="true" size={18} />
+              {translate(language, "outcome.checklist_title")}
+            </h3>
+            <span
+              className="oracle-tabular-nums oracle-no-print"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              <span aria-hidden="true">
+                {done} / {candidate.documents.length}
+              </span>
+              <span className="oracle-sr-only">
+                {translate(language, "outcome.checked", {
+                  code: candidate.code,
+                  done,
+                  total: candidate.documents.length,
+                })}
+              </span>
+            </span>
+          </div>
           <fieldset className="oracle-checklist oracle-checklist-doc--checkable">
             <legend className="oracle-sr-only">
               {translate(language, "outcome.checklist_title")}
@@ -969,6 +998,7 @@ function CandidateCard({
             rel="noopener noreferrer"
           >
             {translate(language, "outcome.family_filing_source")}
+            <ExternalLink size={16} aria-hidden="true" />
           </a>
         </section>
       )}
@@ -1003,6 +1033,16 @@ function CandidateCard({
             ))}
           </ul>
         </section>
+      )}
+      {total > 1 && (
+        <button
+          type="button"
+          className="oracle-question__back oracle-no-print"
+          onClick={onReturnToPaths}
+        >
+          <ArrowUp size={16} aria-hidden="true" />
+          {translate(language, "outcome.back_to_paths")}
+        </button>
       )}
     </article>
   );
@@ -1204,6 +1244,13 @@ export function OutcomeSheet({
   // open. React never controls `open` here (no `open` prop on either
   // `<details>`), so mutating the DOM property directly is safe.
   const outcomeRootRef = useRef<HTMLDivElement>(null);
+  function focusPath(target: "link" | "title", index: number) {
+    const element = outcomeRootRef.current?.querySelector<HTMLElement>(
+      `[data-path-${target}="${index}"]`,
+    );
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: "start" });
+  }
   useEffect(() => {
     const root = outcomeRootRef.current;
     if (!root) return;
@@ -1578,6 +1625,26 @@ export function OutcomeSheet({
           >
             {translate(language, "outcome.supported_paths" as I18nKey)}
           </h2>
+          {study.candidates.length > 1 && (
+            <nav
+              className="oracle-path-links oracle-no-print"
+              aria-labelledby="oracle-supported-paths-title"
+            >
+              {study.candidates.map((candidate, index) => (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  data-path-link={index}
+                  aria-label={translate(language, "outcome.jump_to", {
+                    code: candidate.code,
+                  })}
+                  onClick={() => focusPath("title", index)}
+                >
+                  {candidate.code} <ArrowDown size={16} aria-hidden="true" />
+                </button>
+              ))}
+            </nav>
+          )}
           {study.candidates.some((candidate) => candidate.code === "B1") &&
             study.candidates.some((candidate) => candidate.code === "C1") && (
               <p>
@@ -1600,6 +1667,7 @@ export function OutcomeSheet({
                 total={study.candidates.length}
                 checkedDocs={checkedDocs}
                 onToggleDoc={toggleDoc}
+                onReturnToPaths={() => focusPath("link", index)}
                 facts={facts}
                 onEditMissingInput={onEditMissingInput}
               />

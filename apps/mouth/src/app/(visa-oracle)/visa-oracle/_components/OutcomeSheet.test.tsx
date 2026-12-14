@@ -233,6 +233,11 @@ describe("OutcomeSheet — honest five-state rendering", () => {
           outcome: { ...common(), state: "SUPPORTED_CANDIDATES", candidates },
         });
       const solo = renderTourist([c1]);
+      expect(
+        screen.queryByRole("navigation", {
+          name: translate(language, "outcome.supported_paths"),
+        }),
+      ).toBeNull();
       const comparison =
         language === "en"
           ? /your nationality makes B1/i
@@ -252,6 +257,46 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       expect(text).toHaveTextContent(
         language === "en" ? "USD 2,000" : "USD 2.000",
       );
+      const paths = screen.getAllByRole("article");
+      const nav = screen.getByRole("navigation", {
+        name: translate(language, "outcome.supported_paths"),
+      });
+      for (const [i, code] of ["C1", "B1"].entries()) {
+        fireEvent.click(
+          within(nav).getByRole("button", {
+            name: language === "en" ? `Go to ${code}` : `Lihat ${code}`,
+          }),
+        );
+        expect(
+          within(paths[i]).getByRole("heading", { level: 2 }),
+        ).toHaveFocus();
+        fireEvent.click(
+          within(paths[i]).getByRole("button", {
+            name: translate(language, "outcome.back_to_paths"),
+          }),
+        );
+        expect(within(nav).getAllByRole("button")[i]).toHaveFocus();
+      }
+      // The two paths intentionally share the fixture document ID.
+      const checkbox = within(paths[1]).getByRole("checkbox");
+      fireEvent.click(checkbox);
+      for (const [i, code] of ["C1", "B1"].entries()) {
+        expect(
+          within(paths[i]).getByText(
+            translate(language, "outcome.checked", { code, done: i, total: 1 }),
+          ),
+        ).toBeInTheDocument();
+      }
+      fireEvent.click(checkbox);
+      expect(
+        within(paths[1]).getByText(
+          translate(language, "outcome.checked", {
+            code: "B1",
+            done: 0,
+            total: 1,
+          }),
+        ),
+      ).toBeInTheDocument();
     },
   );
 
