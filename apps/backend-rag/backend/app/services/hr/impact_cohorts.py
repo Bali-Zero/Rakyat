@@ -1,0 +1,130 @@
+"""Private assignments. Only explicitly agreed cohorts can supply individual measurements."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app.services.hr.impact_rules import RULES
+
+Tag = Annotated[str, Field(min_length=1, max_length=72, pattern=r"^[a-zA-Z0-9_./:-]+$")]
+REFERENCE = r"^[A-Za-z0-9]{10,32}$"
+BASELINE = {
+    "speed",
+    "time",
+    "usage",
+    "completion",
+    "leads",
+    "paid",
+    "contacts",
+    "duplicates",
+    "overwrites",
+    "integrity",
+}
+SERVICE = {"usage", "completion", "paid", "leads", "stalls"}
+NATIVE = {"usage", "completion", "speed", "stalls", "paid"}
+
+
+class Cohort(BaseModel):
+    """No free-form query, personal selector, amount, numerator or denominator."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    benefit: str = Field(pattern=REFERENCE)
+    approved: str
+    max_age_hours: int = Field(ge=1, le=168)
+    minimum: int = Field(ge=1, le=5000)
+    baseline: str | None = None
+    service: Tag | None = None
+    article: Tag | None = None
+    journey: Tag | None = None
+    annual_end: str | None = None
+    workflow: Tag | None = None
+    engine: Tag | None = None
+    steps: int | None = Field(default=None, ge=1, le=1000)
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError
+    return data
+
+
+def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
+    """Do not permit retroactive cohorts, overlapping baselines or reused assignments."""
+    if len(raw) > 32_768:
+        raise ValueError
+    config = json.loads(raw, object_pairs_hook=_unique)
+    if not isinstance(config, dict) or len(config) > 4:
+        raise ValueError
+    result: dict[str, dict[str, Cohort]] = {}
+    reserved: set[str] = set()
+    for key, studies in config.items():
+        first = date.fromisoformat(key + "-01")
+        start = max(first, launch)
+        stop = min((first + timedelta(days=32)).replace(day=1), launch + timedelta(days=90))
+        if (
+            first.strftime("%Y-%m") != key
+            or start >= stop
+            or not isinstance(studies, dict)
+            or not studies
+            or set(studies) - RULES.keys()
+        ):
+            raise ValueError
+        result[key] = {}
+        for metric, payload in studies.items():
+            c = Cohort.model_validate(payload)
+            if (
+                c.benefit.upper() in reserved
+                or date.fromisoformat(c.approved) > start
+                or bool(c.service) != (metric in SERVICE)
+                or (bool(c.article), bool(c.journey)) != (metric in {"leads", "paid"},) * 2
+                or (bool(c.workflow), bool(c.engine), bool(c.steps)) != (metric == "speed",) * 3
+                or (c.baseline is not None) != (metric in BASELINE)
+            ):
+                raise ValueError
+            if (c.annual_end is not None) != (metric == "innovation"):
+                raise ValueError
+            if c.annual_end is not None:
+                close = date.fromisoformat(c.annual_end)
+                if not start < close <= stop:
+                    raise ValueError
+                close.replace(year=close.year - 1)
+            if c.baseline is not None:
+                base = date.fromisoformat(c.baseline)
+                if base + (stop - start) > start or base < start - timedelta(days=366):
+                    raise ValueError
+            reserved.add(c.benefit.upper())
+            result[key][metric] = c
+    return result
+
+
+@dataclass(frozen=True)
+class Window:
+    start: datetime
+    end: datetime
+    now: datetime
+    baseline: datetime | None
+
+    @property
+    def until(self) -> datetime:
+        return min(self.now + timedelta(microseconds=1), self.end)
+
+    @property
+    def before_end(self) -> datetime | None:
+        return self.baseline + (self.end - self.start) if self.baseline else None
+
+    @classmethod
+    def of(cls, start: date, end: date, now: datetime, c: Cohort) -> Window:
+        def midnight(day: date) -> datetime:
+            return datetime.combine(day, time.min, tzinfo=now.tzinfo)
+
+        if c.annual_end:
+            end = date.fromisoformat(c.annual_end)
+            start = end.replace(year=end.year - 1)
+        base = midnight(date.fromisoformat(c.baseline)) if c.baseline else None
+        return cls(midnight(start), midnight(end), now, base)

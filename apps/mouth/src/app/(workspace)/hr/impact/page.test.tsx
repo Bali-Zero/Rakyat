@@ -162,6 +162,168 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  function observed(n: number, owner = false) {
+    const reading: Measure = {
+      ...draft,
+      state: "observed",
+      actions: owner ? ["verify", "reject"] : ["dispute"],
+      provisional: n >= 20 ? 10 : 0,
+      observed: n,
+      values: { n },
+      reading: {
+        token: "v" + n,
+        origin: "Timed work",
+        status: "ready",
+        detail: "Automatic",
+        counted: 2,
+        expected: 2,
+        period: ["2027-02-01", "2027-03-01"],
+        comparison: null,
+        observed_at: "2027-02-08T10:00:00Z",
+        through: null,
+      },
+    };
+    const info = fixture(reading, owner);
+    info.automatic = 1;
+    info.checked_at = "2027-02-08T10:05:00Z";
+    info.provisional = reading.provisional;
+    info.groups[0].provisional = reading.provisional;
+    return info;
+  }
+
+  it("crosses a threshold on a visible minute, serialises requests and sleeps in the background", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    try {
+      get.mockResolvedValueOnce(observed(19));
+      await act(async () => {
+        render(<Page />);
+      });
+      const hero = screen.getByRole("region", { name: "Estimate so far" });
+      expect(hero).toHaveTextContent("Rp 0");
+      fireEvent.click(screen.getByText("Time saved"));
+      expect(screen.getAllByText(/1 more hour/).length).toBeGreaterThan(0);
+      expect(screen.getByText(/Data age 5 min/)).toBeVisible();
+      let resolve!: (value: Statement) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise<Statement>((r) => {
+            resolve = r;
+          }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(get).toHaveBeenCalledTimes(2);
+      await act(async () => resolve(observed(20)));
+      expect(hero).toHaveTextContent("Rp 10");
+      visibility.mockReturnValue("hidden");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(180000);
+      });
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(hero).not.toBeVisible();
+      visibility.mockReturnValue("visible");
+      get.mockResolvedValueOnce(observed(18));
+      await act(async () =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      expect(hero).toHaveTextContent("Rp 0");
+      expect(get).toHaveBeenCalledTimes(3);
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves an open form and its reason on a refresh, blocking review of changed data", async () => {
+    get.mockResolvedValueOnce(observed(25));
+    render(<Page />);
+    fireEvent.click(await screen.findByText("Time saved"));
+    fireEvent.click(screen.getByRole("button", { name: "Ask for a review" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    fireEvent.change(dialog.getByRole("combobox"), {
+      target: { value: "omission" },
+    });
+    get.mockResolvedValueOnce(observed(21));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(dialog.getByRole("combobox")).toHaveValue("omission");
+    expect(
+      dialog.getByRole("button", { name: "Record request" }),
+    ).toBeDisabled();
+    expect(dialog.getByRole("alert")).toHaveTextContent("source changed");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 503])(
+    "cancels a decision queued behind a failed refresh (%i)",
+    async (statusCode) => {
+      get.mockResolvedValueOnce(observed(25, true));
+      render(<Page />);
+      fireEvent.click(await screen.findByText("Time saved"));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review measurement" }),
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByRole("checkbox"));
+      let fail!: (cause: unknown) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = reject;
+          }),
+      );
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Confirm independent check" }),
+      );
+      await act(async () => fail({ statusCode }));
+      expect(
+        await screen.findByText(
+          statusCode === 403 ? "Page unavailable" : /Figures are hidden/,
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("region", { name: "Estimate so far" }),
+      ).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets the owner check an observation without retyping any numbers", async () => {
+    const info = observed(25, true);
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    fireEvent.click(await screen.findByText("Time saved"));
+    fireEvent.click(screen.getByRole("button", { name: "Review measurement" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("spinbutton")).toBeNull();
+    expect(dialog.queryByLabelText("Source code")).toBeNull();
+    fireEvent.click(dialog.getByRole("checkbox"));
+    get.mockResolvedValueOnce(info);
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Confirm independent check" }),
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(expect.any(String), {
+        action: "verify",
+        plan: info.plan,
+        metric: "time",
+        revision: 1,
+        reading: "v25",
+        attested: true,
+      }),
+    );
+  });
+
   it("shows no amounts to a denied caller", async () => {
     get.mockRejectedValueOnce({ statusCode: 404 });
     render(<Page />);
@@ -205,8 +367,10 @@ describe("Private simulation", () => {
     act(() => {
       window.dispatchEvent(new Event("pageshow"));
     });
-    expect(await screen.findByText("Page unavailable")).toBeInTheDocument();
+    // A superseded response cannot reveal data or overlap the revalidation request.
+    expect(get).toHaveBeenCalledTimes(2);
     await act(async () => resolve(fixture(verified)));
+    expect(await screen.findByText("Page unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/Rp/)).toBeNull();
   });
   it.each([false, true])(

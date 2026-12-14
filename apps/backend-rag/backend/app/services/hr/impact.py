@@ -15,6 +15,7 @@ import asyncpg
 from fastapi import HTTPException
 
 from backend.app.deps.owner import OWNER_EMAILS
+from backend.app.services.hr import impact_cohorts
 from backend.app.services.hr.impact_rules import TARGETS, VERSION
 from backend.app.utils.service_accounts import is_human_team_member
 
@@ -26,8 +27,12 @@ def fail(status: int = 404, detail: str = "Not found") -> HTTPException:
     return HTTPException(status, detail, headers=PRIVATE)
 
 
+def now_bali() -> datetime:
+    return datetime.now(BALI)
+
+
 def today() -> date:
-    return datetime.now(BALI).date()
+    return now_bali().date()
 
 
 def bounds(month: str) -> tuple[date, date, date]:
@@ -58,6 +63,8 @@ class Viewer:
     unit: int
     launch: date
     targets: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
+
+    cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
 
     @property
     def stop(self) -> date:
@@ -91,8 +98,13 @@ class Viewer:
                 self.unit,
                 self.launch.isoformat(),
                 self.targets.get(month, {}),
+                # Preserve the digest of every earlier, manual-only statement.
+                *([self.assignments(month)] if month in self.cohorts else []),
             ]
         )
+
+    def assignments(self, month: str) -> dict[str, Any]:
+        return {k: v.model_dump() for k, v in self.cohorts.get(month, {}).items()}
 
 
 def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
@@ -142,7 +154,8 @@ async def viewer(
         if launch > today() or not 2000 <= launch.year <= 2098:
             return None
         targets = agreements(os.getenv("KITA_IMPACT_TARGETS", "{}"))
-    except (ValueError, HTTPException, RecursionError):
+        cohorts = impact_cohorts.parse(os.getenv("KITA_IMPACT_COHORTS", "{}"), launch)
+    except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None
     # Check both live identities. The designated approver must also be an actual owner.
     try:
@@ -163,7 +176,7 @@ async def viewer(
         or str(user.get("email") or "").strip().lower() != accounts[uid]["email"]
     ):
         return None
-    return Viewer(ids[0], ids[1], uid == ids[0], int(rate), launch, targets)
+    return Viewer(ids[0], ids[1], uid == ids[0], int(rate), launch, targets, cohorts)
 
 
 def windows(start: date, end: date, now: date) -> tuple[list[datetime], list[datetime]]:

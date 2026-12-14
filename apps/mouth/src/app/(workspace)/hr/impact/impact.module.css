@@ -439,6 +439,28 @@
   padding: 10px;
   border-radius: 8px;
 }
+.next .confirmed {
+  color: #ffdfc9;
+  margin-top: 0;
+}
+.nextStep {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  margin-top: 3px;
+}
+.measurement {
+  display: grid;
+  gap: 5px;
+  background: var(--soft);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+.measurement .between {
+  row-gap: 2px;
+}
 @container (max-width:620px) {
   .hero {
     grid-template-columns: 1fr;
