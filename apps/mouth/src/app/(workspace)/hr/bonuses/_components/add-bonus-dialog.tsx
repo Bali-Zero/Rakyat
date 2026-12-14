@@ -81,6 +81,8 @@ export function AddBonusDialog({
   const [defaultDate, setDefaultDate] = useState(witaToday);
   const [errors, setErrors] = useState<ManualBonusErrors>({});
   const [saving, setSaving] = useState(false);
+  // The same payload keeps its id, so retrying an unconfirmed save cannot add it twice.
+  const attempt = useRef<{ key: string; id: string } | null>(null);
 
   const people = useMemo(() => {
     const groups = new Map<string, HREmployee[]>();
@@ -126,17 +128,27 @@ export function AddBonusDialog({
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
-      await hrApi.createManualBonus({
+      const payload = {
         employee_id: Number(draft.employeeId),
         amount_idr: Number(draft.amount),
         reason: draft.reason.trim(),
         practice_type_code: draft.serviceCode || null,
         awarded_on: draft.awardedOn,
+      };
+      const key = JSON.stringify(payload);
+      if (attempt.current?.key !== key) {
+        attempt.current = { key, id: crypto.randomUUID() };
+      }
+      await hrApi.createManualBonus({
+        client_request_id: attempt.current.id,
+        ...payload,
       });
+      attempt.current = null; // the next bonus gets its own id
       toast.success("Bonus added — waiting for approval");
       close(false);
       onCreated();
     } catch (err) {
+      // A 409 of a reused key carries the server's own detail as the message.
       toast.error(err instanceof Error ? err.message : "Failed to add bonus");
     } finally {
       setSaving(false);

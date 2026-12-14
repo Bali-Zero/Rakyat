@@ -1302,6 +1302,17 @@
   },
   {
    "file": "app/services/hr/hr_service.py",
+   "function": "HRService.create_manual_bonus",
+   "target": "logger.info",
+   "message": "'Manual bonus %s replayed for the same request'",
+   "args": [
+    "seen['id']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/services/hr/hr_service.py",
    "function": "HRService.mark_bonus_run_paid",
    "target": "logger.info",
    "message": "'Bonus run %s marked paid'",
