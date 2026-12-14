@@ -306,12 +306,23 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     if (FORBIDDEN_CORP_RE.test(llmsText)) {
       errors.push("Live /llms.txt contains forbidden corporate name");
     }
-    const urls = [...new Set(llmsText.match(/https:\/\/balizero\.com\/[^\s)>\]]+/g) ?? [])];
+    const urls = [
+      ...new Set(
+        llmsText.match(/https:\/\/(?:balizero\.com|kita\.balizero\.com)\/[^\s)>\]]+/g) ?? [],
+      ),
+    ];
     for (const rawUrl of urls) {
-      const targetPath = new URL(rawUrl).pathname + new URL(rawUrl).search;
+      const parsedUrl = new URL(rawUrl);
+      const targetUrl =
+        parsedUrl.origin === origin ? `${origin}${parsedUrl.pathname}${parsedUrl.search}` : rawUrl;
+      const targetPath = parsedUrl.pathname + parsedUrl.search;
       checked++;
-      const linkRes = await fetchImpl(`${origin}${targetPath}`, { redirect: "manual" });
-      if (targetPath === "/chat" && (linkRes.status === 301 || linkRes.status === 308)) {
+      const linkRes = await fetchImpl(targetUrl, { redirect: "manual" });
+      if (
+        parsedUrl.origin === origin &&
+        targetPath === "/chat" &&
+        (linkRes.status === 301 || linkRes.status === 308)
+      ) {
         const loc = linkRes.headers.get("location") || "";
         let validChatRedirect = false;
         try {
@@ -328,7 +339,7 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
         continue;
       }
       if (linkRes.status !== 200) {
-        errors.push(`llms.txt URL ${targetPath} returned HTTP ${linkRes.status} (expected 200)`);
+        errors.push(`llms.txt URL ${rawUrl} returned HTTP ${linkRes.status} (expected 200)`);
       }
     }
   }

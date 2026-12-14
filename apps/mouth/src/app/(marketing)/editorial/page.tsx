@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/r19/home/Entry";
 import { Footer } from "@/components/r19/home/Footer";
 import { ZantaraFAB } from "@/components/site/ZantaraFAB";
 import {
+  formatEditorialAlt,
   formatEditorialDate,
   getLatestDailyEditorial,
   getMoodTheme,
@@ -35,7 +36,7 @@ export function generateMetadata(): Metadata {
           url: `https://balizero.com${latest.cover.src}`,
           width: 1200,
           height: 630,
-          alt: latest.cover.alt,
+          alt: formatEditorialAlt(latest.cover.alt),
         },
       ],
     },
@@ -141,7 +142,7 @@ export default function DailyEditorialPage() {
               <figure style={{ margin: "0 0 32px" }}>
                 <img
                   src={latest.cover.src}
-                  alt={latest.cover.alt}
+                  alt={formatEditorialAlt(latest.cover.alt)}
                   width={1200}
                   height={630}
                   style={{

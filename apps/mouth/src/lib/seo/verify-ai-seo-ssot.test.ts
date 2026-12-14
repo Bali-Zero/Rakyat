@@ -144,11 +144,11 @@ describe("verify-ai-seo-ssot guardrail", () => {
       }
       if (u.pathname === "/llms.txt") {
         return new Response(
-          "PT BAYU BALI NOL\nhttps://balizero.com/book\nhttps://balizero.com/chat\n",
+          "PT BAYU BALI NOL\nhttps://balizero.com/book\nhttps://balizero.com/chat\nhttps://kita.balizero.com/chat\n",
           { status: 200 },
         );
       }
-      if (u.pathname === "/chat") {
+      if (u.origin === "https://balizero.com" && u.pathname === "/chat") {
         return new Response(null, {
           status: 301,
           headers: { location: "https://kita.balizero.com/chat" },
