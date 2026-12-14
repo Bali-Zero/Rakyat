@@ -147,6 +147,26 @@ describe("the status actions of a partner", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it("claims nothing while the deactivate route is pending, and sends no second request", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<{ success: boolean }>();
+    partners.deactivatePartner.mockReturnValue(pending.promise);
+    await renderLoaded(ACTIVE);
+
+    await user.click(screen.getByRole("button", { name: "Deactivate" }));
+    expect(partners.deactivatePartner).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(partners.getPartner).toHaveBeenCalledTimes(1);
+
+    const button = screen.getByRole("button", { name: "Deactivate" });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(partners.deactivatePartner).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ success: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
   it("shows the error when deactivate fails, and the partner stays active", async () => {
     partners.deactivatePartner.mockRejectedValue(new Error("500"));
     await renderLoaded(ACTIVE);
@@ -226,6 +246,32 @@ describe("reassigning a partner", () => {
 
     expect(partners.reassignPartner).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+    prompt.mockRestore();
+  });
+
+  it("claims nothing while the reassign route is pending, and sends no second request", async () => {
+    admin.isAdmin.mockReturnValue(true);
+    const user = userEvent.setup();
+    const pending = deferred<{ success: boolean }>();
+    partners.reassignPartner.mockReturnValue(pending.promise);
+    const prompt = vi
+      .spyOn(window, "prompt")
+      .mockReturnValueOnce("team-member-2")
+      .mockReturnValueOnce("Coverage change");
+    await renderLoaded(ACTIVE);
+
+    await user.click(screen.getByRole("button", { name: "Reassign" }));
+    expect(partners.reassignPartner).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(partners.getPartner).toHaveBeenCalledTimes(1);
+
+    const button = screen.getByRole("button", { name: "Reassign" });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(partners.reassignPartner).toHaveBeenCalledTimes(1);
+
+    pending.resolve({ success: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
     prompt.mockRestore();
   });
 
