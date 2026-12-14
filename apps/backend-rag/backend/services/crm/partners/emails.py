@@ -364,6 +364,10 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
     Returns counts: {'sent': N, 'retried': N, 'dlq': N}.
     Raises MailNotConfiguredError, touching no row, when the mail config is missing.
 
+    Delivery is at-least-once: a mail is re-sent only if mark_outbox_sent itself fails
+    after a successful send, and then not before the lease expires; a crashed flush
+    leaves its claimed rows invisible until the lease expires.
+
     Rows are leased atomically (claim_pending_outbox), so concurrent flushes never
     send the same row. Only the send goes through the retry path: once a mail has
     been delivered, a bookkeeping failure is logged and never re-queues it.

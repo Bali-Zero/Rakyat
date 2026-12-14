@@ -243,6 +243,7 @@ async def test_two_concurrent_flushes_send_each_mail_once(db_conn, partner_facto
     other = await asyncpg.connect(
         os.environ.get("TEST_DATABASE_URL", "postgresql://nuzantara@localhost:5432/nuzantara_test")
     )
+    first = None
     try:
         await other.execute(f"SET search_path TO {search_path}")
         sends: list[str] = []
@@ -250,16 +251,23 @@ async def test_two_concurrent_flushes_send_each_mail_once(db_conn, partner_facto
 
         async def slow_post(*, to, cc, subject, body):
             sends.append(subject)
-            await gate.wait()
+            if len(sends) == 1:  # only the first sender is held mid-send
+                await asyncio.wait_for(gate.wait(), timeout=10)
 
         monkeypatch.setattr(emails_mod, "_post_email", slow_post)
         first = asyncio.create_task(flush_outbox(db_conn))
-        while not sends:
+        for _ in range(500):  # bounded poll: 5 s
+            if sends:
+                break
             await asyncio.sleep(0.01)
-        second = await flush_outbox(other)  # first one is mid-send, row is leased
+        assert sends, "the first flush never reached its send"
+        # first one is mid-send, its row is leased
+        second = await asyncio.wait_for(flush_outbox(other), timeout=10)
         gate.set()
-        first_result = await first
+        first_result = await asyncio.wait_for(first, timeout=10)
     finally:
+        if first is not None and not first.done():
+            first.cancel()
         await other.close()
 
     assert second == {"sent": 0, "retried": 0, "dlq": 0}
