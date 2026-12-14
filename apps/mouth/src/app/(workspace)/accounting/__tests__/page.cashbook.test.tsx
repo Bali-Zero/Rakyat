@@ -6,6 +6,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
+import { periodChoiceFor } from "../_components/receiptPeriod";
 import {
   accountingApi,
   type CashoutRow,
@@ -115,10 +116,13 @@ describe("Export to Sheets", () => {
     );
   });
 
-  it("a refusal for too many rows says nothing was written and the real limit", async () => {
+  it("a refusal for too many rows says nothing was written and sends the reader to Zero", async () => {
+    // The backend's exact 422 detail (routers/accounting.py, EXPORT_MAX_ROWS = 50_000).
     api.exportSheet.mockRejectedValue(
       Object.assign(
-        new Error("Too many rows to export at once (more than 50000)."),
+        new Error(
+          "Too many rows to export at once (more than 50000). Nothing was written; export one week at a time.",
+        ),
         { statusCode: 422 },
       ),
     );
@@ -127,7 +131,7 @@ describe("Export to Sheets", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
         "Export failed",
-        "Too many rows to export at once (more than 50,000). Nothing was written. Tell Zero.",
+        "There are too many rows to export at once, so nothing was written. Tell Zero.",
       ),
     );
   });
@@ -277,9 +281,32 @@ describe("A cash receipt dated outside the period shown", () => {
       screen.getByRole("button", { name: "Record cash received" }),
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "save september day" }),
+      await screen.findByRole("button", { name: "save october day" }),
     );
     await screen.findByRole("heading", { name: "Cash book" });
     expect(screen.queryByTestId("receipt-outside-period")).toBeNull();
+  });
+
+  it("the line is gone when the cash book is opened again after Record cash received", async () => {
+    await record("save october day");
+    expect(screen.getByTestId("receipt-outside-period")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record cash received" }),
+    );
+    fireEvent.click(await screen.findByTestId("back-to-centre"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+    expect(screen.queryByTestId("receipt-outside-period")).toBeNull();
+  });
+});
+
+describe("periodChoiceFor", () => {
+  it.each([
+    ["2026-11-01", "since-november"],
+    ["2026-10-31", "october"],
+    ["2026-10-01", "october"],
+    ["2026-09-30", "archive"],
+  ])("%s belongs to %s", (day, choice) => {
+    expect(periodChoiceFor(day)).toBe(choice);
   });
 });

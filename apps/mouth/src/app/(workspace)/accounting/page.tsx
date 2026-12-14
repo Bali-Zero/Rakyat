@@ -240,8 +240,11 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
   );
 }
 
+// The backend refuses a 422 here only for more rows than one export carries (the cap is its own
+// EXPORT_MAX_ROWS, not a number this screen can read), and writes nothing. One week at a time is not
+// offered: this screen's button always exports the whole cash book.
 const EXPORT_TOO_MANY =
-  "Too many rows to export at once (more than 50,000). Nothing was written. Tell Zero.";
+  "There are too many rows to export at once, so nothing was written. Tell Zero.";
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
@@ -392,7 +395,10 @@ function AccountingWorkspace({
           doneVersion={doneVersion}
           onOpenCashout={() => setView("cashout")}
           onOpenOutgoings={() => setView("outgoings")}
-          onRecordCash={() => setView("cash-receipt")}
+          onRecordCash={() => {
+            setOutsideDate(null);
+            setView("cash-receipt");
+          }}
         />
         </>
       ) : view === "cash-receipt" ? (
@@ -449,7 +455,16 @@ function AccountingWorkspace({
                 Cash book
               </h1>
             </div>
-            <Button className="max-sm:min-h-11" variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
+            <Button
+              className="max-sm:min-h-11"
+              variant="outline"
+              onClick={() => {
+                setOutsideDate(null);
+                setView("cash-receipt");
+              }}
+            >
+              Record cash received
+            </Button>
             <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:gap-2">
               <input
                 ref={fileInputRef}
