@@ -110,3 +110,18 @@ def test_search_and_lookup_behavior() -> None:
     assert exact is not None
     assert exact["video_id"] == "B2B-03"
     assert wvc.get_wa_video_clip("NON-EXISTENT-999") is None
+
+
+def test_match_wa_video_for_turn_requires_language_and_domain_hits() -> None:
+    en_match = wvc.match_wa_video_for_turn("Can I get investor KITAS E28A for my company in Bali?", language="en")
+    assert en_match is not None
+    assert en_match["language"] == "en"
+    assert en_match["video_url"].startswith("https://media.balizero.com/wa/")
+
+    id_match = wvc.match_wa_video_for_turn("Bagaimana cara mengurus PBG dan SLF untuk vila di Bali?", language="id")
+    assert id_match is not None
+    assert id_match["language"] == "id"
+
+    assert wvc.match_wa_video_for_turn("hello thanks", language="en") is None
+    assert wvc.match_wa_video_for_turn("investor KITAS E28A", language="it") is None
+    assert wvc.match_wa_video_for_turn("investor KITAS E28A", language="auto") is None
