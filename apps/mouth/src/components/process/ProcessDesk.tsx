@@ -125,7 +125,7 @@ function DeskCard({
     <li>
       <Link
         href={`/process/${row.practice_id}`}
-        className={`block rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-3 shadow-[var(--bz-shadow-card)] transition-transform hover:-translate-y-0.5 hover:bg-[var(--bz-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-accent)] motion-reduce:transform-none ${late ? "border-l-[3px] border-l-[var(--state-danger)]" : ""}`}
+        className={`block rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-3 shadow-[var(--bz-shadow-card)] motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 hover:bg-[var(--bz-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-accent)] ${late ? "border-l-[3px] border-l-[var(--state-danger)]" : ""}`}
       >
         <span className="flex items-baseline gap-2 text-sm font-semibold text-[var(--bz-text-1)]">
           <span className="min-w-0 truncate">

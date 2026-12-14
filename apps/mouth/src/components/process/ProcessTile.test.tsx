@@ -137,7 +137,7 @@ describe("ProcessTile", () => {
   it.each([
     [8, "2026-12-06", "8d", "warning"],
     [13, "2026-12-01", "13d", "warning"],
-    [14, "2026-11-30", "2w", "warning"],
+    [14, "2026-11-30", "14d", "warning"],
     [15, "2026-11-29", "2w", "danger"],
   ])("flags %i idle days", (days, day, label, tone) => {
     noon();

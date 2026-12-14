@@ -263,7 +263,7 @@ export function ProcessTile({
               >
                 <Clock3 size={11} aria-hidden />
                 <span aria-hidden>
-                  {idle < 14 ? `${idle}d` : `${Math.floor(idle / 7)}w`}
+                  {idle <= 14 ? `${idle}d` : `${Math.floor(idle / 7)}w`}
                 </span>
                 <span className="sr-only">No update for {idle} days</span>
               </span>

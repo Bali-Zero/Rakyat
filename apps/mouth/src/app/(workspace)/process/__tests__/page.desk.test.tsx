@@ -472,6 +472,7 @@ describe("Desk view content", () => {
       deskOf({
         ours: [row(1)],
         client: [row(2, { assigned_to: null })],
+        accounting: [row(3, { assigned_to: " Staff.One@Example.test " })],
       }),
     );
     render(<PratichePage />);
@@ -482,6 +483,22 @@ describe("Desk view content", () => {
     expect(
       within(column("Client's turn")).getByText("Unassigned"),
     ).toBeInTheDocument();
+    const stored = within(
+      within(column("Accounting's turn")).getByRole("link"),
+    );
+    expect(stored.getByText("staff.one")).toBeInTheDocument();
+    expect(stored.getByText("SO")).toBeInTheDocument();
+  });
+
+  it("lifts a card on hover only when motion is allowed", async () => {
+    render(<PratichePage />);
+    await ready();
+    const classes = within(column("Client's turn"))
+      .getByRole("link")
+      .className.split(/\s+/);
+    expect(classes).toContain("motion-safe:hover:-translate-y-0.5");
+    expect(classes).not.toContain("hover:-translate-y-0.5");
+    expect(classes).not.toContain("transition-transform");
   });
 
   it("tones the age past 7 and 14 days, never at the authority", async () => {
@@ -518,7 +535,11 @@ describe("Desk view content", () => {
     );
     expect(reason).toHaveClass("text-[var(--state-danger)]", "font-semibold");
     expect(reason.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(reason.closest("a")).toHaveClass("border-l-[var(--state-danger)]");
+    expect(reason.closest("a")).toHaveClass(
+      "border-l-[3px]",
+      "border-l-[var(--state-danger)]",
+      "focus-visible:ring-[var(--bz-accent)]",
+    );
     expect(within(column("Client's turn")).getByRole("link")).not.toHaveClass(
       "border-l-[var(--state-danger)]",
     );
@@ -1004,6 +1025,52 @@ describe("Renewal review header", () => {
     render(<PratichePage />);
     expect(await within(header()).findByText("2 cases")).toBeInTheDocument();
     expect(header()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("drops a renewal answer that arrives after the session changed", async () => {
+    setMode("all");
+    let finish: (review: typeof empty) => void = () => {};
+    vi.mocked(api.crm.getRenewalReview).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getRenewalReview).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () =>
+      finish({
+        ...empty,
+        rows: [
+          {
+            practice_id: 88,
+            holder: "Synthetic Holder",
+            service: "KITAS",
+            assignee: null,
+            next_renewal_date: "2027-03-02",
+            expiry_date: null,
+          },
+        ] as never[],
+      }),
+    );
+    expect(within(header()).queryByText("1")).toBeNull();
+    expect(within(header()).queryByText("1 case")).toBeNull();
+  });
+
+  it("drops a renewal error that arrives after the session changed", async () => {
+    setMode("all");
+    let fail: (error: Error) => void = () => {};
+    vi.mocked(api.crm.getRenewalReview).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getRenewalReview).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () => fail(new Error("late")));
+    await userEvent.click(header());
+    expect(screen.queryByText("Could not load renewal dates.")).toBeNull();
   });
 
   it("keeps the generic line while loading or failed", async () => {
