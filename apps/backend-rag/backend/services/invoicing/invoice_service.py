@@ -314,6 +314,9 @@ class InvoiceAutomationService:
                 pph = pph_from_metadata(practice_data.get("metadata"), practice_id=practice_id)
                 pph_amount = pph.amount_on(dpp_float) if pph else 0
                 final_amount_float = dpp_float - pph_amount
+                # The amounts the PDF and the mails are built from. The persist stores
+                # these and refuses when the live row no longer matches them.
+                run_amounts = (quoted_price_float, discount_amount_float, pph_amount)
 
                 pdf_bytes = self.invoice_generator.generate(
                     practice_id=practice_id,
@@ -490,6 +493,7 @@ class InvoiceAutomationService:
                 triggered_by=triggered_by,
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
+                run_amounts=run_amounts,
             )
 
             if email_sent:
@@ -564,6 +568,79 @@ class InvoiceAutomationService:
         except Exception as error:
             logger.exception("Unexpected error in invoice automation for practice %s", practice_id)
             return {"success": False, "error": str(error)}
+
+    async def run_automatic_invoice(self, practice_id: int, triggered_by: str) -> dict[str, Any]:
+        """Background entry of the automatic run: a failure is never only a returned dict.
+
+        Every ``success: False`` result and every exception becomes an error log with
+        the code and the practice id, and a durable ``activity_log`` row on the practice
+        (``invoice_run_failed``), the timeline staff read. Nothing is sent outside.
+        """
+        try:
+            result = await self.trigger_on_sending_invoice(practice_id, triggered_by)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Invoice run raised for practice %s", practice_id)
+            result = {
+                "success": False,
+                "error": type(exc).__name__,
+                "error_code": "invoice_run_raised",
+            }
+        if not result.get("success"):
+            await self._record_run_failure(practice_id, triggered_by, result)
+        return result
+
+    async def _record_run_failure(
+        self, practice_id: int, triggered_by: str, result: dict[str, Any]
+    ) -> None:
+        error = str(result.get("error") or "")
+        code = result.get("error_code")
+        if not code:
+            if error.startswith("PDF generation failed"):
+                code = "invoice_pdf_failed"
+            elif error == "Practice not found":
+                code = "practice_not_found"
+            elif error == "Client not found":
+                code = "client_not_found"
+            else:
+                code = "invoice_run_failed"
+        logger.error(
+            "invoice_run_failed",
+            extra={
+                "context": {
+                    "event": "invoice_run_failed",
+                    "practice_id": practice_id,
+                    "error_code": code,
+                }
+            },
+        )
+        # Only the generator's refusal text is kept: it names scripts, never the buyer.
+        detail = f" ({error[:300]})" if code == "invoice_pdf_failed" else ""
+        description = (
+            f"Automatic invoice run failed: {code}{detail}. "
+            "No invoice was issued; fix the record and use regenerate."
+        )
+        if result.get("delivery_may_have_occurred"):
+            description += " The client may already have received the invoice mail."
+        try:
+            async with self.db_pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO activity_log (
+                        entity_type, entity_id, action, performed_by, description
+                    ) VALUES ($1, $2, $3, $4, $5)
+                    """,
+                    "practice",
+                    practice_id,
+                    "invoice_run_failed",
+                    triggered_by,
+                    description,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Could not record the failed invoice run of practice %s", practice_id)
 
     async def _send_invoice_email_to_client(
         self,
@@ -906,6 +983,7 @@ class InvoiceAutomationService:
         *,
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
+        run_amounts: tuple[float, float, Any] | None = None,
     ) -> None:
         """Persist the invoice; any database failure is a loud persistence error."""
         try:
@@ -915,6 +993,7 @@ class InvoiceAutomationService:
                 triggered_by,
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
+                run_amounts=run_amounts,
             )
         except (asyncio.CancelledError, InvoiceIssuerPersistenceError):
             raise
@@ -931,8 +1010,14 @@ class InvoiceAutomationService:
         *,
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
+        run_amounts: tuple[float, float, Any] | None = None,
     ) -> None:
-        """Update practice with invoice information (dual-write: JSONB + invoices table)."""
+        """Update practice with invoice information (dual-write: JSONB + invoices table).
+
+        ``run_amounts`` is (quoted, discount, PPh) as the run built the PDF and the mails
+        from them. The row is stored only while it still says the same; otherwise the
+        persist is refused, since the client was told other amounts.
+        """
         async with self.db_pool.acquire() as conn:
             # ── 1. Fetch practice for amount + client_id + discount ───────────
             # Defensive try/except keeps the dual-write working on databases
@@ -978,6 +1063,9 @@ class InvoiceAutomationService:
             # amount_idr - pph_expected_idr - paid. TOTAL DUE on the PDF is that net.
             pph, pph_tracked = _row_pph(practice_row, practice_id)
             pph_expected = pph.amount_on(quoted - discount) if pph else 0
+            if run_amounts is not None and (quoted, discount, pph_expected) != tuple(run_amounts):
+                # Amounts, PPh or discount moved between the PDF and the persist.
+                raise InvoiceIssuerPersistenceError("invoice_amount_changed")
             args = (
                 practice_id,
                 practice_row["client_id"],
