@@ -1205,6 +1205,11 @@ jobs:
           ./node_modules/.bin/openapi-typescript products/garuda-voa/contracts/openapi.yaml \
             --output apps/mouth/src/lib/api/garuda-voa.generated.d.ts --check
 
+      - name: Verify AI Search & SSOT guardrails
+        if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
+        working-directory: apps/mouth
+        run: npm run verify:ai-seo-ssot
+
       - name: Typecheck mouth contract consumers
         id: mouth-typecheck
         if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
