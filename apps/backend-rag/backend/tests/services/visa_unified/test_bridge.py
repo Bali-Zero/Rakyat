@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -12,6 +13,8 @@ from backend.services.visa_unified.bridge import (
     augment_chat_system_prompt,
     get_funnel_context,
 )
+
+_BALI_TZ = ZoneInfo("Asia/Makassar")
 
 # --- Fake asyncpg.Pool that returns canned rows ---------------------------
 
@@ -150,7 +153,7 @@ async def test_get_funnel_context_flags_referral_mode_when_visa_is_null():
 
 
 def _clock_row(**overrides) -> dict:
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(_BALI_TZ).date()  # the bridge counts on the Bali civil day
     row = {
         "hash": "clock11111111111",
         "branch": "clock",
@@ -264,7 +267,7 @@ def test_augment_never_quotes_pricing_when_cost_is_null():
 
 
 def test_augment_for_clock_context_states_ground_truth_without_wizard_language():
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(_BALI_TZ).date()  # the bridge counts on the Bali civil day
     expiry = today + timedelta(days=20)
     ctx = _ctx(
         branch="clock",
@@ -294,7 +297,7 @@ def test_augment_for_clock_context_states_ground_truth_without_wizard_language()
 
 
 def test_augment_for_clock_context_past_expiry_forbids_procedural_advice():
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(_BALI_TZ).date()  # the bridge counts on the Bali civil day
     ctx = _ctx(
         branch="clock",
         visa_type="VOA",
