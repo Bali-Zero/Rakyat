@@ -37,7 +37,7 @@ const EMPTY_AMOUNT =
 const EMPTY_DAYS = "Nothing in the bank statements in Kita for these days.";
 const UNKNOWN = "Some statements may not be in Kita.";
 const FIRST_50 =
-  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
+  "Only the latest 50 are shown; there may be more in these days. Searching an amount narrows the list.";
 const FIRST_50_OF_AMOUNT =
   "Only the latest 50 of this amount are shown; there may be more in these days.";
 const CENTS = "Type the amount in whole rupiah.";
@@ -273,7 +273,7 @@ describe("which bank movements are in Kita", () => {
     }
 
     vi.stubGlobal("Date", StubDate);
-    // A day turned into milliseconds by hand and given straight to Intl or Temporal never touches Date; the TZ=America/Los_Angeles mutant run proves the shift.
+    // A day turned into milliseconds by hand and given straight to Intl or Temporal never touches Date, and a Date kept by a module before this stub never meets it; the TZ=America/Los_Angeles mutant run proves the shift.
     try {
       const d = await openTransfers();
       expect(line(d)).toBe(
@@ -298,6 +298,8 @@ describe("which bank movements are in Kita", () => {
         ).toBe(true);
       }
       for (const args of utcCalls) {
+        // around() passes year, month and day only: an hour argument can move the instant off the day it names.
+        expect(args).toHaveLength(3);
         const day = new Real(Real.UTC(...args)).toISOString().slice(0, 10);
         expect(printedDays).not.toContain(day);
       }

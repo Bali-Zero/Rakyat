@@ -35,7 +35,7 @@ export const PROOF_EMPTY_DAYS =
 export const PROOF_SPAN_LEAD = "Bank movements in Kita, first and last day: ";
 export const PROOF_SPAN_UNKNOWN = "Some statements may not be in Kita.";
 export const PROOF_FIRST_50 =
-  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
+  "Only the latest 50 are shown; there may be more in these days. Searching an amount narrows the list.";
 export const PROOF_FIRST_50_OF_AMOUNT =
   "Only the latest 50 of this amount are shown; there may be more in these days.";
 export const PROOF_CENTS = "Type the amount in whole rupiah.";
