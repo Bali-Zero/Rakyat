@@ -193,17 +193,17 @@ def _log_texts(records):
 
 @pytest.mark.asyncio
 async def test_no_log_record_carries_the_exception_text_or_a_traceback(monkeypatch, caplog) -> None:
-    secret = "private@example.test"
+    leaked_detail = "private@example.test"
     service, conn, _, _ = _build(mine, monkeypatch)
-    service.trigger_on_sending_invoice = AsyncMock(side_effect=RuntimeError(secret))
-    conn.execute = AsyncMock(side_effect=RuntimeError(f"DB detail {secret}"))
+    service.trigger_on_sending_invoice = AsyncMock(side_effect=RuntimeError(leaked_detail))
+    conn.execute = AsyncMock(side_effect=RuntimeError(f"DB detail {leaked_detail}"))
     monkeypatch.setattr(mine.asyncio, "sleep", AsyncMock())
 
     with caplog.at_level(logging.DEBUG):
         result = await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
 
     assert result["success"] is False and result["failure_recorded"] is False
-    assert secret not in _log_texts(caplog.records)
+    assert leaked_detail not in _log_texts(caplog.records)
     assert all(record.exc_info is None for record in caplog.records)
     raised = [r for r in caplog.records if r.getMessage() == "invoice_run_raised"]
     assert raised[0].context == {
