@@ -46,6 +46,7 @@ async def test_fast_answer_happy_path_builds_grounded_prompt(monkeypatch) -> Non
     prompt = complete.await_args.args[0]
     assert "Reply in the language of the question." in prompt
     assert "DOCUMENTS:\nSynthetic legal document" in prompt
+    assert "state the shared duration once" not in prompt
     assert "QUESTION:\nWhat does the synthetic document require?" in prompt
     assert result is not None
     assert result.answer == "Synthetic answer [1]."
@@ -294,3 +295,30 @@ async def test_history_keeps_six_roles_and_truncates_content(monkeypatch) -> Non
     assert len(lines) == 6
     assert lines[0].startswith("USER: 1")
     assert all(len(line.split(": ", 1)[1]) == 600 for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_price_continuation_distinguishes_duration_from_processing_route(monkeypatch) -> None:
+    offers = "Sample permit, 2 years, onshore | Sample permit, 2 years, offshore"
+    pricing = SimpleNamespace(execute=AsyncMock(return_value=offers))
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
+    complete = AsyncMock(return_value="Synthetic answer")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    vector = _vector()
+    question = "Qual è il prezzo del servizio di cui parlavamo?"
+    result = await fast_answer.try_fast_answer(
+        query=question,
+        conversation_history=[{"role": "user", "content": "Investor KITAS"}],
+        vector_tool=vector,
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    vector.execute.assert_awaited_once_with(query=question)
+    pricing.execute.assert_awaited_once_with(service_type="kitas")
+    prompt = complete.await_args.args[0]
+    rules = prompt.split("DOCUMENTS:")[0]
+    assert "state the shared duration once" in rules
+    assert "different durations only when PRICING explicitly lists them" in rules
+    assert "PRICING:\n" + offers in prompt
+    assert "QUESTION:\n" + question in prompt

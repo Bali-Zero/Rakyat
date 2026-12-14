@@ -185,6 +185,14 @@ async def try_fast_answer(
             today = datetime.now(ZoneInfo("Asia/Makassar")).date().isoformat()
             history = _history_block(conversation_history)
             prompt_parts = [_RULES.format(today=today)]
+            if "get_pricing" in tools_called:
+                prompt_parts.append(
+                    "When quoting a permit, distinguish processing options from validity. "
+                    "Onshore, offshore and extension describe application routes. "
+                    "If variants have the same validity, state the shared duration once "
+                    "and label each price by route. Report different durations only when "
+                    "PRICING explicitly lists them. Never infer validity from a price."
+                )
             if history:
                 prompt_parts.append(_RECALL_RULES)
             prompt_parts.append(f"DOCUMENTS:\n{payload.get('content', '')}")
