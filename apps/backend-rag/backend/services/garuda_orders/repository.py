@@ -34,6 +34,7 @@ double-create.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -68,6 +69,9 @@ from backend.services.payments.port import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The form `garuda_orders.order_id` accepts (migration 284 CHECK).
+_ORDER_ID_FORM = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,20 +289,36 @@ class GarudaOrderRepository:
         callback as a duplicate (gate round 4). Quarantine rows
         live in their own namespace by construction.
         """
+        # ORDER ID: `order_id` here comes from a refused body, so it may name
+        # an order we do not have. `garuda_payment_inbox.order_id` is a FOREIGN
+        # KEY: storing an unknown id would raise, the route would answer 500 and
+        # the provider would retry for ever with nothing quarantined. The id is
+        # stored only when it names an existing order (same statement, so no
+        # check-then-write window); otherwise the column stays NULL and the
+        # reason is `unmatched_session` -- the vocabulary's "no garuda_orders
+        # row carries this" (migration 298). A value that is not in the form
+        # the orders table accepts is never sent to the driver.
+        lookup_id = (
+            order_id if isinstance(order_id, str) and _ORDER_ID_FORM.fullmatch(order_id) else None
+        )
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO garuda_payment_inbox
                     (provider, provider_event_id, canonical_payload_sha256,
                      transition_id, outcome, quarantine_reason, order_id, processed_at)
-                VALUES ($1, $2, $3, $6, 'quarantined', $4, $5, statement_timestamp())
+                SELECT $1, $2, $3, $6, 'quarantined',
+                       CASE WHEN o.order_id IS NULL THEN 'unmatched_session' ELSE $4::text END,
+                       o.order_id, statement_timestamp()
+                  FROM (SELECT 1) AS one
+                  LEFT JOIN garuda_orders o ON o.order_id = $5::text
                 ON CONFLICT (provider, provider_event_id) DO NOTHING
                 """,
                 provider_name,
                 f"q:{canonical_payload_sha256.hex()}",
                 canonical_payload_sha256,
                 reason,
-                order_id,
+                lookup_id,
                 transition_id,
             )
 

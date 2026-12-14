@@ -59,6 +59,7 @@ from backend.services.payments.port import (
     NormalizedRefundEvent,
     RefundFailed,
     WebhookIgnorable,
+    WebhookPartialRefund,
     WebhookSignatureInvalid,
     WebhookUnparseable,
 )
@@ -362,7 +363,10 @@ class MidtransPaymentProvider:
         # partial_refund / partial_chargeback and anything unlisted:
         # never a full-refund event (the consumer would mark the whole
         # order refunded). Loud, human, on the record.
-        raise WebhookUnparseable(f"unhandled Midtrans transaction_status: {tx_status!r}")
+        message = f"unhandled Midtrans transaction_status: {tx_status!r}"
+        if tx_status in ("partial_refund", "partial_chargeback"):
+            raise WebhookPartialRefund(message)
+        raise WebhookUnparseable(message)
 
     async def _fetch_status(self, order_id: str) -> tuple[int, dict[str, Any]]:
         try:
