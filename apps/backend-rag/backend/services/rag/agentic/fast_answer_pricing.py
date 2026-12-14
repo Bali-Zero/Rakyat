@@ -104,6 +104,13 @@ def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> st
     last = next((str(m.get("content", "")) for m in reversed(visible) if m["role"] == "user"), "")
     if len(last) >= 600 or _NEGATED.search(last.casefold().replace("’", "'")):
         return None
+    if concrete and re.search(
+        r"\b(?:translate|tradurr\w*|terjemahkan) (?:\w+ ){0,3}(?:documents?|documenti|dokumen)\b|"
+        r"\b(?:translation|traduzione|penerjemahan) (?:\w+ ){0,3}(?:documents?|documenti|dokumen)\b",
+        last,
+        re.I,
+    ):
+        return None
     services = [key for key, matcher in _SERVICE.items() if matcher.search(last)]
     if len(services) == 1:
         # Generic company references and the Italian past participle "visto"
@@ -112,7 +119,7 @@ def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> st
             concrete
             and services[0] == "business_setup"
             and not re.search(
-                r"\b(?:pt\s*pma|incorporat\w*|formation|setup|set up|open|aprire|"
+                r"\b(?:pt\s*pma|incorporat\w*|formation|setup|set up|open (?:a |my |the |our )?company|aprire|"
                 r"costitu\w+|pendirian|mendirikan)\b",
                 last,
                 re.I,
@@ -164,11 +171,12 @@ _INDIRECT_COST = re.compile(
     r")(?: please| per (?:favore|cortesia)| più o meno| in tutto)?$"
 )
 _ACCOUNTING_ENTRY = re.compile(
-    r"\b(?:account for|record|enter|log|book|post|reconcile|ledger|put)\b[^.?!;]{0,60}?\bpayments?\b(?! plans?\b)(?=[^.?!;]{0,45}\breceipts?\b)",
+    r"\b(?:account for|record|enter|log|book|post|reconcile|ledger|put)\b[^.?!;]{0,60}?\bpayments?\b(?! (?:plans?|down|towards?|instal+ments?)\b)(?=[^.?!;]{0,45}\breceipts?\b)",
     re.I,
 )
 _QUOTE_REQUEST = re.compile(
-    r"\b(?:(?:what(?:'s| is| would be) (?:your|the|a|bali zero's) (?:service )?quote for|"
+    r"\b(?:what(?:'s| is| would be) (?:your|the|a) service quote for|"
+    r"(?:what(?:'s| is| would be) (?:your|the|a|bali zero's) (?:service )?quote for|"
     r"(?:(?:could|would|can|will) you (?:please )?|please |(?:can|could) (?:i|we) )"
     r"(?:(?:send(?: over)?|give|provide|prepare|get)(?: us| me)? (?:a |your )?(?:service )?quote|"
     r"quote(?: us| me)?) (?:for|to)) (?:\w+ ){0,8}(?:pt ?pma|kitas|kitap|visa)|minta penawaran jasa|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
@@ -227,7 +235,12 @@ def _budget_continuation(text: str) -> bool:
         return False
     return bool(
         _SET_ASIDE.search(text)
-        or (_COST_CUE.search(text) and _DISCUSSION.search(text))
+        or (
+            re.search(r"\b(?:what|how much)\b", text)
+            and not re.search(r"\bin charge\b", text)
+            and _COST_CUE.search(text)
+            and _DISCUSSION.search(text)
+        )
         or (_ID_COST.search(text) and _ID_REFERENCE.search(text))
     )
 

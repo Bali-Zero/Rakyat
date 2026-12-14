@@ -322,7 +322,7 @@ _ANNOTATED_BILL = re.compile(
     r"\b(?:fattura|invoice|faktur)\s+\(?(?:"
     r"non (?:c['’]entra|pertinente|collegata|correlata|rilevante)|"
     r"(?:tidak|nggak|gak|tak) (?:terkait|berhubungan|relevan)|"
-    r"estranea alla (?:richiesta|domanda)|unrelated|separate|terpisah|lain(?:nya)?)\)?[\s:#-]*$",
+    r"estranea alla (?:richiesta|domanda)|unrelated|terpisah)\)?[\s:#-]*$",
     re.I,
 )
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
@@ -386,15 +386,21 @@ def _billing_reference(prefix: str) -> bool:
     """Keep a reference attached to its bill, never to a later classification."""
     if _LABEL.search(prefix):
         return False
-    if _RECEIPT_LABEL.search(prefix) or _ANNOTATED_BILL.search(prefix):
-        return True
+    # "The KBLI on my invoice, number ..." still identifies a code.
+    # A later invoice can start its own reference only once the preceding
+    # KBLI already has a number. Descriptions can contain commas.
     marker = _BILL_REF.search(prefix)
-    if not marker:
-        return False
-    clause = re.split(r"[.!?;\n]", prefix[: marker.start()])[-1]
-    # Descriptions can contain commas. A later bill starts its own context,
-    # even if an earlier classification was named in the same sentence.
-    return bool(_BILL.search(re.split(r"\bkbli\b", clause, flags=re.I)[-1]))
+    # A trailing dot on "ref." or "no." belongs to the marker.
+    clause = re.split(r"[.!?;\n]", prefix[: marker.start()] if marker else prefix)[-1]
+    parts = re.split(r"\bkbli\b", clause, flags=re.I)
+    if len(parts) > 1:
+        earlier = _KBLI_CODE.search(parts[-1])
+        if not earlier:
+            return False
+        clause = parts[-1][earlier.end() :]
+    if _RECEIPT_LABEL.search(clause) or _ANNOTATED_BILL.search(clause):
+        return True
+    return bool(marker and _BILL.search(clause))
 
 
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:

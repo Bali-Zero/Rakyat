@@ -13,6 +13,28 @@ def history(previous):
 @pytest.mark.parametrize(
     ("prior", "question", "expected"),
     [
+        ("Investor KITAS", "My employer is paying for it", None),
+        ("PT PMA", "I am already paying for that", None),
+        ("Investor KITAS", "Our sponsor is paying for it", None),
+        ("Investor KITAS", "Who is in charge to handle it for me", None),
+        ("Investor KITAS", "Who is in charge of that application we discussed", None),
+        ("PT PMA", "The notary charged me for that", None),
+        ("", "What is your service quote for company setup?", "business_setup"),
+        ("", "What is the service quote for setting up a company?", "business_setup"),
+        ("", "What would be your service quote for a company in Bali?", "business_setup"),
+        ("", "What is your service quote for a perusahaan?", "business_setup"),
+        ("", "Can I put a payment down on my KITAS and get a receipt?", "kitas"),
+        ("My company is open on Sunday.", "What should I put aside for that?", None),
+        (
+            "Setting up a PT PMA, can you translate my documents?",
+            "What should I set aside for that?",
+            None,
+        ),
+        (
+            "Sto avviando una PT PMA e vi affido la traduzione dei documenti.",
+            "Che budget dovrei mettere in conto?",
+            None,
+        ),
         ("PT PMA", "What should I put aside to get that sorted? Thank you.", "business_setup"),
         ("PT PMA", "How much should we set aside for the whole thing?", "business_setup"),
         ("Investor KITAS", "What would you charge for what we just talked about?", "kitas"),
@@ -55,6 +77,14 @@ def test_budget_scope(prior, question, expected):
 @pytest.mark.parametrize(
     ("question", "codes"),
     [
+        ("How do I file invoice ref. 12345?", []),
+        ("KBLI di faktur saya, nomor 56101, kegiatan apa?", ["56101"]),
+        ("Qual è il KBLI riportato sulla ricevuta, numero 56101?", ["56101"]),
+        ("Which KBLI is printed on my invoice, number 56101?", ["56101"]),
+        ("What is the KBLI on my invoice, number 56101?", ["56101"]),
+        ("The KBLI on the receipt, ref 56101, is it allowed for PMA?", ["56101"]),
+        ("Faktur lain 56101 itu KBLI apa?", ["56101"]),
+        ("The KBLI on my separate invoice, number 56101", ["56101"]),
         ("Nomor faktur 12345 untuk kegiatan 56101", ["56101"]),
         ("Fattura non pertinente: 12345. Denominazione del KBLI 56101?", ["56101"]),
         ("Nomor invoice lain: 12345. Judul KBLI 56303?", ["56303"]),
