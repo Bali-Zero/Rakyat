@@ -162,6 +162,26 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     expect(
       resolveMediaUrl("portal/PTL-01.mp4", "https://media.balizero.com/"),
     ).toBeNull();
+    const withCredentials = new URL("https://media.balizero.com/public.mp4");
+    withCredentials.username = "reader";
+    for (const adversarial of [
+      "https://media.balizero.com/%70ortal/PTL-01.mp4#%",
+      "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%",
+      "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%FF",
+      "https://media.balizero.com/%2525252570ortal/PTL-01.mp4",
+      "https://media.balizero.com/safe/../public.mp4",
+      "https://media.balizero.com/safe/%2e%2e/public.mp4",
+      "https://media.balizero.com/a%2fportal%2fb.mp4",
+      "https://media.balizero.com/a%5cportal%5cb.mp4",
+      "https://media.balizero.com/public.mp4?foo=bar",
+      withCredentials.toString(),
+      "https://media.balizero.com:8443/public.mp4",
+      "https://media.balizero.com/public%ZZ.mp4",
+      "/static/../portal/PTL-01.jpg",
+      "/static/og-image.jpg#%",
+    ]) {
+      expect(resolveMediaUrl(adversarial, ""), adversarial).toBeNull();
+    }
     expect(
       resolveMediaUrl("https://evil.example.com/video.mp4", "https://media.balizero.com"),
     ).toBeNull();

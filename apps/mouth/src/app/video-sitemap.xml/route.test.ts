@@ -126,6 +126,37 @@ describe("/video-sitemap.xml route & builder", () => {
         slug: "r2-raw",
         videoUrl: "https://bucket.r2.cloudflarestorage.com/PTL-01.mp4",
       },
+      ...[
+        "https://media.balizero.com/%70ortal/PTL-01.mp4#%",
+        "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%",
+        "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%FF",
+        "https://media.balizero.com/%2525252570ortal/PTL-01.mp4",
+        "https://media.balizero.com/safe/../public.mp4",
+        "https://media.balizero.com/safe/%2e%2e/public.mp4",
+        "https://media.balizero.com/a%2fportal%2fb.mp4",
+        "https://media.balizero.com/a%5cportal%5cb.mp4",
+        "https://media.balizero.com/public.mp4?foo=bar",
+        (() => {
+          const u = new URL("https://media.balizero.com/public.mp4");
+          u.username = "reader";
+          return u.toString();
+        })(),
+        "https://media.balizero.com:8443/public.mp4",
+        "https://media.balizero.com/public%ZZ.mp4",
+      ].flatMap((badUrl, idx) => [
+        { ...base, slug: `bad-vid-${idx}`, videoUrl: badUrl },
+        { ...base, slug: `bad-pos-${idx}`, posterUrl: badUrl },
+      ]),
+      {
+        ...base,
+        slug: "bad-static-pos-1",
+        posterUrl: "/static/../portal/PTL-01.jpg",
+      },
+      {
+        ...base,
+        slug: "bad-static-pos-2",
+        posterUrl: "/static/og-image.jpg#%",
+      },
     ]);
 
     expect(xml.match(/<url>/g)).toHaveLength(1);

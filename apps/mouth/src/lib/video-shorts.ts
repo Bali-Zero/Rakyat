@@ -70,26 +70,50 @@ const ALLOWED_EMBED_ORIGINS = new Set([
 ]);
 export const PARTNER_REF_PATTERN = /^[A-Za-z0-9_-]{2,32}$/;
 
-function decodePathSafely(rawPath: string): string {
-  let current = rawPath.replace(/\\/g, "/");
-  for (let i = 0; i < 3; i += 1) {
+function decodeSegmentStrict(segment: string): string | null {
+  let current = segment;
+  for (let i = 0; i < 4; i += 1) {
+    if (/%(?![0-9a-fA-F]{2})/.test(current)) return null;
+    let next: string;
     try {
-      const next = decodeURIComponent(current);
-      if (next === current) break;
-      current = next.replace(/\\/g, "/");
+      next = decodeURIComponent(current);
     } catch {
-      break;
+      return null;
+    }
+    if (/[\x00-\x1f\x7f]/.test(next)) return null;
+    if (next === current) return current;
+    current = next;
+  }
+  if (/%(?![0-9a-fA-F]{2})/.test(current)) return null;
+  if (/%[0-9a-fA-F]{2}/.test(current)) {
+    try {
+      if (decodeURIComponent(current) !== current) return null;
+    } catch {
+      return null;
     }
   }
-  return current;
+  return /[\x00-\x1f\x7f]/.test(current) ? null : current;
 }
 
-function isPrivateMediaPath(rawPath: string): boolean {
-  const decoded = decodePathSafely(rawPath).toLowerCase();
-  if (decoded.includes("..")) return true;
-  if (/(?:^|\/)portal(?:\/|$)/i.test(decoded)) return true;
-  if (decoded.includes("r2.cloudflarestorage.com")) return true;
-  return false;
+function isSafePublicPath(rawPath: string): boolean {
+  if (!rawPath || /[\x00-\x1f\x7f\s\\?#]/.test(rawPath)) return false;
+  for (const segment of rawPath.split("/")) {
+    if (!segment) continue;
+    const decoded = decodeSegmentStrict(segment);
+    if (decoded === null) return false;
+    for (const part of decoded.split(/[\\/]/)) {
+      const norm = part.normalize("NFKC").toLowerCase();
+      if (
+        norm === "." ||
+        norm === ".." ||
+        norm === "portal" ||
+        norm.includes("r2.cloudflarestorage.com")
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 /** Validate a resolved media URL for public playback, JSON-LD, or Video Sitemap emission. */
@@ -99,15 +123,19 @@ export function isAllowedPublicMediaUrl(
 ): boolean {
   if (typeof rawUrl !== "string") return false;
   const trimmed = rawUrl.trim();
-  if (!trimmed || /[\x00-\x1f\x7f\s]/.test(trimmed)) return false;
-  if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return false;
+  if (!trimmed || /[\x00-\x1f\x7f\s\\?#]/.test(trimmed)) return false;
+  if (trimmed.startsWith("//")) return false;
 
   if (trimmed.startsWith("/")) {
     if (options.allowSameOriginPath) {
-      return !isPrivateMediaPath(trimmed);
+      return trimmed.length > 1 && isSafePublicPath(trimmed);
     }
     if (options.allowStaticPath) {
-      return trimmed.startsWith("/static/") && !isPrivateMediaPath(trimmed);
+      return (
+        trimmed.startsWith("/static/") &&
+        trimmed.length > "/static/".length &&
+        isSafePublicPath(trimmed)
+      );
     }
     return false;
   }
@@ -120,8 +148,14 @@ export function isAllowedPublicMediaUrl(
   }
 
   if (parsed.protocol !== "https:") return false;
+  if (parsed.username !== "" || parsed.password !== "") return false;
+  if (parsed.port !== "") return false;
+  if (parsed.search !== "" || parsed.hash !== "") return false;
   if (!ALLOWED_MEDIA_ORIGINS.has(parsed.origin)) return false;
-  if (isPrivateMediaPath(`${parsed.pathname}${parsed.search}${parsed.hash}`)) {
+
+  const rawPath = trimmed.slice(parsed.origin.length);
+  if (!rawPath.startsWith("/") || rawPath.length <= 1) return false;
+  if (!isSafePublicPath(rawPath) || !isSafePublicPath(parsed.pathname)) {
     return false;
   }
   return true;
@@ -133,32 +167,41 @@ export function resolveMediaUrl(
   cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
 ): string | null {
   const trimmedPath = relativePath.trim();
-  if (!trimmedPath) return null;
+  if (!trimmedPath || /[\x00-\x1f\x7f\s\\?#]/.test(trimmedPath)) return null;
   if (trimmedPath.startsWith("/static/")) {
     return isAllowedPublicMediaUrl(trimmedPath, { allowStaticPath: true })
       ? trimmedPath
       : null;
   }
   if (trimmedPath.startsWith("https://")) {
+    if (!isAllowedPublicMediaUrl(trimmedPath)) return null;
     try {
-      const normalized = new URL(trimmedPath).toString();
-      return isAllowedPublicMediaUrl(normalized) ? normalized : null;
+      return new URL(trimmedPath).toString();
     } catch {
       return null;
     }
   }
-  if (trimmedPath.includes("://") || trimmedPath.startsWith("//") || trimmedPath.startsWith("/\\")) {
+  if (trimmedPath.includes("://") || trimmedPath.startsWith("//")) {
     return null;
   }
   const cleanRel = trimmedPath.replace(/^\/+/, "");
-  if (!cleanRel || !cdnBase?.trim()) return null;
-  if (isPrivateMediaPath(cleanRel)) return null;
-  const trimmed = cdnBase.trim().replace(/\/+$/, "");
-  const joined = `${trimmed}/${cleanRel}`;
-  if (trimmed.startsWith("/")) {
-    return isAllowedPublicMediaUrl(joined, { allowSameOriginPath: true }) ? joined : null;
+  if (!cleanRel || !isSafePublicPath(`/${cleanRel}`) || !cdnBase?.trim()) {
+    return null;
   }
-  return isAllowedPublicMediaUrl(joined) ? joined : null;
+  const trimmedBase = cdnBase.trim().replace(/\/+$/, "");
+  if (/[\x00-\x1f\x7f\s\\?#]/.test(trimmedBase)) return null;
+  const joined = `${trimmedBase}/${cleanRel}`;
+  if (trimmedBase.startsWith("/")) {
+    return isAllowedPublicMediaUrl(joined, { allowSameOriginPath: true })
+      ? joined
+      : null;
+  }
+  if (!isAllowedPublicMediaUrl(joined)) return null;
+  try {
+    return new URL(joined).toString();
+  } catch {
+    return null;
+  }
 }
 
 export function resolveEmbedUrl(raw?: string | null): string | null {
