@@ -58,7 +58,7 @@ def apply_reading(
     amount, progress = impact_live.amounts(who, month, key, reading)
     values = (
         reading["values"]
-        if reading["status"] not in {"stale", "delayed", "error", "incomplete"}
+        if reading["status"] not in {"stale", "delayed", "error", "incomplete", "maturing", "cause"}
         else {}
     )
     rate = comparison(key, values) if progress is not None else None

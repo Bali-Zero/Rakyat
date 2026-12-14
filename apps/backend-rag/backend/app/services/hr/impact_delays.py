@@ -54,7 +54,7 @@ WITH bounds AS (
                    AND r.confirmed_at<b.lo AND r.amount_applied_idr>0 AND ({STANDING_CONFIRMATION_SQL}))
 ), candidates AS (
  SELECT p.id,c.id AS client_id,p.paid_amount,p.payment_status,p.created_at,
-        t.code,({_SERVICE_CLIENT}) AS eligible
+        t.code,p.status,({_SERVICE_CLIENT}) AS eligible
  FROM touched v JOIN practices p ON p.id=v.practice_id
  LEFT JOIN practice_types t ON p.practice_type_id=t.id
  LEFT JOIN clients c ON p.client_id=c.id
@@ -62,23 +62,39 @@ WITH bounds AS (
  -- Exclude only known other services or ineligible clients. Keep unknown
  -- cases in the audit but withhold the client match required for credit.
  SELECT id,CASE WHEN code=$4 AND eligible THEN client_id END AS client_id,
-        paid_amount,payment_status,created_at
+        paid_amount,payment_status,created_at,status
  FROM candidates WHERE (code=$4 OR code IS NULL) AND eligible IS NOT FALSE
 )
 {RECEIPTS}
 SELECT encode(sha256(convert_to('case:'||s.practice::text,'UTF8')),'hex') AS ref,
        s.paid, s.upper_at AS latest_paid,s.checked AS confirmed,s.stamp,
-       history.started,history.last_start
+       history.started,history.last_start,history.trail,delivery.delivered_at,
+       CASE WHEN delivery.delivered_at<=history.closed_at
+                  AND (history.conflict IS NULL OR history.conflict<history.closed_at)
+            THEN history.closed_at END AS completed
   FROM settled s CROSS JOIN bounds b
+  JOIN scope p ON p.id=s.practice
+  LEFT JOIN practice_delivery_completions delivery
+    ON p.status='completed' AND delivery.practice_id=p.id AND delivery.service_code=$4
+   AND delivery.delivered_at BETWEEN s.checked AND b.as_of
  CROSS JOIN LATERAL (
-   SELECT min(h.changed_at) AS started,max(h.changed_at) AS last_start
+   -- Confirm and link can start a waiting invoice themselves. Only independent
+   -- origins qualify. Preserve every transition for the next review.
+   SELECT min(changed_at) FILTER (WHERE new_status='on_process'
+                                AND old_status IN ('inquiry','waiting_documents')) AS started,
+          max(changed_at) FILTER (WHERE new_status='on_process') AS last_start,
+          max(changed_at) FILTER (WHERE old_status='on_process' AND new_status='completed') AS closed_at,
+          max(changed_at) FILTER (WHERE new_status IS DISTINCT FROM 'completed'
+                                 OR old_status IS DISTINCT FROM 'on_process') AS conflict,
+          encode(sha256(convert_to(string_agg(jsonb_build_array(
+             extract(epoch FROM changed_at),old_status,new_status)::text,','
+             ORDER BY changed_at,old_status,new_status),'UTF8')),'hex') AS trail
    FROM practice_status_log h
-   WHERE h.practice_id=s.practice AND h.new_status='on_process'
-     AND h.changed_at>=s.paid AND h.changed_at<=b.as_of
+   WHERE h.practice_id=s.practice AND h.changed_at>=s.paid AND h.changed_at<=b.as_of
  ) history
  WHERE s.paid>=b.lo AND s.paid<b.hi AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
 UNION ALL
-SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
+SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
 ORDER BY ref LIMIT 5002
 """
 
@@ -99,14 +115,19 @@ async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w
         if not confirmed or confirmed < paid or confirmed > w.now:
             s.issue = "incomplete"
             continue
-        # The first start determines timeliness. Any later recorded start
-        # must be visible to an independent finding and an unsigned review.
-        last = r["last_start"] or paid
+        # The first independent start decides timeliness. A separate delivery
+        # and closure can also prove the case was already done by the deadline.
+        completed = r["completed"]
+        deadline = paid + timedelta(days=1)
+        timely = (started is not None and end <= started <= deadline) or (
+            completed is not None and end <= completed <= deadline
+        )
+        last = max(r["last_start"] or paid, completed or paid)
         s.latest = max(s.latest or paid, confirmed, last)
         if (w.now - end).total_seconds() < 86400:
             if s.issue != "incomplete":
                 s.issue = "maturing"
-        elif started is None or started < end or (started - paid).total_seconds() > 86400:
+        elif not timely:
             s.issue = s.issue or "cause"
             unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), last)
         else:
