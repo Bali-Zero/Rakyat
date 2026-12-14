@@ -22,12 +22,25 @@ User = Annotated[dict[str, Any], Depends(get_current_user)]
 
 
 @router.get("/paid-invoice-review")
-async def get_paid_invoice_review(pool: Pool, user: User, response: Response) -> list[dict[str, Any]]:
+async def get_paid_invoice_review(
+    pool: Pool, user: User, response: Response
+) -> list[dict[str, Any]]:
     _require_accounting_access(user)
     response.headers["Cache-Control"] = "private, no-store"
     async with pool.acquire() as conn:
         async with conn.transaction(readonly=True):
             return await paid_invoice_review(conn)
+
+
+@router.get("/in-process-payment-review")
+async def get_in_process_payment_review(
+    pool: Pool, user: User, response: Response
+) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            return await paid_invoice_review(conn, in_process=True)
 
 
 @router.get("/invoice-evidence/{invoice_id}")

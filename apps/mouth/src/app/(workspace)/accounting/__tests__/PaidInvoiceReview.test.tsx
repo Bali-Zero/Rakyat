@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountingPage from "../page";
 
@@ -50,9 +50,11 @@ describe("paid invoice review without a bank transfer", () => {
     toggle();
     expect(await screen.findByText("EX-11")).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith("/api/crm/accounting/paid-invoice-review");
-    expect(screen.getByText(/All dates · All companies/)).toHaveTextContent(
-      "All companies",
-    );
+    expect(
+      screen.getByRole("button", {
+        name: /paid invoices without a recorded amount/i,
+      }),
+    ).toHaveTextContent("All dates · All companies");
     expect(screen.getByText(/Do not request payment/)).toBeInTheDocument();
     expect(screen.getByText(/Client payment email/)).toHaveTextContent(
       "9 Sep 2026",
@@ -118,5 +120,62 @@ describe("paid invoice review without a bank transfer", () => {
       "Could not load",
     );
     expect(screen.queryByText(/No records to check/)).toBeNull();
+  });
+});
+
+describe("payment notices for cases in progress", () => {
+  const button = () =>
+    screen.getByRole("button", {
+      name: /payment notices for cases in progress/i,
+    });
+  const notice = {
+    ...row,
+    invoice_id: 21,
+    practice_id: 23,
+    number: "EX-21",
+    has_proof: false,
+  };
+
+  it("keeps the invoice step separate and shows what a sent email can establish", async () => {
+    get.mockResolvedValueOnce([notice]).mockResolvedValueOnce([row]);
+    render(<AccountingPage />);
+    expect(button()).toHaveAttribute("aria-expanded", "false");
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(button());
+    expect(await screen.findByText("EX-21")).toBeVisible();
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      "/api/crm/accounting/in-process-payment-review",
+    );
+    toggle();
+    expect(await screen.findByText("EX-11")).toBeVisible();
+    const panel = within(button().closest("section")!);
+    expect(panel.queryByText("EX-11")).toBeNull();
+    expect(panel.getByText(/does not prove receipt of funds/)).toBeVisible();
+    expect(panel.getByText(/Do not request payment/)).toBeVisible();
+    expect(panel.getByText(/Client payment email/)).toHaveTextContent(
+      "9 Sep 2026",
+    );
+    expect(panel.getByRole("link")).toHaveAttribute("href", "/process/23");
+    expect(panel.getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(
+      panel.getByRole("button", { name: "Check invoice records" }),
+    );
+    expect(get).toHaveBeenLastCalledWith(
+      "/api/crm/accounting/invoice-evidence/21",
+    );
+    fireEvent.click(button());
+    expect(screen.queryByText("EX-21")).toBeNull();
+    expect(screen.getByText("EX-11")).toBeVisible();
+  });
+
+  it("distinguishes a failed notice review from an empty review on retry", async () => {
+    get.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
+    render(<AccountingPage />);
+    fireEvent.click(button());
+    expect(await screen.findByRole("alert")).toBeVisible();
+    fireEvent.click(button());
+    fireEvent.click(button());
+    expect(await screen.findByText(/No records to check/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
