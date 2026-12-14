@@ -5,9 +5,11 @@
 
 import type { IApiClient } from "../types/api-client.types";
 import type {
+  SendWaVideoResponse,
   WhatsAppConversation,
   WhatsAppMessage,
   WaMirrorMessagesResponse,
+  WaVideoClipSearchResponse,
 } from "./whatsapp.types";
 
 export class WhatsAppApi {
@@ -76,6 +78,53 @@ export class WhatsAppApi {
           phone,
           message: text,
           ...(replyToMessageId ? { reply_to: replyToMessageId } : {}),
+        }),
+      },
+    );
+  }
+
+  /**
+   * Search validated R2 wa/* quick-reply video clips.
+   */
+  async getVideoClips(
+    params: {
+      q?: string;
+      language?: "en" | "id";
+      series?: string;
+      limit?: number;
+    } = {},
+  ): Promise<WaVideoClipSearchResponse> {
+    const qs = new URLSearchParams();
+    if (params.q && params.q.trim()) qs.set("q", params.q.trim());
+    if (params.language) qs.set("language", params.language);
+    if (params.series && params.series.trim()) qs.set("series", params.series.trim());
+    if (params.limit != null) qs.set("limit", String(params.limit));
+    const suffix = qs.toString();
+    return await this.client.request<WaVideoClipSearchResponse>(
+      suffix ? `/api/whatsapp/video-clips?${suffix}` : "/api/whatsapp/video-clips",
+    );
+  }
+
+  /**
+   * Send a catalog-validated WA quick-reply video clip via Meta Cloud API.
+   */
+  async sendVideo(params: {
+    phone: string;
+    videoId: string;
+    caption?: string;
+    replyTo?: string;
+  }): Promise<SendWaVideoResponse> {
+    return await this.client.request<SendWaVideoResponse>(
+      "/api/whatsapp/send-video",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          phone: params.phone,
+          video_id: params.videoId,
+          ...(params.caption && params.caption.trim()
+            ? { caption: params.caption.trim() }
+            : {}),
+          ...(params.replyTo ? { reply_to: params.replyTo } : {}),
         }),
       },
     );

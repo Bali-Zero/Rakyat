@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useRef, useState, useEffect } from "react";
+import { Film } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AutoResizeTextarea } from "@/components/ui/auto-resize-textarea";
+import { WaVideoClipPicker } from "@/components/omnichannel/WaVideoClipPicker";
 import {
   CHANNEL_COLORS,
   CHANNEL_LABELS,
   type Thread,
   type ThreadMessage,
 } from "@/lib/api/omnichannel/omnichannel.types";
+import type { WaVideoClip } from "@/lib/api/whatsapp/whatsapp.types";
 
 /** "refused": the server answered no. "unknown": it may have saved the message. */
 export type SendOutcome = "sent" | "refused" | "unknown";
@@ -18,6 +21,7 @@ export type SendOutcome = "sent" | "refused" | "unknown";
 interface ThreadViewProps {
   thread: Thread | null;
   messages: ThreadMessage[];
+  recipientPhone?: string;
   onSendMessage: (
     content: string,
     opts: { channel?: string; isNote?: boolean },
@@ -28,6 +32,7 @@ interface ThreadViewProps {
 export function ThreadView({
   thread,
   messages,
+  recipientPhone,
   onSendMessage,
   onUpdateThread,
 }: ThreadViewProps) {
@@ -35,6 +40,7 @@ export function ThreadView({
   const [isNote, setIsNote] = useState(false);
   const [replyChannel, setReplyChannel] = useState<string | undefined>();
   const [isSending, setIsSending] = useState(false);
+  const [videoPickerOpen, setVideoPickerOpen] = useState(false);
   const [sendFailure, setSendFailure] = useState<"refused" | "unknown" | null>(
     null,
   );
@@ -213,6 +219,15 @@ export function ThreadView({
               ))}
             </select>
           )}
+
+          <button
+            type="button"
+            onClick={() => setVideoPickerOpen(true)}
+            className="ml-auto text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background-secondary)] text-[var(--foreground)] hover:bg-[var(--background)] inline-flex items-center gap-1.5"
+          >
+            <Film className="w-3.5 h-3.5" />
+            Video Clip
+          </button>
         </div>
 
         {/* Input */}
@@ -254,6 +269,16 @@ export function ThreadView({
           </p>
         )}
       </div>
+      <WaVideoClipPicker
+        open={videoPickerOpen}
+        onOpenChange={setVideoPickerOpen}
+        recipientPhone={recipientPhone}
+        onInsertClip={(clip: WaVideoClip) => {
+          const snippet = `${clip.caption}\n${clip.video_url}`;
+          setInput((prev) => (prev.trim() ? `${prev.trimEnd()}\n${snippet}` : snippet));
+          setSendFailure(null);
+        }}
+      />
     </div>
   );
 }
