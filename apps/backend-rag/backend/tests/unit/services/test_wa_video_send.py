@@ -314,11 +314,12 @@ async def test_outbox_worker_dispatches_human_video_message(
                     "last_customer_at": now,
                     "handling_version": 1,
                 }
-            if "SELECT body, media_type, media_url FROM meta_inbox_messages" in sql:
+            if "SELECT body, media_type, media_url, sender_role FROM meta_inbox_messages" in sql:
                 return {
                     "body": "Quick briefing video",
                     "media_type": "video",
                     "media_url": "https://media.balizero.com/wa/B2B-03_valid.mp4",
+                    "sender_role": "human",
                 }
             if "UPDATE wa_outbox" in sql:
                 return {"id": 42}
@@ -373,3 +374,84 @@ async def test_outbox_worker_dispatches_human_video_message(
     assert fwa.video_calls[0]["video_url"] == "https://media.balizero.com/wa/B2B-03_valid.mp4"
     assert fwa.video_calls[0]["caption"] == "Quick briefing video"
     assert fwa.text_calls == []
+
+
+@pytest.mark.asyncio
+async def test_outbox_worker_aborts_queued_bot_video_when_human_takeover_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+
+    class _TakeoverConn:
+        def __init__(self) -> None:
+            self.executed: list[tuple[str, tuple[Any, ...]]] = []
+
+        async def fetch(self, sql: str, *args: Any) -> list[Any]:
+            self.executed.append((sql, args))
+            if "FROM wa_outbox" in sql:
+                return [{"id": 43, "thread_id": 12, "message_id": 902, "needs_generation": False, "attempts": 0}]
+            return []
+
+        async def fetchrow(self, sql: str, *args: Any) -> Any:
+            self.executed.append((sql, args))
+            if "FROM meta_inbox_threads" in sql:
+                return {
+                    "thread_id": 12,
+                    "counterpart_phone": "99900012",
+                    "human_handling": True,
+                    "last_customer_at": now,
+                    "handling_version": 2,
+                }
+            if "SELECT body, media_type, media_url, sender_role FROM meta_inbox_messages" in sql:
+                return {
+                    "body": "Follow-up briefing video",
+                    "media_type": "video",
+                    "media_url": "https://media.balizero.com/wa/B2B-03_valid.mp4",
+                    "sender_role": "bot",
+                }
+            if "UPDATE wa_outbox" in sql:
+                return {"id": 43}
+            return None
+
+        async def fetchval(self, sql: str, *args: Any) -> Any:
+            self.executed.append((sql, args))
+            if "pg_try_advisory_lock" in sql or "pg_advisory_unlock" in sql:
+                return True
+            if "SELECT human_handling FROM meta_inbox_threads" in sql:
+                return True
+            return None
+
+        async def execute(self, sql: str, *args: Any) -> str:
+            self.executed.append((sql, args))
+            return "OK"
+
+        @asynccontextmanager
+        async def transaction(self):
+            yield self
+
+    class _TakeoverPool:
+        def __init__(self, conn: _TakeoverConn) -> None:
+            self._conn = conn
+
+        async def execute(self, sql: str, *args: Any) -> str:
+            return await self._conn.execute(sql, *args)
+
+        @asynccontextmanager
+        async def acquire(self):
+            yield self._conn
+
+    class _NoSendWhatsApp:
+        def __init__(self) -> None:
+            self.video_calls: list[dict[str, Any]] = []
+
+        async def send_video(self, **kwargs: Any) -> dict[str, Any]:
+            self.video_calls.append(kwargs)
+            return {}
+
+    monkeypatch.setenv("WA_VIDEO_FOLLOWUP_ENABLED", "true")
+    tconn = _TakeoverConn()
+    fwa = _NoSendWhatsApp()
+    outcome = await wa_outbox_worker.process_outbox_once(_TakeoverPool(tconn), fwa, AsyncMock())
+    assert outcome == "aborted_human"
+    assert fwa.video_calls == []
+    assert any("aborted_human_takeover_pre_send" in str(s) for s, _ in tconn.executed)

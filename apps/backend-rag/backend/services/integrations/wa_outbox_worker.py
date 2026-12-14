@@ -960,6 +960,7 @@ async def _process_claimed_row(
     body_text: str
     media_type: str | None = None
     media_url: str | None = None
+    sender_role: str | None = None
     # B2.3b carrier (research/operations/2026-09-11-bot-staff-room/
     # B2-engine.md §4 PR B2.3b): D6's frozen-evidence values for the
     # terminal write below. Declared here, above the needs_generation
@@ -1318,7 +1319,7 @@ async def _process_claimed_row(
     else:
         # Human (or pre-built media) send: the body and optional media metadata are on the ledger row.
         ledger = await conn.fetchrow(
-            "SELECT body, media_type, media_url FROM meta_inbox_messages WHERE id = $1",
+            "SELECT body, media_type, media_url, sender_role FROM meta_inbox_messages WHERE id = $1",
             message_id,
         )
         body_text = (ledger["body"] if ledger else None) or ""
@@ -1331,6 +1332,10 @@ async def _process_claimed_row(
                 media_url = ledger["media_url"]
             except (KeyError, IndexError, TypeError):
                 media_url = None
+            try:
+                sender_role = ledger["sender_role"]
+            except (KeyError, IndexError, TypeError):
+                sender_role = None
 
     # 5. Pre-send fence (P4): re-confirm this worker still owns the lease
     #    RIGHT before the irreversible Graph send, in the same transaction as
@@ -1352,7 +1357,8 @@ async def _process_claimed_row(
             CLAIM_LEASE_SECONDS,
         )
         human_handling_now = False
-        if fence_row is not None and needs_generation:
+        check_human_takeover = needs_generation or sender_role == "bot"
+        if fence_row is not None and check_human_takeover:
             human_handling_now = bool(
                 await conn.fetchval(
                     "SELECT human_handling FROM meta_inbox_threads WHERE thread_id = $1",
@@ -1364,7 +1370,7 @@ async def _process_claimed_row(
         logger.warning("wa_outbox: pre-send fence lost (outbox=%s status=%s)", outbox_id, expected_status)
         return "fenced"
 
-    if needs_generation and human_handling_now:
+    if check_human_takeover and human_handling_now:
         # Operator took over WHILE we were generating — the reply we just
         # produced must NEVER be sent. Fenced like every other
         # state-changing UPDATE after the claim (RETURNING id + a matched-
