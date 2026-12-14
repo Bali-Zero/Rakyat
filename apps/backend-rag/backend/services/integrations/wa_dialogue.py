@@ -338,7 +338,7 @@ _PERSONAL_APPLICATION = re.compile(
     r"(?:"
     r"(?:come (?:ottengo|(?:posso )?(?:richiedere|ottenere|registrare))|posso (?:richiedere|ottenere|registrare)) "
     r"(?:il mio |un |il |l['’])?npwp personale"
-    r"|(?:how (?:do|can) i|can i) (?:register for|apply for|get) (?:an |my )?(?:individual|personal) npwp"
+    r"|(?:how (?:do|can) i|can i) (?:register for|apply for|get) (?:an? |my )?(?:individual|personal) npwp"
     r"|(?:bagaimana (?:cara )?|(?:apakah )?bisa )(?:saya )?(?:daftar|mendaftar|buat) npwp (?:orang )?pribadi"
     r")"
 )
@@ -349,15 +349,28 @@ _ONLINE_ONLY = re.compile(
 _PERSONAL_TOPIC = re.compile(
     r"\b(?:npwp (?:personale|(?:orang )?pribadi)|(?:individual|personal) npwp)\b", re.I
 )
+# An explicit change of task in the whole preceding answer supersedes
+# earlier evidence of a match, including a switch beyond a long checklist.
+_TASK_CHANGE = re.compile(
+    r"\b(?:passiamo|(?:ora|adesso)\s+parliamo|cambio\s+argomento|switch|move\s+on|"
+    r"beralih|ganti\s+topik)\b",
+    re.I,
+)
+_NO_IDENTIFIER = re.compile(
+    r"\b(?:non\s+(?:hai|ha)(?:\s+ancora)?(?:\s+(?:il|un))?|"
+    r"(?:do not|don['’]t|does not|doesn['’]t)\s+have(?:\s+a)?|"
+    r"tidak\s+(?:punya|memiliki))\s+NIK\b",
+    re.I,
+)
 _ACCOUNT_OR_SWITCH = re.compile(
     r"\b(?:oss|kbli|pma|pt|cv|company|corporate|business|societ\w*|aziend\w*|impresa|"
-    r"perusahaan|badan|yayasan|firma|fondazione|foundation|kitas|kitap|spt|"
-    r"password|login|log in|reset|activat\w*|attiva\w*|aktivasi|access\w*|akses|account|akun|"
+    r"perusahaan|badan|yayasan|usaha|firma|fondazione|foundation|kitas|kitap|spt|"
+    r"password|(?:log|sign)[\s-]*in|acced\w*|masuk|reset|activat\w*|attiva\w*|aktivasi|access\w*|akses|account|akun|"
     r"aggiorna\w*|update\w*|modific\w*|variazion\w*|hapus\w*|perubahan|recuper\w*|"
     r"deactivat\w*|disattiv\w*|cancell\w*|chiusura|chiud\w*|cancel\w*|close|closure|"
-    r"renew\w*|rinnov\w*|move on|switch|cambio argomento|ora parliamo|berubah|"
+    r"renew\w*|rinnov\w*|berubah|"
     r"filing|declar\w*|dichiar\w*|pagament\w*|payment\w*|bayar\w*|"
-    r"già|already|existing|sudah|passiamo|invece|instead|beralih|ganti topik)\b",
+    r"già|already|existing|sudah|invece|instead)\b",
     re.I,
 )
 
@@ -379,7 +392,10 @@ def individual_registration_online(query: str, history: list[dict[str, str]]) ->
     return bool(
         _PERSONAL_TOPIC.search(reply)
         and not _ACCOUNT_OR_SWITCH.search(reply)
-        and not _negative(reply)
+        and not _TASK_CHANGE.search(reply)
+        # Lack of an identifier is compatible with a registration request.
+        # Only remove that condition, preserving every other negation.
+        and not _negative(_NO_IDENTIFIER.sub(" ", reply))
     )
 
 
@@ -517,7 +533,7 @@ _NO_PERMIT = re.compile(
 # checklist. Remove only that connective, never a subsequent transition.
 _SPONSOR_CONTRAST = re.compile(
     r"\b((?:sponsor|azienda|società|datore di lavoro)\s+(?:servono|occorrono|sono richiesti))"
-    r"\s+invece(?=\s+(?:(?:i|gli|dei|degli)\s+)?(?:documenti|allegati)\b)",
+    r"\s+invece(?=\s+(?:(?:il|lo|i|gli|dei|degli)\s+)?(?:documenti|allegati|RPTKA|NIB|OSS)\b)",
     re.I,
 )
 _SPONSOR_FILES = re.compile(
@@ -766,7 +782,7 @@ _ROLE_QUESTIONS = (
 _DIFFERENT_SCOPE = re.compile(
     r"\b(?:pt\s+pma|kbli|npwp|invest\w*|famil\w*|famigli\w*|keluarga|pasangan|"
     r"suami|istri|spouse|moglie|marito|pension\w*|pensiun|retire\w*|remote\w*|remoto|"
-    r"jarak jauh|lavoro a distanza|smart working|passiamo|switch to|beralih|student|pelajar|studi|study|b211a|c317)\b",
+    r"jarak jauh|lavoro a distanza|smart working|student|pelajar|studi|study|b211a|c317)\b",
     re.I,
 )
 
@@ -793,6 +809,7 @@ def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
         or _negative(reply)
         or _changes_service(reply, "work")
         or _DIFFERENT_SCOPE.search(reply)
+        or _TASK_CHANGE.search(reply)
     ):
         return None
     return question

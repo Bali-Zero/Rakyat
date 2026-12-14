@@ -165,3 +165,40 @@ async def test_registration_guidance_is_scoped_and_optional(monkeypatch):
     monkeypatch.setenv("WA_ACTION_GUIDANCE", "false")
     original = await package(ONLINE)
     assert "Never ask for its value" not in original and enabled.startswith(original)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Per il tuo NPWP personale puoi accedere al portale.",
+        "Per il tuo NPWP personale accedi a Coretax.",
+        "For your personal NPWP, sign in first.",
+        "For the personal NPWP, sign-in instructions follow.",
+        "Untuk NPWP pribadi kamu harus masuk ke portal.",
+        "NPWP pribadi atau NPWP usaha?",
+        "Is that a personal NPWP or a business registration?",
+        "Per il tuo NPWP personale, ora parliamo dei visti.",
+        "Per il tuo NPWP personale non hai un NIK. Accedi al portale per il recupero.",
+        "Per il tuo NPWP personale non hai un NIK, ma non serve registrarti.",
+    ],
+)
+def test_online_does_not_mean_registration_after_access_or_task_change(reply):
+    assert retrieval_query(ONLINE, pair(IT, reply)) == ONLINE
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Per il tuo NPWP personale, se non hai il NIK verifica i requisiti.",
+        "For a personal NPWP, if you do not have a NIK check the requirements.",
+        "Untuk pendaftaran NPWP pribadi jika tidak punya NIK, periksa dokumen.",
+    ],
+)
+def test_missing_identifier_is_a_condition_not_a_rejection(reply):
+    assert retrieval_query(ONLINE, pair(IT, reply)) == SEARCH
+
+
+def test_regular_english_article_works_in_direct_and_adjacent_requests():
+    assert retrieval_query("Can I apply for a personal NPWP online?", []) == SEARCH
+    h = pair("How do I get a personal NPWP?", "A personal NPWP involves registration.")
+    assert retrieval_query("Can I apply online?", h) == SEARCH
