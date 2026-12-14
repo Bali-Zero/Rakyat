@@ -8,6 +8,7 @@ import { X, Send, Loader2, SquareArrowOutUpRight } from "lucide-react";
 import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
 import { sendChat } from "@/lib/gateway";
+import { createSseLineParser } from "./zantaraStreamParser";
 import { TERMINAL_HANDOFF_KEY } from "@/components/terminal/types";
 
 const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
@@ -85,47 +86,53 @@ export function ZantaraWidget({ open, onClose }: ZantaraWidgetProps) {
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
+      const lineParser = createSseLineParser();
       let accumulated = "";
+
+      const handleLine = (line: string) => {
+        if (!line.startsWith("data: ")) return;
+        const data = line.slice(6).trim();
+        if (data === "[DONE]") return;
+
+        try {
+          const parsed = JSON.parse(data);
+          if (parsed.type === "token" && typeof parsed.data === "string") {
+            accumulated += parsed.data;
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.role !== "assistant") return prev;
+              return [
+                ...prev.slice(0, -1),
+                { ...last, content: accumulated },
+              ];
+            });
+          } else if (parsed.type === "terminal_handoff" && parsed.data) {
+            try {
+              sessionStorage.setItem(
+                TERMINAL_HANDOFF_KEY,
+                JSON.stringify(parsed.data),
+              );
+            } catch {
+              // ignore storage errors
+            }
+          }
+        } catch {
+          // skip unparseable lines
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split("\n");
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const data = line.slice(6).trim();
-          if (data === "[DONE]") continue;
-
-          try {
-            const parsed = JSON.parse(data);
-            if (parsed.type === "token" && typeof parsed.data === "string") {
-              accumulated += parsed.data;
-              setMessages((prev) => {
-                const last = prev[prev.length - 1];
-                if (last?.role !== "assistant") return prev;
-                return [
-                  ...prev.slice(0, -1),
-                  { ...last, content: accumulated },
-                ];
-              });
-            } else if (parsed.type === "terminal_handoff" && parsed.data) {
-              try {
-                sessionStorage.setItem(
-                  TERMINAL_HANDOFF_KEY,
-                  JSON.stringify(parsed.data),
-                );
-              } catch {
-                // ignore storage errors
-              }
-            }
-          } catch {
-            // skip unparseable lines
-          }
-        }
+        const lines = lineParser.push(decoder.decode(value, { stream: true }));
+        for (const line of lines) handleLine(line);
       }
+
+      // Flush any bytes the decoder is still holding, then the line the
+      // stream ended on without a trailing "\n".
+      for (const line of lineParser.push(decoder.decode())) handleLine(line);
+      for (const line of lineParser.flush()) handleLine(line);
 
       setMessages((prev) => {
         const last = prev[prev.length - 1];
