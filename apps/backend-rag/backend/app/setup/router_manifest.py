@@ -320,6 +320,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── HR ──
     RouterEntry(name="hr", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_editorial", process_groups=_API, tags=("hr-editorial",)),
+    RouterEntry(name="hr_impact", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_late_reply", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_my_late_incident", process_groups=_API, tags=("hr", "gate")),
     RouterEntry(name="hr_owner_cashout", process_groups=_API, tags=("hr",)),
@@ -564,6 +565,7 @@ crm_enhanced_alerts crm_intelligence accounting accounting_proofs crm_interactio
 crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
 crm_shared_memory crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
 workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
 portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters
@@ -597,6 +599,7 @@ crm_related_subjects crm_related_registry_read crm_related_link_reviews crm_shar
 crm_duties crm_analytics
 team_invites_messaging partners channel_health channels omnichannel workspace_inbox
 observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial hr_people intake_gate
 notifications notifications_admin cron_notifiers portal portal_admin portal_billing
 portal_dashboard portal_drive portal_family portal_invite portal_matters

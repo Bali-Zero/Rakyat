@@ -1,4 +1,4 @@
-"""Private monthly statements. Mounted inside the HR router."""
+"""Private monthly statements. Registered on the API process only."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.services.hr import impact
 
-router = APIRouter(prefix="/impact")
+router = APIRouter(prefix="/api/hr/impact", tags=["hr-impact"])
 PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Authorization, Cookie"}
 
 

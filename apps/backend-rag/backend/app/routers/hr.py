@@ -20,7 +20,6 @@ from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.owner import OWNER_EMAILS
-from backend.app.routers import hr_impact
 from backend.app.services.hr import impact
 from backend.app.services.hr.delivery_bonus import (
     delivery_desk,
@@ -71,7 +70,6 @@ from backend.core.cache import invalidate_cache
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/hr", tags=["hr-payroll"])
-router.include_router(hr_impact.router)
 
 
 # ─── Pydantic Models ────────────────────────────────────────────────────
