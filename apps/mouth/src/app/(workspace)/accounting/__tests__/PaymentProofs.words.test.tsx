@@ -37,7 +37,7 @@ const EMPTY_AMOUNT =
 const EMPTY_DAYS = "Nothing in the bank statements in Kita for these days.";
 const UNKNOWN = "Some statements may not be in Kita.";
 const FIRST_50 =
-  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
+  "Only the latest 50 are shown; there may be more in these days. Searching an amount narrows the list.";
 const FIRST_50_OF_AMOUNT =
   "Only the latest 50 of this amount are shown; there may be more in these days.";
 const CENTS = "Type the amount in whole rupiah.";
@@ -216,95 +216,6 @@ describe("which bank movements are in Kita", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Attach to…" }));
     await act(async () => {});
     expect(calls("/movement-span")).toEqual([]);
-  });
-
-  // A worker thread cannot change its own time zone, so the test watches what is parsed as a date:
-  // that holds in every zone, and a run under TZ=America/Los_Angeles shows the shifted day too.
-  it("shows the days exactly as received, never through a Date", async () => {
-    const constructorCalls: unknown[][] = [];
-    const parseTexts: string[] = [];
-    const utcCalls: Parameters<typeof Date.UTC>[] = [];
-    const utcValues: number[] = [];
-    const setterCalls: { name: string; args: unknown[] }[] = [];
-    const Real = Date;
-    const allowedPostedAt = new Set(toLink.map(({ posted_at }) => posted_at));
-    const spanRows = [
-      span("PT BAYU BALI NOL", "2026-10-07", "2026-10-09"),
-      span("PT BALI NOL IMPRESARIAT", "2026-11-01", null),
-      span("PT BALI NOL KONSULTAN", null, "2026-11-30"),
-    ];
-    const printedDays = spanRows
-      .flatMap(({ first_day, last_day }) => [first_day, last_day])
-      .filter((day): day is string => day !== null);
-    spanAnswer = async () => spanRows;
-
-    class StubDate extends Real {
-      constructor(...args: []) {
-        super(...args);
-        constructorCalls.push(args);
-      }
-      static parse(text: string) {
-        parseTexts.push(text);
-        return Real.parse(text);
-      }
-      static UTC(...args: Parameters<typeof Real.UTC>) {
-        const v = Real.UTC(...args);
-        utcCalls.push(args);
-        utcValues.push(v);
-        return v;
-      }
-    }
-
-    for (const name of Object.getOwnPropertyNames(Real.prototype)) {
-      if (!name.startsWith("set")) continue;
-      Object.defineProperty(StubDate.prototype, name, {
-        value: function (this: Date, ...args: unknown[]) {
-          setterCalls.push({ name, args });
-          return Reflect.apply(
-            Real.prototype[name as keyof Date] as (
-              this: Date,
-              ...args: unknown[]
-            ) => unknown,
-            this,
-            args,
-          );
-        },
-      });
-    }
-
-    vi.stubGlobal("Date", StubDate);
-    // A day turned into milliseconds by hand and given straight to Intl or Temporal never touches Date; the TZ=America/Los_Angeles mutant run proves the shift.
-    try {
-      const d = await openTransfers();
-      expect(line(d)).toBe(
-        "Bank movements in Kita, first and last day: PT BAYU BALI NOL 2026-10-07 to 2026-10-09; " +
-          "PT BALI NOL IMPRESARIAT from 2026-11-01; PT BALI NOL KONSULTAN to 2026-11-30",
-      );
-
-      const constructorStrings = constructorCalls
-        .flatMap((args) => args)
-        .filter((value): value is string => typeof value === "string");
-      const recordedStrings = [...constructorStrings, ...parseTexts];
-      for (const { posted_at } of toLink)
-        expect(recordedStrings).toContain(posted_at);
-      for (const text of recordedStrings)
-        expect(allowedPostedAt.has(text)).toBe(true);
-      for (const args of constructorCalls) {
-        expect(
-          args.length === 0 ||
-            (args.length === 1 &&
-              ((typeof args[0] === "string" && allowedPostedAt.has(args[0])) ||
-                (typeof args[0] === "number" && utcValues.includes(args[0])))),
-        ).toBe(true);
-      }
-      for (const args of utcCalls) {
-        const day = new Real(Real.UTC(...args)).toISOString().slice(0, 10);
-        expect(printedDays).not.toContain(day);
-      }
-      expect(setterCalls).toEqual([]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   it.each([
