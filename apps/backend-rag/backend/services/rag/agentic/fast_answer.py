@@ -276,7 +276,7 @@ _BUSINESS = re.compile(
 )
 _UNRELATED_PREFIX = re.compile(
     r"(?:[$€£+]|(?:\b(?:zip|postal|post|postcode|cap|postale|fiscale|pos|pin|otp|"
-    r"phone|telephone|tel|telefono|whatsapp|order|invoice|faktur|receipt|ricevuta|kuitansi|struk|budget|amount|eur|usd|idr|rp|"
+    r"phone|telephone|tel|telefono|whatsapp|order|invoice|faktur|receipt|ricevuta|k[uw]itansi|bukti penerimaan|struk|budget|amount|eur|usd|idr|rp|"
     r"transfer|payment|account|npwp|paspor|nomor telepon|"
     r"saldo|importo|fattura|ordine|passaporto|passport|move to|ship to|address)\b"
     r"(?:[\s-]+(?:code|number(?:ed)?|numero|(?:ber)?nomor|no|n|id))?(?:\s+(?:is|è|adalah|of|di))?))[\s.:#-]*$",
@@ -304,18 +304,22 @@ _POSTCODE_AFTER = re.compile(
     r"^\s+(?:(?:as|is)\s+)?(?:(?:the|a|my|our)\s+)?(?:postal code|zip code|postcode)\b",
     re.I,
 )
-_BILL = re.compile(r"\b(?:invoice|fattura|faktur|receipt|ricevuta|kuitansi|struk)\b", re.I)
+_BILL = re.compile(
+    r"\b(?:invoice|fattura|faktur|receipt|ricevuta|k[uw]itansi|bukti penerimaan|struk)\b", re.I
+)
 _BILL_REF = re.compile(
     r"\b(?:ref(?:erence)?(?: number)?|riferimento|referensi(?:nya)?|"
     r"number(?:ed)?|numero|nomor)(?:\s+(?:is|adalah))?[\s.:#-]*$",
     re.I,
 )
-_RECEIPT_LABEL = re.compile(r"\bnomor kuitansi(?:\s+(?!kbli\b)\w+){1,4}\s*$", re.I)
+_RECEIPT_LABEL = re.compile(
+    r"\bnomor (?:k[uw]itansi|faktur)(?:\s+(?!(?:kbli|kode)\b)\w+){1,4}\s*$", re.I
+)
 _PHONE_HEAD = re.compile(r"(?:\+\d{1,3}|\d{3,})[\s.-]+$")
 _PHONE_TAIL = re.compile(r"^[\s.-]+\d{3,}\b")
 _REFERENCE = re.compile(
     r"\b(?:(?:quest[oa]|quel|quella|tale)\s+(?:codice|attività|kbli)|"
-    r"codice\s+(?:che\s+ho\s+(?:appena\s+)?(?:citato|indicato|menzionato|scelto|selezionato)|"
+    r"codice\s+(?:che\s+(?:ho|abbiamo)\s+(?:appena\s+)?(?:citato|indicato|menzionato|scelto|selezionato)|"
     r"riportato\s+nel\s+fascicolo|(?:appena\s+)?(?:scelto|selezionato))|"
     r"(?:the\s+)?code\s+(?:that\s+)?(?:i|we)\s+(?:picked|chose|selected|mentioned)|"
     r"(?:that|this|the previous|the latest)\s+(?:(?:same|the right)\s+)?(?:activity|code|kbli)|"
@@ -354,7 +358,16 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
         or re.search(r"\bkbli\b", fragment, re.I)
     ):
         return False
-    return bool(_ADDRESS_FIELD.search(fragment) or _POSTCODE_AFTER.match(suffix))
+    return bool(
+        _ADDRESS_FIELD.search(fragment)
+        or _POSTCODE_AFTER.match(suffix)
+        or re.match(
+            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:'s)? )?"
+            r"(?:field label(?:l)?ed )?(?:postal|zip) code\b",
+            right,
+            re.I,
+        )
+    )
 
 
 def _billing_reference(prefix: str) -> bool:

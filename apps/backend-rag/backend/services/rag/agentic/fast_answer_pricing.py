@@ -116,6 +116,43 @@ def _prior_category(history: list[dict] | None) -> str | None:
     return None
 
 
+# Indirect requests are narrower than general pricing intent. Require a
+# reference or an elliptical question with no new object, then resolve it
+# against a unique service in the last visible user turn. Never append that
+# turn to the retrieval text or let an assistant suggestion supply the topic.
+_INDIRECT_COST = re.compile(
+    r"\b(?:"
+    r"what (?:that|it) (?:would|will|might|could) (?:set (?:me|us) back|cost)|"
+    r"what (?:would|will|might|could) (?:that|it) set (?:me|us) back|"
+    r"(?:what should (?:i|we) budget|what kind of (?:cost|budget) should (?:i|we) "
+    r"(?:budget|set aside)) (?:for (?:getting )?that(?: setup| set up)?|to get that set up)|"
+    r"(?:looking at cost wise|(?:it|that|getting that set up) (?:would|might) cost|"
+    r"it would cost to get that set up|how much (?:it costs|would that come to(?: for us)?))"
+    r"(?: for that)?|"
+    r"(?:fee|charge) for (?:handling that application|the service we just discussed)|"
+    r"how much would it cost to (?:arrange|handle|organize) (?:that|it)|"
+    r"quanto (?:mi |ci )?verrebbe(?: a costar(?:e|mi|ci))?|"
+    r"(?:a quanto ammonterebbe (?:la spesa|il costo)|(?:(?:il|del) (?:prezzo|costo)|la tariffa)"
+    r"(?: prevista)?(?: (?:del|di questo) servizio(?: di cui (?:parlavamo|abbiamo parlato))?)?|"
+    r"(?:che|quale) (?:cifra|spesa) (?:dovrei|dovremmo) (?:mettere in conto|prevedere|preventivare)|"
+    r"su che cifra siamo|idea della spesa)(?: per (?:procedere|questa pratica|(?:questo|quel) servizio|la pratica di cui parlavamo))?|"
+    r"quanto (?:mi )?verrebbe a costarci questa pratica|"
+    r"(?:siapin|siapkan|menyiapkan) (?:anggaran|dana|budget|bujet) berapa(?: ya)?|"
+    r"(?:biaya|tarif) (?:(?:jasa|layanan) )?(?:untuk |buat )?(?:(?:ngurus |urus )?yang tadi|"
+    r"(?:layanan|pengurusan|jasa) yang (?:\w+ ){0,5}(?:tadi|sebutkan|bahas))"
+    r"(?: berapa)?|untuk (?:layanan|jasa) (?:tersebut|tadi) berapa biaya yang perlu (?:saya|kami) siapkan|"
+    r"kisaran biayanya|(?:yang tadi|pengurusan tadi) (?:kira kira )?habis berapa"
+    r")(?: please| per (?:favore|cortesia)| più o meno| in tutto)?$"
+)
+_ACCOUNTING_ENTRY = re.compile(
+    r"\b(?:account for|record|book|post|reconcile)\b[^.?!;]{0,60}?\bpayments?\b(?=[^.?!;]{0,45}\breceipts?\b)",
+    re.I,
+)
+_QUOTE_REQUEST = re.compile(
+    r"\b(?:what(?:'s| is| would be) (?:your|the|a) service quote for|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
+)
+
+
 def price_category(query: str, history: list[dict] | None) -> str | None:
     """Use explicit categories first and inherit only on a short price continuation."""
     normalized = " ".join(re.findall(r"[\w']+", query.casefold().replace("’", "'")))
@@ -125,10 +162,9 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     reference_terms = re.sub(
         r"\bberapa (?:lama|hari|minggu|bulan|tahun|orang|kali)\b", " ", normalized
     )
-    referring = (
+    can_refer = (
         len(normalized) <= 140
         and not re.search(r"[?!;.]\s*\w", re.sub(r"^thanks[.!]\s*", "", query, flags=re.I))
-        and _SERVICE_REFERENCE.search(normalized)
         and not _NEGATED.search(normalized)
         and not _PUBLIC_FEE.search(normalized)
         and not re.search(r"\b(?:durare|durata|tempo|how long|berapa lama)\b", normalized)
@@ -136,6 +172,8 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
             r"\b(?:instead|rather than|not that|not this|non quel|bukan yang)\b", normalized
         )
     )
+    referring = can_refer and _SERVICE_REFERENCE.search(normalized)
+    indirect = can_refer and _INDIRECT_COST.search(reference_terms)
     terms = _NON_QUOTE.sub(" ", _PUBLIC_FEE.sub(" ", " ".join(query.split())))
     if (
         _BOOKKEEPING.search(query)
@@ -149,8 +187,15 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
         )
     ):
         terms = re.sub(r"[$€]|\bpayments?\b", " ", terms, flags=re.I)
+    terms = _ACCOUNTING_ENTRY.sub(lambda m: re.sub(r"payments?$", " ", m[0], flags=re.I), terms)
+    explicit = next((k for k, matcher in _SERVICE.items() if matcher.search(query)), None)
+    if indirect and not explicit:
+        prior = _prior_category(history)
+        if prior:
+            return prior
     if not (
         followup
+        or (explicit and not _NEGATED.search(normalized) and _QUOTE_REQUEST.search(normalized))
         or has_pricing_intent(terms)
         or _EXTRA_PRICE_TERMS.search(terms)
         or (referring and _SERVICE_PRICE.search(reference_terms))
@@ -164,9 +209,8 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
         )
     ):
         return None
-    for key, matcher in _SERVICE.items():
-        if matcher.search(query):
-            return key
+    if explicit:
+        return explicit
     if followup or referring:
         return _prior_category(history) or "all"
     return "all"
