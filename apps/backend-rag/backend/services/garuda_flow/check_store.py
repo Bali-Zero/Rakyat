@@ -127,6 +127,8 @@ class PostgresCheckStore:
     """Real ``CheckStore`` over ``garuda_voa_check_results``."""
 
     def __init__(self, pool: asyncpg.Pool, *, environment: str) -> None:
+        if environment not in retention._ENVIRONMENTS:
+            raise ValueError("environment must be TEST, STAGING, or PRODUCTION")
         self._pool = pool
         self._environment = environment
 

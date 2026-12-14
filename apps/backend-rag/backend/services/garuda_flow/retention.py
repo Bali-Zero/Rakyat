@@ -15,6 +15,7 @@ today. This module is the primitive L2/L7 build against once they land.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,6 +25,22 @@ import asyncpg
 _REQUESTED_BY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
 _HASH_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _ENVIRONMENTS = frozenset({"TEST", "STAGING", "PRODUCTION"})
+
+
+def garuda_environment_from_env() -> str:
+    """``GARUDA_ENVIRONMENT`` as the domain string, or ValueError if it is not one.
+
+    Unset or blank means ``PRODUCTION``. The value is never upper-cased or
+    otherwise corrected: it is stored verbatim in an ``environment`` column
+    whose CHECK admits exactly ``_ENVIRONMENTS``, so a near miss must stop the
+    wiring (which then leaves the store unwired and fails closed) instead of
+    booting and failing at the first customer request.
+    """
+
+    value = os.environ.get("GARUDA_ENVIRONMENT", "PRODUCTION").strip() or "PRODUCTION"
+    if value not in _ENVIRONMENTS:
+        raise ValueError("GARUDA_ENVIRONMENT must be exactly one of PRODUCTION, STAGING, TEST")
+    return value
 
 
 @dataclass(frozen=True, slots=True)

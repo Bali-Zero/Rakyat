@@ -1107,6 +1107,7 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
     # all — never a partial/broken auth path served to traffic.
     if db_pool is not None:
         try:
+            from backend.services.garuda_flow.retention import garuda_environment_from_env
             from backend.services.garuda_portal.magic_link_store import PostgresMagicLinkStore
 
             # Same env-var-with-default convention as `visa_engine.evaluate_
@@ -1114,9 +1115,7 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
             # (TEST/STAGING/PRODUCTION, migration 285's CHECK constraint),
             # distinct from `settings.environment` ("production"/"staging"/
             # "development"), never derived from it by string-casing alone.
-            garuda_environment = (
-                os.environ.get("GARUDA_ENVIRONMENT", "PRODUCTION").strip() or "PRODUCTION"
-            )
+            garuda_environment = garuda_environment_from_env()
             garuda_magic_link_store = PostgresMagicLinkStore(
                 db_pool, environment=garuda_environment
             )
@@ -1215,15 +1214,14 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
     if db_pool is not None:
         try:
             from backend.services.garuda_flow.check_store import PostgresCheckStore
+            from backend.services.garuda_flow.retention import garuda_environment_from_env
 
             # Read independently rather than reusing 5.5's local
             # `garuda_environment` -- that name only exists if 5.5's own
             # try block ran far enough to set it, and this block must not
             # silently no-op just because a DIFFERENT domain's wiring
             # (magic-link) failed first.
-            garuda_environment_for_check_store = (
-                os.environ.get("GARUDA_ENVIRONMENT", "PRODUCTION").strip() or "PRODUCTION"
-            )
+            garuda_environment_for_check_store = garuda_environment_from_env()
             app.state.garuda_check_store = PostgresCheckStore(
                 db_pool, environment=garuda_environment_for_check_store
             )
@@ -1334,6 +1332,7 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
         try:
             import httpx as _garuda_httpx
 
+            from backend.services.garuda_flow.retention import garuda_environment_from_env
             from backend.services.garuda_orders.eligibility_lookup import (
                 PostgresEligibilityCheckLookup,
             )
@@ -1376,9 +1375,7 @@ async def initialize_garuda_services(app: FastAPI, db_pool) -> None:
                 )
             garuda_payment_provider = garuda_payment_providers[garuda_payment_provider_name]
             garuda_eligibility_lookup = PostgresEligibilityCheckLookup(db_pool)
-            garuda_environment_for_orders = (
-                os.environ.get("GARUDA_ENVIRONMENT", "PRODUCTION").strip() or "PRODUCTION"
-            )
+            garuda_environment_for_orders = garuda_environment_from_env()
             app.state.garuda_payment_http_client = garuda_payment_http_client
             app.state.garuda_payment_provider = garuda_payment_provider
             app.state.garuda_payment_providers = garuda_payment_providers
