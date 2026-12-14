@@ -710,6 +710,59 @@ class TestUpdateClientProfile:
         assert result["success"] is True
 
     @pytest.mark.asyncio
+    async def test_update_dates_bind_date_objects(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_enhanced import ClientProfileUpdate, update_client_profile
+
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch("backend.app.routers.crm_enhanced.invalidate_cache", new=AsyncMock()),
+        ):
+            data = ClientProfileUpdate(
+                date_of_birth="1990-05-01",
+                passport_expiry="2030-05-01",
+            )
+            result = await update_client_profile(
+                client_id=42, data=data, pool=mock_db_pool, current_user=admin_user
+            )
+
+        assert result["success"] is True
+        mock_db_conn.execute.assert_awaited_once()
+        sql, *params = mock_db_conn.execute.await_args.args
+        assert "date_of_birth = $1" in sql
+        assert "passport_expiry = $2" in sql
+        assert params == [date(1990, 5, 1), date(2030, 5, 1), 42]
+        assert all(type(value) is date for value in params[:2])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("field", ["date_of_birth", "passport_expiry"])
+    async def test_update_invalid_date_rejected_without_update(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, field: str
+    ) -> None:
+        from fastapi import HTTPException
+
+        from backend.app.routers.crm_enhanced import ClientProfileUpdate, update_client_profile
+
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch("backend.app.routers.crm_enhanced.invalidate_cache", new=AsyncMock()),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            await update_client_profile(
+                client_id=42,
+                data=ClientProfileUpdate(**{field: "31/12/2030"}),
+                pool=mock_db_pool,
+                current_user=admin_user,
+            )
+
+        assert exc_info.value.status_code == 422
+        assert field in exc_info.value.detail
+        mock_db_conn.execute.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_update_no_fields(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
     ) -> None:

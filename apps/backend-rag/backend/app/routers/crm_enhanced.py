@@ -1383,13 +1383,22 @@ async def update_client_profile(
         param_num += 1
 
     if data.date_of_birth is not None:
+        try:
+            date_of_birth = datetime.strptime(data.date_of_birth, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="date_of_birth must be YYYY-MM-DD")
         update_fields.append(f"date_of_birth = ${param_num}")
-        values.append(data.date_of_birth)
+        values.append(date_of_birth)
         param_num += 1
 
     if data.passport_expiry is not None:
+        try:
+            passport_expiry = datetime.strptime(data.passport_expiry, "%Y-%m-%d").date()
+            validate_client_document_date(passport_expiry)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="passport_expiry must be YYYY-MM-DD")
         update_fields.append(f"passport_expiry = ${param_num}")
-        values.append(data.passport_expiry)
+        values.append(passport_expiry)
         param_num += 1
 
     if data.company_name is not None:
