@@ -20,6 +20,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import math
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -123,10 +124,12 @@ async def _run_one_pass(image_base64: str) -> OcrPassResult | None:
         resp.raise_for_status()
         content = resp.json()["message"]["content"]
         parsed = json.loads(content)
+        if not isinstance(parsed, dict):
+            raise ValueError("model reply is not a JSON object")
     except OcrEgressBlocked:
         logger.error("garuda_documents: OCR pass refused — non-loopback OLLAMA_URL (G-OCR-LOCAL)")
         return None
-    except (httpx.HTTPError, KeyError, ValueError) as exc:
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
         logger.warning("garuda_documents: OCR pass failed (%s)", type(exc).__name__)
         return None
 
@@ -136,15 +139,23 @@ async def _run_one_pass(image_base64: str) -> OcrPassResult | None:
         # A list, a string, or absent: no per-field ratings exist. NOT zeros —
         # see the field comment on OcrPassResult.
         raw_conf = {}
-    self_confidence = {
-        f.value: float(raw_conf[f.value]) if _is_number(raw_conf.get(f.value)) else None
-        for f in PassportReviewFieldName
-    }
+    self_confidence = {f.value: _as_rating(raw_conf.get(f.value)) for f in PassportReviewFieldName}
     return OcrPassResult(values=values, self_confidence=self_confidence)
 
 
 def _is_number(v: object) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _as_rating(v: object) -> float | None:
+    """A self-rating counts only if it is a finite number in [0, 1]; else unrated (None)."""
+    if not _is_number(v):
+        return None
+    try:
+        r = float(v)  # type: ignore[arg-type]  # huge ints raise OverflowError
+    except OverflowError:
+        return None
+    return r if math.isfinite(r) and 0.0 <= r <= 1.0 else None
 
 
 async def extract_passport_biodata_dual_pass(
