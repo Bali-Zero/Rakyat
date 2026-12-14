@@ -50,9 +50,10 @@ _PAID = (
     + f"""
 , opportunities AS (
  SELECT l.person,l.link,l.matched,
-   (SELECT min(i.paid_date) FROM invoices i JOIN practices p ON p.id=i.practice_id
-    WHERE i.client_id=l.person AND i.paid_date<$4
-      AND (p.payment_status='paid' OR coalesce(i.paid_amount_idr,0)>0)) AS first_paid
+   (SELECT min(i.paid_date) FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
+    JOIN reconciliation_log r ON r.practice_id=p.id
+    WHERE i.client_id=l.person AND i.paid_date<$4 AND r.confirmed_at<$7
+      AND {FULL} AND {STANDING}) AS first_paid
  FROM links l
 ), receipts AS (
  SELECT o.person,o.link,o.matched,
@@ -86,7 +87,8 @@ async def payments(conn: asyncpg.Connection, c: Cohort, w: Window, launch: date)
     result = Sample()
     stamps = []
     for base, lo, hi in ((False, w.start, w.until), (True, w.baseline, w.before_end)):
-        first = lo if base else datetime.combine(launch, time.min, tzinfo=BALI)
+        # Give the comparison the same pre-window time to accumulate open opportunities.
+        first = lo - (w.start - datetime.combine(launch, time.min, tzinfo=BALI))
         row = await conn.fetchrow(
             _PAID, c.article, c.journey, c.service, hi, first, lo, w.now, timeout=TIMEOUT
         )
@@ -109,15 +111,19 @@ async def payments(conn: asyncpg.Connection, c: Cohort, w: Window, launch: date)
 
 
 async def qualified(conn: asyncpg.Connection, c: Cohort, w: Window) -> dict[str, datetime]:
-    rows = await conn.fetch(
-        _LINKS + "SELECT link,touched FROM links LIMIT 5001",
-        c.article,
-        c.journey,
-        c.service,
-        w.until,
-        w.baseline,
-        timeout=TIMEOUT,
-    )
-    if len(rows) > LIMIT:
-        raise ValueError
-    return {row["link"]: row["touched"] for row in rows}
+    assert w.baseline and w.before_end
+    matched = {}
+    for lo, hi in ((w.baseline, w.before_end), (w.start, w.until)):
+        rows = await conn.fetch(
+            _LINKS + "SELECT link,touched FROM links LIMIT 5001",
+            c.article,
+            c.journey,
+            c.service,
+            hi,
+            lo,
+            timeout=TIMEOUT,
+        )
+        if len(rows) > LIMIT:
+            raise ValueError
+        matched.update({row["link"]: row["touched"] for row in rows})
+    return matched

@@ -123,5 +123,8 @@ class Window:
         def midnight(day: date) -> datetime:
             return datetime.combine(day, time.min, tzinfo=now.tzinfo)
 
+        if c.annual_end:
+            end = date.fromisoformat(c.annual_end)
+            start = end.replace(year=end.year - 1)
         base = midnight(date.fromisoformat(c.baseline)) if c.baseline else None
         return cls(midnight(start), midnight(end), now, base)

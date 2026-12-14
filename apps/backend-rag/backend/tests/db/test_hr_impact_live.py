@@ -749,3 +749,226 @@ async def test_pending_event_cannot_also_count_in_another_open_month(live_db, mo
             assert result["provisional"] is None
             assert item(result, key)["reading"]["status"] == "overlap"
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_quiet_complete_register_can_be_reviewed_at_close(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL}, GOALS) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await practice(db, 2, STAMP)
+        await upload(db, 2, STAMP)
+        clock[0] = CLOSE + timedelta(days=15)
+        owner(user)
+        data = await read(http)
+        assert item(data, "usage")["reading"]["status"] == "ready"
+        assert data["provisional"] == 35
+        await post(http, decision(data, "verify", "usage"))
+        assert (await read(http))["amount"] == 35
+
+
+@pytest.mark.asyncio
+async def test_integrity_minimum_counts_checks_separately_from_faults(live_db, monkeypatch):
+    db = live_db
+    config = {**study(baseline=BASE), "minimum": 3}
+    async with clients(db, monkeypatch, {"integrity": config}) as (http, user, clock):
+        who = await impact.viewer(user, db)
+        events = [observation(i, PRE, recurrence=i < 2) for i in range(3)]
+        events += [observation(i, STAMP, recurrence=False) for i in range(3, 6)]
+        await feeds.publish(db, who, MONTH, "integrity", STAMP, 6, events)
+        data = await read(http)
+        assert item(data, "integrity")["reading"]["status"] == "ready"
+        assert data["provisional"] == 28
+
+
+async def another_invoice(db, when):
+    await db.execute(
+        "INSERT INTO invoices(id,practice_id,client_id,paid_date,created_at) VALUES(99,1,1,$1,$1)",
+        when,
+    )
+    await db.execute(
+        """INSERT INTO reconciliation_log(invoice_ids,practice_id,confirmed_at)
+                         VALUES ('[99]',1,$1)""",
+        when,
+    )
+
+
+@pytest.mark.asyncio
+async def test_first_standing_invoice_after_reversal(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        await matched(db, 1, STAMP)
+        clock[0] = STAMP + timedelta(hours=3)
+        await receipt(db, 1, STAMP)
+        await reverse(db, 1, STAMP + timedelta(hours=1))
+        assert item(await read(http), "paid")["observed"] == 0
+        await another_invoice(db, STAMP + timedelta(hours=2))
+        assert item(await read(http), "paid")["observed"] == 1
+
+
+@pytest.mark.asyncio
+async def test_one_case_in_two_open_months_counts_first_payment_once(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        monkeypatch.setenv(
+            "KITA_IMPACT_COHORTS",
+            json.dumps(
+                {
+                    MONTH: {"stalls": STALL},
+                    "2027-02": {"stalls": study("SECONDCASE1", service=SERVICE)},
+                }
+            ),
+        )
+        clock[0] = CLOSE + timedelta(days=2)
+        first = CLOSE - timedelta(days=1)
+        await practice(db, 1, first)
+        await receipt(db, 1, first, first)
+        await another_invoice(db, CLOSE)
+        assert (await read(http))["provisional"] == 35
+        assert (await read(http, "2027-02"))["provisional"] is None
+
+
+@pytest.mark.asyncio
+async def test_same_lag_same_baseline_and_current_payment_rate(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        month = "2027-02"
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({month: {"paid": BUYERS}}))
+        clock[0] = datetime(2027, 3, 1, tzinfo=BALI)
+        for i, (intro, lag) in enumerate(((PRE, 1), (STAMP, 25), (CLOSE, 1)), 1):
+            await matched(db, i, intro)
+            await receipt(db, i, intro + timedelta(days=lag))
+        # Same lookback for the prior and current comparison. A lead from the
+        # month before the baseline is equally eligible when it converts.
+        last = PRE - timedelta(days=31)
+        await matched(db, 4, last)
+        await receipt(db, 4, last + timedelta(days=25))
+        result = item(await read(http, month), "paid")
+        assert result["values"]["n"] == result["values"]["base_n"] == 2
+        assert result["values"]["before"] == result["observed"] == 2
+
+
+@pytest.mark.asyncio
+async def test_late_baseline_conversion_cannot_change_frozen_exposure_census(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"leads": LEADS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 1, PRE)
+        await db.execute("UPDATE funnel_attributions SET converted_at=$1", STAMP)
+        who = await impact.viewer(user, db)
+        events = [
+            observation(i, PRE if i <= 2 else STAMP, control=i % 2 == 0, handoff=None)
+            for i in range(1, 5)
+        ]
+        await feeds.publish(db, who, MONTH, "leads", STAMP, 4, events)
+        assert item(await read(http), "leads")["reading"]["status"] == "ready"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["dispute", "reject"])
+async def test_contested_overlap_does_not_steal_the_legitimate_benefit(
+    live_db, monkeypatch, action
+):
+    db = live_db
+    async with clients(
+        db, monkeypatch, {"initiative": study(), "reporting": study("SOURCERPT01")}
+    ) as (http, user, clock):
+        who = await impact.viewer(user, db)
+        clock[0] = CLOSE
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "initiative",
+            CLOSE,
+            1,
+            [observation(1, STAMP, self_initiated=True, used=True, benefited=True)],
+        )
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "reporting",
+            CLOSE,
+            1,
+            [observation(1, STAMP, accurate=True, approved=True)],
+        )
+        if action == "reject":
+            owner(user)
+        first = await read(http)
+        assert first["provisional"] is None
+        await post(http, decision(first, action, "reporting"))
+        assert (await read(http))["provisional"] is None
+        clock[0] += timedelta(minutes=1)
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "reporting",
+            clock[0],
+            1,
+            [observation(2, STAMP, accurate=True, approved=True)],
+        )
+        owner(user)
+        fixed = await read(http)
+        assert item(fixed, "initiative")["reading"]["status"] == "ready"
+        await post(http, decision(fixed, "verify", "initiative"))
+        assert (await read(http))["amount"] == 70
+
+
+@pytest.mark.asyncio
+async def test_prior_start_cannot_hide_missing_post_payment_start(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await receipt(db, 1, STAMP, STAMP - timedelta(hours=1))
+        clock[0] = STAMP + timedelta(hours=26)
+        assert item(await read(http), "stalls")["reading"]["status"] == "cause"
+
+
+@pytest.mark.asyncio
+async def test_full_annual_record_closes_at_its_own_boundary(live_db, monkeypatch):
+    db = live_db
+    config = {"innovation": study(annual_end="2027-01-21")}
+    async with clients(db, monkeypatch, config) as (http, user, clock):
+        clock[0] = CLOSE
+        who = await impact.viewer(user, db)
+        annual_close = datetime(2027, 1, 21, tzinfo=BALI)
+        events = [
+            observation(i, STAMP, kind=k, idr=v)
+            for i, k, v in [(1, "gross", 18000), (2, "upkeep", 1), (3, "delivery", 4)]
+        ]
+        await feeds.publish(db, who, MONTH, "innovation", annual_close, 3, events)
+        data = await read(http)
+        assert data["award"]["reading"]["status"] == "ready"
+        assert data["provisional"] is None and data["award"]["provisional"] > 0
+        assert data["award"]["reading"]["period"][1] == annual_close.isoformat()
+
+
+@pytest.mark.asyncio
+async def test_unrelated_missing_table_does_not_hide_real_context(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"initiative": study()}) as (http, user, clock):
+        await timing(live_db, STAMP - timedelta(hours=1), 50)
+        result = await read(http)
+        assert item(result, "speed")["related"] == "Workflow timings"
+        assert item(result, "paid")["related"] is None
+        assert result["provisional"] is None
+
+
+@pytest.mark.asyncio
+async def test_quiet_engine_needs_an_independent_sign_of_recording(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        await timing(live_db, PRE, 130)
+        await timing(live_db, STAMP, 90)
+        clock[0] = CLOSE + timedelta(hours=1)
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(live_db, CLOSE, 180)
+        result = await read(http)
+        assert item(result, "speed")["values"]["n"] == 1
+        assert result["provisional"] == 35

@@ -241,11 +241,8 @@ async def collect(
     if s.issue:
         return s
     lo, hi = w.start, w.until
-    if c.annual_end:
-        hi = datetime.combine(date.fromisoformat(c.annual_end), time.min, tzinfo=BALI)
-        if w.now < hi or not s.through or s.through < hi:
-            return Sample(issue="incomplete")
-        lo = hi.replace(year=hi.year - 1)
+    if c.annual_end and (w.now < w.end or not s.through or s.through < w.end):
+        return Sample(issue="incomplete")
     before, after = [], []
     for event in events:
         at = datetime.fromisoformat(event["at"])
@@ -256,6 +253,7 @@ async def collect(
             before.append(event["data"])
         else:
             return Sample(issue="incomplete")
+    s.baseline_count = len(before)
     if not after or (w.baseline and not before):
         s.issue = "empty" if not after else "baseline"
         return s
@@ -273,13 +271,7 @@ async def collect(
             ):
                 return Sample(issue="attribution")
             used.add(link)
-        required = {
-            link
-            for link, touched in matched.items()
-            if w.start <= touched < w.until
-            or (w.baseline and w.before_end and w.baseline <= touched < w.before_end)
-        }
-        if used != required:
+        if used != matched.keys():
             return Sample(issue="attribution")
         facts = {}
         for control, prefix in ((True, "control_"), (False, "")):

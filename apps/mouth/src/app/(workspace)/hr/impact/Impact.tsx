@@ -450,7 +450,13 @@ export function Impact({
         {data.groups.map((g) => {
           const Icon = icons[g.name] ?? Lightbulb;
           const pending = g.items.filter((i) =>
-            ["pending", "disputed"].includes(i.state),
+            [
+              "pending",
+              "disputed",
+              "changed",
+              "observed",
+              "unavailable",
+            ].includes(i.state),
           ).length;
           const guide = g.items.find(
             (i) => i.reading && i.state === "observed" && nextStep(i),

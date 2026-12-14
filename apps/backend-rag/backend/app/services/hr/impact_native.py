@@ -21,6 +21,7 @@ class Sample:
     latest: datetime | None = None
     counted: int = 0
     expected: int = 0
+    baseline_count: int = 0
     fingerprint: str = ""
     benefits: list[str] = field(default_factory=list)
     issue: str = ""
@@ -159,15 +160,20 @@ WITH cases AS (
              ELSE i.paid_date END AS paid,
         i.paid_date AT TIME ZONE 'UTC' = date_trunc('day',i.paid_date AT TIME ZONE 'UTC') AS day_only,
         (SELECT min(r.confirmed_at) FROM reconciliation_log r
-         WHERE r.practice_id=p.id AND {STANDING}) AS confirmed,
-        (SELECT min(changed_at) FROM practice_status_log h
-         WHERE h.practice_id=p.id AND new_status='on_process' AND h.changed_at<=$3) AS started
+         WHERE r.practice_id=p.id AND {STANDING}) AS confirmed
  FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
  JOIN practice_types t ON t.id=p.practice_type_id AND t.code=$4
  JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL
  WHERE {FULL} AND i.paid_date >= $1::timestamptz AND i.paid_date<$2::timestamptz + interval '1 day'
+   AND NOT EXISTS (
+       SELECT FROM invoices i JOIN reconciliation_log r ON r.practice_id=i.practice_id
+        WHERE i.practice_id=p.id AND i.client_id=p.client_id AND i.paid_date<$1
+          AND r.confirmed_at<=$3 AND {FULL} AND {STANDING})
 ), eligible AS (
- SELECT *,CASE WHEN day_only THEN least(confirmed,paid + interval '1 day') ELSE paid END AS latest_paid
+ SELECT *,CASE WHEN day_only THEN least(confirmed,paid + interval '1 day') ELSE paid END AS latest_paid,
+        (SELECT min(changed_at) FROM practice_status_log h
+         WHERE h.practice_id=cases.id AND new_status='on_process'
+           AND h.changed_at>=paid AND h.changed_at<=$3) AS started
  FROM cases WHERE paid >= $1 AND paid<$2
  LIMIT 5001
 )
@@ -205,7 +211,7 @@ async def stalls(conn: asyncpg.Connection, c: Cohort, w: Window) -> Sample:
         s.latest = max(s.latest or paid, confirmed, started or paid)
         if (w.now - end).total_seconds() < 86400:
             s.issue = s.issue or "maturing"
-        elif started is None or (started - paid).total_seconds() > 86400:
+        elif started is None or started < end or (started - paid).total_seconds() > 86400:
             s.issue = s.issue or "cause"
             s.unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), started or paid)
         else:
@@ -214,3 +220,23 @@ async def stalls(conn: asyncpg.Connection, c: Cohort, w: Window) -> Sample:
     if s.counted:
         s.facts = {"n": s.counted, "late": 0}
     return s
+
+
+async def coverage(
+    conn: asyncpg.Connection, key: str, c: Cohort, w: Window, sample: Sample
+) -> None:
+    """A complete register read covers a closed period even when the last days were quiet."""
+    if sample.issue or sample.through or not sample.latest or w.now < w.end:
+        return
+    if key == "speed" and w.end - sample.latest > timedelta(hours=c.max_age_hours):
+        # Unlike operational registers, a timing producer can have stopped reporting.
+        if not await conn.fetchval(
+            "SELECT EXISTS (SELECT FROM workflow_analytics WHERE source=$1 "
+            "AND timestamp>=$2 AND timestamp<=$3 AND execution_time_ms>0)",
+            c.engine,
+            w.end,
+            w.now,
+            timeout=TIMEOUT,
+        ):
+            return
+    sample.through = w.end

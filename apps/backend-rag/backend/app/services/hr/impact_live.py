@@ -64,10 +64,7 @@ def assess(
         return "empty"
     if sample.counted != sample.expected:
         return "incomplete"
-    if (
-        key in BASELINE
-        and sample.facts.get("base_n", sample.facts.get("incidents", 0)) < study.minimum
-    ):
+    if key in BASELINE and sample.facts.get("base_n", sample.baseline_count) < study.minimum:
         return "baseline"
     if sample.facts.get("n", sample.counted) < study.minimum:
         return "incomplete"
@@ -135,9 +132,12 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
 async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[date, str]]:
     # The first reservation survives corrections, disputes and rejections. A later
     # duplicate review cannot take away a benefit already held by another measure.
+    # Overlap snapshots describe a collision and never establish ownership.
     rows = await conn.fetch(
         """
-        SELECT period,metric,benefit_hashes,facts->'snapshot'->>'refs' AS extras
+        SELECT period,metric,benefit_hashes,
+               CASE WHEN facts->'snapshot'->>'status' <> 'overlap'
+                    THEN facts->'snapshot'->>'refs' END AS extras
           FROM hr_impact_proofs WHERE metric<>'' ORDER BY occurred_at,period,revision
         """,
         timeout=2,
@@ -187,6 +187,8 @@ async def measure(
                         sample = await impact_observations.collect(
                             conn, who, month, key, study, window
                         )
+                    if key in NATIVE:
+                        await impact_native.coverage(conn, key, study, window, sample)
         except (
             asyncpg.PostgresError,
             TimeoutError,
@@ -296,23 +298,22 @@ _RELATED = {
 async def availability(
     conn: asyncpg.Connection, start: date, end: date, now: datetime, keys: set[str]
 ) -> dict[str, str]:
-    # No identifiers or counts. A single bounded query, with only fixed schema names.
-    queries = [
-        f"SELECT '{metric}' AS metric WHERE EXISTS (SELECT FROM {table} "
-        f"WHERE {col}>=$1 AND {col}<$2)"
-        for metric, (table, col, _) in _RELATED.items()
-        if metric in keys
-    ]
-    if not queries:
-        return {}
-    try:
-        async with conn.transaction():
-            rows = await conn.fetch(
-                " UNION ALL ".join(queries),
-                datetime.combine(start, datetime.min.time(), tzinfo=impact.BALI),
-                min(now, datetime.combine(end, datetime.min.time(), tzinfo=impact.BALI)),
-                timeout=1,
-            )
-            return {r["metric"]: _RELATED[r["metric"]][2] for r in rows}
-    except (asyncpg.PostgresError, TimeoutError):
-        return {}
+    # Independent hints. A missing source must not hide the others.
+    lo = datetime.combine(start, datetime.min.time(), tzinfo=impact.BALI)
+    hi = min(now, datetime.combine(end, datetime.min.time(), tzinfo=impact.BALI))
+    result = {}
+    for metric, (table, col, label) in _RELATED.items():
+        if metric not in keys:
+            continue
+        try:
+            async with conn.transaction():
+                if await conn.fetchval(
+                    f"SELECT EXISTS (SELECT FROM {table} WHERE {col}>=$1 AND {col}<$2)",
+                    lo,
+                    hi,
+                    timeout=0.2,
+                ):
+                    result[metric] = label
+        except (asyncpg.PostgresError, TimeoutError):
+            continue
+    return result

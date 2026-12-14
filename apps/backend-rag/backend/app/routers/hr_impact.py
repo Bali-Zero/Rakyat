@@ -57,15 +57,15 @@ async def statement(
     who: impact.Viewer = Depends(audience),
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> JSONResponse:
-    now = impact.today()
-    if month == "current":
-        month = who.months(now)[-1]
-    begin, end = who.interval(month, now)
     try:
         async with pool.acquire() as conn:
             async with conn.transaction(isolation="repeatable_read", readonly=True):
-                rows = await impact_records.history(conn, who, month)
                 checked = impact.now_bali()
+                now = checked.date()
+                if month == "current":
+                    month = who.months(now)[-1]
+                begin, end = who.interval(month, now)
+                rows = await impact_records.history(conn, who, month)
                 signed = bool(rows and rows[-1]["action"] == "sign")
                 readings = {} if signed else await impact_live.measure(conn, who, month, checked)
                 related = (

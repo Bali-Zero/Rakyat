@@ -222,7 +222,12 @@ async def append(
         # This deployment has one private pair. A per-month lock would let an award race a claim.
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('hr_impact_proofs'))")
         rows = await history(conn, who, month)
-        readings = await impact_live.measure(conn, who, month, impact.now_bali())
+        if rows and rows[-1]["action"] == "sign":
+            raise fail(409, "This month has been signed.")
+        checked = impact.now_bali()
+        if who.cohorts.get(month) and checked.date() != now:
+            raise fail(409, "The date changed. Reload this statement.")
+        readings = await impact_live.measure(conn, who, month, checked)
         value = event(body, who, month, stop <= now, rows, readings)
         if body.action in {"submit", "dispute", "verify"} and body.metric not in readings:
             held = await impact_live.reserved(conn, who)

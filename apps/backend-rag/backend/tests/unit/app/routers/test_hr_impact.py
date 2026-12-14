@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -300,7 +300,9 @@ async def test_private_http_routes(monkeypatch):
     from backend.app.dependencies import get_current_user, get_database_pool
 
     monkeypatch.setattr(impact, "OWNER_EMAILS", {"owner@example.test"})
-    monkeypatch.setattr(impact, "today", lambda: OPEN)
+    monkeypatch.setattr(
+        impact, "now_bali", lambda: datetime.combine(OPEN, time.min, tzinfo=impact.BALI)
+    )
     monkeypatch.setenv("KITA_IMPACT_PAIR", "a,b")
     monkeypatch.setenv("KITA_IMPACT_UNIT_IDR", "7")
     monkeypatch.setenv("KITA_IMPACT_START", MEMBER.launch.isoformat())
