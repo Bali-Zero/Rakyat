@@ -1036,9 +1036,30 @@ class GarudaOrderRepository:
                 return "OP-09"
 
             order = await conn.fetchrow(
-                "SELECT order_id, state FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
+                "SELECT order_id, state, late_case_open, late_case_resolution, late_case_charge_id "
+                "FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
                 event.provider_session_id,
             )
+            if (
+                order is not None
+                and order["late_case_open"] is False
+                and order["late_case_resolution"] == "refunded_in_full"
+                and order["late_case_charge_id"] is not None
+                and event.provider_charge_id == order["late_case_charge_id"]
+            ):
+                # The provider confirming the refund staff already issued:
+                # `resolve_late_order(refunded_in_full)` called the provider on
+                # this very late charge and closed the case. Not a surprise, so
+                # no quarantine and no page -- no state change, no journal event,
+                # no outbox row; the inbox row commits as OP-09. A NULL
+                # `late_case_charge_id` never equals, so OP-08 cases stay as is.
+                await conn.execute(
+                    "UPDATE garuda_payment_inbox SET order_id = $2, transition_id = 'OP-09', outcome = 'committed', processed_at = statement_timestamp() WHERE provider = $3 AND provider_event_id = $1",
+                    event.provider_event_id,
+                    order["order_id"],
+                    pname,
+                )
+                return "OP-09"
             if order is None or order["state"] not in (
                 OrderState.AWAITING_PAYMENT.value,
                 OrderState.PAID.value,

@@ -1,0 +1,198 @@
+"""A refund staff issued on a late case is not a surprise when the provider confirms it.
+
+`resolve_late_order(refunded_in_full)` calls the provider refund on the late charge,
+closes the case and (for a live order) moves it to `refunded`. The provider then posts
+its own refund notification for that very charge. `handle_refund_event` used to admit
+only `awaiting_payment`/`paid`, so the confirmation of a refund WE initiated went to
+quarantine as `unexpected_state` (OP-F03) and the quarantine alarm paged staff for it.
+
+The notification is now recognised by entity, not by state: a closed case, resolved
+`refunded_in_full`, whose recorded late charge id is the notification's charge id.
+Everything else keeps its old outcome (the negatives below), real Postgres throughout.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+asyncpg = pytest.importorskip("asyncpg")
+
+from backend.services.garuda_orders.idempotency import (  # noqa: E402
+    canonical_payload_sha256,
+    scoped_key_sha256,
+)
+from backend.services.payments.port import NormalizedRefundEvent  # noqa: E402
+from backend.tests.services.garuda_orders.test_repository_integration import (  # noqa: E402,F401
+    _applicant,
+    pool,
+    repository,
+)
+
+_RUN = uuid.uuid4().hex[:10]
+LATE_CHARGE = f"charge-late-{_RUN}"
+OTHER_CHARGE = f"charge-other-{_RUN}"
+
+
+async def _order_with_late_case(pool, repository, *, tag: str, state: str) -> tuple[str, str]:
+    result_id = f"result-{tag}-{_RUN}"
+    body, _ = await repository.create_order_and_checkout(
+        result_id=result_id,
+        applicant=_applicant(),
+        review_confirmed=True,
+        idempotency_key_sha256=scoped_key_sha256(
+            actor=f"actor-{tag}", operation="createOrderFromCheck", raw_key=f"idem-{tag}-{_RUN}"
+        ),
+        canonical_payload_sha256=canonical_payload_sha256({"result_id": result_id}),
+    )
+    order_id = body["order_id"]
+    await pool.execute(
+        "UPDATE garuda_orders SET state = $2, late_case_open = TRUE, late_case_charge_id = $3 "
+        "WHERE order_id = $1",
+        order_id,
+        state,
+        LATE_CHARGE,
+    )
+    return order_id, f"sess-{order_id}"
+
+
+async def _resolve(repository, order_id: str, tag: str) -> None:
+    await repository.resolve_late_order(
+        order_id=order_id,
+        resolution="refunded_in_full",
+        staff_reference=f"case-{tag}",
+        idempotency_key_sha256=scoped_key_sha256(
+            actor="staff-8", operation="resolveLateOrder", raw_key=f"resolve-{tag}-{_RUN}"
+        ),
+        canonical_payload_sha256=canonical_payload_sha256(
+            {"order_id": order_id, "resolution": "refunded_in_full"}
+        ),
+    )
+
+
+def _refund(
+    session: str, *, charge: str = LATE_CHARGE, event: str = "evt-1"
+) -> NormalizedRefundEvent:
+    return NormalizedRefundEvent(
+        provider_event_id=f"{event}-{_RUN}",
+        provider_refund_id=f"refund-{event}-{_RUN}",
+        provider_charge_id=charge,
+        provider_session_id=session,
+    )
+
+
+async def _handle(repository, event: NormalizedRefundEvent) -> str:
+    return await repository.handle_refund_event(
+        event, canonical_payload_sha256=canonical_payload_sha256({"e": event.provider_event_id})
+    )
+
+
+async def _counts(pool, order_id: str) -> tuple[int, int]:
+    journal = await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1", order_id
+    )
+    outbox = await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_outbox WHERE order_id = $1", order_id
+    )
+    return journal, outbox
+
+
+async def _inbox(pool) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        "SELECT outcome, quarantine_reason, order_id, transition_id, processed_at "
+        "FROM garuda_payment_inbox"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_confirmation_of_a_refund_staff_issued_on_a_live_order_is_op_09(pool, repository):
+    order_id, session = await _order_with_late_case(
+        pool, repository, tag="live", state="awaiting_payment"
+    )
+    await _resolve(repository, order_id, "live")
+    assert repository._provider.refund_calls == [LATE_CHARGE]
+    before = await _counts(pool, order_id)
+
+    assert await _handle(repository, _refund(session)) == "OP-09"
+
+    rows = await _inbox(pool)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "committed"
+    assert rows[0]["transition_id"] == "OP-09"
+    assert rows[0]["order_id"] == order_id
+    assert rows[0]["quarantine_reason"] is None
+    assert rows[0]["processed_at"] is not None
+    assert await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id) == (
+        "refunded"
+    )
+    assert await _counts(pool, order_id) == before
+
+
+@pytest.mark.asyncio
+async def test_the_confirmation_on_an_expired_order_is_op_09_and_the_state_stays(pool, repository):
+    order_id, session = await _order_with_late_case(pool, repository, tag="exp", state="expired")
+    await _resolve(repository, order_id, "exp")
+    before = await _counts(pool, order_id)
+
+    assert await _handle(repository, _refund(session)) == "OP-09"
+
+    rows = await _inbox(pool)
+    assert [(r["outcome"], r["transition_id"], r["order_id"]) for r in rows] == [
+        ("committed", "OP-09", order_id)
+    ]
+    assert await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id) == (
+        "expired"
+    )
+    assert await _counts(pool, order_id) == before
+
+
+@pytest.mark.asyncio
+async def test_a_redelivery_of_the_same_notification_is_op_09_from_the_inbox_conflict(
+    pool, repository
+):
+    order_id, session = await _order_with_late_case(pool, repository, tag="dup", state="expired")
+    await _resolve(repository, order_id, "dup")
+    event = _refund(session)
+    assert await _handle(repository, event) == "OP-09"
+    assert await _handle(repository, event) == "OP-09"
+    rows = await _inbox(pool)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "committed"
+
+
+async def _assert_quarantined(pool, order_id: str) -> None:
+    rows = await _inbox(pool)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "quarantined"
+    assert rows[0]["quarantine_reason"] == "unexpected_state"
+    assert rows[0]["order_id"] == order_id
+
+
+@pytest.mark.asyncio
+async def test_a_refund_for_a_different_charge_on_the_closed_case_is_still_quarantined(
+    pool, repository
+):
+    order_id, session = await _order_with_late_case(pool, repository, tag="other", state="expired")
+    await _resolve(repository, order_id, "other")
+    assert await _handle(repository, _refund(session, charge=OTHER_CHARGE)) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
+
+
+@pytest.mark.asyncio
+async def test_a_case_resolved_honoured_is_still_quarantined(pool, repository):
+    order_id, session = await _order_with_late_case(pool, repository, tag="hon", state="expired")
+    await pool.execute(
+        "UPDATE garuda_orders SET late_case_open = FALSE, late_case_resolution = 'honoured' "
+        "WHERE order_id = $1",
+        order_id,
+    )
+    assert await _handle(repository, _refund(session)) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
+
+
+@pytest.mark.asyncio
+async def test_a_case_still_open_is_still_quarantined(pool, repository):
+    order_id, session = await _order_with_late_case(pool, repository, tag="open", state="expired")
+    assert await _handle(repository, _refund(session)) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
