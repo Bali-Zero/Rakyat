@@ -25,6 +25,7 @@ import {
 } from "./accountingMessages";
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
+import { TRANSFER_LIST_LIMIT } from "./listLimits";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
 const WRAP = "min-w-0 [overflow-wrap:anywhere]";
@@ -118,6 +119,8 @@ export function AgentChannelView({
   const { error, success } = useToast();
   const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
+  // The answer came back full: older set-aside transfers were not sent.
+  const [rowsCut, setRowsCut] = useState(false);
   const [rowsStatus, setRowsStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
   );
@@ -135,9 +138,11 @@ export function AgentChannelView({
       const res = await accountingApi.getBankTransactions({
         reconciledStatus: "set_aside",
         period,
+        limit: TRANSFER_LIST_LIMIT,
       });
       if (loadReq.current !== token) return;
       setRows([...res].sort((a, b) => b.id - a.id));
+      setRowsCut(res.length >= TRANSFER_LIST_LIMIT);
       setRowsStatus("ok");
       setRowsSeen(true);
     } catch (err) {
@@ -280,6 +285,11 @@ export function AgentChannelView({
               </div>
             ))}
           </div>
+        )}
+        {rowsCut && (
+          <p data-testid="set-aside-cut" className="mt-2 text-sm text-[var(--cc-tx-2)]">
+            {`Showing the newest ${TRANSFER_LIST_LIMIT}. Older transfers set aside may not be listed here.`}
+          </p>
         )}
       </>
     );

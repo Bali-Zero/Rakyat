@@ -171,7 +171,7 @@ describe("AgentChannelView", () => {
     show();
     expect(await screen.findByText("ROW ASIDE ONE")).toBeInTheDocument();
     expect(screen.getAllByTestId("set-aside-reason")[0]).toHaveTextContent("Reason: Client of AGENT");
-    expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: undefined });
+    expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: undefined, limit: 1000 });
   });
 
   it("Put back reopens the transfer, the row leaves and the page refreshes the figures", async () => {
@@ -354,5 +354,25 @@ describe("AgentChannelView", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("ROW SINCE")).toBeNull();
     expect(screen.getByText("ROW OCTOBER")).toBeInTheDocument();
+  });
+});
+
+describe("AgentChannelView, a set-aside list cut at the server limit", () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => aside(100 + i, `ROW ${i}`));
+
+  it("a full answer says so under the list", async () => {
+    api.getBankTransactions.mockResolvedValue(many(1000));
+    show();
+    expect(await screen.findByTestId("set-aside-cut")).toHaveTextContent(
+      "Showing the newest 1000. Older transfers set aside may not be listed here.",
+    );
+  });
+
+  it("an answer one row short of full says nothing", async () => {
+    api.getBankTransactions.mockResolvedValue(many(999));
+    show();
+    await screen.findByTestId("linked-row-100");
+    expect(screen.queryByTestId("set-aside-cut")).toBeNull();
   });
 });
