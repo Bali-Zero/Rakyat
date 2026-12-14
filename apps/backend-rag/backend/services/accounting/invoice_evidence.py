@@ -89,11 +89,14 @@ async def invoice_evidence(conn: asyncpg.Connection, invoice_id: int) -> dict[st
     }
 
 
-async def paid_invoice_review(conn: asyncpg.Connection) -> list[dict[str, Any]]:
-    """Cases at the invoice step with a paid marker but no amount or paid date.
+async def paid_invoice_review(
+    conn: asyncpg.Connection, *, in_process: bool = False
+) -> list[dict[str, Any]]:
+    """Cases marked paid with no amount or paid date, across dates and issuers.
 
-    Across all dates and issuers. Attached evidence and sent emails help an
-    accountant investigate. Neither resolves the discrepancy or proves a debt.
+    At the invoice step, show all such cases. Once work has started, require
+    a sent notice after first issue and exclude any recorded payment evidence.
+    Neither a notice nor a missing record establishes a payment or a debt.
     """
     rows = await conn.fetch(
         """
@@ -102,24 +105,42 @@ async def paid_invoice_review(conn: asyncpg.Connection) -> list[dict[str, Any]]:
                i.amount_idr::bigint AS gross,
                (n.client_sent AT TIME ZONE 'Asia/Makassar')::date AS client_notice,
                (n.team_sent AT TIME ZONE 'Asia/Makassar')::date AS team_notice,
-               EXISTS (SELECT 1 FROM payment_proofs q WHERE q.link_invoice_id=i.id) AS has_proof,
-               EXISTS (SELECT 1 FROM bank_transactions b WHERE b.direction='credit'
-                       AND (b.matched_invoice_id=i.id OR b.matched_practice_id=p.id)) AS has_credit,
-               EXISTS (SELECT 1 FROM weekly_cashout w WHERE w.direction='in'
-                       AND w.reversed_by_id IS NULL
-                       AND (w.linked_invoice_id=i.id OR w.linked_practice_id=p.id)) AS has_cashbook
+               links.has_proof, links.has_credit, links.has_cashbook
         FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
         LEFT JOIN LATERAL (
             SELECT max(sent_at) FILTER (WHERE email_type='payment_client') AS client_sent,
                    max(sent_at) FILTER (WHERE email_type='payment_team') AS team_sent
             FROM email_send_log
             WHERE practice_id=p.id AND status='sent'
+              AND (NOT $1 OR (client_id=p.client_id AND sent_at>i.created_at
+                              AND provider IS DISTINCT FROM 'skipped'))
         ) n ON TRUE
-        WHERE p.status='sending_invoice' AND p.payment_status='paid'
+        CROSS JOIN LATERAL (
+            SELECT EXISTS (SELECT 1 FROM payment_proofs q WHERE q.link_invoice_id=i.id) AS has_proof,
+                   EXISTS (SELECT 1 FROM bank_transactions b WHERE b.direction='credit'
+                           AND (b.matched_invoice_id=i.id OR b.matched_practice_id=p.id)) AS has_credit,
+                   EXISTS (SELECT 1 FROM weekly_cashout w WHERE w.direction='in'
+                           AND w.reversed_by_id IS NULL
+                           AND (w.linked_invoice_id=i.id OR w.linked_practice_id=p.id)) AS has_cashbook
+        ) links
+        WHERE p.payment_status='paid'
           AND COALESCE(i.paid_amount_idr,0)=0 AND COALESCE(p.paid_amount,0)=0
           AND i.paid_date IS NULL AND i.amount_idr > 0
           AND i.amount_idr > COALESCE(i.pph_expected_idr,0)
+          AND (
+              (NOT $1 AND p.status='sending_invoice')
+              OR ($1 AND p.status='on_process'
+                  AND (n.client_sent IS NOT NULL OR n.team_sent IS NOT NULL)
+                  AND i.payment_method IS NULL AND i.payment_reference IS NULL
+                  AND NOT links.has_proof AND NOT links.has_credit AND NOT links.has_cashbook
+                  AND NOT EXISTS (
+                      SELECT 1 FROM reconciliation_log r
+                      WHERE r.practice_id=p.id OR r.invoice_ids @> jsonb_build_array(i.id)
+                         OR r.invoice_ids @> jsonb_build_array(i.id::text)
+                  ))
+          )
         ORDER BY i.created_at, i.id
-        """
+        """,
+        in_process,
     )
     return [dict(row) for row in rows]

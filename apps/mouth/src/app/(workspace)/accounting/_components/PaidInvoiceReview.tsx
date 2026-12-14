@@ -22,20 +22,24 @@ type Review = {
   has_cashbook: boolean;
 };
 
-function sent(day: string | null) {
-  return day ? `Sent date recorded · ${ccFull(day)}` : "No sent date recorded";
+function sent(day: string | null, inProcess: boolean) {
+  if (day) return `Sent date recorded · ${ccFull(day)}`;
+  return inProcess
+    ? "No sent date recorded after issue"
+    : "No sent date recorded";
 }
 
-function Records() {
+function Records({ inProcess }: { inProcess: boolean }) {
   const [rows, setRows] = useState<Review[] | "failed" | null>(null);
-  const live = useVisit("paid-review");
+  const path = inProcess
+    ? "/api/crm/accounting/in-process-payment-review"
+    : "/api/crm/accounting/paid-invoice-review";
+  const live = useVisit(path);
   useEffect(() => {
     let current = true;
     async function load() {
       try {
-        const result = await api.get<Review[]>(
-          "/api/crm/accounting/paid-invoice-review",
-        );
+        const result = await api.get<Review[]>(path);
         if (current) setRows(Array.isArray(result) ? result : "failed");
       } catch {
         if (current) setRows("failed");
@@ -45,7 +49,7 @@ function Records() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [path]);
   if (!rows) return <p role="status">Loading invoice records…</p>;
   if (rows === "failed")
     return (
@@ -67,8 +71,8 @@ function Records() {
             <p className="text-[var(--cc-tx-2)]">Issued {ccFull(row.issued)}</p>
           )}
           <div className="my-2 space-y-1 border-y border-[var(--cc-hair)] py-2">
-            <p>Client payment email · {sent(row.client_notice)}</p>
-            <p>Team payment email · {sent(row.team_notice)}</p>
+            <p>Client payment email · {sent(row.client_notice, inProcess)}</p>
+            <p>Team payment email · {sent(row.team_notice, inProcess)}</p>
           </div>
           <p>
             {row.has_proof ? "Proof attached" : "No proof attached"} ·{" "}
@@ -96,8 +100,7 @@ function Records() {
   );
 }
 
-/** Bank movement filters cannot scope a review that includes invoices with no linked movement. */
-export function PaidInvoiceReview() {
+function ReviewSection({ inProcess }: { inProcess: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="cc-root mb-3 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-wash)] px-4 text-sm text-[var(--cc-tx)]">
@@ -108,7 +111,9 @@ export function PaidInvoiceReview() {
         onClick={() => setOpen(!open)}
       >
         <span className="font-semibold">
-          Paid invoices without a recorded amount
+          {inProcess
+            ? "Payment notices for cases in progress"
+            : "Paid invoices without a recorded amount"}
         </span>
         <span className="ml-auto text-xs text-[var(--cc-tx-2)]">
           All dates · All companies
@@ -121,14 +126,37 @@ export function PaidInvoiceReview() {
       {open && (
         <div className="space-y-3 pb-3">
           <p>
-            These cases are marked paid and still at the invoice step, with no
-            payment date and no amount recorded on either the invoice or case.
+            {inProcess ? (
+              <>
+                Marking a case paid can trigger a payment email. These cases are
+                marked paid with an email logged as sent after the invoice was
+                first issued. No payment amount, date, method, reference or
+                reconciliation is recorded. A sent email does not prove receipt
+                of funds.
+              </>
+            ) : (
+              <>
+                These cases are marked paid and still at the invoice step, with
+                no payment date and no amount recorded on either the invoice or
+                case.
+              </>
+            )}{" "}
             Check the original receipt.{" "}
             <strong>Do not request payment from this list.</strong>
           </p>
-          <Records />
+          <Records inProcess={inProcess} />
         </div>
       )}
     </section>
+  );
+}
+
+/** Each review opens independently of the bank filters and selected transfer. */
+export function PaidInvoiceReview() {
+  return (
+    <>
+      <ReviewSection inProcess={false} />
+      <ReviewSection inProcess />
+    </>
   );
 }
