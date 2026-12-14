@@ -49,6 +49,7 @@ from backend.services.crm.drive_taxonomy import (
     folder_for_category,
     physical_root_layout,
 )
+from backend.services.crm.welcome.log_facts import error_word, id_fact
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.documents.ocr_dispatcher_service import is_passport_document_type
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -422,8 +423,9 @@ async def create_documents_bulk(
     """
     Bulk insert documents for a client - optimized for migration.
 
-    This endpoint allows inserting multiple documents in a single transaction,
-    significantly improving performance during large data migrations.
+    Each item commits in its own savepoint inside one outer transaction, so one
+    bad item cannot roll back the rest, significantly improving performance
+    during large data migrations.
 
     Args:
         client_id: Client database ID
@@ -467,7 +469,7 @@ async def create_documents_bulk(
         failed_count = 0
         failures = []
 
-        # Use transaction for atomic bulk insert
+        # One outer transaction; each item commits in its own savepoint inside it.
         async with conn.transaction():
             for index, doc in enumerate(documents):
                 # Each item gets its own savepoint: PostgreSQL aborts the whole
@@ -490,7 +492,9 @@ async def create_documents_bulk(
                                 validate_client_document_date(expiry_date)
                             except ValueError:
                                 logger.warning(
-                                    f"Invalid expiry_date format for {doc.file_name}: {doc.expiry_date}",
+                                    "Bulk item %s for client %s: expiry_date is not a valid date",
+                                    index,
+                                    id_fact(client_id),
                                 )
                                 expiry_date = None
 
@@ -547,7 +551,12 @@ async def create_documents_bulk(
                         ocr_jobs.append(queued_ocr)
 
                 except Exception as e:
-                    logger.error(f"Failed to insert document {doc.file_name}: {e}")
+                    logger.error(
+                        "Failed to insert bulk item %s for client %s: %s",
+                        index,
+                        id_fact(client_id),
+                        error_word(e),
+                    )
                     failed_count += 1
                     failures.append({"index": index, "error_type": type(e).__name__})
                     # Continue with other documents
