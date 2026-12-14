@@ -393,28 +393,33 @@ _UNSCOPED_BINDER_BODY = (
 
 class _OverloadedBinderConnection(FakePreflightConnection):
     """The catalog returns two bodies under one binder name, the unscoped one
-    first, and records the binder query it was asked."""
+    first or last, and records the binder query it was asked."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, unscoped_first: bool = True) -> None:
         super().__init__()
         self.binder_queries: list[str] = []
+        self.unscoped_first = unscoped_first
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         rows = await super().fetch(query, *args)
         if "FROM pg_catalog.pg_proc" in query and "prosrc" in query:
             self.binder_queries.append(query)
             name = "bind_visa_decision_retention_policy"
-            rows = [{"proname": name, "prosrc": _UNSCOPED_BINDER_BODY}, *rows]
+            extra = {"proname": name, "prosrc": _UNSCOPED_BINDER_BODY}
+            rows = [extra, *rows] if self.unscoped_first else [*rows, extra]
         return rows
 
 
 @pytest.mark.asyncio
-async def test_scoped_binder_check_fails_when_any_body_of_a_binder_is_unscoped() -> None:
+@pytest.mark.parametrize("unscoped_first", [True, False], ids=["unscoped-first", "unscoped-last"])
+async def test_scoped_binder_check_fails_when_any_body_of_a_binder_is_unscoped(
+    unscoped_first: bool,
+) -> None:
     """GUILT (be-visa-h11). Two bodies under one name used to collapse into a
     dict where the last row won, so a scoped copy returned last hid an unscoped
-    one. Every body must carry the scope predicate."""
+    one. Every body must carry the scope predicate, in either order."""
 
-    connection = _OverloadedBinderConnection()
+    connection = _OverloadedBinderConnection(unscoped_first=unscoped_first)
     check = await _scoped_binder_check(connection)
     assert check.ok is False
     assert "bind_visa_decision_retention_policy" in check.detail
