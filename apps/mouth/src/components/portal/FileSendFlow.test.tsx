@@ -1,0 +1,196 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import React from "react";
+import { MAX_SIZE_BYTES } from "@/lib/vault/uploadLimits";
+
+type MockState =
+  | { status: "idle" }
+  | { status: "uploading"; progress: number }
+  | { status: "done"; file: unknown }
+  | { status: "error"; message: string };
+
+const hook = vi.hoisted(() => ({
+  state: { status: "idle" } as MockState,
+  upload: vi.fn(),
+  reset: vi.fn(),
+  retry: vi.fn(),
+  canRetry: true,
+}));
+
+const listMatters = vi.hoisted(() => vi.fn());
+
+vi.mock("@/hooks/useVaultUpload", () => ({
+  useVaultUpload: () => ({
+    state: hook.state,
+    upload: hook.upload,
+    reset: hook.reset,
+    retry: hook.retry,
+    canRetry: hook.canRetry,
+  }),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: { portal: { listMatters } },
+}));
+
+import FileSendFlow from "./FileSendFlow";
+
+function pickFile(file: File) {
+  fireEvent.change(screen.getByTestId("chat-attach-input"), {
+    target: { files: [file] },
+  });
+}
+
+const pdf = () => new File(["%PDF"], "passport.pdf", { type: "application/pdf" });
+
+beforeEach(() => {
+  hook.state = { status: "idle" };
+  hook.upload.mockReset();
+  hook.reset.mockReset();
+  hook.retry.mockReset();
+  hook.canRetry = true;
+  listMatters.mockReset();
+  listMatters.mockResolvedValue({ matters: [] });
+});
+
+describe("FileSendFlow", () => {
+  it("stays closed until a file is picked", () => {
+    render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    expect(screen.queryByTestId("file-send-flow")).toBeNull();
+    pickFile(pdf());
+    expect(screen.getByTestId("file-send-flow")).toBeTruthy();
+    expect(screen.getByText("passport.pdf")).toBeTruthy();
+  });
+
+  it("with an active thread: skips the service step, uploads with the thread id, posts one bubble, closes", async () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+    pickFile(pdf());
+
+    expect(screen.getByTestId("step-indicator").textContent).toContain("1 / 2");
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    expect(screen.getByTestId("step-note")).toBeTruthy();
+    expect(screen.queryByTestId("step-matter")).toBeNull();
+    expect(listMatters).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText(/Passport for KITAS/), {
+      target: { value: "  for KITAS  " },
+    });
+    fireEvent.click(screen.getByTestId("flow-next"));
+
+    expect(hook.upload).toHaveBeenCalledTimes(1);
+    expect(hook.upload).toHaveBeenCalledWith(expect.any(File), {
+      documentType: "passport",
+      practiceId: 7,
+      purpose: "for KITAS",
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    hook.state = { status: "done", file: {} };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+
+    await waitFor(() => expect(screen.queryByTestId("file-send-flow")).toBeNull());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(
+      "📎 Passport: passport.pdf\nfor KITAS\n(Saved to Vault)",
+      7,
+    );
+    expect(hook.reset).toHaveBeenCalled();
+  });
+
+  it("without a thread and several services: asks which service and uploads with that one", async () => {
+    listMatters.mockResolvedValue({
+      matters: [
+        { id: 11, title: "KITAS renewal" },
+        { id: 12, title: "PT PMA setup" },
+      ],
+    });
+    render(<FileSendFlow onSubmitMessage={vi.fn()} />);
+    pickFile(pdf());
+    await screen.findByText(/1 \/ 3/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Bank Statement/ }));
+    expect(screen.getByTestId("step-matter")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "PT PMA setup" }));
+    expect(screen.getByTestId("step-note")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("flow-next"));
+
+    expect(hook.upload).toHaveBeenCalledWith(expect.any(File), {
+      documentType: "bank_statement",
+      practiceId: 12,
+      purpose: null,
+    });
+  });
+
+  it("without a thread and one service: picks it and skips the service step", async () => {
+    listMatters.mockResolvedValue({ matters: [{ id: 11, title: "KITAS renewal" }] });
+    render(<FileSendFlow onSubmitMessage={vi.fn()} />);
+    pickFile(pdf());
+    await waitFor(() => expect(listMatters).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: /Photo/ }));
+    expect(screen.getByTestId("step-note")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("flow-next"));
+    await waitFor(() =>
+      expect(hook.upload).toHaveBeenCalledWith(expect.any(File), {
+        documentType: "photo",
+        practiceId: 11,
+        purpose: null,
+      }),
+    );
+  });
+
+  it("blocks a non-image file over the size limit", () => {
+    render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    const big = new File(["x"], "big.pdf", { type: "application/pdf" });
+    Object.defineProperty(big, "size", { value: MAX_SIZE_BYTES + 1 });
+    pickFile(big);
+
+    expect(screen.getByText(/File too large/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    expect(screen.getByTestId("step-type")).toBeTruthy();
+    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(true);
+    expect(hook.upload).not.toHaveBeenCalled();
+  });
+
+  it("lets an oversize image through (the hook shrinks it)", () => {
+    render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    const img = new File(["x"], "scan.jpg", { type: "image/jpeg" });
+    Object.defineProperty(img, "size", { value: MAX_SIZE_BYTES + 1 });
+    pickFile(img);
+    expect(screen.queryByText(/File too large/)).toBeNull();
+  });
+
+  it("'Other' stays on the type step; Next is disabled until a type is chosen", () => {
+    render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    pickFile(pdf());
+    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Other/ }));
+    expect(screen.getByTestId("step-type")).toBeTruthy();
+    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the upload error with Retry and does not post a bubble", () => {
+    const onSubmit = vi.fn();
+    const { rerender } = render(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+    pickFile(pdf());
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    fireEvent.click(screen.getByTestId("flow-next"));
+
+    hook.state = { status: "error", message: "Network error" };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+
+    expect(screen.getByTestId("upload-error").textContent).toBe("Network error");
+    fireEvent.click(screen.getByTestId("flow-retry"));
+    expect(hook.retry).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("Escape closes the flow before sending", () => {
+    render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    pickFile(pdf());
+    fireEvent.keyDown(screen.getByTestId("file-send-flow"), { key: "Escape" });
+    expect(screen.queryByTestId("file-send-flow")).toBeNull();
+    expect(hook.upload).not.toHaveBeenCalled();
+  });
+});
