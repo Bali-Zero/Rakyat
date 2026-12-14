@@ -296,6 +296,7 @@ async def test_query_oracle_carries_the_substitution_and_the_search_error() -> N
 def app() -> FastAPI:
     application = FastAPI()
     application.include_router(dynamic_pricing_module.router)
+    application.include_router(dynamic_pricing_module.scenario_router)
     application.dependency_overrides[get_current_user] = lambda: {"id": "1", "role": "admin"}
     return application
 
