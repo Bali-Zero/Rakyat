@@ -232,7 +232,7 @@ class TestCreatePartner:
             svc_instance = MockSvc.return_value
             svc_instance.create_partner = AsyncMock(
                 side_effect=ConflictError(
-                    "email is already a team/admin user: 'admin@balizero.com'"
+                    "email belongs to an active staff member: 'admin@balizero.com'"
                 )
             )
             resp = client.post(

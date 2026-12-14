@@ -13,6 +13,7 @@ from uuid import UUID
 
 import asyncpg
 
+from backend.app.utils.service_accounts import NON_TEAM_ROLES
 from backend.services.crm.partners.models import (
     CommissionEntryType,
     CommissionStatus,
@@ -132,10 +133,12 @@ class PartnersRepository:
 
         CATA-5: Queries team_members table (not users — which doesn't exist in
         production). team_members.active guards deactivated members.
-        team_members.role holds job titles in production, so any role counts as
-        staff except 'partner': a partner's own portal account (role 'partner',
-        see service_accounts.EXTERNAL_ROLES) never blocks its partner record.
-        Emails compare trimmed and lower-cased on both sides.
+        team_members.role holds job titles in production, and the table also
+        holds client-portal, monitoring and partner-portal accounts. Those
+        non-team roles (service_accounts.NON_TEAM_ROLES) never block; every
+        other role, NULL or unknown included, counts as staff (fail closed).
+        group_staff is deliberately not exempt: it is a colleague's HR card,
+        kept inactive by invariant. Emails compare trimmed and lower-cased.
 
         KNOWN RACE: This is a SELECT-then-INSERT pattern without a cross-table
         DB constraint. A concurrent INSERT into team_members between this check
@@ -147,11 +150,12 @@ class PartnersRepository:
         row = await self.conn.fetchrow(
             "SELECT 1 FROM team_members "
             "WHERE lower(btrim(email)) = lower(btrim($1)) "
-            "AND lower(btrim(role)) IS DISTINCT FROM 'partner' AND active = TRUE",
+            "AND coalesce(lower(btrim(role)), '') <> ALL($2::text[]) AND active = TRUE",
             email,
+            sorted(NON_TEAM_ROLES),
         )
         if row is not None:
-            raise ValueError(f"email is already a team/admin user: {email!r}")
+            raise ValueError(f"email belongs to an active staff member: {email!r}")
 
     async def get_partner(self, partner_id: UUID) -> Partner | None:
         row = await self.conn.fetchrow("SELECT * FROM partners WHERE id = $1", partner_id)
