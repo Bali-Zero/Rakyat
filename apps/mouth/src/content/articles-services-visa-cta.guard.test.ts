@@ -178,6 +178,14 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   ["immigration/kitas-upgrade-downgrade-conversion.mdx", "downgrade"],
   ["immigration/kitas-transfer-change-sponsor.mdx", "IMTA"],
   ["immigration/immigration-fines-penalties-complete.mdx", "Appeals"],
+  // Five long overstay, agent-or-DIY, photo, lost-passport and student-visa
+  // guides (14 Dec 2026). A topic word the card itself does not contain. No
+  // test names these files, so only the English files change.
+  ["immigration/overstay-case-studies-resolution.mdx", "Case Study"],
+  ["immigration/visa-agent-vs-diy-indonesia.mdx", "DIY"],
+  ["immigration/kitas-photo-biometric-requirements.mdx", "biometric"],
+  ["immigration/lost-passport-active-kitas.mdx", "police report"],
+  ["immigration/e31-student-visa-indonesia.mdx", "E31"],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),
