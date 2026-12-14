@@ -129,6 +129,19 @@ const ARTICLES: [file: string, topic: string][] = [
     "business/kbli-2025-health-wellness-medical-tourism-bali-2026.mdx",
     "medical tourism",
   ],
+  // The next five longest KBLI 2025 sector guides still without a link (14
+  // Dec 2026): wholesale, education, professional services, tourism and
+  // construction. A topic word the card itself does not contain. No test
+  // names these files, so only the English files change. Editorial content
+  // only, not the KBLI data model.
+  ["business/kbli-2025-wholesale-ict-machinery-vehicles-bali.mdx", "Kominfo"],
+  ["business/kbli-2025-education-training.mdx", "SPK"],
+  [
+    "business/kbli-2025-professional-services-consulting-design-bali-2026.mdx",
+    "DPO",
+  ],
+  ["business/kbli-2025-tourism-travel-services.mdx", "Amed"],
+  ["business/kbli-2025-construction-building.mdx", "Dinas PUPR"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
