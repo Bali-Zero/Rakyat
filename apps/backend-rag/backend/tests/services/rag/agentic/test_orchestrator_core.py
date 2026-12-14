@@ -409,3 +409,28 @@ async def test_prepare_react_execution_defaults_an_absent_channel_to_webapp(monk
     )
 
     assert prompt == "PROMPT:KG\n\nwebapp:ctx"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Fee: $1000", "fail"),
+        ("Fee: $100", "pass"),
+        pytest.param(" " * 1996 + "$1000", "fail", id="truncated-integer"),
+        pytest.param(" " * 1996 + "$100 million", "fail", id="truncated-scale"),
+        pytest.param(" " * 1996 + "$100.50", "fail", id="truncated-cents"),
+        pytest.param(" " * 1996 + "$100.00", "pass", id="equivalent-cents"),
+        pytest.param(" " * 2000 + "$100", "fail", id="outside-window"),
+    ],
+)
+async def test_price_grade_uses_the_complete_source_amount(source: str, expected: str) -> None:
+    step = SimpleNamespace(
+        thought=None, observation=source, action=SimpleNamespace(tool_name="vector_search")
+    )
+    state = SimpleNamespace(
+        final_answer="The fee is $100.", steps=[step], evidence_score=1.0, trusted_tools_used=False
+    )
+    core = OrchestratorCore.__new__(OrchestratorCore)
+    grades = await core._run_grading_gates(state, start_time=0.0)
+    assert grades["pricing"]["decision"] == expected

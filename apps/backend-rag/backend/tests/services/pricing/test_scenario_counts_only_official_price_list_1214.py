@@ -214,3 +214,33 @@ def test_route_refuses_with_422_when_only_non_official_items_exist(app: FastAPI)
     assert response.status_code == 422
     assert response.json() == {"detail": "No official price-list entry covers this scenario."}
     assert "total_setup_cost" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("text", "usd"),
+    [
+        ("$2 million", 2_000_000),
+        ("US$2,000,000", 2_000_000),
+        ("USD 1,5 million", 1_500_000),
+        ("$2.25 THOUSAND", 2_250),
+        ("2 million dollars", 2_000_000),
+        ("2 million USD", 2_000_000),
+        ("USD 100\nMillion dollar business", 100),
+        ("$2 million USD", 2_000_000),
+        ("USD 2 millionaires", 2),
+    ],
+)
+def test_scenario_preserves_the_usd_scale_once(app: FastAPI, text: str, usd: int) -> None:
+    from backend.services.pricing.dynamic_pricing_service import IDR_PER_USD_ROUGH
+
+    sources = {
+        PRICING: _source(PRICING, [{"text": f"Incorporation: {text}"}]),
+        "visa_oracle": _source("visa_oracle", THRESHOLDS),
+    }
+    response = _wire(app, _service(sources)).post(
+        "/api/pricing/scenario", json={"scenario": SCENARIO}
+    )
+    assert response.status_code == 200
+    quote = response.json()
+    assert quote["total_setup_cost"] == usd * IDR_PER_USD_ROUGH
+    assert [item["amount"] for item in quote["cost_items"]] == [quote["total_setup_cost"]]

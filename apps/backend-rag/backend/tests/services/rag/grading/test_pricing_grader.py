@@ -1,5 +1,7 @@
 """Tests for PricingGrader."""
 
+import pytest
+
 from backend.services.rag.grading import (
     GradeDecision,
     GradingContext,
@@ -71,3 +73,91 @@ class TestPricingGrader:
         result = PricingGrader().grade(ctx)
         # KG grounding should help
         assert result.score > 0.0
+
+
+@pytest.mark.parametrize("evidence", ["document", "entity"])
+@pytest.mark.parametrize(
+    ("claim", "source"),
+    [
+        ("$100", "$1000"),
+        ("$100", "$100.50"),
+        ("$99.50", "$99.05"),
+        ("USD 2", "USD 2 million"),
+        ("$2 million", "$2"),
+        ("$2 million", "Rp 2 million"),
+        ("Rp 100", "Rp 100.000"),
+        ("5 juta", "15 juta"),
+        ("IDR 1,000", "USD 1,000"),
+    ],
+)
+def test_grader_rejects_partial_amounts(claim: str, source: str, evidence: str) -> None:
+    ctx = GradingContext(answer=f"Fee: {claim}.")
+    if evidence == "document":
+        ctx.retrieved_documents = [RetrievedDoc(content=f"Fee: {source}.")]
+    else:
+        ctx.kg_entities = [{"cost": source}]
+    result = PricingGrader().grade(ctx)
+    assert result.decision == GradeDecision.FAIL
+    assert result.score == 0
+
+
+@pytest.mark.parametrize(
+    ("claim", "source"),
+    [
+        ("$100", "USD 100.00"),
+        ("$2 million", "USD 2,000,000"),
+        ("IDR 5,000,000", "Rp 5 juta"),
+        ("Rp. 1.500.000", "1,5 juta"),
+        ("USD 2,500.50", "USD 2.500,50"),
+    ],
+)
+def test_grader_recognizes_equivalent_prices(claim: str, source: str) -> None:
+    ctx = GradingContext(
+        answer=f"Fee: {claim}.", retrieved_documents=[RetrievedDoc(content=source)]
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+
+
+def test_grader_keeps_document_boundaries() -> None:
+    ctx = GradingContext(
+        answer="Fee: USD 100",
+        retrieved_documents=[RetrievedDoc(content="USD"), RetrievedDoc(content="100")],
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+
+
+def test_malformed_evidence_cannot_disable_the_grader() -> None:
+    ctx = GradingContext(
+        answer="Fee: $100",
+        retrieved_documents=[RetrievedDoc(content="Other fee Rp 1.234,567.89. The fee is $1000.")],
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+    ctx.answer = "Fee: $1000"
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+    ctx.answer = "Fee: Rp 1.234,567.89"
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence"),
+    [
+        ("IDR 100", "In 2026 IDR 100 per request"),
+        ("2 million USD", "2,000,000 dollars"),
+        ("Rp 5 juta", "Rp 5 jutanya"),
+        ("USD 100", "USD 100\nMillion dollar business"),
+    ],
+)
+def test_grader_reads_complete_tokens_in_context(claim: str, evidence: str) -> None:
+    assert contains_pricing(claim)
+    ctx = GradingContext(answer=claim, retrieved_documents=[RetrievedDoc(content=evidence)])
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+
+
+def test_ratio_counts_distinct_amounts_without_double_counting_the_unit() -> None:
+    ctx = GradingContext(
+        answer="Rp 5 juta, IDR 5,000,000 and $100.",
+        retrieved_documents=[RetrievedDoc(content="Rp 5 juta and $1000")],
+    )
+    grade = PricingGrader().grade(ctx)
+    assert grade.score == 0.5
+    assert grade.decision == GradeDecision.RETRY
