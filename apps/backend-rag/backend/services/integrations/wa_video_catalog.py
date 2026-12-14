@@ -3,37 +3,75 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 _CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "wa_video_catalog.json"
-_WA_VIDEO_PREFIX = "https://media.balizero.com/wa/"
-_POSTER_PREFIX = "https://media.balizero.com/posters/"
+_MEDIA_HOST = "media.balizero.com"
+_WA_PATH_PREFIX = "/wa/"
+_POSTER_PATH_PREFIX = "/posters/"
+_SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9/_.-]+$")
 _MAX_WA_VIDEO_BYTES = 16_000_000
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
-_FORBIDDEN_SUBSTRINGS = ("..", "?", "#", "/portal/", "r2.cloudflarestorage.com")
+
+
+def _validate_media_url(url: str, *, required_prefix: str, required_ext: str, label: str) -> str:
+    normalized = (url or "").strip()
+    if not normalized or "%" in normalized or "\\" in normalized:
+        raise ValueError(f"Invalid {label}: {url!r}")
+    parsed = urlsplit(normalized)
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != _MEDIA_HOST
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"Invalid {label}: {url!r}")
+
+    decoded_path = unquote(parsed.path)
+    if (
+        not _SAFE_PATH_RE.fullmatch(parsed.path)
+        or not _SAFE_PATH_RE.fullmatch(decoded_path)
+        or "//" in decoded_path
+        or ".." in decoded_path
+    ):
+        raise ValueError(f"Unsafe path in {label}: {url!r}")
+
+    canonical_path = posixpath.normpath(decoded_path)
+    if (
+        canonical_path != parsed.path
+        or "/portal/" in canonical_path.lower()
+        or not canonical_path.startswith(required_prefix)
+        or not canonical_path.endswith(required_ext)
+    ):
+        raise ValueError(f"Out-of-scope path in {label}: {url!r}")
+    return normalized
 
 
 def validate_wa_clip_url(url: str) -> str:
     """Validate that a WhatsApp clip URL points strictly to public R2 wa/* MP4 assets."""
-    normalized = (url or "").strip()
-    if not normalized.startswith(_WA_VIDEO_PREFIX) or not normalized.endswith(".mp4"):
-        raise ValueError(f"Invalid WhatsApp clip URL: {url!r}")
-    if any(bad in normalized for bad in _FORBIDDEN_SUBSTRINGS):
-        raise ValueError(f"Forbidden path segment in WhatsApp clip URL: {url!r}")
-    return normalized
+    return _validate_media_url(
+        url,
+        required_prefix=_WA_PATH_PREFIX,
+        required_ext=".mp4",
+        label="WhatsApp clip URL",
+    )
 
 
 def validate_wa_poster_url(url: str) -> str:
     """Validate that a poster URL points strictly to public R2 posters/* JPG assets."""
-    normalized = (url or "").strip()
-    if not normalized.startswith(_POSTER_PREFIX) or not normalized.endswith(".jpg"):
-        raise ValueError(f"Invalid WhatsApp poster URL: {url!r}")
-    if any(bad in normalized for bad in _FORBIDDEN_SUBSTRINGS):
-        raise ValueError(f"Forbidden path segment in WhatsApp poster URL: {url!r}")
-    return normalized
+    return _validate_media_url(
+        url,
+        required_prefix=_POSTER_PATH_PREFIX,
+        required_ext=".jpg",
+        label="WhatsApp poster URL",
+    )
 
 
 @lru_cache(maxsize=1)

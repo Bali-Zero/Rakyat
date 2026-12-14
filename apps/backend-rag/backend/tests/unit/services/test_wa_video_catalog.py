@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
 
 from backend.services.integrations import wa_video_catalog as wvc
 
-_EXCLUDED_RE = re.compile(r"\b(veronika|adit|angel)\b", re.IGNORECASE)
+# Excluded departed staff / held team-intro trailers that must NEVER enter Rakyat WA catalog
+_EXCLUDED_SERIALIZED_RE = re.compile(
+    r"(veronika|trl-adit-01|trl-angel-01|/team/trailers/|/portal/|r2\.cloudflarestorage\.com)",
+    re.IGNORECASE,
+)
+_STAFF_KEYWORD_TOKENS = frozenset({"angel", "asya", "candra", "dewayu", "kadek", "subhi"})
 _PRICE_RE = re.compile(r"(?:\b(?:rp|idr|usd)\s*\d|\$\s*\d)", re.IGNORECASE)
 
 
@@ -27,10 +33,10 @@ def test_catalog_loads_147_validated_wa_clips() -> None:
         assert clip["video_url"].endswith(".mp4")
         assert clip["poster_url"].startswith("https://media.balizero.com/posters/")
         assert clip["poster_url"].endswith(".jpg")
-        assert "/portal/" not in clip["video_url"]
-        assert "r2.cloudflarestorage.com" not in clip["video_url"]
         assert clip["size_bytes"] <= 16_000_000
-        assert not _EXCLUDED_RE.search(clip["title"]), clip["video_id"]
+        serialized = json.dumps(clip).lower()
+        assert not _EXCLUDED_SERIALIZED_RE.search(serialized), clip["video_id"]
+        assert not (_STAFF_KEYWORD_TOKENS & set(clip["keywords"])), clip["video_id"]
         assert not _PRICE_RE.search(clip["caption"]), clip["video_id"]
 
 
@@ -41,7 +47,14 @@ def test_catalog_loads_147_validated_wa_clips() -> None:
         "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/wa/x.mp4",
         "http://media.balizero.com/wa/x.mp4",
         "https://media.balizero.com/wa/../portal/x.mp4",
+        "https://media.balizero.com/wa/%2e%2e/private/x.mp4",
+        "https://media.balizero.com/wa/%2e%2e/%70ortal/x.mp4",
+        "https://media.balizero.com/wa//x.mp4",
+        "https://media.balizero.com/wa/./x.mp4",
+        "https://media.balizero.com/wa/sub\\x.mp4",
+        "https://media.balizero.com/wa/%2fx.mp4",
         "https://media.balizero.com/wa/x.mp4?token=123",
+        "https://media.balizero.com/wa/x.mp4#frag",
         "https://media.balizero.com/wa/x.mov",
     ],
 )
@@ -50,11 +63,34 @@ def test_validate_wa_clip_url_fails_closed(bad_url: str) -> None:
         wvc.validate_wa_clip_url(bad_url)
 
 
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://media.balizero.com/portal/ptl-01/x.jpg",
+        "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/posters/x.jpg",
+        "http://media.balizero.com/posters/x.jpg",
+        "https://media.balizero.com/posters/../private/x.jpg",
+        "https://media.balizero.com/posters/%2e%2e/private/x.jpg",
+        "https://media.balizero.com/posters/%2e%2e/%70ortal/x.jpg",
+        "https://media.balizero.com/posters//x.jpg",
+        "https://media.balizero.com/posters/./x.jpg",
+        "https://media.balizero.com/posters/x.jpg?token=123",
+        "https://media.balizero.com/posters/x.png",
+    ],
+)
+def test_validate_wa_poster_url_fails_closed(bad_url: str) -> None:
+    with pytest.raises(ValueError):
+        wvc.validate_wa_poster_url(bad_url)
+
+
 def test_search_and_lookup_behavior() -> None:
     kitas_res = wvc.search_wa_video_clips(q="kitas", language="en", limit=5)
     assert kitas_res["catalog_size"] == 147
     assert kitas_res["total"] >= 1
     assert len(kitas_res["items"]) <= 5
+
+    # Searching by staff presenter name must NOT surface clips via keyword match
+    assert wvc.search_wa_video_clips(q="angel", limit=10)["total"] == 0
 
     id_res = wvc.search_wa_video_clips(language="id", limit=50)
     assert id_res["total"] == 19
