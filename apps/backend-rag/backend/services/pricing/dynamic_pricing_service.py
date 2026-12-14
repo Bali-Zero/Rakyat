@@ -83,6 +83,15 @@ class PricingDataUnavailable(RuntimeError):
     """
 
 
+class ScenarioNotPriceable(RuntimeError):
+    """Figures were found in the scenario's sources but none is an official price-list entry.
+
+    Only the pricing collection is the price list; a figure read from another Oracle
+    collection (a visa investment threshold, a capital requirement) is not a fee and is never
+    summed. Raised instead of answering a total: the route answers a 422.
+    """
+
+
 @dataclass
 class CostItem:
     """Single cost item"""
@@ -314,13 +323,16 @@ class DynamicPricingService:
             user_level: User access level
 
         Returns:
-            PricingResult with detailed cost breakdown. When no cost item at
+            PricingResult with detailed cost breakdown. Only figures read from the
+            pricing collection (``PRICING_COLLECTION``) enter the items and totals. When no cost item at
             all was extracted but every search worked, the result is a
             confidence 0.0 answer whose first key assumption says it is not a
             quote. When items were extracted, the result is the same as
             before, even if one source failed.
 
         Raises:
+            ScenarioNotPriceable: the pricing collection was read but holds no figure for
+                the scenario while other collections did: nothing official to total.
             PricingDataUnavailable: no cost item was extracted AND the pricing
                 collection was not read. A read counts only when it is
                 verified: not substituted by another collection, no truthy
@@ -347,6 +359,9 @@ class DynamicPricingService:
 
         # Step 2: Extract costs from all Oracle results
         tagged_costs: list[tuple[str, int, CostItem]] = []
+        # Figures read from a collection that is not the price list: counted, never summed.
+        excluded_unofficial = 0
+        excluded_sources: set[str] = set()
 
         pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
         pricing_verified = self._is_verified_read(pricing_source)
@@ -360,7 +375,16 @@ class DynamicPricingService:
             for result in oracle_data.get("results", []):
                 text = result.get("text", "")
                 chunk_key = self._chunk_key(result)
-                for position, cost in enumerate(self.extract_costs_from_text(text, oracle_name)):
+                found = self.extract_costs_from_text(text, oracle_name)
+                if oracle_name != self.PRICING_COLLECTION:
+                    # Official = the pricing collection (PRICING_COLLECTION), the one the
+                    # direct search below also reads. Every other Oracle holds rules and
+                    # thresholds, not the price list.
+                    excluded_unofficial += len(found)
+                    if found:
+                        excluded_sources.add(oracle_name)
+                    continue
+                for position, cost in enumerate(found):
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
@@ -399,6 +423,20 @@ class DynamicPricingService:
                 "Pricing data unavailable for scenario: the pricing collection was not read"
             )
             raise PricingDataUnavailable("Pricing data could not be read")
+
+        if not all_costs and excluded_unofficial:
+            logger.warning(
+                "Scenario not priceable: %d figures came only from non-official collections",
+                excluded_unofficial,
+            )
+            raise ScenarioNotPriceable("No official price-list entry covers this scenario.")
+
+        if excluded_unofficial:
+            logger.info(
+                "Quote excludes %d figures read from non-official collections: %s",
+                excluded_unofficial,
+                ", ".join(sorted(excluded_sources)),
+            )
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]
