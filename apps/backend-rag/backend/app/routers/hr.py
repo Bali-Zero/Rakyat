@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.owner import OWNER_EMAILS
+from backend.app.services.hr import impact
 from backend.app.services.hr.delivery_bonus import (
     delivery_desk,
     payroll_member,
@@ -253,6 +254,7 @@ async def get_my_capabilities(
         "hr_card_write": can_write_hr_card(current_user),
         "hr_payroll_write": can_run_payroll(current_user),
         "member_desk_view": can_view_member_desk(current_user),
+        **({"impact_view": True} if await impact.viewer(current_user, db_pool) else {}),
     }
 
 

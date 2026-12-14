@@ -1,0 +1,95 @@
+"""Small, private statement API. No HR payout integration or automatic delivery."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import asyncpg
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.services.hr import impact, impact_records, impact_statement
+from backend.app.utils.cookie_auth import validate_csrf
+
+router = APIRouter(prefix="/api/hr/impact", tags=["hr-impact"], include_in_schema=False)
+MAX_BODY = 12_288
+
+
+async def audience(
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> impact.Viewer:
+    who = await impact.viewer(user, pool)
+    if not who:
+        raise impact.fail()
+    if request.method != "GET":
+        if request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or (
+            user.get("auth_method") == "jwt_cookie" and not validate_csrf(request)
+        ):
+            raise impact.fail()
+    return who
+
+
+async def read_submission(request: Request) -> impact_records.Submission:
+    # Authenticate first. Don't let a validation error mirror private fields into logs or responses.
+    if (
+        request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        != "application/json"
+    ):
+        raise impact.fail(415, "Send a JSON statement.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BODY:
+            raise impact.fail(413, "Reduce the number of benefit codes.")
+        data.extend(chunk)
+    try:
+        return impact_records.Submission.model_validate_json(data)
+    except ValidationError:
+        raise impact.fail(422, "Check the evidence fields and codes.") from None
+
+
+@router.get("/{month}")
+async def statement(
+    month: str,
+    who: impact.Viewer = Depends(audience),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> JSONResponse:
+    now = impact.today()
+    if month == "current":
+        month = who.months(now)[-1]
+    begin, end = who.interval(month, now)
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction(isolation="repeatable_read", readonly=True):
+                rows = await impact_records.history(conn, who, month)
+        data = impact_statement.statement(who, month, now, rows)
+        if who.is_owner:
+            data["context"] = await impact.context(pool, begin, end, now)
+    except (asyncpg.PostgresError, TimeoutError):
+        raise impact.fail(503, "Statement temporarily unavailable.") from None
+    return JSONResponse(data, headers=impact.PRIVATE)
+
+
+@router.post("/{month}")
+async def decide(
+    month: str,
+    request: Request,
+    who: impact.Viewer = Depends(audience),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> JSONResponse:
+    body = await read_submission(request)
+    try:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                # The body may have arrived slowly. Recheck both accounts and hold them
+                # through the decision so a concurrent deactivation cannot slip past.
+                if await impact.viewer(user, conn, lock_accounts=True) != who:
+                    raise impact.fail()
+                revision = await impact_records.append(conn, who, month, impact.today(), body)
+    except (asyncpg.PostgresError, TimeoutError):
+        raise impact.fail(503, "Could not confirm this change. Reload the statement.") from None
+    return JSONResponse({"revision": revision}, headers=impact.PRIVATE)
