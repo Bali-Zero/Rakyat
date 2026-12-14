@@ -103,6 +103,7 @@ export default function TeamActivityPage() {
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [messagesTotal, setMessagesTotal] = useState(0);
   const [messagesPage, setMessagesPage] = useState(0);
+  const [messagesError, setMessagesError] = useState(false);
   const [messageFilters, setMessageFilters] = useState({
     user_id: "",
     search: "",
@@ -113,12 +114,14 @@ export default function TeamActivityPage() {
   const [timesheet, setTimesheet] = useState<TimesheetRecord[]>([]);
   const [timesheetTotal, setTimesheetTotal] = useState(0);
   const [timesheetPage, setTimesheetPage] = useState(0);
+  const [timesheetError, setTimesheetError] = useState(false);
   const [timesheetFilter, setTimesheetFilter] = useState("");
 
   // CRM data
   const [crmActions, setCrmActions] = useState<CrmAction[]>([]);
   const [crmTotal, setCrmTotal] = useState(0);
   const [crmPage, setCrmPage] = useState(0);
+  const [crmError, setCrmError] = useState(false);
   const [crmFilter, setCrmFilter] = useState("");
   const messagesRequestRef = useRef(0);
   const timesheetRequestRef = useRef(0);
@@ -161,6 +164,7 @@ export default function TeamActivityPage() {
       if (request === messagesRequestRef.current) {
         setMessages(res.messages);
         setMessagesTotal(res.total);
+        setMessagesError(false);
       }
     } catch (err) {
       logger.error(
@@ -168,6 +172,11 @@ export default function TeamActivityPage() {
         {},
         err instanceof Error ? err : new Error(String(err)),
       );
+      if (request === messagesRequestRef.current) {
+        setMessages([]);
+        setMessagesTotal(0);
+        setMessagesError(true);
+      }
     }
   }, [messageFilters, messagesPage]);
 
@@ -182,6 +191,7 @@ export default function TeamActivityPage() {
       if (request === timesheetRequestRef.current) {
         setTimesheet(res.records);
         setTimesheetTotal(res.total);
+        setTimesheetError(false);
       }
     } catch (err) {
       logger.error(
@@ -189,6 +199,11 @@ export default function TeamActivityPage() {
         {},
         err instanceof Error ? err : new Error(String(err)),
       );
+      if (request === timesheetRequestRef.current) {
+        setTimesheet([]);
+        setTimesheetTotal(0);
+        setTimesheetError(true);
+      }
     }
   }, [timesheetFilter, timesheetPage]);
 
@@ -203,6 +218,7 @@ export default function TeamActivityPage() {
       if (request === crmRequestRef.current) {
         setCrmActions(res.actions);
         setCrmTotal(res.total);
+        setCrmError(false);
       }
     } catch (err) {
       logger.error(
@@ -210,6 +226,11 @@ export default function TeamActivityPage() {
         {},
         err instanceof Error ? err : new Error(String(err)),
       );
+      if (request === crmRequestRef.current) {
+        setCrmActions([]);
+        setCrmTotal(0);
+        setCrmError(true);
+      }
     }
   }, [crmFilter, crmPage]);
 
@@ -618,7 +639,9 @@ export default function TeamActivityPage() {
 
                 {/* Messages list */}
                 <div className="space-y-2">
-                  {messages.length === 0 ? (
+                  {messagesError ? (
+                    <LoadError what="messages" onRetry={loadMessages} />
+                  ) : messages.length === 0 ? (
                     <p className="text-center py-8 text-[var(--foreground-muted)]">
                       No messages found
                     </p>
@@ -703,7 +726,14 @@ export default function TeamActivityPage() {
                             colSpan={4}
                             className="px-3 py-8 text-center text-[var(--foreground-muted)]"
                           >
-                            No records found
+                            {timesheetError ? (
+                              <LoadError
+                                what="timesheet records"
+                                onRetry={loadTimesheet}
+                              />
+                            ) : (
+                              "No records found"
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -786,7 +816,14 @@ export default function TeamActivityPage() {
                             colSpan={5}
                             className="px-3 py-8 text-center text-[var(--foreground-muted)]"
                           >
-                            No actions found
+                            {crmError ? (
+                              <LoadError
+                                what="CRM actions"
+                                onRetry={loadCrmActions}
+                              />
+                            ) : (
+                              "No actions found"
+                            )}
                           </td>
                         </tr>
                       ) : (
@@ -878,6 +915,19 @@ function TabButton({
     >
       {children}
     </button>
+  );
+}
+
+function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-2 py-8">
+      <p className="text-sm text-[var(--state-danger)]">
+        Could not load {what}.
+      </p>
+      <Button size="sm" variant="outline" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
   );
 }
 
