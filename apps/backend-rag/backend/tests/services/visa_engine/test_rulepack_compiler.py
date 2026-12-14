@@ -1773,3 +1773,70 @@ class TestCountryCodeShape:
         )
         report = C.compile_rule_pack(make_rule_pack(payload))
         assert not any(e.code.startswith("FACT_LITERAL") for e in report.errors)
+
+
+# ---------------------------------------------------------------------------
+# be-visa-8: from sequence 2 every product must declare extension_policy.status
+# (VERIFIED or UNKNOWN); only sequence 1 may keep the ambiguous status-less
+# shape. No test built such a pack, so dropping the gate changed no result.
+# ---------------------------------------------------------------------------
+
+
+class TestExtensionPolicyStatusRequired:
+    @staticmethod
+    def _pack(
+        source_record: M.SourceRecord, *, sequence: int, extension_policy: dict
+    ) -> M.RulePack:
+        product_id = uuid.uuid4()
+        product = make_product(
+            product_version_id=product_id, source_refs=[source_record.source_record_id]
+        ).model_copy(update={"extension_policy": M.ExtensionPolicy(**extension_policy)})
+        rule = make_support_rule(
+            rule_id="rule.c1.tourism.support",
+            product_version_ids=[product_id],
+            source_refs=[source_record.source_record_id],
+        )
+        payload = make_rule_pack_payload(
+            rules=[rule], products=[product], source_records=[source_record], sequence=sequence
+        )
+        return make_rule_pack(payload)
+
+    _NO_STATUS = {"allowed": True, "maximum_extensions": 1, "days_per_extension": 30}
+
+    def test_sequence_2_product_without_status_is_refused(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        report = C.compile_rule_pack(
+            self._pack(source_record, sequence=2, extension_policy=self._NO_STATUS)
+        )
+        assert not report.ok
+        refused = [e for e in report.errors if e.code == "EXTENSION_POLICY_STATUS_REQUIRED"]
+        assert [e.product_code for e in refused] == ["C1"]
+
+    def test_sequence_2_product_with_verified_status_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        policy = {**self._NO_STATUS, "status": "VERIFIED"}
+        report = C.compile_rule_pack(self._pack(source_record, sequence=2, extension_policy=policy))
+        assert report.ok, report.errors
+
+    def test_sequence_2_product_with_unknown_status_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        policy = {
+            "status": "UNKNOWN",
+            "reason_code": "EXTENSION_POLICY_NOT_VERIFIED",
+            "allowed": False,
+            "maximum_extensions": 0,
+            "days_per_extension": None,
+        }
+        report = C.compile_rule_pack(self._pack(source_record, sequence=2, extension_policy=policy))
+        assert report.ok, report.errors
+
+    def test_sequence_1_product_without_status_still_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        report = C.compile_rule_pack(
+            self._pack(source_record, sequence=1, extension_policy=self._NO_STATUS)
+        )
+        assert report.ok, report.errors
