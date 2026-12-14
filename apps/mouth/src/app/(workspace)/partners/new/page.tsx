@@ -198,6 +198,21 @@ export default function NewPartnerPage() {
     }
   };
 
+  const handleCommissionTypeChange = (next: "percentage" | "flat") => {
+    setForm((prev) => ({
+      ...prev,
+      default_commission_type: next,
+      // A new type makes the old number meaningless (10% is not IDR 10):
+      // clear it so the operator enters the value for the new type.
+      // Switching back restores the initial value.
+      default_commission_value:
+        next === INITIAL_FORM.default_commission_type
+          ? INITIAL_FORM.default_commission_value
+          : "",
+    }));
+    setFieldErrors((prev) => ({ ...prev, default_commission_value: "" }));
+  };
+
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
     if (!form.full_name.trim()) errors.full_name = "Full name is required";
@@ -212,8 +227,7 @@ export default function NewPartnerPage() {
       form.default_commission_type,
       form.default_commission_value,
     );
-    if (commissionProblem)
-      errors.default_commission_value = commissionProblem;
+    if (commissionProblem) errors.default_commission_value = commissionProblem;
     setFieldErrors(errors);
     if (commissionProblem) setActiveSection("commission");
     return Object.keys(errors).length === 0;
@@ -510,8 +524,7 @@ export default function NewPartnerPage() {
                   <select
                     value={form.default_commission_type}
                     onChange={(e) =>
-                      setField(
-                        "default_commission_type",
+                      handleCommissionTypeChange(
                         e.target.value as "percentage" | "flat",
                       )
                     }

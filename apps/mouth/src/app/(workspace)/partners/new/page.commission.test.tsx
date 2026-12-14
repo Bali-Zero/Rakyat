@@ -87,6 +87,7 @@ describe("NewPartnerPage commission", () => {
     fillRequired();
     goToCommission();
     fireEvent.change(field("Commission Type"), { target: { value: "flat" } });
+    expect(field("Commission Amount (IDR)").value).toBe("");
     fireEvent.change(field("Commission Amount (IDR)"), {
       target: { value: "500000" },
     });
@@ -96,6 +97,41 @@ describe("NewPartnerPage commission", () => {
     const body = api.createPartner.mock.calls[0][0];
     expect(body.default_commission_type).toBe("flat");
     expect(body.default_commission_value).toBe(500000);
+  });
+
+  it("asks for a new value when the type changes instead of saving the prefilled number", async () => {
+    render(<NewPartnerPage />);
+    fillRequired();
+    goToCommission();
+    fireEvent.change(field("Commission Type"), { target: { value: "flat" } });
+
+    await expectRefused("Commission value is required");
+
+    fireEvent.change(field("Commission Type"), {
+      target: { value: "percentage" },
+    });
+    expect(
+      screen.queryByText("Commission value is required"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not carry a flat amount over into a percentage", async () => {
+    render(<NewPartnerPage />);
+    fillRequired();
+    goToCommission();
+    fireEvent.change(field("Commission Type"), { target: { value: "flat" } });
+    fireEvent.change(field("Commission Amount (IDR)"), {
+      target: { value: "500000" },
+    });
+    fireEvent.change(field("Commission Type"), {
+      target: { value: "percentage" },
+    });
+    submit();
+
+    await waitFor(() => expect(api.createPartner).toHaveBeenCalledTimes(1));
+    const body = api.createPartner.mock.calls[0][0];
+    expect(body.default_commission_type).toBe("percentage");
+    expect(body.default_commission_value).toBe(10);
   });
 
   it("refuses a rate above 100%", async () => {

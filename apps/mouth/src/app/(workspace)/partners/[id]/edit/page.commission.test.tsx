@@ -90,6 +90,18 @@ describe("EditPartnerPage commission", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("loads a partner without a commission value as empty, not as 10", async () => {
+    api.getPartner.mockResolvedValue(
+      partner({ default_commission_value: null }),
+    );
+    render(<EditPartnerPage />);
+    await screen.findByDisplayValue("Zz Partner");
+
+    open("Commission");
+
+    expect(field("Commission Rate (%)").value).toBe("");
+  });
+
   it("refuses an emptied commission value", async () => {
     render(<EditPartnerPage />);
     await screen.findByDisplayValue("Zz Partner");
