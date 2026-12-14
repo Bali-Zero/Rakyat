@@ -13,6 +13,24 @@ def history(previous):
 @pytest.mark.parametrize(
     ("prior", "question", "expected"),
     [
+        ("Setting up a company in Bali.", "What would that set me back?", "business_setup"),
+        ("I want to start a company in Bali.", "What would that set me back?", "business_setup"),
+        ("Can I register a company?", "How much should I set aside for that?", "business_setup"),
+        ("Sto avviando una società.", "Quanto verrebbe?", "business_setup"),
+        (
+            "Saya mau buka perusahaan di Bali.",
+            "Kira-kira siapkan anggaran berapa ya?",
+            "business_setup",
+        ),
+        ("Saya ingin bikin perusahaan.", "Kira-kira siapkan anggaran berapa ya?", "business_setup"),
+        ("", "Can I log in and make the payment for my KITAS and get a receipt?", "kitas"),
+        (
+            "",
+            "Before I enter Indonesia, can I make the payment for my KITAS and get a receipt?",
+            "kitas",
+        ),
+        ("", "Can I put my payment toward my KITAS and get a receipt?", "kitas"),
+        ("", "How should I log the payment from receipt 12345 in the ledger?", None),
         ("Investor KITAS", "My employer is paying for it", None),
         ("PT PMA", "I am already paying for that", None),
         ("Investor KITAS", "Our sponsor is paying for it", None),
@@ -77,6 +95,13 @@ def test_budget_scope(prior, question, expected):
 @pytest.mark.parametrize(
     ("question", "codes"),
     [
+        ("Enter 12345 straight into the postal code box?", []),
+        ("Apa KBLI untuk nomor faktur saya 12345?", []),
+        ("Apa KBLI untuk nomor kuitansi saya 12345?", []),
+        ("Can I use 56101 for my warung, and what do I put in the postal code field?", ["56101"]),
+        ("Can I use 56101 for a shop and also enter the zip code field?", ["56101"]),
+        ("KBLI on receipt ref. 56101?", ["56101"]),
+        ("Check KBLI 56101, invoice ref. 12345.", ["56101"]),
         ("How do I file invoice ref. 12345?", []),
         ("KBLI di faktur saya, nomor 56101, kegiatan apa?", ["56101"]),
         ("Qual è il KBLI riportato sulla ricevuta, numero 56101?", ["56101"]),

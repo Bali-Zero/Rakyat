@@ -119,8 +119,11 @@ def _prior_category(history: list[dict] | None, *, concrete: bool = False) -> st
             concrete
             and services[0] == "business_setup"
             and not re.search(
-                r"\b(?:pt\s*pma|incorporat\w*|formation|setup|set up|open (?:a |my |the |our )?company|aprire|"
-                r"costitu\w+|pendirian|mendirikan)\b",
+                r"\b(?:pt\s*pma|incorporat\w*|formation|forming|setup|set(?:ting)? up|"
+                r"start\w*|regist\w*|establish\w*|founding|form|creat\w*|launch\w*|"
+                r"open(?:ing)? (?:a |my |the |our |an? new )?company|"
+                r"apri\w*|apertur\w*|avvi\w*|costitu\w*|crea\w*|fond\w*|"
+                r"pendirian|(?:men)?dirikan|(?:mem)?buka|bikin|(?:mem)?buat|membangun)\b",
                 last,
                 re.I,
             )
@@ -171,7 +174,7 @@ _INDIRECT_COST = re.compile(
     r")(?: please| per (?:favore|cortesia)| più o meno| in tutto)?$"
 )
 _ACCOUNTING_ENTRY = re.compile(
-    r"\b(?:account for|record|enter|log|book|post|reconcile|ledger|put)\b[^.?!;]{0,60}?\bpayments?\b(?! (?:plans?|down|towards?|instal+ments?)\b)(?=[^.?!;]{0,45}\breceipts?\b)",
+    r"\b(?:account for|record|book|post|reconcile)\b[^.?!;]{0,60}?\bpayments?\b(?! (?:plans?|down|towards?|instal+ments?)\b)(?=[^.?!;]{0,45}\breceipts?\b)",
     re.I,
 )
 _QUOTE_REQUEST = re.compile(
@@ -291,9 +294,15 @@ def price_category(query: str, history: list[dict] | None) -> str | None:
     ):
         terms = re.sub(r"[$€]|\bpayments?\b", " ", terms, flags=re.I)
     terms = _ACCOUNTING_ENTRY.sub(lambda m: re.sub(r"payments?$", " ", m[0], flags=re.I), terms)
-    if re.search(r"\bpayments? (?:on|for|from) (?:the )?receipt\b.{0,46}\bledger\b", terms, re.I):
+    # "Log in" and "enter Indonesia" do not imply a ledger entry. A
+    # payment explicitly attached to a receipt can be booked in a ledger.
+    if re.search(r"\bledger\b", terms, re.I):
         terms = re.sub(
-            r"\bpayments?(?= (?:on|for|from) (?:the )?receipt\b)", " ", terms, flags=re.I
+            r"\bpayments?(?= (?:on|for|from|with|shown on|documented (?:by|on)) "
+            r"(?:(?:a|the) )?receipt\b)",
+            " ",
+            terms,
+            flags=re.I,
         )
     explicit = next((k for k, matcher in _SERVICE.items() if matcher.search(query)), None)
     if indirect and not explicit:

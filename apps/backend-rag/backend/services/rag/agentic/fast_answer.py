@@ -371,9 +371,9 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
     return bool(
         _ADDRESS_FIELD.search(fragment)
         or _POSTCODE_AFTER.match(suffix)
-        or re.search(r"\b(?:postal|zip) code (?:box|field)\b", fragment, re.I)
+        or re.search(r"\b(?:postal|zip) code (?:box|field)(?:\s+is)?[\s:#-]*$", left, re.I)
         or re.match(
-            r"^\s+(?:in|into|on) (?:the |a )?(?:form(?:['’]s)? )?"
+            r"^\s+(?:straight |as is |directly )?(?:in|into|on) (?:the |a |my |our )?(?:(?:\w+ )?form(?:['’]s)? |\w+['’]s )?"
             r"(?:(?:field|box) (?:marked|label(?:l)?ed|called) )?[“'\"]?"
             r"(?:postal|zip) code\b(?! (?:area|region|zone|district)\b)",
             right,
@@ -389,6 +389,8 @@ def _billing_reference(prefix: str) -> bool:
     # "The KBLI on my invoice, number ..." still identifies a code.
     # A later invoice can start its own reference only once the preceding
     # KBLI already has a number. Descriptions can contain commas.
+    if _RECEIPT_LABEL.search(prefix):
+        return True
     marker = _BILL_REF.search(prefix)
     # A trailing dot on "ref." or "no." belongs to the marker.
     clause = re.split(r"[.!?;\n]", prefix[: marker.start()] if marker else prefix)[-1]
@@ -398,7 +400,7 @@ def _billing_reference(prefix: str) -> bool:
         if not earlier:
             return False
         clause = parts[-1][earlier.end() :]
-    if _RECEIPT_LABEL.search(clause) or _ANNOTATED_BILL.search(clause):
+    if _ANNOTATED_BILL.search(clause):
         return True
     return bool(marker and _BILL.search(clause))
 
