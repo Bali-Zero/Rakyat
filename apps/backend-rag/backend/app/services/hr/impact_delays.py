@@ -39,22 +39,33 @@ WITH bounds AS (
    AND NOT EXISTS (SELECT FROM reconciliation_log r WHERE r.practice_id=p.id
                    AND r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
                    AND r.confirmed_at<b.lo AND r.amount_applied_idr>0 AND ({STANDING_CONFIRMATION_SQL}))
-), scope AS (
- SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at
+), candidates AS (
+ SELECT p.id,c.id AS client_id,p.paid_amount,p.payment_status,p.created_at,
+        t.code,({ELIGIBLE_CLIENT}) AS eligible
  FROM touched v JOIN practices p ON p.id=v.practice_id
- JOIN practice_types t ON p.practice_type_id=t.id
- JOIN clients c ON p.client_id=c.id
- WHERE {ELIGIBLE_CLIENT} AND t.code=$4
+ LEFT JOIN practice_types t ON p.practice_type_id=t.id
+ LEFT JOIN clients c ON p.client_id=c.id
+), scope AS (
+ -- Exclude only known other services or ineligible clients. Keep unknown
+ -- cases in the audit but withhold the client match required for credit.
+ SELECT id,CASE WHEN code=$4 AND eligible THEN client_id END AS client_id,
+        paid_amount,payment_status,created_at
+ FROM candidates WHERE (code=$4 OR code IS NULL) AND eligible IS NOT FALSE
 )
 {RECEIPTS}
 SELECT encode(sha256(convert_to('case:'||s.practice::text,'UTF8')),'hex') AS ref,
        s.paid, s.upper_at AS latest_paid,s.checked AS confirmed,s.stamp,
-       (SELECT min(h.changed_at) FROM practice_status_log h
-         WHERE h.practice_id=s.practice AND h.new_status='on_process'
-           AND h.changed_at>=s.paid AND h.changed_at<=b.as_of) AS started
-  FROM settled s CROSS JOIN bounds b WHERE s.paid>=b.lo AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
+       history.started,history.last_start
+  FROM settled s CROSS JOIN bounds b
+ CROSS JOIN LATERAL (
+   SELECT min(h.changed_at) AS started,max(h.changed_at) AS last_start
+   FROM practice_status_log h
+   WHERE h.practice_id=s.practice AND h.new_status='on_process'
+     AND h.changed_at>=s.paid AND h.changed_at<=b.as_of
+ ) history
+ WHERE s.paid>=b.lo AND s.paid<b.hi AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
 UNION ALL
-SELECT NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
+SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
 ORDER BY ref LIMIT 5002
 """
 
@@ -75,13 +86,16 @@ async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w
         if not confirmed or confirmed < paid or confirmed > w.now:
             s.issue = "incomplete"
             continue
-        s.latest = max(s.latest or paid, confirmed, started or paid)
+        # The first start determines timeliness. Any later recorded start
+        # must be visible to an independent finding and an unsigned review.
+        last = r["last_start"] or paid
+        s.latest = max(s.latest or paid, confirmed, last)
         if (w.now - end).total_seconds() < 86400:
             if s.issue != "incomplete":
                 s.issue = "maturing"
         elif started is None or started < end or (started - paid).total_seconds() > 86400:
             s.issue = s.issue or "cause"
-            unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), started or paid)
+            unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), last)
         else:
             s.counted += 1
             s.benefits.append(r["ref"])
