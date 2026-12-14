@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 // The consumer-wiring probe (see the second describe block): the page composes its
@@ -180,6 +181,31 @@ describe("/team — the public directory", () => {
     ).toBe(true);
     expect(html()).not.toContain("TRL-ADIT-01");
     expect(html()).not.toContain("TRL-ANGEL-01");
+  });
+
+  it("contains keyboard Tab and Shift+Tab focus inside an open trailer modal on /team", async () => {
+    const user = userEvent.setup();
+    await renderTeamPage();
+
+    const ariTrigger = screen.getByRole("button", {
+      name: /Watch 21-second Indonesian intro video for Ari/i,
+    });
+    await user.click(ariTrigger);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(document.activeElement).toBe(ariTrigger);
   });
 });
 

@@ -5,8 +5,8 @@
   min-height: 44px;
   margin-top: 4px;
   padding: 8px 12px;
-  border: 1px solid var(--border-default);
-  background: var(--rp-card-bg, #ffffff);
+  border: 1px solid var(--border-default, var(--r19-line, #e3e1da));
+  background: var(--rp-card-bg, var(--r19-surface, #ffffff));
   color: var(--r19-copper, #a44b36);
   font-size: 12px;
   font-weight: 600;
@@ -16,28 +16,29 @@
 
 .triggerButton:hover {
   border-color: var(--r19-copper, #a44b36);
-  color: var(--text-primary);
+  color: var(--text-primary, var(--r19-ink, #16213a));
 }
 
 .backdrop {
   position: fixed;
   inset: 0;
   z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
   background: rgba(12, 14, 18, 0.72);
 }
 
 .dialog {
-  width: min(420px, 100%);
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 61;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px));
   max-height: 92vh;
   overflow-y: auto;
   padding: 18px;
-  background: var(--rp-card-bg, #ffffff);
-  color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
+  background: var(--rp-card-bg, var(--r19-surface, #ffffff));
+  color: var(--text-primary, var(--r19-ink, #16213a));
+  border: 1px solid var(--border-subtle, var(--r19-line, #e3e1da));
 }
 
 .header {
@@ -58,14 +59,14 @@
   font-size: 20px;
   font-weight: 600;
   line-height: 1.2;
-  color: var(--text-primary);
+  color: var(--text-primary, var(--r19-ink, #16213a));
 }
 
 .role {
   margin: 4px 0 0;
   font-size: 13px;
   line-height: 1.4;
-  color: var(--text-tertiary);
+  color: var(--text-tertiary, var(--r19-muted, #475372));
 }
 
 .closeButton {
@@ -74,9 +75,9 @@
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-default, var(--r19-line, #e3e1da));
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-primary, var(--r19-ink, #16213a));
   cursor: pointer;
 }
 
@@ -91,8 +92,8 @@
   max-height: min(68vh, 600px);
   margin-inline: auto;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  background: var(--text-primary);
+  border: 1px solid var(--border-subtle, var(--r19-line, #e3e1da));
+  background: var(--text-primary, var(--r19-ink, #16213a));
 }
 
 .video {
@@ -106,5 +107,5 @@
   margin: 12px 0 0;
   font-size: 13px;
   line-height: 1.55;
-  color: var(--text-secondary);
+  color: var(--text-secondary, var(--r19-muted, #475372));
 }
