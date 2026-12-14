@@ -227,7 +227,7 @@ describe("VisaOraclePage", () => {
       expect(screen.getByText("Updated Visa Policy")).toBeInTheDocument();
     });
 
-    const approveButtons = screen.getAllByText("Approve & Ingest");
+    const approveButtons = screen.getAllByText("Approve for Vote");
     await userEvent.click(approveButtons[0]);
 
     expect(sonner.toast as unknown as Mock).toHaveBeenCalled();
@@ -264,7 +264,7 @@ describe("VisaOraclePage", () => {
       expect(screen.getByText("New Visa Regulation")).toBeInTheDocument();
     });
 
-    const approveButtons = screen.getAllByText("Approve & Ingest");
+    const approveButtons = screen.getAllByText("Approve for Vote");
     await userEvent.click(approveButtons[0]);
 
     expect(sonner.toast as unknown as Mock).toHaveBeenCalled();
@@ -289,7 +289,7 @@ describe("VisaOraclePage", () => {
       expect(screen.getByText("Updated Visa Policy")).toBeInTheDocument();
     });
 
-    const approveButtons = screen.getAllByText("Approve & Ingest");
+    const approveButtons = screen.getAllByText("Approve for Vote");
     await userEvent.click(approveButtons[0]);
 
     await waitFor(() => {
@@ -370,7 +370,7 @@ describe("VisaOraclePage", () => {
       expect(screen.getByText("New Visa Regulation")).toBeInTheDocument();
     });
 
-    const approveButtons = screen.getAllByText("Approve & Ingest");
+    const approveButtons = screen.getAllByText("Approve for Vote");
     await userEvent.click(approveButtons[0]);
 
     await waitFor(() => {
