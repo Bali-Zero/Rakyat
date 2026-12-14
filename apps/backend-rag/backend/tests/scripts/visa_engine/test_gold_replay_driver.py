@@ -202,6 +202,7 @@ async def test_live_replay_uses_mocked_http_and_never_logs_token(
     secret = "driver-token-that-must-never-appear"
     token_path = tmp_path / "driver-token"
     token_path.write_text(secret + "\n", encoding="utf-8")
+    token_path.chmod(0o600)
     endpoint_decision = _fixture_decisions()[0]
     requests_seen: list[httpx.Request] = []
 
@@ -239,6 +240,73 @@ def test_driver_token_has_no_argv_surface() -> None:
 
     assert not any("token" in option for option in option_strings)
     assert not any("token" in key for key in vars(args))
+
+
+# ---------------------------------------------------------------------------
+# Driver token file custody: same fail-closed posture as probe_evaluate
+# ---------------------------------------------------------------------------
+
+
+def _token_file_at_mode(path: Path, mode: int) -> Path:
+    path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    path.chmod(mode)
+    return path
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604])
+def test_read_driver_token_refuses_group_or_other_accessible_file(
+    tmp_path: Path, mode: int
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", mode)
+
+    with pytest.raises(driver.GoldReplayDriverError, match="group/other-accessible"):
+        driver._read_driver_token(token_path)
+
+
+def test_read_driver_token_refuses_a_directory(tmp_path: Path) -> None:
+    token_dir = tmp_path / "driver-token-dir"
+    token_dir.mkdir()
+
+    with pytest.raises(driver.GoldReplayDriverError, match="not a regular file"):
+        driver._read_driver_token(token_dir)
+
+
+def test_read_driver_token_loads_a_0600_regular_file(tmp_path: Path) -> None:
+    token_path = tmp_path / "driver-token"
+    token_path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    token_path.chmod(0o600)
+
+    assert driver._read_driver_token(token_path) == "test-driver-token-never-log"
+
+
+def test_read_driver_token_follows_a_symlink_to_a_0600_file(tmp_path: Path) -> None:
+    # The check stats the TARGET (path.stat(), not lstat): a symlink whose
+    # target is a 0600 regular file is accepted -- pinned on purpose.
+    target = tmp_path / "real-driver-token"
+    target.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    target.chmod(0o600)
+    link = tmp_path / "linked-driver-token"
+    link.symlink_to(target)
+
+    assert driver._read_driver_token(link) == "test-driver-token-never-log"
+
+
+@pytest.mark.asyncio
+async def test_live_replay_refuses_loose_token_file_before_any_http_call(
+    tmp_path: Path,
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", 0o644)
+
+    def no_network(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("network must not be called when token custody fails")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(no_network)) as client:
+        with pytest.raises(driver.GoldReplayDriverError, match="group/other-accessible"):
+            await driver.build_live_report(
+                client,
+                generated_at=_OFFLINE_AT,
+                token_path=token_path,
+            )
 
 
 def test_offline_replay_uses_highest_signed_pack_without_claiming_it_is_active() -> None:
