@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DailyEditorialBox } from "./DailyEditorialBox";
 import {
   DAILY_EDITORIAL_MOODS,
+  formatEditorialAlt,
   getLatestDailyEditorial,
   getMoodTheme,
   type EditorialMood,
@@ -40,6 +41,9 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
       expect(img).not.toBeNull();
       expect(img).toHaveAttribute("src", "/static/editorial/2026-12-14.jpg");
       expect(img).toHaveAttribute("loading", "lazy");
+      const alt = img?.getAttribute("alt") ?? "";
+      expect(alt.length).toBeGreaterThan(0);
+      expect(alt.length).toBeLessThanOrEqual(110);
       cleanup();
     }
   });
@@ -78,6 +82,15 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
     const coverPath = join(process.cwd(), "public", latest.cover.src);
     expect(existsSync(coverPath)).toBe(true);
     expect(statSync(coverPath).size).toBeLessThanOrEqual(280 * 1024);
+    expect(formatEditorialAlt(latest.cover.alt).length).toBeLessThanOrEqual(110);
+    const overlong =
+      "Twilight architectural street scene in Bali showing timber-and-glass commercial offices glowing warmly against wet basalt stone under slate-blue dusk skies.";
+    const clamped = formatEditorialAlt(overlong);
+    expect(clamped.length).toBeLessThanOrEqual(110);
+    expect(clamped.endsWith(".")).toBe(true);
+    expect(formatEditorialAlt("abc", 1)).toBe("a");
+    expect(formatEditorialAlt("abc", 0)).toBe("");
+    expect(formatEditorialAlt(".....", 3).length).toBeLessThanOrEqual(3);
 
     const response = await GET();
     expect(response.status).toBe(200);

@@ -4,6 +4,7 @@ import React, { useId, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, ChevronDown, ChevronUp } from "lucide-react";
 import {
+  formatEditorialAlt,
   formatEditorialDate,
   getLatestDailyEditorial,
   getMoodTheme,
@@ -77,7 +78,7 @@ export function DailyEditorialBox({
         <div className={isHome ? styles.homeMedia : styles.kitaMedia}>
           <img
             src={item.cover.src}
-            alt={item.cover.alt}
+            alt={formatEditorialAlt(item.cover.alt)}
             width={1200}
             height={630}
             loading="lazy"

@@ -150,3 +150,25 @@ export function formatEditorialDate(isoDate: string): string {
     timeZone: "UTC",
   });
 }
+
+const MAX_EDITORIAL_ALT_LEN = 110;
+
+/**
+ * Normalizes editorial cover alt text and clamps it to `maxLen` on a word
+ * boundary so future daily briefs stay within crawler alt-length budgets.
+ */
+export function formatEditorialAlt(
+  alt: string,
+  maxLen = MAX_EDITORIAL_ALT_LEN,
+): string {
+  if (maxLen <= 0) return "";
+  const normalized = alt.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLen) return normalized;
+  if (maxLen === 1) return normalized.slice(0, 1);
+  const sliced = normalized.slice(0, maxLen - 1).trimEnd();
+  const lastSpace = sliced.lastIndexOf(" ");
+  const base =
+    lastSpace >= Math.floor(maxLen * 0.5) ? sliced.slice(0, lastSpace) : sliced;
+  const trimmed = base.replace(/[.,;:\-\s]+$/, "");
+  return trimmed.length > 0 ? `${trimmed}.` : normalized.slice(0, maxLen);
+}
