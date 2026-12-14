@@ -250,6 +250,7 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     "/team",
     "/privacy",
     "/services",
+    "/visa-oracle",
     "/property/eligibility",
   ]);
   const keyRoutes = [
@@ -332,15 +333,40 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     }
   }
 
-  // True 404 check (no soft-404)
+  // True 404 checks + non-indexable boundary for unknown article slugs
+  for (const notFoundPath of [
+    "/__healthcheck-missing-slug",
+    "/not-a-category/__healthcheck-missing-slug",
+  ]) {
+    checked++;
+    const notFoundRes = await fetchImpl(`${origin}${notFoundPath}`, {
+      redirect: "manual",
+    });
+    if (notFoundRes.status !== 404) {
+      errors.push(
+        `GET ${notFoundPath} returned HTTP ${notFoundRes.status}, expected 404`,
+      );
+    }
+  }
+
   checked++;
-  const notFoundRes = await fetchImpl(`${origin}/__healthcheck-missing-slug`, {
-    redirect: "manual",
-  });
-  if (notFoundRes.status !== 404) {
-    errors.push(
-      `GET /__healthcheck-missing-slug returned HTTP ${notFoundRes.status}, expected 404`,
-    );
+  const unknownSlugRes = await fetchImpl(
+    `${origin}/business/__healthcheck-missing-slug`,
+    { redirect: "manual" },
+  );
+  if (unknownSlugRes.status !== 404) {
+    if (unknownSlugRes.status !== 200) {
+      errors.push(
+        `GET /business/__healthcheck-missing-slug returned unexpected HTTP ${unknownSlugRes.status}`,
+      );
+    } else {
+      const unknownHtml = await unknownSlugRes.text();
+      if (!/<meta[^>]*name=["']robots["'][^>]*content=["'][^"']*noindex/i.test(unknownHtml)) {
+        errors.push(
+          "GET /business/__healthcheck-missing-slug returned HTTP 200 without meta robots noindex",
+        );
+      }
+    }
   }
 
   return { errors, checked };

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DailyEditorialBox } from "./DailyEditorialBox";
+import { DailyEditorialBox, formatEditorialAlt } from "./DailyEditorialBox";
 import {
   DAILY_EDITORIAL_MOODS,
   getLatestDailyEditorial,
@@ -78,6 +78,12 @@ describe("DailyEditorialBox across all 3 surfaces", () => {
     const coverPath = join(process.cwd(), "public", latest.cover.src);
     expect(existsSync(coverPath)).toBe(true);
     expect(statSync(coverPath).size).toBeLessThanOrEqual(280 * 1024);
+    expect(latest.cover.alt.length).toBeLessThanOrEqual(110);
+    const overlong =
+      "Twilight architectural street scene in Bali showing timber-and-glass commercial offices glowing warmly against wet basalt stone under slate-blue dusk skies.";
+    const clamped = formatEditorialAlt(overlong);
+    expect(clamped.length).toBeLessThanOrEqual(110);
+    expect(clamped.endsWith(".")).toBe(true);
 
     const response = await GET();
     expect(response.status).toBe(200);
