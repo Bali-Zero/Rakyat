@@ -465,7 +465,10 @@ def _question(lang: str, kind: int, purpose: str) -> str:
             return "Come si avvia la domanda di KITAS di lavoro con un’azienda indonesiana e quali documenti servono?"
         return _question(lang, kind, "work").removesuffix("?") + f" {detail}?"
     label = _PURPOSES[purpose][_LANGS.index(lang)]
-    return _QUESTIONS[lang][kind].format(label)
+    template = _QUESTIONS[lang][kind]
+    if lang == "en" and purpose == "investment":
+        template = template.replace(" a {}", " an {}")
+    return template.format(label)
 
 
 _ASKED = {text: key for key, text in _PROMPTS.items()}
@@ -729,6 +732,9 @@ _UNCERTAIN = {
 # question. Every match consumes the entire turn, including any qualifier.
 _WORK_CHECKLIST = re.compile(
     r"(?:"
+    r"documenti kitas (?:di |per )?lavoro|work kitas documents|documents for (?:a )?work kitas"
+    r"|dokumen (?:untuk )?kitas kerja"
+    r"|"
     r"(?:(?:quali|che) documenti (?:servono|occorrono|sono necessari)|documenti)"
     r" per (?:il |un )?kitas (?:di |per )?lavoro"
     r"|(?:what|which) documents (?:do i need|are (?:needed|required)) for (?:a |my )?work kitas"
@@ -740,7 +746,7 @@ _WORK_CHECKLIST = re.compile(
 _ROLE_QUESTIONS = (
     (
         re.compile(
-            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:e )?(?:quell[ie]|(?:i )?documenti|le carte) "
             r"(?:(?:del datore di lavoro|dell'azienda)|"
             r"che deve (?:procurarsi|preparare|fornire|presentare|raccogliere) "
             r"(?:chi mi assume|il datore di lavoro|l'azienda))"
@@ -749,21 +755,21 @@ _ROLE_QUESTIONS = (
     ),
     (
         re.compile(
-            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:e )?(?:quell[ie]|(?:i )?documenti|le carte) "
             r"(?:del lavoratore|del dipendente|che deve (?:preparare|fornire|presentare) il lavoratore)"
         ),
         "Quali documenti personali deve preparare il lavoratore per il KITAS di lavoro?",
     ),
     (
         re.compile(
-            r"(?:and )?(?:those|the ones|the documents) from "
+            r"(?:and )?(?:those|the ones|(?:the )?documents) from "
             r"(?:(?:my|the) employer|the company sponsoring me)"
         ),
         "Which documents must the employer provide for a work KITAS?",
     ),
     (
         re.compile(
-            r"(?:and )?(?:those|the ones|the documents) "
+            r"(?:and )?(?:those|the ones|(?:the )?documents) "
             r"from the (?:employee|worker)"
         ),
         "Which personal documents must the employee provide for a work KITAS?",
@@ -787,17 +793,12 @@ _DIFFERENT_SCOPE = re.compile(
 )
 
 
-def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
-    fragment = _phrase(query).replace("’", "'")
-    question = next((q for pattern, q in _ROLE_QUESTIONS if pattern.fullmatch(fragment)), None)
-    if not question:
-        return None
-    prior = _pair(history)
-    if not prior or not _WORK_CHECKLIST.fullmatch(_phrase(prior[0])):
-        return None
+def _work_checklist(prior: tuple[str, str]) -> bool:
+    if not _WORK_CHECKLIST.fullmatch(_phrase(prior[0])):
+        return False
     # The employer paperwork in the answer can confirm the scope. It can
     # never contribute words, facts or service codes to the new question.
-    reply = prior[1]
+    reply = prior[1].partition("📜")[0]
     if (
         not re.search(r"\bKITAS\b", reply, re.I)
         or not re.search(r"\bRPTKA\b", reply, re.I)
@@ -811,8 +812,102 @@ def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
         or _DIFFERENT_SCOPE.search(reply)
         or _TASK_CHANGE.search(reply)
     ):
+        return False
+    return True
+
+
+def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
+    fragment = _phrase(query).replace("’", "'")
+    question = next((q for pattern, q in _ROLE_QUESTIONS if pattern.fullmatch(fragment)), None)
+    prior = _pair(history) if question else None
+    return question if prior and _work_checklist(prior) else None
+
+
+_SCENARIOS = {
+    "it": re.compile(
+        r"(?:e )?se (?:invece )?(?:io )?(?:fossi|sono|diventassi) "
+        r"(?:invece )?(?:un |una |un['’])?(\w+)"
+    ),
+    "en": re.compile(r"(?:and )?(?:what )?if i (?:were|was|am|became) (?:an? )?(\w+)(?: instead)?"),
+    "id": re.compile(r"(?:bagaimana )?(?:kalau|jika) saya (?:seorang |menjadi )?(\w+)"),
+}
+
+
+def _scenario(text: str) -> tuple[str, str] | None:
+    phrase = _phrase(text)
+    for lang, pattern in _SCENARIOS.items():
+        if (match := pattern.fullmatch(phrase)) and (purpose := _CHOICES.get(match[1])):
+            return lang, purpose
+    return None
+
+
+def followup_language(text: str) -> str | None:
+    """A closed conditional still identifies a language when its subject expired."""
+    known = _REQUESTS.get(text) or _scenario(text)
+    return {"it": "ITALIAN", "en": "ENGLISH", "id": "INDONESIAN"}[known[0]] if known else None
+
+
+def _work_continues(reply: str, *, timing: bool) -> bool:
+    from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
+
+    if reply in STUB_MESSAGES["abstain"].values():
+        return True
+    text = reply.partition("📜")[0]
+    if _changes_service(text, "work") or _TASK_CHANGE.search(text) or _DIFFERENT_SCOPE.search(text):
+        return False
+    # An unqualified or differently qualified permit cannot stand in for
+    # the work permit, even when the answer also discusses a location.
+    if re.search(r"\bK?ITAS\b", text, re.I):
+        return bool(
+            re.search(
+                r"\b(?:(?:work|working) K?ITAS|K?ITAS (?:(?:di |per )?lavoro|kerja))\b", text, re.I
+            )
+        )
+    if re.search(r"\bRPTKA\b", text, re.I):
+        return True
+    return bool(
+        timing
+        and "?" in text
+        and re.search(
+            r"\b(?:temp[oi]|processing time|timeline|waktu proses|berapa lama)\b", text, re.I
+        )
+        and re.search(r"\b(?:Indonesia|onshore)\b", text, re.I)
+        and re.search(
+            r"\b(?:estero|offshore|abroad|overseas|luar negeri|luar Indonesia)\b", text, re.I
+        )
+        and not re.search(
+            r"\b(?:visas?|vist[oi]|permits?|izin|lease|affitto|sewa|tax|pajak|NIB|OSS)\b",
+            text,
+            re.I,
+        )
+    )
+
+
+def _after_documents(query: str, history: list[dict[str, str]]) -> str | None:
+    """Replay only an uninterrupted checklist, optional actor and optional timeline."""
+    intent = _INTENTS.get(_phrase(query)) or _MORE.get(_phrase(query))
+    change = _scenario(query)
+    if not change and not (intent and intent[1] == 2):
         return None
-    return question
+    prior = _pair(history)
+    kind = 1
+    if prior and change:
+        task = _INTENTS.get(_phrase(prior[0])) or _MORE.get(_phrase(prior[0]))
+        if task and task[1] == 2:
+            if not _work_continues(prior[1], timing=True):
+                return None
+            kind = 2
+            history = history[:-2]
+            prior = _pair(history)
+    if not prior or not (
+        _work_checklist(prior)
+        or (_role_question(prior[0], history[:-2]) and _work_continues(prior[1], timing=False))
+    ):
+        return None
+    if change:
+        return _question(change[0], kind, change[1])
+    assert intent is not None
+    return _question(intent[0], 2, "work")
 
 
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
@@ -822,7 +917,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     the raw ledger intact. The support judge reads
     just the final question, so search alone cannot resolve these turns.
     """
-    if question := _role_question(query, history):
+    if question := _role_question(query, history) or _after_documents(query, history):
         return None, question
     if lang := _total_language(query):
         return _QUOTE_PROMPTS[lang], query

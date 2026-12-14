@@ -59,7 +59,7 @@ from fractions import Fraction
 from typing import Any
 
 from backend.channels.format import format_rich_text
-from backend.services.integrations.wa_dialogue import next_step
+from backend.services.integrations.wa_dialogue import followup_language, next_step
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.services.rag.agentic.query_helpers import detect_query_language
 from backend.utils.message_chunker import chunk_message
@@ -254,7 +254,7 @@ def _safe_abstain_reply(query: str) -> str:
     fluent unsupported claims even when the endpoint correctly labels it
     ``abstain=true``.
     """
-    language = detect_query_language(query)
+    language = followup_language(query) or detect_query_language(query)
     return get_localized_stub("abstain", language)
 
 
@@ -923,7 +923,7 @@ async def finalize_wa_answer(
                         defect_reason=veto[0],
                         defect_message=veto[1],
                     )
-            language = detect_query_language(query)
+            language = followup_language(query) or detect_query_language(query)
             note = get_localized_stub("low_confidence_note", language)
             text = substantive + note
             if len(text) > _WHATSAPP_HARD_SEND_LIMIT:
