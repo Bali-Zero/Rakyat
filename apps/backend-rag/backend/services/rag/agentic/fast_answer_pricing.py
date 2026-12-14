@@ -103,14 +103,15 @@ _MULTIPLE = re.compile(r"\b(?:pt\s*pma|and|or|dan|atau|also|plus|another|new top
 _FORMATION = re.compile(
     r"\b(?:pt\s*pma|company (?:formation|setup|set up|registration|incorporation)|"
     r"(?:incorporat(?:e|ing)|form(?:ing)?|set(?:ting)? up|start(?:ing)?|register(?:ing)?|"
-    r"establish(?:ing)?|found(?:ing)?|creat(?:e|ing)|launch(?:ing)?|open(?:ing)?(?: up)?|"
+    r"establish(?:ing)?|founding|creat(?:e|ing)|launch(?:ing)?|open(?:ing)?(?: up)?|"
     r"need|want|(?:formation|registration|incorporation) of) "
-    r"(?:(?:a|an|my|our|the|new|own|foreign|indonesian|local|private|limited) ){0,5}company|"
+    r"(?:(?:a|an|my|our|the|new|own|foreign|indonesian|local|private|limited) ){0,5}company"
+    r"(?=\s*(?:$|[?.!,;:]|(?:in|for|with|as|to|here|there|on|at)\b))|"
     r"(?:apri\w*|avvi\w*|costitu\w*|creare|fondare|costa|prezzo di|costo di|voglio|serve|"
     r"(?:costituzione|apertura|registrazione) (?:di|della)) "
-    r"(?:(?:una|la|mia|nostra|nuova) ){0,3}società|"
+    r"(?:(?:una|la|mia|nostra|nuova) ){0,3}società(?=\s*(?:$|[?.!,;:]|(?:in|a|per|con)\b))|"
     r"(?:pendirian|(?:men)?dirikan|(?:mem)?buka|bikin|(?:mem)?buat|membangun|butuh|perlu|mau) "
-    r"(?:sebuah )?perusahaan)\b",
+    r"(?:sebuah )?perusahaan(?=\s*(?:$|[?.!,;:]|(?:di|buat|untuk|baru)\b)))\b",
     re.I,
 )
 
@@ -179,7 +180,9 @@ _INDIRECT_COST = re.compile(
     r")(?: please| per (?:favore|cortesia)| più o meno| in tutto)?$"
 )
 _ACCOUNTING_ENTRY = re.compile(
-    r"\b(?:account for|record|book|post|reconcile)\b[^.?!;]{0,60}?\bpayments?\b(?! (?:plans?|down|towards?|instal+ments?)\b)(?=[^.?!;]{0,45}\breceipts?\b)",
+    r"\b(?:account for|record|post|reconcile|book(?! (?:a |the )?payments? "
+    r"(?:plans?|down|towards?|instal+ments?)\b))\b[^.?!;]{0,60}?\bpayments?\b"
+    r"(?=[^.?!;]{0,45}\breceipts?\b)",
     re.I,
 )
 _QUOTE_REQUEST = re.compile(
@@ -187,7 +190,10 @@ _QUOTE_REQUEST = re.compile(
     r"(?:what(?:'s| is| would be) (?:your|the|a|bali zero's) (?:service )?quote for|"
     r"(?:(?:could|would|can|will) you (?:please )?|please |(?:can|could) (?:i|we) )"
     r"(?:(?:send(?: over)?|give|provide|prepare|get)(?: us| me)? (?:a |your )?(?:service )?quote|"
-    r"quote(?: us| me)?) (?:for|to)) (?:\w+ ){0,8}(?:pt ?pma|kitas|kitap|visa)|minta penawaran jasa|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
+    r"quote(?: us| me)?) (?:for|to)) (?:\w+ ){0,8}(?:pt ?pma|kitas|kitap|visa|"
+    r"company (?:formation|incorporation|registration|setup)|"
+    r"(?:setting up|incorporating|forming) (?:a |my |our )?company(?=$| (?:in|for|please)\b))|"
+    r"minta penawaran jasa|quanto (?:mi |ci )?(?:preventivate|quotate))\b"
 )
 
 
@@ -242,7 +248,14 @@ def _budget_continuation(text: str) -> bool:
     """Do not treat time or count units as an indirect service estimate."""
     if re.search(
         r"\b(?:days?|hours?|weeks?|minutes?|months?|years?|seconds?|tempo|giorn[oi]|mes[ei]|"
-        r"ann[oi]|or[ae]|minut[oi]|detik|menit|hari|jam|minggu|pekan|bulan|bln|tahun|thn|orang|kali|lama(?:nya)?)\b",
+        r"ann[oi]|or[ae]|minut[oi]|settiman[ae]|trimestr[ei]|detik|menit|hari|jam|minggu|pekan|bulan|bln|tahun|thn|orang|kali|lama(?:nya)?)\b",
+        text,
+    ):
+        return False
+    # Do not carry the earlier service across a new topic in the same turn.
+    if re.search(
+        r"\b(?:when|planning|buy(?:ing)?|rent(?:ing)?|holiday|vacation|flight|hotel|"
+        r"vacanza|viaggio|liburan|instead|switching|different topic)\b",
         text,
     ):
         return False
