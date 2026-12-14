@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from backend.services.visa_check.catalogue import EXTENSION_POLICY, VisaType
+from backend.services.visa_check.catalogue import VisaType
+from backend.services.visa_check.clock import uses_non_extendable_copy
 
 # Sender alignment with CLAUDE.md §14: always zantara@balizero.com, always
 # the "Zantara" display name.
@@ -76,12 +77,12 @@ _CLOCK_BODIES: dict[str, str] = {
 }
 
 
-# Variants used when EXTENSION_POLICY gives 0 extensions for the visa
-# (C7, C7A, C7B, C18, C22A, E23-FREELANCE): this visa cannot be extended, so
-# there is nothing to gather, no office visit, no pickup — only a departure
-# to plan or a different visa to apply for under its own rules.
+# Variants used when uses_non_extendable_copy() is true (EXTENSION_POLICY
+# gives 0 extensions for the visa, e.g. C7, C7A, C7B, C18, E23-FREELANCE):
+# this visa cannot be extended. E23-FREELANCE is a KITAS, so D-14 flags the
+# possible exit permit (EPO).
 _CLOCK_SUBJECTS_FIXED: dict[str, str] = {
-    "visa_clock_d60": "Your {visa_type} expires in 60 days — plan your departure",
+    "visa_clock_d60": "Your {visa_type} expires in 60 days — plan your next step",
     "visa_clock_d30": "{visa_type}: 30 days left — confirm your plans",
     "visa_clock_d14": "{visa_type}: 14 days left — prepare to leave",
     "visa_clock_d7": "{visa_type}: 1 week left on your stay",
@@ -92,22 +93,21 @@ _CLOCK_BODIES_FIXED: dict[str, str] = {
     "visa_clock_d60": (
         "Your {visa_type} expires on {expiry_date} and cannot be extended. "
         "Plan to leave Indonesia on or before that date. If you want to stay "
-        "longer, ask us about a different visa — each visa is applied for "
-        "under its own rules: {whatsapp_url}."
+        "longer, ask us about a new application: {whatsapp_url}."
     ),
     "visa_clock_d30": (
         "30 days before your {visa_type} expiry ({expiry_date}). "
         "This visa cannot be extended, so use the remaining month to plan "
-        "your departure — or talk to us about a different visa: {whatsapp_url}."
+        "your departure — or talk to us about a new application: {whatsapp_url}."
     ),
     "visa_clock_d14": (
         "Two weeks out from {expiry_date}. This visa cannot be extended, so "
-        "there is no office visit to book — just your departure to plan. "
-        "Questions? {whatsapp_url}."
+        "there is no extension to apply for. If you hold a KITAS, ask us "
+        "whether you need an exit permit (EPO) before you leave: {whatsapp_url}."
     ),
     "visa_clock_d7": (
-        "One week from expiry. This visa cannot be extended — nothing to "
-        "file, nothing to collect. Confirm your departure date: {whatsapp_url}."
+        "One week from expiry. This visa cannot be extended. Confirm your "
+        "departure date: {whatsapp_url}."
     ),
     "visa_clock_d1": (
         "Your {visa_type} expires tomorrow, {expiry_date} — the last day of "
@@ -117,14 +117,13 @@ _CLOCK_BODIES_FIXED: dict[str, str] = {
 }
 
 
-def _is_extendable(visa_type: str) -> bool:
-    """EXTENSION_POLICY decides; unknown types keep the legacy extendable copy."""
+def _uses_non_extendable_copy(visa_type: str) -> bool:
+    """Shared helper decides; unknown types keep the extendable copy."""
     try:
         vt = VisaType(visa_type)
     except ValueError:
-        return True
-    count, _days = EXTENSION_POLICY.get(vt, (0, 0))
-    return count > 0
+        return False
+    return uses_non_extendable_copy(vt)
 
 
 def render_clock(
@@ -138,7 +137,7 @@ def render_clock(
     if trigger_type not in _CLOCK_SUBJECTS:
         raise ValueError(f"unknown clock trigger: {trigger_type}")
 
-    if _is_extendable(visa_type):
+    if not _uses_non_extendable_copy(visa_type):
         subjects, bodies = _CLOCK_SUBJECTS, _CLOCK_BODIES
     else:
         subjects, bodies = _CLOCK_SUBJECTS_FIXED, _CLOCK_BODIES_FIXED

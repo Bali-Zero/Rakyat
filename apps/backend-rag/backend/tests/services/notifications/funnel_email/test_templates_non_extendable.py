@@ -1,8 +1,10 @@
 """be-visa-76: clock drip emails must not tell non-extendable visas to extend.
 
-C7 has (0, 0) in EXTENSION_POLICY: its drip emails must not mention
-extension / renewal / biometrics / pickup / appointment, and must say the
-visa cannot be extended. Extendable copy (E33G) is pinned verbatim.
+The non-extendable set is EXTENSION_POLICY (count=0, days=0) minus
+_NON_EXTENDABLE_COPY_EXCLUDED. C22A keeps the extendable copy: catalogue.py
+says (0,0) but the verified official sheet law/C/C22A.json (imigrasi.go.id)
+says extendable, and the catalogue reconciliation is a separate finding.
+Extendable copy (E33G) is pinned verbatim.
 """
 
 from __future__ import annotations
@@ -12,11 +14,18 @@ import re
 import pytest
 
 from backend.services.notifications.funnel_email.templates import render_clock
+from backend.services.visa_check.catalogue import EXTENSION_POLICY, VisaType
+from backend.services.visa_check.clock import (
+    _NON_EXTENDABLE_COPY_EXCLUDED,
+    uses_non_extendable_copy,
+)
 
 _EXTENDABLE_JARGON = re.compile(
     r"\b(extension|extensions|renewal|renew|biometrics|biometric|pickup|appointment)\b",
     re.IGNORECASE,
 )
+
+_BANNED_PHRASES = ["nothing to file", "nothing to collect", "office visit", "different visa"]
 
 _TRIGGERS = [
     "visa_clock_d60",
@@ -24,6 +33,12 @@ _TRIGGERS = [
     "visa_clock_d14",
     "visa_clock_d7",
     "visa_clock_d1",
+]
+
+NON_EXTENDABLE_TYPES = [
+    vt.value
+    for vt, (count, _days) in sorted(EXTENSION_POLICY.items())
+    if count == 0 and vt not in _NON_EXTENDABLE_COPY_EXCLUDED
 ]
 
 _WA = "https://wa.me/6281234567890?text=hi"
@@ -38,6 +53,14 @@ def _render(trigger_type: str, visa_type: str):
         whatsapp_url=_WA,
         unsubscribe_url=_UNSUB,
     )
+
+
+def _strip_allowed_phrases(text: str) -> str:
+    # These negated statements are the point of the fixed copy; only
+    # affirmative extension wording is banned.
+    for phrase in ("cannot be extended", "no extension to apply for"):
+        text = text.replace(phrase, "")
+    return text
 
 
 class TestExtendableEmailsUnchanged:
@@ -83,28 +106,49 @@ class TestExtendableEmailsUnchanged:
         )
 
 
-class TestNonExtendableEmails:
-    @pytest.mark.parametrize("trigger_type", _TRIGGERS)
-    def test_c7_email_has_no_extendable_jargon(self, trigger_type: str):
-        r = _render(trigger_type, "C7")
-        for text in (r.subject, r.preheader, r.html):
-            assert not _EXTENDABLE_JARGON.search(text), (
-                f"{trigger_type} leaks extendable copy: {text!r}"
+class TestC22AKeepsExtendableCopy:
+    # catalogue.py says C22A (0,0) but the verified official sheet
+    # law/C/C22A.json (imigrasi.go.id) says extendable; keep the extension
+    # copy until the catalogue is reconciled (separate finding).
+    def test_helper_excludes_c22a(self):
+        assert uses_non_extendable_copy(VisaType.C22A) is False
+
+    def test_c22a_gets_extendable_subjects(self):
+        for trigger_type in _TRIGGERS:
+            r = _render(trigger_type, "C22A")
+            assert r.subject == _render(trigger_type, "E33G").subject.replace("E33G", "C22A"), (
+                f"C22A/{trigger_type} must use the extendable copy"
             )
 
-    @pytest.mark.parametrize("trigger_type", _TRIGGERS)
-    def test_c7_email_says_cannot_be_extended(self, trigger_type: str):
-        r = _render(trigger_type, "C7")
-        assert "cannot be extended" in (r.subject + r.html).lower(), (
-            f"{trigger_type} missing the plain fact"
-        )
 
-    @pytest.mark.parametrize("visa_type", ["C7A", "C7B", "C18", "C22A", "E23-FREELANCE"])
-    def test_all_non_extendable_types_get_fixed_copy(self, visa_type: str):
+class TestNonExtendableEmails:
+    @pytest.mark.parametrize("visa_type", NON_EXTENDABLE_TYPES)
+    def test_no_extendable_jargon(self, visa_type: str):
         for trigger_type in _TRIGGERS:
             r = _render(trigger_type, visa_type)
             for text in (r.subject, r.preheader, r.html):
+                text = _strip_allowed_phrases(text)
                 assert not _EXTENDABLE_JARGON.search(text), (
                     f"{visa_type}/{trigger_type} leaks extendable copy: {text!r}"
                 )
-            assert "cannot be extended" in (r.subject + r.html).lower()
+                for phrase in _BANNED_PHRASES:
+                    assert phrase not in text.lower(), (
+                        f"{visa_type}/{trigger_type} uses banned phrase {phrase!r}: {text!r}"
+                    )
+
+    @pytest.mark.parametrize("visa_type", NON_EXTENDABLE_TYPES)
+    def test_says_cannot_be_extended(self, visa_type: str):
+        for trigger_type in _TRIGGERS:
+            r = _render(trigger_type, visa_type)
+            assert "cannot be extended" in (r.subject + r.html).lower(), (
+                f"{visa_type}/{trigger_type} missing the plain fact"
+            )
+
+    @pytest.mark.parametrize("trigger_type", _TRIGGERS)
+    def test_e23_freelance_d14_mentions_epo(self, trigger_type: str):
+        # E23-FREELANCE is a KITAS: leaving without renewal may need an EPO.
+        r = _render(trigger_type, "E23-FREELANCE")
+        if trigger_type == "visa_clock_d14":
+            assert "EPO" in r.html
+        else:
+            assert "EPO" not in r.html
