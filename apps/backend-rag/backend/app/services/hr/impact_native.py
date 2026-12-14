@@ -9,6 +9,13 @@ import asyncpg
 
 from backend.app.services.hr.impact import digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
+from backend.services.portal._document_visibility import document_visibility_clause
+
+ELIGIBLE_CLIENT = """
+ c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')
+   AND NOT EXISTS (SELECT 1 FROM unnest(c.tags) tag
+                   WHERE lower(tag) ~ '(spam|test|duplicate|sandbox|internal)')
+"""
 
 LIMIT = 5000
 TIMEOUT = 1.5
@@ -71,18 +78,19 @@ _SPEED = (
 # A useful portal action here is a real, retained client upload to a new visible case.
 _USAGE = (
     _WINDOWS
-    + """
+    + f"""
  SELECT is_new,p.client_id::text AS unit,
         greatest(max(p.created_at),max(d.created_at)) AS seen,
         (count(d.id)>0)::int AS value
  FROM win JOIN practices p ON p.created_at>=lo AND p.created_at<hi
  JOIN practice_types t ON t.id=p.practice_type_id AND t.code=$5
- JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL
+ JOIN clients c ON c.id=p.client_id AND {ELIGIBLE_CLIENT}
  LEFT JOIN documents d ON d.practice_id=p.id AND d.client_id=p.client_id
    AND d.created_at>=p.created_at AND d.created_at<hi AND d.uploaded_source='client'
-   AND d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false) AND d.client_visible
-   AND d.file_id IS NOT NULL AND d.file_size_kb>0 AND d.status NOT IN ('rejected','deleted')
- WHERE p.client_visible AND p.status NOT IN ('cancelled','canceled')
+   AND {document_visibility_clause("d")} AND d.status <> 'rejected'
+   AND (nullif(d.file_id,'') IS NOT NULL OR nullif(d.file_url,'') IS NOT NULL)
+   AND d.file_size_kb>=0
+ WHERE p.client_visible IS NOT FALSE AND p.status NOT IN ('cancelled','canceled')
  GROUP BY is_new,p.client_id
 """
     + _RATES
@@ -90,19 +98,19 @@ _USAGE = (
 
 # Portal registration is completed only when the server consumes the invitation.
 # Resends to one person are a single start. Historical invitations do not restart a cohort.
+_USED = "i.used_at>=i.created_at AND i.used_at<hi AND i.used_at<=i.expires_at"
 _COMPLETION = (
     _WINDOWS
-    + """
+    + f"""
  SELECT is_new,i.client_id::text AS unit,
-        greatest(max(i.created_at),max(i.used_at) FILTER (WHERE i.used_at<hi)) AS seen,
-        (count(*) FILTER (WHERE i.used_at>=i.created_at AND i.used_at<hi
-                            AND i.used_at<=i.expires_at)>0)::int AS value
+        greatest(max(i.created_at),max(i.used_at) FILTER (WHERE {_USED})) AS seen,
+        (count(*) FILTER (WHERE {_USED})>0)::int AS value
  FROM win JOIN client_invitations i ON i.created_at>=lo AND i.created_at<hi
- JOIN clients c ON c.id=i.client_id AND c.deleted_at IS NULL
+ JOIN clients c ON c.id=i.client_id AND {ELIGIBLE_CLIENT}
  WHERE NOT EXISTS (SELECT 1 FROM client_invitations old
                    WHERE old.client_id=i.client_id AND old.created_at<lo)
    AND EXISTS (SELECT 1 FROM practices p JOIN practice_types t ON p.practice_type_id=t.id
-               WHERE p.client_id=i.client_id AND p.created_at<=i.created_at AND p.client_visible
+               WHERE p.client_id=i.client_id AND p.created_at<=i.created_at AND p.client_visible IS NOT FALSE
                  AND t.code=$5 AND p.status NOT IN ('cancelled','canceled'))
  GROUP BY is_new,i.client_id
 """

@@ -175,7 +175,7 @@ async def schemas(db):
         payment_status text DEFAULT 'paid',paid_amount numeric DEFAULT 1);
       CREATE TEMP TABLE documents(id serial,practice_id int,client_id int,created_at timestamptz,
         uploaded_source text DEFAULT 'client',deleted_at timestamptz,is_archived bool,
-        client_visible bool DEFAULT true,file_id text DEFAULT 'stub',file_size_kb int DEFAULT 1,
+        client_visible bool DEFAULT true,file_id text DEFAULT 'stub',file_url text,file_size_kb int DEFAULT 1,
         status text DEFAULT 'received');
       CREATE TEMP TABLE client_invitations(id serial,client_id int,created_at timestamptz,
         used_at timestamptz,expires_at timestamptz);
@@ -633,6 +633,7 @@ async def test_timing_limit_cannot_hide_a_late_conflicting_duplicate(live_db, mo
         )
         result = await read(http)
         assert item(result, "speed")["reading"]["status"] == "incomplete"
+        assert item(result, "speed")["values"] is None
         assert result["provisional"] is None
 
 
@@ -900,3 +901,172 @@ async def test_manual_exception_waits_for_failed_source_overlap_check(live_db, m
         clock[0] = CLOSE
         await db.execute("ALTER TABLE hr_impact_observations RENAME TO pending_feed")
         await post(http, {**payload, "action": "verify", "revision": 1}, 409)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [MONTH, "2027-02"])
+async def test_first_manual_reservation_survives_a_late_automatic_duplicate(
+    live_db, monkeypatch, when
+):
+    db = live_db
+    async with clients(db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({when: {"initiative": study()}}))
+        who = await impact.viewer(user, db)
+        data = await read(http)
+        proof = {
+            "metric": "reporting",
+            "plan": data["plan"],
+            "attested": True,
+            "source": "MANUALSOURCE",
+            "benefits": ["MEASURE000071"],
+            "values": {"n": 1, "passed": 1},
+        }
+        await post(http, {**proof, "action": "submit", "revision": 0})
+        clock[0] = CLOSE + timedelta(hours=2)
+        at = STAMP if when == MONTH else CLOSE
+        await feeds.publish(
+            db,
+            who,
+            when,
+            "initiative",
+            clock[0],
+            1,
+            [observation(71, at, self_initiated=True, used=True, benefited=True)],
+        )
+        assert item(await read(http, when), "initiative")["reading"]["status"] == "overlap"
+        fixed = {**proof, "source": "CORRECTION01"}
+        await post(http, {**fixed, "action": "submit", "revision": 1})
+        owner(user)
+        await post(http, {**fixed, "action": "verify", "revision": 2})
+        member(user)
+        await post(
+            http,
+            {
+                "metric": "reporting",
+                "plan": data["plan"],
+                "action": "dispute",
+                "revision": 3,
+                "attested": True,
+                "reason": "calculation",
+            },
+        )
+        owner(user)
+        await post(http, {**fixed, "action": "verify", "revision": 4})
+        if when == MONTH:
+            await post(http, decision(await read(http), "reject", "initiative", reason="duplicate"))
+        data = await read(http)
+        assert data["can_sign"] and data["amount"] > 0
+        await post(http, decision(data, "sign"))
+        assert (await read(http))["amount"] == data["amount"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("defect", ["outside", "partial", "mixed"])
+async def test_invalid_publication_cannot_claim_another_month(live_db, monkeypatch, defect):
+    db = live_db
+    async with clients(db, monkeypatch, {"initiative": study()}) as (http, user, clock):
+        later = "2027-02"
+        monkeypatch.setenv(
+            "KITA_IMPACT_COHORTS",
+            json.dumps(
+                {MONTH: {"initiative": study()}, later: {"reporting": study("STREAM00002")}}
+            ),
+        )
+        clock[0] = CLOSE + timedelta(days=2)
+        who = await impact.viewer(user, db)
+
+        def adopted(i, at):
+            return observation(i, at, self_initiated=True, used=True, benefited=True)
+
+        events = [adopted(71, CLOSE if defect == "outside" else STAMP)]
+        if defect == "mixed":
+            events.append(adopted(72, CLOSE))
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "initiative",
+            clock[0],
+            2 if defect == "partial" else len(events),
+            events,
+        )
+        await feeds.publish(
+            db,
+            who,
+            later,
+            "reporting",
+            clock[0],
+            1,
+            [observation(71, clock[0], accurate=True, approved=True)],
+        )
+        assert item(await read(http), "initiative")["reading"]["status"] == "incomplete"
+        result = await read(http, later)
+        assert item(result, "reporting")["reading"]["status"] == "ready"
+        assert result["provisional"] > 0
+
+
+@pytest.mark.asyncio
+async def test_portal_uses_real_eligible_clients_and_the_vault_visibility_rules(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL, "completion": REGISTRATION}, GOALS) as (
+        http,
+        user,
+        clock,
+    ):
+        await schemas(db)
+        await practice(db, 20, PRE)
+        await invite(db, 20, PRE)
+        for i in range(1, 11):
+            await practice(db, i, STAMP)
+            await invite(db, i, STAMP, STAMP if i != 2 else None)
+            if i != 2:
+                await upload(db, i, STAMP)
+        for i, tag in enumerate(["spam", "test", "duplicate", "sandbox", "internal"], 3):
+            await db.execute("UPDATE clients SET tags=ARRAY[$1::text] WHERE id=$2", tag, i)
+        await db.execute("""
+           UPDATE clients SET status='inactive' WHERE id=8;
+           UPDATE clients SET deleted_at=now() WHERE id=9;
+           UPDATE practices SET client_visible=false WHERE id=10;
+           UPDATE practices SET client_visible=NULL WHERE id=1;
+           UPDATE documents SET file_size_kb=0 WHERE client_id=1
+        """)
+        data = await read(http)
+        for key in ("usage", "completion"):
+            assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 2, "after": 1}
+        assert data["provisional"] == 70
+        await db.execute("UPDATE documents SET client_visible=NULL WHERE client_id=1")
+        assert (await read(http))["provisional"] == 35
+        await db.execute("UPDATE documents SET client_visible=true,file_id=NULL WHERE client_id=1")
+        assert (await read(http))["provisional"] == 35
+        await db.execute("UPDATE documents SET file_url='retained' WHERE client_id=1")
+        assert (await read(http))["provisional"] == 70
+        await db.execute("UPDATE documents SET status='deleted' WHERE client_id=1")
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+async def test_expired_invitation_does_not_refresh_a_stale_sample(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"completion": REGISTRATION}, GOALS) as (http, user, clock):
+        await schemas(db)
+        for i, at in enumerate((PRE, STAMP - timedelta(days=6)), 1):
+            await practice(db, i, at)
+            await invite(db, i, at, STAMP if i == 2 else None)
+        result = item(await read(http), "completion")
+        assert result["reading"]["status"] == "stale" and result["values"] is None
+
+
+@pytest.mark.asyncio
+async def test_long_article_slug_and_typed_published_units(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"leads": {**LEADS, "article": "a" * 120}}) as (
+        http,
+        user,
+        clock,
+    ):
+        who = await impact.viewer(user, db)
+        assert item(await read(http), "leads")["reading"]["status"] == "unlinked"
+        with pytest.raises(ValueError):
+            await feeds.publish(db, who, MONTH, "leads", STAMP, 1, [["code", "at", "data"]])

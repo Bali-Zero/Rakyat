@@ -236,10 +236,16 @@ async def append(
                 raise fail(409, "Wait for source checks before adding or verifying an exception.")
             held = await impact_live.reserved(conn, who)
             refs = set(value["benefit_hashes"])
+            # Keep the first claimant through corrections and disputes. A new
+            # reference must also be free of all open automatic observations.
+            fresh = refs.difference(held)
             if (
-                refs.intersection(await impact_observations.elsewhere(conn, who, month))
-                or any(refs.intersection(v["refs"]) for v in readings.values())
-                or any(held[ref] != (period, body.metric) for ref in refs if ref in held)
+                any(held[ref] != (period, body.metric) for ref in refs if ref in held)
+                or any(fresh.intersection(v["refs"]) for v in readings.values())
+                or (
+                    fresh
+                    and fresh.intersection(await impact_observations.elsewhere(conn, who, month))
+                )
             ):
                 raise fail(
                     409, "A source or benefit is already in use. Check other months and the award."

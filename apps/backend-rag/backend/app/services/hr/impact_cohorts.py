@@ -38,7 +38,9 @@ class Cohort(BaseModel):
     minimum: int = Field(ge=1, le=5000)
     baseline: str | None = None
     service: Tag | None = None
-    article: Tag | None = None
+    article: str | None = Field(
+        default=None, min_length=1, max_length=255, pattern=r"^[a-zA-Z0-9_./:-]+$"
+    )
     journey: Tag | None = None
     annual_end: str | None = None
     workflow: Tag | None = None

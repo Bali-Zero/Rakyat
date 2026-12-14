@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 import asyncpg
 
 from backend.app.services.hr.impact_cohorts import Cohort, Window
-from backend.app.services.hr.impact_native import LIMIT, TIMEOUT
+from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOUT
 
 # A user-supplied slug alone is not an attribution. The handoff join is stamped by the
 # server. Only a CRM match to the same authenticated client and a real service qualify.
 # Currency, phone, session, invoice and client values never leave this query.
-QUALIFIED_LINKS = """
+QUALIFIED_LINKS = f"""
 WITH links AS (
  SELECT DISTINCT l.id,l.created_at AS touched,l.matched_at AS matched,c.id AS person,
         encode(sha256(convert_to('visit:'||l.id,'UTF8')),'hex') AS link
@@ -28,10 +28,8 @@ WITH links AS (
    AND l.created_at>=$5 AND l.whatsapp_url<>''
    AND c.created_at BETWEEN l.created_at AND l.matched_at
    AND (c.first_contact_date IS NULL OR c.first_contact_date>=l.created_at)
-   AND c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')
+   AND {ELIGIBLE_CLIENT}
    AND c.phone_normalized IS NOT NULL AND c.phone_normalized<>''
-   AND NOT EXISTS (SELECT 1 FROM unnest(c.tags) tag
-                   WHERE lower(tag) ~ '(spam|test|duplicate|sandbox|internal)')
    AND NOT EXISTS (SELECT 1 FROM clients old WHERE old.phone_normalized=c.phone_normalized
                    AND old.id<>c.id AND old.created_at<=c.created_at)
    AND NOT EXISTS (SELECT 1 FROM lead_intents prior

@@ -191,6 +191,26 @@ describe("Private simulation", () => {
     return info;
   }
 
+  it("keeps manual evidence discoverable when a checked statement has no automatic cohorts", async () => {
+    const info = fixture({ ...draft, source_name: "Timed work" });
+    info.automatic = 0;
+    info.checked_at = "2027-02-08T10:05:00Z";
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    const hero = await screen.findByRole("region", { name: "Estimate so far" });
+    const next = within(hero).getByRole("button", {
+      name: /add evidence.*net hours saved/i,
+    });
+    fireEvent.click(next);
+    expect(screen.getByText("Net hours saved")).toBeVisible();
+    expect(
+      screen.queryByText(
+        /only for an exception|measurements update automatically/i,
+      ),
+    ).not.toBeInTheDocument();
+    expect(within(hero).getByText(/need evidence/)).toBeVisible();
+  });
+
   it("crosses a threshold on a visible minute, serialises requests and sleeps in the background", async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, "visibilityState", "get");

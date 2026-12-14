@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, time
+from datetime import datetime
 from typing import Any
 
 import asyncpg
@@ -44,29 +44,45 @@ async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[st
     for other, studies in who.cohorts.items():
         if other == month:
             continue
-        period = impact.bounds(other)[1]
+        _, period, stop = impact.bounds(other)
         for key, study in studies.items():
             if key not in _FIELDS:
                 continue
-            start = max(period, who.launch)
-            if study.annual_end:
-                end = date.fromisoformat(study.annual_end)
-                start = end.replace(year=end.year - 1)
+            window = Window.of(
+                max(period, who.launch), min(stop, who.stop), impact.now_bali(), study
+            )
             streams.append(
-                (series(who, other, key), period, datetime.combine(start, time.min, tzinfo=BALI))
+                (
+                    series(who, other, key),
+                    period,
+                    window.start,
+                    window.end,
+                    window.baseline,
+                    window.before_end,
+                )
             )
     if not streams:
         return set()
     rows = await conn.fetch(
         """
-        SELECT DISTINCT e->>'ref' AS ref
-          FROM unnest($1::bpchar[],$2::date[],$3::timestamptz[]) AS s(stream,period,lo)
-          CROSS JOIN LATERAL (SELECT events FROM hr_impact_observations
+        WITH complete AS MATERIALIZED (
+        SELECT b.events,s.lo,s.hi
+          FROM unnest($1::bpchar[],$2::date[],$3::timestamptz[],$4::timestamptz[],
+                      $5::timestamptz[],$6::timestamptz[]) AS s(stream,period,lo,hi,prior,prior_end)
+          CROSS JOIN LATERAL (SELECT events,expected FROM hr_impact_observations
                               WHERE series=s.stream ORDER BY watermark DESC LIMIT 1) b
-          CROSS JOIN LATERAL jsonb_array_elements(b.events) AS e
-         WHERE (e->>'at')::timestamptz>=s.lo
+         WHERE jsonb_array_length(b.events)=b.expected
+           AND NOT EXISTS (
+               SELECT 1 FROM jsonb_array_elements(b.events) u
+               WHERE NOT ( (u->>'at')::timestamptz>=s.lo AND (u->>'at')::timestamptz<s.hi
+                     OR s.prior IS NOT NULL AND (u->>'at')::timestamptz>=s.prior
+                        AND (u->>'at')::timestamptz<s.prior_end ))
            AND NOT EXISTS (SELECT FROM hr_impact_proofs p
                            WHERE p.period=s.period AND p.action='sign')
+        )
+        SELECT DISTINCT e->>'ref' AS ref FROM complete
+          CROSS JOIN LATERAL jsonb_array_elements(events) AS e
+         WHERE (e->>'at')::timestamptz>=lo AND (e->>'at')::timestamptz<hi
         """,
         *zip(*streams, strict=True),
         timeout=TIMEOUT,
@@ -119,11 +135,17 @@ async def publish(
     """
     _check(key in who.cohorts.get(month, {}) and key in _FIELDS)
     _check(watermark.tzinfo is not None and watermark <= impact.now_bali())
-    _check(type(expected) is int and 0 <= expected <= LIMIT and len(events) <= LIMIT)
+    _check(
+        type(expected) is int
+        and 0 <= expected <= LIMIT
+        and isinstance(events, list)
+        and len(events) <= LIMIT
+    )
     unique = {}
     for raw in events:
         _check(
-            set(raw) == {"code", "at", "data"}
+            isinstance(raw, dict)
+            and set(raw) == {"code", "at", "data"}
             and isinstance(raw["code"], str)
             and re.fullmatch(REFERENCE, raw["code"]) is not None
         )

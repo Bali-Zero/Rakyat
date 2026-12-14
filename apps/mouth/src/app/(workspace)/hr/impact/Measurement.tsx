@@ -67,7 +67,7 @@ export function Measurement({
         </b>
         {item.state === "unconfigured"
           ? "An agreed target is needed first."
-          : "Individual impact is not linked yet. Add evidence only for an exception."}
+          : "No automatic result for this measure. Add evidence if you can document the individual effect."}
       </p>
     );
   }

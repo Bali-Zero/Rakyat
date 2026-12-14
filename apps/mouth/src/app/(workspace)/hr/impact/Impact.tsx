@@ -281,7 +281,7 @@ function findNext(data: Statement) {
   if (data.award.state !== "missing") all.push(data.award);
   const priority = data.owner
     ? ["disputed", "changed", "observed", "pending", "unavailable"]
-    : data.checked_at
+    : data.automatic
       ? ["rejected", "observed", "unavailable"]
       : ["rejected", "missing"];
   for (const state of priority) {
@@ -395,7 +395,7 @@ export function Impact({
               )}
               <b>{data.pending} awaiting review</b>
               <p>
-                {live ? (
+                {data.automatic ? (
                   <>
                     {data.automatic} automatic · {data.missing} not linked
                   </>
@@ -424,11 +424,11 @@ export function Impact({
                 <p>
                   {data.owner
                     ? data.closed
-                      ? live
+                      ? data.automatic
                         ? "Check unlinked measures and any exceptions."
                         : "Waiting for evidence from the member."
                       : "Check sources now. Confirm results when the period ends."
-                    : live
+                    : data.automatic
                       ? "Measurements update automatically when sources are linked."
                       : "Check the review history for each result."}
                 </p>
