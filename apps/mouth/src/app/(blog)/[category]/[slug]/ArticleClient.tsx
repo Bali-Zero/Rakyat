@@ -11,6 +11,7 @@ const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
 import { MDXContent } from "@/components/blog/MDXContent";
 import {
   articleBodyHref,
+  remarkArticleAnchors,
   type ArticleBodyLinks,
 } from "@/lib/blog/article-language-urls";
 import { logger } from "@/lib/logger";
@@ -399,7 +400,7 @@ export function ArticleClient({
                   <MDXContent source={article.mdxSource} />
                 ) : (
                   <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
+                    remarkPlugins={[remarkGfm, remarkArticleAnchors]}
                     components={{
                       // Body `#` → <h2>: the title above is the page's only <h1>.
                       h1: ({ children }) => (
@@ -407,14 +408,7 @@ export function ArticleClient({
                           {children}
                         </h2>
                       ),
-                      h2: ({ children }) => {
-                        const id =
-                          typeof children === "string"
-                            ? children
-                                .toLowerCase()
-                                .replace(/[^a-z0-9\s-]/g, "")
-                                .replace(/\s+/g, "-")
-                            : "";
+                      h2: ({ children, id }) => {
                         return (
                           <h2
                             id={id}
@@ -424,14 +418,7 @@ export function ArticleClient({
                           </h2>
                         );
                       },
-                      h3: ({ children }) => {
-                        const id =
-                          typeof children === "string"
-                            ? children
-                                .toLowerCase()
-                                .replace(/[^a-z0-9\s-]/g, "")
-                                .replace(/\s+/g, "-")
-                            : "";
+                      h3: ({ children, id }) => {
                         return (
                           <h3
                             id={id}

@@ -120,3 +120,120 @@ describe("links inside translated articles", () => {
     },
   );
 });
+
+import { extractHeadings } from "@/components/blog/TableOfContents";
+
+describe("section and guide navigation", () => {
+  it.each(["server", "fallback"])(
+    "keeps distinct local targets in %s",
+    async (mode) => {
+      const article = await getArticleByLocale(
+        params.category,
+        params.slug,
+        "ru",
+      );
+      const content = [
+        "## Выбор **формы**",
+        "### Документы для ВНЖ",
+        "#### Документы для ВНЖ",
+        "## Таможня",
+        "## Tarifs & coûts",
+        "~~~",
+        "## Ignore this code example",
+        "~~~",
+        "[КИТАС](/immigration/kitas-application-2026)",
+        "[КИТАП](/immigration/kitas-vs-kitap-everything-you-need-to-know)",
+        "[Карта](/guides/kpp-locations)",
+        "[Сайт](https://example.org/visa/kitas)",
+      ].join("\n\n");
+      vi.mocked(getArticleByLocale).mockResolvedValueOnce({
+        ...article!,
+        locale: "ru",
+        content,
+      });
+      if (mode === "fallback")
+        vi.mocked(renderMDXBody).mockRejectedValueOnce(new Error("fallback"));
+      const page = await ArticlePage({
+        params: Promise.resolve(params),
+        searchParams: Promise.resolve({ lang: "ru" }),
+      });
+      const doc = new DOMParser().parseFromString(
+        renderToString(page),
+        "text/html",
+      );
+      const ids = extractHeadings(content).map((x) => x.id);
+      expect(ids).toEqual([
+        "выбор-формы",
+        "документы-для-внж",
+        "документы-для-внж-2",
+        "таможня",
+        "tarifs-cots",
+      ]);
+      for (const id of ids)
+        expect(doc.querySelectorAll('[id="' + id + '"]')).toHaveLength(1);
+      const links = Array.from(doc.querySelectorAll("article a"), (x) =>
+        x.getAttribute("href"),
+      );
+      expect(links).toEqual(
+        expect.arrayContaining([
+          "https://example.org/visa/kitas",
+          "https://www.google.com/maps/search/?api=1&query=KPP%20Pratama%20Bali",
+        ]),
+      );
+      expect(
+        links.some((x) =>
+          x?.startsWith("/visas/from-visitor-to-resident-bali-visas-vskitas"),
+        ),
+      ).toBe(true);
+      expect(
+        links.some((x) =>
+          x?.startsWith("/visas/kitap-permanent-residence-guide"),
+        ),
+      ).toBe(true);
+    },
+  );
+  it.each(["en", "id", "it", "fr", "ru"])(
+    "routes company and customs readers to the intended local section in %s",
+    async (lang) => {
+      for (const [category, slug, oldPath] of [
+        [
+          "business",
+          "starting-a-business-in-indonesia-complete-guide",
+          "/insights/business/pt-pma-vs-pt-pmdn-comparison",
+        ],
+        [
+          "visas",
+          "airport-procedures",
+          "/insights/immigration/customs-declaration",
+        ],
+      ]) {
+        const page = await ArticlePage({
+          params: Promise.resolve({ category, slug }),
+          searchParams: Promise.resolve({ lang }),
+        });
+        const doc = new DOMParser().parseFromString(
+          renderToString(page),
+          "text/html",
+        );
+        const hrefs = Array.from(
+          doc.querySelectorAll("article a"),
+          (x) => x.getAttribute("href") || "",
+        );
+        expect(hrefs).not.toContain(oldPath);
+        const anchors = hrefs
+          .filter((t) => t.startsWith("#"))
+          .map((t) => doc.getElementById(decodeURIComponent(t.slice(1))));
+        expect(
+          anchors.some(
+            (t) =>
+              t?.tagName === "H2" &&
+              /Customs|Douanes|Dogana|Bea Cukai|Таможня|Company Types|tipi di società|types d.entreprises|Jenis-Jenis Perusahaan|типов индонезийских/i.test(
+                t.textContent || "",
+              ),
+          ),
+        ).toBe(true);
+      }
+    },
+    15000,
+  );
+});

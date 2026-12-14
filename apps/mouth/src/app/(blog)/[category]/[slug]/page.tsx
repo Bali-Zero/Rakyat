@@ -11,6 +11,7 @@ import { resolveContentLocale } from "@/i18n/content-locale";
 import { LOCALES, LOCALE_NAMES } from "@/i18n/types";
 import {
   articleLanguageUrl,
+  articleHeadings,
   type ArticleBodyLinks,
 } from "@/lib/blog/article-language-urls";
 import { ContentLangSync } from "@/i18n/ContentLangSync";
@@ -45,13 +46,79 @@ const readArticle = cache((category: string, slug: string, lang?: string) =>
 );
 const indexableLocales = cache(getIndexableArticleLocales);
 
+// These legacy paths are in published article bodies. Match only the exact
+// retired URL, never another site's path or a reader's explicit query string.
+const guideReplacements: Record<string, string> = {
+  "/immigration/kitas-application-2026":
+    "/visas/from-visitor-to-resident-bali-visas-vskitas",
+  "/insights/immigration/understanding-kitas-permits":
+    "/visas/from-visitor-to-resident-bali-visas-vskitas",
+  "/visa/kitas": "/visas/from-visitor-to-resident-bali-visas-vskitas",
+  "/insights/understanding-kitas-permits":
+    "/visas/kitas-extension-renewal-guide",
+  "/insights/property/imb-pbg-building-permit":
+    "/property/property-due-diligence-bali",
+  "/immigration/kitas-vs-kitap-everything-you-need-to-know":
+    "/visas/kitap-permanent-residence-guide",
+  "/guides/immigration-offices":
+    "/visas/wajib-lapor-reporting-obligations-guide",
+  "/business/indonesias-kbli-2026-what-foreign-investors-must-know":
+    "/business/indonesias-kbli-2026-what-foreign-investors-must-know-now",
+};
+
+function repairedLinks(source: string, locale: string, slug: string) {
+  const exact: Record<string, string> = {};
+  for (const [path, replacement] of Object.entries(guideReplacements)) {
+    if (!source.includes(path)) continue;
+    const [, category, article] = replacement.split("/");
+    const supported = indexableLocales(category, article);
+    if (supported.includes("en")) {
+      exact[path] =
+        locale !== "en" && supported.includes(locale)
+          ? replacement + "?lang=" + locale
+          : replacement;
+    }
+  }
+  if (source.includes("/guides/kpp-locations")) {
+    exact["/guides/kpp-locations"] =
+      "https://www.google.com/maps/search/?api=1&query=KPP%20Pratama%20Bali";
+  }
+  // The original comparisons and customs instructions are in these very
+  // guides. Use the heading in the served language, not the English fragment.
+  if (
+    slug === "airport-procedures" ||
+    slug === "starting-a-business-in-indonesia-complete-guide"
+  ) {
+    const airport = slug === "airport-procedures";
+    const title = airport
+      ? /^(Customs|Douanes|Dogana|Bea Cukai|Таможня)$/i
+      : /^(Understanding Indonesian Company Types|Comprendre les types d'entreprises indonésiennes|Comprendere i tipi di società indonesiane|Memahami Jenis-Jenis Perusahaan di Indonesia|Понимание типов индонезийских компаний)$/i;
+    const section = articleHeadings(source).find(
+      (h) => h.level === 2 && title.test(h.text),
+    );
+    if (section) {
+      exact[
+        airport
+          ? "/insights/immigration/customs-declaration"
+          : "/insights/business/pt-pma-vs-pt-pmdn-comparison"
+      ] = "#" + section.id;
+    }
+  }
+  return exact;
+}
+
 // Resolve only routes mentioned by this article. The same request cache serves
 // repeated links, the article head and its language switcher.
 function articleBodyLinks(
   source: string,
   locale: ArticleBodyLinks["locale"],
+  slug: string,
 ): ArticleBodyLinks | undefined {
-  if (locale === "en") return;
+  const exact = repairedLinks(source, locale, slug);
+  if (locale === "en")
+    return Object.keys(exact).length
+      ? { locale, targets: {}, exact }
+      : undefined;
   const targets: Record<string, string> = {};
   const route =
     /(?:^|[\s(<"'])((https:\/\/balizero\.com)?\/(?:insights\/)?([\w-]+)\/([\w-]+)\/?)(?=[?#\s)"'>]|$)/g;
@@ -63,7 +130,7 @@ function articleBodyLinks(
       targets[path] = `${origin ?? ""}/${canonical}/${slug}`;
     }
   }
-  return { locale, targets };
+  return { locale, targets, exact };
 }
 
 // Static file paths that should NOT be handled by this route
@@ -247,7 +314,7 @@ export default async function ArticlePage({ params, searchParams }: PageProps) {
     publishedAt: article.publishedAt?.toISOString() ?? null,
   };
   let mdxBody: ReactNode = null;
-  const bodyLinks = articleBodyLinks(article.content, contentLocale);
+  const bodyLinks = articleBodyLinks(article.content, contentLocale, slug);
   try {
     mdxBody = await renderMDXBody(stripImports(article.content), bodyLinks);
   } catch (err) {
