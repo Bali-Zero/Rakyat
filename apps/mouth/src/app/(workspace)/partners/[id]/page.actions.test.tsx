@@ -215,6 +215,20 @@ describe("reassigning a partner", () => {
     prompt.mockRestore();
   });
 
+  it("sends nothing when the reason is only blanks", async () => {
+    admin.isAdmin.mockReturnValue(true);
+    const prompt = vi
+      .spyOn(window, "prompt")
+      .mockReturnValueOnce("team-member-2")
+      .mockReturnValueOnce("   ");
+    await renderLoaded(ACTIVE);
+    fireEvent.click(screen.getByRole("button", { name: "Reassign" }));
+
+    expect(partners.reassignPartner).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    prompt.mockRestore();
+  });
+
   it("shows the error when reassign fails, and confirms nothing", async () => {
     admin.isAdmin.mockReturnValue(true);
     const prompt = vi
