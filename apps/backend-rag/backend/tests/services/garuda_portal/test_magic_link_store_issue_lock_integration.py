@@ -21,6 +21,8 @@ from backend.tests.services.garuda_portal.test_magic_link_store_integration impo
     store,
 )
 
+# The store does not judge this cookie on issue; any opaque value works.
+_RESULT_COOKIE = uuid.uuid4().hex
 _PARALLEL = 8
 _ROUNDS = 10
 
@@ -30,7 +32,7 @@ async def _issue(store, email: str, key: str):
         idempotency_key=key,
         result_id=_RESULT_ID,
         email=email,
-        result_session_secret="whatever",
+        result_session_secret=_RESULT_COOKIE,
     )
 
 
