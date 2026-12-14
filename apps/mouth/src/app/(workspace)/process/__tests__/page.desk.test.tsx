@@ -518,22 +518,32 @@ describe("Desk view content", () => {
     expect(cards.getByTitle("In this stage for 7 days").className).not.toMatch(
       /--state-/,
     );
-    expect(cards.getByTitle("In this stage for 8 days").className).toContain(
-      "text-[var(--state-warning)]",
-    );
-    expect(cards.getByTitle("In this stage for 15 days").className).toContain(
-      "text-[var(--state-danger)]",
-    );
+    for (const [days, tone] of [
+      [8, "warning"],
+      [15, "danger"],
+    ] as const) {
+      const chip = cards.getByTitle(`In this stage for ${days} days`);
+      expect(chip).toHaveClass(
+        `bg-[color-mix(in_srgb,var(--state-${tone})_12%,transparent)]`,
+        `border-[color:color-mix(in_srgb,var(--state-${tone})_45%,transparent)]`,
+        "text-[var(--bz-text-1)]",
+      );
+      expect(chip.className).not.toContain(
+        `--state-${tone === "danger" ? "warning" : "danger"}`,
+      );
+    }
   });
 
-  it("marks a late filing with a rail, an icon and a danger reason", async () => {
+  it("marks a late filing with a rail, a danger icon and an ink reason", async () => {
     render(<PratichePage />);
     await ready();
     const reason = within(column("Your move")).getByText(
       "Expected date passed 3 days ago",
     );
-    expect(reason).toHaveClass("text-[var(--state-danger)]", "font-semibold");
-    expect(reason.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(reason).toHaveClass("text-[var(--bz-text-1)]", "font-semibold");
+    const icon = reason.querySelector("svg");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("text-[var(--state-danger)]");
     expect(reason.closest("a")).toHaveClass(
       "border-l-[3px]",
       "border-l-[var(--state-danger)]",

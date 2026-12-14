@@ -109,6 +109,18 @@ describe("ProcessTile", () => {
     expect(screen.queryByText(/^Updated/)).toBeNull();
   });
 
+  it("dates the close on the face when a completed tile has no amount", () => {
+    tile({
+      status: "completed",
+      completion_date: "2026-12-10T04:00:00Z",
+      updated_at: "2026-12-11T04:00:00Z",
+    });
+    expect(screen.getByText("Completed")).toBeVisible();
+    expect(screen.getByText("10 Dec 2026")).toBeVisible();
+    expect(line("Updated 11 Dec 2026")).toBeVisible();
+    expect(screen.queryByText(/^Completed \d/)).toBeNull();
+  });
+
   it.each([
     ["2026-12-26", "Expires in 12d · 26 Dec 2026", "due"],
     ["2026-12-11", "Expired 3d ago · 11 Dec 2026", "urgent"],
@@ -148,6 +160,7 @@ describe("ProcessTile", () => {
     [13, "2026-12-01", "13d", "warning"],
     [14, "2026-11-30", "14d", "warning"],
     [15, "2026-11-29", "2w", "danger"],
+    [18, "2026-11-26", "2w", "danger"],
   ])("flags %i idle days", (days, day, label, tone) => {
     noon();
     tile({ updated_at: `${day}T04:00:00Z` });

@@ -100,9 +100,9 @@ export function deskAgeTone(
 
 const AGE_CHIP = {
   danger:
-    "rounded bg-[color-mix(in_srgb,var(--state-danger)_15%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--state-danger)]",
+    "rounded border border-[color:color-mix(in_srgb,var(--state-danger)_45%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_12%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--bz-text-1)]",
   warning:
-    "rounded bg-[color-mix(in_srgb,var(--state-warning)_15%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--state-warning)]",
+    "rounded border border-[color:color-mix(in_srgb,var(--state-warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--state-warning)_12%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--bz-text-1)]",
 };
 
 function DeskCard({
@@ -142,11 +142,11 @@ function DeskCard({
         )}
         {reason &&
           (late ? (
-            <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--state-danger)]">
+            <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[var(--bz-text-1)]">
               <AlertTriangle
                 size={12}
                 aria-hidden="true"
-                className="shrink-0"
+                className="shrink-0 text-[var(--state-danger)]"
               />
               {reason}
             </span>
