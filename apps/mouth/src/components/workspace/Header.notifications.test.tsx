@@ -117,6 +117,36 @@ describe("the header notification bell", () => {
     expect(screen.getByText("Person 1 - passport")).toBeInTheDocument();
   });
 
+  it("shows the expiry alerts and says the client alerts did not load", async () => {
+    mockedExpiry.mockResolvedValue([expiry(1)] as never);
+    mockedRequest.mockRejectedValue(new Error("500"));
+    openBell();
+    await screen.findByText("Person 1 - passport");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load client alerts",
+    );
+  });
+
+  it("does not say there is nothing when only the client alerts failed", async () => {
+    mockedExpiry.mockResolvedValue([] as never);
+    mockedRequest.mockRejectedValue(new Error("500"));
+    openBell();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load client alerts",
+    );
+    expect(screen.queryByText("No notifications")).not.toBeInTheDocument();
+  });
+
+  it("loads again on Retry", async () => {
+    mockedExpiry.mockRejectedValueOnce(new Error("500"));
+    mockedExpiry.mockResolvedValue([expiry(1)] as never);
+    mockedRequest.mockResolvedValue([] as never);
+    openBell();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Person 1 - passport")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("says there is nothing when the fetch succeeded empty", async () => {
     mockedExpiry.mockResolvedValue([] as never);
     mockedRequest.mockResolvedValue([] as never);

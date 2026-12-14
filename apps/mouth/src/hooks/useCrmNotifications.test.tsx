@@ -224,3 +224,37 @@ describe("useCrmNotifications read state across polls", () => {
     expect(unread.map((n) => n.id)).toEqual(["portal-7"]);
   });
 });
+
+describe("useCrmNotifications bell row titles", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedExpiry.mockResolvedValue([] as never);
+  });
+
+  it.each([
+    ["portal_document_upload", "Zz Client uploaded a document"],
+    ["wa_human_handoff", "Zz Client asked for a human on WhatsApp"],
+    ["portal_profile_update", "Zz Client: profile change"],
+  ])("titles %s truthfully", async (alertType, title) => {
+    mockedRequest.mockResolvedValue([
+      { ...portal(1), alert_type: alertType, client_name: "Zz Client" },
+    ] as never);
+    const { hook } = setup();
+    await waitFor(() =>
+      expect(hook.result.current.notifications[0]?.title).toBe(title),
+    );
+  });
+
+  it("claims no upload for a nameless handoff without a message", async () => {
+    mockedRequest.mockResolvedValue([
+      { ...portal(1), alert_type: "wa_human_handoff", message: null },
+    ] as never);
+    const { hook } = setup();
+    await waitFor(() =>
+      expect(hook.result.current.notifications[0]?.title).toBe(
+        "A client asked for a human on WhatsApp",
+      ),
+    );
+    expect(hook.result.current.notifications[0].message).toBe("");
+  });
+});

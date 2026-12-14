@@ -49,6 +49,8 @@ export function Header({
     unreadCount,
     isLoading: notifLoading,
     isError: notifFailed,
+    clientAlertsFailed,
+    refetch,
     markAsRead,
     markAllAsRead,
   } = useCrmNotifications({
@@ -247,14 +249,23 @@ export function Header({
 
                 {/* Notification list */}
                 <div className="flex-1 overflow-y-auto">
-                  {notifFailed && (
+                  {(notifFailed || clientAlertsFailed) && (
                     <div
                       role="alert"
                       className="p-3 text-[11px] text-center text-[var(--state-warning)]"
                     >
-                      {listed.length === 0
-                        ? "Could not load notifications."
-                        : "Could not refresh. This list may be out of date."}
+                      {!notifFailed
+                        ? "Could not load client alerts."
+                        : listed.length === 0
+                          ? "Could not load notifications."
+                          : "Could not refresh. This list may be out of date."}{" "}
+                      <button
+                        type="button"
+                        onClick={() => refetch()}
+                        className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                      >
+                        Retry
+                      </button>
                     </div>
                   )}
                   {notifLoading ? (
@@ -268,7 +279,7 @@ export function Header({
                       ))}
                     </div>
                   ) : listed.length === 0 ? (
-                    notifFailed ? null : (
+                    notifFailed || clientAlertsFailed ? null : (
                       <div
                         className="p-6 text-[11px] text-center"
                         style={{ color: "var(--bz-text-3)" }}
