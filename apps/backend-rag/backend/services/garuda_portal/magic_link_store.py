@@ -104,6 +104,8 @@ _ACCOUNT_SESSION_TTL_DAYS = 30
 #: threshold in this repo.
 _MAX_ISSUES_PER_EMAIL_PER_WINDOW = 5
 _ISSUE_RATE_WINDOW_MINUTES = 15
+# Fixed seed for the per-email advisory lock key (hashtextextended).
+_ISSUE_LOCK_SEED = 0x6D6C6973  # "mlis"
 
 _ISSUE_OPERATION = "requestMagicLink"
 _EXCHANGE_OPERATION = "exchangeMagicLink"
@@ -290,6 +292,18 @@ class PostgresMagicLinkStore:
             # plan; a functional index is a fair follow-up if this table's
             # per-email row count ever makes it a real cost, not a
             # speculative one to add here.
+            # Serialise same-mailbox issues (be-garuda-finance-19): a plain
+            # count-then-INSERT lets N concurrent requests all read the same
+            # count and all mint. The transaction-scoped advisory lock (released
+            # at commit/rollback, same connection as the count and the INSERT)
+            # makes the second issuer wait until the first one's row is visible.
+            # Key = 64-bit hash of lower(email), the same normalisation as the
+            # count; the fixed seed namespaces it away from other advisory users.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(lower($1), $2))",
+                email,
+                _ISSUE_LOCK_SEED,
+            )
             recent_count = await conn.fetchval(
                 """
                 SELECT count(*) FROM garuda_magic_link_tokens
