@@ -2727,6 +2727,7 @@ async def get_client_ai_summary(
                            ai_summary_schema_version, ai_summary_file_hash
                     FROM clients
                     WHERE id = $1
+                      AND deleted_at IS NULL
                       AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]) OR assigned_to IS NULL)
                     """,
                     client_id,
@@ -2737,7 +2738,7 @@ async def get_client_ai_summary(
                     """
                     SELECT id, ai_summary, ai_summary_generated_at,
                            ai_summary_schema_version, ai_summary_file_hash
-                    FROM clients WHERE id = $1
+                    FROM clients WHERE id = $1 AND deleted_at IS NULL
                     """,
                     client_id,
                 )
