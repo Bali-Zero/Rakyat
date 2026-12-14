@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { normalizeHostname } from "@/lib/hostname";
-import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
+import {
+  classifyTwoSegmentPath,
+  isOwnedPublicTwoSegmentRoute,
+} from "@/lib/blog/two-segment-gate";
 
 /**
  * Multi-domain Middleware
@@ -148,6 +151,25 @@ const PUBLIC_CATEGORIES = [
   "tech",
   "trends",
 ];
+
+const CATEGORY_REDIRECTS: Record<string, string> = {
+  immigration: "visas",
+  "tax-legal": "taxes",
+  lifestyle: "living",
+  tech: "trends",
+  bali_news: "living",
+  "digital-nomad": "living",
+};
+
+const ARTICLE_LOCALE_PREFIXES = new Set(["id", "it", "ru", "fr"]);
+const CANONICAL_ARTICLE_CATEGORIES = new Set([
+  "visas",
+  "business",
+  "taxes",
+  "property",
+  "living",
+  "trends",
+]);
 
 // Domains
 const PUBLIC_DOMAIN = "balizero.com";
@@ -373,8 +395,17 @@ export function proxy(request: NextRequest) {
 
   // Tag suspicious requests on public content routes
   if (requestClass === "suspicious") {
-    const firstSegment = pathname.split("/")[1];
-    if (PUBLIC_CATEGORIES.includes(firstSegment) || pathname === "/news") {
+    const segments = pathname.split("/").filter(Boolean);
+    const firstSegment = segments[0] ?? "";
+    const isLocaleArticlePath =
+      segments.length === 3 &&
+      ARTICLE_LOCALE_PREFIXES.has(firstSegment) &&
+      PUBLIC_CATEGORIES.includes(segments[1]);
+    if (
+      PUBLIC_CATEGORIES.includes(firstSegment) ||
+      isLocaleArticlePath ||
+      pathname === "/news"
+    ) {
       response.headers.set("X-Robots-Tag", "noindex");
       response.headers.set("x-request-class", "suspicious");
     }
@@ -637,15 +668,68 @@ export function proxy(request: NextRequest) {
       return redirectResponse;
     }
 
+    // === REDIRECT 301: Subfolder locale canonicalization for articles ===
+    // Scoped strictly to article /{category}/{slug} and /{locale}/{category}/{slug}
+    // paths so non-article query params (/visa/voa?lang=id, /visa-oracle?lang=it,
+    // /services/visa?lang=it) remain untouched.
+    const segments = routePath.split("/").filter(Boolean);
+    const langParam = request.nextUrl.searchParams.get("lang");
+    const hasCanonicalOrAliasedLang =
+      langParam === "en" ||
+      (langParam !== null && ARTICLE_LOCALE_PREFIXES.has(langParam));
+
+    if (
+      segments.length === 2 &&
+      !segments[1].includes(".") &&
+      hasCanonicalOrAliasedLang &&
+      !isOwnedPublicTwoSegmentRoute(segments[0], segments[1]) &&
+      (CANONICAL_ARTICLE_CATEGORIES.has(segments[0]) ||
+        Object.prototype.hasOwnProperty.call(CATEGORY_REDIRECTS, segments[0]))
+    ) {
+      const targetCategory = CATEGORY_REDIRECTS[segments[0]] ?? segments[0];
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname =
+        langParam === "en"
+          ? `/${targetCategory}/${segments[1]}`
+          : `/${langParam}/${targetCategory}/${segments[1]}`;
+      redirectUrl.searchParams.delete("lang");
+      const redirectResponse = NextResponse.redirect(redirectUrl, 301);
+      redirectResponse.headers.set("x-pathname", pathname);
+      return redirectResponse;
+    }
+
+    if (
+      segments.length === 3 &&
+      !segments[2].includes(".") &&
+      ARTICLE_LOCALE_PREFIXES.has(segments[0]) &&
+      !isOwnedPublicTwoSegmentRoute(segments[1], segments[2]) &&
+      (CANONICAL_ARTICLE_CATEGORIES.has(segments[1]) ||
+        Object.prototype.hasOwnProperty.call(CATEGORY_REDIRECTS, segments[1]))
+    ) {
+      const hasLegacyCategory = Object.prototype.hasOwnProperty.call(
+        CATEGORY_REDIRECTS,
+        segments[1],
+      );
+      if (hasLegacyCategory || hasCanonicalOrAliasedLang) {
+        const targetCategory = CATEGORY_REDIRECTS[segments[1]] ?? segments[1];
+        const targetLocale = hasCanonicalOrAliasedLang
+          ? langParam!
+          : segments[0];
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname =
+          targetLocale === "en"
+            ? `/${targetCategory}/${segments[2]}`
+            : `/${targetLocale}/${targetCategory}/${segments[2]}`;
+        if (hasCanonicalOrAliasedLang) {
+          redirectUrl.searchParams.delete("lang");
+        }
+        const redirectResponse = NextResponse.redirect(redirectUrl, 301);
+        redirectResponse.headers.set("x-pathname", pathname);
+        return redirectResponse;
+      }
+    }
+
     // === REDIRECT 301: Category renames (2026-03-23) ===
-    const CATEGORY_REDIRECTS: Record<string, string> = {
-      immigration: "visas",
-      "tax-legal": "taxes",
-      lifestyle: "living",
-      tech: "trends",
-      bali_news: "living",
-      "digital-nomad": "living",
-    };
     const oldCat = pathname.split("/")[1];
     if (oldCat && CATEGORY_REDIRECTS[oldCat]) {
       const newCat = CATEGORY_REDIRECTS[oldCat];
@@ -750,9 +834,16 @@ export function proxy(request: NextRequest) {
 
     // On app domain, redirect public content to main domain
     // Check if it's a category page (public content)
-    const firstSegment = pathname.split("/")[1];
+    const appPathSegments = pathname.split("/").filter(Boolean);
+    const firstSegment = appPathSegments[0] ?? "";
+    const secondSegment = appPathSegments[1] ?? "";
 
-    if (PUBLIC_CATEGORIES.includes(firstSegment)) {
+    if (
+      PUBLIC_CATEGORIES.includes(firstSegment) ||
+      (appPathSegments.length >= 2 &&
+        ARTICLE_LOCALE_PREFIXES.has(firstSegment) &&
+        PUBLIC_CATEGORIES.includes(secondSegment))
+    ) {
       // Redirect category pages to public domain (with RSC/prefetch protection)
       const publicUrl = new URL(pathname, `https://${PUBLIC_DOMAIN}`);
       publicUrl.search = request.nextUrl.search;

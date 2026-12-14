@@ -859,3 +859,68 @@ describe("Middleware - two-segment status gate (public domain)", () => {
     );
   });
 });
+
+describe("Middleware - Phase B article locale subfolder 301 redirects", () => {
+  it.each([
+    [
+      "https://balizero.com/visas/e33g-remote-worker-visa-guide?lang=it",
+      "https://balizero.com/it/visas/e33g-remote-worker-visa-guide",
+    ],
+    [
+      "https://balizero.com/business/is-nib-enough?lang=id&utm_source=x",
+      "https://balizero.com/id/business/is-nib-enough?utm_source=x",
+    ],
+    [
+      "https://balizero.com/immigration/kitas-guide?lang=it",
+      "https://balizero.com/it/visas/kitas-guide",
+    ],
+    [
+      "https://balizero.com/visas/kitas-guide?lang=en",
+      "https://balizero.com/visas/kitas-guide",
+    ],
+    [
+      "https://balizero.com/it/immigration/kitas-guide",
+      "https://balizero.com/it/visas/kitas-guide",
+    ],
+    [
+      "https://balizero.com/it/visas/kitas-guide?lang=fr",
+      "https://balizero.com/fr/visas/kitas-guide",
+    ],
+    [
+      "https://balizero.com/property/buying-property-bali-foreigners-guide?lang=it",
+      "https://balizero.com/it/property/buying-property-bali-foreigners-guide",
+    ],
+    [
+      "https://balizero.com/it/visas/kitas-guide?lang=en",
+      "https://balizero.com/visas/kitas-guide",
+    ],
+  ])("redirects 301 %s -> %s", (from, to) => {
+    const res = proxy(createRequest(from));
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(to);
+  });
+
+  it("redirects localized article path on kita.balizero.com to balizero.com", () => {
+    const res = proxy(
+      createRequest("https://kita.balizero.com/it/visas/e33g-guide"),
+    );
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe(
+      "https://balizero.com/it/visas/e33g-guide",
+    );
+  });
+
+  it.each([
+    "https://balizero.com/visa/voa?lang=id",
+    "https://balizero.com/visa-oracle?lang=it",
+    "https://balizero.com/services/visa?lang=it",
+    "https://balizero.com/property/eligibility?lang=it",
+    "https://balizero.com/taxes/gap?lang=id",
+    "https://balizero.com/?lang=it",
+    "https://balizero.com/visas/e33g-guide?lang=de",
+  ])("leaves non-article or unsupported ?lang= route untouched: %s", (url) => {
+    const res = proxy(createRequest(url));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+  });
+});
