@@ -297,9 +297,13 @@ async def test_the_edit_pages_request_reaches_the_row_and_its_audit_row(
     )
     assert len(audit) == 1
     before, after = json.loads(audit[0]["before_json"]), json.loads(audit[0]["after_json"])
-    assert before["bank_account_number"] == "1234567890"
+    assert before["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert Decimal(before["default_commission_value"]) == Decimal("10")
-    assert after == {**_EDIT_PAGE_BODY, "default_commission_value": "12.5"}
+    assert after == {
+        **_EDIT_PAGE_BODY,
+        "bank_account_holder": "[changed]",
+        "default_commission_value": "12.5",
+    }
 
 
 @pytest.mark.asyncio

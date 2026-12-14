@@ -309,7 +309,9 @@ async def test_update_partner_empties_every_field_that_can_be_empty(svc, user_fa
     assert {name: getattr(after, name) for name in can_be_emptied} == dict.fromkeys(can_be_emptied)
     assert after.full_name == "EmptyTest"
     updated = [entry for entry in await svc.list_audit(pid) if entry.action == "updated"]
-    assert updated and updated[-1].before_json["bank_account_number"] == "1234567890"
+    assert (
+        updated and updated[-1].before_json["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
+    )
     assert updated[-1].after_json["bank_account_number"] is None
 
 
@@ -345,7 +347,7 @@ async def test_update_partner_with_a_commission_value_writes_its_audit_row(svc, 
     assert len(updated) == 1
     assert Decimal(updated[0].before_json["default_commission_value"]) == Decimal("10")
     assert updated[0].after_json["default_commission_value"] == "12.5"
-    assert updated[0].before_json["bank_account_number"] == "1234567890"
+    assert updated[0].before_json["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert updated[0].after_json["bank_account_number"] is None
 
 
@@ -389,3 +391,73 @@ async def test_update_partner_with_legacy_foreign_type_keeps_other_edits(
     )
     p = await svc.get_partner(legacy.id, actor_user=admin)
     assert p.entity_type == "individual"
+
+
+MASK = "\u2022\u2022\u2022\u2022"
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_masks_identifiers_but_the_row_keeps_them(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Mask Test",
+        email="mask@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        npwp="00.000.000.0-000.000",
+        bank_account_number="1234 5678 9012",
+        iban="ZZ00 0000 0000 4321",
+        ewallet_number="0811000000",
+        bank_account_holder="Zz Holder",
+        fiscal_address="Jl. Contoh 2",
+    )
+    new = {
+        "nik": "3171000000002222",
+        "npwp": "11.111.111.1-111.111",
+        "bank_account_number": "9999 8888 7777",
+        "iban": "ZZ11 1111 1111 8765",
+        "ewallet_number": "0822000000",
+        "bank_account_holder": "Yy Holder",
+        "fiscal_address": "Jl. Baru 9",
+        "full_name": "Mask Renamed",
+    }
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", **new)
+
+    row = await svc.get_partner(pid, actor_user=admin)
+    assert {k: getattr(row, k) for k in new} == new
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json["nik"] == MASK + "1111"
+    assert entry.after_json["nik"] == MASK + "2222"
+    assert entry.before_json["npwp"] == MASK + ".000"
+    assert entry.after_json["npwp"] == MASK + ".111"
+    assert entry.before_json["bank_account_number"] == MASK + "9012"
+    assert entry.after_json["bank_account_number"] == MASK + "7777"
+    assert entry.before_json["iban"] == MASK + "4321"
+    assert entry.after_json["iban"] == MASK + "8765"
+    assert entry.before_json["ewallet_number"] == MASK + "0000"
+    assert entry.after_json["ewallet_number"] == MASK + "0000"
+    for field in ("bank_account_holder", "fiscal_address"):
+        assert entry.before_json[field] == "[changed]"
+        assert entry.after_json[field] == "[changed]"
+    assert entry.before_json["full_name"] == "Mask Test"
+    assert entry.after_json["full_name"] == "Mask Renamed"
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_clear_stays_none_and_short_values_are_hidden(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Short Test",
+        email="short@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="1234",
+        iban="ZZ00 0000 0000 4321",
+    )
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", nik="5678", iban=None)
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json["nik"] == MASK
+    assert entry.after_json["nik"] == MASK
+    assert entry.before_json["iban"] == MASK + "4321"
+    assert entry.after_json["iban"] is None

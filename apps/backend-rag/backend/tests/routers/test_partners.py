@@ -2227,13 +2227,17 @@ class TestUpdatePartnerEmptiesAField:
             "work_role": None,
             "npwp": None,
             "bank_name": "Bank Lama",
-            "bank_account_number": "1234567890",
-            "bank_account_holder": "Zz Holder",
+            "bank_account_number": "\u2022\u2022\u2022\u20227890",
+            "bank_account_holder": "[changed]",
             "tax_withholding_category": "tbd",
             "default_commission_type": "percentage",
             "default_commission_value": "10.0",
         }
-        assert json.loads(audit[5]) == {**body, "default_commission_value": "12.5"}
+        assert json.loads(audit[5]) == {
+            **body,
+            "bank_account_holder": "[changed]",
+            "default_commission_value": "12.5",
+        }
 
     def test_every_field_of_the_update_is_in_one_of_the_two_lists(self) -> None:
         fields = set(partners_module.PartnerUpdate.model_fields)
