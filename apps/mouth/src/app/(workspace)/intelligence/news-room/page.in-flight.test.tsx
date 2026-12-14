@@ -550,4 +550,48 @@ describe("News Room: what one path has sent stays queued for every other path", 
     expect(screen.queryAllByText("Queued")).not.toHaveLength(0);
     expect(cardButtons()).toHaveLength(1);
   });
+
+  it("a Publish all answer of 'not queued' leaves the article free to send again", async () => {
+    publishMock.mockResolvedValueOnce({
+      ...queued("news-a"),
+      success: false,
+      message: "Slug already exists",
+    });
+    const { user } = await openPage();
+    await select(user, ALPHA);
+    await givePositionToEveryCard(user);
+    await user.click(publishAllButton());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Bulk publication incomplete",
+        expect.any(String),
+      ),
+    );
+
+    await user.click(cardButtons()[0]);
+
+    expect(sentIds()).toEqual(["news-a", "news-a"]);
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Already queued",
+      expect.any(String),
+    );
+  });
+
+  it("two Publish all clicks handled in one frame send each article once", async () => {
+    holdEveryRequest();
+    const { user } = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+
+    await act(async () => {
+      fireEvent.click(publishAllButton());
+      fireEvent.click(publishAllButton());
+    });
+    await act(async () => releases["news-a"]());
+    await waitFor(() => expect(sentIds()).toContain("news-b"));
+    await act(async () => releases["news-b"]());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(sentIds()).toEqual(["news-a", "news-b"]);
+  });
 });
