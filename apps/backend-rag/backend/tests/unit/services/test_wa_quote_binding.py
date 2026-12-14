@@ -252,3 +252,76 @@ def test_no_unrelated_price_evidence_or_change_to_a_mixed_question():
         "How much is a work KITAS and PT PMA?",
     ):
         assert dialogue.quote_evidence(question, block) is block
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("How much is a work KITAS for six months?", None),
+        ("How much does a work KITAS cost for six months?", None),
+        ("Price for a work KITAS for 6 months?", None),
+        ("Could you check a work KITAS for half a year and tell me the price?", None),
+        ("Hi, how much is an investor KITAS for renewal?", "(Extend)"),
+        ("What is the price of an investor KITAS for renewal?", "(Extend)"),
+        ("Quanto costa il KITAS di lavoro per un anno e mezzo?", None),
+        ("How much is a work KITAS for a year?", "Working KITAS"),
+        ("How much is an investor KITAS for renewal?", "(Extend)"),
+        ("How much is an investor KITAS for four years?", None),
+        ("How much is a work KITAS for a trial period?", None),
+        ("How much is an investor KITAS under a special procedure?", None),
+        ("Quanto costa il KITAS da investitore per sei mesi?", None),
+        ("Quanto costa un KITAS di lavoro per una proroga speciale?", None),
+        ("Berapa biaya KITAS kerja selama enam bulan?", None),
+        ("Berapa biaya KITAS investor untuk tahap khusus?", None),
+    ],
+)
+async def test_explicit_unmatched_stage_or_term_cannot_restore_the_whole_catalogue(query, expected):
+    from backend.tests.unit.services.rag.agentic.test_wa_agent_evidence import build
+
+    package, evidence = await build(query, AsyncMock(return_value={"results": []}))
+    if expected is None:
+        assert package.pricing_block is None
+        assert not evidence and not [c for c in package.chunks if c["collection"] == "pricing"]
+        return
+    assert set(package.pricing_block["results"]) == {"kitas_permits"}
+    rows = package.pricing_block["results"]["kitas_permits"]
+    assert rows and all(expected in name for name in rows)
+    assert expected in evidence and "Freelance" not in evidence
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Per il KITAS di lavoro non serve inviare nulla qui.",
+        "The work KITAS is a stay permit. Do not send documents here.",
+        "Per il KITAS di lavoro il datore prepara invece la documentazione aziendale.",
+        "Untuk KITAS kerja, tidak perlu mengirim dokumen di sini.",
+    ],
+)
+def test_paperwork_cautions_are_not_product_rejections(answer):
+    prompt, _ = dialogue.resolve_turn(TOTAL, _pair("KITAS di lavoro", answer))
+    assert "KITAS di lavoro" in prompt
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The work KITAS is not suitable.",
+        "You do not qualify for the work KITAS.",
+        "Per te non va bene il KITAS di lavoro.",
+        "Il KITAS di lavoro non è necessario.",
+        "Tidak perlu KITAS kerja.",
+        "The work KITAS is different from a student visa.",
+    ],
+)
+def test_negative_recommendation_cannot_trigger_a_quote(answer):
+    assert dialogue.resolve_turn(TOTAL, _pair("KITAS di lavoro", answer)) == dialogue.resolve_turn(
+        TOTAL, []
+    )
+
+
+def test_an_unavailable_duration_is_not_lost_in_a_later_stage_question():
+    history = _pair(
+        "How much is a work KITAS for 13 months?", get_localized_stub("abstain", "ENGLISH")
+    )
+    assert dialogue.resolve_turn(TOTAL, history) == dialogue.resolve_turn(TOTAL, [])

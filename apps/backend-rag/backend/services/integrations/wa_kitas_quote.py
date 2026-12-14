@@ -20,18 +20,37 @@ _PROMPTS = {
     "id": "Untuk {}, ingin cek total pengajuan baru dari Indonesia, dari luar Indonesia, atau perpanjangan?",
 }
 START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
+_PRICE_FRAMES = {
+    "it": re.compile(r"(?:quanto (?:mi )?costa|(?:prezzo|costo) (?:del|di|per)) "),
+    "en": re.compile(
+        r"(?:how much (?:is|does|for)|(?:what(?:'s| is) (?:the )?)?(?:price|cost|fee) (?:of|for)) "
+    ),
+    "id": re.compile(r"(?:berapa (?:biaya|harga)|harga|biaya) "),
+}
 # The first form is the standalone question's qualifier. All forms are
 # accepted only in direct response to the matching question.
 _OPTIONS = {
     "it": {
         "onshore": ("per una prima domanda dall’Indonesia", "dall’Indonesia", "in Indonesia"),
         "offshore": ("per una prima domanda dall’estero", "dall’estero", "estero"),
-        "extend": ("per un rinnovo", "un rinnovo", "rinnovo"),
+        "extend": ("per un rinnovo", "un rinnovo", "rinnovo", "per rinnovo"),
     },
     "en": {
-        "onshore": ("for a first application from Indonesia", "from Indonesia", "in Indonesia"),
-        "offshore": ("for a first application from abroad", "from abroad", "abroad"),
-        "extend": ("for a renewal", "a renewal", "renewal"),
+        "onshore": (
+            "for a first application from Indonesia",
+            "from Indonesia",
+            "in Indonesia",
+            "onshore",
+        ),
+        "offshore": ("for a first application from abroad", "from abroad", "abroad", "offshore"),
+        "extend": (
+            "for a renewal",
+            "a renewal",
+            "renewal",
+            "for renewal",
+            "for an extension",
+            "extension",
+        ),
     },
     "id": {
         "onshore": ("untuk pengajuan baru dari Indonesia", "dari Indonesia", "di Indonesia"),
@@ -76,16 +95,17 @@ def product_question(lang: str, purpose: str) -> str | None:
     return f"{START[lang]} {service}?" if service else None
 
 
-# A selection must consume the whole product phrase. A comparison or
-# extra request must not be reduced to a price for just one product.
+# Use fullmatch for standalone products. In explicit price questions keep
+# every trailing word for stage, term and mixed-request checks.
 _PRODUCT = re.compile(
     r"(?:(?:il|un|the|a|an) )?"
-    r"(?:kitas (?:(?:da|di|per) )?(?P<after>\w+)|(?P<before>\w+) kitas)",
+    r"(?:kitas (?:(?:da|di|per) )?(?P<after>\w+)|(?P<before>\w+) kitas)\b",
     re.I,
 )
 _LABELS = {"work": "Working KITAS", "investment": "Investor KITAS"}
 _ROUTES = {"onshore": "Altus/Onshore", "offshore": "Offshore", "extend": "Extend"}
 _NUMBERS = {
+    "a": 1,
     "un": 1,
     "one": 1,
     "satu": 1,
@@ -95,6 +115,12 @@ _NUMBERS = {
     "tre": 3,
     "three": 3,
     "tiga": 3,
+    "sei": 6,
+    "six": 6,
+    "enam": 6,
+    "dodici": 12,
+    "twelve": 12,
+    "dua belas": 12,
 }
 _TERM = re.compile(
     r"(?:^| )(?:(?:per|for|selama) )?(" + "|".join(_NUMBERS) + r"|[0-9]{1,3}) "
@@ -116,6 +142,7 @@ class _Quote(NamedTuple):
     purpose: str
     route: str | None
     months: int | None
+    supported: bool
 
 
 def product(phrase: str, choices: dict[str, str]) -> str | None:
@@ -125,23 +152,38 @@ def product(phrase: str, choices: dict[str, str]) -> str | None:
     return None
 
 
+def _other_subject(extra: str, choices: dict[str, str], purpose: str) -> bool:
+    return bool(re.search(r"\b(?:k?itas|kitap|pt\s+pma|npwp|kbli)\b", extra)) or any(
+        choices.get(w) not in (None, purpose) for w in re.findall(r"\w+", extra)
+    )
+
+
 def scope(query: str, choices: dict[str, str]) -> _Quote | None:
-    """The quote and the next turn must agree on what the customer selected."""
-    phrase = _key(query)
-    for lang, start in START.items():
-        if not phrase.startswith(start.casefold() + " "):
+    """Distinguish an unrelated request from an unsupported single product.
+
+    Once the caller names one of our products we must account for every
+    qualifier. A parser miss must not expose the whole price list.
+    """
+    phrase = re.sub(r"^(?:ciao|buongiorno|hi|hello|halo|hai)[,!]? ", "", _key(query))
+    for lang, frame in _PRICE_FRAMES.items():
+        if not (start := frame.match(phrase)):
             continue
-        subject, months = _term(phrase[len(start) + 1 :])
-        # A typed question and a generated one use the same stage vocabulary.
-        # Try every matching suffix because "a renewal" also ends "for a renewal".
-        for (locale, suffix), route in _REPLIES.items():
-            if locale == lang and subject.endswith(" " + suffix):
-                purpose = product(subject.removesuffix(" " + suffix), choices)
-                if purpose and purpose in _LABELS:
-                    return _Quote(purpose, route, months)
-        purpose = product(subject, choices)
-        if purpose and purpose in _LABELS:
-            return _Quote(purpose, None, months)
+        subject = phrase[start.end() :]
+        match = _PRODUCT.match(subject)
+        if not match:
+            return None
+        purpose = product(match[0], choices)
+        if not purpose or purpose not in _LABELS:
+            return None
+        extra = subject[match.end() :].strip(" ,:-")
+        # A second service remains on the existing comparison path.
+        if _other_subject(extra, choices, purpose):
+            return None
+        if start[0] == "how much does ":
+            extra = re.sub(r"^cost(?: |$)", "", extra)
+        stage, months = _term(extra)
+        route = _REPLIES.get((lang, stage))
+        return _Quote(purpose, route, months, not stage or route is not None)
     return None
 
 
@@ -167,9 +209,9 @@ def corroborates(purpose: str, reply: str, code: re.Pattern[str]) -> bool:
         rest = re.sub(r"(?:^|\b(?:il|un|the|a|an) )k?itas(?=\s*\(?e\d)", " ", plain)
         count = 1
     return count > 0 and not re.search(
-        r"\b(?:k?itas|kitap|visas?|vist[oi]|permits?|remote|remoto|jarak jauh|"
-        r"student|pelajar|freelance|nomad|turis|tourist|instead|invece|beralih|"
-        r"or (?:working|employee|retiree)|oppure (?:impiego|pensionamento))\b",
+        r"\b(?:k?itas|kitap|remote|remoto|jarak jauh|student|pelajar|freelance|nomad|turis|tourist|"
+        r"or (?:working|employee|retiree)|oppure (?:impiego|pensionamento))\b"
+        r"|\b(?:or|oppure|o|atau|instead|invece|beralih|vs)\b[^.!?;\n]{0,50}\b(?:visas?|vist[oi]|permits?)\b",
         rest,
     )
 
@@ -180,8 +222,18 @@ def restrict_prices(
     """Keep only the selected public rows, before both pricing and support read them."""
     selected_scope = scope(query, choices)
     if not selected_scope:
+        # Even if the question's framing isn't recognized, a single named
+        # product is never authority to supply unrelated prices. Leave
+        # genuine comparisons and other services on their original path.
+        phrase = _key(query)
+        for purpose, pattern in _AFFIRMATIVE.items():
+            rest, count = pattern.subn(" ", phrase, count=1)
+            if count and not _other_subject(rest, choices, purpose):
+                return None
         return block
-    purpose, route, months = selected_scope
+    if not selected_scope.supported:
+        return None
+    purpose, route, months, _ = selected_scope
     results = block.get("results")
     rows = results.get("kitas_permits") if isinstance(results, dict) else None
     if not isinstance(rows, dict):

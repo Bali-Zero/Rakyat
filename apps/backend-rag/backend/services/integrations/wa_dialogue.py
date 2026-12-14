@@ -930,6 +930,14 @@ def quote_evidence(query: str, block: dict[str, Any]) -> dict[str, Any] | None:
     return wa_kitas_quote.restrict_prices(query, block, _CHOICES)
 
 
+_DOCUMENT_CAUTION = re.compile(
+    r"\b(?:non (?:(?:serve|occorre|devi|è necessario) )?(?:inviare|mandare|condividere|caricare)"
+    r"|(?:do not|don['’]t|no need to) (?:send|share|upload|submit)"
+    r"|tidak perlu (?:mengirim|mengunggah|menyerahkan))\b",
+    re.I,
+)
+
+
 def _confirmed_product(history: list[dict[str, str]]) -> str | None:
     """Only the last customer exchange can justify a narrower price question."""
     from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
@@ -962,6 +970,9 @@ def _confirmed_product(history: list[dict[str, str]]) -> str | None:
         purpose = "work"
     else:
         explicit = wa_kitas_quote.scope(raw, _CHOICES)
+        if explicit and (not explicit.supported or explicit.months is not None or explicit.route):
+            # Never discard a previous qualifier by replacing it with a stage.
+            return None
         purpose = explicit.purpose if explicit else wa_kitas_quote.product(_phrase(raw), _CHOICES)
     if purpose == "local":
         purpose = "work"
@@ -974,7 +985,11 @@ def _confirmed_product(history: list[dict[str, str]]) -> str | None:
     ):
         return purpose
     text = reply.partition("📜")[0].strip()
-    if _negative(text) or _changes_service(text, purpose) or _TASK_CHANGE.search(text):
+    if (
+        _negative(_DOCUMENT_CAUTION.sub(" ", text))
+        or _changes_service(text, purpose)
+        or _TASK_CHANGE.search(text)
+    ):
         return None
     # A question offering two purposes can omit the second permit noun.
     # A choice of locations alone does not change the service.
@@ -1004,7 +1019,10 @@ def _quote_reply(query: str, history: list[dict[str, str]]) -> str | None:
     elif not _total_language(last[0]):
         return None
     candidate = f"{wa_kitas_quote.START[lang]} {_fragment(query)}?"
-    if _PRODUCT_REPLY.fullmatch(_phrase(query)) or wa_kitas_quote.scope(candidate, _CHOICES):
+    scope = wa_kitas_quote.scope(candidate, _CHOICES)
+    if scope:
+        return candidate if scope.supported else None
+    if _PRODUCT_REPLY.fullmatch(_phrase(query)):
         return candidate
     return None
 
