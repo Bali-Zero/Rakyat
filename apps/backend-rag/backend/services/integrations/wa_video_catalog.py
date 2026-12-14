@@ -8,12 +8,13 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 _CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "wa_video_catalog.json"
 _MEDIA_HOST = "media.balizero.com"
 _WA_PATH_PREFIX = "/wa/"
 _POSTER_PATH_PREFIX = "/posters/"
+_RAW_URL_RE = re.compile(r"^https://media\.balizero\.com/[A-Za-z0-9/_.-]+$")
 _SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9/_.-]+$")
 _MAX_WA_VIDEO_BYTES = 16_000_000
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -21,7 +22,7 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 def _validate_media_url(url: str, *, required_prefix: str, required_ext: str, label: str) -> str:
     normalized = (url or "").strip()
-    if not normalized or "%" in normalized or "\\" in normalized:
+    if not normalized or "%" in normalized or "\\" in normalized or not _RAW_URL_RE.fullmatch(normalized):
         raise ValueError(f"Invalid {label}: {url!r}")
     parsed = urlsplit(normalized)
     if (
@@ -31,6 +32,7 @@ def _validate_media_url(url: str, *, required_prefix: str, required_ext: str, la
         or parsed.password is not None
         or parsed.query
         or parsed.fragment
+        or urlunsplit(parsed) != normalized
     ):
         raise ValueError(f"Invalid {label}: {url!r}")
 

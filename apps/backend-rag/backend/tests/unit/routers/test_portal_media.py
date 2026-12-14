@@ -161,3 +161,39 @@ def test_play_endpoint_fails_closed_503_when_r2_unconfigured(
     detail = res.json()["detail"]
     assert "CF_R2" not in detail
     assert "evil.example.com" not in detail
+
+
+def test_r2_client_is_cached_across_presign_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    pms._get_cached_r2_client.cache_clear()
+    monkeypatch.setattr(settings, "cf_r2_access_key_id", SecretStr("AKIA_CACHE_ACCESS"))
+    monkeypatch.setattr(settings, "cf_r2_secret_access_key", SecretStr("SECRET_CACHE_KEY"))
+    monkeypatch.setattr(settings, "cf_r2_endpoint", SecretStr(_FAKE_ENDPOINT))
+    monkeypatch.setattr(settings, "cf_r2_portal_bucket", "balizero-portal-media")
+
+    calls = 0
+    real_boto_client = pms.boto3.client
+
+    def _counting_client(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        return real_boto_client(*args, **kwargs)
+
+    monkeypatch.setattr(pms.boto3, "client", _counting_client)
+
+    try:
+        pms.presign_portal_video("PTL-01")
+        pms.presign_portal_video("PTL-02")
+        assert calls == 1
+
+        monkeypatch.setattr(settings, "cf_r2_secret_access_key", SecretStr("SECRET_CACHE_KEY_ROTATED"))
+        pms.presign_portal_video("PTL-01")
+        assert calls == 2
+    finally:
+        pms._get_cached_r2_client.cache_clear()
+
+
+def test_ptl_15_distinguishes_onshore_epo_and_offshore_erp() -> None:
+    guides = {g["video_id"]: g for g in pms.list_portal_video_guides()}
+    summary = guides["PTL-15"]["summary"]
+    assert "onshore Exit Permit Only (EPO, filed in Indonesia)" in summary
+    assert "offshore stay-permit termination (ERP Tidak Kembali / TSP, filed from abroad)" in summary

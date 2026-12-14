@@ -12,6 +12,7 @@ const SURFACES = {
   "family/page.tsx": read("../../app/portal/(authenticated)/family/page.tsx"),
   "vault/VaultSidebar.tsx": read("./vault/VaultSidebar.tsx"),
   "settings/AccountSettings.tsx": read("./settings/AccountSettings.tsx"),
+  "PortalVideoGuideDrawer.tsx": read("./PortalVideoGuideDrawer.tsx"),
 };
 
 describe("portal copy uses client words, not staff words", () => {
@@ -37,5 +38,10 @@ describe("portal copy uses client words, not staff words", () => {
     const src = SURFACES["settings/AccountSettings.tsx"];
     expect(src).not.toMatch(/label="Role"/);
     expect(src).toMatch(/label="Email"/);
+  });
+
+  it("PortalVideoGuideDrawer uses client words, not staff words", () => {
+    const src = SURFACES["PortalVideoGuideDrawer.tsx"];
+    expect(src).not.toMatch(/\b(team\s+leader|CRM|Practices)\b/i);
   });
 });

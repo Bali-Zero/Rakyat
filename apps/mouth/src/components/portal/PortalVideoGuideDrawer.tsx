@@ -40,6 +40,7 @@ export function PortalVideoGuideDrawer({
 }: PortalVideoGuideDrawerProps) {
   const [guides, setGuides] = useState<PortalVideoGuide[]>([]);
   const [listLoading, setListLoading] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -55,6 +56,7 @@ export function PortalVideoGuideDrawer({
     try {
       const response = await api.portal.getVideoGuides();
       setGuides(response.items);
+      setListLoaded(true);
     } catch {
       setListError(
         "Unable to load video guides right now. Please try again in a moment.",
@@ -73,10 +75,10 @@ export function PortalVideoGuideDrawer({
       setListError(null);
       return;
     }
-    if (guides.length === 0 && !listLoading && !listError) {
+    if (!listLoaded && !listLoading && !listError) {
       void loadGuides();
     }
-  }, [open, guides.length, listLoading, listError, loadGuides]);
+  }, [open, listLoaded, listLoading, listError, loadGuides]);
 
   const selectGuide = useCallback(async (videoId: string) => {
     const seq = ++requestSeqRef.current;
@@ -176,6 +178,12 @@ export function PortalVideoGuideDrawer({
                       preload="metadata"
                       poster={playData.poster_url}
                       src={playData.video_url}
+                      onError={() => {
+                        setPlayData(null);
+                        setPlayError(
+                          "Your private video link expired or could not load. Refresh the link to try again.",
+                        );
+                      }}
                       className="w-full rounded-lg bg-black aspect-video"
                     />
                     <div className="flex items-center justify-between gap-2">
@@ -214,6 +222,12 @@ export function PortalVideoGuideDrawer({
                   <RotateCcw className="w-3.5 h-3.5" />
                   Try again
                 </button>
+              </div>
+            ) : listLoaded && guides.length === 0 ? (
+              <div className="rounded-xl border border-[var(--bz-border)] p-6 text-center">
+                <p className="text-xs text-[var(--tx-secondary)]">
+                  No video guides are available right now.
+                </p>
               </div>
             ) : (
               <ul className="space-y-2.5" aria-label="Available video guides">

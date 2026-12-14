@@ -14,7 +14,7 @@ _EXCLUDED_SERIALIZED_RE = re.compile(
     r"(veronika|trl-adit-01|trl-angel-01|/team/trailers/|/portal/|r2\.cloudflarestorage\.com)",
     re.IGNORECASE,
 )
-_STAFF_KEYWORD_TOKENS = frozenset({"angel", "asya", "candra", "dewayu", "kadek", "subhi"})
+_STAFF_KEYWORD_TOKENS = frozenset({"angel", "asya", "ayu", "candra", "dewa", "dewayu", "kadek", "subhi"})
 _PRICE_RE = re.compile(r"(?:\b(?:rp|idr|usd)\s*\d|\$\s*\d)", re.IGNORECASE)
 
 
@@ -56,6 +56,11 @@ def test_catalog_loads_147_validated_wa_clips() -> None:
         "https://media.balizero.com/wa/x.mp4?token=123",
         "https://media.balizero.com/wa/x.mp4#frag",
         "https://media.balizero.com/wa/x.mov",
+        "https://media.balizero.com/wa/x\n.mp4",
+        "https://media.balizero.com/wa/x\t.mp4",
+        "HTTPS://media.balizero.com/wa/x.mp4",
+        "https://media.balizero.com/wa/x.mp4?",
+        "https://media.balizero.com/wa/x.mp4#",
     ],
 )
 def test_validate_wa_clip_url_fails_closed(bad_url: str) -> None:
@@ -76,6 +81,11 @@ def test_validate_wa_clip_url_fails_closed(bad_url: str) -> None:
         "https://media.balizero.com/posters/./x.jpg",
         "https://media.balizero.com/posters/x.jpg?token=123",
         "https://media.balizero.com/posters/x.png",
+        "https://media.balizero.com/posters/x\r.jpg",
+        "HTTPS://media.balizero.com/posters/x.jpg",
+        "https://media.balizero.com/posters/x.jpg?",
+        "https://media.balizero.com/posters/x.jpg#",
+        "https://media.balizero.com/posters/sub\\x.jpg",
     ],
 )
 def test_validate_wa_poster_url_fails_closed(bad_url: str) -> None:
