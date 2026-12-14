@@ -61,9 +61,36 @@ def _audit_value(value: Any) -> str:
     raise TypeError(f"{type(value).__name__} cannot be written in an audit row")
 
 
+# Identifiers the audit trail must not keep in the clear: a corrected or emptied value would
+# otherwise outlive the partner row. Number-like ones keep their last 4 characters; the
+# holder name and the fiscal address are free text, so they only record that they changed.
+_AUDIT_MASKED_TAIL_FIELDS = frozenset(
+    {"nik", "npwp", "bank_account_number", "iban", "ewallet_number"}
+)
+_AUDIT_MARKED_FIELDS = frozenset({"bank_account_holder", "fiscal_address"})
+AUDIT_SENSITIVE_FIELDS = _AUDIT_MASKED_TAIL_FIELDS | _AUDIT_MARKED_FIELDS
+_AUDIT_MASK = "\u2022\u2022\u2022\u2022"
+_AUDIT_CHANGED_MARKER = "[changed]"
+
+
+def _audit_mask(field: str, value: Any) -> Any:
+    """The audit form of one field: None stays None (set/cleared stays readable)."""
+    if value is None:
+        return None
+    if field in _AUDIT_MARKED_FIELDS:
+        return _AUDIT_CHANGED_MARKER
+    if field in _AUDIT_MASKED_TAIL_FIELDS:
+        digits = str(value).replace(" ", "")
+        return _AUDIT_MASK + digits[-4:] if len(digits) > 4 else _AUDIT_MASK
+    return value
+
+
 def _audit_json(snapshot: dict | None) -> str | None:
-    """The before or the after of an audit row, as JSON text."""
-    return json.dumps(snapshot, default=_audit_value) if snapshot else None
+    """The before or the after of an audit row, as JSON text, sensitive fields masked."""
+    if not snapshot:
+        return None
+    masked = {k: _audit_mask(k, v) for k, v in snapshot.items()}
+    return json.dumps(masked, default=_audit_value)
 
 
 _PARTNER_UPDATABLE_COLS = {

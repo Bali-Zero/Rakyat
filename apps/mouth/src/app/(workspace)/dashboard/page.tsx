@@ -24,6 +24,7 @@ import { DueThisPeriod } from "./DueThisPeriod";
 import { ListsToTidy } from "./ListsToTidy";
 import { useIntelFeed } from "./_lib/useIntelFeed";
 import { dashboardIdentity } from "./prefetch";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 
 // ── Main page ──────────────────────────────────────────────
 export default function DashboardPage() {
@@ -124,6 +125,8 @@ export default function DashboardPage() {
             </Link>
           }
         />
+
+        <DailyEditorialBox surface="kita" />
 
         {canViewDesks && (
           <MemberDeskPicker selected={viewedMember} onSelect={setDeskMember} />

@@ -665,6 +665,43 @@ describe("/hr/editorial", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("says so, with a Retry, when the profile cannot be read, and Retry brings the decision controls", async () => {
+    serve({ can_contribute: false, can_review: true });
+    getProfile.mockRejectedValueOnce(new Error("down"));
+    getProfile.mockResolvedValue({ id: "admin-1" });
+    render(<EditorialPage />);
+    const t = await table();
+    const alert = await screen.findByText(/Your profile could not be loaded/);
+    expect(alert).toBeInTheDocument();
+    // While the id is unknown no row offers a decision it could wrongly refuse.
+    expect(
+      rowOf(t, "Pending piece").queryByRole("button", { name: /Approve/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(getProfile).toHaveBeenCalledTimes(2);
+    expect(
+      (await screen.findAllByRole("button", { name: /Approve/ })).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByText(/Your profile could not be loaded/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no profile alert when the profile is read", async () => {
+    serve({ can_contribute: false, can_review: true });
+    getProfile.mockResolvedValue({ id: "admin-1" });
+    render(<EditorialPage />);
+    await table();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /Approve/ }).length,
+      ).toBeGreaterThan(0),
+    );
+    expect(
+      screen.queryByText(/Your profile could not be loaded/),
+    ).not.toBeInTheDocument();
+  });
+
   it("gives a review-only admin no contributor actions", async () => {
     serve({ can_contribute: false, can_review: true });
     render(<EditorialPage />);
