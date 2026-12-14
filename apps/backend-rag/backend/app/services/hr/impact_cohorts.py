@@ -19,13 +19,14 @@ BASELINE = {
     "usage",
     "completion",
     "leads",
+    "paid",
     "contacts",
     "duplicates",
     "overwrites",
     "integrity",
 }
-SERVICE = {"usage", "completion", "leads"}
-NATIVE = {"usage", "completion", "speed"}
+SERVICE = {"usage", "completion", "leads", "paid", "stalls"}
+NATIVE = {"usage", "completion", "speed", "paid", "stalls"}
 
 
 class Cohort(BaseModel):
@@ -74,7 +75,6 @@ def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
             or not isinstance(studies, dict)
             or not studies
             or set(studies) - RULES.keys()
-            or set(studies) & {"paid", "stalls"}
         ):
             raise ValueError
         result[key] = {}
@@ -84,7 +84,7 @@ def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
                 c.benefit.upper() in reserved
                 or date.fromisoformat(c.approved) > start
                 or bool(c.service) != (metric in SERVICE)
-                or (bool(c.article), bool(c.journey)) != (metric == "leads",) * 2
+                or (bool(c.article), bool(c.journey)) != (metric in {"leads", "paid"},) * 2
                 or (bool(c.workflow), bool(c.engine), bool(c.steps)) != (metric == "speed",) * 3
                 or (c.baseline is not None) != (metric in BASELINE)
             ):

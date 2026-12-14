@@ -10,7 +10,7 @@ from typing import Any
 
 import asyncpg
 
-from backend.app.services.hr import impact, impact_native, impact_observations
+from backend.app.services.hr import impact, impact_native, impact_observations, impact_settlements
 from backend.app.services.hr.impact import Viewer, digest, fail
 from backend.app.services.hr.impact_cohorts import BASELINE, NATIVE, Cohort, Window
 from backend.app.services.hr.impact_native import Sample
@@ -41,6 +41,8 @@ EXPLAIN = {
     "incomplete": "Coverage is incomplete. No estimate for this measure.",
     "target": "Agree the starting rate and goal before estimating.",
     "delayed": "The source is late. Waiting for an update.",
+    "maturing": "Waiting for a full day after payment.",
+    "cause": "A start time or the cause of a delay still needs checking.",
     "stale": "The last observation is out of date.",
     "error": "Could not check this source. The page will try again.",
     "overlap": "This benefit may already be in use. Check the overlap.",
@@ -172,7 +174,11 @@ async def measure(
             # A missing or slow business relation rolls back only this savepoint.
             async with conn.transaction():
                 async with asyncio.timeout(0.7):
-                    if key in NATIVE:
+                    if key == "stalls":
+                        sample = await impact_settlements.stalls(conn, who, month, study, window)
+                    elif key == "paid":
+                        sample = await impact_settlements.payments(conn, study, window, who.launch)
+                    elif key in NATIVE:
                         sample = await impact_native.compare(conn, key, study, window)
                     else:
                         sample = await impact_observations.collect(

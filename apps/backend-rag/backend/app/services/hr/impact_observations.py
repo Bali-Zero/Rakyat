@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import asyncpg
@@ -23,6 +23,7 @@ from backend.app.services.hr.impact_rules import MAX_CURRENCY
 _FIELDS = {
     "time": {"minutes", "overhead", "overlap"},
     "leads": {"control", "handoff"},
+    "stalls": {"case", "system"},
     "duplicates": {"duplicate"},
     "overwrites": {"incorrect"},
     "integrity": {"recurrence"},
@@ -56,7 +57,9 @@ async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[st
                     series(who, other, key),
                     period,
                     window.start,
-                    window.end,
+                    # A late start can only be investigated once it has matured,
+                    # sometimes after the month or the pilot has ended.
+                    window.now + timedelta(microseconds=1) if key == "stalls" else window.end,
                     window.baseline,
                     window.before_end,
                 )
@@ -110,6 +113,8 @@ def _validate(key: str, item: dict[str, Any], water: datetime) -> datetime:
             _check(type(value) is int and int(field == "minutes") <= value <= 1440)
         elif field == "handoff":
             _check(value is None or _hash(value))
+        elif field == "case":
+            _check(_hash(value))
         elif field == "kind":
             _check(value in ("gross", "delivery", "upkeep"))
         elif field == "idr":

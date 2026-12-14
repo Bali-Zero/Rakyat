@@ -15,6 +15,7 @@ from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOU
 QUALIFIED_LINKS = f"""
 WITH links AS (
  SELECT DISTINCT l.id,l.created_at AS touched,l.matched_at AS matched,c.id AS person,
+        min(a.converted_at) OVER (PARTITION BY l.id) AS converted,
         encode(sha256(convert_to('visit:'||l.id,'UTF8')),'hex') AS link
  FROM lead_intents l
  JOIN clients c ON c.id::text=l.matched_client_id

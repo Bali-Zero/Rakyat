@@ -1,0 +1,244 @@
+"""Measure only complete, standing receipts. This module never changes a financial record."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+
+import asyncpg
+
+from backend.app.services.hr import impact_observations
+from backend.app.services.hr.impact import BALI, Viewer, digest
+from backend.app.services.hr.impact_attribution import QUALIFIED_LINKS
+from backend.app.services.hr.impact_cohorts import Cohort, Window
+from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOUT, Sample
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL
+from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
+
+# Reconciliation saves a statement *date* at UTC midnight. For these entries we
+# know the Bali day, with confirmation providing a tighter upper bound.
+_DAY = "(i.paid_date AT TIME ZONE 'UTC')"
+_BANK = f"{_DAY}=date_trunc('day',{_DAY})"
+_AT = f"(CASE WHEN {_BANK} THEN {_DAY} AT TIME ZONE 'Asia/Makassar' ELSE i.paid_date END)"
+
+# Both callers provide bounds and a scope of practices. Keep every distinct
+# invoice link until the whole receipt is validated, including late postings.
+# An orphan or ambiguous settlement must not disappear from the denominator.
+_RECEIPTS = f"""
+, bills AS (
+ SELECT p.id AS practice,i.id,i.created_at,{_AT} AS at,{_BANK} AS day_only,
+        p.payment_status='paid' AND p.client_id=i.client_id AND p.created_at IS NOT NULL
+        AND p.created_at<=i.created_at
+        AND i.amount_idr>coalesce(i.pph_expected_idr,0) AND coalesce(i.pph_expected_idr,0)>=0
+        AND CASE WHEN count(*) OVER(PARTITION BY p.id)=1 THEN {PAID_IDR_SQL}
+                 ELSE coalesce(i.paid_amount_idr,0) END
+            >=i.amount_idr-coalesce(i.pph_expected_idr,0) AS covered
+ FROM scope p JOIN invoices i ON i.practice_id=p.id
+), changes AS (
+ SELECT r.id,r.practice_id AS practice,r.invoice_ids,r.confirmed_at AS checked,
+        ({STANDING_CONFIRMATION_SQL}) AS standing,
+        EXISTS (SELECT FROM reconciliation_log undo WHERE undo.reversal_of_id=r.id) AS reversed
+ FROM scope p JOIN reconciliation_log r ON r.practice_id=p.id CROSS JOIN bounds b
+ WHERE r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
+   AND r.reversal_of_id IS NULL AND r.amount_applied_idr>0
+   AND (r.confirmed_at IS NULL OR r.confirmed_at<=b.as_of)
+), parts AS (
+ SELECT r.id,r.practice,r.checked,i.id AS invoice,i.created_at,i.at,
+        CASE WHEN i.day_only THEN least(r.checked,i.at+interval '1 day') ELSE i.at END AS latest,
+        coalesce(r.standing AND i.covered AND i.at<=r.checked
+            AND i.created_at<=r.checked AND i.at IS NOT NULL AND i.created_at IS NOT NULL,false) AS valid
+ FROM changes r
+ LEFT JOIN LATERAL (
+    SELECT DISTINCT value FROM jsonb_array_elements(
+       CASE WHEN jsonb_typeof(r.invoice_ids)='array' THEN r.invoice_ids ELSE '[]'::jsonb END)
+ ) link ON true
+ LEFT JOIN bills i ON i.practice=r.practice AND to_jsonb(i.id)=link.value
+ WHERE NOT r.reversed
+), receipts AS (
+ SELECT id,practice,checked,bool_and(valid) AS complete,
+        min(created_at) AS issued,min(at) AS earliest,max(at) AS paid,max(latest) AS upper_at,
+        encode(sha256(convert_to(string_agg(concat_ws(':',id,invoice,extract(epoch FROM created_at),
+                  extract(epoch FROM at),extract(epoch FROM latest)),',' ORDER BY invoice),'UTF8')),'hex') AS stamp
+ FROM parts GROUP BY id,practice,checked
+), gaps AS (
+ SELECT practice FROM receipts r CROSS JOIN bounds b
+ WHERE NOT r.complete AND (r.checked IS NULL OR r.checked<b.hi
+                            OR r.earliest IS NULL OR r.earliest<b.hi)
+ UNION ALL
+ SELECT p.id FROM scope p CROSS JOIN bounds b
+ WHERE p.payment_status='paid' AND p.created_at<b.hi
+   AND NOT EXISTS (SELECT FROM changes r WHERE r.practice=p.id)
+ UNION ALL
+ SELECT i.practice FROM bills i JOIN scope p ON p.id=i.practice CROSS JOIN bounds b
+ WHERE p.payment_status='paid' AND i.at<b.hi
+   AND NOT EXISTS (SELECT FROM changes r WHERE r.practice=i.practice
+                   AND r.invoice_ids @> jsonb_build_array(i.id))
+), settled AS (
+ SELECT DISTINCT ON (practice) * FROM receipts r CROSS JOIN bounds b
+ WHERE r.complete AND r.paid<b.hi
+ ORDER BY practice,paid,upper_at,checked,id
+)
+"""
+
+# Include a case touched during the period even if its receipt was confirmed
+# later. Inspect its older receipts too, so an add-on cannot restart the clock.
+_STALLS = f"""
+WITH bounds AS (
+ SELECT $1::timestamptz AS lo,$2::timestamptz AS hi,$3::timestamptz AS as_of
+), touched AS MATERIALIZED (
+ SELECT i.practice_id FROM invoices i CROSS JOIN bounds b
+ WHERE i.paid_date>=b.lo AND i.paid_date<b.hi+interval '1 day'
+   AND {_AT}>=b.lo AND {_AT}<b.hi
+ UNION
+ SELECT r.practice_id FROM reconciliation_log r CROSS JOIN bounds b
+ WHERE r.confirmed_at>=b.lo AND r.confirmed_at<b.hi
+   AND r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
+   AND r.amount_applied_idr>0 AND r.reversal_of_id IS NULL
+ UNION
+ SELECT p.id FROM practices p CROSS JOIN bounds b
+ WHERE p.payment_status='paid' AND p.created_at>=b.lo AND p.created_at<b.hi
+), scope AS (
+ SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at
+ FROM touched v JOIN practices p ON p.id=v.practice_id
+ JOIN practice_types t ON p.practice_type_id=t.id
+ JOIN clients c ON p.client_id=c.id
+ WHERE {ELIGIBLE_CLIENT} AND t.code=$4
+)
+{_RECEIPTS}
+SELECT encode(sha256(convert_to('case:'||s.practice::text,'UTF8')),'hex') AS ref,
+       s.paid, s.upper_at AS latest_paid,s.checked AS confirmed,s.stamp,
+       (SELECT min(h.changed_at) FROM practice_status_log h
+         WHERE h.practice_id=s.practice AND h.new_status='on_process'
+           AND h.changed_at>=s.paid AND h.changed_at<=s.as_of) AS started
+  FROM settled s WHERE s.paid>=s.lo AND NOT EXISTS (SELECT FROM gaps g WHERE g.practice=s.practice)
+UNION ALL
+SELECT NULL, NULL, NULL, NULL, NULL, NULL FROM (SELECT DISTINCT practice FROM gaps) invalid
+ORDER BY ref LIMIT 5002
+"""
+
+# All services can establish an earlier customer relationship. Only a
+# qualifying first purchase after the matched handoff can earn credit.
+_PAID = (
+    QUALIFIED_LINKS
+    + f"""
+, bounds AS (
+ SELECT $6::timestamptz AS lo,$4::timestamptz AS hi,$7::timestamptz AS as_of
+), scope AS (
+ SELECT p.id,p.client_id,p.paid_amount,p.payment_status,p.created_at,p.status,t.code
+ FROM practices p LEFT JOIN practice_types t ON p.practice_type_id=t.id
+ WHERE p.client_id IN (SELECT person FROM links) AND p.created_at<$4
+)
+{_RECEIPTS}
+, purchases AS (
+ SELECT l.person,s.*,
+        coalesce(s.issued>=l.matched AND p.created_at>=l.touched
+          AND p.code=$3 AND p.status NOT IN ('cancelled','canceled')
+          AND s.upper_at>=greatest(l.matched,l.converted)
+          AND (s.paid AT TIME ZONE 'Asia/Makassar')::date >=
+              (greatest(l.matched,l.converted) AT TIME ZONE 'Asia/Makassar')::date,
+          false) AS attributable
+ FROM settled s JOIN scope p ON p.id=s.practice JOIN links l ON l.person=p.client_id
+), first_purchase AS (
+ SELECT DISTINCT ON (person) * FROM purchases ORDER BY person,paid,upper_at,checked,id
+), opportunities AS (
+ SELECT l.person,l.link,l.matched,l.converted,f.stamp,f.paid,
+    (SELECT max(u.confirmed_at) FROM changes r
+      JOIN scope p ON p.id=r.practice
+      JOIN reconciliation_log u ON u.reversal_of_id=r.id
+      WHERE p.client_id=l.person AND p.code=$3 AND r.checked>=l.matched
+        AND u.confirmed_at>=greatest(r.checked,b.lo) AND u.confirmed_at<b.hi) AS reversed_at,
+    CASE WHEN f.attributable THEN f.checked END AS settled,
+    EXISTS (SELECT FROM gaps g JOIN scope p ON p.id=g.practice WHERE p.client_id=l.person)
+    OR EXISTS (SELECT FROM purchases x WHERE x.person=l.person AND x.practice<>f.practice
+                AND x.paid<=f.upper_at AND x.attributable<>f.attributable) AS ambiguous
+ FROM links l CROSS JOIN bounds b LEFT JOIN first_purchase f ON f.person=l.person
+ WHERE f.paid IS NULL OR f.paid>=b.lo
+ LIMIT 5001
+)
+SELECT count(*) AS total,count(settled) AS paid,greatest(max(matched),max(settled),max(reversed_at)) AS latest,
+       count(*) FILTER (WHERE ambiguous) AS missing,
+       array_agg(encode(sha256(convert_to('first:'||person::text,'UTF8')),'hex')
+                 ORDER BY person) FILTER (WHERE settled IS NOT NULL) AS refs,
+       encode(sha256(convert_to(string_agg(concat_ws(':',link,stamp,ambiguous,extract(epoch FROM matched),
+               extract(epoch FROM converted),extract(epoch FROM paid),extract(epoch FROM settled),extract(epoch FROM reversed_at)),',' ORDER BY link),'UTF8')),'hex') AS stamp
+ FROM opportunities
+"""
+)
+
+
+async def stalls(conn: asyncpg.Connection, who: Viewer, month: str, c: Cohort, w: Window) -> Sample:
+    rows = await conn.fetch(_STALLS, w.start, w.until, w.now, c.service, timeout=TIMEOUT)
+    s = Sample(expected=len(rows), issue="empty" if not rows else "")
+    s.fingerprint = digest([[str(v) for v in row.values()] for row in rows])
+    if any(r["ref"] is None for r in rows):
+        s.issue = "incomplete"
+        s.counted = sum(r["ref"] is not None for r in rows)
+        return s
+    if len(rows) > LIMIT or len({r["ref"] for r in rows}) != len(rows):
+        return Sample(issue="incomplete")
+    unresolved: dict[str, datetime] = {}
+    for r in rows:
+        paid, end, started, confirmed = r["paid"], r["latest_paid"], r["started"], r["confirmed"]
+        if not confirmed or confirmed < paid or confirmed > w.now:
+            s.issue = "incomplete"
+            continue
+        s.latest = max(s.latest or paid, confirmed, started or paid)
+        if (w.now - end).total_seconds() < 86400:
+            s.issue = "maturing"
+        elif started is None or started < end or (started - paid).total_seconds() > 86400:
+            s.issue = s.issue or "cause"
+            unresolved[r["ref"]] = max(confirmed, end + timedelta(days=1), started or paid)
+        else:
+            s.counted += 1
+            s.benefits.append(r["ref"])
+    if s.counted:
+        s.facts = {"n": s.counted, "late": 0}
+    if s.issue != "cause":
+        return s
+    source, events = await impact_observations.observation_window(conn, who, month, "stalls", w)
+    if source.issue:
+        return s
+    by_case = {e["data"]["case"]: e["data"]["system"] for e in events}
+    if len(by_case) != len(events) or by_case.keys() != unresolved.keys():
+        return s
+    if any(datetime.fromisoformat(e["at"]) < unresolved[e["data"]["case"]] for e in events):
+        return s
+    s.through = source.through
+    if source.latest and s.latest:
+        s.latest = max(s.latest, source.latest)
+    s.fingerprint = digest([s.fingerprint, source.fingerprint])
+    s.benefits.extend(unresolved)
+    s.benefits.extend(e["ref"] for e in events)
+    s.counted += len(events)
+    s.facts = {"n": s.counted, "late": sum(by_case.values())}
+    s.issue = "" if s.counted == s.expected else "incomplete"
+    return s
+
+
+async def payments(conn: asyncpg.Connection, c: Cohort, w: Window, launch: date) -> Sample:
+    assert w.baseline and w.before_end
+    result = Sample()
+    stamps = []
+    for base, lo, hi in ((False, w.start, w.until), (True, w.baseline, w.before_end)):
+        # Give the comparison the same pre-window time to accumulate open opportunities.
+        first = lo - (w.start - datetime.combine(launch, time.min, tzinfo=BALI))
+        row = await conn.fetchrow(
+            _PAID, c.article, c.journey, c.service, hi, first, lo, w.now, timeout=TIMEOUT
+        )
+        n = row["total"]
+        if not n:
+            result.issue = result.issue or ("baseline" if base else "empty")
+        if n > LIMIT:
+            return Sample(issue="incomplete")
+        stamps.append(row["stamp"])
+        result.expected += n
+        result.counted += n - row["missing"]
+        if row["missing"]:
+            result.issue = "incomplete"
+        if base:
+            result.facts.update(base_n=n, before=row["paid"])
+        else:
+            result.facts.update(n=n, after=row["paid"], attributed=row["paid"])
+            result.latest = row["latest"]
+            result.benefits = row["refs"] or []
+    result.fingerprint = digest(stamps)
+    return result
