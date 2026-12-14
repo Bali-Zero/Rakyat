@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/pricing", tags=["pricing"])
 
+# Heavy routes: need search_service / cross_oracle_synthesis_service, which only
+# the rag process init wires. Registered _RAG-only in router_manifest so the
+# light api process proxies them (rag_proxy) instead of answering 503.
+scenario_router = APIRouter(prefix="/api/pricing", tags=["pricing"])
+
 
 @router.get("/all")
 async def get_all_prices() -> dict[str, Any]:
@@ -111,7 +116,7 @@ class ScenarioPricingResponse(BaseModel):
     cost_items: list[dict[str, Any]]
 
 
-@router.post("/scenario", response_model=ScenarioPricingResponse)
+@scenario_router.post("/scenario", response_model=ScenarioPricingResponse)
 async def calculate_scenario_pricing(
     request: Request,
     body: ScenarioPricingRequest,
