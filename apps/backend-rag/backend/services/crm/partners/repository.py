@@ -128,10 +128,14 @@ class PartnersRepository:
         return row["id"]
 
     async def _assert_email_is_not_internal(self, email: str) -> None:
-        """Reject partner emails that match an internal team/admin user.
+        """Reject partner emails that match an active staff member.
 
         CATA-5: Queries team_members table (not users — which doesn't exist in
         production). team_members.active guards deactivated members.
+        team_members.role holds job titles in production, so any role counts as
+        staff except 'partner': a partner's own portal account (role 'partner',
+        see service_accounts.EXTERNAL_ROLES) never blocks its partner record.
+        Emails compare trimmed and lower-cased on both sides.
 
         KNOWN RACE: This is a SELECT-then-INSERT pattern without a cross-table
         DB constraint. A concurrent INSERT into team_members between this check
@@ -141,7 +145,9 @@ class PartnersRepository:
         partner onboarding).
         """
         row = await self.conn.fetchrow(
-            "SELECT 1 FROM team_members WHERE email = $1 AND role IN ('team','admin') AND active = TRUE",
+            "SELECT 1 FROM team_members "
+            "WHERE lower(btrim(email)) = lower(btrim($1)) "
+            "AND lower(btrim(role)) IS DISTINCT FROM 'partner' AND active = TRUE",
             email,
         )
         if row is not None:
