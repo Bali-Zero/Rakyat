@@ -18,9 +18,10 @@ vi.mock("@/lib/logger", () => ({
   },
 }));
 
+const successMock = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({
-    success: vi.fn(),
+    success: successMock,
     error: vi.fn(),
   }),
 }));
@@ -86,9 +87,9 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
 
     // The pause path ran (the confirm toast fired)...
     expect(toastMock).toHaveBeenCalledWith(
-      "Pause notifications for this client for 24 hours?",
+      expect.stringContaining("New alerts are not paused"),
       expect.objectContaining({
-        action: expect.objectContaining({ label: "Pause" }),
+        action: expect.objectContaining({ label: "Cancel waiting alerts" }),
       }),
     );
 
@@ -96,6 +97,34 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     // if the keydown had bubbled to the row's own onKeyDown.
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Email subject")).not.toBeInTheDocument();
+  });
+
+  it("says the pause only cancels waiting alerts, in the confirmation and in the done message", async () => {
+    const user = userEvent.setup();
+    render(<NotificationsDashboardPage />);
+
+    const [pauseButton] = await screen.findAllByRole("button", {
+      name: "Pause notifications for Fixture Client Alpha",
+    });
+    await user.click(pauseButton);
+
+    const [message, options] = toastMock.mock.calls[0];
+    expect(message).toBe(
+      "Cancel the alerts already waiting for this client (created in the last 24 hours)? New alerts are not paused.",
+    );
+    expect(message).not.toMatch(/^Pause notifications/);
+
+    await options.action.onClick();
+    expect(requestMock).toHaveBeenCalledWith(
+      "/api/admin/notifications/pause-client?client_id=42",
+      { method: "POST" },
+    );
+    expect(successMock).toHaveBeenCalledWith(
+      "Waiting alerts cancelled",
+      "Waiting alerts cancelled. New alerts for this client are not paused.",
+    );
+    const shown = JSON.stringify(successMock.mock.calls);
+    expect(shown).not.toContain("paused for 24 hours");
   });
 
   it("Enter on the row itself still toggles it open", async () => {

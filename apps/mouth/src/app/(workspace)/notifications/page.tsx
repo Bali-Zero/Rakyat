@@ -305,6 +305,14 @@ function StatCell({
   );
 }
 
+// The backend only suppresses this client's alerts that are already pending
+// (created in the last 24 hours). It stores no pause, so alerts created later
+// are sent as usual. The copy must say exactly that and nothing more.
+const PAUSE_CONFIRM_COPY =
+  "Cancel the alerts already waiting for this client (created in the last 24 hours)? New alerts are not paused.";
+const PAUSE_DONE_COPY =
+  "Waiting alerts cancelled. New alerts for this client are not paused.";
+
 export default function NotificationsDashboardPage() {
   const { success, error } = useToast();
   const [isLoading, setIsLoading] = useState(true);
@@ -379,9 +387,9 @@ export default function NotificationsDashboardPage() {
   };
 
   const handlePauseClient = (clientId: number) => {
-    toast("Pause notifications for this client for 24 hours?", {
+    toast(PAUSE_CONFIRM_COPY, {
       action: {
-        label: "Pause",
+        label: "Cancel waiting alerts",
         onClick: async () => {
           try {
             await api.crm.request(
@@ -390,7 +398,7 @@ export default function NotificationsDashboardPage() {
                 method: "POST",
               },
             );
-            success("Client paused", "Notifications paused for 24 hours");
+            success("Waiting alerts cancelled", PAUSE_DONE_COPY);
             loadDashboard();
           } catch (err) {
             error("Failed to pause client", "Please try again");
