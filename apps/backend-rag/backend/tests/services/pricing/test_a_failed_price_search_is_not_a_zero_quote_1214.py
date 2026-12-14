@@ -108,10 +108,11 @@ async def test_partial_data_with_one_failed_source_is_unchanged() -> None:
         "kbli": _failed("kbli"),
         PRICING: {"collection": PRICING, "results": [CHUNK], "result_count": 1, "success": True},
     }
-    # The direct search also reports an error: items were extracted, so no raise.
+    # The synthesis already carried the price list, so the direct search is skipped.
     service = _service(sources, SEARCH_ERROR)
     result = await service.calculate_pricing("Contoh scenario")
 
+    service.search.search.assert_not_awaited()
     assert result.total_setup_cost == 5_000_000
     assert len(result.cost_items) == 1
     assert result.key_assumptions == [
@@ -121,6 +122,22 @@ async def test_partial_data_with_one_failed_source_is_unchanged() -> None:
         "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
     ]
     assert result.confidence == pytest.approx(0.5 * 0.4 + (1 / 10) * 0.3 + (1 / 6) * 0.3)
+
+
+@pytest.mark.asyncio
+async def test_partial_failure_with_a_failed_direct_search_is_an_outage() -> None:
+    # The synthesis did not carry the price list, so the DIRECT SEARCH runs and answers
+    # SEARCH_ERROR. An unrelated source failed and another one read a figure, but that
+    # figure is not official: the price list was not read, so it is an outage.
+    sources = {
+        "kbli": _failed("kbli"),
+        "legal": {"collection": "legal", "results": [CHUNK], "result_count": 1, "success": True},
+    }
+    service = _service(sources, SEARCH_ERROR)
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh scenario")
+
+    service.search.search.assert_awaited_once()
 
 
 LEGAL_CHUNK = {"id": "l1", "text": "Legal filing fee: Rp 5.000.000 one time."}

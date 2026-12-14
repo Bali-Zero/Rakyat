@@ -5,6 +5,7 @@ pricing collection is the price list: a figure read from any other Oracle collec
 enters ``cost_items`` or a total.
 """
 
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -132,7 +133,48 @@ async def test_a_quote_made_only_of_official_items_is_unchanged() -> None:
         "Costs are estimates and subject to change",
         "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
     ]
-    assert result.confidence == pytest.approx(0.5 * 0.4 + (2 / 10) * 0.3 + (1 / 6) * 0.3)
+    # Literal pinned from main's calculator on the same stubs (d2a794261a): 0.31.
+    assert result.confidence == pytest.approx(0.31)
+
+
+@pytest.mark.asyncio
+async def test_excluded_thresholds_do_not_change_the_confidence() -> None:
+    # The item-coverage term counts only the items in the returned quote, so the three
+    # visa threshold figures add nothing to it. The Oracle-coverage term still counts the
+    # visa source as consulted (2 of 6): 0.5*0.4 + 2/10*0.3 + 2/6*0.3 = 0.36, against
+    # main's 0.44999999999999996 for the same stubs, which also counted the 3 thresholds.
+    official = await _service({PRICING: _source(PRICING, OFFICIAL)}).calculate_pricing(SCENARIO)
+    mixed = await _service(_mixed()).calculate_pricing(SCENARIO)
+
+    assert official.confidence == pytest.approx(0.31)
+    assert mixed.confidence == pytest.approx(0.36)
+    assert mixed.total_setup_cost == 17_500_000
+    assert {c.source_oracle for c in mixed.cost_items} == {PRICING}
+
+
+@pytest.mark.asyncio
+async def test_a_successful_quote_logs_the_excluded_figure_count_and_sources(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO):
+        await _service(_mixed()).calculate_pricing(SCENARIO)
+
+    lines = [r for r in caplog.records if "non-official" in r.getMessage()]
+    assert len(lines) == 1
+    assert lines[0].levelno == logging.INFO
+    assert lines[0].getMessage() == (
+        "Quote excludes 3 figures read from non-official collections: visa_oracle"
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_official_only_quote_logs_no_exclusion(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO):
+        await _service({PRICING: _source(PRICING, OFFICIAL)}).calculate_pricing(SCENARIO)
+
+    assert not [r for r in caplog.records if "non-official" in r.getMessage()]
 
 
 @pytest.fixture

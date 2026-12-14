@@ -361,6 +361,7 @@ class DynamicPricingService:
         tagged_costs: list[tuple[str, int, CostItem]] = []
         # Figures read from a collection that is not the price list: counted, never summed.
         excluded_unofficial = 0
+        excluded_sources: set[str] = set()
 
         pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
         pricing_verified = self._is_verified_read(pricing_source)
@@ -380,6 +381,8 @@ class DynamicPricingService:
                     # direct search below also reads. Every other Oracle holds rules and
                     # thresholds, not the price list.
                     excluded_unofficial += len(found)
+                    if found:
+                        excluded_sources.add(oracle_name)
                     continue
                 for position, cost in enumerate(found):
                     tagged_costs.append((chunk_key, position, cost))
@@ -427,6 +430,13 @@ class DynamicPricingService:
                 excluded_unofficial,
             )
             raise ScenarioNotPriceable("No official price-list entry covers this scenario.")
+
+        if excluded_unofficial:
+            logger.info(
+                "Quote excludes %d figures read from non-official collections: %s",
+                excluded_unofficial,
+                ", ".join(sorted(excluded_sources)),
+            )
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]
