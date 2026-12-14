@@ -408,6 +408,18 @@ async def test_process_query_still_honors_legacy_language_key() -> None:
 
 
 @pytest.mark.asyncio
+async def test_process_query_without_preference_leaves_detection_to_the_query() -> None:
+    result, user_language = await _run_process_query_for_language(
+        {"email": "user@example.test", "language_preference": None},
+        query="What permit do I need?",
+        language_override=None,
+    )
+
+    assert user_language is None
+    assert result["answer_language"] == "en"
+
+
+@pytest.mark.asyncio
 async def test_process_query_language_override_beats_profile() -> None:
     profile = {"language_preference": "it"}
 
