@@ -1016,6 +1016,39 @@ class TestGetClientAiSummary:
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
 
+    @pytest.mark.parametrize("as_admin", [True, False])
+    def test_soft_deleted_client_summary_is_404(self, test_app, mock_db_pool, as_admin):
+        """A soft-deleted client's AI profile is not served, in both RBAC branches."""
+        from backend.app.dependencies import get_current_user
+
+        pool, conn = mock_db_pool
+        if not as_admin:
+            test_app.dependency_overrides[get_current_user] = lambda: {
+                "email": "staff@example.com",
+                "role": "consultant",
+            }
+        seen: list[str] = []
+
+        async def mock_fetchrow(sql, *args):
+            seen.append(sql)
+            if "FROM clients" in sql and "deleted_at IS NULL" not in sql:
+                # the row exists but is soft-deleted: only an unfiltered read returns it
+                return {
+                    "id": 70,
+                    "ai_summary": {"profile": {"tier": "standard"}},
+                    "ai_summary_generated_at": datetime.now(tz=timezone.utc),
+                    "ai_summary_schema_version": "v2.0",
+                    "ai_summary_file_hash": "deadbeef" * 8,
+                }
+            return None
+
+        conn.fetchrow = mock_fetchrow
+
+        response = TestClient(test_app).get("/api/crm/clients/70/ai-summary")
+        assert response.status_code == 404
+        assert len(seen) == 1 and "deleted_at IS NULL" in seen[0]
+        assert ("assigned_to" in seen[0]) is (not as_admin)
+
     def test_summary_payload_str_legacy_handled(self, client, mock_db_pool):
         """Older rows may have ai_summary as raw JSON text (not dict).
         Endpoint must parse + return as dict to frontend."""
