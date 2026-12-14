@@ -44,11 +44,40 @@ const MODAL_TETAP_SINGLE = [
 
 const QUARTERS = ["Q1", "Q2", "Q3", "Q4"] as const;
 
+const formatAmount = (n: number) =>
+  n > 0 ? new Intl.NumberFormat("id-ID").format(n) : "";
+
+// LKPM amounts are whole rupiah (backend LKPMClientSubmission declares every
+// amount field as int): a trailing separator followed by 1-2 digits is a
+// decimal part and is dropped, while separators followed by 3 digits are
+// thousands groupings. The typed value is therefore kept, never multiplied.
+const parseAmount = (value: string) => {
+  const wholeAmount = value.trim().replace(/[.,]\d{1,2}$/, "");
+  return parseInt(wholeAmount.replace(/\D/g, ""), 10) || 0;
+};
+
 const parsePastedAmount = (value: string) => {
   const text = value.trim();
   if (text.includes("-") || !/\d/.test(text)) return null;
-  const wholeAmount = text.replace(/[.,]\d{1,2}$/, "");
-  return parseInt(wholeAmount.replace(/\D/g, ""), 10) || 0;
+  return parseAmount(text);
+};
+
+// One edit of an amount field, as the next display text. Returns null to
+// refuse the edit (a minus sign or text without digits), keeping the field
+// unchanged. A deletion keeps digit semantics; a trailing separator the user
+// just typed stays visible so a decimal part can be finished, but the stored
+// amount stays the whole rupiah.
+const parseAmountEdit = (raw: string, prevText: string) => {
+  const text = raw.trim();
+  if (text === "") return "";
+  if (text.includes("-") || !/\d/.test(text)) return null;
+  const isDeletion =
+    raw.replace(/\D/g, "").length < prevText.replace(/\D/g, "").length;
+  const amount = isDeletion
+    ? parseInt(raw.replace(/\D/g, ""), 10) || 0
+    : parseAmount(raw);
+  const trailingDecimal = isDeletion ? null : raw.match(/[.,]\d{0,2}$/);
+  return formatAmount(amount) + (trailingDecimal ? trailingDecimal[0] : "");
 };
 
 interface CRMCompany {
@@ -82,23 +111,32 @@ export default function WorkspaceLKPMSubmitPage() {
   const [quarter, setQuarter] = useState<string>(QUARTERS[0]);
   const [year, setYear] = useState<number>(currentYear);
 
-  // Investment data — flat keys matching backend LKPMClientSubmission
-  const [investment, setInvestment] = useState<Record<string, number>>({
-    equipment_domestic: 0,
-    equipment_import: 0,
-    building_domestic: 0,
-    building_import: 0,
-    vehicle_domestic: 0,
-    vehicle_import: 0,
-    land: 0,
-    working_capital: 0,
-    other: 0,
-  });
+  // Investment data — flat keys matching backend LKPMClientSubmission. The
+  // fields keep their display text; the submitted integers are derived with
+  // the shared whole-rupiah parser.
+  const [investmentText, setInvestmentText] = useState<Record<string, string>>(
+    {},
+  );
+  const investment: Record<string, number> = Object.fromEntries(
+    [
+      "equipment_domestic",
+      "equipment_import",
+      "building_domestic",
+      "building_import",
+      "vehicle_domestic",
+      "vehicle_import",
+      "land",
+      "working_capital",
+      "other",
+    ].map((field) => [field, parseAmount(investmentText[field] ?? "")]),
+  );
 
   const [tki, setTki] = useState(0);
   const [tka, setTka] = useState(0);
-  const [revenueQuarterly, setRevenueQuarterly] = useState(0);
-  const [revenueAnnual, setRevenueAnnual] = useState(0);
+  const [revenueQuarterlyText, setRevenueQuarterlyText] = useState("");
+  const [revenueAnnualText, setRevenueAnnualText] = useState("");
+  const revenueQuarterly = parseAmount(revenueQuarterlyText);
+  const revenueAnnual = parseAmount(revenueAnnualText);
   const [obstacles, setObstacles] = useState("");
   const [plans, setPlans] = useState("");
 
@@ -145,8 +183,17 @@ export default function WorkspaceLKPMSubmitPage() {
   }, []);
 
   const updateInvestment = (field: string, value: string) => {
-    const num = parseInt(value.replace(/\D/g, ""), 10) || 0;
-    setInvestment((prev) => ({ ...prev, [field]: num }));
+    setInvestmentText((prev) => {
+      const next = parseAmountEdit(value, prev[field] ?? "");
+      return next === null ? prev : { ...prev, [field]: next };
+    });
+  };
+
+  const updateRevenue = (
+    value: string,
+    setRevenueText: React.Dispatch<React.SetStateAction<string>>,
+  ) => {
+    setRevenueText((prev) => parseAmountEdit(value, prev) ?? prev);
   };
 
   const handleInvestmentPaste = (
@@ -156,21 +203,21 @@ export default function WorkspaceLKPMSubmitPage() {
     e.preventDefault();
     const amount = parsePastedAmount(e.clipboardData.getData("text"));
     if (amount !== null) {
-      setInvestment((prev) => ({ ...prev, [field]: amount }));
+      setInvestmentText((prev) => ({
+        ...prev,
+        [field]: formatAmount(amount),
+      }));
     }
   };
 
   const handleRevenuePaste = (
     e: React.ClipboardEvent<HTMLInputElement>,
-    setRevenue: (amount: number) => void,
+    setRevenueText: (text: string) => void,
   ) => {
     e.preventDefault();
     const amount = parsePastedAmount(e.clipboardData.getData("text"));
-    if (amount !== null) setRevenue(amount);
+    if (amount !== null) setRevenueText(formatAmount(amount));
   };
-
-  const formatNumber = (n: number) =>
-    n > 0 ? new Intl.NumberFormat("id-ID").format(n) : "";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -538,7 +585,7 @@ export default function WorkspaceLKPMSubmitPage() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={formatNumber(investment[`${cat.key}_domestic`])}
+                  value={investmentText[`${cat.key}_domestic`] ?? ""}
                   onChange={(e) =>
                     updateInvestment(`${cat.key}_domestic`, e.target.value)
                   }
@@ -556,7 +603,7 @@ export default function WorkspaceLKPMSubmitPage() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={formatNumber(investment[`${cat.key}_import`])}
+                  value={investmentText[`${cat.key}_import`] ?? ""}
                   onChange={(e) =>
                     updateInvestment(`${cat.key}_import`, e.target.value)
                   }
@@ -589,7 +636,7 @@ export default function WorkspaceLKPMSubmitPage() {
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={formatNumber(investment[field.key])}
+                  value={investmentText[field.key] ?? ""}
                   onChange={(e) => updateInvestment(field.key, e.target.value)}
                   onPaste={(e) => handleInvestmentPaste(field.key, e)}
                   aria-label={field.label}
@@ -627,7 +674,7 @@ export default function WorkspaceLKPMSubmitPage() {
           <input
             type="text"
             inputMode="numeric"
-            value={formatNumber(investment.working_capital)}
+            value={investmentText.working_capital ?? ""}
             onChange={(e) =>
               updateInvestment("working_capital", e.target.value)
             }
@@ -715,13 +762,11 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
-                value={formatNumber(revenueQuarterly)}
+                value={revenueQuarterlyText}
                 onChange={(e) =>
-                  setRevenueQuarterly(
-                    parseInt(e.target.value.replace(/\D/g, ""), 10) || 0,
-                  )
+                  updateRevenue(e.target.value, setRevenueQuarterlyText)
                 }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueQuarterly)}
+                onPaste={(e) => handleRevenuePaste(e, setRevenueQuarterlyText)}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{
@@ -740,13 +785,11 @@ export default function WorkspaceLKPMSubmitPage() {
               <input
                 type="text"
                 inputMode="numeric"
-                value={formatNumber(revenueAnnual)}
+                value={revenueAnnualText}
                 onChange={(e) =>
-                  setRevenueAnnual(
-                    parseInt(e.target.value.replace(/\D/g, ""), 10) || 0,
-                  )
+                  updateRevenue(e.target.value, setRevenueAnnualText)
                 }
-                onPaste={(e) => handleRevenuePaste(e, setRevenueAnnual)}
+                onPaste={(e) => handleRevenuePaste(e, setRevenueAnnualText)}
                 placeholder="0"
                 className="w-full rounded-lg border px-3 py-2 text-sm text-right"
                 style={{

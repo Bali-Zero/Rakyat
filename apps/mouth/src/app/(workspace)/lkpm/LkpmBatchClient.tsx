@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Loader2,
   ClipboardCheck,
@@ -18,6 +18,7 @@ import {
 import Link from "next/link";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
+import { ApiError } from "@/lib/api/error-handler";
 import { lkpmApi } from "@/lib/api/workspace/lkpm.api";
 import type {
   LKPMBatchItem,
@@ -59,35 +60,49 @@ export default function LkpmBatchClient({
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [validatingId, setValidatingId] = useState<number | null>(null);
+  const [markingId, setMarkingId] = useState<number | null>(null);
+  const [confirmingMarkId, setConfirmingMarkId] = useState<number | null>(null);
   const [assigningId, setAssigningId] = useState<number | null>(null);
   const [credsLoadingId, setCredsLoadingId] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // draft_id -> credentials object (shown inline below the row)
   const [openCreds, setOpenCreds] = useState<
     Record<number, LKPMOSSCredentials>
   >({});
 
+  // Latest selected period + request sequence: reloads triggered after a row
+  // action must target the period on screen, and only the latest request's
+  // answer may be applied.
+  const periodRef = useRef({ quarter, year });
+  const loadSeq = useRef(0);
+
   useEffect(() => {
+    periodRef.current = { quarter, year };
     loadData();
   }, [quarter, year]);
 
   const loadData = async () => {
+    const { quarter: q, year: y } = periodRef.current;
+    const seq = ++loadSeq.current;
     try {
       setIsLoading(true);
       const [batchData, deadlineData] = await Promise.all([
-        lkpmApi.getBatch(quarter, year),
+        lkpmApi.getBatch(q, y),
         lkpmApi.getDeadlines(),
       ]);
+      if (seq !== loadSeq.current) return;
       setItems(batchData.items);
       setDeadlines(deadlineData);
+      setLoadError(null);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
+      setItems([]);
+      setDeadlines([]);
+      setLoadError(`Failed to load reports for ${q} ${y}.`);
       error("Failed to load LKPM batch", "Please try again");
-      logger.error(
-        `Failed to load LKPM batch ${quarter} ${year}`,
-        {},
-        err as Error,
-      );
+      logger.error(`Failed to load LKPM batch ${q} ${y}`, {}, err as Error);
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
   };
 
@@ -111,16 +126,25 @@ export default function LkpmBatchClient({
   };
 
   const handleMarkSubmitted = async (draftId: number) => {
+    if (markingId !== null) return;
+    setMarkingId(draftId);
     try {
       await lkpmApi.markSubmitted(draftId);
       success(
         "Marked as submitted",
         "LKPM report has been marked as submitted to OSS",
       );
+      setConfirmingMarkId(null);
       loadData();
     } catch (err) {
-      error("Failed to mark submitted", "Please try again");
+      const conflict =
+        err instanceof ApiError && err.statusCode === 409
+          ? err.detail
+          : undefined;
+      error("Failed to mark submitted", conflict ?? "Please try again");
       logger.error(`LKPM mark submitted failed ${draftId}`, {}, err as Error);
+    } finally {
+      setMarkingId(null);
     }
   };
 
@@ -458,7 +482,32 @@ export default function LkpmBatchClient({
                     className="px-4 py-8 text-center text-sm"
                     style={{ color: "var(--bz-text-2)" }}
                   >
-                    No reports found for {quarter} {year}
+                    {loadError ? (
+                      <span className="inline-flex items-center gap-3">
+                        <AlertTriangle
+                          className="w-4 h-4"
+                          style={{ color: "var(--state-danger)" }}
+                        />
+                        <span style={{ color: "var(--state-danger)" }}>
+                          {loadError}
+                        </span>
+                        <button
+                          onClick={() => loadData()}
+                          className="px-3 py-1 rounded text-xs font-medium"
+                          style={{
+                            background: "var(--surface-raised)",
+                            color: "var(--bz-text-1)",
+                            border: "1px solid var(--bz-border)",
+                          }}
+                        >
+                          Retry
+                        </button>
+                      </span>
+                    ) : (
+                      <>
+                        No reports found for {quarter} {year}
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -593,19 +642,55 @@ export default function LkpmBatchClient({
                               )}
                             </button>
                           )}
-                          {item.status === "approved" && (
-                            <button
-                              onClick={() => handleMarkSubmitted(item.id)}
-                              className="px-2 py-1 rounded text-xs font-medium"
-                              style={{
-                                background:
-                                  "color-mix(in srgb, var(--state-success) 12%, transparent)",
-                                color: "var(--state-success)",
-                              }}
-                            >
-                              Mark Submitted
-                            </button>
-                          )}
+                          {item.status === "approved" &&
+                            (confirmingMarkId === item.id ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span
+                                  className="text-xs"
+                                  style={{ color: "var(--bz-text-2)" }}
+                                >
+                                  Mark {item.company_name} {quarter} {year} as
+                                  submitted to OSS? Do this only after you have
+                                  filed it in OSS.
+                                </span>
+                                <button
+                                  onClick={() => handleMarkSubmitted(item.id)}
+                                  disabled={markingId !== null}
+                                  className="px-2 py-1 rounded text-xs font-medium text-white disabled:opacity-50"
+                                  style={{ background: "var(--bz-accent-warm)" }}
+                                >
+                                  {markingId === item.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    "Confirm"
+                                  )}
+                                </button>
+                                <button
+                                  onClick={() => setConfirmingMarkId(null)}
+                                  disabled={markingId !== null}
+                                  className="px-2 py-1 rounded text-xs font-medium disabled:opacity-50"
+                                  style={{
+                                    background: "var(--surface-raised)",
+                                    color: "var(--bz-text-2)",
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => setConfirmingMarkId(item.id)}
+                                disabled={markingId !== null}
+                                className="px-2 py-1 rounded text-xs font-medium disabled:opacity-50"
+                                style={{
+                                  background:
+                                    "color-mix(in srgb, var(--state-success) 12%, transparent)",
+                                  color: "var(--state-success)",
+                                }}
+                              >
+                                Mark Submitted
+                              </button>
+                            ))}
                           <Link
                             href={`/lkpm/${item.id}`}
                             className="px-2 py-1 rounded text-xs font-medium flex items-center gap-1"

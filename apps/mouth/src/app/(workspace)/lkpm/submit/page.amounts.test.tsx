@@ -168,6 +168,71 @@ describe("LKPM submit amount inputs", () => {
     expect(investment).toHaveValue("1.250.000");
   });
 
+  it.each([
+    ["1500000", "1.500.000"],
+    ["1.500.000", "1.500.000"],
+    ["1,500,000", "1.500.000"],
+    ["1500000,50", "1.500.000,50"],
+    ["1500000.50", "1.500.000.50"],
+    ["1.500.000,50", "1.500.000,50"],
+    ["1,500,000.00", "1.500.000.00"],
+  ])(
+    "guilt: typing %s keeps the whole amount 1500000 and never multiplies it",
+    async (typed, shown) => {
+      const { container } = render(<WorkspaceLKPMSubmitPage />);
+      const investment = amountInputs(container)[0];
+
+      await userEvent.setup().type(investment, typed);
+
+      expect(investment).toHaveValue(shown);
+      expect(await submitForChosenCompany(container)).toMatchObject({
+        building_domestic: 1500000,
+      });
+    },
+  );
+
+  it("guilt: typing a decimal into revenue keeps the whole amount and submits it", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const inputs = amountInputs(container);
+    const revenue = inputs[inputs.length - 2];
+
+    await userEvent.setup().type(revenue, "1500000,50");
+
+    expect(revenue).toHaveValue("1.500.000,50");
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      quarterly_revenue: 1500000,
+    });
+  });
+
+  it.each([
+    ["1500000", 1500000],
+    ["1.500.000", 1500000],
+    ["1,500,000", 1500000],
+    ["1500000,50", 1500000],
+    ["1500000.50", 1500000],
+    ["1.500.000,50", 1500000],
+    ["1,500,000.00", 1500000],
+  ])("guilt: entering %s in one change submits %i", async (entered, amount) => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+
+    fireEvent.change(investment, { target: { value: entered } });
+
+    expect(await submitForChosenCompany(container)).toMatchObject({
+      building_domestic: amount,
+    });
+  });
+
+  it("guilt: a typed minus sign is refused and leaves the value unchanged", async () => {
+    const { container } = render(<WorkspaceLKPMSubmitPage />);
+    const investment = amountInputs(container)[0];
+
+    await userEvent.setup().type(investment, "1250000");
+    fireEvent.change(investment, { target: { value: "-5000" } });
+
+    expect(investment).toHaveValue("1.250.000");
+  });
+
   it("innocence: typing digits and deleting from formatted investment preserve current parsing", async () => {
     const { container } = render(<WorkspaceLKPMSubmitPage />);
     const investment = amountInputs(container)[0];
