@@ -618,10 +618,12 @@ async def update_document(
     new_visible = payload.get("client_visible")
 
     for field, value in payload.items():
-        # Convert date fields: empty string → None, valid string → date object
+        # Convert date fields: explicit empty clears to NULL, valid string → date object
+        clear_date = False
         if field in date_fields:
             if value == "" or value is None:
                 value = None
+                clear_date = True
             elif isinstance(value, str):
                 try:
                     value = datetime.strptime(value, "%Y-%m-%d").date()
@@ -629,7 +631,7 @@ async def update_document(
                 except ValueError:
                     value = None
 
-        if value is not None:
+        if value is not None or clear_date:
             update_fields.append(f"{field} = ${param_num}")
             values.append(value)
             param_num += 1
