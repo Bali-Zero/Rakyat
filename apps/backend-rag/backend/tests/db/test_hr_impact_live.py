@@ -972,3 +972,179 @@ async def test_quiet_engine_needs_an_independent_sign_of_recording(live_db, monk
         result = await read(http)
         assert item(result, "speed")["values"]["n"] == 1
         assert result["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["dispute", "reject"])
+@pytest.mark.parametrize("conflict", ["incomplete", "stale"])
+async def test_ineligible_challenger_cannot_take_ownership(live_db, monkeypatch, action, conflict):
+    db = live_db
+    source = {**study("SECONDARY01"), "minimum": 2 if conflict == "incomplete" else 1}
+    async with clients(db, monkeypatch, {"initiative": study(), "reporting": source}) as (
+        http,
+        user,
+        clock,
+    ):
+        who = await impact.viewer(user, db)
+        clock[0] = CLOSE
+
+        def checked(i):
+            return observation(i, STAMP, accurate=True, approved=True)
+
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "initiative",
+            CLOSE,
+            1,
+            [observation(1, STAMP, self_initiated=True, used=True, benefited=True)],
+        )
+        await feeds.publish(
+            db, who, MONTH, "reporting", STAMP if conflict == "stale" else CLOSE, 1, [checked(1)]
+        )
+        if action == "reject":
+            owner(user)
+        data = await read(http)
+        assert (
+            data["provisional"] is None and item(data, "reporting")["reading"]["status"] == conflict
+        )
+        await post(http, decision(data, action, "reporting"))
+        clock[0] += timedelta(minutes=1)
+        await feeds.publish(db, who, MONTH, "reporting", clock[0], 2, [checked(2), checked(3)])
+        owner(user)
+        fixed = await read(http)
+        assert item(fixed, "initiative")["reading"]["status"] == "ready"
+        await post(http, decision(fixed, "verify", "initiative"))
+        assert (await read(http))["amount"] == 70
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("settlements", ["replace", "both", "together", "unlinked", "old-reversal"])
+async def test_first_standing_case_not_invoice(live_db, monkeypatch, settlements):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        clock[0] = STAMP + timedelta(hours=30)
+        start = PRE if settlements == "old-reversal" else STAMP
+        await practice(db, 1, start)
+        await receipt(db, 1, start, STAMP + timedelta(hours=3))
+        if settlements in {"replace", "old-reversal"}:
+            await reverse(db, 1, start + timedelta(minutes=10))
+        if settlements in {"together", "unlinked"}:
+            await db.execute(
+                """INSERT INTO invoices(id,practice_id,client_id,paid_date,created_at)
+                               VALUES (99,1,1,$1,$1)""",
+                STAMP,
+            )
+            if settlements == "together":
+                await db.execute("UPDATE reconciliation_log SET invoice_ids='[1,99]'")
+        else:
+            await another_invoice(db, STAMP + timedelta(hours=2))
+        data = await read(http)
+        source = item(data, "stalls")
+        if settlements == "unlinked":
+            assert source["reading"]["status"] == "incomplete" and data["provisional"] is None
+            return
+        assert source["reading"]["status"] == "ready"
+        assert source["reading"]["counted"] == source["reading"]["expected"] == 1
+        assert data["provisional"] == 35
+        if settlements in {"replace", "both"}:
+            await db.execute(
+                "UPDATE practice_status_log SET changed_at=$1", STAMP + timedelta(hours=25)
+            )
+            expected = "cause" if settlements == "both" else "ready"
+            assert item(await read(http), "stalls")["reading"]["status"] == expected
+
+
+@pytest.mark.asyncio
+async def test_exposure_census_uses_its_own_watermark(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"leads": LEADS}) as (http, user, clock):
+        await schemas(db)
+        who = await impact.viewer(user, db)
+        events = [
+            observation(i, PRE if i <= 2 else STAMP, control=i % 2 == 0, handoff=None)
+            for i in range(1, 5)
+        ]
+        await feeds.publish(db, who, MONTH, "leads", STAMP, 4, events)
+        clock[0] += timedelta(minutes=1)
+        await matched(db, 1, clock[0])
+        assert item(await read(http), "leads")["reading"]["status"] == "ready"
+        await feeds.publish(db, who, MONTH, "leads", clock[0], 4, events)
+        assert item(await read(http), "leads")["reading"]["status"] == "attribution"
+
+
+@pytest.mark.asyncio
+async def test_maximum_instrument_window_fits_and_normalizes_timestamps(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"leads": LEADS}) as (http, user, clock):
+        who = await impact.viewer(user, db)
+        events = [
+            observation(i, STAMP, control=False, handoff=impact.digest(i)) for i in range(5000)
+        ]
+        await feeds.publish(db, who, MONTH, "leads", STAMP, 5000, events)
+        assert (
+            await db.fetchval("SELECT jsonb_array_length(events) FROM hr_impact_observations")
+            == 5000
+        )
+
+
+@pytest.mark.asyncio
+async def test_manual_exception_waits_for_failed_source_overlap_check(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"initiative": study()}) as (http, user, clock):
+        await db.execute("ALTER TABLE hr_impact_observations RENAME TO pending_feed")
+        data = await read(http)
+        assert item(data, "initiative")["reading"]["status"] == "error"
+        payload = {
+            "action": "submit",
+            "metric": "reporting",
+            "plan": data["plan"],
+            "revision": 0,
+            "attested": True,
+            "source": "MANUALSOURCE",
+            "benefits": ["MEASURE000001"],
+            "values": {"n": 1, "passed": 1},
+        }
+        await post(http, payload, 409)
+        await db.execute("ALTER TABLE pending_feed RENAME TO hr_impact_observations")
+        await post(http, payload)
+        owner(user)
+        clock[0] = CLOSE
+        await db.execute("ALTER TABLE hr_impact_observations RENAME TO pending_feed")
+        await post(http, {**payload, "action": "verify", "revision": 1}, 409)
+
+
+@pytest.mark.asyncio
+async def test_date_only_bank_receipt_does_not_wait_for_utc_midnight(live_db, monkeypatch):
+    # 00:00 UTC is the storage convention for a calendar date. A confirmed
+    # record can already exist early that morning in Bali.
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS}) as (http, user, clock):
+        await schemas(db)
+        await matched(db, 10, PRE)
+        early = datetime(2027, 1, 1, 1, tzinfo=BALI)
+        await matched(db, 1, early)
+        clock[0] = early + timedelta(hours=1)
+        await receipt(db, 1, clock[0])
+        await db.execute("UPDATE invoices SET paid_date='2027-01-01 00:00:00+00'")
+        assert item(await read(http), "paid")["observed"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("links", ["[]", "[1,99]", "[99]"])
+async def test_partial_invoice_set_cannot_prove_timely_processing(live_db, monkeypatch, links):
+    db = live_db
+    async with clients(db, monkeypatch, {"stalls": STALL}) as (http, user, clock):
+        await schemas(db)
+        for i in (1, 2):
+            await practice(db, i, STAMP)
+            await receipt(db, i, STAMP, STAMP)
+        await db.execute(
+            "UPDATE reconciliation_log SET invoice_ids=$1::text::jsonb WHERE practice_id=1", links
+        )
+        clock[0] += timedelta(hours=26)
+        data = await read(http)
+        assert item(data, "stalls")["reading"]["status"] == "incomplete"
+        assert data["provisional"] is None

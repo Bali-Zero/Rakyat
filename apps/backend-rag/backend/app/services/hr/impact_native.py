@@ -138,29 +138,37 @@ async def compare(conn: asyncpg.Connection, key: str, c: Cohort, w: Window) -> S
 
 # A new settlement must be standing. A transfer linked after a case was already paid
 # is not a second payment. A reversal invalidates the original even after month end.
-SETTLEMENT = """
+ORIGINAL = """
  r.status_after='paid' AND r.status_before IS DISTINCT FROM 'paid'
  AND r.amount_applied_idr>0 AND r.reversal_of_id IS NULL
- AND NOT EXISTS (SELECT 1 FROM reconciliation_log undo WHERE undo.reversal_of_id=r.id)
 """
-STANDING = SETTLEMENT + " AND r.invoice_ids @> jsonb_build_array(i.id)"
+UNDO = "EXISTS (SELECT FROM reconciliation_log undo WHERE undo.reversal_of_id=r.id)"
+INVOICE_LINK = " AND r.invoice_ids @> jsonb_build_array(i.id)"
+SETTLEMENT = ORIGINAL + " AND NOT " + UNDO
+STANDING = SETTLEMENT + INVOICE_LINK
+REVERSED = ORIGINAL + " AND " + UNDO + INVOICE_LINK
 FULL = f"""
  p.payment_status='paid' AND i.amount_idr>0 AND i.paid_date IS NOT NULL
  AND i.amount_idr>coalesce(i.pph_expected_idr,0)
  AND {PAID_IDR_SQL} >= i.amount_idr-coalesce(i.pph_expected_idr,0)
 """
+DAY_ONLY = "i.paid_date AT TIME ZONE 'UTC' = date_trunc('day', i.paid_date AT TIME ZONE 'UTC')"
+PAID_AT = f"""(CASE WHEN {DAY_ONLY}
+            THEN (i.paid_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Makassar'
+            ELSE i.paid_date END)"""
 # Bank dates are persisted at UTC midnight. Use the *earliest* possible Bali time
 # for a success, and the latest possible time for maturity. Never assume that the
 # reconciliation time was the payment time. Late/unknown cases need a cause check.
+# Check for orphaned receipts and unlinked paid invoices before reducing to one
+# active settlement per practice. A linked reversal is a known exclusion.
 _STALLS = f"""
 WITH cases AS (
  SELECT p.id, p.client_id, i.id AS invoice,
-        CASE WHEN i.paid_date AT TIME ZONE 'UTC' = date_trunc('day',i.paid_date AT TIME ZONE 'UTC')
-             THEN (i.paid_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Makassar'
-             ELSE i.paid_date END AS paid,
-        i.paid_date AT TIME ZONE 'UTC' = date_trunc('day',i.paid_date AT TIME ZONE 'UTC') AS day_only,
+        {PAID_AT} AS paid, {DAY_ONLY} AS day_only,
         (SELECT min(r.confirmed_at) FROM reconciliation_log r
-         WHERE r.practice_id=p.id AND {STANDING}) AS confirmed
+         WHERE r.practice_id=p.id AND {STANDING}) AS confirmed,
+        EXISTS(SELECT FROM reconciliation_log r
+               WHERE r.practice_id=p.id AND {REVERSED}) AS reversed
  FROM invoices i JOIN practices p ON p.id=i.practice_id AND p.client_id=i.client_id
  JOIN practice_types t ON t.id=p.practice_type_id AND t.code=$4
  JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL
@@ -169,27 +177,37 @@ WITH cases AS (
        SELECT FROM invoices i JOIN reconciliation_log r ON r.practice_id=i.practice_id
         WHERE i.practice_id=p.id AND i.client_id=p.client_id AND i.paid_date<$1
           AND r.confirmed_at<=$3 AND {FULL} AND {STANDING})
+), in_period AS (
+ SELECT * FROM cases WHERE paid >= $1 AND paid<$2
+), first_payment AS (
+ SELECT DISTINCT ON (id) id,paid,confirmed,day_only
+   FROM in_period WHERE confirmed IS NOT NULL
+   ORDER BY id,paid,confirmed,invoice
+   LIMIT 5001
 ), eligible AS (
  SELECT *,CASE WHEN day_only THEN least(confirmed,paid + interval '1 day') ELSE paid END AS latest_paid,
         (SELECT min(changed_at) FROM practice_status_log h
-         WHERE h.practice_id=cases.id AND new_status='on_process'
+         WHERE h.practice_id=first_payment.id AND new_status='on_process'
            AND h.changed_at>=paid AND h.changed_at<=$3) AS started
- FROM cases WHERE paid >= $1 AND paid<$2
- LIMIT 5001
+ FROM first_payment
 )
 SELECT encode(sha256(convert_to('case:'||id::text,'UTF8')),'hex') AS ref,
        paid, latest_paid, started, confirmed
  FROM eligible
 UNION ALL
 SELECT NULL, NULL, NULL, NULL, NULL WHERE EXISTS (
+ SELECT FROM in_period WHERE (confirmed IS NULL AND NOT reversed)
+     OR confirmed<paid OR confirmed>$3
+) OR EXISTS (
  SELECT FROM reconciliation_log r JOIN practices p ON p.id=r.practice_id
  JOIN practice_types t ON t.id=p.practice_type_id AND t.code=$4
  WHERE r.confirmed_at >= $1 AND r.confirmed_at < $2 AND {SETTLEMENT}
-   AND NOT EXISTS (
-       SELECT FROM invoices i
-       WHERE i.practice_id=p.id AND i.client_id=p.client_id
-         AND r.invoice_ids @> jsonb_build_array(i.id) AND {FULL}
-         AND i.paid_date<$3::timestamptz + interval '1 day')
+   AND (coalesce(jsonb_array_length(r.invoice_ids),0)=0 OR EXISTS (
+       SELECT FROM jsonb_array_elements(r.invoice_ids) AS link(value)
+        WHERE NOT EXISTS (
+            SELECT FROM invoices i
+             WHERE i.practice_id=p.id AND i.client_id=p.client_id
+               AND to_jsonb(i.id)=link.value AND {FULL} AND {PAID_AT}<=r.confirmed_at)))
 )
 ORDER BY ref
 """

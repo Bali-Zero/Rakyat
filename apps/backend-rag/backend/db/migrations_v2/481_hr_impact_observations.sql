@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS hr_impact_observations (
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expected integer NOT NULL CHECK (expected BETWEEN 0 AND 5000),
     events jsonb NOT NULL CHECK (CASE WHEN jsonb_typeof(events)='array'
-        THEN jsonb_array_length(events)<=5000 AND octet_length(events::text)<=1048576
+        THEN jsonb_array_length(events)<=5000 AND octet_length(events::text)<=2097152
         ELSE false END),
     PRIMARY KEY (series,watermark)
 );

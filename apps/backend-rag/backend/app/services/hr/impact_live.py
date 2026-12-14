@@ -132,11 +132,12 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
 async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[date, str]]:
     # The first reservation survives corrections, disputes and rejections. A later
     # duplicate review cannot take away a benefit already held by another measure.
-    # Overlap snapshots describe a collision and never establish ownership.
+    # Only a ready reading establishes ownership. A missing, stale or contested
+    # observation cannot reserve someone else's events by being disputed first.
     rows = await conn.fetch(
         """
         SELECT period,metric,benefit_hashes,
-               CASE WHEN facts->'snapshot'->>'status' <> 'overlap'
+               CASE WHEN facts->'snapshot'->>'status' = 'ready'
                     THEN facts->'snapshot'->>'refs' END AS extras
           FROM hr_impact_proofs WHERE metric<>'' ORDER BY occurred_at,period,revision
         """,

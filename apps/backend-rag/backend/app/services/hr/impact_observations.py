@@ -132,7 +132,7 @@ async def publish(
         )
         ref = digest(raw["code"].upper())
         row = {"ref": ref, "at": raw["at"], "data": raw["data"]}
-        _validate(key, row, watermark)
+        row["at"] = _validate(key, row, watermark).astimezone(BALI).isoformat()
         _check(ref not in unique or row == unique[ref])
         unique[ref] = row
     async with conn.transaction():
@@ -258,7 +258,8 @@ async def collect(
         s.issue = "empty" if not after else "baseline"
         return s
     if key == "leads":
-        matched = await impact_attribution.qualified(conn, c, w)
+        assert s.through
+        matched = await impact_attribution.qualified(conn, c, w, s.through)
         used = set()
         for event in events:
             link = event["data"]["handoff"]

@@ -230,6 +230,10 @@ async def append(
         readings = await impact_live.measure(conn, who, month, checked)
         value = event(body, who, month, stop <= now, rows, readings)
         if body.action in {"submit", "dispute", "verify"} and body.metric not in readings:
+            if body.action in {"submit", "verify"} and any(
+                reading["status"] == "error" for reading in readings.values()
+            ):
+                raise fail(409, "Wait for source checks before adding or verifying an exception.")
             held = await impact_live.reserved(conn, who)
             refs = set(value["benefit_hashes"])
             if (
