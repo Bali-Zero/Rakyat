@@ -96,7 +96,6 @@ def _row_get(row: Any, key: str) -> Any:
         return None
 
 
-
 async def _assert_document_drive_files(
     file_id: str | None,
     addresses: tuple[str | None, ...],
@@ -220,8 +219,14 @@ def _schedule_upload_ocr(
     # Their provider work runs on the Drive machine.
     if not is_passport_document_type(document_type):
         tasks.add_task(
-            _dispatch_ocr_by_folder, pool, client_id, file_id, folder, name,
-            document_id, document_type,
+            _dispatch_ocr_by_folder,
+            pool,
+            client_id,
+            file_id,
+            folder,
+            name,
+            document_id,
+            document_type,
         )
 
 
@@ -433,7 +438,8 @@ async def create_documents_bulk(
             "inserted": 50,
             "document_ids": [123, 124, ...],
             "ocr_triggered": 2,
-            "failed": 0
+            "failed": 0,
+            "failures": [{"index": 12, "error_type": "ValueError"}]
         }
 
     Raises:
@@ -456,88 +462,110 @@ async def create_documents_bulk(
         await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
 
         inserted_ids = []
+        ocr_jobs = []
         ocr_count = 0
         failed_count = 0
+        failures = []
 
         # Use transaction for atomic bulk insert
         async with conn.transaction():
-            for doc in documents:
+            for index, doc in enumerate(documents):
+                # Each item gets its own savepoint: PostgreSQL aborts the whole
+                # transaction on the first failed statement, so without this one
+                # bad item would roll back every earlier insert as well.
                 try:
-                    await _assert_document_drive_files(
-                        doc.file_id, (doc.file_url, doc.google_drive_file_url), client_id, conn
-                    )
-                    await _assert_document_scope(
-                        conn, client_id, doc.practice_id, doc.family_member_id
-                    )
-                    # Sanitize expiry_date: convert string to date object
-                    expiry_date = None
-                    if doc.expiry_date:
-                        try:
-                            expiry_date = datetime.strptime(doc.expiry_date, "%Y-%m-%d").date()
-                            validate_client_document_date(expiry_date)
-                        except ValueError:
-                            logger.warning(
-                                f"Invalid expiry_date format for {doc.file_name}: {doc.expiry_date}",
-                            )
-                            expiry_date = None
+                    queued_ocr = None
+                    async with conn.transaction():
+                        await _assert_document_drive_files(
+                            doc.file_id, (doc.file_url, doc.google_drive_file_url), client_id, conn
+                        )
+                        await _assert_document_scope(
+                            conn, client_id, doc.practice_id, doc.family_member_id
+                        )
+                        # Sanitize expiry_date: convert string to date object
+                        expiry_date = None
+                        if doc.expiry_date:
+                            try:
+                                expiry_date = datetime.strptime(doc.expiry_date, "%Y-%m-%d").date()
+                                validate_client_document_date(expiry_date)
+                            except ValueError:
+                                logger.warning(
+                                    f"Invalid expiry_date format for {doc.file_name}: {doc.expiry_date}",
+                                )
+                                expiry_date = None
 
-                    # Insert document
-                    doc_id = await conn.fetchval(
-                        """
-                        INSERT INTO documents (
-                            client_id, document_type, document_category,
-                            file_name, file_id, file_url, google_drive_file_url,
-                            expiry_date, notes, family_member_id, practice_id,
-                            status, storage_type, uploaded_by
-                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', 'google_drive', $12)
-                        RETURNING id
-                        """,
-                        client_id,
-                        doc.document_type,
-                        doc.document_category,
-                        doc.file_name,
-                        doc.file_id,
-                        doc.file_url,
-                        doc.google_drive_file_url,
-                        expiry_date,
-                        doc.notes,
-                        doc.family_member_id,
-                        doc.practice_id,
-                        user_email,  # Track who uploaded
-                    )
-
-                    inserted_ids.append(doc_id)
-
-                    # Queue OCR for passport documents
-                    if doc.file_id and doc.document_type:
-                        folder_hint = ""
-                        cat = (doc.document_category or "").lower()
-                        if cat == "immigration":
-                            folder_hint = "01_Immigration"
-                        elif cat == "tax":
-                            folder_hint = "03_Tax"
-                        elif cat == "company":
-                            folder_hint = "02_Company"
-                        _schedule_upload_ocr(
-                            background_tasks,
-                            pool,
+                        # Insert document
+                        doc_id = await conn.fetchval(
+                            """
+                            INSERT INTO documents (
+                                client_id, document_type, document_category,
+                                file_name, file_id, file_url, google_drive_file_url,
+                                expiry_date, notes, family_member_id, practice_id,
+                                status, storage_type, uploaded_by
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', 'google_drive', $12)
+                            RETURNING id
+                            """,
                             client_id,
-                            doc.file_id,
-                            folder_hint,
-                            doc.file_name or doc.document_type,
-                            doc_id,
                             doc.document_type,
+                            doc.document_category,
+                            doc.file_name,
+                            doc.file_id,
+                            doc.file_url,
+                            doc.google_drive_file_url,
+                            expiry_date,
+                            doc.notes,
+                            doc.family_member_id,
+                            doc.practice_id,
+                            user_email,  # Track who uploaded
                         )
-                        await conn.execute(
-                            "UPDATE documents SET ocr_status = 'pending' WHERE id = $1",
-                            doc_id,
-                        )
-                        ocr_count += 1
+
+                        # Queue OCR for passport documents
+                        if doc.file_id and doc.document_type:
+                            folder_hint = ""
+                            cat = (doc.document_category or "").lower()
+                            if cat == "immigration":
+                                folder_hint = "01_Immigration"
+                            elif cat == "tax":
+                                folder_hint = "03_Tax"
+                            elif cat == "company":
+                                folder_hint = "02_Company"
+                            queued_ocr = (
+                                doc.file_id,
+                                folder_hint,
+                                doc.file_name or doc.document_type,
+                                doc_id,
+                                doc.document_type,
+                            )
+                            await conn.execute(
+                                "UPDATE documents SET ocr_status = 'pending' WHERE id = $1",
+                                doc_id,
+                            )
+
+                    # The savepoint committed: only now does the id really exist.
+                    inserted_ids.append(doc_id)
+                    if queued_ocr is not None:
+                        ocr_jobs.append(queued_ocr)
 
                 except Exception as e:
                     logger.error(f"Failed to insert document {doc.file_name}: {e}")
                     failed_count += 1
+                    failures.append({"index": index, "error_type": type(e).__name__})
                     # Continue with other documents
+
+        # Schedule OCR only after the transaction committed, and only for the
+        # ids that really committed.
+        for file_id, folder_hint, name, doc_id, document_type in ocr_jobs:
+            _schedule_upload_ocr(
+                background_tasks,
+                pool,
+                client_id,
+                file_id,
+                folder_hint,
+                name,
+                doc_id,
+                document_type,
+            )
+            ocr_count += 1
 
         logger.info(
             f"Bulk inserted {len(inserted_ids)} documents for client {client_id}. "
@@ -551,6 +579,7 @@ async def create_documents_bulk(
             "document_ids": inserted_ids,
             "ocr_triggered": ocr_count,
             "failed": failed_count,
+            "failures": failures,
             "client_id": client_id,
         }
 
