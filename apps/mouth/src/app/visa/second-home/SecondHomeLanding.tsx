@@ -7,6 +7,7 @@ import { useTranslation } from "@/i18n";
 import { OFFERED_LOCALES, type Locale } from "@/i18n/types";
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { ConsentBanner } from "@/components/visa/ConsentBanner";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { usePricingData } from "@/hooks/usePricingData";
 import {
   MERAH_PUTIH_DAY_BODY_CSS,
@@ -760,6 +761,18 @@ export function SecondHomeLanding() {
           />
           {t("secondHome.cta.button")}
         </WhatsAppLeadButton>
+      </section>
+
+      <section style={majorSectionStyle}>
+        <ServiceVideoBriefings
+          variant="inline"
+          slugs={[
+            "family-retirement-permit",
+            "e33g-remote-worker-frozen-wave",
+            "onshore-switch-partner-rule",
+            "b1-overstay-grounded-bali",
+          ]}
+        />
       </section>
 
       <ConsentBanner />

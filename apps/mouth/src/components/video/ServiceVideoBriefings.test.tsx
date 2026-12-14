@@ -70,6 +70,16 @@ describe("ServiceVideoBriefings & service mapping", () => {
     ]);
   });
 
+  it("passes 16:9 aspectRatio through to ZeroVideoPlayer for wide funnel briefings", () => {
+    const { container } = render(
+      <ServiceVideoBriefings slugs={["boutique-villas-kbli-55204-pink-zone"]} />,
+    );
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video?.getAttribute("width")).toBe("1920");
+    expect(video?.getAttribute("height")).toBe("1080");
+  });
+
   it("renders nothing when no briefings match", () => {
     const { container } = render(
       <ServiceVideoBriefings serviceSlug="nonexistent" />,
