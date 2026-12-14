@@ -14,7 +14,10 @@ Wiring: ``guard_e33_answer_detailed`` (and the legacy ``guard_e33_answer``
 text-only wrapper) is called once in
 ``backend/services/rag/agentic/orchestrator_core.py`` (``process_query_core``,
 right before the final ``return result``) — the single finalization point of
-the ReAct-generated answer path. The fallback-note append is unconditional
+the non-streaming ReAct answer path — and in
+``orchestrator_streaming_core.py`` (``stream_query_core``) once the ReAct stream
+has ended: streamed text cannot be rewritten, so there the note follows as one
+more ``token`` event and the outcome rides on a ``metadata`` event. The fallback-note append is unconditional
 and non-blocking (never rewrites or removes the model's text). Whether a
 violation ALSO routes the answer into the abstain/HUMAN_REVIEW path is an
 enforcement decision made by the caller, gated by the
