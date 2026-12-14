@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // prose writes Indonésie. Institution, brand and language names that contain
 // "Indonesia" (Bank Indonesia, Bahasa Indonesia, ...) and English lines stay.
 const root = path.join(process.cwd(), "src/content/articles");
-const categories = ["immigration", "digital-nomad", "bali_news", "business"];
+const categories = ["immigration", "digital-nomad", "bali_news", "business", "lifestyle", "business_regulations", "property", "tax-legal", "tech", "emerging_trends", "tax", "social_media", "news"];
 const frenchLatin =
   /(?:(?<!\p{L})(?:en|à|vers|pour|quitter|quittez|avec|sur|dans|de|du|et)\s+Indonesia\b(?!\s+[A-Z][a-z]))|(?:(?<!\p{L})[lLdD]['’]Indonesia\b(?!\s+[A-Z][a-z]))/u;
 const body = (raw: string) => raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, "");
