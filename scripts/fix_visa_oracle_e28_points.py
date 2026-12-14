@@ -341,7 +341,15 @@ def main(
             print(f"applied {change.kind} {change.label} {change.point_id}")
 
         after = fetch_points(client, all_ids(), with_vector=False)
-        verify = plan_changes(src, {pid: (after[pid]["payload"] if pid in after else None) for pid in all_ids()})
+        try:
+            verify = plan_changes(src, {pid: (after[pid]["payload"] if pid in after else None) for pid in all_ids()})
+        except RefusedError as exc:
+            print(
+                f"VERIFY FAILED: {exc}\n"
+                f"Restore with: python3 scripts/fix_visa_oracle_e28_points.py --restore {args.backup} --apply",
+                file=sys.stderr,
+            )
+            return 4
         if verify:
             print(
                 f"VERIFY FAILED: {len(verify)} change(s) still pending after apply\n"
