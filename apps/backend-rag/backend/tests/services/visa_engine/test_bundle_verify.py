@@ -1168,3 +1168,62 @@ class TestVerifiedStageMemo:
         assert len(memo) == _VERIFIED_STAGE_MEMO_MAX_ENTRIES
         assert second_key not in memo
         assert first_key in memo
+
+
+class TestMalformedEnvelopeTypedErrorContract:
+    """be-visa-1: the docstring contract is "always RulePackVerificationError".
+    On the signed path, an envelope whose ``signature`` is a non-empty string
+    but which lacks ``protected``/``payload`` used to be indexed before any
+    schema validation (bare ``KeyError``), and a naive ``observed_at`` used to
+    crash the future-skew comparison with a ``TypeError`` (aware vs. naive).
+    Both must surface as :class:`RulePackVerificationError` instead."""
+
+    @staticmethod
+    def _protected() -> dict:
+        payload = minimal_valid_envelope()["payload"]
+        return {
+            "domain": "balizero.visa-rulepack.v1",
+            "alg": "Ed25519",
+            "kid": _KID,
+            "signed_at": "2026-07-01T00:00:00Z",
+            "schema_version": "1.0.0",
+            "environment": payload["environment"],
+        }
+
+    def test_signature_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope: dict = {"signature": "A" * 86}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_signature_and_payload_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope = {"signature": "A" * 86, "payload": minimal_valid_envelope()["payload"]}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_signature_and_protected_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope = {"signature": "A" * 86, "protected": self._protected()}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_naive_observed_at_rejected_with_typed_error_not_type_error(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        with pytest.raises(RulePackVerificationError, match="naive"):
+            verify_rule_pack(
+                envelope,
+                trust_store=trust_store,
+                observed_at=datetime(2026, 7, 18),  # naive — no tzinfo
+            )
+
+    def test_well_formed_signed_envelope_still_verifies(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+        assert str(result.pack.payload.rule_pack_id) == envelope["payload"]["rule_pack_id"]
