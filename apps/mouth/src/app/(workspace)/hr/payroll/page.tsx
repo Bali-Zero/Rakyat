@@ -133,8 +133,9 @@ export default function PayrollPage() {
     }
   };
 
-  const calculate = (month: number, year: number) =>
+  const calculate = (month: number, year: number, question?: string) =>
     runAlone(async () => {
+      if (question && !window.confirm(question)) return;
       setCalculating(true);
       try {
         try {
@@ -169,6 +170,18 @@ export default function PayrollPage() {
       return;
     }
     void calculate(month, year);
+  };
+
+  // A month other than Bali's current one is rebuilt from today's figures.
+  const handleRecalculate = (period: PayrollPeriod) => {
+    const { month, year } = payrollMonthNow();
+    const current =
+      period.payroll_month === month && period.payroll_year === year;
+    void calculate(
+      period.payroll_month,
+      period.payroll_year,
+      current ? undefined : periodQuestion("recalculate", period),
+    );
   };
 
   /** Asks, sends, and shows the status the server answers with. */
@@ -321,12 +334,7 @@ export default function PayrollPage() {
                   {canRunPayroll && period.status === "calculated" && (
                     <>
                       <button
-                        onClick={() =>
-                          void calculate(
-                            period.payroll_month,
-                            period.payroll_year,
-                          )
-                        }
+                        onClick={() => handleRecalculate(period)}
                         disabled={busy}
                         className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bz-accent)]/10 text-[var(--bz-accent)] hover:bg-[var(--bz-accent)]/20 text-sm disabled:opacity-50"
                       >

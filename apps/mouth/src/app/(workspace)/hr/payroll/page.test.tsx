@@ -394,6 +394,47 @@ describe("payroll period actions", () => {
       expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     });
 
+    it("asks first, naming the month and what changes, and Cancel sends nothing", async () => {
+      vi.mocked(window.confirm).mockReturnValue(false);
+      render(<PayrollPage />);
+
+      await userEvent.click(await button("Recalculate"));
+
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining("11/2026"),
+      );
+      expect(window.confirm).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "today's base salaries and today's payroll roster",
+        ),
+      );
+      expect(hrApiMock.calculatePayroll).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Recalculate" })).toBeEnabled();
+    });
+
+    it("sends one calculation for that month once confirmed", async () => {
+      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
+      render(<PayrollPage />);
+
+      await userEvent.click(await button("Recalculate"));
+
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
+      expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
+    });
+
+    it("does not ask for the current month in Bali", async () => {
+      vi.setSystemTime(new Date("2026-11-30T15:00:00Z"));
+      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
+      render(<PayrollPage />);
+
+      await userEvent.click(await button("Recalculate"));
+
+      expect(window.confirm).not.toHaveBeenCalled();
+      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
+      expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
+    });
+
     it("shows the server's refusal and reads the list again", async () => {
       hrApiMock.listPayrollPeriods
         .mockResolvedValueOnce({ periods: [row("calculated")] })
