@@ -60,6 +60,10 @@ _ACTIVE_LOOKUP_RE = re.compile(r"(?<!NEW\.)(?<!\w)effective_period\s*@>", re.IGN
 _SCOPE_WINDOW_LINES = 10
 
 
+def _is_word_char(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
 def _noise_mask(body: str) -> list[bool]:
     """Mark every character that sits inside a comment or a string literal.
 
@@ -104,10 +108,14 @@ def _noise_mask(body: str) -> list[bool]:
                 mask[i] = True
                 i += 1
         elif body[i] == "'":
+            # An E'...' literal also ends a backslash escape: in E'can\'t' the
+            # middle quote is text, and reading it as the end would flip every
+            # quote after it and mask the real lookup (be-visa-h12).
+            escapes = i > 0 and body[i - 1] in "eE" and (i < 2 or not _is_word_char(body[i - 2]))
             mask[i] = True
             i += 1
             while i < n:
-                if body.startswith("''", i):
+                if body.startswith("''", i) or (escapes and body[i] == "\\" and i + 1 < n):
                     mask[i] = mask[i + 1] = True
                     i += 2
                     continue
@@ -116,6 +124,11 @@ def _noise_mask(body: str) -> list[bool]:
                 i += 1
                 if closing:
                     break
+        elif body[i] == '"':
+            # A quoted identifier is code, so it stays unmasked, but a quote or
+            # a `--` inside it must not start a literal or a comment.
+            close = body.find('"', i + 1)
+            i = n if close == -1 else close + 1
         elif body[i] == "$":
             tag = re.match(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$", body[i:])
             if tag:

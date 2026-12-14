@@ -432,6 +432,36 @@ async def test_scoped_binder_lookup_reads_only_the_public_schema() -> None:
     assert "namespace.nspname = 'public'" in connection.binder_queries[0]
 
 
+@pytest.mark.parametrize(
+    "noise",
+    ["RAISE NOTICE E'can\\'t';", 'PERFORM 1 AS "it\'s";'],
+    ids=["e-string-escaped-quote", "quoted-identifier"],
+)
+def test_noise_before_an_unscoped_lookup_never_hides_it(noise: str) -> None:
+    """GUILT (be-visa-h12). A quote that is text, inside an E'' literal or a
+    quoted identifier, used to flip quote parity and mask the real unscoped
+    lookup after it, so the check went vacuously green."""
+
+    body = _UNSCOPED_BINDER_BODY.replace("BEGIN\n", "BEGIN\n    " + noise + "\n", 1)
+    assert operational_preflight._active_lookups_are_scoped(_UNSCOPED_BINDER_BODY) is False
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+@pytest.mark.parametrize(
+    "noise",
+    ["PERFORM some_name'\\';", "RAISE NOTICE e'path \\\\ done';"],
+    ids=["plain-literal-after-a-word-ending-in-e", "e-string-escaped-backslash"],
+)
+def test_literals_still_end_where_postgres_ends_them(noise: str) -> None:
+    """INNOCENCE: only a standalone E prefix opens an escape string, so a plain
+    literal with a backslash ends at its second quote, and an escaped backslash
+    in an E'' literal does not swallow the closing quote. Either mistake would
+    mask the unscoped lookup and turn this red check green."""
+
+    body = _UNSCOPED_BINDER_BODY.replace("BEGIN\n", "BEGIN\n    " + noise + "\n", 1)
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
 @pytest.mark.asyncio
 async def test_scoped_binder_check_is_not_satisfied_by_a_comment() -> None:
     """Scar #3, guard-over-match, in its UNDER-match twin: a body that merely
