@@ -62,6 +62,14 @@ const NOTIFICATION_COLORS = {
   critical: "red",
 } as const;
 
+// Bell row titles by alert_type: who did it, then what. A profile row is either
+// a saved update or a contact change request, so its title claims neither.
+const BELL_TITLES: Record<string, string> = {
+  portal_document_upload: " uploaded a document",
+  wa_human_handoff: " asked for a human on WhatsApp",
+  portal_profile_update: ": profile change",
+};
+
 /**
  * Hook per expiry alerts come notifiche
  */
@@ -86,15 +94,21 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   // Use expiry alerts + portal upload alerts as notifications
   const query = useQuery({
     queryKey: ["crm", "notifications", "all", { unreadOnly }],
-    queryFn: async (): Promise<Notification[]> => {
+    queryFn: async () => {
+      let clientAlertsFailed = false;
       const [alerts, portalAlerts] = await Promise.all([
         api.crm.getExpiryAlerts({ limit: 50 }),
         api.crm
           .request<CrmAlert[]>("/api/crm/notifications?limit=20")
-          .catch(() => [] as CrmAlert[]),
+          .catch(() => {
+            clientAlertsFailed = true;
+            return [] as CrmAlert[];
+          }),
       ]);
 
-      // Map expiry alerts to notifications
+      // Map expiry alerts to notifications. One stamp for the whole fetch, so the
+      // newest-first sort below keeps the server's urgency order.
+      const stampedAt = new Date().toISOString();
       const expiryNotifs: Notification[] = alerts.map(
         (alert: ExpiryAlert): Notification => ({
           // entity_type is part of the id: clients, family members and
@@ -114,7 +128,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
                 : alert.alert_color === "yellow"
                   ? "medium"
                   : "low",
-          createdAt: new Date().toISOString(),
+          createdAt: stampedAt,
           read: false,
           actionUrl: `/clients/${alert.client_id}`,
           metadata: {
@@ -130,10 +144,8 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
         (alert: CrmAlert): Notification => ({
           id: `portal-${alert.id}`,
           type: "portal_upload",
-          title: (alert as any).client_name
-            ? `${(alert as any).client_name} uploaded a document`
-            : "Portal Document Upload",
-          message: alert.message || "Client uploaded a document via portal",
+          title: `${(alert as any).client_name || "A client"}${BELL_TITLES[alert.alert_type] ?? ": new alert"}`,
+          message: alert.message || "",
           severity: "medium",
           createdAt: alert.created_at,
           read: alert.status !== "pending",
@@ -143,10 +155,11 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
       );
 
       // Merge and sort by date (newest first)
-      return [...expiryNotifs, ...portalNotifs].sort(
+      const items = [...expiryNotifs, ...portalNotifs].sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
+      return { items, clientAlertsFailed };
     },
     refetchInterval: autoRefresh ? refreshInterval : false,
     staleTime: 60 * 1000, // 1 minute
@@ -154,7 +167,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
 
   const notifications = useMemo(
     () =>
-      (query.data || []).map((n) => {
+      (query.data?.items || []).map((n) => {
         if (n.read) return n;
         const ack = readAcks.get(n.id);
         if (ack === undefined) return n;
@@ -171,7 +184,9 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
 
   const markAsRead = useCallback(
     (notificationId: string) => {
-      const item = (query.data || []).find((n) => n.id === notificationId);
+      const item = (query.data?.items || []).find(
+        (n) => n.id === notificationId,
+      );
       const createdAt = item?.createdAt ?? "";
       setReadAcks((prev) => {
         if (prev.get(notificationId) === createdAt) return prev;
@@ -186,7 +201,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   const markAllAsRead = useCallback(() => {
     setReadAcks((prev) => {
       const next = new Map(prev);
-      for (const n of query.data || []) next.set(n.id, n.createdAt);
+      for (const n of query.data?.items || []) next.set(n.id, n.createdAt);
       return next;
     });
   }, [query.data]);
@@ -197,6 +212,8 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,
+    clientAlertsFailed: query.data?.clientAlertsFailed ?? false,
+    refetch: query.refetch,
     markAsRead,
     markAllAsRead,
   };
