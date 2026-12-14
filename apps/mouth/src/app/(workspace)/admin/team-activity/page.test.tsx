@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TeamActivityPage from "./page";
 
@@ -250,6 +250,128 @@ describe("team activity page", () => {
       expect(screen.queryByText("stale")).toBeNull();
     },
   );
+
+  describe.each([
+    {
+      tab: "Messages",
+      filter: "Filter by user",
+      empty: "No messages found",
+      mock: apiMock.adminApi.getTeamActivityMessages,
+      answer: (label: string) => messages(label),
+    },
+    {
+      tab: "Timesheet",
+      filter: "Filter by email",
+      empty: "No records found",
+      mock: apiMock.adminApi.getTeamTimesheet,
+      answer: (label: string) => ({
+        records: [
+          {
+            id: 1,
+            email: "synthetic@example.test",
+            action_type: "clock_in",
+            timestamp: "2026-01-05T01:00:00Z",
+            notes: label,
+          },
+        ],
+        total: 150,
+      }),
+    },
+    {
+      tab: "CRM Actions",
+      filter: "Filter CRM actions by email",
+      empty: "No actions found",
+      mock: apiMock.adminApi.getCrmActions,
+      answer: (label: string) => ({
+        actions: [
+          {
+            id: 1,
+            performed_by: "synthetic@example.test",
+            action: "update",
+            entity_type: "client",
+            entity_id: 1,
+            description: label,
+            performed_at: "2026-01-05T01:00:00Z",
+          },
+        ],
+        total: 150,
+      }),
+    },
+  ])("$tab load failure", ({ tab, filter, empty, mock, answer }) => {
+    afterEach(() => {
+      mock.mockReset();
+    });
+    const openTab = async () => {
+      await renderPage();
+      fireEvent.click(screen.getByRole("button", { name: tab }));
+      await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    };
+    const changeFilter = async () => {
+      fireEvent.change(await screen.findByLabelText(filter), {
+        target: { value: "synthetic" },
+      });
+      await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    };
+
+    it("drops the previous rows and total, then Retry restores the tab", async () => {
+      mock
+        .mockResolvedValueOnce(answer("previous"))
+        .mockRejectedValueOnce(new Error("synthetic failure"))
+        .mockResolvedValueOnce(answer("recovered"));
+      await openTab();
+      await screen.findByText("previous");
+      await changeFilter();
+
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /could not load/i,
+      );
+      expect(screen.queryByText("previous")).toBeNull();
+      expect(screen.queryByText(/Showing/)).toBeNull();
+      expect(screen.queryByText(empty)).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByText("recovered");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByText(/Showing 1-50 of 150/)).toBeTruthy();
+      expect(mock.mock.calls[2]).toEqual(mock.mock.calls[1]);
+    });
+
+    it.each(["resolves", "rejects"])(
+      "ignores a request for the old filter that %s late",
+      async (outcome) => {
+        let resolveOld!: (value: unknown) => void;
+        let rejectOld!: (reason: Error) => void;
+        mock.mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              resolveOld = resolve;
+              rejectOld = reject;
+            }),
+        );
+        if (outcome === "resolves") {
+          mock.mockRejectedValueOnce(new Error("synthetic failure"));
+        } else {
+          mock.mockResolvedValueOnce(answer("current"));
+        }
+        await openTab();
+        await changeFilter();
+
+        await act(async () => {
+          if (outcome === "resolves") resolveOld(answer("stale"));
+          else rejectOld(new Error("synthetic failure"));
+        });
+
+        expect(screen.queryByText("stale")).toBeNull();
+        if (outcome === "resolves") {
+          expect(screen.getByRole("alert")).toBeTruthy();
+          expect(screen.queryByText(/Showing/)).toBeNull();
+        } else {
+          expect(screen.getByText("current")).toBeTruthy();
+          expect(screen.queryByRole("alert")).toBeNull();
+        }
+      },
+    );
+  });
 
   it("shows no range when a filtered list is empty", async () => {
     apiMock.adminApi.getTeamActivityMessages.mockResolvedValue(
