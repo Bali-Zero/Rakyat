@@ -99,7 +99,7 @@ export function ServiceVideoBriefings({
         >
           {items[0].actionCue}
         </p>
-        <div className="pt-2">
+        <div className="pt-2 flex flex-wrap items-center gap-6">
           <Link
             href={`/v/${items[0].slug}`}
             className="inline-flex items-center gap-2 text-sm font-medium transition-opacity hover:opacity-75"
@@ -107,32 +107,50 @@ export function ServiceVideoBriefings({
           >
             Open standalone briefing page →
           </Link>
+          <Link
+            href="/v"
+            className="inline-flex items-center gap-2 text-sm font-medium transition-opacity hover:opacity-75"
+            style={{ color: "var(--r19-muted, var(--text-secondary))" }}
+          >
+            Browse all video briefings →
+          </Link>
         </div>
       </div>
     </div>
   ) : (
     <>
-      <div className="mb-8">
-        <p
-          className="text-xs font-semibold uppercase tracking-[0.16em] mb-2"
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p
+            className="text-xs font-semibold uppercase tracking-[0.16em] mb-2"
+            style={{ color: "var(--r19-copper)" }}
+          >
+            From the Kerobokan Desk
+          </p>
+          <h2
+            className="tracking-tight"
+            style={{
+              fontFamily: "var(--font-serif)",
+              fontWeight: 500,
+              fontSize: "clamp(22px, 2.2vw, 28px)",
+              color: "var(--r19-ink, var(--text-primary))",
+            }}
+          >
+            {headingText}
+          </h2>
+        </div>
+        <Link
+          href="/v"
+          className="inline-flex items-center gap-1.5 text-sm font-medium transition-opacity hover:opacity-75"
           style={{ color: "var(--r19-copper)" }}
         >
-          From the Kerobokan Desk
-        </p>
-        <h2
-          className="tracking-tight"
-          style={{
-            fontFamily: "var(--font-serif)",
-            fontWeight: 500,
-            fontSize: "clamp(22px, 2.2vw, 28px)",
-            color: "var(--r19-ink, var(--text-primary))",
-          }}
-        >
-          {headingText}
-        </h2>
+          Browse all video briefings →
+        </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+      <div
+        className={`grid grid-cols-1 ${items.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"} gap-8`}
+      >
         {items.map((item) => (
           <article
             key={item.slug}

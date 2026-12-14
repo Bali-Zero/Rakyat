@@ -19,6 +19,7 @@ import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import {
   appendPartnerRef,
   buildPartnerWhatsAppGreeting,
+  buildVideoBreadcrumbJsonLd,
   buildVideoJsonLd,
   formatTimestamp,
   getAllVideoShorts,
@@ -73,10 +74,28 @@ const EXPECTED_SLUGS = [
   "b2b-coworking-e33g-desk",
   "b2b-franchisors-trademark-bpom",
   "b2b-notaries-post-deed-handoff",
+  "green-belt-rice-field-lease",
+  "nominee-hak-milik-trap",
+  "nightly-sublease-slf-trap",
+  "mortgaged-land-bpn-skpt",
+  "landlocked-villa-road-servitude",
+  "villa-events-slf-deposit",
+  "green-zone-villa-reality-check",
+  "spouse-permit-work-approval",
+  "c7a-music-performer-visa",
+  "c2-business-visa-paid-retreat",
+  "e28a-investor-kitas-villa-work",
+  "e33g-remote-worker-local-invoice",
+  "e31b-dependent-kitas-work-rules",
+  "e23-working-kitas-sponsor-lock",
+  "c7a-paid-dj-set-bali",
+  "tax-penalty-relief-principal-psa",
 ];
 
+const R2_TIER1_SLUGS = EXPECTED_SLUGS.slice(41);
+
 describe("Video briefings manifest and /v/[slug] metadata", () => {
-  it("exposes all 41 canonical slugs (Wave 0, Pilot, Lotto 1, Lotto 3 ID, Lotto 5 B2B) in generateStaticParams", () => {
+  it("exposes all 57 canonical slugs (legacy + 16 R2 TIER 1) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -109,13 +128,63 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     expect(meta.robots).toEqual({ index: false, follow: false });
   });
 
-  it("resolves only allowed storage.googleapis.com or same-origin media bases", () => {
+  it("resolves only allowed storage.googleapis.com, media.balizero.com, or same-origin media bases", () => {
     expect(
       resolveMediaUrl(
         "shorts/wave0/P1.mp4",
         "https://storage.googleapis.com/bz-media/",
       ),
     ).toBe("https://storage.googleapis.com/bz-media/shorts/wave0/P1.mp4");
+    expect(
+      resolveMediaUrl(
+        "https://media.balizero.com/series/real-estate/ep04/The_Best_Friend_Nominee_EP04_Postproduced_9x16_1080p.mp4",
+        "",
+      ),
+    ).toBe(
+      "https://media.balizero.com/series/real-estate/ep04/The_Best_Friend_Nominee_EP04_Postproduced_9x16_1080p.mp4",
+    );
+    expect(
+      resolveMediaUrl(
+        "series/real-estate/ep04/cover.jpg",
+        "https://media.balizero.com/",
+      ),
+    ).toBe("https://media.balizero.com/series/real-estate/ep04/cover.jpg");
+    expect(resolveMediaUrl("http://media.balizero.com/video.mp4", "")).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/portal/PTL-01.mp4", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/%70ortal/PTL-01.mp4", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("https://media.balizero.com/%2570ortal/PTL-01.jpg", ""),
+    ).toBeNull();
+    expect(
+      resolveMediaUrl("portal/PTL-01.mp4", "https://media.balizero.com/"),
+    ).toBeNull();
+    const withCredentials = new URL("https://media.balizero.com/public.mp4");
+    withCredentials.username = "reader";
+    for (const adversarial of [
+      "https://media.balizero.com/%70ortal/PTL-01.mp4#%",
+      "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%",
+      "https://media.balizero.com/%70ortal/PTL-01.mp4?x=%FF",
+      "https://media.balizero.com/%2525252570ortal/PTL-01.mp4",
+      "https://media.balizero.com/safe/../public.mp4",
+      "https://media.balizero.com/safe/%2e%2e/public.mp4",
+      "https://media.balizero.com/a%2fportal%2fb.mp4",
+      "https://media.balizero.com/a%5cportal%5cb.mp4",
+      "https://media.balizero.com/public.mp4?foo=bar",
+      withCredentials.toString(),
+      "https://media.balizero.com:8443/public.mp4",
+      "https://media.balizero.com/public%ZZ.mp4",
+      "/static/../portal/PTL-01.jpg",
+      "/static/og-image.jpg#%",
+    ]) {
+      expect(resolveMediaUrl(adversarial, ""), adversarial).toBeNull();
+    }
+    expect(
+      resolveMediaUrl("https://evil.example.com/video.mp4", "https://media.balizero.com"),
+    ).toBeNull();
     expect(resolveMediaUrl("shorts/wave0/P1.mp4", "/media")).toBe(
       "/media/shorts/wave0/P1.mp4",
     );
@@ -153,7 +222,16 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(41);
+    expect(getAllVideoShorts()).toHaveLength(57);
+
+    for (const r2Slug of R2_TIER1_SLUGS) {
+      const r2Entry = getVideoShortBySlug(r2Slug, "")!;
+      expect(r2Entry).not.toBeNull();
+      expect(r2Entry.videoUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.mp4$/);
+      expect(r2Entry.posterUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.jpg$/);
+      expect(r2Entry.captionsUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.vtt$/);
+      expect(r2Entry.uploadDate).toBe("2026-12-14T12:00:00+08:00");
+    }
 
     const wiredB2b = getVideoShortBySlug(
       "b2b-hgb-via-pma-vs-leasehold",
@@ -276,6 +354,43 @@ describe("Partner referral helpers and VideoObject JSON-LD", () => {
     const idBriefing = getVideoShortBySlug("pph-final-sewa-10-bruto")!;
     expect(buildVideoJsonLd(idBriefing).inLanguage).toBe("id");
 
+    const r2Briefing = getVideoShortBySlug("nominee-hak-milik-trap", "")!;
+    const r2JsonLd = buildVideoJsonLd(r2Briefing);
+    expect(r2JsonLd).toMatchObject({
+      "@type": "VideoObject",
+      uploadDate: "2026-12-14T12:00:00+08:00",
+      encodingFormat: "video/mp4",
+      width: 1080,
+      height: 1920,
+      isAccessibleForFree: true,
+      mainEntityOfPage: {
+        "@type": "WebPage",
+        "@id": "https://balizero.com/v/nominee-hak-milik-trap",
+      },
+      publisher: {
+        "@type": "Organization",
+        "@id": "https://balizero.com/#organization",
+        name: "Bali Zero",
+        url: "https://balizero.com",
+      },
+      citation: ["UU 5/1960 (UUPA) Art. 26", "BPN HGB / Hak Pakai Registration"],
+    });
+
+    const breadcrumbLd = buildVideoBreadcrumbJsonLd(r2Briefing);
+    expect(breadcrumbLd).toMatchObject({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: "https://balizero.com" },
+        { "@type": "ListItem", position: 2, name: "Video Briefings", item: "https://balizero.com/v" },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: r2Briefing.title,
+          item: "https://balizero.com/v/nominee-hak-milik-trap",
+        },
+      ],
+    });
+
     const xssPayload = serializeJsonLd({ ...jsonLd, name: "</script><img onerror=1>" });
     expect(xssPayload).not.toContain("</script>");
     expect(xssPayload).toContain("\\u003c/script\\u003e");
@@ -307,9 +422,11 @@ describe("VideoShortPage render", () => {
     const waLink = screen.getByRole("link", { name: /Ask Our Team on WhatsApp/i });
     expect(waLink.getAttribute("href")).toContain("Partner+Ref%3A+BALIAGENT");
 
-    const ldScript = container.querySelector('script[type="application/ld+json"]');
-    expect(ldScript?.textContent).toContain('"hasPart"');
-    expect(ldScript?.textContent).toContain('"@type":"Clip"');
+    const ldScripts = Array.from(container.querySelectorAll('script[type="application/ld+json"]'));
+    expect(ldScripts.some((s) => s.textContent?.includes('"@type":"Clip"'))).toBe(true);
+    expect(ldScripts.some((s) => s.textContent?.includes('"@type":"BreadcrumbList"'))).toBe(true);
+    expect(screen.getByRole("navigation", { name: /breadcrumb/i })).toBeDefined();
+    expect(container.querySelector("details")?.hasAttribute("open")).toBe(true);
   });
 
   it("drops unsafe ?ref= values without rendering a partner banner", async () => {

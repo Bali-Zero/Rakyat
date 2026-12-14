@@ -13,6 +13,7 @@ describe("ServiceVideoBriefings & service mapping", () => {
     ]);
     expect(getVideoShortsForService("tax").map((s) => s.slug)).toEqual([
       "coretax-residency-check",
+      "tax-penalty-relief-principal-psa",
     ]);
     expect(getVideoShortsForService("visa").map((s) => s.slug)).toEqual([
       "remote-worker-kitas",
@@ -21,6 +22,8 @@ describe("ServiceVideoBriefings & service mapping", () => {
     ]);
     expect(getVideoShortsForService("property").map((s) => s.slug)).toEqual([
       "zoning-before-price",
+      "green-belt-rice-field-lease",
+      "nominee-hak-milik-trap",
     ]);
     expect(getVideoShortsForService("unknown")).toEqual([]);
   });
@@ -44,12 +47,15 @@ describe("ServiceVideoBriefings & service mapping", () => {
     ).toEqual(["zoning-before-price", "activity-code-trap"]);
   });
 
-  it("renders a single-video briefing card with link to /v/[slug]", () => {
+  it("renders a single-video briefing card with links to /v/[slug] and /v hub", () => {
     render(<ServiceVideoBriefings serviceSlug="company" />);
     const link = screen.getByRole("link", {
       name: /open standalone briefing page/i,
     });
     expect(link.getAttribute("href")).toBe("/v/activity-code-trap");
+    expect(
+      screen.getByRole("link", { name: /browse all video briefings/i }).getAttribute("href"),
+    ).toBe("/v");
   });
 
   it("renders a 3-briefing grid for /services/visa", () => {

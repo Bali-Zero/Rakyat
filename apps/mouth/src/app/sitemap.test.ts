@@ -629,8 +629,12 @@ describe("sitemap lists HTML pages only", () => {
     expect(urls.filter((u) => /\.txt$/.test(u))).toEqual([]);
   });
 
-  it("lists all /v/[slug] video briefing pages without fabricated lastModified", async () => {
+  it("lists /v and all /v/[slug] video briefing pages without fabricated lastModified", async () => {
     const entries = await sitemap();
+    const hubEntry = entries.find((e) => e.url === `${BASE}/v`);
+    expect(hubEntry).toBeDefined();
+    expect(hubEntry?.lastModified).toBeUndefined();
+
     const videoEntries = entries.filter((e) => e.url.startsWith(`${BASE}/v/`));
     expect(videoEntries.map((e) => e.url)).toEqual([
       `${BASE}/v/activity-code-trap`,
@@ -674,6 +678,22 @@ describe("sitemap lists HTML pages only", () => {
       `${BASE}/v/b2b-coworking-e33g-desk`,
       `${BASE}/v/b2b-franchisors-trademark-bpom`,
       `${BASE}/v/b2b-notaries-post-deed-handoff`,
+      `${BASE}/v/green-belt-rice-field-lease`,
+      `${BASE}/v/nominee-hak-milik-trap`,
+      `${BASE}/v/nightly-sublease-slf-trap`,
+      `${BASE}/v/mortgaged-land-bpn-skpt`,
+      `${BASE}/v/landlocked-villa-road-servitude`,
+      `${BASE}/v/villa-events-slf-deposit`,
+      `${BASE}/v/green-zone-villa-reality-check`,
+      `${BASE}/v/spouse-permit-work-approval`,
+      `${BASE}/v/c7a-music-performer-visa`,
+      `${BASE}/v/c2-business-visa-paid-retreat`,
+      `${BASE}/v/e28a-investor-kitas-villa-work`,
+      `${BASE}/v/e33g-remote-worker-local-invoice`,
+      `${BASE}/v/e31b-dependent-kitas-work-rules`,
+      `${BASE}/v/e23-working-kitas-sponsor-lock`,
+      `${BASE}/v/c7a-paid-dj-set-bali`,
+      `${BASE}/v/tax-penalty-relief-principal-psa`,
     ]);
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();

@@ -18,6 +18,8 @@ export interface ZeroVideoPlayerProps {
   embedUrl?: string | null;
   /** Above-the-fold primary player omits loading="lazy" so poster & metadata load immediately. */
   priority?: boolean;
+  /** Render the transcript disclosure expanded by default (e.g. on standalone watch pages for GEO/AEO). */
+  defaultOpenTranscript?: boolean;
 }
 
 function formatBriefingDuration(durationSec: number): string {
@@ -41,6 +43,7 @@ export function ZeroVideoPlayer({
   inLanguage = "en",
   embedUrl = null,
   priority = false,
+  defaultOpenTranscript = false,
 }: ZeroVideoPlayerProps) {
   const [mediaError, setMediaError] = useState(false);
   const headingId = useId();
@@ -142,6 +145,7 @@ export function ZeroVideoPlayer({
 
       <details
         id={transcriptId}
+        open={defaultOpenTranscript || undefined}
         className="mt-4 rounded-xl border border-current/15 bg-current/[0.03] px-4 py-2"
       >
         <summary className="min-h-[44px] flex items-center justify-between cursor-pointer text-sm font-semibold select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--r19-copper)]">
