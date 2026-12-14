@@ -151,7 +151,8 @@ class WaitingDocumentsService:
         practice_data: dict,
     ) -> None:
         """Notify team leader that documents need to be collected from the client."""
-        practice_type = practice_data.get("practice_type_name", "Immigration Service")
+        # the key is present with NULL for a practice with no type: fall back, never escape None
+        practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         practice_id = practice_data["id"]
 
         subject = f"[TEAM] 📋 Documents Needed — {client_name} ({practice_type})"

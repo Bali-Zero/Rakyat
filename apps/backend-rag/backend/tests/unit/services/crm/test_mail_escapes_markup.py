@@ -91,6 +91,14 @@ async def test_payment_team_mail_escapes_the_name_and_keeps_the_subject_plain():
 
 
 @pytest.mark.asyncio
+async def test_payment_team_mail_goes_out_when_the_practice_has_no_type():
+    calls = await _payment_calls("Client Example", None)
+    team = next(c for c in calls if c.args[0] == "payment_team")
+    assert "Immigration Service" in team.args[5]
+    assert "None" not in team.args[4]
+
+
+@pytest.mark.asyncio
 async def test_payment_client_mail_posts_the_name_escaped():
     calls = await _payment_calls(EVIL, EVIL_SERVICE)
     client_call = next(c for c in calls if c.args[0] == "payment_client")
@@ -228,6 +236,18 @@ async def test_waiting_documents_mails_escape_the_name():
             client_email=TO, client_name=EVIL, practice_data=_practice()
         )
     _no_markup(posted[0]["body"])
+
+
+@pytest.mark.asyncio
+async def test_waiting_documents_team_mail_goes_out_when_the_practice_has_no_type():
+    svc = WaitingDocumentsService(MagicMock())
+    svc._send_with_brevo_fallback = AsyncMock()
+    await svc._send_team_leader_notification(
+        team_leader_email=TO,
+        client_name="Client Example",
+        practice_data=_practice(practice_type_name=None),
+    )
+    assert "Immigration Service" in svc._send_with_brevo_fallback.await_args.args[2]
 
 
 @pytest.mark.asyncio

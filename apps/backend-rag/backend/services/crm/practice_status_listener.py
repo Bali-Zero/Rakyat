@@ -688,7 +688,8 @@ class PracticeStatusListener:
             logger.error(f"M4: client {practice_data['client_id']} not found")
             return
 
-        practice_type = practice_data.get("practice_type_name", "Immigration Service")
+        # the key is present with NULL for a practice with no type: fall back, never escape None
+        practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         client_name = client_data["full_name"]
         client_email = client_data.get("email")
         team_member_email = practice_data.get("assigned_to") or practice_data.get("created_by")
