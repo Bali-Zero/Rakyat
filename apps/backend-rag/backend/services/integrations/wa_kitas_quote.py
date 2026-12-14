@@ -27,6 +27,7 @@ _PRICE_FRAMES = {
     ),
     "id": re.compile(r"(?:berapa (?:biaya|harga)|harga|biaya) "),
 }
+_TOTAL_WORDS = r"(?:in tutto|in totale|in total|altogether|all in|totalnya)"
 # The first form is the standalone question's qualifier. All forms are
 # accepted only in direct response to the matching question.
 _OPTIONS = {
@@ -152,7 +153,22 @@ def product(phrase: str, choices: dict[str, str]) -> str | None:
     return None
 
 
+_PERMIT_NOUN = re.compile(r"\b(?:visas?|vist[oi]|permits?|permess[oi]|izin)\b")
+_COMPARISON_FRAME = re.compile(
+    r"\b(?:difference between|price difference|compar(?:e|ed|ing|ison)|vs|versus|"
+    r"differenz[ae]|confront\w*|rispetto (?:a|al|alla)|perbandingan|dibanding\w*)\b"
+)
+_COMPARE = re.compile(
+    r"\b(?:and|or|vs|versus|compared|compare|between|oppure|tra|fra|e|o|confronto|"
+    r"dan|atau|antara|dibanding\w*|perbandingan)\b|[+/]"
+)
+
+
 def _other_subject(extra: str, choices: dict[str, str], purpose: str) -> bool:
+    # Preserve comparisons with permits outside our two specialist products.
+    # A qualifier such as "for visa renewal" alone is not a comparison.
+    if _COMPARISON_FRAME.search(extra) or (_COMPARE.search(extra) and _PERMIT_NOUN.search(extra)):
+        return True
     return bool(re.search(r"\b(?:k?itas|kitap|pt\s+pma|npwp|kbli)\b", extra)) or any(
         choices.get(w) not in (None, purpose) for w in re.findall(r"\w+", extra)
     )
@@ -168,7 +184,8 @@ def scope(query: str, choices: dict[str, str]) -> _Quote | None:
     for lang, frame in _PRICE_FRAMES.items():
         if not (start := frame.match(phrase)):
             continue
-        subject = phrase[start.end() :]
+        # A request for the total is not an extra service, stage or term.
+        subject = re.sub(rf"^{_TOTAL_WORDS} | {_TOTAL_WORDS}$", "", phrase[start.end() :])
         match = _PRODUCT.match(subject)
         if not match:
             return None
@@ -199,20 +216,53 @@ _AFFIRMATIVE = {
 }
 
 
-def corroborates(purpose: str, reply: str, code: re.Pattern[str]) -> bool:
+_UNAVAILABLE = re.compile(
+    r"\b(?:unavailable|ineligible|unsuitable|inapplicable|invalid|rejected|refused|denied|declined|"
+    r"revoked|expired|cancelled|discontinued|revocat[oa]|scadut[oa]|"
+    r"cannot|can't|can’t|indisponibile|inapplicabile|rifiutat[oa]|respint[oa]|"
+    r"impossibile|ditolak|belum memenuhi|gagal)\b"
+)
+_SUBJECT_INTRO = re.compile(
+    r"(?:(?:for|with|per|con|untuk|dengan|(?:the )?(?:processing times?|timeline) for|"
+    r"i tempi (?:per|del|di)|(?:waktu )?proses) )?"
+    r"(?:(?:il|un|the|a|an) |l['’])?"
+)
+_DESCRIPTION = re.compile(
+    r"\b(?:is (?:an? )?(?:stay permit|residence permit|permit|visa)|"
+    r"è (?:un )?(?:permesso di soggiorno|visto)|(?:adalah|merupakan) (?:izin tinggal|visa))"
+    r"(?=[.!?,;:]|$)"
+)
+
+
+def corroborates(purpose: str, reply: str, code: re.Pattern[str], choices: dict[str, str]) -> bool:
     """The applicant's product must have positive support outside a citation."""
     plain = " ".join(re.sub(r"[*_]", "", reply.casefold()).split())
-    rest, count = _AFFIRMATIVE[purpose].subn(" ", plain)
-    # A plain permit followed by its official index can also confirm the
-    # product. An unrecognized modifier before the permit prevents this.
-    if not count and code.search(plain):
-        rest = re.sub(r"(?:^|\b(?:il|un|the|a|an) )k?itas(?=\s*\(?e\d)", " ", plain)
-        count = 1
-    return count > 0 and not re.search(
-        r"\b(?:k?itas|kitap|remote|remoto|jarak jauh|student|pelajar|freelance|nomad|turis|tourist|"
-        r"or (?:working|employee|retiree)|oppure (?:impiego|pensionamento))\b"
-        r"|\b(?:or|oppure|o|atau|instead|invece|beralih|vs)\b[^.!?;\n]{0,50}\b(?:visas?|vist[oi]|permits?)\b",
-        rest,
+    if _UNAVAILABLE.search(plain):
+        return False
+    # The named product must be the subject, not a stray reference later
+    # in the reply. A bare index never qualifies, even if it is the right one.
+    subject = _SUBJECT_INTRO.match(plain)
+    start = subject.end() if subject else 0
+    label = _AFFIRMATIVE[purpose].match(plain, start) or re.compile(
+        rf"k?itas\s+\(?{code.pattern}\)?", re.I
+    ).match(plain, start)
+    if not label:
+        return False
+    rest = plain[label.end() :].lstrip()
+    if re.match(r"(?:or|oppure|o|atau)\b", rest):
+        return False
+    # An investor's company can be mentioned as a source of documents.
+    if purpose == "investment" and re.search(r"\b(?:document\w*|dokumen|paperwork|nib)\b", rest):
+        rest = re.sub(r"\bpt\s+pma\b", " ", rest)
+    if purpose == "investment":
+        rest = re.sub(r"^is an investment visa(?=[.!?,;:]|$)", " ", rest)
+    rest = _DESCRIPTION.sub(" ", rest)
+    return not (
+        _PERMIT_NOUN.search(rest)
+        or _other_subject(rest, choices, purpose)
+        or re.search(
+            r"\b(?:remote|remoto|jarak jauh|student|pelajar|freelance|nomad|turis|tourist)\b", rest
+        )
     )
 
 

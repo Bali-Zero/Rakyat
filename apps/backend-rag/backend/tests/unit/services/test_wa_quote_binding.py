@@ -325,3 +325,95 @@ def test_an_unavailable_duration_is_not_lost_in_a_later_stage_question():
         "How much is a work KITAS for 13 months?", get_localized_stub("abstain", "ENGLISH")
     )
     assert dialogue.resolve_turn(TOTAL, history) == dialogue.resolve_turn(TOTAL, [])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "E28A is unavailable. A work permit is required.",
+        "An employment permit is required instead of E28A.",
+        "E28A processing time varies.",
+        "Investor KITAS is unavailable.",
+        "The Investor KITAS was refused. You need a work permit.",
+        "The Investor KITAS is ineligible for this applicant.",
+        "Investor KITAS. Apply for a work permit.",
+        "E28A non disponibile. Occorre un permesso di lavoro.",
+        "Per il KITAS da investitore serve invece il visto di lavoro.",
+        "KITAS investor. Anda memerlukan izin kerja.",
+        "For the investor KITAS consider applying for a student visa.",
+        "The investor KITAS application was rejected.",
+        "The investor KITAS was declined.",
+        "Consider a different route than the investor KITAS.",
+        "The investor KITAS is not an option.",
+        "Applicant holds an expired investor KITAS.",
+        "Investor KITAS has been revoked.",
+        "Investor KITAS or a new application?",
+        "Remote KITAS E28A. Apply for a work permit.",
+    ],
+)
+def test_a_code_or_contrary_recommendation_cannot_authorize_a_stage_reply(answer):
+    total = "What is the total?"
+    history = _pair("Investor KITAS", answer)
+    generic = dialogue.resolve_turn(total, [])[0]
+    ask, _ = dialogue.resolve_turn(total, history)
+    assert ask == generic
+    assert dialogue.resolve_turn("renewal", history + _pair(total, ask)) == (None, "renewal")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the price difference between a work KITAS and a student visa?",
+        "How much is a work KITAS compared with a student visa?",
+        "What is the fee difference between an investor KITAS and a work permit?",
+        "Differenza di prezzo tra KITAS di lavoro e visto per studenti?",
+        "Berapa biaya KITAS investor dan izin kerja?",
+        "How much is a work KITAS versus a study permit?",
+        "Price difference between a work KITAS and C1?",
+        "How much is a work KITAS vs B211A?",
+        "Berapa perbandingan biaya KITAS investor dan D12?",
+        "Quanto costa un KITAS di lavoro rispetto al C1?",
+    ],
+)
+def test_an_explicit_comparison_does_not_drop_the_existing_price_block(question):
+    block = {"results": {"kitas_permits": {"Working KITAS (Extend)": {"price": "fixture"}}}}
+    assert dialogue.quote_evidence(question, block) is block
+    assert dialogue.resolve_turn(question, INVESTOR) == (None, question)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Per il KITAS da investitore servono i documenti della PT PMA.",
+        "Investor KITAS. Sponsor paperwork includes the NIB of the PT PMA.",
+        "The investor KITAS is an investment visa.",
+        "Il KITAS da investitore è un permesso di soggiorno.",
+        "I tempi per il KITAS da investitore dipendono dalla domanda.",
+        "I tempi del KITAS da investitore dipendono dalla procedura.",
+        "Processing times for an investor KITAS depend on the application.",
+        "Proses KITAS investor tergantung pada permohonan.",
+        "The investor KITAS is a stay permit. Are you in Indonesia or abroad?",
+    ],
+)
+def test_product_definition_and_sponsor_paperwork_can_affirm_a_selection(answer):
+    h = _pair("Investor KITAS", answer)
+    ask, _ = dialogue.resolve_turn(TOTAL, h)
+    assert "investitore" in ask
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How much does a work KITAS cost in total?",
+        "How much is a work KITAS altogether?",
+        "Quanto costa in tutto il KITAS di lavoro?",
+        "Quanto costa il KITAS di lavoro in totale?",
+    ],
+)
+async def test_explicit_total_is_not_an_unknown_application_stage(query):
+    from backend.tests.unit.services.rag.agentic.test_wa_agent_evidence import build
+
+    package, evidence = await build(query, AsyncMock(return_value={"results": []}))
+    assert package.pricing_block
+    assert set(package.pricing_block["results"]) == {"kitas_permits"}
+    assert "Working KITAS" in evidence and "Investor KITAS" not in evidence

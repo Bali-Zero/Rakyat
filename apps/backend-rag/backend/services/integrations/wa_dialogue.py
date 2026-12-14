@@ -999,7 +999,11 @@ def _confirmed_product(history: list[dict[str, str]]) -> str | None:
             return None
     if purpose == "work" and _DIFFERENT_SCOPE.search(text):
         return None
-    return purpose if wa_kitas_quote.corroborates(purpose, text, _OWN_INDEX[purpose]) else None
+    return (
+        purpose
+        if wa_kitas_quote.corroborates(purpose, text, _OWN_INDEX[purpose], _CHOICES)
+        else None
+    )
 
 
 def _quote_reply(query: str, history: list[dict[str, str]]) -> str | None:
