@@ -74,7 +74,7 @@ const FOUNDERS_SPEC: SPEntry[] = [
 const TEAM_SPEC: SPEntry[] = [
   {
     slug: "ruslana",
-    roleOverride: "Special Advisory",
+    roleOverride: "Board Member & Special Advisory",
     department: "Leadership",
     accent: "#a78bfa",
   },
