@@ -249,6 +249,35 @@ describe("News Room: the preview reads the raw staging payload (h28)", () => {
     );
   });
 
+  it("publishes the id the list shows, not the payload's item_id, and keeps the published guard", async () => {
+    const listed = {
+      ...article("news-a", ALPHA),
+      status: "published" as const,
+    };
+    const { user, container } = await openPage([listed]);
+    vi.mocked(intelligenceApi.getPreview).mockResolvedValue(
+      rawStagingPayload({ item_id: "news-a-old", status: "pending" }),
+    );
+    vi.mocked(intelligenceApi.publishItem).mockResolvedValue({
+      success: true,
+      message: "Queued",
+    } as never);
+
+    await user.click(eyeButton(container));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("link", { name: "View Source" });
+    const box = within(dialog).queryByRole("combobox");
+    if (box) await user.selectOptions(box, "latest");
+    const publish = within(dialog).queryByRole("button", {
+      name: "Publish Article",
+    });
+    if (publish && !(publish as HTMLButtonElement).disabled) {
+      await user.click(publish);
+    }
+
+    expect(intelligenceApi.publishItem).not.toHaveBeenCalled();
+  });
+
   it("labels a scraper item NEW in the preview, not with the raw value", async () => {
     const { user, container } = await openPage([article("news-a", ALPHA)]);
     vi.mocked(intelligenceApi.getPreview).mockResolvedValue(

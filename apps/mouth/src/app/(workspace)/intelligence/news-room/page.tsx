@@ -373,7 +373,9 @@ export default function NewsRoomPage() {
     try {
       const fullItem = await intelligenceApi.getPreview(item.type, item.id);
       // The preview route returns the raw staging JSON: source_url and
-      // item_id, no source or id. Map it like the list projection does.
+      // item_id, no source or id. The id and type stay the ones the preview
+      // was fetched with (the file-name id the list and the backend routes
+      // use); only the source is mapped from the raw payload.
       const raw = fullItem as Partial<StagingItem> & {
         source_url?: string;
         url?: string;
@@ -381,8 +383,8 @@ export default function NewsRoomPage() {
       };
       setPreviewItem({
         ...(raw as StagingItem),
-        id: raw.id ?? raw.item_id ?? item.id,
-        type: raw.type ?? item.type,
+        id: item.id,
+        type: item.type,
         source: raw.source ?? raw.source_url ?? raw.url ?? "",
       });
     } catch (error) {
