@@ -146,3 +146,97 @@ def test_the_commissions_of_a_partner_are_a_bare_list_of_the_stored_rows(client)
 @pytest.mark.parametrize("what", ["referrals", "commissions"])
 def test_a_partner_with_no_rows_gets_an_empty_list(client, what: str) -> None:
     assert _answer(client, what, []) == []
+
+
+# ── FIX-1212 be-crm-h50 / h73: a partner never sees the staff-side columns ─────
+
+_STAFF_SIDE_COMMISSION = _COMMISSION.__class__(
+    **{
+        **{f: getattr(_COMMISSION, f) for f in _COMMISSION.__dataclass_fields__},
+        "related_commission_id": _COMMISSION_ID,
+        "assigned_to_snapshot": "staff-9",
+        "approved_by": "staff-2",
+        "paid_by": "staff-3",
+        "payment_reference": "REF-1",
+        "payment_proof_url": "https://example.test/proof.pdf",
+        "receipt_file_url": "https://example.test/receipt.pdf",
+        "manual_override_reason": "INTERNAL override",
+        "clawback_reason": "INTERNAL clawback",
+        "waiver_reason": "INTERNAL waiver",
+        "idempotency_key": "idem-1",
+    }
+)
+
+_PARTNER_COMMISSION_KEYS = {
+    "id",
+    "partner_id",
+    "entry_type",
+    "status",
+    "base_amount_idr",
+    "gross_amount_idr",
+    "withholding_amount_idr",
+    "net_amount_idr",
+    "accrued_at",
+    "approved_at",
+    "paid_at",
+    "paid_via",
+    "receipt_type",
+    "created_at",
+}
+_PARTNER_REFERRAL_KEYS = {"id", "partner_id", "share_percent", "referred_at"}
+
+
+@pytest.fixture
+def partner_client(mock_db_pool) -> TestClient:
+    pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value={"partner_id": _PARTNER_ID})
+    application = FastAPI()
+    application.include_router(partners_module.router)
+    application.dependency_overrides[get_current_user] = lambda: {
+        "user_id": "partner-user-1",
+        "email": "partner@example.test",
+        "role": "partner",
+        "permissions": [],
+    }
+    application.dependency_overrides[get_database_pool] = lambda: pool
+    return TestClient(application, raise_server_exceptions=False)
+
+
+def test_a_partner_reads_only_the_allowed_commission_columns(partner_client) -> None:
+    rows = _answer(partner_client, "commissions", [_STAFF_SIDE_COMMISSION])
+    assert set(rows[0]) == _PARTNER_COMMISSION_KEYS
+    assert rows[0]["status"] == "accrued"
+    assert rows[0]["net_amount_idr"] == "1225000.00"
+    assert "INTERNAL" not in str(rows)
+
+
+def test_a_partner_reads_only_the_allowed_referral_columns(partner_client) -> None:
+    rows = _answer(partner_client, "referrals", [_REFERRAL])
+    assert rows == [
+        {
+            "id": _REFERRAL_ON_THE_WIRE["id"],
+            "partner_id": _REFERRAL_ON_THE_WIRE["partner_id"],
+            "share_percent": "100.00",
+            "referred_at": "2026-03-01T08:00:00Z",
+        }
+    ]
+    assert set(rows[0]) == _PARTNER_REFERRAL_KEYS
+
+
+def test_staff_keeps_the_full_commission_row(client) -> None:
+    row = _answer(client, "commissions", [_STAFF_SIDE_COMMISSION])[0]
+    assert row["clawback_reason"] == "INTERNAL clawback"
+    assert row["approved_by"] == "staff-2"
+    assert set(row) == set(_COMMISSION_ON_THE_WIRE)
+
+
+def test_me_commissions_hides_the_staff_side_columns(partner_client) -> None:
+    with patch("backend.app.routers.partners.PartnersService") as service:
+        repo = service.return_value.repo = MagicMock()
+        repo.list_commissions_for_partner = AsyncMock(return_value=[_STAFF_SIDE_COMMISSION])
+        response = partner_client.get("/api/partners/me/commissions")
+    assert response.status_code == 200, response.text
+    row = response.json()[0]
+    assert set(row) == _PARTNER_COMMISSION_KEYS
+    assert row["net_amount_idr"] == 1_225_000  # still an int, as the portal expects
+    assert "INTERNAL" not in str(row)
