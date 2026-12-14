@@ -1,5 +1,7 @@
 """Tests for PricingGrader."""
 
+import pytest
+
 from backend.services.rag.grading import (
     GradeDecision,
     GradingContext,
@@ -71,3 +73,191 @@ class TestPricingGrader:
         result = PricingGrader().grade(ctx)
         # KG grounding should help
         assert result.score > 0.0
+
+
+@pytest.mark.parametrize("evidence", ["document", "entity"])
+@pytest.mark.parametrize(
+    ("claim", "source"),
+    [
+        ("$100", "$1000"),
+        ("USD 1", "USD.1.000"),
+        ("IDR 1", "750.000 IDR 1 tahun"),
+        ("100 dollarnya", "1000 dollars"),
+        ("5.000 rupiahnya", "Rp 50.000"),
+        ("$100", "$100.50"),
+        ("$99.50", "$99.05"),
+        ("USD 2", "USD 2 million"),
+        ("$2 million", "$2"),
+        ("$2 million", "Rp 2 million"),
+        ("Rp 100", "Rp 100.000"),
+        ("5 juta", "15 juta"),
+        ("IDR 1,000", "USD 1,000"),
+    ],
+)
+def test_grader_rejects_partial_amounts(claim: str, source: str, evidence: str) -> None:
+    ctx = GradingContext(answer=f"Fee: {claim}.")
+    if evidence == "document":
+        ctx.retrieved_documents = [RetrievedDoc(content=f"Fee: {source}.")]
+    else:
+        ctx.kg_entities = [{"cost": source}]
+    result = PricingGrader().grade(ctx)
+    assert result.decision == GradeDecision.FAIL
+    assert result.score == 0
+
+
+@pytest.mark.parametrize(
+    ("claim", "source"),
+    [
+        ("$100", "USD 100.00"),
+        ("$2 million", "USD 2,000,000"),
+        ("IDR 5,000,000", "Rp 5 juta"),
+        ("Rp. 1.500.000", "1,5 juta"),
+        ("USD 2,500.50", "USD 2.500,50"),
+    ],
+)
+def test_grader_recognizes_equivalent_prices(claim: str, source: str) -> None:
+    ctx = GradingContext(
+        answer=f"Fee: {claim}.", retrieved_documents=[RetrievedDoc(content=source)]
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+
+
+def test_grader_keeps_document_boundaries() -> None:
+    ctx = GradingContext(
+        answer="Fee: USD 100",
+        retrieved_documents=[RetrievedDoc(content="USD"), RetrievedDoc(content="100")],
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+
+
+def test_malformed_evidence_cannot_disable_the_grader() -> None:
+    ctx = GradingContext(
+        answer="Fee: $100",
+        retrieved_documents=[RetrievedDoc(content="Other fee Rp 1.234,567.89. The fee is $1000.")],
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+    ctx.answer = "Fee: $1000"
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+    ctx.answer = "Fee: Rp 1.234,567.89"
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+
+
+@pytest.mark.parametrize(
+    ("claim", "evidence"),
+    [
+        ("IDR 100", "In 2026 IDR 100 per request"),
+        ("IDR 750,000", "750.000 IDR 1 tahun"),
+        ("IDR 500,000", "500.000 IDR 30 days"),
+        ("USD 100", "100 dollarnya"),
+        ("USD 100", "100\ndollars"),
+        ("IDR 5,000", "5.000 rupiahnya"),
+        ("USD 1000", "USD.1.000"),
+        ("USD 1000", "US$.1.000"),
+        ("IDR 5000", "Rp .5.000"),
+        ("2 million USD", "2,000,000 dollars"),
+        ("Rp 5 juta", "Rp 5 jutanya"),
+        ("USD 100", "USD 100\nMillion dollar business"),
+    ],
+)
+def test_grader_reads_complete_tokens_in_context(claim: str, evidence: str) -> None:
+    assert contains_pricing(claim)
+    assert contains_pricing(evidence)
+    ctx = GradingContext(answer=claim, retrieved_documents=[RetrievedDoc(content=evidence)])
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+
+
+def test_ratio_counts_distinct_amounts_without_double_counting_the_unit() -> None:
+    ctx = GradingContext(
+        answer="Rp 5 juta, IDR 5,000,000 and $100.",
+        retrieved_documents=[RetrievedDoc(content="Rp 5 juta and $1000")],
+    )
+    grade = PricingGrader().grade(ctx)
+    assert grade.score == 0.5
+    assert grade.decision == GradeDecision.RETRY
+
+
+@pytest.mark.parametrize("source", ["document", "entity"])
+@pytest.mark.parametrize(
+    ("scale", "amount"),
+    [
+        ("ribunya", "5,000"),
+        ("ribuan", "5,000"),
+        ("jutanya", "5,000,000"),
+        ("jutaan", "5,000,000"),
+        ("miliarnya", "5,000,000,000"),
+        ("miliaran", "5,000,000,000"),
+    ],
+)
+def test_bare_indonesian_scale_uses_the_same_amount_as_rp(
+    source: str, scale: str, amount: str
+) -> None:
+    claim = f"5 {scale}"
+    assert contains_pricing(claim)
+    for evidence, decision in [
+        (f"15 {scale}", GradeDecision.FAIL),
+        (f"Rp 5 {scale}", GradeDecision.PASS),
+        (f"IDR {amount}", GradeDecision.PASS),
+    ]:
+        ctx = GradingContext(answer=f"Fee: {claim}.")
+        if source == "document":
+            ctx.retrieved_documents = [RetrievedDoc(content=evidence)]
+        else:
+            ctx.kg_entities = [{"cost": evidence}]
+        grade = PricingGrader().grade(ctx)
+        assert grade.decision == decision
+        assert grade.score == (1.0 if decision == GradeDecision.PASS else 0.0)
+
+
+@pytest.mark.parametrize(
+    ("wrapped", "equivalent", "incorrect"),
+    [
+        ("Rp 5\njuta", "IDR 5,000,000", "Rp 5"),
+        ("Rp 500\r\n  ribu", "Rp 500.000", "Rp 500"),
+        ("5\njutanya", "5 juta", "Rp 5"),
+        ("Rp 2\nmillion", "IDR 2,000,000", "Rp 2"),
+    ],
+)
+def test_grader_preserves_wrapped_rupiah_scales(
+    wrapped: str, equivalent: str, incorrect: str
+) -> None:
+    assert contains_pricing(wrapped)
+    ctx = GradingContext(answer=equivalent, retrieved_documents=[RetrievedDoc(content=wrapped)])
+    assert PricingGrader().grade(ctx).decision == GradeDecision.PASS
+    ctx.answer = incorrect
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+    ctx.answer = wrapped
+    ctx.retrieved_documents = [RetrievedDoc(content=incorrect)]
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
+
+
+@pytest.mark.parametrize(
+    ("claim", "text", "expected"),
+    [
+        ("Rp 5", "Rp 5\njuta", GradeDecision.FAIL),
+        ("Rp 5 juta", "Rp 5\njuta", GradeDecision.PASS),
+        ("Rp 500", "Rp 500\r\nribu", GradeDecision.FAIL),
+        ("IDR 500,000", "Rp 500\r\nribu", GradeDecision.PASS),
+        ("5 jutanya", "15\tjutanya", GradeDecision.FAIL),
+        ("$100", "$1000", GradeDecision.FAIL),
+        ("$2", "USD 2\tmillion", GradeDecision.FAIL),
+        ("$2 million", "USD 2\tmillion", GradeDecision.PASS),
+        ("$100", "$100.50", GradeDecision.FAIL),
+    ],
+)
+def test_same_price_evidence_in_document_and_entity(
+    claim: str, text: str, expected: GradeDecision
+) -> None:
+    grader = PricingGrader()
+    doc = GradingContext(answer=claim, retrieved_documents=[RetrievedDoc(content=text)])
+    assert grader.grade(doc).decision == expected
+    for entity in ({"fee": text}, {"items": [None, {"fee": text}]}):
+        ctx = GradingContext(answer=claim, kg_entities=[entity])
+        assert grader.grade(ctx).decision == expected
+
+
+def test_entity_structure_does_not_invent_prices() -> None:
+    ctx = GradingContext(
+        answer="Fee: USD 100",
+        kg_entities=[{"USD 100": None, "currency": "USD", "amount": "100", "other": 100}],
+    )
+    assert PricingGrader().grade(ctx).decision == GradeDecision.FAIL
