@@ -16,6 +16,7 @@ vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getBankTransactions: vi.fn(),
+    countBankTransactions: vi.fn(),
     reopenTransaction: vi.fn(),
     setAsideTransaction: vi.fn(),
   },
@@ -942,5 +943,103 @@ describe("LinkedIgnoredSection, a list cut at the server limit", () => {
     expect(screen.getByTestId("ignored-count")).toHaveTextContent(
       /^3 ignored$/,
     );
+  });
+});
+
+describe("LinkedIgnoredSection, Load more past the server limit", () => {
+  const kind = (status: "manual" | "ignored", from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...(txn(from + i, `ROW ${from + i}`) as object),
+      reconciled_status: status,
+    }));
+  const open = (version = 0) => {
+    const props = {
+      locked: false,
+      exclusive: vi.fn(),
+      onReopened: vi.fn(),
+    };
+    const view = render(<LinkedIgnoredSection version={version} {...props} />);
+    fireEvent.click(screen.getByText("Linked and ignored"));
+    return { view, props };
+  };
+
+  it("fetches only the kind with older rows, by offset, and says N of TOTAL", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 1) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return kind("manual", 1, 1) as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing 1000 of 1002 ignored transfers.",
+    );
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent("1000 of 1002 ignored");
+    api.getBankTransactions.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7001");
+    // the linked list was whole: it is not asked again
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
+    expect(api.getBankTransactions).toHaveBeenCalledWith({
+      reconciledStatus: "ignored",
+      period: undefined,
+      limit: 1000,
+      offset: 1000,
+    });
+    expect(screen.queryByTestId("linked-cut")).toBeNull();
+    expect(screen.getByTestId("ignored-count").textContent).toBe("1002 ignored");
+  });
+
+  it("an overlapping page keeps each transfer once", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 5999, 3) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-6001");
+    expect(screen.getAllByTestId("linked-row-5999")).toHaveLength(1);
+  });
+
+  it("keeps the old notice, and the button, when the count cannot be read", async () => {
+    api.countBankTransactions.mockRejectedValue(new Error("down"));
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing the newest 1000 ignored transfers. Older ones may not be listed here, and the search does not reach them.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7001");
+    expect(screen.queryByTestId("linked-cut")).toBeNull();
+  });
+
+  it("a page that answers after the list reloaded is dropped", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never,
+    );
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    const late = deferred<never>();
+    api.getBankTransactions.mockReturnValueOnce(late.promise as never);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 9000, 1)) as never,
+    );
+    api.countBankTransactions.mockResolvedValue(1 as never);
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    await screen.findByTestId("linked-row-9000");
+    late.resolve(kind("ignored", 7000, 2) as never);
+    // let the late answer land: a dropped page changes nothing, a kept one would show
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByTestId("linked-row-7000")).toBeNull();
   });
 });

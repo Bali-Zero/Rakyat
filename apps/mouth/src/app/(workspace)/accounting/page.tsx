@@ -51,6 +51,7 @@ import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
 import { accountingMessage } from "./_components/accountingMessages";
 import { CASH_BOOK_LIMIT } from "./_components/listLimits";
+import { appendUnique, countOrNull, hasMore, LOAD_MORE } from "./_components/pagedList";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
   type PeriodChoice,
@@ -281,6 +282,14 @@ function AccountingWorkspace({
   const { success, error } = useToast();
   const [summary, setSummary] = useState<CashbookSummary | null>(null);
   const [cashout, setCashout] = useState<CashoutRow[]>([]);
+  // How many cash book rows the period holds; null when that count could not be read.
+  const [cashTotal, setCashTotal] = useState<number | null>(null);
+  // The last answer came back full: older rows may exist.
+  const [cashFull, setCashFull] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Token of the latest load of the cash book: an older answer never replaces the list.
+  const cashReq = useRef(0);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -291,9 +300,10 @@ function AccountingWorkspace({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadCashout = useCallback(async () => {
+    const token = ++cashReq.current;
     try {
       setLoading(true);
-      const [s, rows] = await Promise.all([
+      const [s, rows, total] = await Promise.all([
         accountingApi.getSummary(
           period?.since
             ? { periodStart: period.since }
@@ -302,16 +312,47 @@ function AccountingWorkspace({
               : undefined,
         ),
         accountingApi.getCashout({ limit: CASH_BOOK_LIMIT, period }),
+        countOrNull(() => accountingApi.countCashout({ period })),
       ]);
+      if (cashReq.current !== token) return;
       setSummary(s);
       setCashout(rows);
+      setCashTotal(total);
+      setCashFull(rows.length >= CASH_BOOK_LIMIT);
+      setMoreFailed(false);
     } catch (err) {
+      if (cashReq.current !== token) return;
       error("Failed to load accounting", "Please try again");
       logger.error("accounting page load failed", {}, err as Error);
     } finally {
-      setLoading(false);
+      if (cashReq.current === token) setLoading(false);
     }
   }, [error, period]);
+
+  const loadMoreCash = async () => {
+    const token = cashReq.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const next = await accountingApi.getCashout({
+        limit: CASH_BOOK_LIMIT,
+        offset: cashout.length,
+        period,
+      });
+      // a reload or another period started meanwhile: this page is for a list no longer shown
+      if (cashReq.current !== token) return;
+      setCashout((cur) => appendUnique(cur, next));
+      setCashFull(next.length >= CASH_BOOK_LIMIT);
+      // an empty page ends the list, whatever the count said
+      if (next.length === 0) setCashTotal(null);
+    } catch (err) {
+      if (cashReq.current !== token) return;
+      setMoreFailed(true);
+      logger.error("accounting cash book load more failed", {}, err as Error);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     loadCashout();
@@ -532,10 +573,34 @@ function AccountingWorkspace({
           ) : (
             <>
               <CashoutTable rows={cashout} />
-              {cashout.length >= CASH_BOOK_LIMIT && (
-                <p data-testid="cashout-cut" className="-mt-3 text-sm text-[var(--bz-text-2)]">
-                  {`Showing the newest ${CASH_BOOK_LIMIT} rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`}
-                </p>
+              {hasMore(cashout.length, cashTotal, cashFull) && (
+                <div className="-mt-3">
+                  <p
+                    data-testid="cashout-cut"
+                    className="text-sm text-[var(--bz-text-2)]"
+                  >
+                    {cashTotal !== null
+                      ? `Showing ${cashout.length} of ${cashTotal} rows. The totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`
+                      : `Showing the newest ${cashout.length} rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`}
+                  </p>
+                  {moreFailed && (
+                    <p
+                      role="alert"
+                      className="text-sm text-[var(--state-danger)]"
+                    >
+                      Could not load more. Try again.
+                    </p>
+                  )}
+                  <Button
+                    className="mt-1"
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingMore}
+                    onClick={() => void loadMoreCash()}
+                  >
+                    {loadingMore ? "Loading…" : LOAD_MORE}
+                  </Button>
+                </div>
               )}
             </>
           )}

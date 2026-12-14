@@ -103,8 +103,13 @@ async def list_bank_transactions(
     limit: int = 200,
     month: date | None = None,
     since: date | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return bank_transactions, newest first, optionally filtered by status."""
+    """Return bank_transactions, newest first, optionally filtered by status.
+
+    ``offset`` (default 0, changes nothing for existing callers) skips that many rows of the
+    total order (txn_date DESC, id DESC), so pages never overlap or skip a row.
+    """
     query_parts = [
         """
         WITH page AS (
@@ -125,6 +130,8 @@ async def list_bank_transactions(
     query_parts.append(month_condition("bt.txn_date", month, params, since))
     query_parts.append(f" ORDER BY bt.txn_date DESC, bt.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    query_parts.append(f" OFFSET ${len(params) + 1}")
+    params.append(offset)
     params.append(list(_NOT_AN_IGNORE_NOTE))
     query_parts.append(
         f"""
@@ -149,6 +156,44 @@ async def list_bank_transactions(
     # the NEWEST log row of an ignored transfer, and only while that row is not another action's.
     rows = await conn.fetch("".join(query_parts), *params)
     return [dict(r) for r in rows]
+
+
+async def count_bank_transactions(
+    conn: asyncpg.Connection,
+    *,
+    reconciled_status: str | None = None,
+    month: date | None = None,
+    since: date | None = None,
+) -> int:
+    """How many rows ``list_bank_transactions`` can reach with the same filters, all pages."""
+    query = "SELECT count(*) FROM bank_transactions bt WHERE 1=1"
+    params: list[Any] = []
+    if reconciled_status:
+        params.append(reconciled_status)
+        query += f" AND bt.reconciled_status = ${len(params)}"
+    query += month_condition("bt.txn_date", month, params, since)
+    return int(await conn.fetchval(query, *params))
+
+
+async def count_cashout(
+    conn: asyncpg.Connection,
+    *,
+    week_label: str | None = None,
+    type_filter: str | None = None,
+    month: date | None = None,
+    since: date | None = None,
+) -> int:
+    """How many rows ``list_cashout`` can reach with the same filters, all pages."""
+    query = "SELECT count(*) FROM weekly_cashout wc WHERE wc.reversed_by_id IS NULL"
+    params: list[Any] = []
+    if week_label:
+        params.append(week_label)
+        query += f" AND wc.week_label = ${len(params)}"
+    if type_filter:
+        params.append(type_filter)
+        query += f" AND wc.type = ${len(params)}"
+    query += month_condition("wc.movement_date", month, params, since)
+    return int(await conn.fetchval(query, *params))
 
 
 # A note the system wrote on cash book rows it added itself is not words for the accountant:

@@ -3,7 +3,7 @@
  * and the inbox carries the bank statement card. Data is invented.
  */
 
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
 import {
@@ -20,6 +20,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getSummary: vi.fn(),
     getCashout: vi.fn(),
+    countCashout: vi.fn(),
     getBankTransactions: vi.fn(),
     getReconciliationInbox: vi.fn(),
     getDoneToday: vi.fn(),
@@ -624,5 +625,74 @@ describe("Cash book, a table cut at the row limit", () => {
     });
     await screen.findByText("CONTOH KLIEN BARU");
     expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+});
+
+describe("Cash book, Load more past the row limit", () => {
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => cashoutRow(from + i, { client_name: `CONTOH KLIEN ${from + i}` }));
+  const openBook = async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+  };
+
+  it("fetches the next page by offset, appends it once and says N of TOTAL", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(195, 56) : rows(1, 200)) as never,
+    );
+    await openBook();
+    expect(screen.getByTestId("cashout-cut")).toHaveTextContent("Showing 200 of 250 rows.");
+    expect(api.countCashout).toHaveBeenCalledWith({ period: { since: "2026-11-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("CONTOH KLIEN 249");
+    expect(api.getCashout).toHaveBeenLastCalledWith({
+      limit: 200,
+      offset: 200,
+      period: { since: "2026-11-01" },
+    });
+    // rows 195..200 came again: they are kept once
+    expect(screen.getAllByText("CONTOH KLIEN 200")).toHaveLength(1);
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("keeps the old notice, and the button, when the count cannot be read", async () => {
+    api.countCashout.mockRejectedValue(new Error("down"));
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(900, 2) : rows(1, 200)) as never,
+    );
+    await openBook();
+    expect(screen.getByTestId("cashout-cut")).toHaveTextContent(
+      "Showing the newest 200 rows. Older rows may not be listed here",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("CONTOH KLIEN 901");
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("a page that answers after the period changed is dropped", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockResolvedValue(rows(1, 200) as never);
+    await openBook();
+    let late!: (v: never) => void;
+    api.getCashout.mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve as never;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.countCashout.mockResolvedValue(1);
+    api.getCashout.mockResolvedValue([cashoutRow(900, { client_name: "CONTOH KLIEN BARU" })] as never);
+    fireEvent.change(screen.getByLabelText("Period"), { target: { value: "october" } });
+    await screen.findByText("CONTOH KLIEN BARU");
+    late(rows(300, 2) as never);
+    // let the late answer land: a dropped page changes nothing, a kept one would show
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByText("CONTOH KLIEN 300")).toBeNull();
+    expect(screen.queryByText("CONTOH KLIEN 1")).toBeNull();
   });
 });

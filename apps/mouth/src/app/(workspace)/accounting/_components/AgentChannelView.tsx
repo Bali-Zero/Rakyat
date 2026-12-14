@@ -26,6 +26,7 @@ import {
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
 import { TRANSFER_LIST_LIMIT } from "./listLimits";
+import { appendUnique, countOrNull, hasMore, LOAD_MORE } from "./pagedList";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
 const WRAP = "min-w-0 [overflow-wrap:anywhere]";
@@ -121,6 +122,10 @@ export function AgentChannelView({
   const [rows, setRows] = useState<BankTransaction[]>([]);
   // The answer came back full: older set-aside transfers were not sent.
   const [rowsCut, setRowsCut] = useState(false);
+  // How many set-aside transfers the period holds; null when the count could not be read.
+  const [rowsTotal, setRowsTotal] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [rowsStatus, setRowsStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
   );
@@ -135,14 +140,24 @@ export function AgentChannelView({
     const token = ++loadReq.current;
     setRowsStatus("loading");
     try {
-      const res = await accountingApi.getBankTransactions({
-        reconciledStatus: "set_aside",
-        period,
-        limit: TRANSFER_LIST_LIMIT,
-      });
+      const [res, total] = await Promise.all([
+        accountingApi.getBankTransactions({
+          reconciledStatus: "set_aside",
+          period,
+          limit: TRANSFER_LIST_LIMIT,
+        }),
+        countOrNull(() =>
+          accountingApi.countBankTransactions({
+            reconciledStatus: "set_aside",
+            period,
+          }),
+        ),
+      ]);
       if (loadReq.current !== token) return;
       setRows([...res].sort((a, b) => b.id - a.id));
       setRowsCut(res.length >= TRANSFER_LIST_LIMIT);
+      setRowsTotal(total);
+      setMoreFailed(false);
       setRowsStatus("ok");
       setRowsSeen(true);
     } catch (err) {
@@ -155,6 +170,32 @@ export function AgentChannelView({
   useEffect(() => {
     void loadRows();
   }, [loadRows, version]);
+
+  const loadMore = async () => {
+    const token = loadReq.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const next = await accountingApi.getBankTransactions({
+        reconciledStatus: "set_aside",
+        period,
+        limit: TRANSFER_LIST_LIMIT,
+        offset: rows.length,
+      });
+      // a refresh or another period started meanwhile: this page is for a list no longer shown
+      if (loadReq.current !== token) return;
+      setRows((cur) => appendUnique(cur, next).sort((a, b) => b.id - a.id));
+      setRowsCut(next.length >= TRANSFER_LIST_LIMIT);
+      // an empty page ends the list, whatever the count said
+      if (next.length === 0) setRowsTotal(null);
+    } catch (err) {
+      if (loadReq.current !== token) return;
+      setMoreFailed(true);
+      logger.error("accounting set-aside load more failed", {}, err as Error);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const putBack = (id: number) =>
     exclusive(async () => {
@@ -286,10 +327,31 @@ export function AgentChannelView({
             ))}
           </div>
         )}
-        {rowsCut && (
-          <p data-testid="set-aside-cut" className="mt-2 text-sm text-[var(--cc-tx-2)]">
-            {`Showing the newest ${TRANSFER_LIST_LIMIT}. Older transfers set aside may not be listed here.`}
-          </p>
+        {hasMore(rows.length, rowsTotal, rowsCut) && (
+          <div className="mt-2">
+            <p
+              data-testid="set-aside-cut"
+              className="text-sm text-[var(--cc-tx-2)]"
+            >
+              {rowsTotal !== null
+                ? `Showing ${rows.length} of ${rowsTotal} transfers set aside.`
+                : `Showing the newest ${rows.length}. Older transfers set aside may not be listed here.`}
+            </p>
+            {moreFailed && (
+              <p role="alert" className="text-sm text-[var(--state-danger)]">
+                Could not load more. Try again.
+              </p>
+            )}
+            <Button
+              className="mt-1"
+              size="sm"
+              variant="outline"
+              disabled={loadingMore}
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? "Loading…" : LOAD_MORE}
+            </Button>
+          </div>
         )}
       </>
     );

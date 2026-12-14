@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   accountingApi,
@@ -18,6 +18,7 @@ vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getBankTransactions: vi.fn(),
+    countBankTransactions: vi.fn(),
     reopenTransaction: vi.fn(),
   },
 }));
@@ -392,5 +393,107 @@ describe("AgentChannelView, a set-aside list cut at the server limit", () => {
     rerender(<AgentChannelView {...props} version={1} />);
     await screen.findByText("ROW AFTER UNDO");
     expect(screen.queryByTestId("set-aside-cut")).toBeNull();
+  });
+});
+
+describe("AgentChannelView, Load more past the server limit", () => {
+  const rowsFrom = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => aside(from + i, `ROW ${from + i}`));
+  const rowCount = () => screen.getAllByTestId(/^linked-row-/).length;
+
+  it("fetches the next page by offset, appends it once and says N of TOTAL", async () => {
+    api.countBankTransactions.mockResolvedValue(1100);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset ? rowsFrom(1090, 110) : rowsFrom(100, 1000)) as never,
+    );
+    show();
+    expect(await screen.findByTestId("set-aside-cut")).toHaveTextContent(
+      "Showing 1000 of 1100 transfers set aside.",
+    );
+    expect(api.countBankTransactions).toHaveBeenCalledWith({
+      reconciledStatus: "set_aside",
+      period: undefined,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ROW 1199");
+    expect(api.getBankTransactions).toHaveBeenLastCalledWith({
+      reconciledStatus: "set_aside",
+      period: undefined,
+      limit: 1000,
+      offset: 1000,
+    });
+    // ids 1090..1099 were already held: they are kept once
+    expect(rowCount()).toBe(1100);
+    expect(screen.queryByTestId("set-aside-cut")).toBeNull();
+  });
+
+  it("a full answer that is the whole list says nothing once the count is known", async () => {
+    api.countBankTransactions.mockResolvedValue(1000);
+    api.getBankTransactions.mockResolvedValue(rowsFrom(100, 1000) as never);
+    show();
+    await screen.findByTestId("linked-row-100");
+    expect(screen.queryByTestId("set-aside-cut")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("keeps the old notice, and the button, when the count cannot be read", async () => {
+    api.countBankTransactions.mockRejectedValue(new Error("down"));
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset ? rowsFrom(5000, 3) : rowsFrom(100, 1000)) as never,
+    );
+    show();
+    expect(await screen.findByTestId("set-aside-cut")).toHaveTextContent(
+      "Showing the newest 1000. Older transfers set aside may not be listed here.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ROW 5002");
+    expect(screen.queryByTestId("set-aside-cut")).toBeNull();
+  });
+
+  it("a page that fails says so and can be tried again", async () => {
+    api.countBankTransactions.mockResolvedValue(1003);
+    api.getBankTransactions.mockResolvedValueOnce(rowsFrom(100, 1000) as never);
+    show();
+    await screen.findByTestId("set-aside-cut");
+    api.getBankTransactions.mockRejectedValueOnce(new Error("down"));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Could not load more. Try again.")).toBeInTheDocument();
+    api.getBankTransactions.mockResolvedValueOnce(rowsFrom(5000, 3) as never);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ROW 5002");
+  });
+
+  it("a page that answers after the list reloaded is dropped", async () => {
+    api.countBankTransactions.mockResolvedValue(1003);
+    api.getBankTransactions.mockResolvedValueOnce(rowsFrom(100, 1000) as never);
+    const props = {
+      label: "AGENT",
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    await screen.findByTestId("set-aside-cut");
+    let late!: (rows: never) => void;
+    api.getBankTransactions.mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve as never;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.getBankTransactions.mockResolvedValue([aside(7, "ROW AFTER RELOAD")]);
+    api.countBankTransactions.mockResolvedValue(1);
+    rerender(<AgentChannelView {...props} version={1} />);
+    await screen.findByText("ROW AFTER RELOAD");
+    late(rowsFrom(5000, 3) as never);
+    // let the late answer land: a dropped page changes nothing, a kept one would show
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByText("ROW 5000")).toBeNull();
+    expect(rowCount()).toBe(1);
   });
 });
