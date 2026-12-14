@@ -437,3 +437,116 @@ async def test_ordinary_document_alternatives_preserve_topic(q, monkeypatch):
     active, _ = await build(request(FOLLOW, history), FakeOrchestrator(), model())
     late, _ = await cold(FOLLOW, history, monkeypatch)
     assert references(active) and references(late)
+
+
+@pytest.mark.parametrize(
+    "prior,reply",
+    [
+        ("Apa saja dokumen KITAS kerja jarak jauh?", "Untuk KITAS perlu kontrak perusahaan asing."),
+        ("Apa saja dokumen KITAS kerja atau KITAS pensiun?", "Dokumen KITAS dari perusahaan."),
+        ("Dokumen KITAS kerja dengan sponsor pasangan?", "Dokumen KITAS dari perusahaan."),
+        ("Dokumen KITAS kerja?", "KITAS kerja jarak jauh untuk perusahaan luar negeri."),
+        ("Dokumen KITAS kerja?", "KITAS pensiun, bukan dari perusahaan."),
+        ("Quali documenti per il KITAS di lavoro a distanza?", "Il KITAS usa uno sponsor."),
+        (
+            "What documents for a work KITAS?",
+            "A KITAS for a foreign company abroad, working from home.",
+        ),
+    ],
+)
+async def test_local_employer_is_never_assumed_for_other_work_and_family_routes(
+    prior, reply, monkeypatch
+):
+    history = pair(prior, reply)
+    q = "Yang dari perusahaan?"
+    fast, _ = await build(request(q, history), FakeOrchestrator(), model())
+    late, _ = await cold(q, history, monkeypatch)
+    assert not references(fast) and not references(late)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "Which documents do I send to my employer?",
+        "And the documents for my sponsor?",
+        "Quali documenti devo consegnare all'azienda?",
+        "Dokumen apa yang saya serahkan ke perusahaan?",
+        "And what do we provide for the employer?",
+        "Quelli che devo dare allo sponsor?",
+        "What should I give my employer?",
+        "Yang saya siapkan untuk sponsor?",
+        "Quale durata per chi mi assume?",
+        "Devo firmare anche io?",
+        "Patente italiana?",
+    ],
+)
+async def test_model_terms_cannot_manufacture_employer_direction(q):
+    data, _ = await build(request(q, TOPIC), FakeOrchestrator(), model())
+    assert not references(data)
+
+
+@pytest.mark.parametrize(
+    "prior,reply,q",
+    [
+        ("Can a PT PMA own land?", "Depends on title.", "What if all shareholders are foreign?"),
+        ("Sto valutando una PT PMA", "Vediamo.", "Can foreign shareholders buy a villa?"),
+        ("Sto valutando una PT PMA", "Vediamo.", "I soci stranieri sono tassati?"),
+        (
+            "Sto valutando una PT PMA",
+            "Vediamo.",
+            "Apakah pemegang saham asing mendapat izin tinggal?",
+        ),
+        (
+            "Sto valutando una PT PMA",
+            "Vediamo la proprietà di un immobile.",
+            "Anche senza soci locali?",
+        ),
+        (
+            "Sto valutando una PT PMA",
+            "Vediamo.",
+            "What if the foreign shareholders have a property dispute?",
+        ),
+        (
+            "Can I register a PT PMA?",
+            "Consider tax residence first.",
+            "Is a local shareholder needed?",
+        ),
+        ("Una PT PMA può acquistare terreni?", "Vediamo.", "Anche senza soci locali?"),
+        ("Sto valutando una PT PMA", "Vediamo.", "E l'imposta per i soci stranieri?"),
+        (
+            "Can I set up a PT PMA?",
+            "Which activity?",
+            "Can foreign shareholders open bank accounts?",
+        ),
+        ("Sto valutando una PT PMA", "Vediamo.", "Quanto guadagnano i soci stranieri?"),
+    ],
+)
+async def test_shareholder_status_is_not_an_ownership_question(prior, reply, q):
+    plan = {
+        "subject": "PT PMA",
+        "terms": ["foreign", "ownership", "shareholders"],
+        "tools": ["curated"],
+    }
+    client = model(plan)
+    data, _ = await build(request(q, pair(prior, reply)), FakeOrchestrator(), client)
+    assert not references(data)
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        "Come recupero la password del mio NPWP?",
+        "How to get access to my existing NPWP?",
+        "Bagaimana akses NPWP pribadi?",
+    ],
+)
+async def test_tax_account_access_is_not_new_registration(prior):
+    plan = {
+        "subject": "NPWP",
+        "terms": ["online", "personal", "registration"],
+        "tools": ["curated"],
+    }
+    data, _ = await build(
+        request("Posso farlo online?", pair(prior, "NPWP")), FakeOrchestrator(), model(plan)
+    )
+    assert not references(data)

@@ -91,24 +91,69 @@ _NEGATED = re.compile(r"\b(?:non|no|not|tidak|bukan)\b", re.I)
 _WORK = re.compile(r"\b(?:kitas (?:di |per )?(?:lavoro|kerja|work)|(?:work|working) kitas)\b", re.I)
 _DOCS = re.compile(r"\b(?:document[oi]|documents?|paperwork|checklist|dokumen\w*)\b", re.I)
 _PARTY = re.compile(r"\b(?:sponsor|azienda|datore|employer|company|perusahaan|rptka)\b", re.I)
+# Constrain only the extra note. Unknown terms leave the ordinary channel
+# model and all its normal sources in charge. A party named in a question
+# is not necessarily the supplier of the documents or the object of a rule.
 _OTHER_ROUTE = re.compile(
-    r"\b(?:invest\w*|family|famiglia|keluarga|spouse|coniuge|pension\w*|retire\w*|"
-    r"remote|remoto|kitap|pt\s+pma|kbli|npwp|e\d\d[a-z]?)\b",
-    re.I,
-)
-_WORKER_SIDE = re.compile(
-    r"\b(?:employee|worker|dipendente|lavoratore|pekerja|karyawan|"
-    r"for (?:my |the )?(?:employer|company)|untuk perusahaan|fornire per)\b",
+    r"\b(?:invest\w*|family|famili\w*|famiglia\w*|keluarga|spouse|coniuge|pasangan|"
+    r"pension\w*|pensiun\w*|retire\w*|remote\w*|remoto|abroad|overseas|estero|estera|"
+    r"jarak\s+jauh|perusahaan\s+asing|luar\s+negeri|dari\s+rumah|a\s+distanza|da\s+casa|from\s+home|foreign\s+(?:employer|company)|nomad\w*|"
+    r"kitap|pt\s+pma|kbli|npwp|e\d\d[a-z]?)\b",
     re.I,
 )
 _CORPORATE = re.compile(
     r"\b(?:company|business|corporate|aziend\w*|societ\w*|impresa|ditta|badan|perusahaan|pt)\b",
     re.I,
 )
-_NOT_OWNERSHIP = re.compile(
-    r"\b(?:tax\w*|tasse|fisc\w*|land|terreno|tanah|residen\w*|soggiorno|visa|visto|permit|pajak)\b",
+_REGISTRATION = re.compile(
+    r"\b(?:registr\w*|otten\w*|ottengo|richied\w*|aprire|apply|get|new|daftar\w*|mendaftar\w*|buat)\b",
     re.I,
 )
+_TAX_OTHER = re.compile(
+    r"\b(?:password|reset|akses|access\w*|login|deactivat\w*|cancel\w*|chiud\w*|cessazion\w*|"
+    r"hapus\w*|lupa|perubahan|aggiorna\w*|update|residen\w*|SPT)\b",
+    re.I,
+)
+_NOT_OWNERSHIP = re.compile(
+    r"\b(?:tax\w*|tass\w*|impost\w*|fisc\w*|land|terren\w*|tanah|residen\w*|soggiorno|"
+    r"visa\w*|vist[oi]|permit\w*|pajak|izin tinggal|propert\w*|vill[ae]|immobil\w*|"
+    r"real estate|hak pakai|lease\w*|affitt\w*|banc\w*|bank\w*|lavor\w*|work|employment)\b",
+    re.I,
+)
+
+# A closed vocabulary is sufficient for the small subset of stand-alone
+# equity questions. Requiring an ownership signal also excludes empty turns.
+_EQUITY_WORDS = frozenset(
+    (
+        "e si può possiamo posso farlo fare con senza un uno una due altro altra entrambi tutti "
+        "io noi i il gli dei delle al di la le solo anche sono essere serve servono ho bisogno "
+        "è necessario necessari obbligatorio avere al cento 100 straniero stranieri esteri "
+        "socio soci quote capitale locali locale indonesiani indonesiano "
+        "and can may we i do it set up a an the as is are with without need have be both all "
+        "one two another any only if what fully wholly foreign foreigners foreigner local "
+        "indonesian shareholders shareholder owners owner ownership shares owned own partner partners "
+        "apakah bisa boleh saya kami berdua perlu harus ada semua hanya dengan tanpa atau dua satu "
+        "pemegang saham mitra lokal asing orang wna indonesia"
+    ).split()
+)
+_EQUITY_SIGNAL = re.compile(
+    r"\b(?:soc[io]|quote|capitale|shareholders?|shares|ownership|owners?|owned|partners?|saham|mitra)\b",
+    re.I,
+)
+_REGISTRATION_WORDS = frozenset(
+    (
+        "e si può posso potrei possiamo farlo fare richiederlo registrarmi registrarsi la "
+        "domanda richiesta registrazione online via internet da casa tutto anche "
+        "and can i we do that this it apply register online via internet from home myself "
+        "is registration available for me personally "
+        "dan apakah bisa saya daftar mendaftar secara online daring sendiri dari rumah"
+    ).split()
+)
+
+
+def _limited(text: str, vocabulary: frozenset[str]) -> bool:
+    words = set(re.findall(r"\w+", text.casefold()))
+    return bool(words) and words <= vocabulary
 
 
 def _work_context(prior: str, reply: str) -> bool:
@@ -151,8 +196,7 @@ def selected(
             and keys & {"documents", "requirements"}
             and (subject == "RPTKA" or _WORK.search(prior))
             and _work_context(prior, reply)
-            and not _WORKER_SIDE.search(current)
-            and not _OTHER_ROUTE.search(current)
+            and _from_employer(current)
         ):
             return _note(_EMPLOYER)
     if subject == "NPWP":
@@ -173,6 +217,9 @@ def selected(
             and "online" in keys
             and keys & {"personal", "individual"}
             and keys & {"registration", "application"}
+            and _REGISTRATION.search(prior)
+            and not any(_TAX_OTHER.search(t) for t in (prior, current))
+            and _limited(current, _REGISTRATION_WORDS)
             and not any(_CORPORATE.search(t) for t in (prior, current, reply))
         ):
             return _note(_INDIVIDUAL)
@@ -194,30 +241,34 @@ def selected(
             }
             and "foreign" in keys
             and keys & {"ownership", "shareholders"}
-            and not _NOT_OWNERSHIP.search(current)
+            and _EQUITY_SIGNAL.search(current)
+            and _limited(current, _EQUITY_WORDS)
+            and not any(_NOT_OWNERSHIP.search(t) for t in (prior, reply, current))
         ):
             return _note(_OWNERSHIP)
     return None
 
 
-# On timeout only an explicit reference to the source of the documents
-# is sufficient. A recipient of paperwork may be the opposite party.
+# On both paths require the employer as source, never merely a recipient.
 _ACTOR_FRAGMENT = re.compile(
     r"(?:(?:e )?(?:quell[ie]|i documenti|le carte) "
     r"(?:(?:che )?(?:deve |dovrebbe )?(?:procurarsi|preparare|raccogliere|fornire) )?"
     r"(?:(?:del |dello |il |lo |la |l['’]|dell['’])?(?:sponsor|datore di lavoro|azienda)|chi mi assume)"
-    r"|(?:and )?(?:those|the ones|the documents) (?:from |by )(?:the |my )?(?:employer|sponsor|company)"
+    r"|(?:and )?(?:those|the ones|the documents) (?:from |by )(?:the |my )?(?:employer|sponsor|company)(?: sponsoring me)?"
     r"|(?:dan )?(?:yang|dokumen) (?:dari |harus disiapkan (?:oleh )?)(?:perusahaan|sponsor)(?: apa saja)?)",
     re.I,
 )
+
+
+def _from_employer(text: str) -> bool:
+    return bool(_ACTOR_FRAGMENT.fullmatch(" ".join(text.split()).rstrip("?! .")))
 
 
 def on_deadline(inputs: dict[str, Any], reply: str) -> dict[str, Any] | None:
     """No extra I/O, no guess from an old topic, no assistant text as evidence."""
     if set(inputs["subjects"]) != {"KITAS"}:
         return None
-    fragment = " ".join(inputs["latest"].split()).rstrip("?! .")
-    if not _ACTOR_FRAGMENT.fullmatch(fragment):
+    if not _from_employer(inputs["latest"]):
         return None
     prior = inputs["dialogue"][-2][1]
     if (
