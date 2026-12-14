@@ -326,7 +326,16 @@ async def get_dashboard_summary(
                 ),
                 DEFAULT_PRACTICE_STATS,
             ),
-            _with_timeout(get_interactions_stats(user_id, db_pool), DEFAULT_INTERACTION_STATS),
+            _with_timeout(
+                get_interactions_stats(
+                    team_member=None,
+                    current_user=current_user,
+                    db_pool=db_pool,
+                    user_id=None,
+                    pool=None,
+                ),
+                DEFAULT_INTERACTION_STATS,
+            ),
             _with_timeout(
                 list_practices(
                     status="in_progress",
@@ -338,10 +347,17 @@ async def get_dashboard_summary(
             ),
             _with_timeout(
                 list_interactions(
+                    client_id=None,
+                    practice_id=None,
+                    team_member=None,
                     interaction_type="whatsapp",
+                    sentiment=None,
                     limit=5,
-                    user_id=user_id,
-                    pool=db_pool,
+                    offset=0,
+                    current_user=current_user,
+                    db_pool=db_pool,
+                    user_id=None,
+                    pool=None,
                 ),
                 [],
             ),

@@ -265,7 +265,7 @@ def parse_claim_ledger_text(text: str, *, source_name: str) -> dict[str, ClaimRe
             # not by construction — so duplicate detection is now
             # unconditional, not source_file-gated.
             prior = records[claim_id]
-            if prior.state != state:
+            if prior.state != state or prior.product_states != product_states:
                 raise ClaimLedgerError(
                     f"claim {claim_id!r} is declared with state "
                     f"{prior.state!r} ({prior.source_file!r}) and state "
@@ -303,7 +303,10 @@ def load_claim_ledgers(paths: list[Path]) -> dict[str, ClaimRecord]:
         text = path.read_text(encoding="utf-8")
         records = parse_claim_ledger_text(text, source_name=str(path))
         for claim_id, record in records.items():
-            if claim_id in merged and merged[claim_id].state != record.state:
+            if claim_id in merged and (
+                merged[claim_id].state != record.state
+                or merged[claim_id].product_states != record.product_states
+            ):
                 raise ClaimLedgerError(
                     f"claim {claim_id!r} is declared with state "
                     f"{merged[claim_id].state!r} in {merged[claim_id].source_file!r} "

@@ -88,27 +88,31 @@ def verified_at_from_ledger(ledger_path: Path, record_ids: set[str] | frozenset[
 
     Raises if any of ``record_ids`` has no ledger entry (nothing was written
     for it -- a fold must never attest a source that was not read), or if the
-    ledger carries two entries for the same record with DIFFERENT ``read_at``
-    values (ambiguous evidence must never be silently resolved by picking one).
+    ledger carries two entries for the same record at DIFFERENT instants
+    (ambiguous evidence must never be silently resolved by picking one).
+    Two string spellings of the same instant (e.g. ``Z`` vs ``+00:00``)
+    are the same instant, not a conflict.
     """
+    if not record_ids:
+        raise ValueError("record_ids must not be empty: nothing to attest")
     entries = read_entries(ledger_path)
-    stamps_by_record: dict[str, set[str]] = {}
+    stamps_by_record: dict[str, set[datetime]] = {}
     for entry in entries:
-        stamps_by_record.setdefault(entry.source_record_id, set()).add(entry.read_at)
+        stamps_by_record.setdefault(entry.source_record_id, set()).add(
+            _parse_instant(entry.read_at)
+        )
 
     missing = sorted(set(record_ids) - stamps_by_record.keys())
     if missing:
         raise ValueError(f"no ledger entry for source record(s): {missing}")
 
     ambiguous = {
-        rid: sorted(stamps)
+        rid: [stamp.strftime("%Y-%m-%dT%H:%M:%SZ") for stamp in sorted(stamps)]
         for rid, stamps in stamps_by_record.items()
         if rid in record_ids and len(stamps) > 1
     }
     if ambiguous:
         raise ValueError(f"conflicting read_at values for source record(s): {ambiguous}")
 
-    earliest = min(
-        _parse_instant(next(iter(stamps_by_record[rid]))) for rid in record_ids
-    )
+    earliest = min(next(iter(stamps_by_record[rid])) for rid in record_ids)
     return earliest.strftime("%Y-%m-%dT%H:%M:%SZ")
