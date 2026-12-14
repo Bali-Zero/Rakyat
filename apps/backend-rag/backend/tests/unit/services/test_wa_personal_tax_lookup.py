@@ -66,6 +66,7 @@ async def test_specialist_lookup_preserves_original_wire_and_uses_no_extra_plann
     assert data["pricing_block"] is None
     client.chat_async.assert_not_awaited()
     assert "Never ask for its value" in data["persona_digest"]
+    assert "Omit descriptive titles" in data["persona_digest"]
 
 
 @pytest.mark.parametrize(
@@ -156,15 +157,20 @@ async def test_registration_guidance_is_scoped_and_optional(monkeypatch):
 
     enabled = await package(ONLINE)
     assert "Never ask for its value" in enabled
+    assert "Omit descriptive titles" in enabled
+    assert "exact regulation type, number and year" in enabled
+    assert "article only if supported" in enabled
     for other in [
         await package(ONLINE, None),
         await package(ONLINE, dlp=False),
         await package("PT PMA"),
     ]:
         assert "Never ask for its value" not in other
+        assert "Omit descriptive titles" not in other
     monkeypatch.setenv("WA_ACTION_GUIDANCE", "false")
     original = await package(ONLINE)
     assert "Never ask for its value" not in original and enabled.startswith(original)
+    assert "Omit descriptive titles" not in original
 
 
 @pytest.mark.parametrize(
