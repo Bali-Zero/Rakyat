@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Banknote,
@@ -8,13 +8,16 @@ import {
   CheckCircle,
   ChevronRight,
   CreditCard,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import * as hrApi from "@/lib/api/hr/hr";
+import { ApiError } from "@/lib/api/error-handler";
 import { workDayOf } from "@/lib/format/work-day";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
 import type { BonusRun, PayrollPeriod, Payslip } from "@/types/hr";
 import { BonusRuns } from "./_components/bonus-runs";
+import { periodQuestion } from "./_components/period-question";
 import { Money } from "@balizero/core";
 
 /** Dashboard panel recipe — mirrors the day/dark-aware Kita surfaces. */
@@ -71,6 +74,10 @@ export default function PayrollPage() {
   // invites a calculation, and nothing is known of the month it would be for.
   const [loadFailed, setLoadFailed] = useState(false);
   const [calculating, setCalculating] = useState(false);
+  // One period action at a time. The ref refuses a second click that arrives
+  // before the disabled buttons are rendered.
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [, renderAgain] = useState(0);
 
   const loadBonusRuns = useCallback(async () => {
@@ -105,7 +112,53 @@ export default function PayrollPage() {
     void load();
   }, [loaded, load]);
 
-  const handleCalculate = async () => {
+  const runAlone = async (action: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
+  const rereadPeriods = async () => {
+    try {
+      const data = await hrApi.listPayrollPeriods();
+      setPeriods(data.periods || []);
+    } catch {
+      setLoadFailed(true);
+    }
+  };
+
+  const calculate = (month: number, year: number) =>
+    runAlone(async () => {
+      setCalculating(true);
+      try {
+        try {
+          await hrApi.calculatePayroll(month, year);
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to calculate payroll",
+          );
+          // 409: the period was closed elsewhere, so the list is out of date.
+          if (err instanceof ApiError && err.status === 409) {
+            await rereadPeriods();
+          }
+          return;
+        }
+        // Calculated. Reading the list again is another request: if it fails,
+        // that is a list that could not be read, not a calculation that failed.
+        toast.success("Payroll calculated");
+        await rereadPeriods();
+      } finally {
+        setCalculating(false);
+      }
+    });
+
+  const handleCalculate = () => {
     // The month is read again at the click, and so is its lock: a page left
     // open across the turn of the month in Bali still shows the button of
     // the month it was rendered in. A locked month is not sent; the page
@@ -115,54 +168,48 @@ export default function PayrollPage() {
       renderAgain((n) => n + 1);
       return;
     }
-    setCalculating(true);
-    try {
-      await hrApi.calculatePayroll(month, year);
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to calculate payroll",
-      );
-      setCalculating(false);
-      return;
-    }
-    // Calculated. Reading the list again is another request: if it fails,
-    // that is a list that could not be read, not a calculation that failed.
-    toast.success("Payroll calculated");
-    try {
-      const data = await hrApi.listPayrollPeriods();
-      setPeriods(data.periods || []);
-    } catch {
-      setLoadFailed(true);
-    } finally {
-      setCalculating(false);
-    }
+    void calculate(month, year);
   };
 
-  const handleApprove = async (id: number) => {
-    try {
-      await hrApi.approvePayroll(id);
-      setPeriods((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, status: "approved" } : p)),
-      );
-      toast.success("Payroll approved");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to approve payroll",
-      );
-    }
-  };
+  /** Asks, sends, and shows the status the server answers with. */
+  const movePeriod = (
+    period: PayrollPeriod,
+    action: "approve" | "pay",
+    send: typeof hrApi.approvePayroll,
+    done: string,
+    failed: string,
+  ) =>
+    runAlone(async () => {
+      if (!window.confirm(periodQuestion(action, period))) return;
+      try {
+        const { period: saved } = await send(period.id);
+        setPeriods((prev) =>
+          prev.map((p) => (p.id === period.id ? { ...p, ...saved } : p)),
+        );
+        toast.success(done);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : failed);
+        await rereadPeriods();
+      }
+    });
 
-  const handleMarkPaid = async (id: number) => {
-    try {
-      await hrApi.markPayrollPaid(id);
-      setPeriods((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, status: "paid" } : p)),
-      );
-      toast.success("Payroll marked as paid");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
-    }
-  };
+  const handleApprove = (period: PayrollPeriod) =>
+    movePeriod(
+      period,
+      "approve",
+      hrApi.approvePayroll,
+      "Payroll approved",
+      "Failed to approve payroll",
+    );
+
+  const handleMarkPaid = (period: PayrollPeriod) =>
+    movePeriod(
+      period,
+      "pay",
+      hrApi.markPayrollPaid,
+      "Payroll marked as paid",
+      "Failed",
+    );
 
   if (loading) {
     return (
@@ -217,7 +264,7 @@ export default function PayrollPage() {
             <div className="flex flex-col items-end gap-1">
               <button
                 onClick={handleCalculate}
-                disabled={calculating || closedAs !== null}
+                disabled={busy || closedAs !== null}
                 aria-describedby={closedAs ? "payroll-month-closed" : undefined}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--bz-accent)]/10 text-[var(--bz-accent)] hover:bg-[var(--bz-accent)]/20 text-sm transition-colors disabled:opacity-50"
               >
@@ -272,18 +319,35 @@ export default function PayrollPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   {canRunPayroll && period.status === "calculated" && (
-                    <button
-                      onClick={() => handleApprove(period.id)}
-                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-warning)]/10 text-[var(--state-warning)] hover:bg-[var(--state-warning)]/20 text-sm"
-                    >
-                      <CheckCircle size={14} />
-                      Approve
-                    </button>
+                    <>
+                      <button
+                        onClick={() =>
+                          void calculate(
+                            period.payroll_month,
+                            period.payroll_year,
+                          )
+                        }
+                        disabled={busy}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bz-accent)]/10 text-[var(--bz-accent)] hover:bg-[var(--bz-accent)]/20 text-sm disabled:opacity-50"
+                      >
+                        <RefreshCw size={14} />
+                        Recalculate
+                      </button>
+                      <button
+                        onClick={() => void handleApprove(period)}
+                        disabled={busy}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-warning)]/10 text-[var(--state-warning)] hover:bg-[var(--state-warning)]/20 text-sm disabled:opacity-50"
+                      >
+                        <CheckCircle size={14} />
+                        Approve
+                      </button>
+                    </>
                   )}
                   {canRunPayroll && period.status === "approved" && (
                     <button
-                      onClick={() => handleMarkPaid(period.id)}
-                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-success)]/10 text-[var(--state-success)] hover:bg-[var(--state-success)]/20 text-sm"
+                      onClick={() => void handleMarkPaid(period)}
+                      disabled={busy}
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-success)]/10 text-[var(--state-success)] hover:bg-[var(--state-success)]/20 text-sm disabled:opacity-50"
                     >
                       <CreditCard size={14} />
                       Mark Paid
