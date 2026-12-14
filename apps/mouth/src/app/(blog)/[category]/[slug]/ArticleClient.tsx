@@ -39,6 +39,10 @@ import {
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { cn } from "@/lib/utils";
 import { formatArticleDate } from "@/lib/blog/format-article-date";
+import {
+  sanitizeArticleAuthor,
+  sanitizeArticleMarkdown,
+} from "@/lib/blog/sanitize-article";
 import type { Article, ArticleListItem } from "@/lib/blog/types";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
@@ -299,12 +303,17 @@ export function ArticleClient({
             {article.aiGenerated && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-[color-mix(in_srgb,var(--accent-funnel,#3a6dff)_20%,transparent)] text-[var(--accent-funnel-text,#5c8aff)]">
                 <Sparkles className="w-3 h-3" />
-                AI Generated
+                Drafted with Zantara Research
               </span>
             )}
+            <span className="text-xs text-[var(--r19-muted)]">
+              {`Last verified: ${formatArticleDate(
+                article.updatedAt || article.publishedAt || article.createdAt,
+              )}`}
+            </span>
             {article.reviewedBy && (
               <span className="text-xs text-[var(--r19-muted)]">
-                Verified by {article.reviewedBy}
+                {`Reviewed by ${article.reviewedBy}`}
               </span>
             )}
           </div>
@@ -330,27 +339,32 @@ export function ArticleClient({
           {/* Meta */}
           <div className="flex flex-wrap items-center gap-6 text-sm text-[var(--r19-muted)] mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-200">
             {/* Author */}
-            <div className="flex items-center gap-3">
-              {article.author.avatar ? (
-                <Image
-                  src={article.author.avatar}
-                  alt={article.author.name}
-                  width={40}
-                  height={40}
-                  className="rounded-full"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-full bg-[var(--r19-wash)] flex items-center justify-center">
-                  <User className="w-5 h-5" />
+            {(() => {
+              const displayAuthor = sanitizeArticleAuthor(article.author);
+              return (
+                <div className="flex items-center gap-3">
+                  {displayAuthor.avatar ? (
+                    <Image
+                      src={displayAuthor.avatar}
+                      alt={displayAuthor.name}
+                      width={40}
+                      height={40}
+                      className="rounded-full"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-[var(--r19-wash)] flex items-center justify-center">
+                      <User className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-[var(--r19-ink)] font-medium">
+                      {displayAuthor.name}
+                    </p>
+                    <p className="text-xs">{displayAuthor.role}</p>
+                  </div>
                 </div>
-              )}
-              <div>
-                <p className="text-[var(--r19-ink)] font-medium">
-                  {article.author.name}
-                </p>
-                <p className="text-xs">{article.author.role}</p>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Stats */}
             <div className="flex items-center gap-4">
@@ -509,7 +523,7 @@ export function ArticleClient({
                       hr: () => <hr className="my-8 border-white/10" />,
                     }}
                   >
-                    {stripJsxComponents(article.content)}
+                    {sanitizeArticleMarkdown(stripJsxComponents(article.content))}
                   </ReactMarkdown>
                 )}
               </div>
@@ -540,36 +554,41 @@ export function ArticleClient({
               )}
 
               {/* Author card */}
-              <div className="mt-12 p-6 rounded-[8px] bg-[var(--r19-surface)] border border-[var(--r19-line)]">
-                <div className="flex items-start gap-4">
-                  {article.author.avatar ? (
-                    <Image
-                      src={article.author.avatar}
-                      alt={article.author.name}
-                      width={64}
-                      height={64}
-                      className="rounded-full"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-full bg-[var(--r19-wash)] flex items-center justify-center">
-                      <User className="w-8 h-8" />
+              {(() => {
+                const displayAuthor = sanitizeArticleAuthor(article.author);
+                return (
+                  <div className="mt-12 p-6 rounded-[8px] bg-[var(--r19-surface)] border border-[var(--r19-line)]">
+                    <div className="flex items-start gap-4">
+                      {displayAuthor?.avatar ? (
+                        <Image
+                          src={displayAuthor.avatar}
+                          alt={displayAuthor.name}
+                          width={64}
+                          height={64}
+                          className="rounded-full"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-full bg-[var(--r19-wash)] flex items-center justify-center">
+                          <User className="w-8 h-8" />
+                        </div>
+                      )}
+                      <div>
+                        <p className="font-medium text-[var(--r19-ink)]">
+                          {displayAuthor?.name}
+                        </p>
+                        <p className="text-sm text-[var(--r19-muted)] mb-2">
+                          {displayAuthor?.role}
+                        </p>
+                        {displayAuthor?.bio && (
+                          <p className="text-sm text-[var(--r19-muted)]">
+                            {displayAuthor.bio}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  )}
-                  <div>
-                    <p className="font-medium text-[var(--r19-ink)]">
-                      {article.author.name}
-                    </p>
-                    <p className="text-sm text-[var(--r19-muted)] mb-2">
-                      {article.author.role}
-                    </p>
-                    {article.author.bio && (
-                      <p className="text-sm text-[var(--r19-muted)]">
-                        {article.author.bio}
-                      </p>
-                    )}
                   </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* WhatsApp consultation CTA — tracked lead handoff */}
               <div className="mt-12 p-6 rounded-[8px] bg-[var(--r19-surface)] border border-[var(--r19-line)]">
