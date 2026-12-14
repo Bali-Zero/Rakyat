@@ -132,6 +132,7 @@ async def calculate_scenario_pricing(
         from backend.services.pricing.dynamic_pricing_service import (
             DynamicPricingService,
             PricingDataUnavailable,
+            ScenarioNotPriceable,
         )
     except ImportError as e:
         logger.error("DynamicPricingService import failed: %s", e)
@@ -181,6 +182,11 @@ async def calculate_scenario_pricing(
 
     except HTTPException:
         raise
+    except ScenarioNotPriceable:
+        logger.warning("Dynamic pricing: no official price-list entry for scenario request")
+        raise HTTPException(
+            status_code=422, detail="No official price-list entry covers this scenario."
+        )
     except PricingDataUnavailable:
         logger.warning("Dynamic pricing data unavailable for scenario request")
         raise HTTPException(status_code=503, detail="Pricing data temporarily unavailable")
