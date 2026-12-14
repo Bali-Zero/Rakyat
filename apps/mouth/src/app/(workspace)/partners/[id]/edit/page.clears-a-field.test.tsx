@@ -144,8 +144,6 @@ describe("EditPartnerPage", () => {
         "bank_account_number",
         "bank_name",
         "company_name",
-        "default_commission_type",
-        "default_commission_value",
         "full_name",
         "npwp",
         "phone",
@@ -153,6 +151,10 @@ describe("EditPartnerPage", () => {
         "work_role",
       ].sort(),
     );
+    // An untouched commission is not rewritten: the backend treats a missing
+    // field as unchanged (routers/partners.py update_partner, exclude_unset).
+    expect(body).not.toHaveProperty("default_commission_type");
+    expect(body).not.toHaveProperty("default_commission_value");
   });
 
   it("shows no control for what the partner record cannot hold", async () => {

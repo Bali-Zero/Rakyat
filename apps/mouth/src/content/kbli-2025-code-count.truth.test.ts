@@ -123,3 +123,36 @@ describe("great-transition does not call the lower five-digit count an increase"
     },
   );
 });
+
+// beginners-guide, migration-guide and oss-fiktif-positif once stated the
+// total as 1,562 (and "over 1,562"); the dataset holds 1,559, so every locale
+// says about 1,560.
+const stale1562 = new RegExp(`(?<![\\d.,])${num("1562")}(?![\\d])`);
+describe("beginners-guide, migration-guide and oss-fiktif-positif state about 1,560, never 1,562", () => {
+  it.each([
+    "organizes 1,562 business activities",
+    "1.562 codici",
+    "1 562 codes",
+    "1562 пятизначных",
+  ])("rejects: %s", (sample) => expect(stale1562.test(sample)).toBe(true));
+  it.each(["about 1,560 codes", "11,562,000", "15,620"])("spares: %s", (sample) =>
+    expect(stale1562.test(sample)).toBe(false),
+  );
+  // the migration guide's own approximation words are roughly / примерно
+  const approx = new RegExp(
+    `(?:about|roughly|sekitar|circa|environ|около|примерно)\\s+\\**${num("1560")}(?![\\d])`,
+    "iu",
+  );
+  const slugs = [
+    "beginners-guide-kbli-2025",
+    "kbli-2020-to-2025-migration-guide",
+    "oss-kbli-2025-fiktif-positif",
+  ];
+  for (const slug of slugs) {
+    it.each(locales)(`${slug}%s has no 1,562 and says about 1,560`, (locale) => {
+      const raw = read(slug, locale);
+      expect(raw).not.toMatch(stale1562);
+      expect(raw).toMatch(approx);
+    });
+  }
+});

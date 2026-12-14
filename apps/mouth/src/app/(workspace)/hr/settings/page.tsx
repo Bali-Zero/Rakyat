@@ -34,6 +34,10 @@ const INPUT_STYLE: React.CSSProperties = {
 const tint = (tone: string, pct: number) =>
   `color-mix(in srgb, ${tone} ${pct}%, transparent)`;
 
+// "500.000" parses as 500: take plain digits only, never a separator or exponent.
+const DIGITS_ONLY = /^\d+$/;
+const AMOUNT_HINT = "Enter digits only, no dots or commas (whole rupiah).";
+
 /** Keep what an upsert would otherwise blank (dates, notes) when one field changes. */
 function payloadOf(
   rate: BonusRate,
@@ -54,10 +58,14 @@ export default function HRSettingsPage() {
   const [rates, setRates] = useState<BonusRate[]>([]);
   const [types, setTypes] = useState<BonusPracticeType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [ratesError, setRatesError] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editAmount, setEditAmount] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const [newCode, setNewCode] = useState("");
   const [newAmount, setNewAmount] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const [onlyGroup, setOnlyGroup] = useState<PracticeGroupId | null>(null);
   const [showNew, setShowNew] = useState(false);
 
@@ -69,6 +77,7 @@ export default function HRSettingsPage() {
     ]).then(([r, t]) => {
       if (!alive) return;
       if (r.status === "fulfilled") setRates(r.value.rates || []);
+      else setRatesError(true);
       if (t.status === "fulfilled") setTypes(t.value.practice_types || []);
       setLoading(false);
     });
@@ -76,6 +85,19 @@ export default function HRSettingsPage() {
       alive = false;
     };
   }, []);
+
+  const retryRates = async () => {
+    setRetrying(true);
+    try {
+      const data = await hrApi.listBonusRates();
+      setRates(data.rates || []);
+      setRatesError(false);
+    } catch {
+      setRatesError(true);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   const rateCodes = useMemo(
     () => new Set(rates.map((r) => r.practice_type_code)),
@@ -110,6 +132,7 @@ export default function HRSettingsPage() {
   const openAdd = (group: PracticeGroupId | null) => {
     setOnlyGroup(group);
     setNewCode("");
+    setCreateError(null);
     setShowNew(true);
   };
 
@@ -134,10 +157,19 @@ export default function HRSettingsPage() {
   };
 
   const handleSaveAmount = async (rate: BonusRate) => {
-    const amount = Number(editAmount);
-    if (!Number.isFinite(amount) || amount < 0) return;
+    const trimmed = editAmount.trim();
+    if (!trimmed) {
+      setEditError("Enter an amount — an empty field is not saved as 0.");
+      return;
+    }
+    const amount = Number(trimmed);
+    if (!DIGITS_ONLY.test(trimmed) || !Number.isSafeInteger(amount)) {
+      setEditError(AMOUNT_HINT);
+      return;
+    }
     if (await save(rate, { amount_idr: amount })) {
       setEditingId(null);
+      setEditError(null);
       toast.success("Rate saved");
     }
   };
@@ -149,8 +181,31 @@ export default function HRSettingsPage() {
   };
 
   const handleCreate = async () => {
-    const amount = Number(newAmount);
-    if (!newCode || !newAmount || !Number.isFinite(amount) || amount < 0) {
+    const trimmed = newAmount.trim();
+    if (!newCode || !trimmed) return;
+    const amount = Number(trimmed);
+    if (!DIGITS_ONLY.test(trimmed) || !Number.isSafeInteger(amount)) {
+      setCreateError(AMOUNT_HINT);
+      return;
+    }
+    // Create is an upsert on the backend (ON CONFLICT practice_type_code), so it
+    // would silently replace a live rate — dates, notes and active flag included.
+    // Re-read the rates now and refuse a code that already has one: that row is
+    // edited with the pencil, never recreated.
+    let fresh: BonusRate[];
+    try {
+      fresh = (await hrApi.listBonusRates()).rates || [];
+    } catch {
+      setCreateError(
+        "The current rates could not be re-read — nothing was created. Try again.",
+      );
+      return;
+    }
+    setRates(fresh);
+    if (fresh.some((r) => r.practice_type_code === newCode)) {
+      setCreateError(
+        "A rate for this service already exists — edit that row instead of creating a new one.",
+      );
       return;
     }
     try {
@@ -165,6 +220,7 @@ export default function HRSettingsPage() {
       ]);
       setNewCode("");
       setNewAmount("");
+      setCreateError(null);
       setShowNew(false);
       setOnlyGroup(null);
       toast.success("Rate created");
@@ -183,6 +239,38 @@ export default function HRSettingsPage() {
           {[...Array(5)].map((_, i) => (
             <div key={i} className="h-12 border rounded-lg" style={PANEL} />
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (ratesError) {
+    return (
+      <div className="space-y-6">
+        <EditorialSettings />
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--bz-text-1)]">
+            Bonus Rate Configuration
+          </h1>
+        </div>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-5"
+          style={PANEL}
+        >
+          <p className="max-w-prose text-sm text-[var(--bz-text-1)]">
+            The current bonus rates could not be loaded, so nothing is shown:
+            creating or editing from an empty list could overwrite a live rate.
+            Retry before making any change.
+          </p>
+          <button
+            type="button"
+            onClick={retryRates}
+            disabled={retrying}
+            className="rounded-full bg-[var(--bz-accent)] px-4 py-2 text-sm font-semibold text-[var(--bz-on-warm)] disabled:opacity-40"
+          >
+            {retrying ? "Retrying…" : "Retry"}
+          </button>
         </div>
       </div>
     );
@@ -231,7 +319,10 @@ export default function HRSettingsPage() {
                 ariaLabel="Service for the new rate"
                 types={pickable}
                 value={newCode}
-                onChange={setNewCode}
+                onChange={(code) => {
+                  setNewCode(code);
+                  setCreateError(null);
+                }}
                 disabledCodes={rateCodes}
                 placeholder={
                   onlyGroup === "tax"
@@ -258,8 +349,8 @@ export default function HRSettingsPage() {
               </label>
               <input
                 id="new-rate-amount"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
                 value={newAmount}
                 onChange={(e) => setNewAmount(e.target.value)}
                 placeholder="500000"
@@ -276,6 +367,11 @@ export default function HRSettingsPage() {
               Create
             </button>
           </div>
+          {createError && (
+            <p role="alert" className="mt-3 text-sm text-[var(--bz-text-1)]">
+              {createError}
+            </p>
+          )}
         </div>
       )}
 
@@ -371,36 +467,52 @@ export default function HRSettingsPage() {
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         {editingId === rate.id ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              aria-label="New amount"
-                              value={editAmount}
-                              onChange={(e) => setEditAmount(e.target.value)}
-                              className="w-28 rounded-lg border px-2 py-1 text-sm text-[var(--bz-text-1)]"
-                              style={INPUT_STYLE}
-                            />
-                            <button
-                              type="button"
-                              aria-label="Save amount"
-                              onClick={() => handleSaveAmount(rate)}
-                              className="rounded-full p-1.5"
-                              style={{
-                                color: "var(--state-success)",
-                                background: tint("var(--state-success)", 14),
-                              }}
-                            >
-                              <Check size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Cancel edit"
-                              onClick={() => setEditingId(null)}
-                              className="rounded-full p-1.5 text-[var(--bz-text-2)]"
-                            >
-                              <X size={14} />
-                            </button>
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                aria-label="New amount"
+                                value={editAmount}
+                                onChange={(e) => {
+                                  setEditAmount(e.target.value);
+                                  setEditError(null);
+                                }}
+                                className="w-28 rounded-lg border px-2 py-1 text-sm text-[var(--bz-text-1)]"
+                                style={INPUT_STYLE}
+                              />
+                              <button
+                                type="button"
+                                aria-label="Save amount"
+                                onClick={() => handleSaveAmount(rate)}
+                                className="rounded-full p-1.5"
+                                style={{
+                                  color: "var(--state-success)",
+                                  background: tint("var(--state-success)", 14),
+                                }}
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel edit"
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setEditError(null);
+                                }}
+                                className="rounded-full p-1.5 text-[var(--bz-text-2)]"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                            {editError && (
+                              <p
+                                role="alert"
+                                className="max-w-44 text-xs text-[var(--bz-text-1)]"
+                              >
+                                {editError}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <button
@@ -409,6 +521,7 @@ export default function HRSettingsPage() {
                             onClick={() => {
                               setEditingId(rate.id);
                               setEditAmount(String(rate.amount_idr));
+                              setEditError(null);
                             }}
                             className="group flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold"
                             style={{ background: tint(tone, 14), color: tone }}

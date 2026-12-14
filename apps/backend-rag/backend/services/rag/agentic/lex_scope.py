@@ -188,9 +188,9 @@ async def fetch(question: str, limit: int) -> tuple[list[dict], str]:
         from backend.services.rag import lex_served
 
         try:
-            async with asyncio.timeout(SERVE_TIMEOUT_SECONDS):
+            async with asyncio.timeout(SERVE_TIMEOUT_SECONDS) as budget:
                 hits = await lex_served.served_search(
-                    question, limit, on=date.today(), cfg=settings
+                    question, limit, on=date.today(), cfg=settings, deadline=budget.when()
                 )
         except lex_served.LexBusy:
             return [], "busy"

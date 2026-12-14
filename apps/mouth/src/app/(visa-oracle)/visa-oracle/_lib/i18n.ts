@@ -1067,6 +1067,9 @@ const en = {
   "outcome.timeline_pending":
     "Bali Zero has no confirmed processing time for this visa yet. A Bali Zero advisor can confirm the calendar for your case before you book travel.",
   "outcome.path_counter": "Path {{index}} of {{total}}",
+  "outcome.jump_to": "Go to {{code}}",
+  "outcome.back_to_paths": "Back to visa options",
+  "outcome.checked": "{{code}} documents checked: {{done}} of {{total}}",
   "outcome.checked_on": "Checked on {{date}} against the sources above.",
   "outcome.checked_on_plain": "Checked on {{date}}.",
   "outcome.price_label": "All-inclusive price",
@@ -2305,6 +2308,9 @@ const id: Record<Keys, string> = {
   "outcome.timeline_pending":
     "Bali Zero belum memiliki kepastian lama proses untuk visa ini. Konsultan Bali Zero dapat mengonfirmasi jadwal untuk kasus Anda sebelum Anda memesan perjalanan.",
   "outcome.path_counter": "Jalur {{index}} dari {{total}}",
+  "outcome.jump_to": "Lihat {{code}}",
+  "outcome.back_to_paths": "Kembali ke pilihan visa",
+  "outcome.checked": "Dokumen {{code}} yang ditandai: {{done}} dari {{total}}",
   "outcome.checked_on": "Diperiksa pada {{date}} berdasarkan sumber di atas.",
   "outcome.checked_on_plain": "Diperiksa pada {{date}}.",
   "outcome.price_label": "Harga all-inclusive",

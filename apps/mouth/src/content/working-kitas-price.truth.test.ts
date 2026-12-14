@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // services.kitas_permits "Working KITAS (Altus/Onshore)" = "36.500.000 IDR" (offshore
 // 34.500.000, extend 31.500.000). Six guides still quoted the onshore Working
 // KITAS at IDR 36,000,000 (or the shorthand "36M" / "36 juta" / "36 milioni"),
-// 500,000 below the list. The article follows the list; the list is not edited.
+// 500,000 below the list. The conversion guide (E23 <-> E25B onshore) joins them. The article follows the list; the list is not edited.
 const contentRoot = path.join(process.cwd(), "src/content/articles");
 const locales = ["", ".id", ".it", ".fr", ".ru"];
 const slugs = [
@@ -16,6 +16,7 @@ const slugs = [
   "immigration/e23-employee-kitas-guide",
   "immigration/e31b-spouse-dependent-kitas-guide",
   "immigration/e31e-child-dependent-kitas-guide",
+  "immigration/kitas-upgrade-downgrade-conversion",
 ];
 
 // The stale onshore figure: a standalone 36 followed by a full-number tail

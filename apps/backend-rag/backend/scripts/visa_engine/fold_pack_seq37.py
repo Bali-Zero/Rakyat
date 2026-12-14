@@ -58,6 +58,8 @@ def build_source() -> dict[str, Any]:
         row for row in pack["source_records"] if row["source_record_id"] == CLASSIFICATION_SOURCE_ID
     )
     checked = "2026-12-08T13:40:10Z"
+    # History of a signed pack: this record carries its own stamp. fold_pack_generic.anchor_portal_stamp
+    # anchors on the latest portal stamp, so the next fold chains from here and re-stamps all records.
     # The stored quotation fingerprint covers the law card's official visa-type
     # paragraph. The portal reading receipt fingerprints the entire visible page.
     quote_hash = hashlib.sha256(law["jenis_visa_verbatim"].encode("utf-8")).hexdigest()

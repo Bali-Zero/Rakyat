@@ -203,7 +203,8 @@ class Spy:
     def __init__(self, result=None, error=None, wait=None):
         self.result, self.error, self.wait, self.calls = result, error, wait, []
 
-    async def __call__(self, question, limit, *, on, cfg):
+    async def __call__(self, question, limit, *, on, cfg, deadline):
+        assert isinstance(deadline, float)
         self.calls.append((question, limit))
         if self.wait:
             await asyncio.sleep(self.wait)

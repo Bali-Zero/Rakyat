@@ -22,6 +22,7 @@ import pytest
 
 from backend.app.auth.public_endpoints import PUBLIC_ENDPOINTS, find_entry, is_public_path
 from backend.app.setup.route_walk import iter_leaf_routes
+from backend.tests.conftest import leave_no_sentry_client_behind
 
 
 class TestRegistryInvariants:
@@ -591,7 +592,8 @@ class TestFunnelEmailUnsubscribeIsPublic:
         finally:
             sentry_sdk.flush()
             sentry_sdk.get_client().close()
-            sentry_sdk.init()  # no DSN: leave a disabled client for the other tests
+            # NOT `sentry_sdk.init()`: with no DSN that binds an ACTIVE client (see the helper).
+            leave_no_sentry_client_behind()
 
     @pytest.mark.parametrize(
         ("error", "status"),

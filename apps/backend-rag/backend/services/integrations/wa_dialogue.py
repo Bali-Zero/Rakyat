@@ -328,8 +328,81 @@ def _topic(user: str, assistant: str) -> str | None:
     return None
 
 
+# Search the Indonesian terminology used by the tax index, keeping the
+# customer's wording and language for generation and verification. This
+# lookup covers a new individual registration only, never an account action.
+_PERSONAL_REGISTRATION_SEARCH = (
+    "Pendaftaran Wajib Pajak orang pribadi melalui Coretax DJP apakah bisa secara online?"
+)
+_PERSONAL_APPLICATION = re.compile(
+    r"(?:"
+    r"(?:come (?:ottengo|(?:posso )?(?:richiedere|ottenere|registrare))|posso (?:richiedere|ottenere|registrare)) "
+    r"(?:il mio |un |il |l['’])?npwp personale"
+    r"|(?:how (?:do|can) i|can i) (?:register for|apply for|get) (?:an? |my )?(?:individual|personal) npwp"
+    r"|(?:bagaimana (?:cara )?|(?:apakah )?bisa )(?:saya )?(?:daftar|mendaftar|buat) npwp (?:orang )?pribadi"
+    r")"
+)
+_ONLINE_ONLY = re.compile(
+    r"(?:(?:e )?(?:posso farlo|si può fare)|(?:and )?can i (?:do (?:it|that)|apply|register)|"
+    r"(?:apakah )?bisa (?:saya )?(?:daftar |mendaftar )?(?:secara )?) ?online"
+)
+_PERSONAL_TOPIC = re.compile(
+    r"\b(?:npwp (?:personale|(?:orang )?pribadi)|(?:individual|personal) npwp)\b", re.I
+)
+# An explicit change of task in the whole preceding answer supersedes
+# earlier evidence of a match, including a switch beyond a long checklist.
+_TASK_CHANGE = re.compile(
+    r"\b(?:passiamo|(?:ora|adesso)\s+parliamo|cambio\s+argomento|switch|move\s+on|"
+    r"beralih|ganti\s+topik)\b",
+    re.I,
+)
+_NO_IDENTIFIER = re.compile(
+    r"\b(?:non\s+(?:hai|ha)(?:\s+ancora)?(?:\s+(?:il|un))?|"
+    r"(?:do not|don['’]t|does not|doesn['’]t)\s+have(?:\s+a)?|"
+    r"tidak\s+(?:punya|memiliki))\s+NIK\b",
+    re.I,
+)
+_ACCOUNT_OR_SWITCH = re.compile(
+    r"\b(?:oss|kbli|pma|pt|cv|company|corporate|business|societ\w*|aziend\w*|impresa|"
+    r"perusahaan|badan|yayasan|usaha|firma|fondazione|foundation|kitas|kitap|spt|"
+    r"password|(?:log|sign)[\s-]*in|acced\w*|masuk|reset|activat\w*|attiva\w*|aktivasi|access\w*|akses|account|akun|"
+    r"aggiorna\w*|update\w*|modific\w*|variazion\w*|hapus\w*|perubahan|recuper\w*|"
+    r"deactivat\w*|disattiv\w*|cancell\w*|chiusura|chiud\w*|cancel\w*|close|closure|"
+    r"renew\w*|rinnov\w*|berubah|"
+    r"filing|declar\w*|dichiar\w*|pagament\w*|payment\w*|bayar\w*|"
+    r"già|already|existing|sudah|invece|instead)\b",
+    re.I,
+)
+
+
+def individual_registration_online(query: str, history: list[dict[str, str]]) -> bool:
+    """An explicit individual application and online channel must both be user supplied."""
+    phrase = _phrase(query)
+    if not phrase.endswith(" online"):
+        return False
+    before_channel = phrase.removesuffix(" online").removesuffix(" secara")
+    if _PERSONAL_APPLICATION.fullmatch(before_channel):
+        return True
+    if not _ONLINE_ONLY.fullmatch(phrase):
+        return False
+    pair = _pair(history)
+    if not pair or not _PERSONAL_APPLICATION.fullmatch(_phrase(pair[0])):
+        return False
+    reply = pair[1]
+    return bool(
+        _PERSONAL_TOPIC.search(reply)
+        and not _ACCOUNT_OR_SWITCH.search(reply)
+        and not _TASK_CHANGE.search(reply)
+        # Lack of an identifier is compatible with a registration request.
+        # Only remove that condition, preserving every other negation.
+        and not _negative(_NO_IDENTIFIER.sub(" ", reply))
+    )
+
+
 def retrieval_query(query: str, history: list[dict[str, str]]) -> str:
     """Use an agreed subject for retrieval while preserving the original turn."""
+    if individual_registration_online(query, history):
+        return _PERSONAL_REGISTRATION_SEARCH
     intent = _INTENTS.get(_phrase(query))
     if not intent or intent[1] == 0 or has_pricing_intent(query):
         return query
@@ -460,7 +533,7 @@ _NO_PERMIT = re.compile(
 # checklist. Remove only that connective, never a subsequent transition.
 _SPONSOR_CONTRAST = re.compile(
     r"\b((?:sponsor|azienda|società|datore di lavoro)\s+(?:servono|occorrono|sono richiesti))"
-    r"\s+invece(?=\s+(?:(?:i|gli|dei|degli)\s+)?(?:documenti|allegati)\b)",
+    r"\s+invece(?=\s+(?:(?:il|lo|i|gli|dei|degli)\s+)?(?:documenti|allegati|RPTKA|NIB|OSS)\b)",
     re.I,
 )
 _SPONSOR_FILES = re.compile(
@@ -651,6 +724,97 @@ _UNCERTAIN = {
 }
 
 
+# A role-only fragment cannot stand on its own for retrieval or for the
+# evidence judge. Bind it only to a complete, single-purpose customer
+# question. Every match consumes the entire turn, including any qualifier.
+_WORK_CHECKLIST = re.compile(
+    r"(?:"
+    r"(?:(?:quali|che) documenti (?:servono|occorrono|sono necessari)|documenti)"
+    r" per (?:il |un )?kitas (?:di |per )?lavoro"
+    r"|(?:what|which) documents (?:do i need|are (?:needed|required)) for (?:a |my )?work kitas"
+    r"|(?:apa saja (?:syarat )?dokumen|dokumen apa saja) (?:untuk )?kitas kerja"
+    r")"
+)
+# The generated strings are search questions, never answers. In particular
+# 'from my employer' and 'for my employer' do not establish the same role.
+_ROLE_QUESTIONS = (
+    (
+        re.compile(
+            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:(?:del datore di lavoro|dell'azienda)|"
+            r"che deve (?:procurarsi|preparare|fornire|presentare|raccogliere) "
+            r"(?:chi mi assume|il datore di lavoro|l'azienda))"
+        ),
+        "Quali documenti deve predisporre il datore di lavoro per il KITAS di lavoro?",
+    ),
+    (
+        re.compile(
+            r"(?:e )?(?:quell[ie]|i documenti|le carte) "
+            r"(?:del lavoratore|del dipendente|che deve (?:preparare|fornire|presentare) il lavoratore)"
+        ),
+        "Quali documenti personali deve preparare il lavoratore per il KITAS di lavoro?",
+    ),
+    (
+        re.compile(
+            r"(?:and )?(?:those|the ones|the documents) from "
+            r"(?:(?:my|the) employer|the company sponsoring me)"
+        ),
+        "Which documents must the employer provide for a work KITAS?",
+    ),
+    (
+        re.compile(
+            r"(?:and )?(?:those|the ones|the documents) "
+            r"from the (?:employee|worker)"
+        ),
+        "Which personal documents must the employee provide for a work KITAS?",
+    ),
+    (
+        re.compile(
+            r"(?:dan )?(?:(?:dokumen|yang) dari|(?:dokumen )?yang harus disiapkan oleh) perusahaan(?: apa saja)?"
+        ),
+        "Dokumen apa saja yang harus disiapkan oleh perusahaan untuk KITAS kerja?",
+    ),
+    (
+        re.compile(r"(?:dan )?(?:dokumen |yang )dari (?:pekerja|karyawan)(?: apa saja)?"),
+        "Dokumen pribadi apa saja yang harus disiapkan oleh pekerja untuk KITAS kerja?",
+    ),
+)
+_DIFFERENT_SCOPE = re.compile(
+    r"\b(?:pt\s+pma|kbli|npwp|invest\w*|famil\w*|famigli\w*|keluarga|pasangan|"
+    r"suami|istri|spouse|moglie|marito|pension\w*|pensiun|retire\w*|remote\w*|remoto|"
+    r"jarak jauh|lavoro a distanza|smart working|student|pelajar|studi|study|b211a|c317)\b",
+    re.I,
+)
+
+
+def _role_question(query: str, history: list[dict[str, str]]) -> str | None:
+    fragment = _phrase(query).replace("’", "'")
+    question = next((q for pattern, q in _ROLE_QUESTIONS if pattern.fullmatch(fragment)), None)
+    if not question:
+        return None
+    prior = _pair(history)
+    if not prior or not _WORK_CHECKLIST.fullmatch(_phrase(prior[0])):
+        return None
+    # The employer paperwork in the answer can confirm the scope. It can
+    # never contribute words, facts or service codes to the new question.
+    reply = prior[1]
+    if (
+        not re.search(r"\bKITAS\b", reply, re.I)
+        or not re.search(r"\bRPTKA\b", reply, re.I)
+        or not re.search(
+            r"\b(?:azienda|società|sponsor|datore|employer|company|perusahaan|penjamin)\b",
+            reply,
+            re.I,
+        )
+        or _negative(reply)
+        or _changes_service(reply, "work")
+        or _DIFFERENT_SCOPE.search(reply)
+        or _TASK_CHANGE.search(reply)
+    ):
+        return None
+    return question
+
+
 def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None, str]:
     """Return a clarification or a self-contained question for grounded generation.
 
@@ -658,6 +822,8 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
     the raw ledger intact. The support judge reads
     just the final question, so search alone cannot resolve these turns.
     """
+    if question := _role_question(query, history):
+        return None, question
     if lang := _total_language(query):
         return _QUOTE_PROMPTS[lang], query
     if _PRODUCT_REPLY.fullmatch(_phrase(query)):

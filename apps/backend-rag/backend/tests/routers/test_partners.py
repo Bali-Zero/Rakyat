@@ -17,7 +17,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1796,6 +1796,81 @@ class TestFinanceExport:
         resp = client.get("/api/partners/finance/export?from=yesterday&to=tomorrow")
         assert resp.status_code == 400
         assert "invalid date format" in resp.json()["detail"]
+
+    @pytest.mark.integration
+    def test_finance_export_binds_aware_datetimes_for_offset_isos(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export",
+            params={"from": "2026-01-01T00:00:00+00:00", "to": "2026-02-01T12:30:00+07:00"},
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert isinstance(start, datetime) and start.utcoffset() is not None
+        assert isinstance(end, datetime) and end.utcoffset() is not None
+        assert start == datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert end == datetime(2026, 2, 1, 5, 30, tzinfo=timezone.utc)
+        assert "<  $2" in conn.fetch.call_args.args[0]  # exclusive upper bound
+
+    @pytest.mark.integration
+    def test_finance_export_naive_datetimes_read_as_wita(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export",
+            params={"from": "2026-01-01T08:00:00", "to": "2026-01-31T09:00:00"},
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert start.utcoffset() is not None and end.utcoffset() is not None
+        assert start == datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)  # 08:00 WITA
+        assert end == datetime(2026, 1, 31, 1, 0, tzinfo=timezone.utc)  # 09:00 WITA
+
+    @pytest.mark.integration
+    def test_finance_export_date_only_to_covers_whole_day(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-01-01", "to": "2026-01-31"}
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert isinstance(start, datetime) and start.utcoffset() is not None
+        assert isinstance(end, datetime) and end.utcoffset() is not None
+        # WITA is UTC+8: 2026-01-01 00:00 WITA, and the exclusive end is 2026-02-01 00:00 WITA.
+        assert start == datetime(2025, 12, 31, 16, 0, tzinfo=timezone.utc)
+        assert end == datetime(2026, 1, 31, 16, 0, tzinfo=timezone.utc)
+
+    @pytest.mark.integration
+    def test_finance_export_same_day_range_is_valid(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-03-05", "to": "2026-03-05"}
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert end - start == timedelta(days=1)
+
+    @pytest.mark.integration
+    def test_finance_export_from_after_to_is_422(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-02-01", "to": "2026-01-01"}
+        )
+        assert resp.status_code == 422
+        conn.fetch.assert_not_called()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("bad", ["", "2026-13-45", "not-a-date", "2026-01-01T99:00"])
+    def test_finance_export_garbage_is_400_never_500(self, admin_app, bad: str) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get("/api/partners/finance/export", params={"from": bad, "to": "2026-01-01"})
+        assert resp.status_code in (400, 422)
+        conn.fetch.assert_not_called()
 
 
 # ── 11. sterilize helpers ─────────────────────────────────────────────────────

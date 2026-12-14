@@ -50,8 +50,10 @@ import { MarkdownClient } from "@/components/kbli/MarkdownClient";
 import { KBLIPageTracker } from "@/components/kbli/KBLIPageTracker";
 import { KBLIConsultationCTA } from "@/components/kbli/KBLIConsultationCTA";
 import { KBLICommonQuestions } from "@/components/kbli/KBLICommonQuestions";
-import { FunnelFrame } from "@balizero/core";
+import { BZLogo, FunnelFrame } from "@balizero/core";
+import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
+import "./noscript.css";
 
 const ZantaraChat = lazy(() =>
   import("@/components/kbli/ZantaraChat").then((mod) => ({
@@ -168,6 +170,47 @@ export default async function KBLICodePage({
 
   return (
     <>
+      <noscript>
+        <main
+          data-kbli-static
+          className="kbli-r19 min-h-screen bg-[var(--background)] px-5 py-6 font-sans text-[var(--foreground)]"
+        >
+          <div className="mx-auto max-w-lg">
+            <div className="flex items-center gap-3 border-b border-[var(--border)] pb-5">
+              <BZLogo variant="full" />
+              <span className="text-sm font-semibold">KBLI Navigator</span>
+            </div>
+            <p className="mt-10 text-sm font-semibold tracking-wide text-[var(--accent-funnel-text)]">
+              KBLI {kbli.code}
+            </p>
+            <h1 className="mt-3 font-serif text-3xl leading-tight [overflow-wrap:anywhere]">
+              {kbli.titleEn}
+            </h1>
+            {kbli.titleId && (
+              <p
+                className="mt-3 text-[var(--kbli-text-muted)] [overflow-wrap:anywhere]"
+                lang="id"
+              >
+                {kbli.titleId}
+              </p>
+            )}
+            <a
+              className="mt-8 flex min-h-12 items-center justify-center rounded-lg bg-[var(--accent-funnel)] px-3 py-3 text-center text-sm font-semibold text-[var(--text-on-accent)]"
+              href={buildWhatsAppLink(
+                "kbli",
+                `Hi Bali Zero, I have a question about KBLI ${kbli.code}.`,
+              )}
+              rel="noreferrer"
+            >
+              Ask about {kbli.code} on WhatsApp
+            </a>
+            <p className="mt-5 text-sm leading-relaxed text-[var(--kbli-text-muted)]">
+              Enable JavaScript to see the full classification and licensing
+              details.
+            </p>
+          </div>
+        </main>
+      </noscript>
       <KBLIPageTracker code={kbli.code} tier={kbli.tier} />
       <KBLICodeJsonLd code={kbli} dateModified={getKbliDatasetLastModified()} />
       <KBLIFaqJsonLd code={kbli} />

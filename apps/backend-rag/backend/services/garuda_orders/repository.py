@@ -493,8 +493,19 @@ class GarudaOrderRepository:
                         journal_event_id=event_id,
                         job_type="checkout_ready_email",
                     )
-            checkout_url = checkout.checkout_url
-            final_state = OrderState.AWAITING_PAYMENT.value
+                    checkout_url = checkout.checkout_url
+                    final_state = OrderState.AWAITING_PAYMENT.value
+                else:
+                    # A competing request advanced the order during the provider call.
+                    # Only the saved checkout can supply a link. Resume on the tracker.
+                    row = await conn.fetchrow(
+                        "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1",
+                        order_id,
+                    )
+                    if row is None:
+                        raise OrderNotFound(order_id)
+                    checkout_url = None
+                    final_state = row["state"]
         else:
             # Resume path: `order_id` was bound to a previously-reserved
             # idempotency key OR to a still-live order found by the
@@ -903,7 +914,8 @@ class GarudaOrderRepository:
                 return "OP-09"
 
             order = await conn.fetchrow(
-                "SELECT order_id, state FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
+                "SELECT order_id, state, (checkout_expires_at > statement_timestamp()) AS checkout_open"
+                " FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
                 event.provider_session_id,
             )
             if order is None or order["state"] != OrderState.AWAITING_PAYMENT.value:
@@ -922,6 +934,25 @@ class GarudaOrderRepository:
                 return "OP-F03"
 
             order_id = order["order_id"]
+            if event.attempt_only_while_checkout_open and order["checkout_open"]:
+                # A refused attempt (Midtrans `deny`) while the Snap session
+                # is still payable: the buyer can retry with another card,
+                # and a later settlement must PAY this order, not open an
+                # OP-F05 late case on a `failed` one. No state move, no
+                # customer e-mail, no page, and NO journal row: the journal
+                # vocabulary is closed (DB CHECK) and OP-07 means only the
+                # browser observation. The attempt is recorded by the
+                # committed inbox row alone, whose transition_id is NULL
+                # (it is not a transition). Expiry / cancel / settlement
+                # decide the order. Once `checkout_expires_at` has passed a
+                # deny is terminal as before.
+                await conn.execute(
+                    "UPDATE garuda_payment_inbox SET order_id = $2, transition_id = NULL, outcome = 'committed', processed_at = statement_timestamp() WHERE provider = $3 AND provider_event_id = $1",
+                    event.provider_event_id,
+                    order_id,
+                    pname,
+                )
+                return "ATTEMPT_DECLINED"
             await conn.execute(
                 "UPDATE garuda_orders SET state = 'failed' WHERE order_id = $1 AND state = 'awaiting_payment'",
                 order_id,

@@ -128,6 +128,18 @@ _PASSPORT_PATTERN = re.compile(r"\b[A-Z]\d{7}\b")
 _NIK_PATTERN = re.compile(r"\b\d{16}\b")
 _NIB_PATTERN = re.compile(r"\b\d{13}\b")
 _FULL_PHONE_PATTERN = re.compile(r"\+\d{1,3}(?:[\s-]?\d{2,5}){2,5}")
+# Indonesian local forms without "+": 0[1-9] + 7..11 digits, 62 + 8..12 digits, or a
+# bracketed trunk prefix "(0812) ...", each digit optionally preceded by ONE space/dot/hyphen.
+# Guards: not inside a longer token or after a digit+separator (dates, decimals), not a
+# dd.mm.yyyy date, not an IDR amount ("Rp 62.000.000.000").
+_LOCAL_PHONE_PATTERN = re.compile(
+    r"(?<![\w+/])(?<!\d[.\-])(?<!Rp)(?<!Rp )(?<!IDR)(?<!IDR )"
+    r"(?!\d{2}[.\-/]\d{2}[.\-/]\d{4})"
+    r"(?:\(0[1-9]\d{0,3}\)(?:[\s.-]?\d){5,10}"
+    r"|0[1-9](?:[\s.-]?\d){7,11}"
+    r"|62(?:[\s.-]?\d){8,12})"
+    r"(?![\w]|[.-]\d)"
+)
 _EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w.-]+\.[\w.-]+")
 _EFIN_PATTERN = re.compile(r"\bEFIN[\s:]*\d{10}\b", re.IGNORECASE)
 
@@ -154,6 +166,20 @@ def strip_pii_extra(text: str, *, client_display_name: str | None = None) -> str
             text,
             flags=re.IGNORECASE,
         )
+        # Each name token (3+ chars) on its own: a first-name-only or surname-only
+        # mention still identifies the client. CASE-SENSITIVE on purpose: matches the
+        # token as stored, Title-case and UPPER; the all-lowercase form only when the
+        # stored token is itself lowercase, so an ordinary word ("client") is not eaten
+        # by a name token ("Client"). Known trade-off: a lowercase first name typed in
+        # chat ("budi") is not masked when the name is stored capitalised.
+        tokens = {t for t in re.split(r"\W+", client_display_name) if len(t) >= 3}
+        for token in sorted(tokens, key=len, reverse=True):
+            variants = {token, token.title(), token.upper()}
+            text = re.sub(
+                r"(?<!\w)(?:" + "|".join(re.escape(v) for v in sorted(variants)) + r")(?!\w)",
+                "[CLIENT]",
+                text,
+            )
     text = re.sub(r"[\w.+-]+@balizero\.com", "[TEAM-AGENT]", text, flags=re.IGNORECASE)
     return text
 
@@ -172,6 +198,7 @@ def strip_pii(text: str) -> str:
     text = _NIK_PATTERN.sub("[NIK-MASKED]", text)
     text = _NIB_PATTERN.sub("[NIB-MASKED]", text)
     text = _FULL_PHONE_PATTERN.sub("[PHONE-MASKED]", text)
+    text = _LOCAL_PHONE_PATTERN.sub("[PHONE-MASKED]", text)
     text = _EMAIL_PATTERN.sub("[EMAIL-MASKED]", text)
     return text
 

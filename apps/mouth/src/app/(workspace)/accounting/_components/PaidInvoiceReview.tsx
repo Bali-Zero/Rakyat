@@ -102,19 +102,21 @@ function Records({ inProcess }: { inProcess: boolean }) {
 
 function ReviewSection({ inProcess }: { inProcess: boolean }) {
   const [open, setOpen] = useState(false);
+  const title = inProcess
+    ? "Payment notices for cases in progress"
+    : "Paid invoices without a recorded amount";
   return (
-    <section className="cc-root mb-3 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-wash)] px-4 text-sm text-[var(--cc-tx)]">
+    <section
+      aria-label={title}
+      className="cc-root cc-invoice-review mb-3 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-wash)] px-4 text-sm text-[var(--cc-tx)]"
+    >
       <button
         type="button"
         className="flex min-h-11 w-full items-center justify-between gap-2 py-2 text-left"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="font-semibold">
-          {inProcess
-            ? "Payment notices for cases in progress"
-            : "Paid invoices without a recorded amount"}
-        </span>
+        <span className="font-semibold">{title}</span>
         <span className="ml-auto text-xs text-[var(--cc-tx-2)]">
           All dates · All companies
         </span>

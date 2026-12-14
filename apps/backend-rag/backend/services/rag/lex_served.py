@@ -37,6 +37,9 @@ RERANK_POOL = 100
 # With the pool of 100, 2 of 44 live reranks hit a 2.0 s budget (live run 2026-12-01); the whole
 # served call must still end inside `lex_scope.SERVE_TIMEOUT_SECONDS`.
 RERANK_TIMEOUT_SECONDS = 3.0
+# Leave time for HTTP cleanup and formatting the RRF hits when embedding
+# and retrieval have already used most of the caller's serving budget.
+_RERANK_RETURN_MARGIN = 0.25
 # Prepended to the question for the rerank call only. Measured with the pool of 100 against the
 # pool of 50 without it on 136 eval cases: blind A/B 12 better, 3 worse, 21 tie.
 RERANK_INSTRUCTION = (
@@ -144,7 +147,9 @@ def _format(hits: list) -> list[dict]:
     )
 
 
-async def served_search(question: str, limit: int, *, on: date, cfg) -> list[dict]:
+async def served_search(
+    question: str, limit: int, *, on: date, cfg, deadline: float | None = None
+) -> list[dict]:
     """Hybrid RRF hits, formatted as the served hybrid path formats them; `[]` without sparse terms."""
     if not 0 < limit <= 100:
         raise lex_v1.LexError("limit must be from 1 to 100")
@@ -173,7 +178,7 @@ async def served_search(question: str, limit: int, *, on: date, cfg) -> list[dic
     if not rerank:
         return _format(await io(_query, cfg, request, where, limit))
     pool = await io(_query, cfg, request, where, size)
-    return _format(await _reranked(question, pool, limit, cfg))
+    return _format(await _reranked(question, pool, limit, cfg, deadline=deadline))
 
 
 def rerank_on(cfg: Any) -> bool:
@@ -200,14 +205,23 @@ def _rerank_order(response: httpx.Response, size: int) -> list[int]:
     return [row["index"] for row in ranked]
 
 
-async def _reranked(question: str, pool: list, limit: int, cfg: Any) -> list:
+async def _reranked(
+    question: str, pool: list, limit: int, cfg: Any, *, deadline: float | None = None
+) -> list:
     """The `limit` pool hits `rerank-3` ranks highest; the pool's RRF head on any failure."""
     if len(pool) <= 1:
         logger.info("legal_lex_v1 rerank=skipped pool=%d moved=0 ms=0", len(pool))
         return pool[:limit]
     start = time.monotonic()
     try:
-        async with asyncio.timeout(RERANK_TIMEOUT_SECONDS):
+        timeout = RERANK_TIMEOUT_SECONDS
+        if deadline is not None:
+            remaining = deadline - asyncio.get_running_loop().time() - _RERANK_RETURN_MARGIN
+            if remaining <= 0:
+                logger.info("legal_lex_v1 rerank=skipped pool=%d moved=0 ms=0", len(pool))
+                return pool[:limit]
+            timeout = min(timeout, remaining)
+        async with asyncio.timeout(timeout):
             async with _provider(cfg) as api:
                 response = await api.post(
                     "rerank",

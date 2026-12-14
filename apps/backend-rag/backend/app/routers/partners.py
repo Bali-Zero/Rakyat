@@ -28,10 +28,11 @@ import csv
 import dataclasses
 import io
 import logging
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -552,6 +553,26 @@ async def me_commissions(
         return payloads
 
 
+_EXPORT_TZ = ZoneInfo("Asia/Makassar")  # WITA, as the other CRM business-date code
+
+
+def _parse_export_bound(value: str, *, end_of_day: bool) -> datetime:
+    """Parse a finance-export bound into an aware datetime.
+
+    Naive datetimes and date-only values are read in WITA. The SQL upper bound is
+    exclusive (`<`), so a date-only upper bound becomes the NEXT day's start and
+    covers its whole day; a date-only lower bound is that day's start.
+    """
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.fromisoformat(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=_EXPORT_TZ)
+    if end_of_day:
+        day += timedelta(days=1)
+    return datetime.combine(day, time.min, tzinfo=_EXPORT_TZ)
+
+
 @router.get("/finance/export")
 async def finance_export(
     from_: str = Query(..., alias="from"),
@@ -562,12 +583,15 @@ async def finance_export(
     """Finance CSV export. Admin + finance permission required."""
     _require_admin(user)
     _require_finance(user)
-    # Validate ISO format before hitting SQL — bad input → 400 not 500
+    # Parse into aware datetimes (asyncpg rejects str for timestamptz).
+    # Bad input → 400 not 500; from later than to → 422.
     try:
-        datetime.fromisoformat(from_)
-        datetime.fromisoformat(to)
+        start = _parse_export_bound(from_, end_of_day=False)
+        end = _parse_export_bound(to, end_of_day=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"invalid date format (expected ISO): {e}")
+    if start > end:
+        raise HTTPException(status_code=422, detail="'from' must not be later than 'to'")
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
@@ -582,8 +606,8 @@ async def finance_export(
                   AND pc.created_at <  $2::timestamptz
                 ORDER BY pc.created_at ASC
                 """,
-                from_,
-                to,
+                start,
+                end,
             )
         buf = io.StringIO()
         writer = csv.writer(buf)

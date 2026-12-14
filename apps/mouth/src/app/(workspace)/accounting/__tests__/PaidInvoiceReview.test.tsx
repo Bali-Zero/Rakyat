@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountingPage from "../page";
@@ -40,6 +42,39 @@ function toggle() {
 }
 beforeEach(() => {
   get.mockReset();
+});
+
+it("names both review regions and clears the sticky header for each focus target", async () => {
+  const style = document.createElement("style");
+  style.textContent = readFileSync(
+    join(process.cwd(), "src/app/(workspace)/accounting/control-centre.css"),
+    "utf8",
+  );
+  document.head.append(style);
+  try {
+    get.mockResolvedValue([row]);
+    render(<AccountingPage />);
+    for (const name of [
+      "Paid invoices without a recorded amount",
+      "Payment notices for cases in progress",
+    ]) {
+      const region = screen.getByRole("region", { name });
+      const panel = within(region);
+      const toggle = panel.getByRole("button");
+      fireEvent.click(toggle);
+      const link = await panel.findByRole("link");
+      const details = panel.getByRole("button", {
+        name: "Check invoice records",
+      });
+      for (const target of [region, toggle, link, details]) {
+        expect(getComputedStyle(target).scrollMarginTop).toBe(
+          "calc(var(--bz-header-height, 48px) + 0.5rem)",
+        );
+      }
+    }
+  } finally {
+    style.remove();
+  }
 });
 
 describe("paid invoice review without a bank transfer", () => {

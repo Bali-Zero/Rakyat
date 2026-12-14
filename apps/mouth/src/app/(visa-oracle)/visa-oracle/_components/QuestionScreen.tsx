@@ -27,6 +27,7 @@ export interface QuestionScreenProps {
   onSkip: () => void;
   onBack: () => void;
   canGoBack: boolean;
+  eyebrow?: string;
   /** Atlas presentation for this question (BUILD-SPEC §5). "default" keeps
    * every existing option's DOM identical to before this build — only the
    * three named presentations swap the options markup. */
@@ -81,6 +82,7 @@ export function QuestionScreen({
   onSkip,
   onBack,
   canGoBack,
+  eyebrow,
   presentation = "default",
   onPreviewOption,
   noticeI18nKey,
@@ -136,18 +138,22 @@ export function QuestionScreen({
   const promptKey = questionPromptI18nKey(question, facts ?? {}) as I18nKey;
   const hintKey = `${promptKey}.hint` as I18nKey;
   const hasHint = translate(language, hintKey) !== hintKey;
+  const backButton = canGoBack && (
+    <button type="button" className="oracle-question__back" onClick={onBack}>
+      <ArrowLeft aria-hidden="true" size={16} />
+      {translate(language, "back.button")}
+    </button>
+  );
 
   return (
     <div className="oracle-question" data-presentation={presentation}>
-      {canGoBack && (
-        <button
-          type="button"
-          className="oracle-question__back"
-          onClick={onBack}
-        >
-          <ArrowLeft aria-hidden="true" size={16} />
-          {translate(language, "back.button")}
-        </button>
+      {eyebrow ? (
+        <div className="oracle-question__context">
+          {backButton}
+          <p className="oracle-atlas-eyebrow">{eyebrow}</p>
+        </div>
+      ) : (
+        backButton
       )}
 
       {noticeI18nKey && (

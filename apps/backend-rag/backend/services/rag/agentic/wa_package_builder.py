@@ -51,13 +51,16 @@ from typing import Any
 
 from backend.core import score_provenance
 from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
-from backend.prompts.wa_action_guidance import action_guidance
+from backend.prompts.wa_action_guidance import action_guidance, registration_guidance
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
-from backend.services.integrations.wa_dialogue import retrieval_query
+from backend.services.integrations.wa_dialogue import (
+    individual_registration_online,
+    retrieval_query,
+)
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
@@ -973,7 +976,10 @@ def seal_evidence(
     persona_digest = _build_persona_digest()
     if conversation_style is not None:
         persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
-        persona_digest += action_guidance()
+        guidance = action_guidance()
+        persona_digest += guidance
+        if guidance and dlp and individual_registration_online(user_query, history):
+            persona_digest += registration_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a
