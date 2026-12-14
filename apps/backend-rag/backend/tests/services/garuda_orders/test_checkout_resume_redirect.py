@@ -286,3 +286,64 @@ async def test_fresh_key_resume_never_returns_pending_resume_scheme() -> None:
     assert body_paid["checkout_url"] is None
     assert "pending-resume:" not in repr(body_paid)
     assert len(provider.create_calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("winning_state", ["awaiting_payment", "paid"])
+async def test_only_the_saved_checkout_returns_its_link(winning_state: str) -> None:
+    state = _InMemoryState()
+    result_id = "res-check-race"
+    payload = canonical_payload_sha256({"result_id": result_id, "review_confirmed": True})
+    winner = scoped_key_sha256(actor=result_id, operation="create_order", raw_key="won")
+    loser = scoped_key_sha256(actor=result_id, operation="create_order", raw_key="lost")
+
+    async def submit(key: bytes) -> tuple[dict[str, Any], bool]:
+        return await repo.create_order_and_checkout(
+            result_id=result_id,
+            applicant=_synthetic_applicant(),
+            review_confirmed=True,
+            idempotency_key_sha256=key,
+            canonical_payload_sha256=payload,
+        )
+
+    class RacingProvider(_FakeProvider):
+        async def create_checkout_session(
+            self, *, order_id: str, price_idr: int, idempotency_key: str
+        ) -> CheckoutSession:
+            self.create_calls.append(order_id)
+            if idempotency_key == loser.hex():
+                # Complete the competing request while the first provider call is in flight.
+                saved, replayed = await submit(winner)
+                assert not replayed and saved["order_id"] == order_id
+                assert saved["checkout_url"] == "https://sandbox.provider.invalid/saved"
+                state.orders[order_id]["state"] = winning_state
+                # A distinct sentinel exposes a stale copy of the pre-checkout row.
+                state.orders[order_id]["price_idr"] = saved["price_idr"] + 1
+                session = "discarded"
+            else:
+                session = "saved"
+            return CheckoutSession(
+                provider_session_id=session,
+                checkout_url=f"https://sandbox.provider.invalid/{session}",
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+
+    provider = RacingProvider()
+    repo = GarudaOrderRepository(
+        _FakePool(state),  # type: ignore[arg-type]
+        eligibility_lookup=_FakeLookup(),
+        provider=provider,
+        environment="TEST",
+    )
+    body, replayed = await submit(loser)
+    assert not replayed
+    order_id = body["order_id"]
+    assert provider.create_calls == [order_id, order_id]
+    assert state.orders[order_id]["provider_session_id"] == "saved"
+    assert state.outbox == [("checkout_ready_email", {})]
+    assert body["order_state"] == winning_state
+    assert body["price_idr"] == state.orders[order_id]["price_idr"]
+    assert body["checkout_url"] is None
+    assert state.idempotency_rows[loser]["response_body"] == body
+    assert await submit(loser) == (body, True)
+    assert len(provider.create_calls) == 2
