@@ -52,6 +52,7 @@ vi.mock("@/lib/api", () => ({
     crm: {
       getPractices: vi.fn(),
       getPracticeTypesCatalog: vi.fn(),
+      getRenewalReview: vi.fn(),
     },
   },
 }));
@@ -157,6 +158,11 @@ describe("Cases Page", () => {
         ? serverSearch(mockPractices, params.search)
         : mockPractices,
     );
+    vi.mocked(api.crm.getRenewalReview).mockResolvedValue({
+      today: "2026-12-14",
+      through: "2027-01-12",
+      rows: [],
+    });
     // Process Type filter now reads the live catalog (kita-prune lot 6)
     // instead of a hardcoded legacy list; one category/service is enough
     // to exercise the dropdown, and its code matches mockPractices above.
