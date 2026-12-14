@@ -27,7 +27,8 @@ async def setup(db):
       CREATE TEMP TABLE lead_intents
         (matched_at timestamptz, matched_client_id int, created_at timestamptz);
       CREATE TEMP TABLE portal_messages (created_at timestamptz,client_id int,direction text);
-      CREATE TEMP TABLE invoices(paid_date date);
+      CREATE TEMP TABLE invoices(paid_date timestamptz);
+      INSERT INTO invoices VALUES ('2026-12-31 16:00:00+00'), ('2027-01-31 16:00:00+00');
       CREATE TEMP TABLE reconciliation_log
         (id int,confirmed_at timestamptz,practice_id int,status_after text,reversal_of_id int);
       INSERT INTO lead_intents VALUES
@@ -129,6 +130,7 @@ async def test_context_reversals_and_no_automatic_credit(db_tx):
     counts = await impact.context(db_tx, LAUNCH, END, date(2027, 2, 2))
     assert counts["handoff_days"] == 31
     assert [r["matched"] for r in counts["samples"]] == [0, 1]
+    assert [r["dated_invoices"] for r in counts["samples"]] == [0, 1]
     assert [r["handoffs"] for r in counts["samples"]] == [1, 1]
     assert [r["settled"] for r in counts["samples"]] == [0, 0]
     assert [r["matched_day"] for r in counts["samples"]] == [1, 0]

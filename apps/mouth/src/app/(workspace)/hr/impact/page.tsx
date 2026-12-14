@@ -16,8 +16,11 @@ export default function ImpactPage() {
   );
   const generation = useRef(0);
   useEffect(() => {
-    const clear = () => {
+    const invalidate = () => {
       generation.current++;
+    };
+    const clear = () => {
+      invalidate();
       setResult(null);
     };
     const check = () => {
@@ -47,7 +50,7 @@ export default function ImpactPage() {
     window.addEventListener("pagehide", clear);
     window.addEventListener("storage", check);
     return () => {
-      generation.current++;
+      invalidate();
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("pageshow", check);
       window.removeEventListener("pagehide", clear);

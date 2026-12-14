@@ -194,8 +194,7 @@ WITH windows AS (
 )
 SELECT
   h.handoffs, h.matched_day,
-  (SELECT count(*) FROM invoices WHERE paid_date >= (lo AT TIME ZONE 'Asia/Makassar')::date
-    AND paid_date < (hi AT TIME ZONE 'Asia/Makassar')::date) AS dated_invoices,
+  (SELECT count(*) FROM invoices WHERE paid_date >= lo AND paid_date < hi) AS dated_invoices,
   (SELECT count(DISTINCT matched_client_id) FROM lead_intents
    WHERE matched_at >= lo AND matched_at < hi) AS matched,
   (SELECT count(DISTINCT client_id) FROM portal_messages
