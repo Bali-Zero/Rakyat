@@ -255,6 +255,7 @@ def test_crm_auto_created_prospect_logs_client_id_not_email(caplog) -> None:
         side_effect=[
             {"messages": [{"role": "user", "content": "hi"}]},
             None,
+            None,
             {"id": 4242},
             {"id": 99},
         ]
