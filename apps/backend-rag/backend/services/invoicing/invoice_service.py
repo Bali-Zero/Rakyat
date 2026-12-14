@@ -600,7 +600,7 @@ class InvoiceAutomationService:
 
         Every ``success: False`` result and every exception becomes an error log with
         the code and the practice id, and a durable ``activity_log`` row on the practice
-        (``invoice_run_failed``), the timeline staff read. Nothing is sent outside.
+        (``invoice_run_failed``), listed on the admin Team Activity screen. Nothing is sent outside.
         """
         try:
             result = await self.trigger_on_sending_invoice(practice_id, triggered_by)
