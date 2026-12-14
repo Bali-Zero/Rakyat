@@ -106,7 +106,7 @@
   "immigration/kitap-permanent-residence-guide.ru.mdx | /(?<![\\p{L}])гарантир\\p{L}*/iu | 03bf109af346232a1b323c0c922b6474367129565f4a6193cc8c4d7903dec2bf": 1,
   "immigration/kitas-cancellation-company-closure.fr.mdx | /\\bgaranti(?:e|s|es)?\\b/i | 9280c72004e9e260f7913e22c52be624e6f09bece3ddc01c9f8b32349412ae62": 1,
   "immigration/kitas-cancellation-company-closure.fr.mdx | /\\bgaranti(?:e|s|es)?\\b/i | aa853d4ad2c03886731faa89db48465e2904a8f783ff8d9702ad346284ff633c": 1,
-  "immigration/kitas-cancellation-company-closure.fr.mdx | /\\bgaranti(?:e|s|es)?\\b/i | e5c0dd54559eae7d93d05cd6b74b1c941011500c3ef55b643cb68ec82983ce1e": 1,
+  "immigration/kitas-cancellation-company-closure.fr.mdx | /\\bgaranti(?:e|s|es)?\\b/i | 3e87a7427994fa1ac84375aa9014f1b24106c5989be83c32c12b233024dcdb0a": 1,
   "immigration/kitas-cancellation-company-closure.id.mdx | /\\bdijamin\\b/i | e53505c49e3beecf7a6be1c3978ea7625426134643cf9ec511d976eed4984b0e": 1,
   "immigration/kitas-cancellation-company-closure.it.mdx | /\\bgaranti(?:to|ta|amo)\\b/i | 1c70c61c0018c7e451eb7f82e50e6676e96de64eeb8b59840b216cf451bff52e": 1,
   "immigration/kitas-cancellation-company-closure.mdx | /\\bguaranteed\\b/i | 7d74443dec76900dce6d5db1d70520290bf7342f3c403efa4724f785ce4c0753": 1,
