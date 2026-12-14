@@ -96,7 +96,7 @@ class ScenarioPricingRequest(BaseModel):
     scenario: str = Field(
         ..., description="Business scenario, e.g. 'PT PMA restaurant Seminyak 2 directors'"
     )
-    user_level: int = Field(3, ge=1, le=5, description="User access level")
+    user_level: int = Field(3, ge=1, le=3, description="User access level")
 
 
 class ScenarioPricingResponse(BaseModel):
@@ -124,7 +124,10 @@ async def calculate_scenario_pricing(
     Uses CrossOracleSynthesisService + bali_zero_pricing_hybrid collection.
     """
     try:
-        from backend.services.pricing.dynamic_pricing_service import DynamicPricingService
+        from backend.services.pricing.dynamic_pricing_service import (
+            DynamicPricingService,
+            PricingDataUnavailable,
+        )
     except ImportError as e:
         logger.error("DynamicPricingService import failed: %s", e)
         raise HTTPException(status_code=503, detail="Dynamic pricing service unavailable")
@@ -173,6 +176,9 @@ async def calculate_scenario_pricing(
 
     except HTTPException:
         raise
+    except PricingDataUnavailable:
+        logger.warning("Dynamic pricing data unavailable for scenario request")
+        raise HTTPException(status_code=503, detail="Pricing data temporarily unavailable")
     except Exception as e:
         logger.error("Dynamic pricing calculation failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Pricing calculation failed")

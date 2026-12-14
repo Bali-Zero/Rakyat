@@ -126,7 +126,9 @@ class TestCalculatePricing:
         synthesis_result.scenario_type = "general"
 
         service.synthesis.synthesize = AsyncMock(return_value=synthesis_result)
-        service.search.search = AsyncMock(return_value={"results": []})
+        service.search.search = AsyncMock(
+            return_value={"results": [{"id": "p", "text": "no figures"}]}
+        )
 
         result = await service.calculate_pricing("what documents for KITAS?")
 
@@ -145,7 +147,9 @@ class TestCalculatePricing:
         synthesis_result.scenario_type = "test"
 
         service.synthesis.synthesize = AsyncMock(return_value=synthesis_result)
-        service.search.search = AsyncMock(return_value={"results": []})
+        service.search.search = AsyncMock(
+            return_value={"results": [{"id": "p", "text": "no figures"}]}
+        )
 
         await service.calculate_pricing("test scenario")
 

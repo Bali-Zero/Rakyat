@@ -72,6 +72,17 @@ def parse_localized_number(raw: str) -> float:
     return float(raw)
 
 
+NO_PRICE_DATA_ASSUMPTION = "No price data found for this scenario: this is not a quote"
+
+
+class PricingDataUnavailable(RuntimeError):
+    """The price data of a scenario could not be read (search failed or was rejected).
+
+    Raised instead of answering a quote of zero: the caller must treat it as
+    a temporary outage, never as a price.
+    """
+
+
 @dataclass
 class CostItem:
     """Single cost item"""
@@ -237,6 +248,19 @@ class DynamicPricingService:
     PRICING_COLLECTION = "bali_zero_pricing_hybrid"
 
     @staticmethod
+    def _is_verified_read(answer: dict | None) -> bool:
+        """True when ``answer`` is a real read of the collection it was asked for.
+
+        A verified read is not substituted (``collection_substituted`` falsy),
+        carries no truthy ``error`` and holds at least one result.
+        """
+        if not answer:
+            return False
+        if answer.get("collection_substituted") or answer.get("error"):
+            return False
+        return bool(answer.get("results"))
+
+    @staticmethod
     def _chunk_key(result: dict) -> str:
         """Identity of a retrieved chunk: its id, else a hash of its text."""
         for field in ("id", "chunk_id", "doc_id"):
@@ -290,7 +314,25 @@ class DynamicPricingService:
             user_level: User access level
 
         Returns:
-            PricingResult with detailed cost breakdown
+            PricingResult with detailed cost breakdown. When no cost item at
+            all was extracted but every search worked, the result is a
+            confidence 0.0 answer whose first key assumption says it is not a
+            quote. When items were extracted, the result is the same as
+            before, even if one source failed.
+
+        Raises:
+            PricingDataUnavailable: no cost item was extracted AND the pricing
+                collection was not read. A read counts only when it is
+                verified: not substituted by another collection, no truthy
+                ``error`` and at least one result (see ``_is_verified_read``),
+                either from the synthesis source or from the direct search.
+                A synthesis pricing source with results and an ``error`` keeps
+                its figures and skips the direct search, as before; with no
+                figure it is not verified, so it raises rather than quote 0.
+                An error, an empty answer or a substituted one is an outage.
+                A verified read without any price figure is not: it answers a
+                marked confidence 0.0 result. Exceptions raised by the search
+                service propagate unchanged.
         """
         self.pricing_stats["total_calculations"] += 1
 
@@ -306,8 +348,13 @@ class DynamicPricingService:
         # Step 2: Extract costs from all Oracle results
         tagged_costs: list[tuple[str, int, CostItem]] = []
 
+        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
+        pricing_verified = self._is_verified_read(pricing_source)
+
         for oracle_name, oracle_data in synthesis_result.sources.items():
             if not oracle_data.get("success"):
+                continue
+            if oracle_name == self.PRICING_COLLECTION and oracle_data.get("collection_substituted"):
                 continue
 
             for result in oracle_data.get("results", []):
@@ -317,9 +364,15 @@ class DynamicPricingService:
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
-        # synthesis already carried that collection successfully.
-        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
-        if not pricing_source.get("success"):
+        # synthesis already carried that collection successfully (main's rule:
+        # ``success`` truthy skips the search, an ``error`` on that source does
+        # not trigger it). A substituted source is not the pricing collection,
+        # so the direct search runs. Skipping and "verified" are separate:
+        # verified only decides the raise below.
+        skip_direct = bool(pricing_source.get("success")) and not pricing_source.get(
+            "collection_substituted"
+        )
+        if not skip_direct:
             pricing_results = await self.search.search(
                 query=scenario,
                 user_level=user_level,
@@ -327,17 +380,25 @@ class DynamicPricingService:
                 collection_override=self.PRICING_COLLECTION,
             )
 
-            for result in pricing_results.get("results", []):
-                text = result.get("text", "")
-                chunk_key = self._chunk_key(result)
-                costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
-                for position, cost in enumerate(costs):
-                    tagged_costs.append((chunk_key, position, cost))
+            pricing_verified = pricing_verified or self._is_verified_read(pricing_results)
+            if not pricing_results.get("collection_substituted"):
+                for result in pricing_results.get("results", []):
+                    text = result.get("text", "")
+                    chunk_key = self._chunk_key(result)
+                    costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
+                    for position, cost in enumerate(costs):
+                        tagged_costs.append((chunk_key, position, cost))
 
         # Step 4: Deduplicate (same chunk, same amount) and aggregate
         all_costs = self._dedupe_cost_items(tagged_costs)
 
         logger.info(f"   Extracted {len(all_costs)} cost items from Oracles")
+
+        if not all_costs and not pricing_verified:
+            logger.warning(
+                "Pricing data unavailable for scenario: the pricing collection was not read"
+            )
+            raise PricingDataUnavailable("Pricing data could not be read")
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]
@@ -364,6 +425,10 @@ class DynamicPricingService:
         if synthesis_result.risks:
             assumptions.append(f"Identified {len(synthesis_result.risks)} potential risks")
 
+        if not all_costs:
+            # Every search worked and no price figure was found: say so first.
+            assumptions.insert(0, NO_PRICE_DATA_ASSUMPTION)
+
         # Step 8: Calculate confidence
         # Base on: number of cost items, Oracle coverage, synthesis confidence
         confidence = min(
@@ -372,6 +437,8 @@ class DynamicPricingService:
             + (len(synthesis_result.oracles_consulted) / 6) * 0.3,  # Oracle coverage
             1.0,
         )
+        if not all_costs:
+            confidence = 0.0
 
         result = PricingResult(
             scenario=scenario,
