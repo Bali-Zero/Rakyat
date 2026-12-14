@@ -11,9 +11,9 @@ from functools import lru_cache
 from pathlib import Path
 
 import httpx
-from qdrant_client import QdrantClient
 
 from backend.core.collection_registry import canonicalize_collection_name
+from backend.core.qdrant_library import QdrantClient
 from backend.services.rag.agentic.voyage_scope import reserve_observation
 from backend.services.rag.voyage_public import (
     BASE_URL,

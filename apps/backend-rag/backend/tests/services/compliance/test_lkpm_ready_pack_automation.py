@@ -320,3 +320,117 @@ async def test_xlsx_output_is_well_formed(db_tx, client_row: dict) -> None:
     assert all(c in "0123456789abcdef" for c in xlsx_sha), (
         f"xlsx_sha256 contains non-hex characters: {xlsx_sha!r}"
     )
+
+
+# ── Truthful per-step outcome (drive_status / email_status) ──────────────
+
+
+async def _client_with(conn, email: str | None, folder: str | None) -> int:
+    row = await conn.fetchrow(
+        "INSERT INTO clients (full_name, email, google_drive_folder_id) "
+        "VALUES ('PT Synthetic', $1, $2) RETURNING id",
+        email,
+        folder,
+    )
+    return row["id"]
+
+
+async def _run(conn, client_id: int, *, drive, brevo, send_email=True, dry_run=False) -> dict:
+    await _insert_complete_report(conn, client_id)
+    pack = LkpmReadyPack.with_connection(conn, drive=drive, brevo=brevo)
+    return await pack.generate(
+        client_id=client_id, period="Q1 2026", send_email=send_email, dry_run=dry_run
+    )
+
+
+@pytest.mark.asyncio
+async def test_outcome_all_ok(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(conn, client_row["id"], drive=_make_drive(), brevo=_make_brevo())
+    assert result["drive_status"] == "uploaded"
+    assert result["email_status"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_outcome_dry_run(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(
+        conn, client_row["id"], drive=_make_drive(), brevo=_make_brevo(), dry_run=True
+    )
+    assert result["drive_status"] == "dry_run"
+    assert result["email_status"] == "not_requested"
+
+
+@pytest.mark.asyncio
+async def test_outcome_no_client_folder(db_tx) -> None:
+    conn, _ = db_tx
+    cid = await _client_with(conn, "synthetic@example.com", None)
+    result = await _run(conn, cid, drive=_make_drive(), brevo=_make_brevo())
+    assert result["drive_status"] == "no_client_folder"
+    assert result["email_status"] == "no_drive_link"
+    assert result["drive_url"] is None
+
+
+@pytest.mark.asyncio
+async def test_outcome_drive_unavailable(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(conn, client_row["id"], drive=None, brevo=_make_brevo())
+    assert result["drive_status"] == "drive_unavailable"
+    assert result["email_status"] == "no_drive_link"
+
+
+@pytest.mark.asyncio
+async def test_outcome_drive_raises(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(conn, client_row["id"], drive=_make_drive(False), brevo=_make_brevo())
+    assert result["drive_status"] == "failed"
+    assert result["email_status"] == "no_drive_link"
+
+
+@pytest.mark.asyncio
+async def test_outcome_drive_returns_no_url(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    drive = MagicMock()
+    drive.upload_file_to_folder = AsyncMock(return_value={})
+    result = await _run(conn, client_row["id"], drive=drive, brevo=_make_brevo())
+    assert result["drive_status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_outcome_email_not_requested(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(
+        conn, client_row["id"], drive=_make_drive(), brevo=_make_brevo(), send_email=False
+    )
+    assert result["drive_status"] == "uploaded"
+    assert result["email_status"] == "not_requested"
+
+
+@pytest.mark.asyncio
+async def test_outcome_brevo_false(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    result = await _run(conn, client_row["id"], drive=_make_drive(), brevo=_make_brevo(False))
+    assert result["drive_status"] == "uploaded"
+    assert result["email_status"] == "failed"
+    assert result["email_sent_to"] is None
+
+
+@pytest.mark.asyncio
+async def test_outcome_brevo_raises(db_tx, client_row: dict) -> None:
+    conn, _ = db_tx
+    brevo = MagicMock()
+    brevo.send = AsyncMock(side_effect=RuntimeError("boom"))
+    result = await _run(conn, client_row["id"], drive=_make_drive(), brevo=brevo)
+    assert result["email_status"] == "failed"
+    assert result["email_sent_to"] is None
+
+
+@pytest.mark.asyncio
+async def test_outcome_no_client_email(db_tx) -> None:
+    conn, _ = db_tx
+    cid = await _client_with(conn, None, "synthetic_folder")
+    brevo = _make_brevo()
+    result = await _run(conn, cid, drive=_make_drive(), brevo=brevo)
+    assert result["drive_status"] == "uploaded"
+    assert result["email_status"] == "no_client_email"
+    brevo.send.assert_not_called()

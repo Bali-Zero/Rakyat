@@ -1,3 +1,31 @@
+export interface RenewalReview {
+  /** Optional during a rolling deployment of the review endpoint. */
+  undated_permits?: {
+    client_id: number;
+    client_name: string;
+    document_id: number;
+    added_on: string;
+  }[];
+  document_conflicts?: {
+    client_id: number;
+    holder: string;
+    permit_id: number;
+    permit_date: string;
+    visa_id: number;
+    profile_date: string;
+  }[];
+  today: string;
+  through: string;
+  rows: {
+    practice_id: number;
+    holder: string | null;
+    service: string;
+    assignee: string | null;
+    next_renewal_date: string;
+    expiry_date: string | null;
+  }[];
+}
+
 export interface StatusTransition {
   status: string;
   at: string; // ISO timestamp
@@ -22,6 +50,7 @@ export interface Practice {
   practice_type_id: number;
   practice_type_name?: string;
   practice_type_code?: string;
+  practice_category?: string | null;
   status: string;
   priority: string;
   quoted_price?: number;
@@ -54,6 +83,7 @@ export interface Practice {
   completion_date?: string | null;
   expiry_date?: string | null;
   notes?: string | null;
+  title?: string | null; // Service name of a Custom practice (V8b)
   created_at: string;
   updated_at?: string;
   status_transitions?: StatusTransition[];
@@ -630,6 +660,9 @@ export interface ClientProfile {
     title?: string;
     practice_type_code: string;
     practice_type_name: string;
+    practice_category?: string | null;
+    subject_company_id?: number | null;
+    subject_company_name?: string | null;
     alert_color?: string;
     quoted_price?: number;
     actual_price?: number;
@@ -1182,7 +1215,8 @@ export interface CreatePracticeParams {
   practice_type_code?: string; // Omit to open an inquiry without a service
   status?: string; // inquiry, quotation_sent, in_progress, completed, etc.
   priority?: string; // normal, high, urgent
-  notes?: string; // Maps from frontend "title"
+  notes?: string;
+  title?: string; // Service name of a Custom practice (V8b)
   internal_notes?: string;
   quoted_price?: number;
   // Discount (added 2026-05-06): fixed-IDR adjustment subtracted from

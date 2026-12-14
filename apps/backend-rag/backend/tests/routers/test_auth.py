@@ -376,7 +376,11 @@ class TestLoginEndpoint:
         redis_manager = MagicMock()
         redis_manager.get_async_client.return_value = AsyncMock()
 
+        client.cookies.set("bz_session", "11111111-1111-4111-8111-111111111111")
         with (
+            patch(
+                "backend.services.lead_capture.attribution.claim_session", new_callable=AsyncMock
+            ) as claim,
             patch(
                 "backend.services.monitoring.audit_service.get_audit_service",
                 return_value=audit_service,
@@ -396,6 +400,8 @@ class TestLoginEndpoint:
                 json={"email": "test@balizero.com", "pin": "123456"},
             )
 
+        claim.assert_awaited_once()
+        assert claim.await_args.args[1:] == ("11111111-1111-4111-8111-111111111111", "42")
         assert response.status_code == 200
         data = response.json()["data"]
         assert data["user"]["client_id"] == 42
@@ -737,7 +743,11 @@ class TestMagicLink:
             }
         )
 
+        client.cookies.set("bz_session", "11111111-1111-4111-8111-111111111111")
         with (
+            patch(
+                "backend.services.lead_capture.attribution.claim_session", new_callable=AsyncMock
+            ) as claim,
             patch(
                 "backend.services.portal.magic_link_service.MagicLinkService",
                 return_value=svc,
@@ -753,6 +763,8 @@ class TestMagicLink:
         ):
             response = client.get("/api/auth/verify-magic/raw-token-xyz")
 
+        claim.assert_awaited_once()
+        assert claim.await_args.args[1:] == ("11111111-1111-4111-8111-111111111111", "42")
         assert response.status_code == 200
         payload = response.json()
         assert payload["success"] is True

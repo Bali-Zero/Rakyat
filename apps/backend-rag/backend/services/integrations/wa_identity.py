@@ -393,6 +393,76 @@ def _normalize(text: str) -> str:
     return _WS_RE.sub(" ", stripped).strip()
 
 
+# This is a question about the assistant's own available actions. A
+# concrete subject, number or additional clause must still reach the
+# ordinary consultation path. Match the whole utterance after salutations.
+_DISCOVERY = {
+    "it": re.compile(
+        r"(?:su |a )?(?:cosa|che cosa|quali (?:attività|compiti|temi)) "
+        r"(?:(?:possiamo|potremmo) (?:fare(?= insieme)|lavorare|iniziare|affrontare)|"
+        r"(?:puoi|sai|potresti) fare(?: per me)?|lavoriamo|facciamo(?= insieme))"
+        r"(?: insieme)?(?: oggi)?"
+        r"|(?:in cosa|in che modo|come) (?:mi )?(?:puoi|potresti) (?:aiutare|aiutarmi)(?: oggi)?"
+    ),
+    "en": re.compile(
+        r"what (?:can|could) (?:we (?:work on|do(?= together)|start with)|you (?:do(?: for me)?|help me with))"
+        r"(?: together)?(?: today)?|how (?:can|could) you help(?: me)?(?: today)?"
+    ),
+    "id": re.compile(
+        r"apa (?:saja )?yang (?:bisa|dapat) (?:kita (?:kerjakan|lakukan) bersama|"
+        r"(?:kamu|anda) (?:kerjakan|lakukan|bantu))(?: hari ini)?"
+    ),
+}
+
+
+def discovery_language(text: str) -> str | None:
+    if (
+        not text
+        or len(text) > _MAX_IDENTITY_CHARS
+        or not re.fullmatch(r"[\w\s.,!?…！？，🙏👋😊]+", text)
+    ):
+        return None
+    phrase = _normalize(text)
+    if any(word in _DOMAIN_VETO_TOKENS for word in phrase.split()):
+        return None
+    phrase = re.sub(r"^(?:ciao |buongiorno |hi |hello |halo |hai )?(?:zantara )?", "", phrase)
+    phrase = phrase.removesuffix(" zantara")
+    return next((lang for lang, pattern in _DISCOVERY.items() if pattern.fullmatch(phrase)), None)
+
+
+def discovery_reply(language: str, style: str) -> str:
+    """Describe only supported tasks. No case status, external action or promise."""
+    if style in {"owner", "team"}:
+        prefix = "Zero, " if style == "owner" else ""
+        body = {
+            "it": (
+                "possiamo confrontare due visti, preparare la checklist di una pratica, "
+                "verificare un codice KBLI o controllare una tariffa Bali Zero.\n\n"
+                "Vuoi partire da un caso concreto? Dimmi l’obiettivo e cosa hai già verificato."
+            ),
+            "en": (
+                "we can compare visas, draft a case checklist, check a KBLI code or look up "
+                "a Bali Zero fee. What outcome do you need and what have you checked so far?"
+            ),
+            "id": (
+                "kita bisa membandingkan visa, menyusun daftar dokumen, memeriksa kode KBLI "
+                "atau mengecek tarif Bali Zero. Apa tujuannya dan apa yang sudah dicek?"
+            ),
+        }[language]
+        return prefix + body if prefix else body[0].upper() + body[1:]
+    if style == "client":
+        return {
+            "it": "Possiamo riprendere una pratica, chiarire un requisito o controllare quali documenti servono. A che punto sei?",
+            "en": "We can continue a case, clarify a requirement or check which documents you need. What stage are you at?",
+            "id": "Kita bisa membahas proses yang sedang berjalan atau memeriksa persyaratan dan dokumen. Sudah sampai tahap mana?",
+        }[language]
+    return {
+        "it": "Ti aiuto a orientarti tra visti, apertura di una società, tasse e immobili. Cosa vuoi fare in Indonesia?",
+        "en": "I can help with visas, company setup, tax and property questions. What are you planning to do in Indonesia?",
+        "id": "Saya bisa membantu soal visa, pendirian perusahaan, pajak, atau properti. Apa rencana Anda di Indonesia?",
+    }[language]
+
+
 def match_identity_question(text: str | None) -> IdentityTurn | None:
     """Return the scripted presentation when `text` asks who the bot is.
 

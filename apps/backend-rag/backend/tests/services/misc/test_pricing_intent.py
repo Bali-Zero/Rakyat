@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.services.misc.pricing_intent import has_pricing_intent
+from backend.services.misc.pricing_intent import catalogue_query, has_pricing_intent
 
 
 @pytest.mark.parametrize(
@@ -93,3 +93,63 @@ class TestBerapaIsNotAlwaysAboutMoney:
     )
     def test_innocence_a_real_price_question_still_matches(self, query: str) -> None:
         assert has_pricing_intent(query) is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto chiede Bali Zero per costituire una PT PMA?",
+        "Quanto chiede Bali Zero per il visto, visto che è urgente?",
+        "Quanto chiede Bali Zero per il servizio di richiesta dell’Investor KITAS?",
+        "Quanto chiedete per la pratica del KITAS investitore?",
+        "Ho un locale a Bali, quanto mi chiede Bali Zero per il KITAS?",
+        "Vorrei sapere quanto ci chiede BaliZero per la consulenza.",
+        "Puoi dirmi quanto chiede BALI   ZERO per un visto?",
+        "Quanto chiedete per rinnovare il permesso?",
+        "E quanto mi chiedete per il servizio annuale?",
+    ],
+)
+def test_italian_service_quote(query: str) -> None:
+    assert has_pricing_intent(query)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto tempo chiede Bali Zero per il permesso?",
+        "Che documenti chiede Bali Zero per una PT PMA?",
+        "Quanto chiede il proprietario per il locale?",
+        "Ogni quanto chiede Bali Zero per iscritto i documenti?",
+        "Da quanto chiedete per iscritto la conferma?",
+        "Quanto chiede Bali Zero per iscritto?",
+        "Quanto chiede Bali Zero per legge come capitale minimo?",
+        "Quanto chiede Bali Zero per",
+        "Quanto chiede Bali Zero perizia tecnica?",
+        # The shared gate only sees this utterance. It cannot resolve a
+        # pronoun to a service and otherwise supplies unrelated prices.
+        "Quanto chiede Bali Zero per quel servizio?",
+        "Quanto mi chiedete per questo?",
+        "Quanto chiede Bali Zero per la cena?",
+        "Quanto chiede Bali Zero per quel servizio che ho visto sul sito?",
+        "Quanto mi chiedete per questo, visto che è urgente?",
+        "Quanto chiede Bali Zero per una stanza in hotel, visto che arrivo domani?",
+        "Quanto chiede Bali Zero per questo se è permesso?",
+        "Quanto chiede Bali Zero per  legge per una PT PMA?",
+        "Quanto chiedete per   iscritto per un visto?",
+        "Quanto mi chiedete per la cena con il consulente KITAS?",
+        "Quanto chiede Bali Zero per una stanza in hotel?",
+        "Quanto chiede Bali Zero per la PT PMA come capitale minimo?",
+    ],
+)
+def test_other_requests_do_not_count_as_italian_quotes(query: str) -> None:
+    assert not has_pricing_intent(query)
+
+
+def test_provider_noise_does_not_hide_an_independent_service_or_product_name() -> None:
+    mixed = "Quanto chiede Bali Zero per il visto? E il prezzo del KITAS?"
+    terms = catalogue_query(mixed)
+    assert terms and "KITAS" in terms and "Zero" not in terms
+    assert catalogue_query("Price of Annual Company ZERO?") == "Price of Annual Company ZERO?"
+    assert catalogue_query("Quanto chiede Bali Zero per una PTPMA?") == "PT PMA?"
+    repeated = catalogue_query("Quanto chiede Bali Zero per il KITAS con Bali Zero?")
+    assert repeated and "KITAS" in repeated and "Zero" not in repeated

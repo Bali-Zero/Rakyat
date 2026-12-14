@@ -63,7 +63,7 @@ def world(monkeypatch):
     with (
         patch("backend.app.routers.crm_practices.process_assignees", assignees),
         patch("backend.app.routers.crm_practices.require_visible_process", visible),
-        patch("backend.app.routers.crm_practices.reuse_proposals_for_practice", read),
+        patch("backend.app.routers.crm_practices.reuse_read_with_company", read),
         patch("backend.app.routers.crm_practices.confirm_reuse", confirm),
         patch("backend.app.routers.crm_practices.decline_reuse", decline),
     ):

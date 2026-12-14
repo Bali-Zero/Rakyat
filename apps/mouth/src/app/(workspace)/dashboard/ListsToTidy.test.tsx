@@ -1049,6 +1049,7 @@ describe("Set period: keys, focus and lifetime", () => {
     ui();
     await openSet();
     await company();
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
@@ -1058,6 +1059,7 @@ describe("Set period: keys, focus and lifetime", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
+    await settle();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Escape" });
     expect(screen.queryByRole("form")).toBeNull();
     await waitFor(() =>
@@ -1067,11 +1069,100 @@ describe("Set period: keys, focus and lifetime", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: LABEL }));
     await company();
+    await settle();
     fireEvent.click(save());
     await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
     fireEvent.keyDown(screen.getByRole("form"), { key: "Escape" });
     expect(screen.getByRole("form")).toBeInTheDocument();
     await act(async () => release(OK));
+  });
+
+  it("gives the focus back to Set period when Cancel lands in the task the company read committed, before its effects ran", async () => {
+    serve();
+    const base = mocks.get.getMockImplementation()!;
+    let land: (v: unknown) => void = () => {};
+    mocks.get.mockImplementation((url: string) =>
+      url.endsWith("/11/subject-company")
+        ? new Promise((r) => (land = r))
+        : base(url),
+    );
+    ui(false);
+    await openSet();
+    await settle();
+    // Outside act the commit and its passive effects are separate tasks; a
+    // mutation observer runs between them, which is where the person's click lands.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      await new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (screen.queryByLabelText("Company") === null) return;
+          watch.disconnect();
+          fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+          done();
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        land(subjectOf());
+      });
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: LABEL }),
+    );
+  });
+
+  it("moves the focus once, and never from where the person has gone", async () => {
+    serve({
+      desk: desk({
+        practices_without_period: [without()],
+        to_review: [review()],
+        inactive_company_open_duty: [inactive()],
+      }),
+    });
+    ui(false);
+    await openSet();
+    await company();
+    await settle();
+    const elsewhere = screen.getByRole("button", { name: RELEASE });
+    // The person's focus leaves after the click handler ran, before React renders it.
+    document.addEventListener("click", () => elsewhere.focus(), { once: true });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await settle();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+    // The person lets go of the focus and an unrelated render follows: nothing moves it.
+    act(() => elsewhere.blur());
+    world.desk = desk({
+      practices_without_period: [without(), without({ practice_id: 15 })],
+      to_review: [review()],
+      inactive_company_open_duty: [inactive()],
+    });
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement).toBe(document.body);
+    // A target is spent by its move: a later render does not move the focus again.
+    fireEvent.click(screen.getByRole("button", { name: LABEL }));
+    await company();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const opener = screen.getByRole("button", { name: LABEL });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    act(() => opener.blur());
+    world.desk = desk({
+      practices_without_period: [without()],
+      to_review: [review()],
+      inactive_company_open_duty: [inactive()],
+    });
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("drops the company reads that arrive after Cancel, after another row's editor opened, and after unmount", async () => {

@@ -22,10 +22,11 @@ from backend.app.utils.error_handlers import handle_database_error
 from backend.core.cache import invalidate_cache
 from backend.services.crm import practice_filings as filings
 from backend.services.crm import practice_stay as stays
-from backend.services.crm.document_reuse import (
-    reuse_proposals_for_practice,
-    reuse_proposals_to_confirm,
+from backend.services.crm.company_file_reuse import (
+    company_slots_to_confirm,
+    reuse_to_confirm_with_company,
 )
+from backend.services.crm.document_reuse import reuse_proposals_for_practice
 from backend.services.crm.practice_summary import (
     DESK_COLUMNS,
     DESK_STATUSES,
@@ -51,7 +52,7 @@ async def get_practice_desk(
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)
             if owners != []:
-                found = await reuse_proposals_to_confirm(conn, owners, limit=sys.maxsize)
+                found = await reuse_to_confirm_with_company(conn, owners, limit=sys.maxsize)
                 proposed = [
                     proposal["slot_id"]
                     for practice in found["practices"]
@@ -95,7 +96,10 @@ async def get_practice_summary(
             owners = await process_assignees(conn, current_user)
             await require_visible_process(conn, practice_id, current_user, owners=owners)
             found = await reuse_proposals_for_practice(conn, practice_id, owners)
-            ids = [proposal["slot_id"] for proposal in found["proposals"]] if found else []
+            ids: list[int] = []
+            if found:
+                company = await company_slots_to_confirm(conn, owners, practice_id=practice_id)
+                ids = sorted({p["slot_id"] for p in [*found["proposals"], *company]})
             waits = await waits_for_practice(conn, practice_id, owners)
             waiting = {
                 slot["slot_id"]: (slot["from_practice_id"], slot["from_service"])

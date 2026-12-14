@@ -439,6 +439,20 @@
   margin-top: 6px;
 }
 
+.reuseSelect {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--bz-border);
+  border-radius: 6px;
+  background: var(--bz-card);
+  color: var(--bz-text-1);
+  font-size: 13px;
+}
+
 .row > .reuse {
   grid-column: 2 / -1;
 }

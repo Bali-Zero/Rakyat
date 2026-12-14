@@ -18,7 +18,7 @@ interface ThreadViewProps {
   onSendMessage: (
     content: string,
     opts: { channel?: string; isNote?: boolean },
-  ) => void;
+  ) => Promise<boolean>;
   onUpdateThread: (update: { status?: string; priority?: string }) => void;
 }
 
@@ -31,6 +31,9 @@ export function ThreadView({
   const [input, setInput] = useState("");
   const [isNote, setIsNote] = useState(false);
   const [replyChannel, setReplyChannel] = useState<string | undefined>();
+  const [isSending, setIsSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
+  const sendingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom on new messages
@@ -40,20 +43,42 @@ export function ThreadView({
     }
   }, [messages.length]);
 
-  // Set default reply channel from thread
+  // Default reply channel from the thread; a refetch (new array identity)
+  // keeps the current choice while it is still one of the thread's channels.
+  const threadId = thread?.id;
+  const channelsKey = thread?.channels.join(",") ?? "";
   useEffect(() => {
-    if (thread?.channels.length) {
-      setReplyChannel(thread.channels[0]);
-    }
-  }, [thread?.channels]);
+    const channels = channelsKey ? channelsKey.split(",") : [];
+    if (!channels.length) return;
+    setReplyChannel((cur) =>
+      cur && channels.includes(cur) ? cur : channels[0],
+    );
+  }, [threadId, channelsKey]);
 
-  const handleSend = useCallback(() => {
-    if (!input.trim()) return;
-    onSendMessage(input.trim(), {
-      channel: isNote ? undefined : replyChannel,
-      isNote,
-    });
-    setInput("");
+  const handleSend = useCallback(async () => {
+    const sentRaw = input;
+    const text = input.trim();
+    if (!text || sendingRef.current) return;
+    sendingRef.current = true;
+    setIsSending(true);
+    try {
+      const ok = await onSendMessage(text, {
+        channel: isNote ? undefined : replyChannel,
+        isNote,
+      });
+      if (ok) {
+        // Clear only what was sent: a draft typed meanwhile stays
+        setInput((cur) =>
+          cur.startsWith(sentRaw) ? cur.slice(sentRaw.length).trimStart() : cur,
+        );
+        setSendFailed(false);
+      } else {
+        setSendFailed(true);
+      }
+    } finally {
+      sendingRef.current = false;
+      setIsSending(false);
+    }
   }, [input, isNote, replyChannel, onSendMessage]);
 
   const handleKeyDown = useCallback(
@@ -191,7 +216,10 @@ export function ThreadView({
         >
           <AutoResizeTextarea
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setSendFailed(false);
+            }}
             onKeyDown={handleKeyDown}
             placeholder={
               isNote ? "Write an internal note..." : "Type a reply..."
@@ -200,13 +228,24 @@ export function ThreadView({
           />
           <Button
             onClick={handleSend}
-            disabled={!input.trim()}
+            disabled={!input.trim() || isSending}
             size="sm"
             className="self-end h-9"
           >
             Send
           </Button>
         </div>
+        {!isNote && (
+          <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+            Replies from this inbox are not delivered to the client yet. Use an
+            internal note, or answer from the channel itself.
+          </p>
+        )}
+        {sendFailed && (
+          <p role="alert" className="mt-1 text-xs text-red-500">
+            Not sent. Your text is kept.
+          </p>
+        )}
       </div>
     </div>
   );

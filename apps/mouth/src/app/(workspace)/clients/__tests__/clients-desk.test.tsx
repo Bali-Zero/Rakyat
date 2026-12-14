@@ -19,8 +19,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  QueryClient,
+  QueryClientProvider,
+  notifyManager,
+} from "@tanstack/react-query";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Client } from "@/lib/api/crm/crm.types";
 import {
   clientStatusTone,
@@ -106,6 +110,14 @@ vi.mock("@tanstack/react-virtual", () => ({
     getTotalSize: () => 0,
   })),
 }));
+
+// React Query hands every observer notification to a setTimeout(0) by
+// default; one scheduled at the end of the file fires after the jsdom
+// teardown and dies inside react-dom with "window is not defined"
+// (the uncaught exception this suite used to flake with). Microtasks always
+// drain before the worker tears the environment down, so nothing outlives
+// the file.
+notifyManager.setScheduler(queueMicrotask);
 
 const mockUseCrmClients = vi.fn();
 const mockUseCrmStats = vi.fn();
@@ -194,10 +206,16 @@ function crmClientsFrom(list: Client[]) {
   };
 }
 
+// Every client made here is cleared in afterEach: a QueryClient outlives its
+// test (its gc timer fires after the jsdom teardown), so it cannot leak into
+// the worker the next file runs in.
+const queryClients: QueryClient[] = [];
+
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClients.push(queryClient);
   return render(
     <QueryClientProvider client={queryClient}>
       <ClientsPage />
@@ -277,6 +295,11 @@ beforeEach(() => {
   mockGetClients.mockResolvedValue([]);
   mockUseCrmClients.mockImplementation(crmClientsFrom(BASE_CLIENTS));
   mockUseCrmStats.mockReturnValue({ data: undefined, isError: false });
+});
+
+afterEach(() => {
+  cleanup();
+  for (const client of queryClients.splice(0)) client.clear();
 });
 
 // ---------------------------------------------------------------------------

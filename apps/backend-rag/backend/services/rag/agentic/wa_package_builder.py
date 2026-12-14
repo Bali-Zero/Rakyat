@@ -40,25 +40,30 @@ phone, no `wa:` subject, no CRM fields, no source paths.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
 import logging
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import Any
 
 from backend.core import score_provenance
-from backend.prompts.channel_overlays import CHANNEL_CONFIGS
+from backend.prompts.channel_overlays import CHANNEL_CONFIGS, whatsapp_agent_instructions
+from backend.prompts.wa_action_guidance import action_guidance
 from backend.prompts.zantara_core import (
     CITATION_RULES,
     GREETING_RULES,
     LANGUAGE_PROTOCOL,
 )
+from backend.services.integrations.wa_dialogue import retrieval_query
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
-from backend.services.misc.pricing_intent import has_pricing_intent
+from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.query_plan import QueryDomain, QueryPlan
@@ -246,10 +251,39 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
     return "\n\n".join(parts)
 
 
+def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
+    """Use explicit scope and verified document identity, never a text classifier."""
+    for fields in (hit, hit.get("metadata")):
+        if not isinstance(fields, dict):
+            continue
+        for key, excluded in (
+            ("status_vigensi", "dicabut"),
+            ("retrieval_scope", "historical_only"),
+        ):
+            value = fields.get(key)
+            if isinstance(value, str) and value.strip().casefold() == excluded:
+                return True
+        # The legacy immigration record has no status_vigensi. Its standing
+        # is source-verified in kb/topics/immigration.yaml. Permenkumham
+        # 22/2023 art. 205(b) repealed 29/2021. A generic Permen number
+        # alone does not identify the issuing ministry.
+        title = fields.get("legal_topic") or fields.get("topic")
+        if (
+            collection == "legal_unified_hybrid"
+            and fields.get("document_id") == "Permen_29_2021"
+            and isinstance(title, str)
+            and " ".join(title.casefold().split()) == "visa dan izin tinggal"
+        ):
+            return True
+    return False
+
+
 async def _search_collection_chunks(
     retriever: Any,
     collection: str,
     query: str,
+    *,
+    required_code: str | None = None,
 ) -> list[dict[str, Any]]:
     """One collection's chunks, in the allowlisted `{collection, text, score}` shape.
 
@@ -291,11 +325,17 @@ async def _search_collection_chunks(
         return []
 
     chunks: list[dict[str, Any]] = []
+    excluded = 0
     for hit in result.get("results", []):
         if not isinstance(hit, dict):
             continue
+        if _excluded_evidence(hit, collection):
+            excluded += 1
+            continue
         text = hit.get("text")
-        if not text:
+        if not isinstance(text, str) or not text:
+            continue
+        if required_code and not wa_sources.record_matches(hit, required_code):
             continue
         chunk = {
             "collection": collection,
@@ -310,6 +350,12 @@ async def _search_collection_chunks(
             score_provenance.raw_of(hit),
         )
         chunks.append(chunk)
+    if excluded:
+        logger.info(
+            "wa_package_builder: excluded %d non-current hits from collection=%s",
+            excluded,
+            collection,
+        )
     return chunks
 
 
@@ -578,14 +624,38 @@ def effective_domain(query: str, plan: QueryPlan) -> QueryDomain:
     return plan.domain
 
 
+# A keyword alone can describe a secondary aspect of a different
+# service. Pricing, classification codes and news retain their own routes.
+PUBLIC_TOOL_DOMAINS = frozenset(
+    {
+        QueryDomain.GENERAL,
+        QueryDomain.VISA,
+        QueryDomain.COMPANY,
+        QueryDomain.PROPERTY,
+        QueryDomain.TAX,
+    }
+)
+
+
+@dataclass(frozen=True)
+class PublicEvidence:
+    domain: QueryDomain
+    chunks: list[dict[str, Any]]
+    code_missing: bool
+
+
+CuratedLookup = Callable[[], Coroutine[Any, Any, str]]
+
+
 async def build_context_package(
     *,
     query: str,
     history: list[dict[str, str]],
     thread_epoch: int,
     retriever: Any,
-    curated_qa_block: str = "",
+    curated_qa_block: str | CuratedLookup = "",
     dlp: bool = False,
+    conversation_style: str | None = None,
 ) -> ContextPackage:
     """Build the deterministic context package for the WA codex-route leg.
 
@@ -607,7 +677,7 @@ async def build_context_package(
             (spec §2.3).
         retriever: A `SearchService`-shaped object exposing `hybrid_search`
             (see `_search_collection_chunks`).
-        curated_qa_block: Pre-gated curated-QA evidence text, or "" for
+        curated_qa_block: Pre-gated text or a deferred lookup, or "" for
             none. MUST come from `OrchestratorCore.curated_qa_grounding_block`
             (D3) — this function trusts the caller's domain/staleness gating
             and never re-derives it.
@@ -655,14 +725,43 @@ async def build_context_package(
             distinct redacted values) — fail-closed, never a partially
             redacted package (spec G-P3 rule 7).
     """
-    plan = QueryPlanner().plan(query)
+    sources = await collect_evidence(
+        query=query,
+        history=history,
+        retriever=retriever,
+        curated_qa_block=curated_qa_block,
+        dlp=dlp,
+        conversation_style=conversation_style,
+    )
+    return seal_evidence(
+        sources,
+        user_query=query,
+        history=history,
+        thread_epoch=thread_epoch,
+        dlp=dlp,
+        conversation_style=conversation_style,
+    )
 
+
+async def collect_evidence(
+    *,
+    query: str,
+    history: list[dict[str, str]],
+    retriever: Any,
+    curated_qa_block: str | CuratedLookup,
+    dlp: bool,
+    conversation_style: str | None,
+) -> PublicEvidence:
+    """Collect the original sources independently of any channel-level tool plan."""
     if match_greeting(query) is not None:
         raise PackageUnbuildable(reason="greeting_domain")
     if match_human_request(query) is not None:
         raise PackageUnbuildable(reason="human_handoff_domain")
     if match_identity_question(query) is not None:
         raise PackageUnbuildable(reason="identity_domain")
+    user_query = query
+    query = retrieval_query(user_query, history)
+    plan = QueryPlanner().plan(query)
     corrected_domain = effective_domain(query, plan)
     if corrected_domain != plan.domain:
         # The planner called this GREETING (empty collections by design —
@@ -693,14 +792,81 @@ async def build_context_package(
             ordered_collections.append(collection)
 
     chunks: list[dict[str, Any]] = []
+    code = wa_sources.requested_code(user_query) if conversation_style and dlp else None
+    companion = None
+    if code:
+        for index in ("kbli_2025_final", "legal_unified_hybrid"):
+            if index not in ordered_collections:
+                ordered_collections.append(index)
+    elif conversation_style and dlp and not plan.entities and query == user_query:
+        companion = wa_sources.companion_index(user_query, plan.domain, history)
+
+    async def supplement(collection: str) -> list[dict[str, Any]]:
+        try:
+            return await _search_collection_chunks(retriever, collection, query)
+        except Exception:
+            logger.info("wa_package_builder: supplemental evidence unavailable")
+            return []
+
+    # The planner selects a bounded set of collections. SearchService shares
+    # their query embedding, and each lookup handles its own search failure.
+    # Keep the tasks scoped to this build so cancellation stops all lookups.
+    async with asyncio.TaskGroup() as group:
+        vetted = group.create_task(curated_qa_block()) if callable(curated_qa_block) else None
+        exact = group.create_task(wa_sources.exact_evidence(code)) if code else None
+        extra = None
+        if companion and companion[1] not in ordered_collections:
+            # Same query and embedding as the primary searches. A previous
+            # service may suggest an index, never change a search string.
+            extra = group.create_task(supplement(companion[1]))
+        searches = [
+            group.create_task(
+                _search_collection_chunks(
+                    retriever,
+                    collection,
+                    query,
+                    required_code=code if collection == "kbli_2025_final" else None,
+                )
+            )
+            for collection in ordered_collections
+        ]
+        if extra:
+            await asyncio.wait(searches)
+            if not extra.done():
+                await asyncio.wait([extra], timeout=0.2)
+                if not extra.done():
+                    extra.cancel()
+    # Completion order must never affect which evidence survives the cap.
+    if vetted is not None:
+        curated_qa_block = vetted.result()
     if curated_qa_block:
         curated_chunk = {"collection": "curated_qa", "text": curated_qa_block, "score": 1.0}
         score_provenance.stamp(curated_chunk, score_provenance.CURATED_SYNTHETIC)
         chunks.append(curated_chunk)
 
-    retrieved: list[dict[str, Any]] = []
-    for collection in ordered_collections:
-        retrieved.extend(await _search_collection_chunks(retriever, collection, query))
+    retrieved = [chunk for task in searches for chunk in task.result()]
+    code_missing = False
+    if code and exact:
+        record = exact.result()
+        indexed = [c for c in retrieved if c["collection"] == "kbli_2025_final"]
+        if record:
+            source = {"collection": "kbli_lookup", "text": record, "score": 1.0}
+            score_provenance.stamp(source, score_provenance.CURATED_SYNTHETIC)
+            chunks.insert(0, source)
+        elif record is None and indexed:
+            chunks.insert(0, max(indexed, key=lambda c: (float(c["score"]), c["text"])))
+        else:
+            # A company article or a quote cannot prove the identity of a
+            # missing code. Keep both support and generation without evidence.
+            code_missing = True
+            chunks.clear()
+            retrieved.clear()
+        chunks = [c for c in chunks if wa_sources.same_or_general(c, code)]
+        retrieved = [
+            c
+            for c in retrieved
+            if c["collection"] != "kbli_2025_final" and wa_sources.same_or_general(c, code)
+        ]
     # Deterministic total order BEFORE the cap (S2 cross-family review,
     # finding 6): QueryPlanner merges cross-domain collections through a
     # set, whose iteration order varies per process (PYTHONHASHSEED) — two
@@ -710,12 +876,53 @@ async def build_context_package(
     # the outcome entirely. The curated_qa chunk stays pinned first.
     retrieved.sort(key=lambda c: (-float(c["score"]), c["collection"], c["text"]))
     chunks.extend(retrieved)
+    if companion and extra and not extra.cancelled() and len(chunks) < _MAX_CHUNKS:
+        # Both an independent primary source and the candidate must mention
+        # the same service. A stale topic alone cannot contribute a single hit.
+        subject = companion[0]
+        if any(wa_sources.corroborates(subject, c) for c in chunks):
+            seen = {c["text"] for c in chunks}
+            eligible = [
+                c
+                for c in extra.result()
+                if c["text"] not in seen and wa_sources.corroborates(subject, c)
+            ]
+            if eligible:
+                chunks.append(max(eligible, key=lambda c: (float(c["score"]), c["text"])))
 
-    chunks = _cap_chunks(chunks)
+    return PublicEvidence(plan.domain, _cap_chunks(chunks), code_missing)
 
+
+def seal_evidence(
+    sources: PublicEvidence,
+    *,
+    user_query: str,
+    history: list[dict[str, str]],
+    thread_epoch: int,
+    dlp: bool,
+    conversation_style: str | None,
+    additional: list[dict[str, Any]] | None = None,
+) -> ContextPackage:
+    """Keep primary results first. All evidence must go through the same DLP, scoring and hash."""
+    chunks = list(sources.chunks)
+    if (
+        additional
+        and conversation_style
+        and dlp
+        and sources.domain in PUBLIC_TOOL_DOMAINS
+        and not sources.code_missing
+        and not catalogue_query(user_query)
+    ):
+        seen = {c["text"] for c in chunks}
+        for hit in _cap_chunks(additional):
+            if len(chunks) >= _MAX_CHUNKS:
+                break
+            if hit["text"] not in seen:
+                chunks.append(hit)
+                seen.add(hit["text"])
     pricing_block: dict[str, Any] | None = None
-    if has_pricing_intent(query):
-        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(query))
+    if not sources.code_missing and (price_query := catalogue_query(user_query)):
+        pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(price_query))
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
         # for one of the eight slots. Added before the cap it would be the
@@ -724,7 +931,7 @@ async def build_context_package(
         # chunk on pricing turns only, already length-capped by the helper.
         _append_pricing_evidence_chunk(chunks, pricing_block)
 
-    payload_history = _sanitize_history(history, query)
+    payload_history = _sanitize_history(history, user_query)
 
     # G-P3 DLP gate — runs AFTER chunks are capped and history sanitized,
     # BEFORE evidence_inputs/package_hash are computed: everything hashed
@@ -764,6 +971,9 @@ async def build_context_package(
             pricing_block = {**pricing_block, "search_query": dlp_result.search_query}
 
     persona_digest = _build_persona_digest()
+    if conversation_style is not None:
+        persona_digest += "\n\n" + whatsapp_agent_instructions(conversation_style)
+        persona_digest += action_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a
@@ -785,7 +995,7 @@ async def build_context_package(
     #     whenever it must abstain (a real NOT_SUPPORTED/UNKNOWN verdict
     #     from the broker, or a package with no visible question) without
     #     ever recomputing the scorer itself.
-    abstain_policy = build_abstain_policy(query)
+    abstain_policy = build_abstain_policy(user_query)
     scorer_sources = [
         {
             "score": chunk["score"],
@@ -798,19 +1008,19 @@ async def build_context_package(
     evidence_score = calculate_evidence_score(
         sources=scorer_sources,
         context_gathered=scorer_context,
-        query=query,
+        query=user_query,
         support=None,
     )
     evidence_score_unsupported = calculate_evidence_score(
         sources=scorer_sources,
         context_gathered=scorer_context,
-        query=query,
+        query=user_query,
         support=SupportVerdict.NOT_SUPPORTED,
     )
     evidence_inputs: dict[str, Any] = {
         "evidence_score": evidence_score,
         "context_length": len(chunks),
-        "domain": plan.domain.value,
+        "domain": sources.domain.value,
         "label_threshold": abstain_policy.label_threshold,
         "abstain": abstain_policy.label_abstains(evidence_score),
         # Kimi-7 (MINOR): inside the hash domain by design — a future

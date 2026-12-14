@@ -1281,6 +1281,9 @@ async def upload_document_base64(
             doc_cols: set[str] | None = None
             comp_cols: set[str] | None = None
             reused_existing_doc: Any = None
+            visa_prev_folder_id: str | None = None
+            visa_actual_folder_id: str | None = None
+            demoted_visas: list[Any] = []
             if data.intake_idempotency_key:
                 doc_cols = await _documents_columns(conn)
                 if company_id is not None:
@@ -1383,43 +1386,18 @@ async def upload_document_base64(
                             status_code=409, detail="Cannot verify Drive destination"
                         ) from e
 
-                    # Visa rotation: if uploading to "Actual Visa", move existing actual to "Previous Visa"
+                    # Visa rotation: resolve the "Previous Visa" folder now, but demote nothing
+                    # until the new row is inserted (see the transaction below).
                     if data.subfolder_hint == "Actual Visa":
-                        existing_actual = await conn.fetchrow(
-                            """SELECT d.id, d.file_id FROM documents d
-                               WHERE d.client_id = $1 AND d.subfolder = 'Actual Visa'
-                                 AND (d.is_archived IS NOT TRUE)
-                               ORDER BY d.created_at DESC LIMIT 1""",
-                            client_id,
-                        )
-                        if existing_actual and existing_actual["file_id"]:
-                            try:
-                                prev_folder_id = await drive_service.resolve_canonical_folder(
-                                    "Previous Visa", subfolder_id, conn=conn
-                                )
-                            except Exception as e:
-                                logger.error(
-                                    "Failed to verify Previous Visa folder: %s", type(e).__name__
-                                )
-                                prev_folder_id = None
-
-                            if prev_folder_id:
-                                try:
-                                    await drive_service.move_file(
-                                        user_email=current_user.get("email", ""),
-                                        file_id=existing_actual["file_id"],
-                                        new_parent_id=prev_folder_id,
-                                        old_parent_id=target_subfolder_id,
-                                    )
-                                    await conn.execute(
-                                        "UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW() WHERE id = $1",
-                                        existing_actual["id"],
-                                    )
-                                    logger.info(
-                                        f"Rotated visa doc {existing_actual['id']} to Previous Visa"
-                                    )
-                                except Exception as e:
-                                    logger.error("Visa rotation failed: %s", e)
+                        try:
+                            visa_prev_folder_id = await drive_service.resolve_canonical_folder(
+                                "Previous Visa", subfolder_id, conn=conn
+                            )
+                        except Exception as e:
+                            logger.error(
+                                "Failed to verify Previous Visa folder: %s", type(e).__name__
+                            )
+                        visa_actual_folder_id = target_subfolder_id
 
                 # Upload File
                 try:
@@ -1616,6 +1594,23 @@ async def upload_document_base64(
                             *d_args,
                         )
 
+                if data.subfolder_hint == "Actual Visa" and not deduplicated_doc_in_tx:
+                    # Same transaction as the INSERT: the previous current visa of this
+                    # client and family member goes to Previous Visa, or nothing does.
+                    demoted_visas = list(
+                        await conn.fetch(
+                            """UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW()
+                               WHERE client_id = $1 AND subfolder = 'Actual Visa'
+                                 AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
+                                 AND family_member_id IS NOT DISTINCT FROM $2
+                                 AND id <> $3
+                               RETURNING id, file_id""",
+                            client_id,
+                            data.family_member_id,
+                            doc_id,
+                        )
+                    )
+
                 company_document_id = None
                 if company_id is not None:
                     comp_drive_file_id = effective_file_id or upload_result["id"]
@@ -1755,6 +1750,25 @@ async def upload_document_base64(
                         "UPDATE documents SET ocr_status = $2 WHERE id = $1",
                         doc_id,
                         "intake" if intake_passport else "pending",
+                    )
+
+            # After the commit, best effort: move the demoted files in Drive. A failure
+            # here is never a failed upload; it leaves the Drive folder behind the
+            # database label (the Drive poll skips file ids it already knows).
+            for old_visa in demoted_visas:
+                if not old_visa["file_id"] or not visa_prev_folder_id or not visa_actual_folder_id:
+                    continue
+                try:
+                    await drive_service.move_file(
+                        file_id=old_visa["file_id"],
+                        from_parent_id=visa_actual_folder_id,
+                        to_parent_id=visa_prev_folder_id,
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "visa_rotation_drive_move_failed doc_id=%s error=%s",
+                        old_visa["id"],
+                        type(e).__name__,
                     )
 
             if deduplicated_doc_in_tx and (company_id is None or deduplicated_comp_in_tx):

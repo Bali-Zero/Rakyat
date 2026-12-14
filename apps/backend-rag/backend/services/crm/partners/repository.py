@@ -151,6 +151,20 @@ class PartnersRepository:
         row = await self.conn.fetchrow("SELECT * FROM partners WHERE id = $1", partner_id)
         return self._row_to_partner(row) if row else None
 
+    async def get_commission_pair_for_update(self, partner_id: UUID) -> tuple[str, Decimal] | None:
+        """The stored (kind, value) of a partner's default commission, row-locked.
+
+        Call inside the transaction that writes the partner.
+        """
+        row = await self.conn.fetchrow(
+            "SELECT default_commission_type, default_commission_value "
+            "FROM partners WHERE id = $1 FOR UPDATE",
+            partner_id,
+        )
+        if row is None:
+            return None
+        return row["default_commission_type"], row["default_commission_value"]
+
     async def list_partners(
         self,
         *,
@@ -369,6 +383,29 @@ class PartnersRepository:
             "SELECT * FROM partner_commissions WHERE id = $1", commission_id
         )
         return self._row_to_commission(row) if row else None
+
+    async def get_commission_for_update(self, commission_id: UUID) -> PartnerCommission | None:
+        """Read a commission and hold its row lock until the caller's transaction ends."""
+        row = await self.conn.fetchrow(
+            "SELECT * FROM partner_commissions WHERE id = $1 FOR UPDATE", commission_id
+        )
+        return self._row_to_commission(row) if row else None
+
+    async def transaction_isolation(self) -> str:
+        """Isolation level of the transaction the connection is currently in."""
+        return await self.conn.fetchval("SELECT current_setting('transaction_isolation')")
+
+    async def sum_active_clawbacks(self, commission_id: UUID) -> Decimal:
+        """Total magnitude (positive) of the clawbacks issued against a commission.
+
+        Waived clawbacks are not owed, so they do not count; pending and offset ones do.
+        """
+        total = await self.conn.fetchval(
+            "SELECT COALESCE(SUM(-net_amount_idr), 0) FROM partner_commissions "
+            "WHERE related_commission_id = $1 AND entry_type = 'clawback' AND status <> 'waived'",
+            commission_id,
+        )
+        return Decimal(total)
 
     async def list_commissions_for_partner(
         self,

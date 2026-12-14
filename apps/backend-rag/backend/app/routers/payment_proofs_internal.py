@@ -1,4 +1,7 @@
-"""Signed Pro -> Rakyat door that stores a payment proof as it arrived (no reading, no payment state)."""
+"""Signed Pro -> Rakyat doors: store a payment proof as it arrived, then keep one suggested amount beside it.
+
+Neither reads the file or touches a payment state.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,7 @@ from typing import Annotated, Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import ValidationError
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_database_pool
@@ -55,3 +59,20 @@ async def ingest_payment_proof(
         raise HTTPException(409, {"code": "proof_conflict"}) from None
     except proofs.Unavailable:
         raise HTTPException(503, "Proof store unavailable") from None
+
+
+@router.post("/api/crm/internal/payment-proofs/suggest-amount", include_in_schema=False)
+async def suggest_payment_proof_amount(
+    request: Request, pool: Pool, actor: Annotated[str, Depends(verify_crm_write_key)]
+) -> dict[str, Any]:
+    body = await signed.signed_body(request, proofs.SUGGEST_AUDIENCE, proofs.MAX_SUGGEST_BODY)
+    try:
+        suggestion = proofs.Suggestion.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(422, "Invalid suggestion") from None
+    try:
+        async with pool.acquire() as conn:
+            return await proofs.suggest_amount(conn, suggestion)
+    except proofs.SuggestionRefused as refusal:
+        status = 404 if refusal.code == "proof_not_stored" else 409
+        raise HTTPException(status, {"code": refusal.code}) from None

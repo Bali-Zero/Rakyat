@@ -41,7 +41,11 @@ async def funnel_view(
     async with pool.acquire() as conn:
         try:
             rows = await conn.fetch(
-                "SELECT funnel, COUNT(*) AS n FROM funnel_sessions GROUP BY funnel ORDER BY n DESC"
+                """
+                SELECT COALESCE(step_state->>'first_funnel', funnel::text) AS funnel, COUNT(*) AS n
+                  FROM funnel_sessions
+                 GROUP BY 1 ORDER BY n DESC
+                """
             )
             sessions = [{"funnel": r["funnel"], "count": r["n"]} for r in rows]
         except asyncpg.UndefinedTableError:

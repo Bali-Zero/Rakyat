@@ -973,7 +973,7 @@ class ServiceAccountDriveService:
             supportsAllDrives=True,
         )
         result = await asyncio.to_thread(request.execute)
-        logger.info("Moved file %s from %s to %s", file_id, from_parent_id, to_parent_id)
+        logger.info("Drive file moved between folders")
         return result
 
     async def find_folders_by_app_property(

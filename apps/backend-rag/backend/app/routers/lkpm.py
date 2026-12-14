@@ -1067,7 +1067,14 @@ async def generate_ready_pack_pdf(
             send_email=body.send_email,
             dry_run=body.dry_run,
         )
-        return {"success": True, **result}
+        from backend.services.compliance.lkpm_ready_pack import ready_pack_outcome
+
+        success, detail = ready_pack_outcome(
+            result, send_email=body.send_email, dry_run=body.dry_run
+        )
+        if not success:
+            logger.warning("lkpm ready-pack: steps did not complete — %s", detail)
+        return {"success": success, **result, "detail": detail}
     except LkpmValidationError as exc:
         raise HTTPException(
             status_code=422,

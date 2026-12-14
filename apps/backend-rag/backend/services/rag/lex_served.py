@@ -19,9 +19,10 @@ from datetime import date
 from typing import Any
 
 import httpx
-from qdrant_client import QdrantClient, models
+from qdrant_client import models
 
 from backend.core import score_provenance
+from backend.core.qdrant_library import QdrantClient
 from backend.services.misc.result_formatter import format_search_results
 from backend.services.rag import lex_v1
 from backend.services.rag.voyage_public import BASE_URL, ordered_data

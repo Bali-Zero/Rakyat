@@ -47,6 +47,7 @@ def world(monkeypatch):
     monkeypatch.setattr(
         module, "waits_for_practice", AsyncMock(return_value={"available": False, "slots": []})
     )
+    monkeypatch.setattr(module, "company_slots_to_confirm", AsyncMock(return_value=[]))
     app = FastAPI()
     app.include_router(module.router)
     app.dependency_overrides[process_session] = lambda: dict(STAFF)
@@ -135,12 +136,25 @@ def test_the_callers_owners_reach_the_check_and_the_proposals_and_the_slots_reac
     assert owners in conn.fetchval.await_args.args
     assert module.reuse_proposals_for_practice.await_args.args[1:] == (7, owners)
     assert summary.await_args.args[1:] == (7, "staff")
-    assert summary.await_args.kwargs == {"proposed_slot_ids": [31, 12]}
+    assert summary.await_args.kwargs == {"proposed_slot_ids": [12, 31]}
+
+
+def test_the_summary_gets_the_sorted_union_of_the_proposals_and_the_company_slots(world):
+    client, _conn, summary = world
+    module.reuse_proposals_for_practice.return_value = {
+        "available": True,
+        "proposals": [{"slot_id": 31}, {"slot_id": 12}],
+    }
+    module.company_slots_to_confirm.return_value = [{"slot_id": 31}, {"slot_id": 4}]
+    assert client.get("/api/crm/practices/7/summary").status_code == 200
+    assert summary.await_args.kwargs == {"proposed_slot_ids": [4, 12, 31]}
+    assert module.company_slots_to_confirm.await_args.kwargs == {"practice_id": 7}
 
 
 def test_no_proposals_pass_no_slots(world):
     client, _conn, summary = world
     module.reuse_proposals_for_practice.return_value = None
+    module.company_slots_to_confirm.return_value = [{"slot_id": 4}]
     assert client.get("/api/crm/practices/7/summary").status_code == 200
     assert summary.await_args.kwargs == {"proposed_slot_ids": []}
 
@@ -188,7 +202,7 @@ def desk(world, monkeypatch):
         "desk": AsyncMock(return_value=columns),
     }
     monkeypatch.setattr(module, "process_assignees", reads["assignees"])
-    monkeypatch.setattr(module, "reuse_proposals_to_confirm", reads["proposals"])
+    monkeypatch.setattr(module, "reuse_to_confirm_with_company", reads["proposals"])
     monkeypatch.setattr(module, "waits_for_practices", reads["waits"])
     monkeypatch.setattr(module, "practice_desk", reads["desk"])
     monkeypatch.setattr(module, "business_today", lambda: DESK_DAY)

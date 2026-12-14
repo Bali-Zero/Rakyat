@@ -18,13 +18,13 @@ from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI
-from fastapi.responses import ORJSONResponse
 
 from backend.app.core.config import settings
 from backend.app.setup.exception_handlers import register_exception_handlers
 from backend.app.setup.logging_config import configure_logging
 from backend.app.setup.middleware_config import register_middleware
 from backend.app.setup.observability import setup_observability
+from backend.core.plain_json import PlainJSONResponse
 
 # Configure structured logging FIRST (before any logger is used)
 if not getattr(configure_logging, "_done", False):
@@ -746,7 +746,7 @@ def create_app() -> FastAPI:
         openapi_url=f"{settings.API_V1_STR}/openapi.json",
         debug=settings.log_level == "DEBUG",  # Environment-based debug mode
         lifespan=lifespan,  # Modern lifespan API (replaces @app.on_event)
-        default_response_class=ORJSONResponse,  # 3-10× faster JSON serialization (audit modernization 2026-05-18)
+        default_response_class=PlainJSONResponse,
     )
 
     # Register global exception handlers (MUST be before middleware to catch all exceptions)

@@ -17,6 +17,7 @@ import type {
   InvoiceCompanySuggestion,
   PphSelection,
   RenewalAlert,
+  RenewalReview,
   ClientSummary,
   ClientProfile,
   FamilyMember,
@@ -82,7 +83,7 @@ export interface ReuseProposalToConfirm {
   label: string;
   from_practice_id: number;
   from_service: string | null;
-  source: "case" | "whatsapp" | "drive" | "intake";
+  source: "case" | "whatsapp" | "drive" | "intake" | "company";
 }
 
 export interface ReuseProposalPractice {
@@ -281,6 +282,16 @@ export class CrmApi {
     return this.client.request<InteractionStats>(
       "/api/crm/interactions/stats/overview",
     );
+  }
+
+  async getRenewalReview(session: SessionIdentity): Promise<RenewalReview> {
+    const response = await this.client.requestWithCredential?.<RenewalReview>(
+      "/api/crm/practices/renewals/review",
+    );
+    if (!response || !acceptResponse(response, session)) {
+      throw new ApiError("Your session changed. Reload the process board.", 403);
+    }
+    return response.data;
   }
 
   /**
@@ -510,6 +521,7 @@ export class CrmApi {
         description: string | null;
         base_price: number | null;
         typical_duration_days: number | null;
+        match_terms?: string[];
       }>;
     }>;
     total_services: number;

@@ -17,7 +17,6 @@ from backend.services.crm.tax_company_pilot import (
     TaxCompanyPilotStoryEvidence,
     TaxCompanyPilotTaxMember,
     TaxCompanyPilotWorkspaceAiSnapshot,
-    get_tax_company_pilot_map,
 )
 from backend.services.crm.workspace_ai_snapshots import (
     fetch_latest_workspace_ai_snapshots,
@@ -25,7 +24,6 @@ from backend.services.crm.workspace_ai_snapshots import (
 
 _PORTAL_RULE = "Client portal: download approved documents only."
 _TEAM_RULE = "Team workspace: open Drive evidence and shortcuts from kita."
-_PILOT_KEYS = ("ocean", "bimala")
 
 
 async def build_evidence_dossiers(
@@ -36,18 +34,13 @@ async def build_evidence_dossiers(
 ) -> list[TaxCompanyPilotMap]:
     """Build team-only CRM evidence dossiers from DB/KG rows.
 
-    Falls back to the curated Ocean/Bimala pilot maps when no dynamic data is
-    available for the requested pilot keys.
+    Returns the dynamic maps only: an empty list when no company row matches.
     """
     requested = _normalize_terms(companies)
     safe_limit = max(1, min(limit, 25))
 
     dynamic_maps = await _build_dynamic_maps(pool, requested, safe_limit)
-    if dynamic_maps:
-        missing_fallbacks = _pilot_fallbacks_missing_from(dynamic_maps, requested)
-        return [*dynamic_maps, *missing_fallbacks]
-
-    return _pilot_fallbacks(requested)
+    return dynamic_maps
 
 
 async def _build_dynamic_maps(
@@ -538,44 +531,6 @@ def _normalize_terms(companies: Sequence[str] | None) -> list[str]:
             if normalized:
                 terms.append(normalized)
     return terms
-
-
-def _pilot_fallbacks(requested: list[str]) -> list[TaxCompanyPilotMap]:
-    keys = _PILOT_KEYS if not requested else tuple(_pilot_key(term) for term in requested)
-    maps: list[TaxCompanyPilotMap] = []
-    seen: set[str] = set()
-    for key in keys:
-        if not key or key in seen:
-            continue
-        pilot = get_tax_company_pilot_map(key)
-        if pilot is not None:
-            maps.append(pilot)
-            seen.add(key)
-    return maps
-
-
-def _pilot_fallbacks_missing_from(
-    dynamic_maps: list[TaxCompanyPilotMap],
-    requested: list[str],
-) -> list[TaxCompanyPilotMap]:
-    if not requested:
-        return []
-    dynamic_names = " ".join(dossier.company.name.lower() for dossier in dynamic_maps)
-    missing = [
-        key for key in (_pilot_key(term) for term in requested) if key and key not in dynamic_names
-    ]
-    if not missing:
-        return []
-    return _pilot_fallbacks(missing)
-
-
-def _pilot_key(term: str) -> str | None:
-    lowered = term.lower()
-    if "ocean" in lowered:
-        return "ocean"
-    if "bimala" in lowered:
-        return "bimala"
-    return None
 
 
 def _row_dict(row: Any) -> dict[str, Any]:

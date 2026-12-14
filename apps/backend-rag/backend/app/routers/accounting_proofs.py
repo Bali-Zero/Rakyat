@@ -6,7 +6,7 @@ from datetime import date
 from typing import Annotated, Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,10 +14,47 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers.accounting import _require_accounting_access
 from backend.app.routers.payment_proofs_internal import get_proofs_drive_service
 from backend.services.accounting import payment_proofs as proofs
+from backend.services.accounting.invoice_evidence import invoice_evidence, paid_invoice_review
 
 router = APIRouter(prefix="/api/crm/accounting", tags=["crm-accounting"])
 Pool = Annotated[asyncpg.Pool, Depends(get_database_pool)]
 User = Annotated[dict[str, Any], Depends(get_current_user)]
+
+
+@router.get("/paid-invoice-review")
+async def get_paid_invoice_review(
+    pool: Pool, user: User, response: Response
+) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            return await paid_invoice_review(conn)
+
+
+@router.get("/in-process-payment-review")
+async def get_in_process_payment_review(
+    pool: Pool, user: User, response: Response
+) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            return await paid_invoice_review(conn, in_process=True)
+
+
+@router.get("/invoice-evidence/{invoice_id}")
+async def get_invoice_evidence(
+    invoice_id: Annotated[int, Path(ge=1, lt=2**31)], pool: Pool, user: User, response: Response
+) -> dict[str, Any]:
+    _require_accounting_access(user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with pool.acquire() as conn:
+        async with conn.transaction(isolation="repeatable_read", readonly=True):
+            evidence = await invoice_evidence(conn, invoice_id)
+    if evidence is None:
+        raise HTTPException(404, "Invoice unavailable")
+    return evidence
 
 
 @router.get("/payment-proofs")
@@ -103,6 +140,13 @@ async def search_credits_for_proof(
         raise HTTPException(422, "Choose a shorter range of days.")
     async with pool.acquire() as conn:
         return await proofs.search_credits(conn, day_from, day_to, amount_idr)
+
+
+@router.get("/payment-proofs/movement-span")
+async def get_movement_span(pool: Pool, user: User) -> list[dict[str, Any]]:
+    _require_accounting_access(user)
+    async with pool.acquire() as conn:
+        return await proofs.movement_span(conn)
 
 
 @router.get("/payment-proofs/for-transfer/{txn_id}")

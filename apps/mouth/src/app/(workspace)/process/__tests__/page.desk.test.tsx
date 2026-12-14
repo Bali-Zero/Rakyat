@@ -37,6 +37,7 @@ vi.mock("@/lib/api", () => ({
       getPractices: vi.fn(),
       getPracticeTypesCatalog: vi.fn(),
       getPracticeDesk: vi.fn(),
+      getRenewalReview: vi.fn(),
     },
   },
 }));
@@ -657,5 +658,241 @@ describe("Desk view content", () => {
         .map((a) => a.getAttribute("href")),
     ).toEqual(["/process/1"]);
     expect(api.crm.getPracticeDesk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Renewal review", () => {
+  it("loads separately from the activity month and shows both dates for the holder", async () => {
+    setMode("off");
+    const user = userEvent.setup();
+    const review = vi.mocked(api.crm.getRenewalReview);
+    review.mockResolvedValueOnce({
+      today: "2026-12-14",
+      through: "2027-01-12",
+      rows: [
+        {
+          practice_id: 88,
+          holder: "Synthetic Holder",
+          service: "KITAS",
+          assignee: "Reviewer",
+          next_renewal_date: "2027-01-01",
+          expiry_date: "2027-01-31",
+        },
+      ],
+    });
+    render(<PratichePage />);
+    expect(review).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
+    expect(link).toHaveAttribute("href", "/process/88");
+    expect(link).toHaveTextContent("2027-01-01");
+    expect(link).toHaveTextContent("2027-01-31");
+    expect(screen.getByText("Cases (1)")).toBeVisible();
+    expect(screen.queryByText(/Undated ITKs/)).toBeNull();
+    expect(review).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: "synthetic-operator" }),
+    );
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    expect(screen.queryByText("Synthetic Holder")).toBeNull();
+  });
+  it("distinguishes a failed read from an empty window", async () => {
+    setMode("all");
+    const user = userEvent.setup();
+    vi.mocked(api.crm.getRenewalReview)
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockResolvedValueOnce({
+        today: "2026-12-14",
+        through: "2027-01-12",
+        rows: [],
+      });
+    render(<PratichePage />);
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    await screen.findByText("Could not load renewal dates.");
+    await user.click(
+      screen.getByRole("button", { name: "Retry renewal review" }),
+    );
+    await screen.findByText("No renewal dates in this window.");
+  });
+});
+
+it("opens the holder's Immigration tab for a visa date conflict even without a renewal task", async () => {
+  setMode("all");
+  vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+    today: "2027-03-01",
+    through: "2027-03-30",
+    rows: [],
+    document_conflicts: [
+      {
+        client_id: 77,
+        holder: "Synthetic Holder",
+        permit_id: 96,
+        permit_date: "2027-03-05",
+        visa_id: 91,
+        profile_date: "2027-04-14",
+      },
+    ],
+  });
+  render(<PratichePage />);
+  await userEvent.click(
+    screen.getByRole("button", { name: /Renewal review/i }),
+  );
+  const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
+  expect(link).toHaveAttribute("href", "/clients/77?tab=visas");
+  for (const label of ["#96", "#91", "2027-03-05", "2027-04-14"]) {
+    expect(link).toHaveTextContent(label);
+  }
+  expect(screen.getByText(/Must be used before/)).toBeInTheDocument();
+  expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
+});
+
+it("marks missing ITK dates for inspection and keeps uploads distinct from deadlines", async () => {
+  setMode("all");
+  vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+    today: "2027-03-01",
+    through: "2027-03-30",
+    rows: [],
+    undated_permits: [
+      {
+        client_id: 55,
+        client_name: "Synthetic Client",
+        document_id: 69,
+        added_on: "2027-02-15",
+      },
+    ],
+  });
+  render(<PratichePage />);
+  await userEvent.click(
+    screen.getByRole("button", { name: /Renewal review/i }),
+  );
+  const inspect = await screen.findByText(/Recent ITK files without dates/);
+  await userEvent.click(inspect);
+  const link = await screen.findByRole("link", { name: /Synthetic Client/ });
+  expect(link).toHaveAttribute("href", "/clients/55?tab=visas");
+  expect(link).toHaveTextContent("Added 2027-02-15");
+  expect(link).toHaveTextContent("ITK #69");
+  expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
+});
+
+describe("Finding renewal evidence", () => {
+  async function openReview() {
+    setMode("all");
+    vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+      today: "2027-03-01",
+      through: "2027-03-30",
+      document_conflicts: [
+        {
+          client_id: 77,
+          holder: "Synthetic Alpha",
+          permit_id: 96,
+          permit_date: "2027-03-05",
+          visa_id: 91,
+          profile_date: "2027-04-14",
+        },
+      ],
+      undated_permits: [
+        {
+          client_id: 55,
+          client_name: "Alpha folder",
+          document_id: 69,
+          added_on: "2027-02-15",
+        },
+        {
+          client_id: 56,
+          client_name: "Beta folder",
+          document_id: 691,
+          added_on: "2027-02-20",
+        },
+        {
+          client_id: 57,
+          client_name: "Gamma folder",
+          document_id: 92,
+          added_on: "2027-02-20",
+        },
+      ],
+      rows: [
+        {
+          practice_id: 88,
+          holder: null,
+          service: "KITAS",
+          assignee: null,
+          next_renewal_date: "2027-03-02",
+          expiry_date: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<PratichePage />);
+    await user.click(screen.getByRole("button", { name: /Renewal review/i }));
+    const search = await screen.findByRole("searchbox", {
+      name: "Search renewals",
+    });
+    return { user, search };
+  }
+
+  it("finds exact IDs and names in the scoped response without sending the query", async () => {
+    const { user, search } = await openReview();
+    await user.type(search, "  ALphA ");
+    expect(screen.getByText("Synthetic Alpha")).toBeVisible();
+    expect(screen.getByRole("link", { name: /Alpha folder/ })).toBeVisible();
+    expect(screen.queryByText(/Beta folder/)).toBeNull();
+    expect(screen.queryByText("Check holder")).toBeNull();
+
+    for (const [query, label, href] of [
+      ["#69", /Alpha folder/, "/clients/55?tab=visas"],
+      ["56", /Beta folder/, "/clients/56?tab=visas"],
+      ["#91", /Synthetic Alpha/, "/clients/77?tab=visas"],
+      ["96", /Synthetic Alpha/, "/clients/77?tab=visas"],
+      ["77", /Synthetic Alpha/, "/clients/77?tab=visas"],
+      ["88", /Check holder/, "/process/88"],
+    ] as const) {
+      await user.clear(search);
+      await user.type(search, query);
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute(
+        "href",
+        href,
+      );
+      expect(screen.queryByText(/Gamma folder/)).toBeNull();
+      if (query === "#69") expect(screen.queryByText(/Beta folder/)).toBeNull();
+    }
+
+    await user.type(search, "0");
+    expect(screen.getByText("No matching renewals.")).toBeVisible();
+    expect(screen.queryByText("No renewal dates in this window.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+    expect(screen.getByText("Check holder")).toBeVisible();
+    expect(screen.getByLabelText("Search process")).toHaveValue("");
+    expect(api.crm.getRenewalReview).toHaveBeenCalledTimes(1);
+    expect(analytics.trackSearch).not.toHaveBeenCalled();
+  });
+
+  it("narrows only undated files by CRM addition date and starts a new search across all dates", async () => {
+    const { user, search } = await openReview();
+    await user.click(screen.getByText(/Recent ITK files without dates/));
+    const added = screen.getByRole("combobox", { name: "Added to CRM" });
+    await user.selectOptions(added, "2027-02-20");
+    expect(
+      screen.getByText(/Recent ITK files without dates/),
+    ).toHaveTextContent("Added 2027-02-20");
+    expect(screen.getByText(/Date checks \(1\)/)).toHaveTextContent(
+      "Undated ITKs (2) · Cases (1)",
+    );
+    expect(screen.queryByText(/Alpha folder/)).toBeNull();
+    expect(screen.getByRole("link", { name: /Beta folder/ })).toHaveTextContent(
+      "Client #56",
+    );
+    expect(
+      screen.getByRole("link", { name: /Gamma folder/ }),
+    ).toHaveTextContent("ITK #92");
+    expect(screen.getByText("Synthetic Alpha")).toBeVisible();
+    expect(screen.getByText("Check holder")).toBeVisible();
+    await user.type(search, "#69");
+    expect(screen.getByRole("link", { name: /Alpha folder/ })).toBeVisible();
+    await user.clear(search);
+    await user.click(screen.getByText(/Recent ITK files without dates/));
+    expect(screen.getByRole("combobox", { name: "Added to CRM" })).toHaveValue(
+      "",
+    );
+    expect(api.crm.getRenewalReview).toHaveBeenCalledTimes(1);
   });
 });

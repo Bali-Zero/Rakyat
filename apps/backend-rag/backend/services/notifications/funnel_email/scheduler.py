@@ -45,7 +45,8 @@ async def subscribe_visa_clock(
     """Schedule all 5 Clock reminders at once (D-60/30/14/7/1).
 
     Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of.
-    Ones already in the past are skipped.
+    Ones already in the past are skipped, and an opted-out email+app
+    yields no subscriptions (nothing is scheduled, so none is counted).
     """
     repo = EmailSubscriptionRepository(pool)
     now = datetime.now(timezone.utc)
@@ -80,7 +81,8 @@ async def subscribe_visa_clock(
             payload=payload_common,
             next_fire_at=fire_at,
         )
-        out.append(sub)
+        if not sub.unsubscribed:
+            out.append(sub)
     return out
 
 
@@ -122,6 +124,8 @@ async def subscribe_visa_match_prearrival(
         },
         next_fire_at=fire_at,
     )
+    if sub.unsubscribed:
+        return None  # opted out: no nudge will be sent
     return sub
 
 

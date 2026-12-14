@@ -248,13 +248,44 @@ class TestE33Notes:
 
         e33g = VISA_META[VisaType.E33G]
         assert e33g.duration_days == 365
-        assert e33g.extensions == (1, 365)
+        assert e33g.extensions == (5, 365)
         assert e33g.min_budget_idr == 50_000_000
         assert Purpose.WORK_REMOTE in e33g.purposes
 
 
 class TestNormativeCatalogueAlignment:
     """Surgical fixes for P19, P20, P21, and C7 visit-visa rules."""
+
+    def test_d2_extensions_match_rulepack_prod_037(self):
+        pack_path = PACKS_DIR / "rulepack-prod-037.signed.json"
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        product = _find_dict(pack["payload"], lambda d: d.get("product_code") == "D2")
+        assert product is not None, "D2 product missing from rulepack-prod-037"
+        extension_policy = product["extension_policy"]
+        assert extension_policy == {
+            "allowed": True,
+            "days_per_extension": 60,
+            "maximum_extensions": 2,
+            "reason_code": None,
+            "status": "VERIFIED",
+        }
+        assert VISA_META[VisaType.D2].extensions == (
+            extension_policy["maximum_extensions"],
+            extension_policy["days_per_extension"],
+        )
+
+    def test_e33g_extensions_match_rulepack_prod_037_and_six_year_total(self):
+        pack_path = PACKS_DIR / "rulepack-prod-037.signed.json"
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        product = _find_dict(pack["payload"], lambda d: d.get("product_code") == "E33G")
+        assert product is not None, "E33G product missing from rulepack-prod-037"
+        extension_policy = product["extension_policy"]
+        e33g = VISA_META[VisaType.E33G]
+        assert e33g.extensions == (
+            extension_policy["maximum_extensions"],
+            extension_policy["days_per_extension"],
+        )
+        assert e33g.duration_days + e33g.extensions[0] * e33g.extensions[1] == 365 * 6
 
     def test_visit_visas_forbid_work_remote(self):
         for vt in (VisaType.C1, VisaType.C2, VisaType.D2):

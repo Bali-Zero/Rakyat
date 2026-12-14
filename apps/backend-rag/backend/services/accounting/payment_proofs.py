@@ -1,8 +1,9 @@
 """Payment proofs from the WhatsApp groups: validate, reserve, store the original in Drive, answer once.
 
 The proof is kept AS IT IS (file, group, sender, time, caption). Nothing here reads it, matches it or
-touches a payment state. Exceptions and log lines carry public codes and the proof id only: never a name,
-phone, caption, file name or group id.
+touches a payment state. Beside it one suggested amount can be kept, read on the capture side: it is shown
+to the accountant and never acted on. Exceptions and log lines carry public codes and the proof id only:
+never a name, phone, caption, file name, group id or amount.
 """
 
 from __future__ import annotations
@@ -17,13 +18,16 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from backend.services.accounting.companies import statement_company
+from backend.services.accounting.companies import company_key_for_account, statement_company
+from backend.services.invoicing.entities import ENTITIES
 
 logger = logging.getLogger(__name__)
 
 MAX_FILE = 16 * 1024 * 1024
 MAX_BODY = 4 * ((MAX_FILE + 2) // 3) + 65536
 AUDIENCE = "POST /api/crm/internal/payment-proofs/ingest\n"
+SUGGEST_AUDIENCE = "POST /api/crm/internal/payment-proofs/suggest-amount\n"
+MAX_SUGGEST_BODY = 4096
 # sha256 of the three group ids (hashes, not personal data); any other hash is refused at the writer.
 GROUPS: dict[str, str] = {
     "15a3023df3b329284e4ba425bbc0c7e735b5d88dfd83d8fd5ed10c841bc06b4a": "tax",  # pragma: allowlist secret
@@ -70,6 +74,22 @@ class Proof(BaseModel):
     delivery_mode: Literal["live", "backfill"] = "live"
 
 
+class Suggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source_sha256: Hex64
+    source_message_id: int = Field(gt=0, lt=2**63)
+    amount_idr: int | None = Field(ge=1, le=10_000_000_000)  # required; null withdraws
+    reader: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
+
+
+class SuggestionRefused(Exception):
+    """The suggestion is not written; `code` is the public reason."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 def parse(body: bytes) -> tuple[Proof, bytes] | None:
     """The schema, the decoded file, its sha256 and its magic bytes; None when any of them is wrong."""
     try:
@@ -87,13 +107,17 @@ def parse(body: bytes) -> tuple[Proof, bytes] | None:
 
 
 def magic_ok(data: bytes, mime: str) -> bool:
-    if mime == "image/jpeg":
-        return data[:3] == b"\xff\xd8\xff"
-    if mime == "image/png":
-        return data[:8] == b"\x89PNG\r\n\x1a\n"
-    if mime == "image/webp":
-        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
-    return data[:5] == b"%PDF-"
+    images = {
+        "image/jpeg": data[:3] == b"\xff\xd8\xff",
+        "image/png": data[:8] == b"\x89PNG\r\n\x1a\n",
+        "image/webp": data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+    }
+    if mime in images:
+        return images[mime]
+    # A bank's PDF can carry a line before the header and readers open it: the header may start anywhere in
+    # the first 1024 bytes, as the capture reads it. A file that starts as an image is never a PDF.
+    is_image = any(images.values())
+    return mime == "application/pdf" and not is_image and data.find(b"%PDF-", 0, 1024) >= 0
 
 
 def _same(row: Any, p: Proof, group_key: str, md5: str, size: int) -> bool:
@@ -186,6 +210,44 @@ async def ingest(
     return {"outcome": outcome, "proof_id": proof_id}
 
 
+async def suggest_amount(conn: Any, s: Suggestion) -> dict[str, Any]:
+    """Keep or withdraw the one suggested amount of a proof; only its three suggestion columns are written."""
+    async with conn.transaction():
+        row = await conn.fetchrow(
+            "SELECT id, source_message_id, capture_section, drive_file_id, suggested_amount_idr"
+            " FROM payment_proofs WHERE source_sha256 = $1 FOR UPDATE",
+            s.source_sha256,
+        )
+        code = None
+        if row is None or not row["drive_file_id"]:
+            code = "proof_not_stored"
+        elif row["source_message_id"] != s.source_message_id:
+            code = "proof_mismatch"
+        elif row["capture_section"] != "proof":
+            code = "not_a_proof"
+        elif None not in (s.amount_idr, row["suggested_amount_idr"]) and (
+            s.amount_idr != row["suggested_amount_idr"]
+        ):
+            code = "suggestion_conflict"
+        proof_id = row["id"] if row is not None else None
+        if code:
+            logger.info("payment_proof_suggestion outcome=%s proof_id=%s", code, proof_id)
+            raise SuggestionRefused(code)
+        if s.amount_idr == row["suggested_amount_idr"]:
+            outcome = "nothing_to_withdraw" if s.amount_idr is None else "already_stored"
+        else:
+            outcome = "withdrawn" if s.amount_idr is None else "stored"
+            await conn.execute(
+                """UPDATE payment_proofs SET suggested_amount_idr = $2::bigint,
+                       suggested_reader = CASE WHEN $2::bigint IS NULL THEN NULL ELSE $3::text END,
+                       suggested_at = CASE WHEN $2::bigint IS NULL THEN NULL ELSE now() END
+                   WHERE id = $1""",
+                proof_id, s.amount_idr, s.reader,
+            )  # fmt: skip
+    logger.info("payment_proof_suggestion outcome=%s proof_id=%s", outcome, proof_id)
+    return {"outcome": outcome, "proof_id": proof_id}
+
+
 # --- Reading side (U2b-1): the accountant sees every proof as it arrived. Nothing is read from the file. ---
 
 GROUP_WORDS = {
@@ -200,7 +262,7 @@ INLINE_MIMES = frozenset(EXT)
 _LIST_SQL = """
 SELECT p.id, p.group_key, p.posted_at, p.poster_name, p.poster_phone, p.poster_email, p.caption,
        p.file_mime, (p.drive_file_id IS NOT NULL) AS has_file, p.link_invoice_id, p.link_bank_txn_id,
-       p.link_version, i.invoice_number, c.full_name AS client_name,
+       p.link_version, p.suggested_amount_idr, i.invoice_number, c.full_name AS client_name,
        bt.txn_date, bt.amount_idr, bs.account_number
 FROM payment_proofs p
 LEFT JOIN invoices i ON i.id = p.link_invoice_id
@@ -281,6 +343,8 @@ async def _cards(conn: Any, where: str, *args: Any) -> list[dict[str, Any]]:
                 "file_type": "pdf" if row["file_mime"] == "application/pdf" else "image",
                 "link": _link_summary(row),
                 "version": row["link_version"],
+                # Only with an image to check it on.
+                "suggested_amount_idr": row["suggested_amount_idr"] if row["has_file"] else None,
             }
         )
     return out
@@ -312,7 +376,8 @@ async def read_file(conn: Any, get_drive: Any, proof_id: int) -> tuple[bytes, st
 
 # --- Attaching by hand (U2b-2). Evidence only: the two link columns of the proof and its own append-only
 # history are the ONLY things written here. Nothing below touches an invoice, a bank transaction, the
-# reconciliation log, the cash-out log, a case or a payment state, and nothing reads the proof. ---
+# reconciliation log, the cash-out log, a case or a payment state, and nothing reads the proof or acts on
+# its suggested amount. ---
 
 
 class ProofNotFound(Exception):
@@ -383,6 +448,42 @@ async def search_credits(
             }
         )
     return out
+
+
+async def movement_span(conn: Any) -> list[dict[str, Any]]:
+    """The day of the first and of the last bank movement in Kita, per account.
+
+    A statement's two dates are the days of its own first and last movement, so nothing is claimed
+    about the days between them. One row per issuing company, then one per account outside them.
+    """
+    rows = await conn.fetch(
+        """SELECT account_number, MIN(period_start) AS first_day, MAX(period_end) AS last_day
+           FROM bank_statements GROUP BY account_number"""
+    )
+    days: dict[str, tuple[list[date], list[date]]] = {key: ([], []) for key in ENTITIES}
+    outside: dict[str, tuple[list[date], list[date]]] = {}
+    for r in rows:
+        number = r["account_number"]
+        key = company_key_for_account(number)
+        # One account written with dashes or a currency suffix is still that one account.
+        firsts, lasts = (
+            days[key] if key else outside.setdefault(_digits(number) or str(number), ([], []))
+        )
+        if r["first_day"]:
+            firsts.append(r["first_day"])
+        if r["last_day"]:
+            lasts.append(r["last_day"])
+
+    def span(account: str, firsts: list[date], lasts: list[date]) -> dict[str, Any]:
+        return {
+            "account": account,
+            "first_day": min(firsts).isoformat() if firsts else None,
+            "last_day": max(lasts).isoformat() if lasts else None,
+        }
+
+    return [span(entity.company_name, *days[key]) for key, entity in ENTITIES.items()] + [
+        span("Unassigned bank account", *outside[number]) for number in sorted(outside)
+    ]
 
 
 async def proofs_for_transfer(conn: Any, txn_id: int) -> list[dict[str, Any]]:

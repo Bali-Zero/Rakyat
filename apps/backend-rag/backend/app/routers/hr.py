@@ -475,13 +475,14 @@ async def get_my_overview(
 
 @router.get("/employees")
 async def list_employees(
+    include_inactive: bool = Query(False),
     current_user: dict[str, Any] = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
-    """List all HR employees."""
+    """List HR employees (active only unless include_inactive is set)."""
     _require_hr_admin(current_user)
     service = _get_hr_service(db_pool)
-    employees = await service.list_employees()
+    employees = await service.list_employees(include_inactive=include_inactive)
     return {"employees": employees, "count": len(employees)}
 
 

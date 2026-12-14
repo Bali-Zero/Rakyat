@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { intelligenceApi, StagingItem } from "@/lib/api/intelligence.api";
+import { detectionKind } from "@/lib/api/detection-kind";
 import {
   Select,
   SelectContent,
@@ -71,7 +72,9 @@ export default function VisaOraclePage() {
 
     // Apply type filter
     if (filterType !== "all") {
-      filtered = filtered.filter((item) => item.detection_type === filterType);
+      filtered = filtered.filter(
+        (item) => detectionKind(item.detection_type) === filterType,
+      );
     }
 
     // Apply sorting
@@ -98,6 +101,19 @@ export default function VisaOraclePage() {
 
     return sorted;
   }, [items, filterType, sortType, searchQuery]);
+
+  // What a bulk action may touch: selected AND on screen. Selections hidden by
+  // the search or type filter stay selected but are never acted on.
+  const bulkTargets = useMemo(
+    () => filteredAndSortedItems.filter((i) => selectedItems.has(i.id)),
+    [filteredAndSortedItems, selectedItems],
+  );
+  // Selected ids that are still in the queue (a row that left it is not counted).
+  const liveSelected = useMemo(
+    () => items.filter((i) => selectedItems.has(i.id)),
+    [items, selectedItems],
+  );
+  const hiddenSelected = liveSelected.length - bulkTargets.length;
 
   useEffect(() => {
     logger.componentMount("VisaOraclePage");
@@ -216,6 +232,7 @@ export default function VisaOraclePage() {
         "Item has been ingested into visa_oracle collection successfully.",
       );
       setItems((prev) => prev.filter((i) => i.id !== id));
+      dropSelection(new Set([id]));
       if (previewId === id) {
         setPreviewId(null);
         setPreviewContent("");
@@ -259,42 +276,56 @@ export default function VisaOraclePage() {
   };
 
   const toggleSelectAll = () => {
-    if (selectedItems.size === filteredAndSortedItems.length) {
-      setSelectedItems(new Set());
-    } else {
-      setSelectedItems(new Set(filteredAndSortedItems.map((item) => item.id)));
-    }
+    const allVisibleSelected =
+      filteredAndSortedItems.length > 0 &&
+      bulkTargets.length === filteredAndSortedItems.length;
+    setSelectedItems((prev) => {
+      const next = new Set(prev);
+      for (const item of filteredAndSortedItems) {
+        if (allVisibleSelected) next.delete(item.id);
+        else next.add(item.id);
+      }
+      return next;
+    });
   };
 
+  // Only the ids that went through leave the selection; failed ones stay.
+  const dropSelection = (done: Set<string>) =>
+    setSelectedItems(
+      (prev) => new Set([...prev].filter((id) => !done.has(id))),
+    );
+
   const handleBulkApprove = () => {
-    if (selectedItems.size === 0) {
+    const ids = bulkTargets.map((i) => i.id);
+    if (ids.length === 0) {
       toast.error("No items selected", "Please select items to approve.");
       return;
     }
     sonnerToast(
-      `Approve ${selectedItems.size} item(s)? This will ingest them into the Knowledge Base.`,
+      `Approve ${ids.length} item(s)? This will ingest them into the Knowledge Base.`,
       {
-        action: { label: "Approve", onClick: () => void doBulkApprove() },
+        action: { label: "Approve", onClick: () => void doBulkApprove(ids) },
         cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
       },
     );
   };
 
-  const doBulkApprove = async () => {
+  const doBulkApprove = async (ids: string[]) => {
     logger.info("Starting bulk approval", {
       component: "VisaOraclePage",
       action: "bulk_approve_start",
-      metadata: { count: selectedItems.size },
+      metadata: { count: ids.length },
     });
 
-    const ids = Array.from(selectedItems);
     const results = { success: 0, failed: 0 };
+    const done = new Set<string>();
 
     for (const id of ids) {
       setProcessing(id);
       try {
         await intelligenceApi.approveItem("visa", id);
         results.success++;
+        done.add(id);
         setItems((prev) => prev.filter((i) => i.id !== id));
       } catch (error) {
         results.failed++;
@@ -312,11 +343,16 @@ export default function VisaOraclePage() {
       }
     }
 
-    setSelectedItems(new Set());
-    toast.success(
-      "Bulk approval completed",
-      `${results.success} approved, ${results.failed} failed.`,
-    );
+    dropSelection(done);
+    const summary = `${results.success} approved, ${results.failed} failed.`;
+    if (results.failed === 0) toast.success("Bulk approval completed", summary);
+    else
+      toast.error(
+        results.success === 0
+          ? "Bulk approval failed"
+          : "Bulk approval partly failed",
+        summary,
+      );
 
     logger.info("Bulk approval completed", {
       component: "VisaOraclePage",
@@ -326,34 +362,33 @@ export default function VisaOraclePage() {
   };
 
   const handleBulkReject = () => {
-    if (selectedItems.size === 0) {
+    const ids = bulkTargets.map((i) => i.id);
+    if (ids.length === 0) {
       toast.error("No items selected", "Please select items to reject.");
       return;
     }
-    sonnerToast(
-      `Reject ${selectedItems.size} item(s)? They will be archived.`,
-      {
-        action: { label: "Reject", onClick: () => void doBulkReject() },
-        cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
-      },
-    );
+    sonnerToast(`Reject ${ids.length} item(s)? They will be archived.`, {
+      action: { label: "Reject", onClick: () => void doBulkReject(ids) },
+      cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
+    });
   };
 
-  const doBulkReject = async () => {
+  const doBulkReject = async (ids: string[]) => {
     logger.info("Starting bulk rejection", {
       component: "VisaOraclePage",
       action: "bulk_reject_start",
-      metadata: { count: selectedItems.size },
+      metadata: { count: ids.length },
     });
 
-    const ids = Array.from(selectedItems);
     const results = { success: 0, failed: 0 };
+    const done = new Set<string>();
 
     for (const id of ids) {
       setProcessing(id);
       try {
         await intelligenceApi.rejectItem("visa", id);
         results.success++;
+        done.add(id);
         setItems((prev) => prev.filter((i) => i.id !== id));
       } catch (error) {
         results.failed++;
@@ -371,11 +406,17 @@ export default function VisaOraclePage() {
       }
     }
 
-    setSelectedItems(new Set());
-    toast.success(
-      "Bulk rejection completed",
-      `${results.success} rejected, ${results.failed} failed.`,
-    );
+    dropSelection(done);
+    const summary = `${results.success} rejected, ${results.failed} failed.`;
+    if (results.failed === 0)
+      toast.success("Bulk rejection completed", summary);
+    else
+      toast.error(
+        results.success === 0
+          ? "Bulk rejection failed"
+          : "Bulk rejection partly failed",
+        summary,
+      );
 
     logger.info("Bulk rejection completed", {
       component: "VisaOraclePage",
@@ -421,6 +462,7 @@ export default function VisaOraclePage() {
       await intelligenceApi.rejectItem("visa", id);
       toast.success("Update rejected", "Item has been archived as rejected.");
       setItems((prev) => prev.filter((i) => i.id !== id));
+      dropSelection(new Set([id]));
       if (previewId === id) {
         setPreviewId(null);
         setPreviewContent("");
@@ -474,7 +516,7 @@ export default function VisaOraclePage() {
     );
   }
 
-  if (items.length === 0 || filteredAndSortedItems.length === 0) {
+  if (items.length === 0) {
     return (
       <div
         className="flex flex-col items-center justify-center py-24 rounded-2xl border-2 border-dashed"
@@ -503,9 +545,8 @@ export default function VisaOraclePage() {
           className="text-[12px] text-center max-w-sm mb-6"
           style={{ color: "var(--bz-text-2)" }}
         >
-          {items.length === 0
-            ? "No pending visa updates. The agent is continuously monitoring imigrasi.go.id."
-            : "No items match your current filters."}
+          No pending visa updates. The agent is continuously monitoring
+          imigrasi.go.id.
         </p>
         <button
           onClick={loadItems}
@@ -563,10 +604,18 @@ export default function VisaOraclePage() {
             style={{ background: "var(--bz-border)" }}
           />
           <span className="text-[11px]" style={{ color: "var(--bz-text-2)" }}>
-            {items.filter((i) => i.detection_type === "NEW").length} new ·{" "}
-            {items.filter((i) => i.detection_type === "UPDATED").length} updated
+            {
+              items.filter((i) => detectionKind(i.detection_type) === "NEW")
+                .length
+            }{" "}
+            new ·{" "}
+            {
+              items.filter((i) => detectionKind(i.detection_type) === "UPDATED")
+                .length
+            }{" "}
+            updated
           </span>
-          {selectedItems.size > 0 && (
+          {liveSelected.length > 0 && (
             <>
               <div
                 className="h-3 w-px"
@@ -576,8 +625,17 @@ export default function VisaOraclePage() {
                 className="text-[11px] font-semibold"
                 style={{ color: "var(--bz-accent)" }}
               >
-                {selectedItems.size} selected
+                {bulkTargets.length} selected
               </span>
+              {hiddenSelected > 0 && (
+                <span
+                  className="text-[11px]"
+                  style={{ color: "var(--bz-text-2)" }}
+                >
+                  {hiddenSelected} more selected but hidden by the filter: not
+                  included
+                </span>
+              )}
             </>
           )}
         </div>
@@ -678,7 +736,7 @@ export default function VisaOraclePage() {
         </Select>
 
         {/* Bulk actions inline */}
-        {selectedItems.size > 0 && (
+        {liveSelected.length > 0 && (
           <div className="flex gap-2 ml-auto">
             <button
               onClick={toggleSelectAll}
@@ -688,7 +746,8 @@ export default function VisaOraclePage() {
                 border: "1px solid var(--bz-border)",
               }}
             >
-              {selectedItems.size === filteredAndSortedItems.length ? (
+              {filteredAndSortedItems.length > 0 &&
+              bulkTargets.length === filteredAndSortedItems.length ? (
                 <>
                   <CheckSquare className="w-3.5 h-3.5" /> Deselect All
                 </>
@@ -700,7 +759,7 @@ export default function VisaOraclePage() {
             </button>
             <button
               onClick={handleBulkApprove}
-              disabled={!!processing}
+              disabled={!!processing || bulkTargets.length === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all"
               style={{
                 background:
@@ -710,11 +769,11 @@ export default function VisaOraclePage() {
                   "1px solid color-mix(in srgb, var(--state-success) 20%, transparent)",
               }}
             >
-              <Check className="w-3.5 h-3.5" /> Approve ({selectedItems.size})
+              <Check className="w-3.5 h-3.5" /> Approve ({bulkTargets.length})
             </button>
             <button
               onClick={handleBulkReject}
-              disabled={!!processing}
+              disabled={!!processing || bulkTargets.length === 0}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-all"
               style={{
                 background:
@@ -724,13 +783,36 @@ export default function VisaOraclePage() {
                   "1px solid color-mix(in srgb, var(--state-danger) 20%, transparent)",
               }}
             >
-              <X className="w-3.5 h-3.5" /> Reject ({selectedItems.size})
+              <X className="w-3.5 h-3.5" /> Reject ({bulkTargets.length})
             </button>
           </div>
         )}
       </div>
 
       {/* Items Grid */}
+      {filteredAndSortedItems.length === 0 && (
+        <div
+          className="flex flex-col items-center gap-3 py-12 rounded-2xl border-2 border-dashed"
+          style={{ borderColor: "var(--bz-border)" }}
+        >
+          <p className="text-[12px]" style={{ color: "var(--bz-text-2)" }}>
+            No items match your current filters.
+          </p>
+          <button
+            onClick={() => {
+              setSearchQuery("");
+              setFilterType("all");
+            }}
+            className="px-4 py-2 rounded-xl text-[12px] font-medium transition-all hover:bg-white/[0.04]"
+            style={{
+              color: "var(--bz-text-2)",
+              border: "1px solid var(--bz-border)",
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
       <div className="grid gap-4">
         {filteredAndSortedItems.map((item) => (
           <div
@@ -741,7 +823,7 @@ export default function VisaOraclePage() {
               backdropFilter: "blur(12px)",
               WebkitBackdropFilter: "blur(12px)",
               borderColor: "var(--bz-border)",
-              borderLeft: `3px solid ${item.detection_type === "NEW" ? "color-mix(in srgb, var(--bz-accent) 80%, transparent)" : "color-mix(in srgb, var(--state-warning) 70%, transparent)"}`,
+              borderLeft: `3px solid ${detectionKind(item.detection_type) === "NEW" ? "color-mix(in srgb, var(--bz-accent) 80%, transparent)" : "color-mix(in srgb, var(--state-warning) 70%, transparent)"}`,
             }}
           >
             {/* Card header */}
@@ -771,7 +853,7 @@ export default function VisaOraclePage() {
                   <span
                     className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold"
                     style={
-                      item.detection_type === "NEW"
+                      detectionKind(item.detection_type) === "NEW"
                         ? {
                             background:
                               "color-mix(in srgb, var(--bz-accent) 12%, transparent)",
@@ -788,7 +870,7 @@ export default function VisaOraclePage() {
                           }
                     }
                   >
-                    {item.detection_type === "NEW"
+                    {detectionKind(item.detection_type) === "NEW"
                       ? "\u2726 NEW REGULATION"
                       : "\u21BA UPDATED POLICY"}
                   </span>

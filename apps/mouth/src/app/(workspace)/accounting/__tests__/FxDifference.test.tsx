@@ -122,6 +122,17 @@ describe("PaymentPanelFixture inside the FX band", () => {
     expect(body).not.toHaveProperty("bank_fee_idr");
   });
 
+  it("a withholding match above the balance but inside the band withholds nothing", async () => {
+    renderPanel({ likely_withheld: true }, INVOICE + 1_459);
+    const body = await send();
+    expect(body).toMatchObject({
+      new_status: "paid",
+      amount_applied_idr: INVOICE + 1_459,
+      pph_withheld_idr: 0,
+    });
+    expect(body).not.toHaveProperty("bank_fee_idr");
+  });
+
   it("an older backend without the field keeps the 1.000 rounding zone", () => {
     renderPanel({ fx_tolerance_idr: undefined }, INVOICE - 12_000);
     choose(/Part payment/);

@@ -5,9 +5,9 @@ Postgres: a rollback of the caller's transaction leaves nothing of the creation,
 same rows the route leaves, and a refusal does not poison the caller's transaction.
 
 A scratch schema first on the search path (inside the rolled-back test transaction) holds the few
-tables the creation touches; nothing here reads or writes the public tables. The route is called
-with a pool double that hands out the same connection, so both paths write into the same schema.
-Invented names only.
+tables the creation touches. The route is called with a pool double that hands out the same
+connection, so both paths write into the same schema. The HTTP tests at the end read the tables
+the scratch schema does not hold from the public one. Invented names only.
 """
 
 from __future__ import annotations
@@ -16,11 +16,17 @@ from contextlib import asynccontextmanager
 
 import asyncpg
 import pytest
-from fastapi import BackgroundTasks, HTTPException
+import pytest_asyncio
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
 from backend.app.core.config import settings
-from backend.app.routers import crm_practices
+from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.deps import process_access
+from backend.app.routers import crm_practice_summary, crm_practices
 from backend.app.routers.crm_practices import PracticeCreate, create_practice_on
+from backend.services.crm.welcome import welcome_practice_service
 
 SCHEMA = "zz_create_practice_on"
 USER = {"email": "staff@example.test", "role": "admin"}
@@ -32,7 +38,8 @@ CREATE TABLE practice_types (
 );
 CREATE TABLE clients (
     id serial PRIMARY KEY, full_name varchar NOT NULL, assigned_to varchar,
-    last_interaction_date timestamptz
+    last_interaction_date timestamptz, email text, phone text, nationality text,
+    deleted_at timestamptz
 );
 CREATE TABLE client_family_members (id bigserial PRIMARY KEY, client_id integer, full_name text);
 CREATE TABLE practices (
@@ -57,6 +64,10 @@ CREATE TABLE practices (
 CREATE TABLE timeline_events (
     id serial PRIMARY KEY, client_id integer, practice_id integer, event_type text, title text,
     description text, event_date timestamptz, client_visible boolean, color text, created_by text
+);
+CREATE TABLE practice_required_documents (
+    id serial PRIMARY KEY, practice_id integer, document_type text, is_required boolean,
+    status text
 );
 CREATE TABLE activity_log (
     id serial PRIMARY KEY, entity_type text, entity_id integer, action text,
@@ -373,3 +384,99 @@ async def test_the_default_still_inherits_the_clients_assignee(db_tx, monkeypatc
     client, _ = await _world(db_tx, monkeypatch)
     inherited = await create_practice_on(db_tx, _body(client), USER)
     assert inherited["assigned_to"] == "owner@example.test"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", [None, "", "   "], ids=["absent", "empty", "blank"])
+async def test_no_title_or_a_blank_one_leaves_the_column_null(
+    db_tx, monkeypatch, given: str | None
+) -> None:
+    client, _ = await _world(db_tx, monkeypatch)
+    fields = {} if given is None else {"title": given}
+    created = await create_practice_on(
+        db_tx, PracticeCreate(**{**_body(client).model_dump(), **fields}), USER
+    )
+    assert created["title"] is None
+    assert await db_tx.fetchval("SELECT title FROM practices WHERE id = $1", created["id"]) is None
+
+
+@pytest.mark.parametrize("title", ["x" * 120, " " + "x" * 120 + " "], ids=["bare", "padded"])
+def test_the_length_of_a_title_is_counted_after_the_trim(title: str) -> None:
+    assert PracticeCreate(client_id=1, title=title).title == "x" * 120
+
+
+@pytest.mark.parametrize("title", ["x" * 121, " " + "x" * 121 + " "], ids=["bare", "padded"])
+def test_a_title_of_121_characters_after_the_trim_is_refused_by_the_model(title: str) -> None:
+    with pytest.raises(ValidationError, match="title must be at most 120 characters"):
+        PracticeCreate(client_id=1, title=title)
+
+
+# The routes over HTTP. The Custom service takes the id the migrations gave `other_custom`, so the
+# tables outside the scratch schema (the service cards among them) answer for it as they are.
+
+
+@pytest_asyncio.fixture
+async def http(db_tx, monkeypatch):
+    custom_id = await db_tx.fetchval("SELECT id FROM practice_types WHERE code = 'other_custom'")
+    await _world(db_tx, monkeypatch)
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category) "
+        "VALUES ($1, 'other_custom', 'Custom', 'other')",
+        custom_id,
+    )
+
+    async def no_op(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(welcome_practice_service, "send_practice_kickoff", no_op)
+    monkeypatch.setattr(process_access, "OWNER_EMAILS", {USER["email"]})
+    app = FastAPI()
+    app.include_router(crm_practices.router)
+    app.include_router(crm_practice_summary.router)
+    app.dependency_overrides[get_current_user] = lambda: {**USER, "role": "consultant"}
+    app.dependency_overrides[get_database_pool] = lambda: PoolDouble(db_tx)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+async def _post_custom(http: AsyncClient, conn: asyncpg.Connection, title: str):
+    client = await conn.fetchval("SELECT min(id) FROM clients")
+    body = {"client_id": client, "practice_type_code": "other_custom", "title": title}
+    return client, await http.post("/api/crm/practices/", json=body)
+
+
+@pytest.mark.asyncio
+async def test_the_route_stores_a_padded_title_of_120_and_the_detail_route_returns_it(
+    db_tx, http
+) -> None:
+    _, created = await _post_custom(http, db_tx, " " + "x" * 120 + " ")
+    assert created.status_code == 200, created.text
+    practice_id = created.json()["id"]
+    assert (
+        await db_tx.fetchval("SELECT title FROM practices WHERE id = $1", practice_id) == "x" * 120
+    )
+    read = await http.get(f"/api/crm/practices/{practice_id}")
+    assert read.status_code == 200, read.text
+    assert read.json()["title"] == "x" * 120
+    assert read.json()["practice_type_code"] == "other_custom"
+
+
+@pytest.mark.asyncio
+async def test_the_route_answers_422_to_121_characters_after_the_trim_and_writes_nothing(
+    db_tx, http
+) -> None:
+    client, refused = await _post_custom(http, db_tx, " " + "x" * 121 + " ")
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"][0]["loc"] == ["body", "title"]
+    assert await db_tx.fetchval("SELECT count(*) FROM practices WHERE client_id = $1", client) == 0
+
+
+@pytest.mark.asyncio
+async def test_the_summary_route_sends_no_card_facts_for_a_custom_practice(db_tx, http) -> None:
+    _, created = await _post_custom(http, db_tx, "Example custom service")
+    assert created.status_code == 200, created.text
+    practice_id = created.json()["id"]
+    read = await http.get(f"/api/crm/practices/{practice_id}/summary")
+    assert read.status_code == 200, read.text
+    assert read.json()["practice_id"] == practice_id
+    assert read.json()["facts"] is None

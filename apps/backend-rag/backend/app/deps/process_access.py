@@ -102,6 +102,20 @@ def process_session(request: Request, user: dict = Depends(get_current_user)) ->
     return {**user, "auth_method": method} if method else user
 
 
+def require_process_actor(user: dict = Depends(process_session)) -> dict:
+    """403 unless the caller is a human team member on a human session.
+
+    Same predicate as the process view grant ("none" for machine keys, service
+    roles, portal roles and non-human auth methods), for routes that write
+    without a practice id to be hidden behind."""
+    if process_view_grant(user) == "none":
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied. This endpoint is only accessible to team members.",
+        )
+    return user
+
+
 async def visible_process_target(
     practice_id: int = Path(..., gt=0),
     user: dict = Depends(process_session),

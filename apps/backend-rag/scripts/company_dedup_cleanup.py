@@ -3,6 +3,10 @@
 A script and not a file in ``migrations_v2``: the deploy applies those on its own, and this must
 run only after a person has read the dry-run.
 
+Wave 1 (7 Dec 2026): only the duplicates nothing points to any more. The 26 companies that are
+still referenced (client links, Drive subfolders, practice invoices, LKPM reports, KBLI not yet
+copied) are out of ``delete_ids`` and wait for wave 2, listed in ``WAVE_2_IDS``.
+
     python scripts/company_dedup_cleanup.py                      # dry-run: the default
     python scripts/company_dedup_cleanup.py --apply --plan-sha256 <from the dry-run> \
         --backup /somewhere/outside/the/repo/company-dedup.json
@@ -58,28 +62,31 @@ class Spec:
     expected_deletes: int
 
 
+# Wave 2: duplicates still referenced on 7 Dec 2026. Out of the wave-1 delete list, kept as they
+# are; their relinks (12811 <- 4229, 12808 <- 4220, 12758 <- 4206, 5173 <- 4114), document
+# moves (2483, 2384) and KBLI copy (4055) wait with them.
+WAVE_2_IDS = frozenset(
+    {17, 2384, 2483, 4053, 4054, 4055, 4061, 4080, 4085, 4086, 4089, 4090, 4093}
+    | {4095, 4096, 4097, 4098, 4114, 4161, 4163, 4206, 4208, 4209, 4210, 4220, 4229}
+)
+
 SPEC = Spec(
     relinks={
-        12811: 1474,
-        12808: 4176,
         12769: 1699,
         12789: 2134,
-        12758: 4192,
-        5173: 2711,
         10407: 1584,
         11398: 1584,
         11399: 1584,
     },
-    doc_moves=((2483, 1584, 31), (2384, 4092, 28)),
-    kbli_copies=((4052, 2641), (4055, 2343), (4162, 2372)),
+    doc_moves=(),
+    kbli_copies=((4052, 2641), (4162, 2372)),
     delete_ids=(
-        *(4098, 4229, 4220, 4210, 4208, 4209, 4207, 4206, 4163, 4162, 4161, 4115, 4116, 4160),
-        *(4159, 4123, 4122, 4120, 4121, 4119, 4117, 4118, 4114, 4113, 4112, 4109, 4108, 4103),
-        *(4106, 4050, 4105, 4104, 4097, 4096, 4095, 4094, 4093, 2384, 4090, 4089, 4086, 4085),
-        *(4083, 4082, 4079, 4080, 4078, 4061, 4055, 4054, 4053, 4052, 3185, 17, 2483),
+        *(4207, 4162, 4115, 4116, 4160, 4159, 4123, 4122, 4120, 4121, 4119, 4117, 4118, 4113),
+        *(4112, 4109, 4108, 4103, 4106, 4050, 4105, 4104, 4094, 4083, 4082, 4079, 4078, 4052),
+        3185,
     ),
     keep_ids=frozenset({1474, 4176, 1699, 2134, 4192, 2711, 1584, 4092, 2641, 2343, 2372}),
-    expected_deletes=55,
+    expected_deletes=29,
 )
 
 # Rows of a history keep pointing at a company that no longer exists: reported, not blocking.

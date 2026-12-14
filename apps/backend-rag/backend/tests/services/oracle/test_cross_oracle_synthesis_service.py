@@ -260,3 +260,99 @@ async def test_synthesize_returns_structured_result_and_updates_stats() -> None:
     assert stats["total_syntheses"] == 1
     assert stats["avg_oracles_consulted"] == 6
     assert stats["scenario_distribution"] == {"business_setup": 1}
+
+
+class EmptySearchService:
+    """Every collection answers with no results (or with an error payload)."""
+
+    def __init__(self, *, payload: dict[str, Any] | None = None, raises: bool = False) -> None:
+        self.payload = payload if payload is not None else {"results": []}
+        self.raises = raises
+
+    async def search(self, **_: Any) -> dict[str, Any]:
+        if self.raises:
+            raise RuntimeError("qdrant down")
+        return self.payload
+
+
+class OneOracleSearchService:
+    """Only one collection returns a result; the others are empty."""
+
+    def __init__(self, collection: str) -> None:
+        self.collection = collection
+
+    async def search(self, *, collection_override: str, **_: Any) -> dict[str, Any]:
+        if collection_override == self.collection:
+            return {"results": [{"text": "KITAS processing is stated by the source", "score": 0.9}]}
+        return {"results": []}
+
+
+def _no_evidence_text() -> str:
+    return service_module._NO_EVIDENCE_SYNTHESIS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "search",
+    [
+        EmptySearchService(),
+        EmptySearchService(payload={"results": [], "error": "qdrant down"}),
+        EmptySearchService(raises=True),
+    ],
+    ids=["empty", "empty-with-error", "raises"],
+)
+async def test_synthesize_abstains_when_no_oracle_returned_evidence(
+    search: EmptySearchService, claude_lane: list[dict[str, Any]]
+) -> None:
+    service = make_service(search=search)
+
+    result = await service.synthesize(
+        "how long does a KITAS take and what does it cost", use_cache=False
+    )
+
+    assert claude_lane == []
+    assert result.synthesis == _no_evidence_text()
+    assert result.timeline is None
+    assert result.investment is None
+    assert result.key_requirements == []
+    assert result.risks == []
+    assert result.confidence == 0.0
+    assert result.oracles_consulted == []
+    assert result.cached is False
+    assert service.get_synthesis_stats()["total_syntheses"] == 1
+
+
+@pytest.mark.asyncio
+async def test_synthesize_with_zantara_abstains_without_successful_oracles(
+    claude_lane: list[dict[str, Any]],
+) -> None:
+    service = make_service()
+
+    text = await service.synthesize_with_zantara(
+        query="how long does a KITAS take",
+        scenario_type="visa_application",
+        oracle_results={
+            "visa_oracle": {"success": False, "results": [], "error": "qdrant down"},
+            "legal_architect": {"success": True, "results": []},
+        },
+    )
+
+    assert text == _no_evidence_text()
+    assert claude_lane == []
+
+
+@pytest.mark.asyncio
+async def test_synthesize_calls_the_model_once_when_evidence_is_present(
+    claude_lane: list[dict[str, Any]],
+) -> None:
+    service = make_service(search=OneOracleSearchService("visa_oracle"))
+
+    result = await service.synthesize("how long does a KITAS take", use_cache=False)
+
+    assert len(claude_lane) == 1
+    prompt = claude_lane[0]["prompt"]
+    assert "KITAS processing is stated by the source" in prompt
+    assert "Not stated in the sources" in prompt
+    assert result.oracles_consulted == ["visa_oracle"]
+    assert result.synthesis == SYNTHESIS_TEXT
+    assert result.confidence > 0.0

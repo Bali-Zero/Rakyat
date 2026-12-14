@@ -112,9 +112,11 @@ export interface PortalCompany {
 export interface CompanyLicense {
   id: string;
   name: string;
-  status: "active" | "expiring" | "expired";
-  expiryDate: string;
+  /** The practice status as stored (inquiry, on_process, completed ...). */
+  status: string | null;
+  expiryDate: string | null;
   daysRemaining?: number;
+  tied_to_company?: boolean;
 }
 
 export interface ComplianceItem {
@@ -234,7 +236,7 @@ export interface AssignedTeamMember {
 export interface PortalProfile {
   id: number;
   fullName: string;
-  email: string;
+  email: string | null;
   phone?: string;
   whatsapp?: string;
   nationality?: string;

@@ -7,6 +7,7 @@ import {
   SystemMetrics,
   PublishResponse,
   IntelligenceAnalytics,
+  detectionKind,
 } from "./intelligence.api";
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
@@ -676,5 +677,17 @@ describe("intelligence.api", () => {
         },
       );
     });
+  });
+});
+
+describe("detectionKind", () => {
+  it("is UPDATED only for exactly UPDATED", () => {
+    expect(detectionKind("UPDATED")).toBe("UPDATED");
+    expect(detectionKind("NEW")).toBe("NEW");
+    expect(detectionKind("scraper_auto")).toBe("NEW");
+    expect(detectionKind("updated")).toBe("NEW");
+    expect(detectionKind("")).toBe("NEW");
+    expect(detectionKind(null)).toBe("NEW");
+    expect(detectionKind(undefined)).toBe("NEW");
   });
 });

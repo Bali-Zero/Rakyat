@@ -28,7 +28,7 @@ def app(monkeypatch):
     owners = AsyncMock()
     service = AsyncMock(return_value={"practices": [], "total_proposals": 0})
     monkeypatch.setattr(route, "process_assignees", owners)
-    monkeypatch.setattr(route, "reuse_proposals_to_confirm", service)
+    monkeypatch.setattr(route, "reuse_to_confirm_with_company", service)
     return application, owners, service
 
 

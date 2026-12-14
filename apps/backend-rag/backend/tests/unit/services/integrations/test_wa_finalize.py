@@ -86,6 +86,54 @@ async def _run(data: dict[str, Any], *, provider: str, tell: _Tell, **kw: Any):
 # ── Pricing veto (pure function): guilt and innocence ────────────────────
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("Come si richiede il KITAS per lavoro?", "azienda"),
+        ("Come si richiede il KITAS per investimento?", "società"),
+        ("How do I apply for a work KITAS?", "employer"),
+        ("Bagaimana cara mengurus KITAS kerja?", "perusahaan"),
+    ],
+)
+async def test_unverified_answer_gets_a_specific_local_question(query, expected):
+    tell = _Tell()
+    result = await finalize_wa_answer(
+        data=_payload("", abstain=True),
+        query=query,
+        thread_id=42,
+        provider="codex",
+        tell_a_human=tell,
+        price_sources=[],
+        secret_scan=True,
+    )
+    assert result.outcome == FinalizeOutcome.SEND and tell.reasons == ["rag_abstain"]
+    assert "KITAS" in result.text and expected in result.text and "?" in result.text
+    assert "source" not in result.text.lower() or query.startswith("How")
+
+
+@pytest.mark.asyncio
+async def test_one_actionable_next_step_only_on_eligible_answers():
+    async def finish(text):
+        return await finalize_wa_answer(
+            data=_payload(text),
+            query="Come si richiede il KITAS per investimento?",
+            thread_id=42,
+            provider="codex",
+            tell_a_human=_Tell(),
+            price_sources=[],
+            secret_scan=True,
+        )
+
+    result = await finish("Per questa pratica iniziamo dalla società.")
+    assert "documenti" in result.text and "tempi" in result.text
+    existing = "Hai già costituito la società?"
+    assert (await finish(existing)).text == existing
+    limit = "a" * _WHATSAPP_HARD_SEND_LIMIT
+    assert (await finish(limit)).text == limit
+    assert (await finish("Il prezzo è Rp 42.000.000")).outcome is FinalizeOutcome.DEFECT
+
+
 def test_pricing_veto_catches_an_amount_absent_from_every_source() -> None:
     offenders = price_tokens_outside_sources(
         "The service costs Rp 5.000.000 all-inclusive.",

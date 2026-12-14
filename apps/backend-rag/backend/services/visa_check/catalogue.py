@@ -225,7 +225,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="Multiple Entry",
             purposes=frozenset({Purpose.INVESTOR}),
             duration_days=60,  # per entry
-            extensions=(0, 0),  # re-enter instead of extending
+            extensions=(2, 60),  # 60 days per stay; extendable several times up to 180 days in total, official page D2; signed pack: 2 x 60 VERIFIED
             min_budget_idr=None,
             notes="1- or 2-year multiple-entry business. Users who travel in/out.",
             seed_source=SEED_NB2,
@@ -389,8 +389,9 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.WORK_REMOTE}),
             duration_days=365,
-            extensions=(1, 365),
+            extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
             min_budget_idr=50_000_000,
+            budget_gate_is_ranking_only=True,
             notes="Remote worker employed by a company outside Indonesia. "
             "Bank proof of salary or income of at least USD 60,000 a year.",
             seed_source=SEED,

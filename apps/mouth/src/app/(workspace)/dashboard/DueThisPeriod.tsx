@@ -64,10 +64,12 @@ export const FIELD =
 export const NOTE = "text-[11px] leading-[1.5] text-[var(--tx-secondary)]";
 
 type Kind = "open" | "decide" | "stop";
-type FocusTarget =
+type FocusPlace =
   | { to: "opener"; key: string; kind: Kind }
   | { to: "status" }
   | { to: "heading" };
+/** `from` is where the focus was when the target was set. */
+type FocusTarget = FocusPlace & { from: Element | null };
 
 /** What the person is told, whether to read again, and whether the form keeps its request id. */
 export interface Said {
@@ -219,9 +221,14 @@ function useDueActions(
   useEffect(() => {
     const target = focusNext.current;
     if (busy || target === null) return;
-    focusNext.current = null;
     const active = document.activeElement;
-    if (active && active !== document.body) return;
+    if (active && active !== document.body) {
+      // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
+      if (active !== target.from || !active.closest("form"))
+        focusNext.current = null;
+      return;
+    }
+    focusNext.current = null;
     if (target.to === "opener") {
       openers.current.get(`${target.key}|${target.kind}`)?.focus();
     } else if (target.to === "status") {
@@ -241,7 +248,7 @@ function useDueActions(
     );
   useEffect(() => {
     if (!stopUnlinked) return;
-    focusNext.current = { to: "heading" };
+    focusNext.current = { to: "heading", from: document.activeElement };
     setEditor(null);
   }, [stopUnlinked]);
 
@@ -264,8 +271,8 @@ function useDueActions(
     }
   }, []);
 
-  const closeEditor = (target: FocusTarget | null) => {
-    focusNext.current = target;
+  const closeEditor = (target: FocusPlace | null) => {
+    focusNext.current = target && { ...target, from: document.activeElement };
     setEditor(null);
   };
 
@@ -298,7 +305,7 @@ function useDueActions(
         toast.success(`Period set on practice #${practiceId}`, {
           description: proposal.title,
         });
-        focusNext.current = { to: "heading" };
+        focusNext.current = { to: "heading", from: document.activeElement };
         await reread();
         return;
       }

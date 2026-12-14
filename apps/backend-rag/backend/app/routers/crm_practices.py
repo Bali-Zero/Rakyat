@@ -47,6 +47,7 @@ from backend.app.deps.process_access import (
     process_assignees,
     process_session,
     process_view_grant,
+    require_process_actor,
     require_visible_process,
     visible_process_target,
 )
@@ -73,6 +74,11 @@ from backend.services.crm.card_documents import (
     card_documents_for_practice,
 )
 from backend.services.crm.client_upload_notice import notify_consultant_of_client_upload
+from backend.services.crm.company_file_reuse import (
+    confirm_company_reuse,
+    decline_company_reuse,
+    reuse_read_with_company,
+)
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -90,7 +96,6 @@ from backend.services.crm.document_reuse import (
     DocumentReuseRefused,
     confirm_reuse,
     decline_reuse,
-    reuse_proposals_for_practice,
 )
 from backend.services.crm.entity_search import (
     build_practice_search,
@@ -141,6 +146,8 @@ from backend.services.crm.practice_subject_company import (
     set_subject,
     subject_of_practice,
 )
+from backend.services.crm.practice_type_match import match_terms
+from backend.services.crm.renewal_conflicts import renewal_document_checks
 from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.crm.service_link_openings import (
     counting_openings,
@@ -696,6 +703,9 @@ class PracticeCreate(BaseModel):
     assigned_to: str | None = None  # team member email
     start_date: datetime | None = None
     notes: str | None = None
+    # V8b: service name of a Custom practice (practices.title). Optional here,
+    # required by the Kita form only while the service is `other_custom`.
+    title: str | None = None
     internal_notes: str | None = None
     family_member_id: int | None = (
         None  # If practice is for a specific family member (dependent KITAS etc.)
@@ -711,6 +721,19 @@ class PracticeCreate(BaseModel):
         if self.invoice_company_id is not None and self.invoice_company_name:
             raise ValueError("send invoice_company_id or invoice_company_name, not both")
         return self
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: str | None) -> str | None:
+        """Trim; blank becomes None; over 120 characters is refused."""
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if len(v) > 120:
+            raise ValueError("title must be at most 120 characters")
+        return v
 
     @field_validator("status")
     @classmethod
@@ -923,7 +946,12 @@ def _can_import_historical_tax_completion(user: dict) -> bool:
 # ================================================
 
 
-@router.post("/historical-tax-completions", response_model=PracticeResponse, status_code=201)
+@router.post(
+    "/historical-tax-completions",
+    response_model=PracticeResponse,
+    status_code=201,
+    dependencies=[Depends(require_process_actor)],
+)
 async def create_historical_tax_completion(
     completion: HistoricalTaxCompletionCreate,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
@@ -1161,6 +1189,9 @@ async def create_practice_on(
     if practice.start_date is not None:
         insert_columns.append("start_date")
         insert_values.append(practice.start_date)
+    if practice.title is not None:
+        insert_columns.append("title")
+        insert_values.append(practice.title)
     if practice.family_member_id is not None:
         insert_columns.append("family_member_id")
         insert_values.append(practice.family_member_id)
@@ -1338,7 +1369,9 @@ async def create_practice_on(
     return new_practice
 
 
-@router.post("/", response_model=PracticeResponse)
+@router.post(
+    "/", response_model=PracticeResponse, dependencies=[Depends(require_process_actor)]
+)
 async def create_practice(
     request: Request,
     practice: PracticeCreate,
@@ -1645,6 +1678,49 @@ async def get_active_practices(
         raise handle_database_error(e)
 
 
+@router.get("/renewals/review")
+async def get_renewal_review(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict[str, Any]:
+    """Completed immigration practices by review date, independent of activity month."""
+    today = datetime.now(timezone(timedelta(hours=8))).date()  # Bali calendar day
+    through = today + timedelta(days=29)
+    async with db_pool.acquire() as conn:
+        owners = await process_assignees(conn, current_user)
+        conflicts, undated = await renewal_document_checks(
+            conn, current_user, owners, today, through
+        )
+        params = [today, through, sorted(TEAM_ROLES)]
+        query = f"""
+            SELECT p.id AS practice_id, p.next_renewal_date, p.expiry_date,
+                   CASE WHEN p.family_member_id IS NULL THEN c.full_name
+                        ELSE fm.full_name END AS holder,
+                   pt.name AS service,
+                   COALESCE(NULLIF(BTRIM(assignee.name), ''),
+                            NULLIF(split_part(BTRIM(p.assigned_to), '@', 1), '')) AS assignee
+              FROM practices p
+              JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+              JOIN practice_types pt ON pt.id = p.practice_type_id
+              LEFT JOIN client_family_members fm
+                ON fm.id = p.family_member_id AND fm.client_id = p.client_id
+              {_process_roster_join(3)}
+             WHERE p.status = 'completed'
+               AND pt.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
+                                   'multiple_entry_visa', 'visa_extension')
+               AND p.next_renewal_date BETWEEN $1 AND $2
+        """
+        query += assignment_clause(owners, params)
+        rows = await conn.fetch(query + " ORDER BY p.next_renewal_date, p.id", *params)
+    return {
+        "today": today,
+        "through": through,
+        "rows": [dict(row) for row in rows],
+        "document_conflicts": conflicts,
+        "undated_permits": undated,
+    }
+
+
 @router.get("/renewals/upcoming")
 async def get_upcoming_renewals(
     request: Request,
@@ -1710,12 +1786,17 @@ async def get_practice_types_catalog(
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, code, name, description, category, base_price,
-                       typical_duration_days
-                FROM practice_types
-                WHERE is_active = true
-                  AND code <> $1
-                ORDER BY category, name
+                SELECT pt.id, pt.code, pt.name, pt.description, pt.category, pt.base_price,
+                       pt.typical_duration_days, card.visa_type_code AS law_code
+                FROM practice_types pt
+                LEFT JOIN LATERAL (
+                    SELECT visa_type_code FROM service_cards
+                    WHERE practice_type_id = pt.id AND active AND stage = 'new'
+                    LIMIT 1
+                ) card ON TRUE
+                WHERE pt.is_active = true
+                  AND pt.code <> $1
+                ORDER BY pt.category, pt.name
                 """,
                 OPEN_INQUIRY_TYPE_CODE,
             )
@@ -1732,6 +1813,7 @@ async def get_practice_types_catalog(
                         "description": row["description"],
                         "base_price": float(row["base_price"]) if row["base_price"] else None,
                         "typical_duration_days": row["typical_duration_days"],
+                        "match_terms": match_terms(row["code"], row["name"], row["law_code"]),
                     }
                 )
 
@@ -4738,6 +4820,15 @@ class ReuseConfirm(ReuseDecline):
     document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None
 
 
+class CompanyReuseDecline(BaseModel):
+    """The company paper the person saw offered for this slot, and the company it belongs to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    company_document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
 def _reuse_http_error(refused: DocumentReuseRefused) -> HTTPException:
     return HTTPException(
         status_code=404 if refused.code == "practice_not_found" else 409,
@@ -4752,12 +4843,13 @@ async def get_reuse_proposals(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
     """The papers already verified in the practice's case that could fill its open slots (staff).
-    A source practice the caller may not see is not a source."""
+    A source practice the caller may not see is not a source. ``company_proposals`` and
+    ``company_confirmed`` carry the company-file source beside ``proposals``, which is unchanged."""
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, session_user)
             await require_visible_process(conn, practice_id, session_user, owners=owners)
-            result = await reuse_proposals_for_practice(conn, practice_id, owners)
+            result = await reuse_read_with_company(conn, practice_id, owners)
             if result is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
             return result
@@ -4844,6 +4936,89 @@ async def post_decline_reuse(
     except Exception as e:
         logger.error("Failed to decline document reuse: %s", type(e).__name__)
         raise handle_database_error(e)
+
+
+async def _company_reuse_write(
+    write: Any,
+    practice_id: int,
+    document_type: str,
+    payload: CompanyReuseDecline,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    db_pool: asyncpg.Pool,
+) -> dict[str, Any]:
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await write(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.company_id,
+                        payload.company_document_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write company document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/confirm",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_confirm_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person picks a company paper for a slot: the slot becomes verified, with no file. A paper
+    or company that is no longer offered is a 409 ``proposal_changed``. Answers with the read."""
+    return await _company_reuse_write(
+        confirm_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/decline",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_decline_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person declines a company paper for a slot: it is not offered again. The slot is not
+    touched. Answers with the read."""
+    return await _company_reuse_write(
+        decline_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
 
 
 @router.get("/{practice_id}/waits-for", dependencies=[Depends(visible_process_target)])
@@ -5019,7 +5194,9 @@ async def review_document_requests(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/decision")
+@router.post(
+    "/document-requests/{request_id}/decision", dependencies=[Depends(require_process_actor)]
+)
 async def decide_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     payload: DocumentRequestDecision = Body(...),
@@ -5050,7 +5227,9 @@ async def decide_document_request(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/reopen")
+@router.post(
+    "/document-requests/{request_id}/reopen", dependencies=[Depends(require_process_actor)]
+)
 async def reopen_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     current_user: dict = Depends(get_current_user),

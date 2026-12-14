@@ -8,7 +8,9 @@ import {
   AppTrustStrip,
   useFunnelApp,
 } from "@balizero/core";
+import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
+import styles from "./clock.module.css";
 
 // Every `code` MUST be a member of the backend `VisaType` enum
 // (apps/backend-rag/backend/services/visa_check/catalogue.py) — an unknown
@@ -56,16 +58,6 @@ function isoDateOffset(days: number): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-const fieldStyle: React.CSSProperties = {
-  padding: "0.45rem 0.7rem",
-  borderRadius: 4,
-  border: "1px solid var(--color-border-subtle)",
-  background: "var(--surface-raised)",
-  color: "var(--text-primary)",
-  fontSize: "inherit",
-  fontFamily: "inherit",
-};
-
 export default function VisaClockPage() {
   const router = useRouter();
   const tracker = useFunnelApp("visa_clock");
@@ -74,6 +66,7 @@ export default function VisaClockPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notSure, setNotSure] = useState(false);
+  const selectedVisa = VISA_OPTIONS.find((v) => v.code === visaType);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,97 +109,101 @@ export default function VisaClockPage() {
   return (
     <AppFrame
       funnel="visa"
-      title="Your timeline in up to five checkpoints."
-      subtitle="Fill in the two blanks."
-      trustStrip={
-        <AppTrustStrip
-          items={[
-            // Both figures describe this tool and are derived, not claimed.
-            // The earlier "since 2019" filings figure had no source in any
-            // system we run (see lib/trust-figures.ts) and was removed.
-            {
-              value: String(VISA_OPTIONS.length),
-              label: "visa types covered",
-            },
-            { value: "Up to 5", label: "checkpoints (D-60 → D-1)" },
-          ]}
-        />
-      }
+      title="Your visa timeline"
+      subtitle="Enter your arrival date in Indonesia and the visa you used."
     >
-      <AppHeroForm
-        headline="Two fields. Your expiry timeline."
-        submitLabel="Show my timeline"
-        onSubmit={submit}
-        pending={pending}
-        error={error}
-        sentenceTemplate="I entered on {entry} with a {visa} visa."
-        sentenceFields={{
-          entry: (
-            <input
-              type="date"
-              required
-              min={isoDateOffset(-ENTRY_DATE_MAX_PAST_DAYS)}
-              max={isoDateOffset(ENTRY_DATE_MAX_FUTURE_DAYS)}
-              value={entryDate}
-              onChange={(e) => {
-                setEntryDate(e.target.value);
-                tracker.formStarted("entry_date");
-              }}
-              style={fieldStyle}
-              aria-label="Entry date"
-            />
-          ),
-          visa: (
-            <select
-              required
-              value={visaType}
-              onChange={(e) => {
-                setVisaType(e.target.value);
-                tracker.formStarted("visa_type");
-              }}
-              style={fieldStyle}
-              aria-label="Visa type"
+      <div className={styles.clock}>
+        <AppHeroForm
+          headline={selectedVisa?.label ?? "Your stay details"}
+          submitLabel="Show my timeline"
+          onSubmit={submit}
+          pending={pending}
+          error={error}
+        >
+          <div className={styles.fields}>
+            <label>
+              Entry date
+              <input
+                type="date"
+                required
+                min={isoDateOffset(-ENTRY_DATE_MAX_PAST_DAYS)}
+                max={isoDateOffset(ENTRY_DATE_MAX_FUTURE_DAYS)}
+                value={entryDate}
+                onChange={(e) => {
+                  setEntryDate(e.target.value);
+                  tracker.formStarted("entry_date");
+                }}
+                aria-label="Entry date"
+              />
+            </label>
+            <label>
+              Visa type
+              <select
+                required
+                value={visaType}
+                onChange={(e) => {
+                  setVisaType(e.target.value);
+                  tracker.formStarted("visa_type");
+                }}
+                aria-label="Visa type"
+              >
+                <option value="">Select your visa</option>
+                {VISA_OPTIONS.map((v) => (
+                  <option key={v.code} value={v.code}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </AppHeroForm>
+        <button
+          type="button"
+          aria-expanded={notSure}
+          aria-controls="visa-clock-not-sure"
+          onClick={() => setNotSure((open) => !open)}
+          className={styles.help}
+        >
+          Not sure which visa you are on? Ask us
+        </button>
+        {notSure ? (
+          <div id="visa-clock-not-sure" className={styles.assistance}>
+            <p>
+              Our visa team can check it from your passport and entry stamp.
+            </p>
+            <WhatsAppLeadButton
+              source="visa_clock"
+              context={{ reason: "visa_type_unknown" }}
+              whatsappContext={[
+                {
+                  label: "Question",
+                  value:
+                    "Can you help me identify my visa and check my stay dates?",
+                },
+              ]}
+              fallbackHref={buildWhatsAppLink(
+                "visa",
+                NOT_SURE_WHATSAPP_MESSAGE,
+              )}
+              className={styles.contact}
             >
-              <option value="">pick one…</option>
-              {VISA_OPTIONS.map((v) => (
-                <option key={v.code} value={v.code}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-          ),
-        }}
+              Ask the visa team on WhatsApp →
+            </WhatsAppLeadButton>
+          </div>
+        ) : null}
+      </div>
+      <AppTrustStrip
+        items={[
+          // Both figures describe this tool and are derived, not claimed.
+          // The earlier "since 2019" filings figure had no source in any
+          // system we run (see lib/trust-figures.ts) and was removed.
+          {
+            value: String(VISA_OPTIONS.length),
+            label: "visa types covered",
+          },
+          { value: "Up to 5", label: "checkpoints (D-60 → D-1)" },
+        ]}
       />
-      <button
-        type="button"
-        aria-expanded={notSure}
-        aria-controls="visa-clock-not-sure"
-        onClick={() => setNotSure((open) => !open)}
-        style={{
-          alignSelf: "flex-start",
-          padding: 0,
-          border: 0,
-          background: "none",
-          color: "inherit",
-          font: "inherit",
-          textDecoration: "underline",
-          cursor: "pointer",
-        }}
-      >
-        Not sure which visa you are on? Ask us
-      </button>
-      {notSure ? (
-        <p id="visa-clock-not-sure" style={{ margin: 0, lineHeight: 1.6 }}>
-          Our visa team can check it from your passport and entry stamp.{" "}
-          <a
-            href={buildWhatsAppLink("visa", NOT_SURE_WHATSAPP_MESSAGE)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Ask the visa team on WhatsApp →
-          </a>
-        </p>
-      ) : null}
     </AppFrame>
   );
 }

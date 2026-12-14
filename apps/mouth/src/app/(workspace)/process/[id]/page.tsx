@@ -95,6 +95,7 @@ import { useInvalidateClient } from "@/hooks/useClientDetail";
 import { initialsOf } from "@/lib/team-initials";
 import { AvatarWithFallback } from "@/components/ui/avatar-with-fallback";
 import { formatLongSpan } from "@/lib/utils/format-date";
+import { isCustomPractice, practiceHeading } from "./practice-heading";
 
 const invoicePickerId = "practice-invoice-picker";
 
@@ -206,6 +207,8 @@ function StaffProcessDetail({
   const [practiceSummary, setPracticeSummary] =
     useState<PracticeSummary | null>(null);
   const [summaryRefresh, setSummaryRefresh] = useState(0);
+  // Raised after the subject company changes: the documents card reads again, quietly
+  const [documentsRefresh, setDocumentsRefresh] = useState(0);
   const [canEditPph, setCanEditPph] = useState(false);
   const [pphDraft, setPphDraft] = useState<PphValue>(EMPTY_PPH);
 
@@ -412,6 +415,13 @@ function StaffProcessDetail({
   const refreshPracticeSummary = useCallback(() => {
     if (cockpitShown) setSummaryRefresh((current) => current + 1);
   }, [cockpitShown]);
+
+  // A change of subject can put a slot back to pending: the card reads its documents again
+  // and the summary (whose turn it is) is read again with it.
+  const refreshDocuments = useCallback(() => {
+    setDocumentsRefresh((n) => n + 1);
+    refreshPracticeSummary();
+  }, [refreshPracticeSummary]);
 
   const refreshClientAfterAnswer = useCallback(() => {
     void invalidateClient();
@@ -881,9 +891,11 @@ function StaffProcessDetail({
     }
   };
 
+  const noCard = isCustomPractice(practice);
   const cockpitHeader = (
     <PracticeCockpitHeader
       title={
+        practiceHeading(practice) ||
         practice.practice_type_name?.trim() ||
         practice.practice_type_code?.toUpperCase().replace(/_/g, " ") ||
         "Process"
@@ -924,12 +936,14 @@ function StaffProcessDetail({
           <RequiredDocumentsCard
             cockpit
             practiceId={caseId}
+            noCard={noCard}
             readOnly={!canEdit}
             staffUpload
             clientName={practice.client_name?.trim() || undefined}
             portalHidden={practice.status === "cancelled"}
             onDocumentsChanged={refreshPracticeSummary}
             onSituationAnswered={refreshClientAfterAnswer}
+            refreshToken={documentsRefresh}
           />
         )}
         <PracticeNotesCard
@@ -1012,7 +1026,7 @@ function StaffProcessDetail({
           createdAt={practice.created_at}
           startedAt={practice.start_date}
           completedAt={practice.completion_date}
-          expiryDate={practice.expiry_date}
+          expiryDate={noCard ? null : practice.expiry_date}
           canEdit={canEdit}
           isUpdatingPriority={isUpdatingPriority}
           onCyclePriority={cyclePriority}
@@ -1124,7 +1138,9 @@ function StaffProcessDetail({
               })()}
             </div>
             <p style={{ color: "var(--bz-text-2)" }}>
-              {practice.practice_type_name || "Process Details"}
+              {practiceHeading(practice) ||
+                practice.practice_type_name ||
+                "Process Details"}
             </p>
           </div>
 
@@ -1396,6 +1412,11 @@ function StaffProcessDetail({
           practiceId={caseId}
           canEdit={canEdit}
           cockpit={cockpitShown}
+          category={practice.practice_category}
+          typeCode={practice.practice_type_code}
+          status={practice.status}
+          clientId={practice.client_id}
+          onSubjectChange={refreshDocuments}
         />
       ) : null}
 
@@ -1510,19 +1531,6 @@ function StaffProcessDetail({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
-          {cockpitShown && caseId && (
-            <RequiredDocumentsCard
-              cockpit
-              practiceId={caseId}
-              readOnly={!canEdit}
-              staffUpload
-              clientName={practice.client_name?.trim() || undefined}
-              portalHidden={practice.status === "cancelled"}
-              onDocumentsChanged={refreshPracticeSummary}
-              onSituationAnswered={refreshClientAfterAnswer}
-            />
-          )}
-
           {/* Client Information */}
           <div
             className="rounded-xl p-6"
@@ -2048,7 +2056,7 @@ function StaffProcessDetail({
                 </div>
               )}
 
-              {practice.expiry_date && (
+              {practice.expiry_date && !noCard && (
                 <div>
                   <label
                     className="text-sm mb-1 block"
@@ -2201,10 +2209,12 @@ function StaffProcessDetail({
           {caseId && !cockpitShown && (
             <RequiredDocumentsCard
               practiceId={caseId}
+              noCard={noCard}
               readOnly={!canEdit}
               staffUpload={false}
               onDocumentsChanged={undefined}
               onSituationAnswered={refreshClientAfterAnswer}
+              refreshToken={documentsRefresh}
             />
           )}
 

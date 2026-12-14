@@ -13,12 +13,12 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
             [
                 {
                     "client_id": 42,
-                    "client_name": "Natan Kleimonov",
+                    "client_name": "Person Alpha",
                     "client_folder_id": "client_drive_42",
                     "assigned_to": "setup@balizero.com",
-                    "tax_consultant": "dea@balizero.com",
+                    "tax_consultant": "tax-owner@example.test",
                     "company_id": 7,
-                    "company_name": "OCEAN CLOTHES AND SHOES PT",
+                    "company_name": "EXAMPLE TRADING PT",
                     "company_type": "PT PMA",
                     "nib": "1234567890123",
                     "npwp_company": "01.234.567.8-901.000",
@@ -62,7 +62,7 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
                     "document_file_id": "drive_file_profile",
                     "document_name": "Profil Perseroan.pdf",
                     "target_type": "crm_company",
-                    "target_name": "OCEAN CLOTHES AND SHOES PT",
+                    "target_name": "EXAMPLE TRADING PT",
                     "relationship_type": "DESCRIBES",
                     "edge_tier": "direct",
                     "confidence": 1.0,
@@ -72,8 +72,8 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
                 {
                     "company_id": 7,
                     "provider": "notebooklm",
-                    "notebook_id": "notebook_ocean",
-                    "note_id": "note_ocean",
+                    "notebook_id": "notebook_example",
+                    "note_id": "note_example",
                     "source_file_ids": ["drive_file_profile", "drive_file_spt"],
                     "facts": [
                         {
@@ -86,7 +86,7 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
                         {
                             "category": "person",
                             "label": "Director",
-                            "detail": "Ihor Osmanov is listed as Director.",
+                            "detail": "Person Beta is listed as Director.",
                             "source_file_ids": ["drive_file_profile"],
                             "confidence": "confirmed",
                         },
@@ -121,14 +121,14 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
     )
     pool = _pool(conn)
 
-    result = await build_evidence_dossiers(pool, companies=["ocean"], limit=5)
+    result = await build_evidence_dossiers(pool, companies=["example"], limit=5)
 
     assert len(result) == 1
     dossier = result[0]
     assert dossier.key == "dynamic-7"
-    assert dossier.company.name == "OCEAN CLOTHES AND SHOES PT"
-    assert dossier.tax_member.name == "dea@balizero.com"
-    assert dossier.persons[0].name == "Natan Kleimonov"
+    assert dossier.company.name == "EXAMPLE TRADING PT"
+    assert dossier.tax_member.name == "tax-owner@example.test"
+    assert dossier.persons[0].name == "Person Alpha"
     assert dossier.persons[0].role == "Director"
     assert {document.group for document in dossier.documents} == {"company", "tax"}
     assert dossier.readiness.status == "ready"
@@ -139,7 +139,7 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
     ]
     assert dossier.workspace_ai is not None
     assert dossier.workspace_ai.provider == "notebooklm"
-    assert dossier.workspace_ai.notebook_id == "notebook_ocean"
+    assert dossier.workspace_ai.notebook_id == "notebook_example"
     assert dossier.workspace_ai.approved_by == "team@balizero.com"
     assert dossier.workspace_ai.facts[0].detail == "PT PMA in Canggu with active NIB and NPWP."
     assert dossier.business_story[0] == "PT PMA in Canggu with active NIB and NPWP."
@@ -152,9 +152,9 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
         for item in dossier.evidence_stories[0].evidence_items
     )
     assert dossier.evidence_stories[0].relationship_path == [
-        "Natan Kleimonov",
-        "OCEAN CLOTHES AND SHOES PT",
-        "Tax: dea@balizero.com",
+        "Person Alpha",
+        "EXAMPLE TRADING PT",
+        "Tax: tax-owner@example.test",
     ]
     assert dossier.evidence_stories[0].portal_rule == (
         "Client portal: download approved documents only."
@@ -168,20 +168,20 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
 
 
 @pytest.mark.asyncio
-async def test_build_evidence_dossiers_falls_back_to_pilot_when_dynamic_empty() -> None:
+@pytest.mark.parametrize("companies", [None, ["example"], ["nothing-matches"]])
+async def test_build_evidence_dossiers_returns_nothing_when_no_dynamic_rows(
+    companies: list[str] | None,
+) -> None:
     from backend.services.crm.evidence_dossier import build_evidence_dossiers
 
     conn = AsyncMock()
     conn.fetch = AsyncMock(return_value=[])
     pool = _pool(conn)
 
-    result = await build_evidence_dossiers(pool, companies=["ocean"], limit=5)
+    result = await build_evidence_dossiers(pool, companies=companies, limit=5)
 
-    assert len(result) == 1
-    assert result[0].key == "ocean"
-    assert result[0].company.name == "OCEAN CLOTHES AND SHOES PT"
-    assert result[0].read_only is True
-    assert result[0].evidence_stories
+    assert result == []
+    assert conn.fetch.await_count == 1
 
 
 @pytest.mark.asyncio

@@ -375,6 +375,21 @@ describe("PortalApi", () => {
       });
       expect(result).toEqual(mockCompany);
     });
+
+    it.each([
+      ["snake_case", { expiry_date: "2027-06-15" }, "2027-06-15"],
+      ["camelCase", { expiryDate: "2027-06-15" }, "2027-06-15"],
+      ["null", { expiry_date: null }, null],
+    ])("reads a %s license expiry date", async (_, license, expected) => {
+      mockRequest.mockResolvedValue({
+        data: { id: 1, licenses: [{ id: 1, ...license }] },
+      });
+
+      const result = await portalApi.getCompanyDetail(1);
+
+      expect(result.licenses![0].expiryDate).toBe(expected);
+      expect(result.licenses![0]).not.toHaveProperty("tied_to_company");
+    });
   });
 
   describe("setPrimaryCompany", () => {

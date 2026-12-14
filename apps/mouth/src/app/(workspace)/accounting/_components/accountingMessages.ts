@@ -13,17 +13,36 @@ export const setAsideNote = (label: string) =>
 /** Proofs: attaching is evidence only. The words never say "link", which writes cash-out on this page. */
 export const PROOF_ATTACH_NOTE =
   "This attaches the proof as evidence. It moves no money and marks nothing paid. You can undo it.";
-export const PROOF_DONE = "Attached. Nothing was marked paid. Undo is under Attached.";
-export const PROOF_BACK = "Taken back. The proof is under Proofs to attach again.";
+export const PROOF_DONE =
+  "Attached. Nothing was marked paid. Undo is under Attached.";
+export const PROOF_BACK =
+  "Taken back. The proof is under Proofs to attach again.";
 export const PROOF_CHANGED =
   "This proof was just changed by someone else. The page has refreshed it.";
 export const PROOF_NOT_FOUND =
   "That item could not be found. Reload the page and try again.";
 export const PROOF_NOT_RECEIVED = "Only money received can be chosen here.";
 
+/** The bank transfer search: what was not read, and which bank movements are in Kita. */
+export const PROOF_NOT_READ =
+  "The amount on this proof was not read. Read it on the proof. You can type it in rupiah to search the bank statements in Kita; for a transfer in another currency search without an amount; a cash receipt is attached to the invoice.";
+export const PROOF_NO_FILE =
+  "The file of this proof is not in Kita yet, so its amount cannot be shown.";
+export const PROOF_EMPTY_AMOUNT =
+  "Nothing of this amount in the bank statements in Kita for these days.";
+export const PROOF_EMPTY_DAYS =
+  "Nothing in the bank statements in Kita for these days.";
+export const PROOF_SPAN_LEAD = "Bank movements in Kita, first and last day: ";
+export const PROOF_SPAN_UNKNOWN = "Some statements may not be in Kita.";
+export const PROOF_FIRST_50 =
+  "Only the latest 50 are shown; there may be more in these days. Typing the amount narrows the list.";
+export const PROOF_FIRST_50_OF_AMOUNT =
+  "Only the latest 50 of this amount are shown; there may be more in these days.";
+export const PROOF_CENTS = "Type the amount in whole rupiah.";
+
 /** The sentence for a refused attach or undo, by what the server answered (409, 404, 422), else the generic one. */
 export function proofMessage(err: unknown): string {
-  const status = (err as { statusCode?: unknown; status?: unknown } | null);
+  const status = err as { statusCode?: unknown; status?: unknown } | null;
   const code = status?.statusCode ?? status?.status;
   if (code === 409) return PROOF_CHANGED;
   if (code === 404) return PROOF_NOT_FOUND;
@@ -145,7 +164,10 @@ const BY_HAND = "Justify it by hand instead.";
 // a code. First match wins; the order matters (specific before broad).
 const BY_TEXT: Array<[RegExp, string]> = [
   [/^type at least 2 characters$/i, "Type at least two characters to search."],
-  [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
+  [
+    /^type at most 80 characters$/i,
+    "Shorten your search to eighty characters or fewer.",
+  ],
   [INVOICE_CHANGED_TEXT, BY_CODE.invoice_changed],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
@@ -212,6 +234,36 @@ const BY_TEXT: Array<[RegExp, string]> = [
     /invoice is already paid: this payment would exceed/i,
     "This invoice is already paid, and this transfer would go over its amount. Reload the page and pick another invoice, or leave this transfer for now.",
   ],
+  // the guards of a confirmation (POST /confirm)
+  [
+    /^A payment without a bank transfer is recorded as a cash receipt\.$/,
+    'A payment that did not come by bank transfer is recorded as cash: use "Record cash receipt".',
+  ],
+  [
+    /^The case is already paid\.$/,
+    "This case is already paid, so nothing was recorded. Reload the page to see where it stands.",
+  ],
+  [
+    /^The amount exceeds the current invoice balance\.$/,
+    "The amount is more than what is still owed on this invoice, so nothing was recorded. Reload the page to see the current balance.",
+  ],
+  [
+    /^The amount to apply must be more than zero\.$/,
+    "The amount to apply must be more than zero. Check the amount you typed.",
+  ],
+  [
+    /^Withholding, fee and price parts cannot be negative\.$/,
+    "Withholding, fee and price parts cannot be below zero. Check the numbers you typed.",
+  ],
+  [
+    /^An amount is larger than the system accepts\.$/,
+    "An amount is far too large to be right. Check the numbers you typed.",
+  ],
+  [
+    /^The payment could not be recorded: check the values entered\.$/,
+    "The payment could not be recorded, so nothing changed. Check the numbers you typed and try again.",
+  ],
+  [/^payment_method must be one of/i, BY_CODE.bad_request],
   [
     /has only .* left to apply/i,
     "This transfer has less money left to match than the amount you tried. Reload the page and check what remains.",

@@ -12,6 +12,7 @@ import hashlib
 import inspect
 import json
 import logging
+import re
 from enum import Enum
 from types import SimpleNamespace
 from typing import Any
@@ -23,6 +24,7 @@ from pydantic import BaseModel, Field
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
+from backend.services.lead_capture.attribution import claim_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/funnel", tags=["funnel"])
@@ -107,7 +109,20 @@ async def touch_session(
     # pre-serialized string dumped AGAIN and land as a jsonb string
     # scalar (funnel_sessions had 6674/3508 polluted rows, live-probe
     # 2026-07-16). Typing the param as text makes the server parse it.
-    step_state_json = json.dumps(req.step_state)
+    state = {**req.step_state, "first_funnel": req.funnel.value}
+    first = state.pop("first_touch", None)
+    if isinstance(first, dict):
+        tags = {
+            key: value
+            for key, value in first.items()
+            if key in {"utm_source", "utm_medium", "utm_campaign", "referrer_host"}
+            and isinstance(value, str)
+            and re.fullmatch(r"[a-zA-Z0-9._-]{1,100}", value)
+            and not re.search(r"\d{7}", value)
+        }
+        if tags:
+            state["first_touch"] = tags
+    step_state_json = json.dumps(state)
     lead_profile_json = json.dumps(req.lead_profile)
     if (
         len(step_state_json.encode("utf-8")) > _MAX_FUNNEL_JSON_BYTES
@@ -125,7 +140,8 @@ async def touch_session(
             VALUES ($1, $2, $3::text::jsonb, $4::text::jsonb, $5)
             ON CONFLICT (session_id) DO UPDATE SET
                 funnel = EXCLUDED.funnel,
-                step_state = funnel_sessions.step_state || EXCLUDED.step_state,
+                step_state = funnel_sessions.step_state ||
+                             (EXCLUDED.step_state - 'first_funnel' - 'first_touch'),
                 lead_profile = funnel_sessions.lead_profile || EXCLUDED.lead_profile,
                 last_touched_at = NOW()
             """,
@@ -158,26 +174,4 @@ async def convert_session(
                 detail="client_id does not match authenticated caller",
             )
 
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            UPDATE funnel_sessions
-            SET converted_to_client_id = $2
-            WHERE session_id = $1
-            RETURNING funnel, first_touched_at
-            """,
-            req.session_id,
-            req.client_id,
-        )
-        if row:
-            await conn.execute(
-                """
-                INSERT INTO funnel_attributions (client_id, session_id, first_funnel, first_touch_at)
-                VALUES ($1, $2, $3, $4)
-                """,
-                req.client_id,
-                req.session_id,
-                row["funnel"],
-                row["first_touched_at"],
-            )
-    return {"ok": True}
+    return await claim_session(pool, req.session_id, req.client_id.strip())

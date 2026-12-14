@@ -45,6 +45,13 @@ logger = logging.getLogger(__name__)
 # 120, the whole line stays on the bank transaction the confirmation links.
 PAYMENT_REFERENCE_MAX = 120
 
+# The values weekly_cashout.payment_method accepts: CHECK ck_cashout_payment_method,
+# migration 238_accounting_asya.sql. Anything else would reach the CHECK and come back as a 500.
+PAYMENT_METHODS = ("cash", "bank_transfer", "card")
+
+# The largest money argument a confirmation takes: far above any real invoice, far below BIGINT.
+MONEY_MAX_IDR = 10**15
+
 # Mirrors crm_practices PAYMENT_STATUS_VALUES — keep in sync.
 PAYMENT_STATUS_VALUES = ("unpaid", "partial", "paid")
 
@@ -238,6 +245,15 @@ async def confirm_payment(
         raise ReconcileError(
             "a historical confirmation runs in a transaction of its own, not inside another"
         )
+    if payment_method not in PAYMENT_METHODS:
+        raise ReconcileError(f"payment_method must be one of {PAYMENT_METHODS}")
+    if amount_applied_idr <= 0:
+        raise ReconcileError("The amount to apply must be more than zero.")
+    deductions = (pph_withheld_idr, bank_fee_idr, pnbp_idr, urgent_idr, rptka_imta_idr, margin_idr)
+    if any(value < 0 for value in deductions):
+        raise ReconcileError("Withholding, fee and price parts cannot be negative.")
+    if any(value > MONEY_MAX_IDR for value in (amount_applied_idr, *deductions)):
+        raise ReconcileError("An amount is larger than the system accepts.")
     if payment_reference is not None:
         payment_reference = payment_reference[:PAYMENT_REFERENCE_MAX]
 
@@ -341,6 +357,26 @@ async def confirm_payment(
                 raise ReconcileError(
                     "The invoice balance changed since you opened the list.", "invoice_changed"
                 )
+
+        # 1b'. With no transfer there is no bank row to bound the amount, so the case and the
+        #      invoice do it: at most what is left to pay on the invoice (the balance record_cash
+        #      reads, with the same SQL), and nothing on a case already paid in full.
+        if bank_txn_id is None:
+            if invoice_id is None:
+                if status_before == "paid":
+                    raise ReconcileError("The case is already paid.")
+            else:
+                balance = await conn.fetchval(
+                    f"SELECT {INVOICE_BALANCE_SQL} FROM invoices i JOIN practices p"
+                    " ON p.id=i.practice_id WHERE i.id=$1",
+                    invoice_id,
+                )
+                if balance is None or not Decimal(balance).is_finite():
+                    raise ReconcileError(f"invoice {invoice_id} has no usable amount")
+                if balance <= 0:
+                    raise ReconcileError(INVOICE_ALREADY_PAID)
+                if amount_applied_idr > balance:
+                    raise ReconcileError("The amount exceeds the current invoice balance.")
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.

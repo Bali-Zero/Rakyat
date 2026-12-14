@@ -95,6 +95,7 @@ import { startClientDetailEarly } from "./prefetch";
 import { TabSkeleton } from "./components/TabSkeleton";
 import { ClientDetailSkeleton } from "./components/ClientDetailSkeleton";
 import { isImmigrationDocument } from "./components/immigration-doc-type";
+import { buildClientCompanyView } from "@/lib/types/client-company-view";
 
 /*
  * Only Overview is in this chunk. Every other tab and every modal is its own
@@ -602,6 +603,30 @@ export function ClientDetailClient({
   const completedPractices = practices.filter((p) =>
     ["completed", "approved"].includes(p.status),
   );
+  const companyView = buildClientCompanyView(practices, company_links ?? []);
+  const linkedCompanyIds = new Set(
+    (company_links ?? []).map(({ company_id }) => company_id),
+  );
+  const companySuggestionRows = companyView.supported
+    ? (servicesQuery.data?.rows ?? []).filter(
+        (row) =>
+          row.state !== "covered" &&
+          row.company !== null &&
+          linkedCompanyIds.has(row.company.id),
+      )
+    : [];
+  const remainingServicesRead =
+    servicesQuery.data && companyView.supported
+      ? {
+          ...servicesQuery.data,
+          rows: servicesQuery.data.rows.filter(
+            (row) =>
+              row.state === "covered" ||
+              row.company === null ||
+              !linkedCompanyIds.has(row.company.id),
+          ),
+        }
+      : servicesQuery.data;
   const businessStoryCompanyNames = (company_links ?? [])
     .map((link) => link.company_name)
     .filter((companyName) => companyName.trim().length > 0);
@@ -721,7 +746,7 @@ export function ClientDetailClient({
     profile.attention_error,
     profileDay!,
   );
-  const servicesShown = servicesStillNeededShown(servicesQuery.data);
+  const servicesShown = servicesStillNeededShown(remainingServicesRead);
   const servicesOrdinal = overviewLedgerN + 1;
   const businessStoryOrdinal = servicesOrdinal + (servicesShown ? 1 : 0);
   const businessStoryShown = (businessStoryQuery.data?.length ?? 0) > 0;
@@ -1127,16 +1152,18 @@ export function ClientDetailClient({
                 clientId={clientId}
                 familyMembers={family_members}
                 companyLinks={company_links ?? []}
+                companyView={companyView}
+                companySuggestionRows={companySuggestionRows}
                 interactions={interactions}
                 viewerEmail={currentUserEmail}
                 onOpenTab={(tab) => handleTabChange(tab)}
                 onOpenRemoved={openRemovedDocuments}
                 day={profileDay!}
               />
-              {servicesShown && servicesQuery.data && (
+              {servicesShown && remainingServicesRead && (
                 <ServicesStillNeeded
                   n={servicesOrdinal}
-                  read={servicesQuery.data}
+                  read={remainingServicesRead}
                 />
               )}
               {businessStoryShown && (

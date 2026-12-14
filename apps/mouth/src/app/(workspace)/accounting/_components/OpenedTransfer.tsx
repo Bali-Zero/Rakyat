@@ -9,6 +9,7 @@ import {
   type ReconciliationInboxItem,
 } from "@/lib/api/workspace/accounting.api";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
+import { InvoiceEvidence } from "./InvoiceEvidence";
 import { CcAmount } from "./CcAmount";
 import { ccDayDate, ccInv, ccShort } from "./ccFormat";
 import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
@@ -946,6 +947,14 @@ export function OpenedTransfer({
           </>
         )}
       </p>
+      {ready && !formOpen && activePick && (
+        <InvoiceEvidence
+          key={`${stateKey}:${activePick.candidate.invoice_id}:${activePick.candidate.practice_id}`}
+          invoiceId={activePick.candidate.invoice_id}
+          practiceId={activePick.candidate.practice_id}
+          live={live}
+        />
+      )}
     </footer>
   );
   // What the pick asks before Confirm sits right under the picked invoice, where her eyes already

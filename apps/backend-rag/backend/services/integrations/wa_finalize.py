@@ -58,6 +58,7 @@ from enum import Enum
 from typing import Any
 
 from backend.channels.format import format_rich_text
+from backend.services.integrations.wa_dialogue import next_step
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.services.rag.agentic.query_helpers import detect_query_language
 from backend.utils.message_chunker import chunk_message
@@ -792,7 +793,8 @@ async def finalize_wa_answer(
             Gemini leg; on the codex leg the worker builds the same shape from
             the frozen evidence (``answer``, ``abstain``, ``abstain_reason``,
             ``context_length``, ``evidence_score``).
-        query: the customer query (drives stub localization only).
+        query: the same standalone question used for retrieval and support
+            checking. Used for localized replies and optional next steps.
         thread_id: for log lines — this function never touches the DB.
         tell_a_human: REQUIRED one-argument async callable ``(reason)``. The
             pipeline calls it exactly where the pre-extraction code called
@@ -970,7 +972,10 @@ async def finalize_wa_answer(
             thread_id,
             data.get("abstain_reason"),
         )
-        answer = _safe_abstain_reply(query)
+        clarification = (
+            next_step(query, uncertain=True) if provider is FinalizeProvider.CODEX else None
+        )
+        answer = clarification or _safe_abstain_reply(query)
         # First cause wins (same rule as every other site): a leak or marker
         # found inside the discarded substantive text is the more specific
         # reason than the generic abstain label.
@@ -1079,6 +1084,24 @@ async def finalize_wa_answer(
             if human_reason is None:
                 human_reason = "workflow_only_output"
             answer = _safe_abstain_reply(query)
+
+    # Offer one short, supported continuation, never another message. Leave
+    # existing questions, escalations, refusals and long answers intact.
+    if (
+        provider is FinalizeProvider.CODEX
+        and not data.get("abstain")
+        and human_reason is None
+        and "?" not in answer
+    ):
+        suggestion = next_step(query, uncertain=False, answer=answer)
+        if suggestion:
+            body, marker, source = answer.partition("📜")
+            if body.strip():
+                candidate = f"{body.rstrip()}\n\n{suggestion}"
+                if marker:
+                    candidate += f"\n\n{marker}{source}"
+                if len(candidate) <= _WHATSAPP_HARD_SEND_LIMIT:
+                    answer = candidate
 
     # Codex-only egress vetoes on the candidate text. Skipped when the text is
     # the static localized stub (human_reason == "rag_abstain" is the only way

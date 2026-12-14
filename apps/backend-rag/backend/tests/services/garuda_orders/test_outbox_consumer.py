@@ -33,6 +33,7 @@ from backend.services.garuda_orders import journal
 from backend.services.garuda_orders.outbox_consumer import (
     DEFAULT_MAX_ATTEMPTS,
     KILL_SWITCH_ENV,
+    RETRY_SCHEDULE_SECONDS,
     OutboxJob,
     count_undrained,
     drain_once,
@@ -154,6 +155,17 @@ async def _enqueue(conn: asyncpg.Connection, order_id: str, job_type: str, paylo
 async def _row(conn: asyncpg.Connection, row_id: int):
     return await conn.fetchrow(
         "SELECT attempts, dispatched_at FROM garuda_order_outbox WHERE id = $1", row_id
+    )
+
+
+async def _age(conn: asyncpg.Connection, row_id: int, seconds: float) -> None:
+    """Make the row `seconds` old on the database clock (the claim predicate's clock)."""
+
+    await conn.execute(
+        "UPDATE garuda_order_outbox SET created_at = now() - make_interval(secs => $2) "
+        "WHERE id = $1",
+        row_id,
+        float(seconds),
     )
 
 
@@ -303,10 +315,12 @@ async def test_a_job_stops_being_claimed_at_max_attempts_and_is_reported_exhaust
     row_id = await _enqueue(conn, order_id, "payment_paid_email")
 
     for expected in range(1, DEFAULT_MAX_ATTEMPTS + 1):
+        await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[expected - 1] + 1)
         stats = await drain_once(conn, {"payment_paid_email": _always_fails})
         assert stats.failed == 1
         assert (await _row(conn, row_id))["attempts"] == expected
 
+    await _age(conn, row_id, 10 * 24 * 3600)
     spent = await drain_once(conn, {"payment_paid_email": _always_fails})
     assert spent.claimed == 0, "an exhausted job must stop being retried"
 
@@ -317,6 +331,68 @@ async def test_a_job_stops_being_claimed_at_max_attempts_and_is_reported_exhaust
     still_there = await _row(conn, row_id)
     assert still_there is not None, "counting must never delete"
     assert still_there["dispatched_at"] is None, "counting must never mark dispatched"
+
+
+async def test_retry_schedule_spans_about_six_hours_and_sizes_the_budget():
+    assert RETRY_SCHEDULE_SECONDS[0] == 0, "the first try is immediate"
+    assert list(RETRY_SCHEDULE_SECONDS) == sorted(set(RETRY_SCHEDULE_SECONDS))
+    assert DEFAULT_MAX_ATTEMPTS == len(RETRY_SCHEDULE_SECONDS)
+    assert RETRY_SCHEDULE_SECONDS[-1] == 6 * 3600
+
+
+async def test_a_failed_job_is_not_reclaimed_before_its_delay_and_is_after(conn):
+    """A deploy-length outage must not burn the budget: each retry waits its turn."""
+
+    order_id = await _seed_order(conn)
+    row_id = await _enqueue(conn, order_id, "payment_paid_email")
+    handlers = {"payment_paid_email": _always_fails}
+
+    first = await drain_once(conn, handlers)  # fresh row: immediate
+    assert first.failed == 1 and (await _row(conn, row_id))["attempts"] == 1
+
+    for _ in range(3):  # repeated passes right after: nothing to claim
+        assert (await drain_once(conn, handlers)).claimed == 0
+    assert (await _row(conn, row_id))["attempts"] == 1
+
+    await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[1] - 5)  # just before delay
+    assert (await drain_once(conn, handlers)).claimed == 0
+
+    await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[1] + 5)  # just after delay
+    assert (await drain_once(conn, handlers)).failed == 1
+    assert (await _row(conn, row_id))["attempts"] == 2
+
+    await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[2] - 5)
+    assert (await drain_once(conn, handlers)).claimed == 0
+
+
+async def test_the_last_scheduled_attempt_is_about_six_hours_out_then_exhausted(conn):
+    order_id = await _seed_order(conn)
+    row_id = await _enqueue(conn, order_id, "payment_paid_email")
+    handlers = {"payment_paid_email": _always_fails}
+    last = DEFAULT_MAX_ATTEMPTS - 1
+    await conn.execute("UPDATE garuda_order_outbox SET attempts = $2 WHERE id = $1", row_id, last)
+
+    await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[last] - 60)
+    assert (await drain_once(conn, handlers)).claimed == 0, "6 h attempt not due yet"
+
+    await _age(conn, row_id, RETRY_SCHEDULE_SECONDS[last] + 60)
+    assert (await drain_once(conn, handlers)).failed == 1
+    assert (await _row(conn, row_id))["attempts"] == DEFAULT_MAX_ATTEMPTS
+
+    await _age(conn, row_id, 30 * 24 * 3600)
+    assert (await drain_once(conn, handlers)).claimed == 0
+    assert (await count_undrained(conn))["exhausted"] == 1, "exhausted still reaches the alarm"
+
+
+async def test_a_dispatched_job_is_never_reclaimed_however_old(conn):
+    order_id = await _seed_order(conn)
+    row_id = await _enqueue(conn, order_id, "payment_paid_email")
+    seen: list[OutboxJob] = []
+    handlers = {"payment_paid_email": _recording_handler(seen)}
+    assert (await drain_once(conn, handlers)).dispatched == 1
+    await _age(conn, row_id, 30 * 24 * 3600)
+    assert (await drain_once(conn, handlers)).claimed == 0
+    assert len(seen) == 1
 
 
 async def test_one_poison_job_does_not_roll_back_a_sibling_that_succeeded(conn):
@@ -586,7 +662,7 @@ async def test_retired_staff_pages_stay_pending_while_customer_email_dispatches(
 
     # Age/exhaustion of an intentional hold does not degrade live delivery health.
     await conn.execute(
-        "UPDATE garuda_order_outbox SET attempts=5, created_at=now()-interval '25 hours' "
+        "UPDATE garuda_order_outbox SET attempts=6, created_at=now()-interval '25 hours' "
         "WHERE id=ANY($1::bigint[])",
         held,
     )
@@ -596,7 +672,7 @@ async def test_retired_staff_pages_stay_pending_while_customer_email_dispatches(
     assert (await drain_once(conn, handlers)).claimed == 0
     for row_id in held:
         row = await _row(conn, row_id)
-        assert row["attempts"] == 5 and row["dispatched_at"] is None
+        assert row["attempts"] == 6 and row["dispatched_at"] is None
 
     late_email = await _enqueue(conn, order_id, "payment_paid_email")
     await conn.execute(
@@ -607,5 +683,5 @@ async def test_retired_staff_pages_stay_pending_while_customer_email_dispatches(
     assert counts["retired_internal_attention"] == 6 and counts["undispatched"] == 7
     assert counts["older_than_1h"] == counts["older_than_24h"] == 1
     assert counts["exhausted"] == 0
-    await conn.execute("UPDATE garuda_order_outbox SET attempts=5 WHERE id=$1", late_email)
+    await conn.execute("UPDATE garuda_order_outbox SET attempts=6 WHERE id=$1", late_email)
     assert (await count_undrained(conn))["exhausted"] == 1

@@ -211,6 +211,8 @@ describe("ServicesStillNeeded", () => {
       // The underline is what says the name can be pressed.
       expect(classes).toContain("underline");
       expect(classes.some((c) => c.endsWith("no-underline"))).toBe(false);
+      // A label that wraps on a phone reads from the left, not centred.
+      expect(classes).toContain("text-left");
     }
   });
   it("says the sentences of To check on no other row", () => {

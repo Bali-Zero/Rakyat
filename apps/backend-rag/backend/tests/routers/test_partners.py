@@ -565,6 +565,236 @@ class TestPartnerUpdateCommissionBounds:
         svc_instance.update_partner.assert_not_awaited()
 
 
+class TestPartnerCreateCommissionBounds:
+    """default_commission_value is bounded on the POST request model too."""
+
+    _BASE = {
+        "full_name": "Test Partner",
+        "email": "partner@example.com",
+        "entity_type": "individual",
+    }
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"default_commission_type": "percentage", "default_commission_value": "150"},
+            {"default_commission_value": "100.01"},
+            {"default_commission_value": "-1"},
+            {"default_commission_type": "flat", "default_commission_value": "-0.01"},
+            {"default_commission_type": "flat", "default_commission_value": "99999999999"},
+        ],
+    )
+    def test_out_of_range_commission_is_refused(self, extra) -> None:
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            partners_module.PartnerCreate(**self._BASE, **extra)
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {},
+            {"default_commission_type": "percentage", "default_commission_value": "100"},
+            {"default_commission_type": "percentage", "default_commission_value": "12.5"},
+            {"default_commission_type": "flat", "default_commission_value": "250000"},
+            {"default_commission_type": "flat", "default_commission_value": "0"},
+        ],
+    )
+    def test_ordinary_commission_is_accepted(self, extra) -> None:
+        partners_module.PartnerCreate(**self._BASE, **extra)
+
+    @pytest.mark.integration
+    def test_post_with_percentage_over_100_returns_422(self, team_app) -> None:
+        _, client, _, _ = team_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.create_partner = AsyncMock()
+            resp = client.post(
+                "/api/partners",
+                json={
+                    **self._BASE,
+                    "default_commission_type": "percentage",
+                    "default_commission_value": "150",
+                },
+            )
+        assert resp.status_code == 422
+        svc_instance.create_partner.assert_not_awaited()
+
+
+class TestPartnerUpdateMergedCommissionBounds:
+    """A PATCH is checked against the stored type/value, not only the request."""
+
+    @staticmethod
+    def _patch(admin_app, stored: dict[str, Any], payload: dict[str, Any]):
+        _, client, _, _ = admin_app
+        partner = _make_partner(**stored)
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.update_partner = AsyncMock()
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=partner)
+            svc_instance.repo.get_commission_pair_for_update = AsyncMock(
+                return_value=(partner.default_commission_type, partner.default_commission_value)
+            )
+            resp = client.patch(f"/api/partners/{_PARTNER_ID}", json=payload)
+        return resp, svc_instance
+
+    @pytest.mark.integration
+    def test_value_only_over_100_on_stored_percentage_is_refused(self, admin_app) -> None:
+        resp, svc = self._patch(
+            admin_app,
+            {"default_commission_type": "percentage", "default_commission_value": Decimal("10")},
+            {"default_commission_value": "150"},
+        )
+        assert resp.status_code == 422
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_type_only_to_percentage_on_stored_large_flat_is_refused(self, admin_app) -> None:
+        resp, svc = self._patch(
+            admin_app,
+            {"default_commission_type": "flat", "default_commission_value": Decimal("250000")},
+            {"default_commission_type": "percentage"},
+        )
+        assert resp.status_code == 422
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("stored", "payload"),
+        [
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"default_commission_value": "50"},
+            ),
+            (
+                {"default_commission_type": "flat", "default_commission_value": Decimal("250000")},
+                {"default_commission_value": "300000"},
+            ),
+            (
+                {"default_commission_type": "flat", "default_commission_value": Decimal("20")},
+                {"default_commission_type": "percentage"},
+            ),
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"default_commission_type": "flat"},
+            ),
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"full_name": "Renamed"},
+            ),
+        ],
+    )
+    def test_valid_patch_is_accepted(self, admin_app, stored, payload) -> None:
+        resp, svc = self._patch(admin_app, stored, payload)
+        assert resp.status_code == 200
+        svc.update_partner.assert_awaited_once()
+
+
+class TestPartnerUpdateCommissionCheckRunsUnderLock:
+    """The stored pair is read FOR UPDATE inside the write transaction."""
+
+    @pytest.mark.integration
+    def test_check_uses_locked_read_inside_write_transaction(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        events: list[str] = []
+
+        class _Tx:
+            async def __aenter__(self):
+                events.append("begin")
+
+            async def __aexit__(self, exc_type, *args):
+                events.append("rollback" if exc_type else "commit")
+
+        conn.transaction = MagicMock(side_effect=lambda: _Tx())
+        # The row the unlocked read saw is (flat, 10); by the time the locked
+        # read runs, a concurrent PATCH has made it (flat, 250000).
+        unlocked = _make_partner(
+            default_commission_type="flat", default_commission_value=Decimal("10")
+        )
+
+        async def locked_read(_pid):
+            events.append("select_for_update")
+            return ("flat", Decimal("250000"))
+
+        async def write(*_a, **_k):
+            events.append("update")
+
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=unlocked)
+            svc.repo.get_commission_pair_for_update = AsyncMock(side_effect=locked_read)
+            svc.update_partner = AsyncMock(side_effect=write)
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}", json={"default_commission_type": "percentage"}
+            )
+        # Validated against the locked (flat, 250000), not the stale (flat, 10).
+        assert resp.status_code == 422
+        assert events == ["begin", "select_for_update", "rollback"]
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_valid_half_update_locks_then_writes_in_one_transaction(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        events: list[str] = []
+
+        class _Tx:
+            async def __aenter__(self):
+                events.append("begin")
+
+            async def __aexit__(self, exc_type, *args):
+                events.append("rollback" if exc_type else "commit")
+
+        conn.transaction = MagicMock(side_effect=lambda: _Tx())
+
+        async def locked_read(_pid):
+            events.append("select_for_update")
+            return ("percentage", Decimal("10"))
+
+        async def write(*_a, **_k):
+            events.append("update")
+
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=_make_partner())
+            svc.repo.get_commission_pair_for_update = AsyncMock(side_effect=locked_read)
+            svc.update_partner = AsyncMock(side_effect=write)
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}", json={"default_commission_value": "50"}
+            )
+        assert resp.status_code == 200
+        assert events == ["begin", "select_for_update", "update", "commit"]
+
+    @pytest.mark.integration
+    def test_both_fields_take_no_extra_lock_read(self, admin_app) -> None:
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=_make_partner())
+            svc.repo.get_commission_pair_for_update = AsyncMock()
+            svc.update_partner = AsyncMock()
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}",
+                json={"default_commission_type": "flat", "default_commission_value": "5"},
+            )
+        assert resp.status_code == 200
+        svc.repo.get_commission_pair_for_update.assert_not_awaited()
+
+
 # ── 5. activate / deactivate ──────────────────────────────────────────────────
 
 
@@ -1067,6 +1297,14 @@ class TestPartnerStaffRolesAreTheTeamRoster:
         assert svc_instance.list_partners.await_args.kwargs["scope_to"] == staff["user_id"]
 
 
+class _NoopTransaction:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: Any) -> bool:
+        return False
+
+
 class TestClawbackAmountThroughTheRoute:
     """The real engine behind the route: a refused amount is a 400 and nothing is written.
 
@@ -1097,9 +1335,10 @@ class TestClawbackAmountThroughTheRoute:
         )
 
     def _post(self, admin_app, amount: str) -> tuple[Any, list[dict[str, Any]]]:
-        _, client, _, _ = admin_app
+        _, client, _, conn = admin_app
         inserted: list[dict[str, Any]] = []
         paid = self._paid()
+        conn.transaction = MagicMock(return_value=_NoopTransaction())
 
         class _StubRepo:
             def __init__(self, conn: Any) -> None:
@@ -1107,6 +1346,15 @@ class TestClawbackAmountThroughTheRoute:
 
             async def get_commission(self, commission_id: Any) -> PartnerCommission:
                 return paid
+
+            async def get_commission_for_update(self, commission_id: Any) -> PartnerCommission:
+                return paid
+
+            async def transaction_isolation(self) -> str:
+                return "read committed"
+
+            async def sum_active_clawbacks(self, commission_id: Any) -> Decimal:
+                return Decimal("0")
 
             async def insert_commission(self, **kwargs: Any) -> uuid.UUID:
                 inserted.append(kwargs)

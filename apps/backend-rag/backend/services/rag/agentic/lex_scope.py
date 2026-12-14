@@ -257,6 +257,21 @@ def _annex_key(chunk: dict) -> tuple[str, str] | None:
     return str((chunk.get("metadata") or {}).get("document_id")), match.group(1)
 
 
+def _admit(item: object, seen: set[str], rows: list[tuple[str, str] | None]) -> bool:
+    """Dedupe by text head and apply the annex cap; records an admitted item in `seen`/`rows`."""
+    head = _text_head(item)
+    if head in seen:
+        return False
+    if _is_annex_row(item):
+        row = _annex_key(item)  # type: ignore[arg-type]
+        if row is None or row not in rows:
+            if len(rows) >= ANNEX_CAP:
+                return False
+            rows.append(row)
+    seen.add(head)
+    return True
+
+
 def share_positions(
     base: list, top_k: int, lex_hits: list[dict], old: frozenset[str], extra: int = 0
 ) -> tuple[list, int, int]:
@@ -268,13 +283,24 @@ def share_positions(
     a chunk of any other row (or one whose head names no code) is skipped for the next candidate.
     With `extra` > 0, up to that many further lex hits (never a `legal_unified` leftover) follow
     the last legal position, under the same dedupe and annex cap, so the list may reach
-    `top_k + extra`. Returns (chunks, slots, dropped); `slots` counts the legal positions.
+    `top_k + extra`. When no position of `base[:top_k]` is `legal_unified` and `extra` > 0, the
+    list is `top` untouched followed by up to `extra` lex hits (same dedupe and annex cap); with
+    `extra` = 0 it is `top` exactly. Returns (chunks, slots, dropped); `slots` counts the legal positions.
     """
     top = base[:top_k]
     dropped = sum(1 for chunk in base if is_old_copy(chunk, old))
     slots = [i for i, chunk in enumerate(top) if _is_legal_unified(chunk)]
     if not slots:
-        return list(top), 0, dropped
+        tail: list = []
+        if extra > 0:
+            seen_top = {_text_head(chunk) for chunk in top}
+            rows_top: list[tuple[str, str] | None] = []
+            for item in lex_hits:
+                if len(tail) >= extra:
+                    break
+                if _is_lex(item) and _admit(item, seen_top, rows_top):
+                    tail.append(item)
+        return [*top, *tail], 0, dropped
     at_slot = set(slots)
     seen = {_text_head(chunk) for i, chunk in enumerate(top) if i not in at_slot}
     fill: list = []
@@ -284,17 +310,8 @@ def share_positions(
         *(c for c in base if _is_legal_unified(c) and not is_old_copy(c, old)),
     ]
     for item in candidates:
-        head = _text_head(item)
-        if head in seen:
-            continue
-        if _is_annex_row(item):
-            row = _annex_key(item)
-            if row is None or row not in rows:
-                if len(rows) >= ANNEX_CAP:
-                    continue
-                rows.append(row)
-        seen.add(head)
-        fill.append(item)
+        if _admit(item, seen, rows):
+            fill.append(item)
     extras = [item for item in fill[len(slots) : len(slots) + max(extra, 0)] if _is_lex(item)]
     chunks, taken = [], 0
     for i, chunk in enumerate(top):

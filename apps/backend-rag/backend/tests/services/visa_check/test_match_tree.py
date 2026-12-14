@@ -6,6 +6,8 @@ property accessors used by the router.
 
 from __future__ import annotations
 
+import pytest
+
 from backend.services.visa_check import match_tree
 from backend.services.visa_check.catalogue import VISA_META, VisaType
 from backend.services.visa_check.match_tree import (
@@ -110,11 +112,13 @@ class TestWorkRemote:
     def test_under_budget_still_produces_ranking(self):
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.UNDER_50M)
         # Visit visas (C1/C2/D2) forbid remote work (P19); under-budget remote workers
-        # get a specific WhatsApp referral naming the IDR 50,000,000 floor instead.
+        # get a neutral referral because E33G's 50M band boundary is ranking-only.
         assert r.referral_mode is True
         assert r.recommended_visa is None
         assert not {rv.visa for rv in r.ranking} & {VisaType.C1, VisaType.C2, VisaType.D2}
-        assert "50,000,000" in r.reason
+        assert "50,000,000" not in r.reason
+        assert "requires" not in r.reason.lower()
+        assert "remote work" in r.reason.lower()
         assert "whatsapp" in r.reason.lower()
 
     def test_mid_budget_is_E33G(self):
@@ -124,6 +128,15 @@ class TestWorkRemote:
     def test_high_budget_is_E33G(self):
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.OVER_500M)
         assert r.recommended_visa is VisaType.E33G
+
+    def test_mid_budget_thirty_six_month_plan_is_e33g(self):
+        r = _call(
+            purpose=Purpose.WORK_REMOTE,
+            duration_months=36,
+            budget_band=BudgetBand.MID_50_500M,
+        )
+        assert r.recommended_visa is VisaType.E33G
+        assert "Covers 2190 days total." in r.reason
 
     def test_impresariat_never_offered_from_generic_work_remote(self):
         for band in BudgetBand:
@@ -137,6 +150,8 @@ class TestWorkRemote:
         assert "USD 60,000 a year" in e33g.reason
         assert "salary or income" in e33g.reason
         assert "savings" not in e33g.reason.lower()
+        assert "IDR 50" not in e33g.reason
+        assert "requires" not in e33g.reason.lower()
         assert r.reason == e33g.reason
 
     def test_mid_budget_e33g_steps_state_annual_income_not_balance(self):
@@ -206,6 +221,47 @@ class TestSimpleBranches:
 
     def test_student_is_E30A(self):
         assert _call(purpose=Purpose.STUDENT).recommended_visa is VisaType.E30A
+
+
+class TestLongStayCoverage:
+    """When no visa covers the planned stay, scores tie: prefer the longer cover."""
+
+    @pytest.mark.parametrize("months", [25, 36, 60])
+    def test_work_employee_multi_year_stay_recommends_e23(self, months):
+        r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=months)
+        assert r.recommended_visa is VisaType.E23
+        assert r.ranking[0].visa is VisaType.E23
+        assert "Max stay 90 days" not in r.reason
+
+    @pytest.mark.parametrize("months", [25, 36, 60])
+    def test_student_multi_year_stay_recommends_e30a(self, months):
+        r = _call(purpose=Purpose.STUDENT, duration_months=months)
+        assert r.recommended_visa is VisaType.E30A
+        assert r.ranking[0].visa is VisaType.E30A
+
+    def test_twelve_month_stays_unchanged(self):
+        work = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=12)
+        assert work.ranking[0].visa is VisaType.E23
+        student = _call(purpose=Purpose.STUDENT, duration_months=12)
+        assert student.ranking[0].visa is VisaType.E30A
+
+    def test_tied_scores_order_by_covered_days_then_code(self):
+        r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=36)
+        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18, VisaType.C22A]
+
+    def test_long_tourism_nothing_fits_prefers_longest_stay(self):
+        # recommend_visa refers a 12-month tourist plan, so rank directly.
+        ranking = match_tree._rank_for_purpose(Purpose.LONG_TOURISM, 12, BudgetBand.MID_50_500M, 4)
+        assert ranking[0].visa is not VisaType.B1
+
+        def covered(visa):
+            meta = VISA_META[visa]
+            total = meta.duration_days + meta.extensions[0] * meta.extensions[1]
+            return min(total, 12 * 30)
+
+        for first, second in zip(ranking, ranking[1:], strict=False):
+            if first.score == second.score:
+                assert covered(first.visa) >= covered(second.visa)
 
 
 class TestPreArrivalSteps:

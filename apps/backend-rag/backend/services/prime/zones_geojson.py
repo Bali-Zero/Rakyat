@@ -5,7 +5,7 @@ import math
 import re
 from typing import Any, NamedTuple
 
-import orjson
+from backend.core import plain_json
 
 ZONE_COLORS_MAP: dict[str, str] = {
     "K-1": "#E8472A",
@@ -240,7 +240,7 @@ def build_zones_geojson(rows: list[Any]) -> ZonesBuild:
         kdb = float(row["master_kdb"]) if row["master_kdb"] else 50.0
 
         features.append(
-            orjson.dumps(
+            plain_json.dumps(
                 {
                     "type": "Feature",
                     "geometry": geom,
@@ -253,7 +253,7 @@ def build_zones_geojson(rows: list[Any]) -> ZonesBuild:
                         "kdb": kdb,
                     },
                 },
-            ),
+            ).encode(),
         )
     body = b'{"type":"FeatureCollection","features":[' + b",".join(features) + b"]}"
     return ZonesBuild(body, len(features), malformed, degenerate_rings, with_geometry)
@@ -365,11 +365,15 @@ def _property_errors(props: Any) -> list[str]:
     return errors
 
 
+def _refuse_constant(token: str) -> None:
+    raise ValueError(f"{token} is not a JSON number")
+
+
 def validate_zones_geojson(body: bytes, previous_features: int | None) -> list[str]:
     """Return the problems found in a zones body; an empty list means it may be published."""
     try:
-        doc = orjson.loads(body)
-    except orjson.JSONDecodeError as exc:
+        doc = json.loads(body, parse_constant=_refuse_constant)
+    except ValueError as exc:
         return [f"body is not JSON: {exc}"]
     if not (isinstance(doc, dict) and doc.get("type") == "FeatureCollection"):
         return ["top level is not a FeatureCollection"]

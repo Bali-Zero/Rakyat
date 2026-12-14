@@ -113,17 +113,40 @@ async def _since(conn, practice_id, status, days):
     )
 
 
+COMPANY_DDL = """
+CREATE TABLE companies (id serial PRIMARY KEY, company_name text);
+CREATE TABLE client_company_links (
+    id serial PRIMARY KEY, client_id integer, company_id integer REFERENCES companies(id),
+    role text, status text, end_date date
+);
+CREATE TABLE company_documents (
+    id serial PRIMARY KEY,
+    company_id integer NOT NULL REFERENCES companies(id),
+    document_type varchar(100) NOT NULL,
+    file_name text, fiscal_year integer, expiry_date date,
+    status text NOT NULL DEFAULT 'active',
+    deleted_at timestamptz,
+    is_archived boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+"""
+
+
 async def desk_world(conn, monkeypatch) -> dict:
     """Waits world plus one practice per row of the turn table and per filing case, and the
     practices that must not be listed. ``w['expected']`` maps a name to (column, id)."""
     w = await world(conn)
     await conn.execute(EXTRA_DDL)
     await conn.execute(FOLLOWUPS)
+    await conn.execute(COMPANY_DDL)
     for name in (
         "383_practice_delivery.sql",
         "397_practice_document_requests.sql",
+        "428_practice_subject_company.sql",
         "454_practice_document_reuse_decisions.sql",
         "459_practice_filings.sql",
+        "461_practice_stay_dates.sql",
+        "473_company_document_reuse.sql",
     ):
         await conn.execute(_forward(name))
     other_t, client = w["other_t"], w["client"]
@@ -528,10 +551,11 @@ async def test_the_route_answers_for_an_admin_and_for_a_consultant_with_the_same
 
 
 @pytest.mark.asyncio
-async def test_the_route_sends_three_statements_for_an_admin(desk, monkeypatch):
+async def test_the_route_sends_four_statements_for_an_admin(desk, monkeypatch):
+    # Case and intake proposals, company slots, waits, desk: one each, whatever the practices.
     conn, _w = desk
     monkeypatch.setattr(route, "business_today", lambda: TODAY)
     spy = Spy(conn)
     async with http(spy, "owner@example.test", "admin") as client:
         assert (await client.get("/api/crm/practices/desk")).status_code == 200
-    assert len(spy.sql) == 3
+    assert len(spy.sql) == 4

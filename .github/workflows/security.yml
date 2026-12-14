@@ -44,8 +44,7 @@ concurrency:
   #
   # This was a flat `false` since #770 (the bulk "add concurrency groups to 21
   # workflows" pass), which gave main the protection it needs and gave PR
-  # branches nothing. This workflow owns 4 of the 25 required status checks —
-  # CodeQL x2, Detect Secrets, Bandit, ~20 billed minutes measured — so every
+  # branches nothing. Back then, four checks ran in this workflow, so every
   # re-push to a PR left a full previous round running to completion while the
   # new one queued behind it. On a repo merging ~50 PRs/day that is the single
   # largest source of self-inflicted queue latency.
@@ -522,182 +521,31 @@ jobs:
           path: safety-report.json
 
   detect-secrets:
-    name: Detect Secrets
-    # Never path-gated: a secret can land in ANY file, so there is no domain a
-    # leaked credential is confined to.
-    #
-    # Scan WIDTH is a different question from WHETHER the job runs
-    # (2026-08-21, token-ceremony CI-critical-path audit, lever L3 —
-    # research/operations/2026-08-21-token-ceremony-ci-system-audit.md):
-    # on pull_request/merge_group the scan is scoped to the files the diff
-    # touches, because a secret can only ENTER through a changed file. A
-    # secret sitting in an UNCHANGED file is already on main — the daily +
-    # weekly scheduled full-tree scans (and any push/workflow_dispatch run)
-    # are the net that catches those, per the audit's own risk note. The
-    # full scan measured 19m34s on run 31312661093; the diff-scoped scan is
-    # seconds. The gate semantics are unchanged: any NEW finding in a
-    # changed file still arrives unaudited and still fails the job below.
-    #
-    # MERGE-GROUP DEDUP (2026-09-05) — a NARROWER exception than the domain
-    # one above. The diff-scoped scan on `merge_group` reads the same
-    # changed-file SET this PR's own pull_request run just scanned, WITH
-    # this PR's own content in those files (not claiming that set can never
-    # overlap another batchmate's changes — two queue entries CAN both touch
-    # the same file on different lines without conflicting, so this is
-    # explicitly not a byte-identity argument). What licenses the skip: a
-    # secret is a property of one file's content at the lines this PR itself
-    # wrote, and this job is not a required context (verified live,
-    # `gh api repos/.../branches/main/protection` — 13 contexts, this job's
-    # name is not among them), so the residual risk of a same-file batchmate
-    # combination forming a new secret only when concatenated is bounded to
-    # a contrived, non-blocking edge case — not the realistic accidental-
-    # credential-leak shape this scanner exists to catch, which its own
-    # pull_request run (this PR's or the batchmate's) already covers.
-    # `github.event_name != 'merge_group'` below skips only that redundant
-    # re-scan; push/schedule/workflow_dispatch keep running the full-tree
-    # scan exactly as before, and pull_request keeps running the diff-scoped
-    # scan exactly as before. IF THIS JOB IS EVER MADE REQUIRED for merge,
-    # remove that term — the argument here depends on advisory-only status.
-    if: github.event_name != 'merge_group'
+    # detect-secrets.yml owns the required PR and main-push verdict. Keep the
+    # scheduled, manual and develop full-tree checks under a distinct name.
+    name: Full-tree secrets audit
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
     runs-on: ubuntu-latest
-    # Run 31312661093 measured 19m34s in the scan alone and was cancelled at
-    # the 20m job limit after every gating step had succeeded. Keep this gate
-    # blocking, but give runner variance enough headroom to report its verdict.
     timeout-minutes: 30
-    # Re-enabled as a blocking gate now that:
-    # 1. .secrets.baseline has been triaged: 920 findings auto-marked as
-    #    false positives via scripts/detect_secrets_auto_triage.py (path
-    #    rules cover .env.example, test fixtures, docs, scraped data,
-    #    generated state files, known-benign source files).
-    # 2. The one remaining flagged finding (damar-node/gemini-settings.json
-    #    with NUZANTARA_API_KEY=REDACTED-ROTATED-KEY) is marked is_secret=false
-    #    with a `note` field asking the maintainer to verify it is indeed
-    #    stale/legacy (not used by production intel.py, which reads from
-    #    settings.intel_scraper_api_key env var).
-    # 3. The non-existent `--fail-on-unaudited` CLI flag has been replaced
-    #    with scripts/detect_secrets_check_unaudited.py, which enforces the
-    #    same invariant correctly.
-    #
-    # To re-introduce a new unaudited finding, the auto-triage script must
-    # be updated with a new rule OR the finding must be manually marked
-    # in the baseline. Either action forces a deliberate decision.
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Install detect-secrets
-        run: pip install detect-secrets pytest
+        run: python3 -m pip install detect-secrets
 
-      - name: Decide scan scope
-        # L3 (see the job header above): pull_request/merge_group scan only
-        # the diff's files; every other event keeps the full-tree scan.
-        id: scope
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MQ_BASE: ${{ github.event.merge_group.base_sha }}
-          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
+      - name: Run full-tree scan
         run: |
           set -euo pipefail
-          if [ "${EVENT_NAME}" != "pull_request" ] && [ "${EVENT_NAME}" != "merge_group" ]; then
-            echo "full-tree scan (event: ${EVENT_NAME})"
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            BASE="${PR_BASE}"; HEAD="${PR_HEAD}"; PRN="${PR_NUMBER}"
-          else
-            BASE="${MQ_BASE}"; HEAD="${MQ_HEAD}"; PRN=""
-          fi
-          # hotzone_changed_files.sh anchors on the merge-base (three-dot,
-          # exactly what the PR "Files changed" tab shows) and exits 3 when
-          # it cannot determine the changed set — `set -e` turns that into a
-          # RED job here, never a blind green (the script's own contract).
-          if [ -n "${PRN}" ]; then
-            bash scripts/ci/hotzone_changed_files.sh "${BASE}" "${HEAD}" "${PRN}" > /tmp/changed_all.txt
-          else
-            bash scripts/ci/hotzone_changed_files.sh "${BASE}" "${HEAD}" > /tmp/changed_all.txt
-          fi
-          # A diff can DELETE files, and detect-secrets errors on a path that
-          # does not exist in the worktree — scan only what is still there.
-          : > /tmp/changed_existing.txt
-          while IFS= read -r f; do
-            [ -f "$f" ] && printf '%s\n' "$f" >> /tmp/changed_existing.txt
-          done < /tmp/changed_all.txt
-          COUNT=$(wc -l < /tmp/changed_existing.txt | tr -d ' ')
-          echo "diff-scope: ${COUNT} scannable file(s) out of $(wc -l < /tmp/changed_all.txt | tr -d ' ') changed"
-          if [ "${COUNT}" -eq 0 ]; then
-            # Enumeration SUCCEEDED — hotzone_changed_files.sh exits 3 when
-            # it cannot determine the changed set, so a blind/lying scan set
-            # never reaches this line (that is the W84 tripwire, upstream).
-            # Zero scannable files here is therefore a TRUTHFUL statement:
-            # the diff is empty, or everything it touched was deleted — and
-            # a deletion cannot introduce a secret (Codex red-team round 1:
-            # the previous fail-on-0 blocked legitimate deletion-only PRs).
-            # Report the no-op explicitly — never the word "clean": this
-            # step scanned nothing.
-            echo "diff-scope: nothing to scan (empty or deletion-only diff; enumeration succeeded)"
-            echo "mode=noop" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "mode=diff" >> "$GITHUB_OUTPUT"
-
-      - name: Run detect-secrets scan
-        env:
-          SCAN_MODE: ${{ steps.scope.outputs.mode }}
-        run: |
-          set -euo pipefail
-          if [ "${SCAN_MODE}" = "noop" ]; then
-            # Empty or deletion-only diff — the Decide step proved the
-            # enumeration succeeded; there is nothing a scan could find.
-            echo "scan skipped: nothing to scan (see Decide scan scope)"
-          elif [ "${SCAN_MODE}" = "diff" ]; then
-            # Explicit paths keep repo-relative keys, so baseline audit
-            # decisions for known false positives in those files still
-            # match and stay filtered (verified against detect-secrets on
-            # a fixture: decisions preserved, new findings arrive unaudited,
-            # unscanned entries pruned — ephemeral in this workspace).
-            # Portable array build, no mapfile: bash 3.2-safe (fleet macs).
-            FILES=()
-            while IFS= read -r f; do
-              FILES+=("$f")
-            done < /tmp/changed_existing.txt
-            detect-secrets scan \
-              --baseline .secrets.baseline \
-              "${FILES[@]}"
-          else
-            detect-secrets scan \
-              --baseline .secrets.baseline \
-              --exclude-files 'node_modules/.*' \
-              --exclude-files '\.venv/.*' \
-              --exclude-files 'venv/.*' \
-              --exclude-files '\.git/.*'
-          fi
+          detect-secrets scan \
+            --baseline .secrets.baseline \
+            --exclude-files 'node_modules/.*' \
+            --exclude-files '\.venv/.*' \
+            --exclude-files 'venv/.*' \
+            --exclude-files '\.git/.*'
 
       - name: Check for unaudited findings
-        # If any finding has no is_secret decision, fail. This reproduces the
-        # intent of the original --fail-on-unaudited without depending on a
-        # non-existent CLI flag. The auto-triage script in
-        # scripts/detect_secrets_auto_triage.py pre-marks known false positives
-        # by path pattern; any residue is a genuine new finding that needs
-        # human eyes.
-        #
-        # L3 nightly alert (2026-08-21, see the step below): capture this
-        # script's own stdout+stderr to a file so a failing full-tree run can
-        # quote it in the Telegram alert without a second execution. No
-        # pipe/tee here on purpose (W101/W97 — a pipe can mask the upstream
-        # exit code): the exit status is captured explicitly via `$?` and
-        # re-raised, so a finding still fails this step exactly as before.
-        run: |
-          set -uo pipefail
-          OUT="$(python scripts/detect_secrets_check_unaudited.py 2>&1)"
-          RC=$?
-          printf '%s\n' "$OUT"
-          printf '%s\n' "$OUT" > /tmp/unaudited-findings.txt
-          exit "$RC"
+        run: python3 scripts/detect_secrets_check_unaudited.py
 
   security-summary:
     name: Security Summary
@@ -729,14 +577,9 @@ jobs:
               ["CodeQL", "${{ needs.codeql.result }}"],
               ["Bandit", "${{ needs.bandit.result }}"],
               ["Safety", "${{ needs.safety.result }}"],
-              // Label corrected 2026-09-05: this job now DOES skip on
-              // merge_group (redundant re-scan of the same PR-head diff, see
-              // its own job comment). This is JavaScript inside github-script:
-              // a "#" line here is a SyntaxError, not a comment — the Security
-              // Summary failed on exactly that on this PR's own run (2026-09-04).
-              ["Detect Secrets", "${{ needs.detect-secrets.result }}"],
+              ["Full-tree secrets audit", "${{ needs.detect-secrets.result }}"],
             ];
-            const icon = (r) => r === "success" ? "✅ ran" : r === "skipped" ? "⏭️ skipped (path-aware gate)" : r === "failure" ? "❌ FAILED" : `⚠️ ${r}`;
+            const icon = (r) => r === "success" ? "✅ ran" : r === "skipped" ? "⏭️ skipped" : r === "failure" ? "❌ FAILED" : `⚠️ ${r}`;
             const scanLines = jobs.map(([name, result]) => `- **${name}**: ${icon(result)}`).join("\n            ");
 
             const summary = `
@@ -744,6 +587,8 @@ jobs:
 
             ### Scans
             ${scanLines}
+
+            Pull requests report the required Detect Secrets result in a separate workflow.
 
             ### Results
             View detailed results in:

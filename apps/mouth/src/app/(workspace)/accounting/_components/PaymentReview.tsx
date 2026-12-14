@@ -182,7 +182,9 @@ export function useConfirmPayment(approvedQuestion: string | null) {
             payment_reference: txn.description ?? undefined,
             movement_date: txn.txn_date,
             pph_withheld_idr:
-              candidate.likely_withheld && kind !== "over" ? -delta : 0,
+              candidate.likely_withheld && kind !== "over"
+                ? Math.max(0, -delta)
+                : 0,
             ...(candidate.other_company ? { other_company: true } : {}),
             ...(historical ? { historical: true } : {}),
           });

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger
+from backend.services.lead_capture.attribution import handoff_context
 from backend.services.lead_capture.repository import LeadIntentRepository, new_intent_id
 from backend.services.lead_capture.source import PublicLeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
@@ -141,6 +142,7 @@ class LeadCaptureResponse(BaseModel):
 @router.post("/capture", response_model=LeadCaptureResponse, status_code=201)
 async def capture_lead(
     payload: LeadCaptureRequest,
+    request: Request,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> LeadCaptureResponse:
     """Persist a lead intent and return the pre-filled WhatsApp URL.
@@ -173,7 +175,7 @@ async def capture_lead(
     try:
         intent = await repo.insert(
             source=source,
-            context=payload.context,
+            context=handoff_context(request, payload.context),
             utm=payload.utm,
             fingerprint=payload.client_fingerprint,
             whatsapp_url=wa_url,
