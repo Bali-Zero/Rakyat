@@ -128,6 +128,30 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/indonesias-vat-reverse-charge-the-hidden-tax-on-cross-border-payments.mdx",
     "reverse-charge",
   ],
+  // Five longer tax guides with no service link (14 Dec 2026): residency and
+  // records, the 2027 e-commerce withholding, the end of the UMKM flat rate,
+  // marketplace collection for PT PMAs and tax-holiday dates. Same rule: a
+  // topic word the card itself does not contain. No test names these files.
+  [
+    "tax-legal/indonesia-tax-expats-investors-residency-rates-records.mdx",
+    "PMK 70/2022",
+  ],
+  [
+    "tax-legal/indonesia-locks-in-05-e-commerce-tax-for-2027-online-sellers-on-notice.mdx",
+    "SPB",
+  ],
+  [
+    "tax-legal/indonesias-tax-directorate-reveals-5-rules-that-end-the-05-umkm-flat-tax-era.mdx",
+    "influencers",
+  ],
+  [
+    "tax-legal/indonesia-marketplace-tax-pt-pma-october-2026-checks.mdx",
+    "PMK 37/2025",
+  ],
+  [
+    "tax-legal/indonesia-tax-holiday-application-production-date-review.mdx",
+    "CITA",
+  ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
