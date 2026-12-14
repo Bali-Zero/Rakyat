@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from backend.services.crm_guardian.base import OWNER_CLIENT_ID, Rule, compute_rule
+from backend.services.crm_guardian.base import (
+    OWNER_CLIENT_ID,
+    Rule,
+    _name_word_tokens,
+    compute_rule,
+)
 
 
 def _row(client_id: int = 100, full_name: str | None = "Client Testaverde Example", **overrides):
@@ -31,6 +36,9 @@ GUILT_NAMES = [
     "Autocheck 2026",
     "qa-test-01",
     "Client (TEST)",
+    "Müller TEST",
+    "ÜberTest Example",
+    "demo – Ünïcode Example",
 ]
 
 INNOCENCE_NAMES = [
@@ -39,7 +47,19 @@ INNOCENCE_NAMES = [
     "Demosthenes Example",
     "Celeste Example",
     "Latest Example",
+    "Testé Ruiz Example",
+    "Josètest Example",
+    "Démo Ltd Example",
+    "Müller Example",
+    "Contestàbile Example",
 ]
+
+
+def test_name_word_tokens_unicode_aware():
+    assert _name_word_tokens("Testé Ruiz") == ["testé", "ruiz"]
+    assert _name_word_tokens("TestUser") == ["test", "user"]
+    assert _name_word_tokens("DémoLtd") == ["démo", "ltd"]
+    assert _name_word_tokens("ÜberTest") == ["über", "test"]
 
 
 @pytest.mark.parametrize("full_name", GUILT_NAMES)

@@ -50,20 +50,25 @@ class Rule(str, Enum):
 TEST_NAME_MARKERS: tuple[str, ...] = ("test", "demo", "autocheck")
 OWNER_CLIENT_ID = 68  # Antonello Siano — always excluded
 
-_CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-
 
 def _name_word_tokens(name: str) -> list[str]:
     """Split a display name into lowercase word tokens.
 
-    Tokens are separated by any non-alphanumeric character and by camelCase
+    Tokens are separated by any run of characters that is not a Unicode letter
+    or digit (accented letters stay inside their word) and by camelCase
     boundaries: "TestUser" -> ["test", "user"], "TEST_RUN" -> ["test", "run"],
-    "Sim_ad038dcc" -> ["sim", "ad038dcc"]. Test-data classification only fires
-    when a whole token equals a marker; a token that merely contains one
-    ("Testini", "Contestabile", "Demos") is not a match.
+    "Sim_ad038dcc" -> ["sim", "ad038dcc"], "DémoLtd" -> ["démo", "ltd"].
+    Test-data classification only fires when a whole token equals a marker;
+    a token that merely contains one ("Testini", "Contestabile", "Demos",
+    "Testé") is not a match.
     """
-    spaced = _CAMEL_BOUNDARY_RE.sub(" ", name)
-    return [tok.lower() for tok in re.split(r"[^0-9A-Za-z]+", spaced) if tok]
+    chars: list[str] = []
+    for i, ch in enumerate(name):
+        if i and (name[i - 1].islower() or name[i - 1].isdigit()) and ch.isupper():
+            chars.append(" ")
+        chars.append(ch)
+    spaced = "".join(chars)
+    return [tok.lower() for tok in re.split(r"[\W_]+", spaced) if tok]
 
 
 def compute_rule(plan_row: dict, *, exceptions: set[tuple[str, str]] | None = None) -> Rule:
