@@ -22,14 +22,15 @@ def _parse_iso_datetime(value: Any) -> datetime | None:
     """Parse an ISO 8601 timestamp; return None for missing/unparseable values.
 
     A bad value (e.g. the scraper's literal "unknown" published_at) skips the
-    item instead of aborting the count.
+    item instead of aborting the count. A timestamp without a timezone is UTC.
     """
     if not isinstance(value, str) or not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 class IntelAnalyticsService:
@@ -200,6 +201,9 @@ class IntelAnalyticsService:
                     data = json.load(f)
             except Exception as e:
                 logger.warning("Failed to process published file %s: %s", file_path, e)
+                continue
+            if not isinstance(data, dict):
+                logger.warning("Skipping published file %s: not a JSON object", file_path)
                 continue
             if published_dir not in file_path.parents and data.get("status") != "published":
                 continue

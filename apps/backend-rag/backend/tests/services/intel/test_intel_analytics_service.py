@@ -181,3 +181,77 @@ def test_get_intelligence_analytics_detection_type_breakdown(tmp_path: Path) -> 
     analytics = service.get_intelligence_analytics(days=7)
 
     assert analytics["detection_type_breakdown"] == {"NEW": 2, "UPDATED": 1}
+
+
+def test_get_intelligence_analytics_reads_naive_stamps_as_utc(tmp_path: Path) -> None:
+    from backend.services.intel.intel_analytics_service import _parse_iso_datetime
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    naive = f"{today}T00:00:00"
+    service = IntelAnalyticsService(FakeStagingService(tmp_path))  # type: ignore[arg-type]
+
+    _write_json(
+        tmp_path / "visa" / "archived" / "approved" / "visa-approved.json",
+        {"approved_at": naive},
+    )
+    _write_json(
+        tmp_path / "visa" / "archived" / "rejected" / "visa-rejected.json",
+        {"rejected_at": naive},
+    )
+    _write_json(
+        tmp_path / "news" / "news-live.json",
+        {"status": "published", "published_at": naive},
+    )
+    _write_json(
+        tmp_path / "news" / "archived" / "published" / "news-legacy.json",
+        {"published_at": naive},
+    )
+
+    analytics = service.get_intelligence_analytics(days=7)
+
+    assert analytics["summary"]["total_approved"] == 1
+    assert analytics["summary"]["total_rejected"] == 1
+    assert analytics["summary"]["total_published"] == 2
+    assert analytics["daily_trends"][-1]["processed"] == 2
+    assert analytics["daily_trends"][-1]["published"] == 2
+    assert _parse_iso_datetime(naive) == datetime.fromisoformat(f"{naive}+00:00")
+
+
+def test_get_intelligence_analytics_skips_files_that_are_not_objects(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    service = IntelAnalyticsService(FakeStagingService(tmp_path))  # type: ignore[arg-type]
+
+    for folder in (
+        tmp_path / "news",
+        tmp_path / "news" / "archived" / "approved",
+        tmp_path / "news" / "archived" / "rejected",
+        tmp_path / "news" / "archived" / "published",
+    ):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "not-an-object.json").write_text("[1, 2]", encoding="utf-8")
+    _write_json(
+        tmp_path / "news" / "news-live.json",
+        {"status": "published", "published_at": now.isoformat()},
+    )
+
+    analytics = service.get_intelligence_analytics(days=7)
+
+    assert analytics["summary"]["total_published"] == 1
+    assert analytics["summary"]["total_processed"] == 0
+    assert analytics["daily_trends"][-1]["published"] == 1
+    assert analytics["detection_type_breakdown"] == {"NEW": 0, "UPDATED": 0}
+
+
+def test_get_intelligence_analytics_breakdown_leaves_out_published(tmp_path: Path) -> None:
+    now = datetime.now(timezone.utc)
+    service = IntelAnalyticsService(FakeStagingService(tmp_path))  # type: ignore[arg-type]
+
+    _write_json(
+        tmp_path / "news" / "news-live.json",
+        {"status": "published", "detection_type": "UPDATED", "published_at": now.isoformat()},
+    )
+    _write_json(tmp_path / "news" / "news-queued.json", {"status": "pending"})
+
+    analytics = service.get_intelligence_analytics(days=7)
+
+    assert analytics["detection_type_breakdown"] == {"NEW": 1, "UPDATED": 0}
