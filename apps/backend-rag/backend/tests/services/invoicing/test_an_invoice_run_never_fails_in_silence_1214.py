@@ -1195,14 +1195,15 @@ async def test_the_lock_is_taken_before_the_check_and_both_run_in_one_transactio
 
 
 @pytest.mark.asyncio
-async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgres(
-    monkeypatch,
-) -> None:
+async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgres() -> None:
     """Real PostgreSQL, a scratch schema in an existing test database (no database created).
 
-    Eight statements of eight connections (the stand-in for eight processes, each with its own
-    asyncio lock) all insert the same run marker. Each is slowed between its NOT EXISTS check and
-    its insert by a sleep in the statement, so without the advisory lock they all see "absent".
+    Deterministic interleaving, no sleep: a side connection takes the module's lock for the run
+    marker and inserts the marker row WITHOUT committing. The code under test then records the
+    same run on another connection. The test polls by queries only (bounded by a count) until the
+    task is done or its backend shows a not-granted advisory lock in pg_locks, then commits the
+    side transaction. With the lock the task was seen waiting and one row remains; without it the
+    task finishes at once on a snapshot that cannot see the side row, and two rows remain.
     """
     schema = f"inv_run_lock_{os.getpid()}"
     try:
@@ -1218,33 +1219,68 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
             f'CREATE TABLE "{schema}".activity_log (id serial PRIMARY KEY, entity_type text,'
             " entity_id integer, action text, performed_by text, description text)"
         )
-        slowed = mine._FAILURE_INSERT_SQL.replace(
-            "WHERE NOT EXISTS (",
-            "WHERE (SELECT pg_sleep(0.3))::text IS NOT NULL AND NOT EXISTS (",
-        )
-        assert slowed != mine._FAILURE_INSERT_SQL
-        monkeypatch.setattr(mine, "_FAILURE_INSERT_SQL", slowed)
+        lock_sql = getattr(mine, "_FAILURE_RECORD_LOCK_SQL", None)
+        lock_seed = getattr(mine, "_FAILURE_RECORD_LOCK_SEED", None)
+        run_id = "c" * 32
+        marker = mine._run_marker(run_id)
+        settings = {"search_path": schema}
+        side = await asyncpg.connect(_REAL_DSN, server_settings=settings)
         pool = await asyncpg.create_pool(
-            _REAL_DSN, min_size=8, max_size=8, server_settings={"search_path": schema}
+            _REAL_DSN, min_size=1, max_size=1, server_settings=settings
         )
+        side_tx = side.transaction()
+        task: asyncio.Task | None = None
         try:
-            services = []
-            for _ in range(8):
-                service = mine.InvoiceAutomationService.__new__(mine.InvoiceAutomationService)
-                service.db_pool = pool
-                services.append(service)
-            run_id = "c" * 32
-            marker = mine._run_marker(run_id)
-            await asyncio.gather(
-                *(
-                    s._insert_failure_row(PRACTICE_ID, "agent@example.test", f"d {marker}", run_id)
-                    for s in services
+            async with pool.acquire() as conn:
+                pid = await conn.fetchval("SELECT pg_backend_pid()")
+            await side_tx.start()
+            if lock_sql is not None:
+                await side.fetchval(lock_sql, marker, lock_seed)
+            await side.execute(
+                mine._FAILURE_INSERT_SQL,
+                "practice",
+                PRACTICE_ID,
+                "invoice_run_failed",
+                "side@example.test",
+                f"d {marker}",
+                marker,
+            )
+            service = mine.InvoiceAutomationService.__new__(mine.InvoiceAutomationService)
+            service.db_pool = pool
+            task = asyncio.ensure_future(
+                service._insert_failure_row(
+                    PRACTICE_ID, "agent@example.test", f"d {marker}", run_id
                 )
             )
+            waiting = False
+            for _ in range(2000):
+                if task.done():
+                    break
+                waiting = bool(
+                    await admin.fetchval(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"
+                        " AND NOT granted AND pid = $1)",
+                        pid,
+                    )
+                )
+                if waiting:
+                    break
+            else:
+                pytest.fail("the recording neither finished nor waited on the advisory lock")
+            await side_tx.commit()
+            await task
             count = await admin.fetchval(f'SELECT count(*) FROM "{schema}".activity_log')
         finally:
+            if task is not None and not task.done():
+                task.cancel()
+            try:
+                await side_tx.rollback()
+            except Exception:  # noqa: BLE001 - already committed or never started
+                pass
+            await side.close()
             await pool.close()
-        assert count == 1
+        assert waiting, "the recording did not wait on the run-marker advisory lock"
+        assert count == 1, f"expected exactly one row for the run, found {count}"
     finally:
         await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         await admin.close()
