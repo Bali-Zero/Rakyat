@@ -250,7 +250,7 @@ async def test_indirect_totals_require_an_explicit_product_before_quoting(q, rep
     assert resolve_turn("Quanto costa una PT PMA?", previous) == (None, "Quanto costa una PT PMA?")
 
 
-async def test_cancelled_vote_cannot_leave_a_live_draft():
+async def test_approved_but_timed_out_draft_finishes_cleanup_before_completion():
     client = Race("SUPPORTED", block_draft=True)
     client.release.set()
     broker = _Broker(
@@ -266,7 +266,9 @@ async def test_cancelled_vote_cannot_leave_a_live_draft():
     worker._version_ok = True
     try:
         claim = await worker._claim()
+        before = asyncio.all_tasks()
         await asyncio.wait_for(worker._execute_and_complete(claim), 1)
+        assert not (asyncio.all_tasks() - before)
         [body] = _complete_bodies(broker)
         assert (
             body["error_class"] == "exec_timeout"
@@ -275,3 +277,29 @@ async def test_cancelled_vote_cannot_leave_a_live_draft():
         )
     finally:
         await worker._http.aclose()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "work KITAS",
+        "work KITAS for 1 year",
+        "investor KITAP for two years",
+        "PT PMA per un anno",
+        "NPWP for one year",
+        "KITAS lavoro per 12 mesi",
+        "working KITAS",
+    ],
+)
+async def test_a_confirmed_quote_uses_only_the_fresh_product(reply):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.misc.pricing_intent import catalogue_query
+    from backend.tests.unit.services.test_wa_model_tools import pair
+
+    q = "What's the total cost?"
+    clarify, _ = resolve_turn(q, [])
+    assert clarify
+    _, target = resolve_turn("Hi, " + reply + "!", pair(q, clarify))
+    assert target == f"How much is {reply}?"
+    assert catalogue_query(target)
+    assert resolve_turn(reply, pair(q, "Unrelated answer"))[1] == reply

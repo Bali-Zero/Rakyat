@@ -186,11 +186,15 @@ _OTHER_PROMPT = {
 }
 
 
-def _phrase(text: str) -> str:
+def _fragment(text: str) -> str:
     if len(text) > 100:
         return ""
-    phrase = " ".join(text.casefold().split()).rstrip("?! .")
-    return re.sub(r"^(?:ciao|buongiorno|hi|hello|halo|hai)[,!]?\s+", "", phrase)
+    phrase = " ".join(text.split()).rstrip("?! .")
+    return re.sub(r"^(?:ciao|buongiorno|hi|hello|halo|hai)[,!]?\s+", "", phrase, flags=re.I)
+
+
+def _phrase(text: str) -> str:
+    return _fragment(text).casefold()
 
 
 # An elliptical total is not authority to quote a product from history.
@@ -213,11 +217,11 @@ _QUOTE_PROMPTS = {
     "id": "Untuk cek total di daftar harga resmi, layanan apa dan berapa lama jika ada pilihan durasi?",
 }
 _QUOTE_START = {"it": "Quanto costa", "en": "How much is", "id": "Berapa biaya"}
+_QUOTE_PURPOSE = "(?:" + "|".join(map(re.escape, (*_CHOICES, "working"))) + ")"
 _PRODUCT_REPLY = re.compile(
-    r"(?:pt pma|npwp|(?:kitas|kitap)(?: (?:di |per )?(?:"
-    + "|".join(map(re.escape, _CHOICES))
-    + r"))?(?: (?:per |for |selama )?(?:un|one|satu|[1-9]|1[0-2]) "
-    r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?)"
+    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap)(?: (?:di |per )?{_QUOTE_PURPOSE})?)"
+    r"(?: (?:per |for |selama )?(?:un|due|one|two|satu|dua|[1-9]|1[0-2]) "
+    r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?"
 )
 
 
@@ -663,7 +667,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
             and (lang := _total_language(previous[0]))
             and previous[1] == _QUOTE_PROMPTS[lang]
         ):
-            return None, f"{_QUOTE_START[lang]} {query.strip().rstrip('?! .')}?"
+            return None, f"{_QUOTE_START[lang]} {_fragment(query)}?"
 
     intent = _INTENTS.get(_phrase(query))
     followup = _MORE.get(_phrase(query)) or intent
