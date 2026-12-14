@@ -77,8 +77,13 @@ export function articleBodyHref(
   ) {
     return href;
   }
-  // Keep the original query encoding, including repeated keys and %20.
-  return `${links.targets[path]}${query ? query + "&" : "?"}lang=${links.locale}${hash}`;
+  const target = links.targets[path];
+  if (links.locale === "en") return `${target}${query}${hash}`;
+  const prefix = `/${links.locale}`;
+  const localized = target.startsWith("https://balizero.com/")
+    ? `https://balizero.com${prefix}${target.slice("https://balizero.com".length)}`
+    : `${prefix}${target}`;
+  return `${localized}${query}${hash}`;
 }
 
 export const articleOgLocales: Record<Locale, string> = {
@@ -94,8 +99,9 @@ export function articleLanguageUrl(
   slug: string,
   locale = "en",
 ) {
-  const path = `https://balizero.com/${encodeURIComponent(category)}/${encodeURIComponent(slug)}`;
-  return locale === "en" ? path : `${path}?lang=${encodeURIComponent(locale)}`;
+  const path = `/${encodeURIComponent(category)}/${encodeURIComponent(slug)}`;
+  if (locale === "en") return `https://balizero.com${path}`;
+  return `https://balizero.com/${encodeURIComponent(locale)}${path}`;
 }
 
 export function articleLanguageAlternates(

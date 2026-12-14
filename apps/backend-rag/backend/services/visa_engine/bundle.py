@@ -695,7 +695,9 @@ def verify_rule_pack(
     ``jsonschema`` / ``pydantic`` / ``cryptography`` exception) on any
     failure — schema violation, protected/payload environment mismatch,
     unknown/invalid/expired/revoked key, malformed signature, tampered
-    payload, or ``payload_sha256`` mismatch.
+    payload, or ``payload_sha256`` mismatch. A signed envelope missing
+    ``protected``/``payload``, or a naive ``observed_at``, is refused the
+    same way (never a bare ``KeyError``/``TypeError``).
 
     THE TRUST-BOUNDARY INVARIANT: the bytes the signature covers are derived
     from the LITERAL WIRE OBJECTS in ``raw_envelope["protected"]``/
@@ -750,6 +752,11 @@ def verify_rule_pack(
 
     envelope = _snapshot_envelope(raw_envelope)
 
+    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise RulePackVerificationError(
+            f"observed_at must be a timezone-aware datetime, got naive {observed_at!r}"
+        )
+
     if not _has_signature(envelope):
         return _verify_unsigned_dev(
             envelope, allow_unsigned=allow_unsigned, observed_at=observed_at
@@ -766,11 +773,11 @@ def verify_rule_pack(
     # stage. Full schema validation (miss-only, below) already enforces
     # object shape for both; this keeps the narrowing honest on a memo hit,
     # which skips schema validation entirely.
-    raw_protected = envelope["protected"]
-    raw_payload = envelope["payload"]
+    raw_protected = envelope.get("protected")
+    raw_payload = envelope.get("payload")
     if not isinstance(raw_protected, Mapping) or not isinstance(raw_payload, Mapping):
         raise RulePackVerificationError(
-            "rule pack envelope 'protected'/'payload' must be JSON objects"
+            "rule pack envelope 'protected'/'payload' must both be present JSON objects"
         )
     protected_environment = raw_protected.get("environment")
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // that contain "Indonesia" (Bank Indonesia, Bahasa Indonesia, All Indonesia,
 // Indonesia Stock Exchange, ...) and English lines stay as written.
 const root = path.join(process.cwd(), "src/content/articles");
-const categories = ["immigration", "digital-nomad", "business"];
+const categories = ["immigration", "digital-nomad", "business", "bali_news", "business_regulations", "emerging_trends", "lifestyle", "property", "tax-legal", "tech"];
 const russianLatin = new RegExp(
   [
     "(?<!\\p{L})(?:в|во|из|по|до|для|об|о|к|с|со|на|и|между|покинуть|посетить|посещения|въезда|въезд|прибытия)\\s+Indonesia(?!\\p{L})(?!\\s+[A-Z][a-z])",

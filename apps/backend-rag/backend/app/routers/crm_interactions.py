@@ -561,14 +561,15 @@ async def get_interactions_stats(
 
             # By team member (if not filtered)
             if not team_member:
-                by_team_member_rows = await conn.fetch(
-                    """
+                # nosemgrep: sqlalchemy-execute-raw-query
+                team_member_query = f"""
                     SELECT team_member, COUNT(*) as count
                     FROM interactions
+                    {base_where}
                     GROUP BY team_member
                     ORDER BY count DESC
-                    """,
-                )
+                """
+                by_team_member_rows = await conn.fetch(team_member_query, *params)  # nosemgrep
             else:
                 by_team_member_rows = []
 
