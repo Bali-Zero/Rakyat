@@ -8,7 +8,6 @@ import {
   CheckCircle,
   ChevronRight,
   CreditCard,
-  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import * as hrApi from "@/lib/api/hr/hr";
@@ -34,6 +33,11 @@ const statusColors: Record<string, string> = {
   approved: "bg-[var(--state-warning)]/10 text-[var(--state-warning)]",
   paid: "bg-[var(--state-success)]/10 text-[var(--state-success)]",
 };
+
+// Recalculating rebuilds a period from today's salaries and roster, so it is
+// offered for the current month only.
+const PAST_MONTH_STALE =
+  "This month changed after it was calculated (roster or bonuses). Recalculating a past month would use today's salaries and roster and remove payslips of people who have left, so it is not offered here. Ask the owner.";
 
 /**
  * The month payroll is run for: the civil month in Bali, whatever zone the
@@ -133,9 +137,8 @@ export default function PayrollPage() {
     }
   };
 
-  const calculate = (month: number, year: number, question?: string) =>
+  const calculate = (month: number, year: number) =>
     runAlone(async () => {
-      if (question && !window.confirm(question)) return;
       setCalculating(true);
       try {
         try {
@@ -144,10 +147,9 @@ export default function PayrollPage() {
           toast.error(
             err instanceof Error ? err.message : "Failed to calculate payroll",
           );
-          // 409: the period was closed elsewhere, so the list is out of date.
-          if (err instanceof ApiError && err.status === 409) {
-            await rereadPeriods();
-          }
+          // Refused or lost on the way: the period may have changed, and a
+          // confirmation must not name the total from before.
+          await rereadPeriods();
           return;
         }
         // Calculated. Reading the list again is another request: if it fails,
@@ -172,18 +174,6 @@ export default function PayrollPage() {
     void calculate(month, year);
   };
 
-  // A month other than Bali's current one is rebuilt from today's figures.
-  const handleRecalculate = (period: PayrollPeriod) => {
-    const { month, year } = payrollMonthNow();
-    const current =
-      period.payroll_month === month && period.payroll_year === year;
-    void calculate(
-      period.payroll_month,
-      period.payroll_year,
-      current ? undefined : periodQuestion("recalculate", period),
-    );
-  };
-
   /** Asks, sends, and shows the status the server answers with. */
   const movePeriod = (
     period: PayrollPeriod,
@@ -201,7 +191,19 @@ export default function PayrollPage() {
         );
         toast.success(done);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : failed);
+        // Approve answers 409 only when bonuses or the roster moved.
+        const now = payrollMonthNow();
+        if (
+          action === "approve" &&
+          err instanceof ApiError &&
+          err.status === 409 &&
+          (period.payroll_month !== now.month ||
+            period.payroll_year !== now.year)
+        ) {
+          toast.error(PAST_MONTH_STALE, { duration: 15000 });
+        } else {
+          toast.error(err instanceof Error ? err.message : failed);
+        }
         await rereadPeriods();
       }
     });
@@ -332,24 +334,14 @@ export default function PayrollPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   {canRunPayroll && period.status === "calculated" && (
-                    <>
-                      <button
-                        onClick={() => handleRecalculate(period)}
-                        disabled={busy}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--bz-accent)]/10 text-[var(--bz-accent)] hover:bg-[var(--bz-accent)]/20 text-sm disabled:opacity-50"
-                      >
-                        <RefreshCw size={14} />
-                        Recalculate
-                      </button>
-                      <button
-                        onClick={() => void handleApprove(period)}
-                        disabled={busy}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-warning)]/10 text-[var(--state-warning)] hover:bg-[var(--state-warning)]/20 text-sm disabled:opacity-50"
-                      >
-                        <CheckCircle size={14} />
-                        Approve
-                      </button>
-                    </>
+                    <button
+                      onClick={() => void handleApprove(period)}
+                      disabled={busy}
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--state-warning)]/10 text-[var(--state-warning)] hover:bg-[var(--state-warning)]/20 text-sm disabled:opacity-50"
+                    >
+                      <CheckCircle size={14} />
+                      Approve
+                    </button>
                   )}
                   {canRunPayroll && period.status === "approved" && (
                     <button

@@ -348,125 +348,110 @@ describe("payroll period actions", () => {
     },
   );
 
-  describe("a stale period of a past month", () => {
+  describe("a calculated period and the month it is for", () => {
+    const NOT_OFFERED =
+      "This month changed after it was calculated (roster or bonuses). Recalculating a past month would use today's salaries and roster and remove payslips of people who have left, so it is not offered here. Ask the owner.";
+    const stale = () =>
+      new ApiError(
+        "Bonuses changed since this payroll was calculated; recalculate before approving",
+        409,
+      );
+    const header = () => button("Calculate Current Month");
+
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-12-14T04:00:00Z"));
       holding("calculated");
+      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
     });
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it("is recalculated for its own month, after Approve is refused as stale", async () => {
-      hrApiMock.approvePayroll.mockRejectedValue(
-        new ApiError(
-          "Bonuses changed since this payroll was calculated; recalculate before approving",
-          409,
-        ),
-      );
-      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
+    it("says why a past month is not recalculated here, after a stale refusal", async () => {
+      hrApiMock.approvePayroll.mockRejectedValue(stale());
       render(<PayrollPage />);
-      await userEvent.click(await button("Approve"));
-      await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
 
-      await userEvent.click(await button("Recalculate"));
+      await userEvent.click(await button("Approve"));
 
       await waitFor(() =>
-        expect(toastMock.success).toHaveBeenCalledWith("Payroll calculated"),
+        expect(toastMock.error).toHaveBeenCalledWith(NOT_OFFERED, {
+          duration: 15000,
+        }),
       );
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
-      expect(hrApiMock.listPayrollPeriods).toHaveBeenCalledTimes(3);
-    });
-
-    it("sends one recalculation for two clicks and holds Approve meanwhile", async () => {
-      const answer = unanswered(hrApiMock.calculatePayroll);
-      render(<PayrollPage />);
-      const recalculate = await button("Recalculate");
-
-      await clickTwiceAtOnce(recalculate);
-
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
-      expect(recalculate).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-      await answer({ success: true });
-      expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
-    });
-
-    it("asks first, naming the month and what changes, and Cancel sends nothing", async () => {
-      vi.mocked(window.confirm).mockReturnValue(false);
-      render(<PayrollPage />);
-
-      await userEvent.click(await button("Recalculate"));
-
-      expect(window.confirm).toHaveBeenCalledWith(
-        expect.stringContaining("11/2026"),
+      await waitFor(() =>
+        expect(hrApiMock.listPayrollPeriods).toHaveBeenCalledTimes(2),
       );
-      expect(window.confirm).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "today's base salaries and today's payroll roster",
-        ),
-      );
+      expect(screen.queryByRole("button", { name: /Recalculate/ })).toBeNull();
       expect(hrApiMock.calculatePayroll).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "Recalculate" })).toBeEnabled();
     });
 
-    it("sends one calculation for that month once confirmed", async () => {
-      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
-      render(<PayrollPage />);
-
-      await userEvent.click(await button("Recalculate"));
-
-      expect(window.confirm).toHaveBeenCalledTimes(1);
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
-    });
-
-    it("does not ask for the current month in Bali", async () => {
+    it("keeps the server's words for the current month, which the header recalculates", async () => {
       vi.setSystemTime(new Date("2026-11-30T15:00:00Z"));
-      hrApiMock.calculatePayroll.mockResolvedValue({ success: true });
+      const refusal = stale();
+      hrApiMock.approvePayroll.mockRejectedValue(refusal);
       render(<PayrollPage />);
 
-      await userEvent.click(await button("Recalculate"));
+      await userEvent.click(await button("Approve"));
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(refusal.message),
+      );
+      await userEvent.click(await header());
 
-      expect(window.confirm).not.toHaveBeenCalled();
-      expect(hrApiMock.calculatePayroll).toHaveBeenCalledTimes(1);
       expect(hrApiMock.calculatePayroll).toHaveBeenCalledWith(11, 2026);
     });
 
-    it("shows the server's refusal and reads the list again", async () => {
-      hrApiMock.listPayrollPeriods
-        .mockResolvedValueOnce({ periods: [row("calculated")] })
-        .mockResolvedValueOnce({ periods: [row("approved")] });
-      hrApiMock.calculatePayroll.mockRejectedValue(
-        new ApiError("This payroll period is closed", 409),
-      );
+    it.each([
+      ["a server error", new ApiError("Internal server error", 500)],
+      ["a timeout", new Error("Request timeout")],
+    ])(
+      "reads the list again after %s, so the confirmation names the new total",
+      async (_label, failure) => {
+        hrApiMock.listPayrollPeriods
+          .mockResolvedValueOnce({ periods: [row("calculated")] })
+          .mockResolvedValueOnce({
+            periods: [{ ...row("calculated"), total_net: 2500 }],
+          });
+        hrApiMock.calculatePayroll.mockRejectedValue(failure);
+        vi.mocked(window.confirm).mockReturnValue(false);
+        render(<PayrollPage />);
+
+        await userEvent.click(await header());
+        await waitFor(() =>
+          expect(hrApiMock.listPayrollPeriods).toHaveBeenCalledTimes(2),
+        );
+        await userEvent.click(await button("Approve"));
+
+        expect(toastMock.error).toHaveBeenCalledWith(failure.message);
+        expect(window.confirm).toHaveBeenCalledWith(
+          `Approve payroll 11/2026, total net ${formatIDR(2500)}? This locks the period.`,
+        );
+      },
+    );
+
+    it("holds the header button during a row action, without calling it a calculation", async () => {
+      const answer = unanswered(hrApiMock.approvePayroll);
       render(<PayrollPage />);
+      const calculate = await header();
 
-      await userEvent.click(await button("Recalculate"));
+      await userEvent.click(await button("Approve"));
 
-      expect(await screen.findByText("approved")).toBeInTheDocument();
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "This payroll period is closed",
-      );
-      expect(screen.queryByRole("button", { name: "Recalculate" })).toBeNull();
+      expect(calculate).toBeDisabled();
+      expect(calculate).toHaveTextContent("Calculate Current Month");
+      await answer(saved("approved"));
+      expect(calculate).toBeEnabled();
     });
   });
 
-  it.each([
-    ["approved", true],
-    ["paid", true],
-    ["calculated", false],
-  ])(
-    "offers no Recalculate on a period that is %s (payroll writer: %s)",
-    async (status, writer) => {
-      capsState.payrollWrite = writer;
-      holding(status);
-      render(<PayrollPage />);
+  it("words the Mark Paid confirmation as a payment", async () => {
+    holding("approved");
+    vi.mocked(window.confirm).mockReturnValue(false);
+    render(<PayrollPage />);
 
-      expect(await screen.findByText("11/2026")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Recalculate" })).toBeNull();
-    },
-  );
+    await userEvent.click(await button("Mark Paid"));
+
+    expect(window.confirm).toHaveBeenCalledWith(
+      `Mark payroll 11/2026 as paid: total net ${formatIDR(1000)}. This cannot be undone.`,
+    );
+  });
 });
