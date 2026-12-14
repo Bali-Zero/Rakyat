@@ -496,4 +496,97 @@ describe("AgentChannelView, Load more past the server limit", () => {
     expect(screen.queryByText("ROW 5000")).toBeNull();
     expect(rowCount()).toBe(1);
   });
+
+  it("Load more waits for a refresh: no click during it can lose a middle page", async () => {
+    api.countBankTransactions.mockResolvedValue(3000);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset === 1000 ? rowsFrom(2000, 1000) : rowsFrom(100, 1000)) as never,
+    );
+    const props = {
+      label: "AGENT",
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    await screen.findByTestId("set-aside-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ROW 2999");
+    expect(rowCount()).toBe(2000);
+    // a refresh starts and has not answered yet
+    let refreshed!: (rows: never) => void;
+    api.getBankTransactions.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refreshed = resolve as never;
+      }),
+    );
+    rerender(<AgentChannelView {...props} version={1} />);
+    const button = screen.getByRole("button", { name: "Load more" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    await act(async () => {
+      refreshed(rowsFrom(100, 1000) as never);
+    });
+    await waitFor(() => expect(rowCount()).toBe(1000));
+    // the click was refused: no page was asked from the old offset
+    expect(
+      api.getBankTransactions.mock.calls.some((c) => c[0]?.offset === 2000),
+    ).toBe(false);
+    // and the list goes on from page two, not from a hole
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ROW 2999");
+    expect(rowCount()).toBe(2000);
+  });
+
+  it("focus goes to the first row the last Load more brought, never to the body", async () => {
+    api.countBankTransactions.mockResolvedValue(1100);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset ? rowsFrom(1090, 110) : rowsFrom(100, 1000)) as never,
+    );
+    show();
+    await screen.findByTestId("set-aside-cut");
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByText("ROW 1199");
+    // the button is gone with the last page; the first new row (newest first) holds focus
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("linked-row-1199"));
+  });
+
+  it("a page that fails after the list reloaded says nothing on the new list", async () => {
+    api.countBankTransactions.mockResolvedValue(1003);
+    api.getBankTransactions.mockResolvedValueOnce(rowsFrom(100, 1000) as never);
+    const props = {
+      label: "AGENT",
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    await screen.findByTestId("set-aside-cut");
+    let fail!: (e: Error) => void;
+    api.getBankTransactions.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.getBankTransactions.mockResolvedValue(rowsFrom(100, 1000) as never);
+    rerender(<AgentChannelView {...props} version={1} />);
+    // let the reload land before the old page fails
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await act(async () => {
+      fail(new Error("down"));
+    });
+    expect(screen.queryByText("Could not load more. Try again.")).toBeNull();
+  });
 });

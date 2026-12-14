@@ -31,7 +31,8 @@ async def list_cashout(
     """Return weekly_cashout rows, newest first, optionally filtered.
 
     ``offset`` (default 0, changes nothing for existing callers) skips that many
-    rows of the same stable order, so a caller can page through every row.
+    rows of the same stable order, so a caller can page through every row of an unchanged
+    population (see ``list_bank_transactions`` for what a write between pages does).
 
     Mirrors Asya's sheet: each invoice_payment row carries the price
     decomposition (pnbp/urgent/rptka_imta/margin/final_price).
@@ -108,7 +109,11 @@ async def list_bank_transactions(
     """Return bank_transactions, newest first, optionally filtered by status.
 
     ``offset`` (default 0, changes nothing for existing callers) skips that many rows of the
-    total order (txn_date DESC, id DESC), so pages never overlap or skip a row.
+    total order (txn_date DESC, id DESC). While the matching rows do not change, pages are
+    disjoint and contiguous. A write between two pages (a row deleted, or one that leaves
+    the filter) shifts the rows after it, and a page can then skip a row the caller has not
+    seen; a new row can make a page repeat one. A gap-free read under writes needs a cursor
+    or a snapshot, which this offset does not give.
     """
     query_parts = [
         """

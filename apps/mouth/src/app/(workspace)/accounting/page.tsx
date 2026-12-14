@@ -51,7 +51,14 @@ import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
 import { accountingMessage } from "./_components/accountingMessages";
 import { CASH_BOOK_LIMIT } from "./_components/listLimits";
-import { appendUnique, countOrNull, hasMore, LOAD_MORE } from "./_components/pagedList";
+import {
+  appendUnique,
+  countOrNull,
+  hasMore,
+  LOAD_MORE,
+  pageIsCurrent,
+  takeFocus,
+} from "./_components/pagedList";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
   type PeriodChoice,
@@ -157,7 +164,14 @@ function processOf(r: CashoutRow): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function CashoutTable({ rows }: { rows: CashoutRow[] }) {
+function CashoutTable({
+  rows,
+  focusId,
+}: {
+  rows: CashoutRow[];
+  /** The row that takes focus once when it mounts (the first one a Load more brought). */
+  focusId: { current: number | null };
+}) {
   if (rows.length === 0) {
     return (
       <div className="rounded-lg border p-10 text-center text-[var(--bz-text-2)]">
@@ -183,7 +197,12 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
         </thead>
         <tbody className="divide-y">
           {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-[var(--bz-card-hover)]/30">
+            <tr
+              key={r.id}
+              tabIndex={-1}
+              ref={(el) => takeFocus(el, r.id, focusId)}
+              className="hover:bg-[var(--bz-card-hover)]/30"
+            >
               <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]">
                 {r.movement_date ?? "—"}
               </td>
@@ -290,6 +309,12 @@ function AccountingWorkspace({
   const [moreFailed, setMoreFailed] = useState(false);
   // Token of the latest load of the cash book: an older answer never replaces the list.
   const cashReq = useRef(0);
+  // How many rows the cash book holds now, and the first newly loaded row that should take focus.
+  const cashHeld = useRef(0);
+  const cashFocus = useRef<number | null>(null);
+  useEffect(() => {
+    cashHeld.current = cashout.length;
+  }, [cashout]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -330,23 +355,26 @@ function AccountingWorkspace({
   }, [error, period]);
 
   const loadMoreCash = async () => {
-    const token = cashReq.current;
+    const sent = { token: cashReq.current, offset: cashout.length };
     setLoadingMore(true);
     setMoreFailed(false);
     try {
       const next = await accountingApi.getCashout({
         limit: CASH_BOOK_LIMIT,
-        offset: cashout.length,
+        offset: sent.offset,
         period,
       });
-      // a reload or another period started meanwhile: this page is for a list no longer shown
-      if (cashReq.current !== token) return;
-      setCashout((cur) => appendUnique(cur, next));
+      // a reload, another period or a removed row meanwhile: this page is for a list no longer shown
+      if (!pageIsCurrent(sent, { token: cashReq.current, offset: cashHeld.current })) return;
+      const held = new Set(cashout.map((r) => r.id));
+      const merged = appendUnique(cashout, next);
+      cashFocus.current = merged.find((r) => !held.has(r.id))?.id ?? null;
+      setCashout(merged);
       setCashFull(next.length >= CASH_BOOK_LIMIT);
       // an empty page ends the list, whatever the count said
       if (next.length === 0) setCashTotal(null);
     } catch (err) {
-      if (cashReq.current !== token) return;
+      if (!pageIsCurrent(sent, { token: cashReq.current, offset: cashHeld.current })) return;
       setMoreFailed(true);
       logger.error("accounting cash book load more failed", {}, err as Error);
     } finally {
@@ -572,7 +600,7 @@ function AccountingWorkspace({
             </div>
           ) : (
             <>
-              <CashoutTable rows={cashout} />
+              <CashoutTable rows={cashout} focusId={cashFocus} />
               {hasMore(cashout.length, cashTotal, cashFull) && (
                 <div className="-mt-3">
                   <p

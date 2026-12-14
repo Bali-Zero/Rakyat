@@ -1042,4 +1042,103 @@ describe("LinkedIgnoredSection, Load more past the server limit", () => {
     });
     expect(screen.queryByTestId("linked-row-7000")).toBeNull();
   });
+
+  it("Load more waits for a refresh: no click during it can lose a middle page", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 3000 : 0) as never,
+    );
+    let gate: ReturnType<typeof deferred<never>> | null = null;
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      if (opts?.offset === 1000) return kind("ignored", 7000, 1000) as never;
+      if (opts?.offset) return kind("ignored", 9000, 1000) as never;
+      return (gate ? gate.promise : kind("ignored", 5000, 1000)) as never;
+    });
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7999");
+    // a refresh starts and has not answered yet
+    gate = deferred<never>();
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    const button = screen.getByRole("button", { name: "Load more" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    await act(async () => {
+      gate!.resolve(kind("ignored", 5000, 1000) as never);
+    });
+    await waitFor(() => expect(screen.queryByTestId("linked-row-7999")).toBeNull());
+    // the click was refused: no page was asked from the old offset
+    expect(
+      api.getBankTransactions.mock.calls.some((c) => c[0]?.offset === 2000),
+    ).toBe(false);
+    // and the list goes on from page two, not from a hole
+    gate = null;
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7999");
+    expect(screen.getAllByTestId(/^linked-row-/)).toHaveLength(2000);
+  });
+
+  it("focus goes to the first row the last Load more brought, never to the body", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByTestId("linked-row-7001");
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    // newest first: the two new rows share a date, the later entry (7001) comes first
+    expect(document.activeElement).toBe(screen.getByTestId("linked-row-7001"));
+  });
+
+  it("focus skips a new row the search hides and lands on the first one it shows", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    // 7001 is the first new row, but the search only shows 7000 of the two
+    fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 7000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7000");
+    expect(screen.queryByTestId("linked-row-7001")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("linked-row-7000"));
+  });
+
+  it("a page that fails after the list reloaded says nothing on the new list", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never,
+    );
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    let fail!: (e: Error) => void;
+    api.getBankTransactions.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }) as never,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    // let the reload land before the old page fails
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    // the old page fails now, on a list it was not asked for
+    await act(async () => {
+      fail(new Error("down"));
+    });
+    expect(screen.queryByText("Could not load more. Try again.")).toBeNull();
+  });
 });

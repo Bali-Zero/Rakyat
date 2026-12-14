@@ -26,7 +26,7 @@ import {
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
 import { TRANSFER_LIST_LIMIT } from "./listLimits";
-import { appendUnique, countOrNull, hasMore, LOAD_MORE } from "./pagedList";
+import { appendUnique, countOrNull, hasMore, LOAD_MORE, pageIsCurrent, takeFocus } from "./pagedList";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
 const WRAP = "min-w-0 [overflow-wrap:anywhere]";
@@ -135,6 +135,12 @@ export function AgentChannelView({
   } | null>(null);
   const [rowsSeen, setRowsSeen] = useState(false);
   const loadReq = useRef(0);
+  // How many rows the list holds now, and the first newly loaded row that should take focus.
+  const heldRef = useRef(0);
+  const focusId = useRef<number | null>(null);
+  useEffect(() => {
+    heldRef.current = rows.length;
+  }, [rows]);
 
   const loadRows = useCallback(async () => {
     const token = ++loadReq.current;
@@ -172,7 +178,7 @@ export function AgentChannelView({
   }, [loadRows, version]);
 
   const loadMore = async () => {
-    const token = loadReq.current;
+    const sent = { token: loadReq.current, offset: rows.length };
     setLoadingMore(true);
     setMoreFailed(false);
     try {
@@ -180,16 +186,19 @@ export function AgentChannelView({
         reconciledStatus: "set_aside",
         period,
         limit: TRANSFER_LIST_LIMIT,
-        offset: rows.length,
+        offset: sent.offset,
       });
-      // a refresh or another period started meanwhile: this page is for a list no longer shown
-      if (loadReq.current !== token) return;
-      setRows((cur) => appendUnique(cur, next).sort((a, b) => b.id - a.id));
+      // a refresh, another period or a removed row meanwhile: this page is for a list no longer shown
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      const held = new Set(rows.map((r) => r.id));
+      const merged = appendUnique(rows, next).sort((a, b) => b.id - a.id);
+      focusId.current = merged.find((r) => !held.has(r.id))?.id ?? null;
+      setRows(merged);
       setRowsCut(next.length >= TRANSFER_LIST_LIMIT);
       // an empty page ends the list, whatever the count said
       if (next.length === 0) setRowsTotal(null);
     } catch (err) {
-      if (loadReq.current !== token) return;
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
       setMoreFailed(true);
       logger.error("accounting set-aside load more failed", {}, err as Error);
     } finally {
@@ -290,6 +299,8 @@ export function AgentChannelView({
               <div
                 key={r.id}
                 data-testid={`linked-row-${r.id}`}
+                tabIndex={-1}
+                ref={(el) => takeFocus(el, r.id, focusId)}
                 className="rounded-md border p-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -346,7 +357,7 @@ export function AgentChannelView({
               className="mt-1"
               size="sm"
               variant="outline"
-              disabled={loadingMore}
+              disabled={loadingMore || rowsStatus === "loading"}
               onClick={() => void loadMore()}
             >
               {loadingMore ? "Loading…" : LOAD_MORE}

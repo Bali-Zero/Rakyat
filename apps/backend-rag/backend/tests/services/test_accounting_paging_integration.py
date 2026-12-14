@@ -1,7 +1,8 @@
 """Real-PostgreSQL tests of paging the bank transactions and the cash book by `offset`.
 
-Pages of one filter never overlap and never skip a row, and the count routes' services agree
-with the filtered total. All amounts and names are invented.
+Pages of one filter are disjoint and contiguous while the rows do not change, and the count
+routes' services agree with the filtered total. A write between pages is not covered: offset
+paging can skip a row then. All amounts and names are invented.
 """
 
 from __future__ import annotations

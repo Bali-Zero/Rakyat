@@ -23,7 +23,14 @@ import {
 } from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
 import { TRANSFER_LIST_LIMIT } from "./listLimits";
-import { appendUnique, countOrNull, hasMore, LOAD_MORE } from "./pagedList";
+import {
+  appendUnique,
+  countOrNull,
+  hasMore,
+  LOAD_MORE,
+  pageIsCurrent,
+  takeFocus,
+} from "./pagedList";
 import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
 import {
@@ -189,6 +196,12 @@ export function LinkedIgnoredSection({
 
   // Token of the latest refresh: an older one answering late never replaces the list.
   const loadReq = useRef(0);
+  // How many rows the list holds now, and the first newly loaded row that should take focus.
+  const heldRef = useRef(0);
+  const focusId = useRef<number | null>(null);
+  useEffect(() => {
+    heldRef.current = rows.length;
+  }, [rows]);
 
   const [movedTo, setMovedTo] = useState<string | null>(null);
 
@@ -237,7 +250,7 @@ export function LinkedIgnoredSection({
 
   // The next page of each kind that still has older rows, from the rows already held.
   const loadMore = async () => {
-    const token = loadReq.current;
+    const sent = { token: loadReq.current, offset: rows.length };
     setLoadingMore(true);
     setMoreFailed(false);
     const loaded = (status: "manual" | "ignored") =>
@@ -261,13 +274,17 @@ export function LinkedIgnoredSection({
           hasMore(loaded("ignored"), totals.ignored, cut.ignored),
         ),
       ]);
-      // a refresh or another period started meanwhile: these pages are for a list no longer shown
-      if (loadReq.current !== token) return;
-      setRows((cur) =>
-        appendUnique(cur, [...(linked ?? []), ...(ignored ?? [])]).sort(
-          newestFirst,
-        ),
-      );
+      // a refresh, another period or a removed row meanwhile: these pages are for a list no longer shown
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      const held = new Set(rows.map((r) => r.id));
+      const merged = appendUnique(rows, [
+        ...(linked ?? []),
+        ...(ignored ?? []),
+      ]).sort(newestFirst);
+      // the first new row the search still shows takes focus: the button may be gone
+      focusId.current =
+        merged.find((r) => !held.has(r.id) && matches(r, find))?.id ?? null;
+      setRows(merged);
       // an empty page ends that kind, whatever the count said
       setCut((c) => ({
         linked: linked ? linked.length >= TRANSFER_LIST_LIMIT : c.linked,
@@ -278,7 +295,7 @@ export function LinkedIgnoredSection({
         ignored: ignored && ignored.length === 0 ? null : t.ignored,
       }));
     } catch (err) {
-      if (loadReq.current !== token) return;
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
       setMoreFailed(true);
       logger.error(
         "accounting linked/ignored load more failed",
@@ -375,6 +392,8 @@ export function LinkedIgnoredSection({
       <div
         key={r.id}
         data-testid={`linked-row-${r.id}`}
+        tabIndex={-1}
+        ref={(el) => takeFocus(el, r.id, focusId)}
         className="rounded-md border p-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -586,7 +605,7 @@ export function LinkedIgnoredSection({
                     className="mt-1"
                     size="sm"
                     variant="outline"
-                    disabled={loadingMore}
+                    disabled={loadingMore || loadStatus === "loading"}
                     onClick={() => void loadMore()}
                   >
                     {loadingMore ? "Loading…" : LOAD_MORE}
