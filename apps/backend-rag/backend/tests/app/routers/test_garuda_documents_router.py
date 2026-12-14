@@ -20,11 +20,8 @@ citation.
 
 from __future__ import annotations
 
-import importlib.metadata
 import io
 import logging
-import os
-import sys
 
 import pytest
 from fastapi import FastAPI
@@ -486,7 +483,7 @@ class TestUpload413DocumentTooLarge:
     _TEST_FRAMING_ALLOWANCE_BYTES = 200
     _TEST_BODY_LIMIT = _TEST_MAX_UPLOAD_BYTES + _TEST_FRAMING_ALLOWANCE_BYTES  # 1200
 
-    def _patch_bounds(self, monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:
+    def _patch_bounds(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             garuda_documents_router.byte_validation,
             "MAX_UPLOAD_BYTES",
@@ -496,64 +493,6 @@ class TestUpload413DocumentTooLarge:
             garuda_documents_router,
             "_MULTIPART_FRAMING_ALLOWANCE_BYTES",
             self._TEST_FRAMING_ALLOWANCE_BYTES,
-        )
-        # Precondition, separate from the property under test: the body_limit
-        # `_parse_upload_request` will compute is the small one. The message is
-        # built only if this fails.
-        served = garuda_documents_router._parse_upload_request.__globals__
-        computed = (
-            served["byte_validation"].MAX_UPLOAD_BYTES
-            + served["_MULTIPART_FRAMING_ALLOWANCE_BYTES"]
-        )
-        assert computed == self._TEST_BODY_LIMIT, (
-            f"bounds patch not in force (computed body_limit={computed}, "
-            f"expected {self._TEST_BODY_LIMIT}); " + self._bounds_diagnostics(app)
-        )
-
-    @staticmethod
-    def _find_upload_endpoint(routes) -> object | None:
-        """Walks `routes`, descending into FastAPI's lazily included routers
-        (`_IncludedRouter.original_router`), for the upload endpoint."""
-        for route in routes:
-            if getattr(route, "operation_id", None) == "uploadIntakeDocument":
-                return route.endpoint
-            inner = getattr(route, "original_router", None)
-            if inner is not None:
-                found = TestUpload413DocumentTooLarge._find_upload_endpoint(inner.routes)
-                if found is not None:
-                    return found
-        return None
-
-    def _bounds_diagnostics(self, app: FastAPI) -> str:
-        """Diagnostics only: never called on a green run (it is evaluated
-        only inside an assertion message). Describes which namespace the
-        request reads its bounds from and what the environment is."""
-        patched_ns = vars(garuda_documents_router)
-        endpoint = self._find_upload_endpoint(app.routes)
-        endpoint_ns = getattr(endpoint, "__globals__", None)
-        parse_ns = garuda_documents_router._parse_upload_request.__globals__
-        router_file = os.path.realpath(garuda_documents_router.__file__)
-        same_file = {
-            name: (vars(mod) is patched_ns)
-            for name, mod in list(sys.modules.items())
-            if getattr(mod, "__file__", None) and os.path.realpath(mod.__file__) == router_file
-        }
-        bv = parse_ns.get("byte_validation")
-        versions = {
-            pkg: importlib.metadata.version(pkg)
-            for pkg in ("starlette", "fastapi", "python-multipart", "httpx", "anyio")
-        }
-        return (
-            f"endpoint __globals__ is vars(garuda_documents_router)="
-            f"{endpoint_ns is patched_ns if endpoint_ns is not None else 'endpoint not found'}; "
-            f"_parse_upload_request.__globals__ is vars(garuda_documents_router)="
-            f"{parse_ns is patched_ns}; "
-            f"sys.modules keys for the router file (name: is the patched module)={same_file}; "
-            f"_parse_upload_request reads from module {parse_ns.get('__name__')!r} "
-            f"file {parse_ns.get('__file__')!r}: "
-            f"_MULTIPART_FRAMING_ALLOWANCE_BYTES={parse_ns.get('_MULTIPART_FRAMING_ALLOWANCE_BYTES')}, "
-            f"MAX_UPLOAD_BYTES={getattr(bv, 'MAX_UPLOAD_BYTES', None)}; "
-            f"xdist worker={os.environ.get('PYTEST_XDIST_WORKER')}; versions={versions}"
         )
 
     async def test_oversized_upload_with_no_content_length_is_still_413(
@@ -571,11 +510,11 @@ class TestUpload413DocumentTooLarge:
         stop pulling bytes far short of the 50 KB sent, bounded by `body_limit`
         plus at most one 256-byte chunk of overshoot.
         """
+        self._patch_bounds(monkeypatch)
         app = _app(
             garuda_magic_session_verifier=_verifier_returns_fixed_actor,
             garuda_document_store=_NeverCalledStore(),
         )
-        self._patch_bounds(monkeypatch, app)
         oversized_file = b"x" * 50_000  # ~40x body_limit — "substantially more"
         body = _build_raw_multipart_body(
             document_kind="PASSPORT_BIODATA", file_bytes=oversized_file
@@ -601,8 +540,7 @@ class TestUpload413DocumentTooLarge:
             f"expected <= body_limit ({self._TEST_BODY_LIMIT}) + one chunk "
             f"({chunk_size}); this means the streaming bound did NOT fire and "
             "something downstream (the post-parse check, or service.py's "
-            "validate_size) caught it after buffering the whole body instead. "
-            + self._bounds_diagnostics(app)
+            "validate_size) caught it after buffering the whole body instead."
         )
 
     async def test_understated_content_length_is_still_413(self, monkeypatch):
@@ -613,11 +551,11 @@ class TestUpload413DocumentTooLarge:
         enforcement must not, and the byte-count assertion again proves it is
         the streaming bound (not a buffering backstop) doing the rejecting.
         """
+        self._patch_bounds(monkeypatch)
         app = _app(
             garuda_magic_session_verifier=_verifier_returns_fixed_actor,
             garuda_document_store=_NeverCalledStore(),
         )
-        self._patch_bounds(monkeypatch, app)
         oversized_file = b"x" * 50_000
         body = _build_raw_multipart_body(
             document_kind="PASSPORT_BIODATA", file_bytes=oversized_file
@@ -636,7 +574,7 @@ class TestUpload413DocumentTooLarge:
         assert counter.total_yielded <= self._TEST_BODY_LIMIT + chunk_size, (
             f"server pulled {counter.total_yielded} bytes before rejecting — "
             f"expected <= body_limit ({self._TEST_BODY_LIMIT}) + one chunk "
-            f"({chunk_size}); " + self._bounds_diagnostics(app)
+            f"({chunk_size})"
         )
 
     async def test_upload_at_the_bound_with_no_content_length_still_succeeds(
