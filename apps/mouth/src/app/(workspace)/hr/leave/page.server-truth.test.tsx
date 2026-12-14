@@ -341,8 +341,8 @@ describe("approve and reject re-read the server state", () => {
 describe("balance bar uses the same total as the team table", () => {
   it("carried-over days count toward the total so the bar cannot exceed 100%", async () => {
     // 12 allocated + 4 carried = 16 total, 8 used: the bar must be 8/16 = 50%.
-    // Dividing by allocated alone would read 67%; without the upper clamp the
-    // unused case (0 used) would read 133%.
+    // Dividing by allocated alone would read 67% here, and 133% when nothing
+    // is used (see the next test).
     getLeaveBalance.mockResolvedValue({
       balances: [{ ...annualBalance, used_days: 8 }],
     });
@@ -364,7 +364,7 @@ describe("balance bar uses the same total as the team table", () => {
     expect(fills[0].style.width).toBe("50%");
   });
 
-  it("clamps the bar at 100% when nothing is used yet", async () => {
+  it("with nothing used the bar reads 100% of allocated plus carried, not 133%", async () => {
     getLeaveBalance.mockResolvedValue({ balances: [annualBalance] });
     const { container } = await renderPage();
 
