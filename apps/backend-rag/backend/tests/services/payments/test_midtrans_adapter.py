@@ -519,3 +519,43 @@ async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_ca
     event = _failure_from_body(provider, "expire", code="407")
     with pytest.raises(WebhookUnparseable, match="incoherent"):
         await provider.verify_failure_event(event)
+
+
+def _status_handler(status: str):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "transaction_status": status,
+                "transaction_id": "txn_test_1",
+                "gross_amount": "790000.00",
+            },
+        )
+
+    return handler
+
+
+async def _verified(notified: str, authoritative: str) -> NormalizedRefundEvent:
+    provider = _provider(_status_handler(authoritative))
+    event = provider.parse_event(
+        raw_body=json.dumps(_sign(_body(transaction_status=notified))).encode(), headers={}
+    )
+    assert isinstance(event, NormalizedRefundEvent)
+    return await provider.verify_refund_event(event)
+
+
+@pytest.mark.asyncio
+async def test_verify_refund_event_downgrades_a_refund_notification_the_status_api_calls_chargeback():
+    # transaction_status is unsigned: a chargeback body rewritten to "refund"
+    # keeps a valid signature, so the Status API decides the kind.
+    assert (await _verified("refund", "chargeback")).kind == "chargeback"
+
+
+@pytest.mark.asyncio
+async def test_verify_refund_event_keeps_kind_refund_when_both_say_refund():
+    assert (await _verified("refund", "refund")).kind == "refund"
+
+
+@pytest.mark.asyncio
+async def test_verify_refund_event_never_upgrades_a_chargeback_notification_to_refund():
+    assert (await _verified("chargeback", "refund")).kind == "chargeback"

@@ -43,7 +43,7 @@ import hmac
 import json
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -385,7 +385,9 @@ class MidtransPaymentProvider:
         """A refund body is no more self-proving than a Paid body:
         `transaction_status` is unsigned, so a settlement body with
         the status flipped to `refund` would otherwise record a
-        refund that never happened. The Status API must agree."""
+        refund that never happened. The Status API must agree. `kind` is
+        "refund" only when notification AND Status API say so: a Status API
+        chargeback downgrades it, a chargeback is never upgraded."""
         http_status, body = await self._fetch_status(event.provider_session_id)
         if http_status >= 500 or http_status == 429:
             raise WebhookTransientError(f"Status API HTTP {http_status}")
@@ -404,6 +406,8 @@ class MidtransPaymentProvider:
             raise WebhookUnparseable("Status API transaction_id disagrees with refund body")
         if tx_status.startswith("partial"):
             raise WebhookUnparseable("authoritative status is a PARTIAL refund — staff case")
+        if tx_status == "chargeback" and event.kind != "chargeback":
+            return replace(event, kind="chargeback")
         return event
 
     async def verify_failure_event(

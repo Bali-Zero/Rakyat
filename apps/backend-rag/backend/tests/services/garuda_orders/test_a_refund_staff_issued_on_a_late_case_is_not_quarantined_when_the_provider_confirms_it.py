@@ -261,3 +261,41 @@ async def test_a_refund_on_a_paid_order_with_a_refunded_case_is_op_09_and_the_or
         "paid"
     )
     assert await _counts(pool, order_id) == before
+
+
+_MIDTRANS_KEY = "SB-Mid-server-" + _RUN
+
+
+@pytest.mark.asyncio
+async def test_a_chargeback_notified_as_refund_is_quarantined_after_the_status_api_verifies_it(
+    pool, repository
+):
+    # End to end through the real Midtrans adapter: the unsigned status was
+    # rewritten to "refund", the Status API still says chargeback.
+    import json
+
+    import httpx
+
+    from backend.services.payments.midtrans import MidtransFeeConfig, MidtransPaymentProvider
+
+    order_id, session = await _order_with_late_case(pool, repository, tag="fwd", state="expired")
+    await _resolve(repository, order_id, "fwd")
+    notified = _refund(session)
+    assert notified.kind == "refund"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"transaction_status": "chargeback", "transaction_id": LATE_CHARGE}
+        )
+
+    adapter = MidtransPaymentProvider(
+        server_key=_MIDTRANS_KEY,
+        fee_config=MidtransFeeConfig(),
+        public_base_url="https://example.com",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    verified = await adapter.verify_refund_event(notified)
+    assert verified.kind == "chargeback"
+    assert json.dumps(verified.provider_charge_id) == json.dumps(LATE_CHARGE)
+    assert await _handle(repository, verified) == "OP-F03"
+    await _assert_quarantined(pool, order_id)
