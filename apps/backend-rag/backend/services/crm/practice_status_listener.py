@@ -17,6 +17,7 @@ Design:
 import asyncio
 import contextlib
 import contextvars
+import html
 import json
 import os
 import re
@@ -741,18 +742,23 @@ Zantara — Bali Zero Team
         # ── Email 2: Team member — with Asya in CC ───────────────────────
         if team_member_email:
             subject = f"[PAYMENT IN] ✅ {client_name} — {practice_type} — Proceed Now"
+            # the subject is plain text; everything else is HTML, so a name is escaped here
+            safe_client, safe_service, safe_amount = map(
+                html.escape,
+                (client_name, practice_type, str(practice_data.get("quoted_price", "see CRM"))),
+            )
             body = team_email_html(
-                title=f"💰 Payment In — {client_name}",
+                title=f"💰 Payment In — {safe_client}",
                 intro=(
                     "Asya has verified the payment for this practice. You're clear to start! "
                     f"Any billing questions → <a href='mailto:{ACCOUNTING_EMAIL}' "
                     f"style='color:#1F2937;'>{ACCOUNTING_EMAIL}</a>"
                 ),
                 meta_rows=[
-                    ("Client", client_name),
-                    ("Service", practice_type),
+                    ("Client", safe_client),
+                    ("Service", safe_service),
                     ("Practice ID", f"#{practice_id}"),
-                    ("Amount", str(practice_data.get("quoted_price", "see CRM"))),
+                    ("Amount", safe_amount),
                 ],
                 body_html=(
                     "<b>Next steps:</b>"
@@ -1038,7 +1044,8 @@ Zantara — Bali Zero Team
         if prebuilt_html:
             html_body = body
         else:
-            html_body = body.replace("\n", "<br>")
+            # the body is plain text with names in it: escape once, then turn newlines to <br>
+            html_body = html.escape(body, quote=False).replace("\n", "<br>")
             if include_logo:
                 html_body = f"{logo_header_html()}{html_body}"
         payload: dict[str, Any] = {

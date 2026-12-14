@@ -99,6 +99,7 @@ async def notify_consultant_of_client_upload(pool, *, practice_id, slot_id) -> s
             email_type="client_upload_team",
             practice_id=practice_id,
             client_id=row["client_id"],
+            prebuilt_html=True,
         )
         return "sent"
     except Exception as exc:
