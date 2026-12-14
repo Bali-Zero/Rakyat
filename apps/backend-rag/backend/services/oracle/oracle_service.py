@@ -389,7 +389,11 @@ class OracleService:
             target_language = self.language_detector.get_target_language(
                 request_query,
                 language_override=request_language_override,
-                user_language=user_profile.get("language") if user_profile else None,
+                user_language=(
+                    user_profile.get("language_preference") or user_profile.get("language")
+                )
+                if user_profile
+                else None,
             )
 
             # --- CORE ADAPTER LOGIC: Delegate to AgenticRAGOrchestrator ---

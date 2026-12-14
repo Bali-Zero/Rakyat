@@ -290,6 +290,149 @@ async def test_process_query_maps_agentic_result_and_stores_analytics() -> None:
     ]
 
 
+async def _run_process_query_for_language(
+    profile: dict[str, Any],
+    *,
+    query: str,
+    language_override: str | None,
+) -> tuple[dict[str, Any], str | None]:
+    """Run process_query with fakes and return (result, user_language seen by detector)."""
+    service = blank_service()
+    service._memory_service = object()
+    captured: dict[str, Any] = {}
+
+    class FakeUserContext:
+        async def get_full_user_context(self, user_email: str | None) -> dict[str, Any]:
+            return {
+                "profile": profile,
+                "personality": {"personality_type": "professional"},
+                "memory_facts": [],
+                "user_name": "User",
+                "user_role": "member",
+            }
+
+    class FakeLanguageDetector:
+        def detect_language(self, query: str) -> str:
+            return "en"
+
+        def get_target_language(
+            self,
+            query: str,
+            *,
+            language_override: str | None,
+            user_language: str | None,
+        ) -> str:
+            captured["user_language"] = user_language
+            captured["language_override"] = language_override
+            return language_override or user_language or "en"
+
+    class FakeAnalytics:
+        def build_analytics_data(self, **kwargs: Any) -> dict[str, Any]:
+            return {"query_text": kwargs["query"]}
+
+        async def store_query_analytics(self, analytics_data: dict[str, Any]) -> None:
+            captured["stored_language"] = analytics_data["language_preference"]
+
+    class FakeOrchestrator:
+        async def process_query(self, **kwargs: Any) -> SimpleNamespace:
+            return SimpleNamespace(
+                answer="answer",
+                sources=[],
+                model_used="agentic-rag",
+                timings={"total": 0.1},
+                is_ambiguous=False,
+                clarification_question=None,
+                document_count=1,
+                collection_used="visa_oracle",
+            )
+
+    service.user_context = FakeUserContext()
+    service.language_detector = FakeLanguageDetector()
+    service.analytics = FakeAnalytics()
+
+    async def fake_get_orchestrator(search_service: object) -> FakeOrchestrator:
+        return FakeOrchestrator()
+
+    service._get_orchestrator = fake_get_orchestrator
+
+    result = await service.process_query(
+        request_query=query,
+        request_user_email="user@example.test",
+        request_limit=5,
+        request_session_id=None,
+        request_include_sources=False,
+        request_use_ai=True,
+        request_language_override=language_override,
+        request_conversation_history=None,
+        search_service=object(),
+    )
+    return result, captured.get("user_language")
+
+
+@pytest.mark.asyncio
+async def test_process_query_applies_language_preference_from_profile() -> None:
+    # Profile shaped exactly like db_manager.get_user_profile returns
+    # (oracle_database.py): language_preference, no "language" key.
+    profile = {
+        "id": "user-1",
+        "email": "user@example.test",
+        "name": "Test User",
+        "role": "Member",
+        "role_level": "member",
+        "status": "active",
+        "language_preference": "it",
+        "timezone": "Asia/Makassar",
+        "meta_json": {"notes": "", "department": "", "traits": []},
+    }
+
+    result, user_language = await _run_process_query_for_language(
+        profile,
+        query="What permit do I need?",
+        language_override=None,
+    )
+
+    assert user_language == "it"
+    assert result["answer_language"] == "it"
+
+
+@pytest.mark.asyncio
+async def test_process_query_still_honors_legacy_language_key() -> None:
+    result, user_language = await _run_process_query_for_language(
+        {"language": "fr"},
+        query="What permit do I need?",
+        language_override=None,
+    )
+
+    assert user_language == "fr"
+    assert result["answer_language"] == "fr"
+
+
+@pytest.mark.asyncio
+async def test_process_query_without_preference_leaves_detection_to_the_query() -> None:
+    result, user_language = await _run_process_query_for_language(
+        {"email": "user@example.test", "language_preference": None},
+        query="What permit do I need?",
+        language_override=None,
+    )
+
+    assert user_language is None
+    assert result["answer_language"] == "en"
+
+
+@pytest.mark.asyncio
+async def test_process_query_language_override_beats_profile() -> None:
+    profile = {"language_preference": "it"}
+
+    result, user_language = await _run_process_query_for_language(
+        profile,
+        query="Cosa mi serve?",
+        language_override="en",
+    )
+
+    assert user_language == "it"
+    assert result["answer_language"] == "en"
+
+
 @pytest.mark.asyncio
 async def test_process_query_records_error_analytics_on_runtime_failure() -> None:
     service = blank_service()
