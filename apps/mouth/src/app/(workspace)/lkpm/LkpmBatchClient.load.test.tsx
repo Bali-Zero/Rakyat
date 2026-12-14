@@ -131,6 +131,12 @@ describe("LKPM batch load failure and stale responses", () => {
 
     submitted.resolve({ success: true });
     await waitFor(() => expect(getBatchMock).toHaveBeenCalledTimes(3));
+    // The reload after Mark Submitted asks for the quarter now on screen.
+    expect(getBatchMock).toHaveBeenNthCalledWith(
+      3,
+      otherQuarter(),
+      new Date().getFullYear(),
+    );
     freshBatch.resolve({ count: 1, items: [makeRow(4, FRESH, "submitted")] });
     await screen.findByText(FRESH);
 

@@ -167,6 +167,36 @@ describe("LKPM submit amounts: refused forms block the submit", () => {
     },
   );
 
+  it.each(
+    ["1.500,000", "1500.000", "1500000,500", "9007199254740992"].flatMap(
+      (text) => [
+        ["typed", text],
+        ["pasted", text],
+      ],
+    ),
+  )(
+    "%s %j (mixed or misplaced separators, or unsafe integer) is refused and nothing is sent",
+    async (how, text) => {
+      const { container } = render(<WorkspaceLKPMSubmitPage />);
+      const investment = amountInputs(container)[0];
+      await chooseCompany();
+
+      const user = userEvent.setup();
+      if (how === "typed") {
+        await user.type(investment, text);
+      } else {
+        await user.click(investment);
+        await user.paste(text);
+      }
+
+      expect(investment).toHaveValue(text);
+      expect(screen.getByText(INVALID_MESSAGE)).toBeInTheDocument();
+      expect(submitButton()).toBeDisabled();
+      await forceSubmitAndSettle(container);
+      expect(postMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("pasted 1.500.000,00 keeps its text, shows the message and blocks the submit", async () => {
     const { container } = render(<WorkspaceLKPMSubmitPage />);
     const investment = amountInputs(container)[0];
