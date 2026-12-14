@@ -170,6 +170,9 @@ _ALPHA3_TO_ALPHA2: MappingProxyType[str, str] = MappingProxyType(
         "GBR": "GB", "USA": "US", "URY": "UY", "UZB": "UZ", "VUT": "VU",
         "VAT": "VA", "VEN": "VE", "VNM": "VN", "YEM": "YE", "ZMB": "ZM",
         "ZWE": "ZW", "PSE": "PS",
+        # be-visa-31: the six UN members the table missed.
+        "ATG": "AG", "KNA": "KN", "LCA": "LC", "VCT": "VC", "STP": "ST",
+        "MKD": "MK",
     }
 )
 
