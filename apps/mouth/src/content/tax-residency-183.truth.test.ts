@@ -12,7 +12,7 @@ const locales = ["", ".id", ".it", ".fr", ".ru"];
 // [folder/slug, locales that exist, minimum lines naming 183 AND a 12-month window]
 const targets: [string, string[], number][] = [
   ["immigration/second-home-visa-indonesia", locales, 1],
-  ["immigration/e23-employee-kitas-guide", ["", ".id", ".it"], 1],
+  ["immigration/e23-employee-kitas-guide", locales, 1],
   ["immigration/e31b-spouse-dependent-kitas-guide", locales, 1],
   ["immigration/kitap-permanent-residence-guide", locales, 3],
   ["immigration/kitas-for-digital-nomads-reality", locales, 1],
