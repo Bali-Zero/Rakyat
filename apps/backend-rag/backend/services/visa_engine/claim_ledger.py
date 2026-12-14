@@ -96,9 +96,11 @@ _HEADER_RE = re.compile(
 #: The token must end at a character that cannot extend it: ``\b`` alone
 #: would read ``VERIFIED-STALE`` or ``VERIFIED-PENDING`` as ``VERIFIED``
 #: (the hyphen is a word boundary), so an unknown compound state compiles.
-#: Unrecognised, it stays ``UNSTATED`` and non-compilable.
+#: The token group is optional so the FIRST State bullet always matches: an
+#: unrecognised first state must not let a later bullet in the same block
+#: decide. It leaves group 1 empty, and the claim stays ``UNSTATED``.
 _STATE_RE = re.compile(
-    r"^[ \t]*-[ \t]*\*\*State:\s*(" + "|".join(CLAIM_STATES) + r")(?![\w-])[^*]*\*\*",
+    r"^[ \t]*-[ \t]*\*\*State:\s*(?:(" + "|".join(CLAIM_STATES) + r")(?![\w-]))?[^*]*\*\*",
     re.MULTILINE,
 )
 #: ``Backs:`` lines routinely wrap onto an indented continuation line in
@@ -229,7 +231,7 @@ def parse_claim_ledger_text(text: str, *, source_name: str) -> dict[str, ClaimRe
         block = text[block_start:block_end]
 
         state_m = _STATE_RE.search(block)
-        state = state_m.group(1) if state_m is not None else UNSTATED
+        state = (state_m.group(1) if state_m is not None else None) or UNSTATED
 
         product_states: dict[str, str] | None = None
         bullet_m = _STATE_BULLET_SPAN_RE.search(block)

@@ -71,6 +71,24 @@ def test_unknown_compound_state_is_unstated_not_verified(state: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "first",
+    ["VERIFIED-STALE", "CONFLICTING-RESOLVED", "UNVERIFIED-PENDING", "PENDING"],
+)
+def test_unrecognised_first_state_is_not_decided_by_a_later_bullet(first: str) -> None:
+    # The first State bullet is the claim's state; a later VERIFIED bullet in
+    # the same block must not stand in for an unrecognised one.
+    text = f"""
+**CL-X-07 — Something re-checked.** Text.
+- **State: {first}.** Products: X.
+- Note: an earlier review said:
+- **State: VERIFIED.** Products: X.
+"""
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-07"].state == "UNSTATED"
+    assert records["CL-X-07"].compilable is False
+
+
+@pytest.mark.parametrize(
     ("line", "state"),
     [
         ("- **State: VERIFIED.** Products: X.", "VERIFIED"),
