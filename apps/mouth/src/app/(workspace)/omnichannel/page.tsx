@@ -295,6 +295,9 @@ export default function OmnichannelPage() {
             key={selectedThread?.id ?? "none"}
             thread={selectedThread}
             messages={messages}
+            recipientPhone={
+              crmContext?.client?.whatsapp || crmContext?.client?.phone || undefined
+            }
             onSendMessage={handleSendMessage}
             onUpdateThread={handleUpdateThread}
           />
