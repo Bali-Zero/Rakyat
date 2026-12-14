@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
@@ -939,6 +939,51 @@ class TestAddEvidence:
 
         assert response.status_code == 200
         assert response.json()["evidence"][0]["metadata"]["issuing_party"] == "Bank Mandiri"
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("field", ["issued_on", "filed_on"])
+    def test_evidence_date_after_today_returns_422(self, mock_db_pool, admin_user, field) -> None:
+        # be-visa-55: a future filed_on would count the guarantee proof as filed.
+        pool, conn = mock_db_pool
+        client = TestClient(_make_app(pool, admin_user), raise_server_exceptions=False)
+        tomorrow = e33_cases_module._latest_occurred_on() + timedelta(days=1)
+
+        response = client.post(
+            "/api/e33/cases/E33-2026-abc123/evidence",
+            json={
+                "kind": "immigration_filing",
+                "document_ref": "doc-1",
+                field: tomorrow.isoformat(),
+            },
+        )
+
+        assert response.status_code == 422
+        assert "after today" in response.json()["detail"][0]["msg"]
+        conn.fetchrow.assert_not_called()
+        conn.execute.assert_not_called()
+
+    @pytest.mark.integration
+    def test_evidence_dated_today_is_accepted(self, mock_db_pool, admin_user) -> None:
+        pool, conn = mock_db_pool
+        client = TestClient(_make_app(pool, admin_user), raise_server_exceptions=False)
+        case = _existing_case(stage=E33Stage.ITAS_ACTIVE)
+        _wire_txn_conn(
+            conn, case=case, client_row={"full_name": "Alice", "assigned_to": "admin@balizero.com"}
+        )
+        today = e33_cases_module._latest_occurred_on().isoformat()
+
+        response = client.post(
+            f"/api/e33/cases/{case.case_id}/evidence",
+            json={
+                "kind": "immigration_filing",
+                "document_ref": "doc-1",
+                "issued_on": today,
+                "filed_on": today,
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["evidence"][0]["filed_date"] == today
 
     @pytest.mark.integration
     def test_add_evidence_happy_path(self, mock_db_pool, admin_user) -> None:

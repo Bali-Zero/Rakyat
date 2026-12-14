@@ -385,6 +385,15 @@ class EvidenceBody(BaseModel):
     note: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("issued_on", "filed_on")
+    @classmethod
+    def _not_after_today(cls, v: date | None) -> date | None:
+        # A document cannot be issued or filed on a day that has not come yet:
+        # a future filed_on would count the guarantee proof as filed today.
+        if v is not None and v > _latest_occurred_on():
+            raise ValueError("cannot be after today")
+        return v
+
     @field_validator("metadata")
     @classmethod
     def _metadata_values_must_be_scalar(cls, v: dict[str, Any]) -> dict[str, Any]:
