@@ -317,6 +317,8 @@ async def test_only_the_saved_checkout_returns_its_link(winning_state: str) -> N
                 assert not replayed and saved["order_id"] == order_id
                 assert saved["checkout_url"] == "https://sandbox.provider.invalid/saved"
                 state.orders[order_id]["state"] = winning_state
+                # A distinct sentinel exposes a stale copy of the pre-checkout row.
+                state.orders[order_id]["price_idr"] = saved["price_idr"] + 1
                 session = "discarded"
             else:
                 session = "saved"
@@ -340,6 +342,7 @@ async def test_only_the_saved_checkout_returns_its_link(winning_state: str) -> N
     assert state.orders[order_id]["provider_session_id"] == "saved"
     assert state.outbox == [("checkout_ready_email", {})]
     assert body["order_state"] == winning_state
+    assert body["price_idr"] == state.orders[order_id]["price_idr"]
     assert body["checkout_url"] is None
     assert state.idempotency_rows[loser]["response_body"] == body
     assert await submit(loser) == (body, True)
