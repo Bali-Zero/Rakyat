@@ -69,6 +69,50 @@ _CHECKPOINT_TEMPLATE: list[tuple[str, int, str, str]] = [
     ),
 ]
 
+# Same labels/offsets as _CHECKPOINT_TEMPLATE, used when EXTENSION_POLICY
+# gives 0 extensions for the visa (e.g. C7, C7A, C7B, C18, C22A,
+# E23-FREELANCE). Plain, accurate copy: this visa cannot be extended, so
+# there is no extension appointment, no biometrics and no pickup.
+_CHECKPOINT_TEMPLATE_FIXED: list[tuple[str, int, str, str]] = [
+    (
+        "D-60",
+        60,
+        "Plan your departure",
+        "This visa cannot be extended. Plan to leave Indonesia on or before "
+        "the expiry date, or ask us about a different visa — each visa is "
+        "applied for under its own rules.",
+    ),
+    (
+        "D-30",
+        30,
+        "Confirm your plans",
+        "This visa cannot be extended. Use the remaining month to plan your "
+        "departure, or ask us about a different visa under its own rules.",
+    ),
+    (
+        "D-14",
+        14,
+        "Prepare to leave",
+        "Two weeks left. This visa cannot be extended — there is no office "
+        "visit to book and nothing to file. Finalise your departure plans.",
+    ),
+    (
+        "D-7",
+        7,
+        "Departure week",
+        "One week left on your stay. This visa cannot be extended — nothing "
+        "to file, nothing to collect. Confirm your departure date.",
+    ),
+    (
+        "D-1",
+        1,
+        "Expires tomorrow",
+        "Your visa expires tomorrow, the last day of your stay. This visa "
+        "cannot be extended — leave Indonesia by then. Overstaying costs "
+        "IDR 1M per day.",
+    ),
+]
+
 
 def clock_timeline(*, visa_type: VisaType, entry_date: date) -> ClockTimeline:
     duration_days = DEFAULT_DURATION_DAYS.get(visa_type, 60)
@@ -79,9 +123,10 @@ def clock_timeline(*, visa_type: VisaType, entry_date: date) -> ClockTimeline:
     # 2026-10-18 expires 2026-11-16; civil-day math in frontend voa/SafeClock.tsx).
     expiry = entry_date + timedelta(days=max(duration_days - 1, 0))
 
+    template = _CHECKPOINT_TEMPLATE if ext_count > 0 else _CHECKPOINT_TEMPLATE_FIXED
     checkpoints = [
         Checkpoint(label=label, at=at, title=title, body=body)
-        for label, offset, title, body in _CHECKPOINT_TEMPLATE
+        for label, offset, title, body in template
         if (at := expiry - timedelta(days=offset)) >= entry_date
     ]
 
