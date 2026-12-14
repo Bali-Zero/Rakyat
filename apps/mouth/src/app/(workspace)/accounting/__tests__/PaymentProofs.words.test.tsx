@@ -297,11 +297,19 @@ describe("which bank movements are in Kita", () => {
                 (typeof args[0] === "number" && utcValues.includes(args[0])))),
         ).toBe(true);
       }
+      const windowDays = calls("/credits?").flatMap((path) => {
+        const query = new URLSearchParams(path.split("?")[1]);
+        return [query.get("day_from"), query.get("day_to")];
+      });
+      expect(windowDays.length).toBeGreaterThan(0);
+      expect(windowDays.filter((day) => printedDays.includes(day!))).toEqual(
+        [],
+      );
       for (const args of utcCalls) {
-        // around() passes year, month and day only: an hour argument can move the instant off the day it names.
+        // around() alone calls Date.UTC, with year, month and day, for the days the page asks /credits for: any other call (an hour argument, a month moved and moved back) can carry a printed day into a Date.
         expect(args).toHaveLength(3);
         const day = new Real(Real.UTC(...args)).toISOString().slice(0, 10);
-        expect(printedDays).not.toContain(day);
+        expect(windowDays).toContain(day);
       }
       expect(setterCalls).toEqual([]);
     } finally {
