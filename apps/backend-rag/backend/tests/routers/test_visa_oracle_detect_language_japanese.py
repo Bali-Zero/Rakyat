@@ -27,7 +27,14 @@ def test_japanese_is_detected_even_when_it_opens_with_kanji(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["我想去巴厘岛旅游，需要签证吗？", "旅游签证可以延期吗"],
+    [
+        "我想去巴厘岛旅游，需要签证吗？",
+        "旅游签证可以延期吗",
+        # The middle dot and the long mark sit in the katakana block but are
+        # used in Chinese too: they are not kana letters.
+        "我叫约翰・史密斯，需要签证吗",
+        "我想办卡ー请问签证要多久",
+    ],
 )
 def test_chinese_without_kana_stays_chinese(text: str) -> None:
     assert _detect_language(text) == "zh"

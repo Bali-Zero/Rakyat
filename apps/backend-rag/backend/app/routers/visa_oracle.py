@@ -537,9 +537,10 @@ def _detect_language(text: str) -> str:
     Japanese, Indonesian, and major European languages.
     """
     # Japanese mixes kanji (CJK ideographs) with kana, and often opens with a
-    # kanji: any kana anywhere means Japanese, before the first-script scan
-    # below would read that opening kanji as Chinese.
-    if any(0x3040 <= ord(char) <= 0x30FF for char in text):
+    # kanji: any kana letter anywhere means Japanese, before the first-script
+    # scan below would read that opening kanji as Chinese. Letters only: the
+    # middle dot (U+30FB) and the long mark (U+30FC) also appear in Chinese.
+    if any(0x3041 <= ord(char) <= 0x3096 or 0x30A1 <= ord(char) <= 0x30FA for char in text):
         return "ja"
 
     # Check by Unicode script (most reliable for non-Latin)
@@ -551,8 +552,6 @@ def _detect_language(text: str) -> str:
             return "zh"
         if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF:  # Hangul
             return "ko"
-        if (0x3040 <= cp <= 0x309F) or (0x30A0 <= cp <= 0x30FF):  # Hiragana/Katakana
-            return "ja"
 
     # Latin-script languages — keyword detection
     lower = text.lower()
