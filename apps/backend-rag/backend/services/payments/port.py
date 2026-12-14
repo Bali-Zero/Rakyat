@@ -128,15 +128,6 @@ class WebhookUnparseable(Exception):
     """
 
 
-class WebhookPartialRefund(WebhookUnparseable):
-    """A signed notification for a PARTIAL refund or chargeback.
-
-    Still a `WebhookUnparseable` (callers that catch the base keep working
-    and the message is unchanged), but typed so the route can tell this
-    staff case apart without reading the exception text.
-    """
-
-
 class RefundFailed(Exception):
     """Raised by `refund` when the provider could not place the refund.
 

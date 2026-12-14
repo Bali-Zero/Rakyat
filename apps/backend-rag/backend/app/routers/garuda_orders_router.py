@@ -57,7 +57,6 @@ from backend.services.garuda_orders.repository import GarudaOrderRepository
 from backend.services.garuda_portal.practice import PracticeRepository
 from backend.services.payments.port import (
     WebhookIgnorable,
-    WebhookPartialRefund,
     WebhookSignatureInvalid,
     WebhookUnparseable,
 )
@@ -693,7 +692,7 @@ async def receive_payment_webhook(
         # `pending`): 2xx so the provider does not retry it.
         return
     except WebhookUnparseable as exc:
-        if isinstance(exc, WebhookPartialRefund):
+        if "partial_refund" in str(exc) or "partial_chargeback" in str(exc):
             try:
                 _partial_body = json.loads(raw_body)
                 _tx = _partial_body.get("transaction_id")

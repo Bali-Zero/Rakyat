@@ -29,10 +29,6 @@ from backend.services.payments.midtrans import (  # noqa: E402
     MidtransFeeConfig,
     MidtransPaymentProvider,
 )
-from backend.services.payments.port import (  # noqa: E402
-    WebhookPartialRefund,
-    WebhookUnparseable,
-)
 from backend.tests.fixtures.prod_shaped_pool import create_prod_shaped_pool  # noqa: E402
 
 _DSN = (
@@ -216,28 +212,17 @@ async def test_an_order_id_the_table_cannot_hold_is_quarantined_not_a_driver_err
     assert rows[0]["quarantine_reason"] == "unmatched_session"
 
 
-def test_the_partial_refund_is_a_typed_exception_with_the_same_message():
-    provider = MidtransPaymentProvider(
-        server_key=_PROVIDER_KEY,
-        fee_config=MidtransFeeConfig(),
-        public_base_url="https://example.com",
-        client=httpx.AsyncClient(),
-    )
-    for status in ("partial_refund", "partial_chargeback"):
-        with pytest.raises(WebhookPartialRefund, match=status) as caught:
-            provider.parse_event(raw_body=_signed(transaction_status=status), headers={})
-        assert isinstance(caught.value, WebhookUnparseable)
-
-
-def test_an_unlisted_status_stays_a_plain_unparseable_body():
-    provider = MidtransPaymentProvider(
-        server_key=_PROVIDER_KEY,
-        fee_config=MidtransFeeConfig(),
-        public_base_url="https://example.com",
-        client=httpx.AsyncClient(),
-    )
-    with pytest.raises(WebhookUnparseable) as caught:
-        provider.parse_event(
-            raw_body=_signed(transaction_status="authorize", status_code="200"), headers={}
+@pytest.mark.asyncio
+async def test_an_incoherent_partial_refund_of_a_known_order_is_still_quarantined(pool):
+    # A partial refund whose status_code does not match its status fails the coherence
+    # check first; main's route still quarantines it (204) with the known order id.
+    async with _client_for(pool) as client:
+        resp = await client.post(
+            URL,
+            content=_signed(status_code="201"),
+            headers={"content-type": "application/json"},
         )
-    assert not isinstance(caught.value, WebhookPartialRefund)
+    assert resp.status_code == 204
+    rows = await _inbox(pool)
+    assert len(rows) == 1
+    assert rows[0]["order_id"] == KNOWN_ORDER
