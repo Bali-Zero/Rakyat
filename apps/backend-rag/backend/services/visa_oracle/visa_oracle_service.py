@@ -46,7 +46,7 @@ PURPOSE_CATEGORY_MAP: dict[str, list[str]] = {
 PURPOSE_KEYWORDS: dict[str, list[str]] = {
     "visit": ["tourism", "tourist", "c1", "visit", "voa"],
     "work": ["working", "work", "employment", "kitas", "imta"],
-    "invest": ["investor", "invest", "kitas"],
+    "invest": ["investor", "invest", "investigation", "kitas"],
     "retire": ["e33f", "e33e", "retirement", "retire", "pensioner", "pension"],
     "digital_nomad": ["remote", "freelance", "e33g", "digital", "nomad"],
     "family": ["spouse", "dependent", "family", "child"],

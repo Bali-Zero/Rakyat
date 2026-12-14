@@ -862,6 +862,42 @@ def test_recommend_visas_real_pricing_visit_medium_c1_not_c18() -> None:
             assert row["score"] == 1.5, row
 
 
+# Every invest query where the substring match put D12 in the top 3. For
+# long + family the family bonus ranks Dependent and Spouse ahead of D12, on
+# the base as well, so that pair is not part of the innocence check.
+@pytest.mark.parametrize(
+    ("duration", "family"),
+    [
+        (d, f)
+        for d in ("short", "medium", "long", "permanent")
+        for f in (False, True)
+        if (d, f) != ("long", True)
+    ],
+)
+def test_recommend_visas_real_pricing_invest_keeps_d12(duration: str, family: bool) -> None:
+    """Innocence (be-visa-48, real pricing JSON): word-boundary matching must
+    not hide D12 Business Investigation, the pre-investment visa, from an
+    invest query: "invest" no longer reaches "investigation" as a substring,
+    so the purpose carries "investigation" as its own keyword."""
+    from backend.services.pricing.pricing_service import PricingService
+
+    real_pricing = PricingService()
+    with patch(
+        "backend.services.visa_oracle.visa_oracle_service.get_pricing_service",
+        return_value=real_pricing,
+    ):
+        svc = VisaOracleService()
+
+    result = svc.recommend_visas(
+        nationality="US",
+        purpose="invest",
+        duration=duration,
+        family=family,
+    )
+    names = [r["visa_name"] for r in result]
+    assert any(n.startswith("D12 Business Investigation") for n in names), names
+
+
 # ---------------------------------------------------------------------------
 # Nationality safety & metadata alignment (NC-05, NC-14)
 # ---------------------------------------------------------------------------
