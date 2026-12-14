@@ -174,6 +174,25 @@ function ProofCard({ row, actions }: { row: ProofRow; actions?: ProofActions }) 
   );
 }
 
+/** A read-only or attached list, five rows at first: each row fetches its file, so the rest waits for "Show more". */
+function ProofList({ rows, actions }: { rows: ProofRow[]; actions?: ProofActions }) {
+  const [shown, setShown] = useState(PAGE);
+  return (
+    <>
+      <ul className="mt-2 space-y-2">
+        {rows.slice(0, shown).map((r) => (
+          <ProofCard key={r.id} row={r} actions={actions} />
+        ))}
+      </ul>
+      {rows.length > shown && (
+        <Button variant="outline" size="sm" className="mt-2 max-sm:min-h-11" onClick={() => setShown((n) => n + 20)}>
+          Show more ({rows.length - shown} left)
+        </Button>
+      )}
+    </>
+  );
+}
+
 type Load = { status: "loading" | "failed" } | { status: "ok"; rows: ProofRow[] };
 
 function useProofs(state: "to_link" | "linked" | "other", wanted: boolean) {
@@ -273,13 +292,7 @@ export function PaymentProofs() {
         {attached.load.status === "ok" && attached.load.rows.length === 0 && (
           <p className="text-sm text-[var(--bz-text-2)]">No proof is attached yet.</p>
         )}
-        {attached.load.status === "ok" && (
-          <ul className="mt-2 space-y-2">
-            {attached.load.rows.map((r) => (
-              <ProofCard key={r.id} row={r} actions={actions} />
-            ))}
-          </ul>
-        )}
+        {attached.load.status === "ok" && <ProofList rows={attached.load.rows} actions={actions} />}
       </details>
       <details open={otherOpen} onToggle={(e) => setOtherOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-semibold max-sm:min-h-11">
@@ -291,13 +304,7 @@ export function PaymentProofs() {
         {other.load.status === "ok" && other.load.rows.length === 0 && (
           <p className="text-sm text-[var(--bz-text-2)]">No other posts yet.</p>
         )}
-        {other.load.status === "ok" && (
-          <ul className="mt-2 space-y-2">
-            {other.load.rows.map((r) => (
-              <ProofCard key={r.id} row={r} />
-            ))}
-          </ul>
-        )}
+        {other.load.status === "ok" && <ProofList rows={other.load.rows} />}
       </details>
     </section>
   );

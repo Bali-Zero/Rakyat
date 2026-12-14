@@ -39,8 +39,14 @@ export function useProofFile(id: number, wanted: boolean): ProofFileState {
     })
       .then(async (resp) => {
         if (!resp.ok) throw new Error("not available");
-        url = URL.createObjectURL(await resp.blob());
-        if (alive) setState({ status: "ready", url });
+        const made = URL.createObjectURL(await resp.blob());
+        // Answered after the cleanup ran: nobody will show it, so release it here, not never.
+        if (!alive) {
+          URL.revokeObjectURL(made);
+          return;
+        }
+        url = made;
+        setState({ status: "ready", url });
       })
       .catch(() => {
         if (alive) setState({ status: "missing", url: null });
