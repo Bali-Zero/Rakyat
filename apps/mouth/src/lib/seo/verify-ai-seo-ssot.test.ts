@@ -238,4 +238,41 @@ describe("verify-ai-seo-ssot guardrail", () => {
     expect(res.errors.some((e) => e.includes("GET /not-a-category/__healthcheck-missing-slug returned HTTP 200"))).toBe(true);
     expect(res.errors.some((e) => e.includes("without meta robots noindex"))).toBe(true);
   });
+
+  it("rewrites balizero.com llms.txt links against preview --base while keeping kita.balizero.com direct", async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch = async (url: string) => {
+      requestedUrls.push(url);
+      const u = new URL(url);
+      if (
+        u.pathname === "/__healthcheck-missing-slug" ||
+        u.pathname === "/not-a-category/__healthcheck-missing-slug"
+      ) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (u.pathname === "/business/__healthcheck-missing-slug") {
+        return new Response(
+          '<html><head><meta name="robots" content="noindex"/></head><body></body></html>',
+          { status: 200 },
+        );
+      }
+      if (u.pathname === "/llms.txt") {
+        return new Response(
+          "PT BAYU BALI NOL\nhttps://balizero.com/book\nhttps://kita.balizero.com/chat\n",
+          { status: 200 },
+        );
+      }
+      const body =
+        u.pathname === "/"
+          ? '<html><body><h1>Bali Zero</h1><script type="application/ld+json">{"legalName":"PT Bayu Bali Nol","foundingDate":"2006"}</script></body></html>'
+          : "<html><body><h1>Page</h1></body></html>";
+      return new Response(body, { status: 200 });
+    };
+
+    const res = await runLiveChecks("https://preview.balizero.com", mockFetch as typeof fetch);
+    expect(res.errors).toEqual([]);
+    expect(requestedUrls).toContain("https://preview.balizero.com/book");
+    expect(requestedUrls).toContain("https://kita.balizero.com/chat");
+    expect(requestedUrls).not.toContain("https://balizero.com/book");
+  });
 });

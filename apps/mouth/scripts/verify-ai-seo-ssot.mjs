@@ -313,13 +313,13 @@ export async function runLiveChecks(baseUrl = DEFAULT_BASE_URL, fetchImpl = fetc
     ];
     for (const rawUrl of urls) {
       const parsedUrl = new URL(rawUrl);
-      const targetUrl =
-        parsedUrl.origin === origin ? `${origin}${parsedUrl.pathname}${parsedUrl.search}` : rawUrl;
+      const isMainOrigin = parsedUrl.hostname === "balizero.com";
+      const targetUrl = isMainOrigin ? `${origin}${parsedUrl.pathname}${parsedUrl.search}` : rawUrl;
       const targetPath = parsedUrl.pathname + parsedUrl.search;
       checked++;
       const linkRes = await fetchImpl(targetUrl, { redirect: "manual" });
       if (
-        parsedUrl.origin === origin &&
+        isMainOrigin &&
         targetPath === "/chat" &&
         (linkRes.status === 301 || linkRes.status === 308)
       ) {
