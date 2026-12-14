@@ -375,4 +375,22 @@ describe("AgentChannelView, a set-aside list cut at the server limit", () => {
     await screen.findByTestId("linked-row-100");
     expect(screen.queryByTestId("set-aside-cut")).toBeNull();
   });
+  it("a short answer after a full one clears the notice (the cut flag is set again on every load)", async () => {
+    api.getBankTransactions.mockResolvedValue(many(1000));
+    const props = {
+      label: "AGENT",
+      locked: false,
+      exclusive: runWrite,
+      onChanged: vi.fn(),
+      data: channel(),
+      status: "ok" as const,
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<AgentChannelView {...props} version={0} />);
+    expect(await screen.findByTestId("set-aside-cut")).toBeInTheDocument();
+    api.getBankTransactions.mockResolvedValue([aside(7, "ROW AFTER UNDO")]);
+    rerender(<AgentChannelView {...props} version={1} />);
+    await screen.findByText("ROW AFTER UNDO");
+    expect(screen.queryByTestId("set-aside-cut")).toBeNull();
+  });
 });

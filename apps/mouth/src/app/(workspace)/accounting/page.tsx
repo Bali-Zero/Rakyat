@@ -53,12 +53,17 @@ import { accountingMessage } from "./_components/accountingMessages";
 import { CASH_BOOK_LIMIT } from "./_components/listLimits";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
+  type PeriodChoice,
+  periodChoiceFor,
+  PERIOD_CHOICE_LABEL,
+  receiptOutsideLine,
+} from "./_components/receiptPeriod";
+import {
   accountingApi,
   type CashoutRow,
   type CashbookSummary,
 } from "@/lib/api/workspace/accounting.api";
 
-type PeriodChoice = "since-november" | "october" | "archive";
 type View = "centre" | "cashout" | "outgoings" | "cash-receipt";
 
 function BackToCentre({ onClick }: { onClick: () => void }) {
@@ -235,6 +240,9 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
   );
 }
 
+const EXPORT_TOO_MANY =
+  "Too many rows to export at once (more than 50,000). Nothing was written. Tell Zero.";
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function AccountingPage() {
@@ -273,6 +281,8 @@ function AccountingWorkspace({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  // The day of a cash receipt just saved outside the period shown; the cash book says so until it is left.
+  const [outsideDate, setOutsideDate] = useState<string | null>(null);
   // Bumped after every write of the Reconciliation tab: "Done today" reloads.
   const [doneVersion, setDoneVersion] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -315,16 +325,20 @@ function AccountingWorkspace({
       const res = await accountingApi.exportSheet();
       success(
         "Exported to Google Sheets",
-        `${res.rows_exported} row(s) written`,
+        `${res.rows_exported} row(s) written: the whole cash book, every date.`,
       );
     } catch (err) {
       // 503 = sheet not configured yet (Zero must create + share it). The api
       // client throws the backend `detail` as the Error's `.message` (see
       // lib/api/client.ts), so read .message — not .detail (always undefined).
-      const detail = accountingMessage(
-        err,
-        "Export failed. The Google Sheet may not be ready yet; ask Zero.",
-      );
+      // 422 = more rows than one export carries (the backend writes nothing then).
+      const tooMany = (err as { statusCode?: unknown } | null)?.statusCode === 422;
+      const detail = tooMany
+        ? EXPORT_TOO_MANY
+        : accountingMessage(
+            err,
+            "Export failed. The Google Sheet may not be ready yet; ask Zero.",
+          );
       error("Export failed", detail);
       logger.error("accounting export-sheet failed", {}, err as Error);
     } finally {
@@ -385,7 +399,15 @@ function AccountingWorkspace({
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />
           <CashReceiptForm
-            onDone={() => { void loadCashout(); setView("cashout"); }}
+            onDone={(movementDate) => {
+              void loadCashout();
+              setOutsideDate(
+                periodChoiceFor(movementDate) === choice || choice === "archive"
+                  ? null
+                  : movementDate,
+              );
+              setView("cashout");
+            }}
             onCancel={() => setView("centre")}
           />
         </div>
@@ -396,7 +418,30 @@ function AccountingWorkspace({
         </div>
       ) : (
         <div className="space-y-6">
-          <BackToCentre onClick={() => setView("centre")} />
+          <BackToCentre
+            onClick={() => {
+              setOutsideDate(null);
+              setView("centre");
+            }}
+          />
+          {outsideDate && (
+            <p
+              data-testid="receipt-outside-period"
+              className="flex flex-wrap items-center gap-3 text-sm text-[var(--state-warning)]"
+            >
+              {receiptOutsideLine(outsideDate)}
+              <Button
+                variant="outline"
+                className="max-sm:min-h-11"
+                onClick={() => {
+                  setOutsideDate(null);
+                  onChoice(periodChoiceFor(outsideDate));
+                }}
+              >
+                {`Show ${PERIOD_CHOICE_LABEL[periodChoiceFor(outsideDate)]}`}
+              </Button>
+            </p>
+          )}
           <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3">
             <div className="flex items-center gap-2">
               <Wallet className="h-6 w-6 text-[var(--bz-accent)]" />
