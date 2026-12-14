@@ -108,15 +108,16 @@ RULES = {
     ),
     "stalls": Rule(
         "protection",
-        "Paid cases started on time",
+        "Paid cases without system delays",
         ((1, 5),),
         {
             "n": "Eligible payments observed for 24 hours",
             "late": "Cases delayed by the system beyond 24 hours",
         },
         "No eligible paid case stalled beyond 24 hours because of the system.",
-        "Match full settlement and start times. Check all mature eligible cases and causes of delay.",
-        "A case still inside its first day cannot prove success.",
+        "Wait 24 hours after full payment. Check for delivery and closure of the same service "
+        "within that time. For other cases, the owner must verify the cause independently.",
+        "Payment can mark a case as in progress automatically. Its status alone cannot show when work began.",
     ),
     "integrity": Rule(
         "protection",
