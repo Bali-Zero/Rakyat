@@ -16,6 +16,12 @@ const russianLatin = new RegExp(
   ].join("|"),
   "u",
 );
+// A wrong case after a fixed governor: "покинуть Индонезии", "по Индонезию",
+// "в Индонезия". Each of these is ungrammatical in any sentence.
+const wrongCase = new RegExp(
+  "(?<!\\p{L})(?:покинуть|покидать|покинули|покидают|покинет|покидаете|покиньте|посетить|посетили|посещать)\\s+Индонезии(?!\\p{L})|(?<!\\p{L})по\\s+(?:всей\\s+)?Индонезию(?!\\p{L})|(?<!\\p{L})(?:в|во|из|для|до|после|без|о|об|при|с|со|по|к|на)\\s+Индонезия(?!\\p{L})",
+  "u",
+);
 const body = (raw: string) => raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, "");
 const files = categories.flatMap((c) =>
   fs
@@ -44,10 +50,25 @@ describe("Russian twins write the country as Индонезия", () => {
     "living in Indonesia",
   ])("spares: %s", (s) => expect(russianLatin.test(s)).toBe(false));
 
+  it.each([
+    "покинуть Индонезии в течение 7 дней",
+    "во время путешествия по Индонезию",
+    "въезд в Индонезия",
+  ])("flags a wrong case: %s", (s) => expect(wrongCase.test(s)).toBe(true));
+  it.each([
+    "покинуть Индонезию",
+    "по всей Индонезии",
+    "на Bali, Индонезия",
+    "правительство Республики Индонезия",
+    "посетить Индонезию",
+  ])("spares a right case: %s", (s) => expect(wrongCase.test(s)).toBe(false));
+
   it("covers the batch", () => expect(files.length).toBeGreaterThan(100));
-  it.each(files)("%s has no Latin country name in Russian prose", (f) => {
+  it.each(files)("%s has no Latin country name and no wrong case in Russian prose", (f) => {
     const text = body(fs.readFileSync(path.join(root, f), "utf8"));
-    const hits = text.split("\n").filter((l) => russianLatin.test(l));
+    const hits = text
+      .split("\n")
+      .filter((l) => russianLatin.test(l) || wrongCase.test(l));
     expect(hits).toEqual([]);
   });
 });
