@@ -378,3 +378,43 @@ def test_short_employer_fragment_requires_an_unqualified_work_checklist(topic):
 def test_location_text_cannot_confirm_another_subject(answer):
     h = EMPLOYER + _pair("tempi", answer)
     assert dialogue.resolve_turn(CHANGE, h) == (None, CHANGE)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Processing time for a student visa varies. Are you in Indonesia or abroad?",
+        "I tempi del visto turistico variano. Sei in Indonesia o all'estero?",
+        "Waktu proses visa pelajar berbeda. Di Indonesia atau di luar negeri?",
+        "Processing time for a work permit varies. Indonesia or abroad?",
+        "The timeline for lease registration varies. Are you in Indonesia or abroad?",
+    ],
+)
+def test_filing_question_cannot_validate_an_unrelated_permit_or_service(answer):
+    h = _pair("How long does an investment KITAS take?", answer)
+    for q in ("What is the total?", "And for work?"):
+        assert dialogue.resolve_turn(q, h) == dialogue.resolve_turn(q, [])
+
+
+@pytest.mark.parametrize("fragment", ["KITAS", "KITAP", "KITAS per un anno", "KITAS for 2 years"])
+def test_a_permit_name_alone_does_not_authorize_a_quote(fragment):
+    from backend.services.misc.pricing_intent import catalogue_query
+
+    for prior in ([], INVESTOR):
+        prompt, _ = dialogue.resolve_turn(TOTAL, prior)
+        _, query = dialogue.resolve_turn(fragment, prior + _pair(TOTAL, prompt))
+        assert query == fragment and not catalogue_query(query)
+
+
+def test_only_a_local_employer_preserves_the_work_quote():
+    opener = "Come si richiede il KITAS?"
+    h = _pair(opener, dialogue.resolve_turn(opener, [])[0])
+    _, request = dialogue.resolve_turn("lavoro", h)
+    h += _pair("lavoro", dialogue.next_step(request, uncertain=True))
+    local = h + _pair("azienda indonesiana", "Per il KITAS E23 conferma la posizione.")
+    remote = h + _pair("da remoto", "Il KITAS E33G richiede una verifica.")
+    prompt, _ = dialogue.resolve_turn(TOTAL, local)
+    assert "KITAS di lavoro" in prompt and "rinnovo" in prompt
+    _, lookup = dialogue.resolve_turn("rinnovo", local + _pair(TOTAL, prompt))
+    assert "KITAS di lavoro" in lookup and "rinnovo" in lookup
+    assert dialogue.resolve_turn(TOTAL, remote) == dialogue.resolve_turn(TOTAL, [])

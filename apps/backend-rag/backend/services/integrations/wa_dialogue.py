@@ -229,7 +229,7 @@ _SHORT_PRICES = {
 }
 _QUOTE_PURPOSE = "(?:" + "|".join(map(re.escape, (*_CHOICES, "working"))) + ")"
 _PRODUCT_REPLY = re.compile(
-    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap)(?: (?:di |da |per )?{_QUOTE_PURPOSE})?)"
+    rf"(?:pt pma|npwp|{_QUOTE_PURPOSE} kit(?:as|ap)|kit(?:as|ap) (?:di |da |per )?{_QUOTE_PURPOSE})"
     r"(?: (?:per |for |selama )?(?:un|due|one|two|satu|dua|[1-9]|1[0-2]) "
     r"(?:ann[oi]|mes[ei]|years?|months?|tahun|bulan))?"
 )
@@ -253,8 +253,8 @@ def _quote_reply(
 ) -> str | None:
     if not prior or not (lang := _price_language(prior[0])):
         return None
-    if active and active.pricing and prior[1] == wa_kitas_quote.prompt(lang, active.purpose):
-        if question := wa_kitas_quote.selection(lang, active.purpose, _phrase(query)):
+    if active and active.pricing and prior[1] == wa_kitas_quote.prompt(lang, active.quote_purpose):
+        if question := wa_kitas_quote.selection(lang, active.quote_purpose, _phrase(query)):
             return question
         if choice := _choice(query):
             return wa_kitas_quote.product_question(lang, choice)
@@ -671,6 +671,12 @@ class _KitasRequest(NamedTuple):
     purpose: str
     pricing: bool = False
 
+    @property
+    def quote_purpose(self) -> str:
+        # The employer detail still matters for documents and timing.
+        # Only a local employer refines the work product in this catalogue.
+        return "work" if self.purpose == "local" else self.purpose
+
     def confirmed_by(self, reply: str) -> bool:
         """An answer can confirm a customer choice, never originate one."""
         from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
@@ -701,6 +707,16 @@ class _KitasRequest(NamedTuple):
         )
 
 
+# Only a service-neutral location question can stand in for a permit
+# reference. A different product may be named in prose without a visa code.
+_FILING_SUBJECT = re.compile(
+    r"\b(?:visas?|vist[oi]|permits?|permess[oi]|izin|working|employment|"
+    r"passaport[oi]|passports?|paspor|lease|rental|affitt\w*|sewa|"
+    r"company|società|perusahaan|NIB|OSS|tax|fiscal\w*|pajak)\b",
+    re.I,
+)
+
+
 def _asks_filing_location(content: str) -> bool:
     """A timeline clarification may contrast filing locations without naming the permit."""
     return bool(
@@ -714,7 +730,9 @@ def _asks_filing_location(content: str) -> bool:
         and re.search(
             r"\b(?:estero|offshore|abroad|overseas|luar negeri|luar Indonesia)\b", content, re.I
         )
-        and not re.search(r"\b(?:PT\s+PMA|NIB|NPWP|OSS|tax|fiscal\w*|pajak)\b", content, re.I)
+        and not _DIFFERENT_SCOPE.search(content)
+        and not _FILING_SUBJECT.search(content)
+        and _CHOICES.keys().isdisjoint(re.findall(r"\w+", content.casefold()))
     )
 
 
@@ -752,7 +770,7 @@ def _active_request(history: list[dict[str, str]]) -> _KitasRequest | None:
         if (
             active
             and (lang := _price_language(user))
-            and reply == wa_kitas_quote.prompt(lang, active.purpose)
+            and reply == wa_kitas_quote.prompt(lang, active.quote_purpose)
         ):
             active = active._replace(pricing=True)
             continue
@@ -948,7 +966,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         return None, question
     if lang := _price_language(query):
         active = _active_request(history)
-        if active and (prompt := wa_kitas_quote.prompt(lang, active.purpose)):
+        if active and (prompt := wa_kitas_quote.prompt(lang, active.quote_purpose)):
             return prompt, query
         return (_QUOTE_PROMPTS[lang] if _total_language(query) else None), query
     pair = _pair(history)
