@@ -63,9 +63,9 @@ describe("public routes carry COOP and a report-only CSP", () => {
     );
   });
 
-  it("allows self and Google Cloud Storage media on public and portal CSPs", async () => {
+  it("allows self, Google Cloud Storage, and Cloudflare R2 media on public and portal CSPs", async () => {
     expect(directive("media-src")).toBe(
-      "media-src 'self' https://storage.googleapis.com",
+      "media-src 'self' https://storage.googleapis.com https://media.balizero.com",
     );
     const rules = await nextConfig.headers!();
     const portalRule = rules.find((r) => r.source === "/portal/:path*");
@@ -73,7 +73,7 @@ describe("public routes carry COOP and a report-only CSP", () => {
       (h) => h.key === "Content-Security-Policy",
     )?.value;
     expect(portalCsp).toContain(
-      "media-src 'self' https://storage.googleapis.com",
+      "media-src 'self' https://storage.googleapis.com https://media.balizero.com",
     );
   });
 });

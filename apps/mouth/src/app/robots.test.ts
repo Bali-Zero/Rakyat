@@ -107,7 +107,10 @@ describe("robots.txt — innocence: public hosts keep the full ruleset", () => {
     expect(star?.allow).toContain("/_next/static/");
     expect(star?.disallow).toContain("/dashboard");
     expect(star?.disallow).toContain("/api/");
-    expect(result.sitemap).toBe("https://balizero.com/sitemap.xml");
+    expect(result.sitemap).toEqual([
+      "https://balizero.com/sitemap.xml",
+      "https://balizero.com/video-sitemap.xml",
+    ]);
   });
 
   it("an unknown or missing host falls through to the public rules", async () => {

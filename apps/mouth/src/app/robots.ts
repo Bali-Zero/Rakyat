@@ -157,6 +157,9 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         disallow: DISALLOW,
       },
     ],
-    sitemap: "https://balizero.com/sitemap.xml",
+    sitemap: [
+      "https://balizero.com/sitemap.xml",
+      "https://balizero.com/video-sitemap.xml",
+    ],
   };
 }

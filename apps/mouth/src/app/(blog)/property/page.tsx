@@ -207,8 +207,11 @@ export default function PropertyPage() {
         </div>
       </section>
 
-      {/* 20-Second Zoning Desk Briefing */}
-      <ServiceVideoBriefings slugs={["zoning-before-price"]} variant="inline" />
+      {/* Zoning & Property Risk Desk Briefings */}
+      <ServiceVideoBriefings
+        slugs={["zoning-before-price", "nominee-hak-milik-trap", "nightly-sublease-slf-trap"]}
+        variant="inline"
+      />
 
       {/* Prime Intelligence callout */}
       <section className="pb-16 md:pb-24">
