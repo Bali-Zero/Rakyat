@@ -71,13 +71,9 @@ WAVE_2_IDS = frozenset(
 )
 
 SPEC = Spec(
-    relinks={
-        12769: 1699,
-        12789: 2134,
-        10407: 1584,
-        11398: 1584,
-        11399: 1584,
-    },
+    # 4 relinks (12769->1699, 10407/11398/11399->1584) dropped 11 Dec 2026: dry-run found 0 links
+    # to deleted companies.
+    relinks={12789: 2134},
     doc_moves=(),
     kbli_copies=((4052, 2641), (4162, 2372)),
     delete_ids=(

@@ -138,7 +138,7 @@ def test_the_real_spec_passes_its_own_guards():
     assert check_spec(SPEC) == []
     assert len(set(SPEC.delete_ids)) == 29 and len(SPEC.delete_ids) == 29
     assert SPEC.expected_deletes == 29
-    assert len(SPEC.keep_ids) == 11 and len(SPEC.relinks) == 5
+    assert len(SPEC.keep_ids) == 11 and SPEC.relinks == {12789: 2134}
     assert SPEC.doc_moves == ()
     assert SPEC.kbli_copies == ((4052, 2641), (4162, 2372))
 
