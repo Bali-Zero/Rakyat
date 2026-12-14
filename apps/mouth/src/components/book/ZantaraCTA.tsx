@@ -4,9 +4,10 @@ import { m, LazyMotion, domAnimation } from "framer-motion";
 
 interface ZantaraCTAProps {
   onClick: () => void;
+  label?: string;
 }
 
-export function ZantaraCTA({ onClick }: ZantaraCTAProps) {
+export function ZantaraCTA({ onClick, label = "Ask Zantara" }: ZantaraCTAProps) {
   return (
     <LazyMotion features={domAnimation}>
       <m.button
@@ -20,7 +21,7 @@ export function ZantaraCTA({ onClick }: ZantaraCTAProps) {
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-40" />
           <span className="relative inline-flex rounded-full h-3 w-3 bg-white" />
         </span>
-        Chiedi a Zantara
+        {label}
       </m.button>
     </LazyMotion>
   );

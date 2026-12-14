@@ -400,11 +400,7 @@ export function AggregateRatingJsonLd() {
       reviewCount: String(GOOGLE_REVIEW_COUNT),
     },
     priceRange: "$$",
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: "Bali",
-      addressCountry: "ID",
-    },
+    address: SSOT_ADDRESS,
   };
 
   return (

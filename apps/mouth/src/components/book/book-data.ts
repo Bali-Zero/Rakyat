@@ -231,6 +231,9 @@ export interface BookTranslations {
   chapters: string[];
   chapterCopy: Record<string, ChapterCopy>;
   viewAllServices: string;
+  askZantara: string;
+  contactViaWhatsApp: string;
+  contactMemberPrompt: string;
   coverTagline: string;
   coverSubtitle: string;
   scrollDown: string;
@@ -317,6 +320,9 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       },
     },
     viewAllServices: "View all services on balizero.com/services",
+    askZantara: "Ask Zantara",
+    contactViaWhatsApp: "Contact via WhatsApp",
+    contactMemberPrompt: "Hi, I would like to speak with {name} from the Bali Zero team",
     coverTagline: "Bali Zero — The AI-first Indonesia experts",
     coverSubtitle:
       "Your guide to doing business in Bali, built on 20 years of expertise.",
@@ -423,6 +429,9 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       },
     },
     viewAllServices: "Vedi tutti i servizi su balizero.com/services",
+    askZantara: "Chiedi a Zantara",
+    contactViaWhatsApp: "Contatta via WhatsApp",
+    contactMemberPrompt: "Ciao, vorrei parlare con {name} del team Bali Zero",
     coverTagline: "Bali Zero — Esperti AI-first in Indonesia",
     coverSubtitle:
       "La tua guida per fare business a Bali, costruita su 20 anni di esperienza.",
@@ -529,6 +538,9 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       },
     },
     viewAllServices: "Lihat semua layanan di balizero.com/services",
+    askZantara: "Tanya Zantara",
+    contactViaWhatsApp: "Hubungi via WhatsApp",
+    contactMemberPrompt: "Halo, saya ingin berbicara dengan {name} dari tim Bali Zero",
     coverTagline: "Bali Zero — Ahli Indonesia AI-first",
     coverSubtitle:
       "Panduan Anda berbisnis di Bali, dibangun dari 20 tahun pengalaman.",
@@ -635,6 +647,9 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       },
     },
     viewAllServices: "Все услуги на balizero.com/services",
+    askZantara: "Спросить Zantara",
+    contactViaWhatsApp: "Связаться в WhatsApp",
+    contactMemberPrompt: "Привет, я хотел(а) бы поговорить с {name} из команды Bali Zero",
     coverTagline: "Bali Zero — AI-first эксперты в Индонезии",
     coverSubtitle:
       "Ваш путеводитель по бизнесу на Бали, основанный на 20-летнем опыте.",
@@ -726,6 +741,9 @@ export const TRANSLATIONS: Record<Locale, BookTranslations> = {
       },
     },
     viewAllServices: "在 balizero.com/services 查看全部服务",
+    askZantara: "咨询 Zantara",
+    contactViaWhatsApp: "通过 WhatsApp 联系",
+    contactMemberPrompt: "您好，我想与 Bali Zero 团队的 {name} 沟通",
     coverTagline: "Bali Zero — 印度尼西亚AI先行专家",
     coverSubtitle: "您的巴厘岛商业指南，建立在20年专业经验之上。",
     scrollDown: "滚动探索",

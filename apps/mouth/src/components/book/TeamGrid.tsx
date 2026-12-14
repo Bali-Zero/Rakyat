@@ -80,6 +80,7 @@ export function TeamGrid({ locale = "en", members }: TeamGridProps) {
         member={selected}
         open={selected !== null}
         onClose={() => setSelected(null)}
+        locale={locale}
       />
     </LazyMotion>
   );

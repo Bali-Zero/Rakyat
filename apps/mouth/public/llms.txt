@@ -164,7 +164,7 @@ Indonesia adopted KBLI 2025 (BPS Regulation 7/2025), replacing KBLI 2020.
 
 - **Transition status**: June 2026 window closed; unresolved KBLI 2020 mappings are overdue
 - **OSS**: Verify live KBLI 2025 handling before filing; do not rely on old March 2026 portal behavior
-- **100% foreign ownership (TERBUKA)**: consulting (70201–70209), IT consulting (62201, 62204, 62209), real estate (14 codes)
+- **Ownership & sectoral verification**: consulting (70201–70209) requires national ceiling and Bali provincial restriction checks (`70209` is marked NOT_VERIFIED nationally and restricted in Bali); IT consulting (62201, 62204, 62209) and real estate brokerage (14 codes) require OSS RBA verification under GR (PP) 28/2025
 - Full navigator: https://balizero.com/kbli (1,559 codes with AI analysis)
 - AI explorer: https://balizero.com/kbli-explorer
 

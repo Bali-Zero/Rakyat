@@ -91,7 +91,10 @@ describe("AggregateRatingJsonLd reads its figures from trust-figures", () => {
     expect(schema.priceRange).toBe("$$");
     expect(schema.address).toEqual({
       "@type": "PostalAddress",
-      addressLocality: "Bali",
+      streetAddress: "Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara",
+      addressLocality: "Badung",
+      addressRegion: "Bali",
+      postalCode: "80361",
       addressCountry: "ID",
     });
     expect(typeof schema.url).toBe("string");

@@ -288,7 +288,7 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
           subtitle={t.chapterCopy.services.subtitle}
         />
         <ServicesSection locale={locale} />
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 6: Impact ─────────────────────────────────────────────────── */}
@@ -304,7 +304,7 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
             {t.impactBody}
           </p>
         </div>
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 7: Technology ─────────────────────────────────────────────── */}
@@ -351,7 +351,7 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
             })}
           </div>
         </div>
-        <ZantaraCTA onClick={handleZantara} />
+        <ZantaraCTA onClick={handleZantara} label={t.askZantara} />
       </ChapterSection>
 
       {/* ── Chapter 8: Contact ────────────────────────────────────────────────── */}
