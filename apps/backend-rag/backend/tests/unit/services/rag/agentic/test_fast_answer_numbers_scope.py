@@ -8,6 +8,19 @@ from backend.services.rag.agentic.fast_answer import _resolve_kbli_codes
 @pytest.mark.parametrize(
     ("question", "codes"),
     [
+        ("Should I use KBLI 56101 or the one on my receipt, number 56303?", ["56101", "56303"]),
+        ("Should I use KBLI 56101 or the one on my receipt, ref 56303?", ["56101", "56303"]),
+        ("Which is better, KBLI 56101 or the one on my invoice, number 56303?", ["56101", "56303"]),
+        ("Are KBLI 56101 and the one on my invoice, number 56303, the same?", ["56101", "56303"]),
+        ("Il KBLI 56101 e quello sulla fattura, numero 56303, sono uguali?", ["56101", "56303"]),
+        ("KBLI 56101 atau yang di faktur saya, nomor 56303?", ["56101", "56303"]),
+        (
+            "KBLI 56101 dan yang tertulis di faktur, nomor 56303, mana yang benar?",
+            ["56101", "56303"],
+        ),
+        ("Apa beda nomor invoice dan klasifikasi usaha 56101?", ["56101"]),
+        ("Is KBLI 56101, invoice reference 56303, the same code?", ["56101", "56303"]),
+        ("KBLI 56101 dan yang tertera di bukti pembelian, nomor 56303, sama?", ["56101", "56303"]),
         ("Is KBLI 56101 the same as my invoice code, number 56303?", ["56101", "56303"]),
         ("Is KBLI 56101 the same as the one on my invoice, number 56303?", ["56101", "56303"]),
         ("Il KBLI 56101 è uguale al codice della fattura, numero 56303?", ["56101", "56303"]),

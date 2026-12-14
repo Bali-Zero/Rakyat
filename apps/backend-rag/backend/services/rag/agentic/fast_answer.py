@@ -313,7 +313,7 @@ _BILL_REF = re.compile(
     re.I,
 )
 _RECEIPT_LABEL = re.compile(
-    r"\bnomor (?:k[uw]itansi|faktur|invoice)(?:\s+(?!(?:kbli|kode|kegiatan)\b)[^\W\d_]+){1,4}[\s:#-]*$",
+    r"\bnomor (?:k[uw]itansi|faktur|invoice)(?:\s+(?!(?:kbli|kode|kegiatan|klasifikasi|usaha|dan|atau|untuk)\b)[^\W\d_]+){1,4}[\s:#-]*$",
     re.I,
 )
 # A short annotation can qualify the bill before its number. Never span
@@ -389,37 +389,28 @@ def _in_address_field(prefix: str, suffix: str) -> bool:
     )
 
 
-def _billing_reference(prefix: str) -> bool:
+def _billing_reference(prefix: str, suffix: str = "") -> bool:
     """Keep a reference attached to its bill, never to a later classification."""
     if _LABEL.search(prefix):
         return False
-    # "The KBLI on my invoice, number ..." still identifies a code.
-    # A later invoice can start its own reference only once the preceding
-    # KBLI already has a number. Descriptions can contain commas.
-    if _RECEIPT_LABEL.search(prefix):
+    if _RECEIPT_LABEL.search(prefix) or _ANNOTATED_BILL.search(prefix):
         return True
     marker = _BILL_REF.search(prefix)
-    # A trailing dot on "ref." or "no." belongs to the marker.
-    clause = re.split(r"[.!?;\n]", prefix[: marker.start()] if marker else prefix)[-1]
-    parts = re.split(r"\bkbli\b", clause, flags=re.I)
-    if len(parts) > 1:
-        earlier = _KBLI_CODE.search(parts[-1])
-        if not earlier:
-            return False
-        clause = parts[-1][earlier.end() :]
-        # A second classification or an explicit comparison reopens the
-        # lookup. Only a separate bill reference should be consumed here.
-        if re.search(
-            r"\b(?:codes?|codic[ei]|kode|kegiatan|activity|attività|klasifikasi|"
-            r"same as|sama dengan|uguale|stesso|confront\w*|compar\w*|different from|"
-            r"versus|vs|equivalent|berbeda|banding\w*)\b",
-            clause,
-            re.I,
-        ):
-            return False
-    if _ANNOTATED_BILL.search(clause):
-        return True
-    return bool(marker and _BILL.search(clause))
+    if not marker:
+        return False
+    # Strip the complete marker first, including the dot in "ref.".
+    clause = re.split(r"[.!?;\n]", prefix[: marker.start()])[-1]
+    if not re.search(r"\bkbli\b", clause, re.I):
+        return bool(_BILL.search(clause))
+    # An invoice can be the source of the second classification. Preserve
+    # both sides of a comparison, including alternatives and pronouns. Only
+    # suppress an independent, trailing ", invoice ref. N" metadata field.
+    return bool(
+        _KBLI_CODE.search(clause)
+        and re.search(r",\s*(?:invoice|receipt|fattura|faktur|ricevuta)\s+$", clause, re.I)
+        and re.match(r"(?:ref(?:erence)?|riferimento|referensi)", marker[0], re.I)
+        and re.fullmatch(r"\s*[.]?\s*", suffix)
+    )
 
 
 def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
@@ -436,7 +427,7 @@ def _kbli_codes(text: str, *, historical: bool = False) -> list[str]:
             or _UNRELATED_SUFFIX.match(suffix)
             or _DOCUMENT_NUMBER.search(prefix)
             or _in_address_field(prefix, suffix)
-            or _billing_reference(text[max(0, m.start() - 128) : m.start()])
+            or _billing_reference(text[max(0, m.start() - 128) : m.start()], suffix)
         ):
             labelled_end = None
             continue
