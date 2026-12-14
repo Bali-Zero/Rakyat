@@ -45,6 +45,7 @@ function qs(
 
 // Capabilities — the server's own answer; no allowlist lives in the browser.
 export interface HrCapabilities {
+  impact_view?: boolean;
   hr_admin: boolean;
   accounting_admin: boolean;
   has_employee_record: boolean;
