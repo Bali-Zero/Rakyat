@@ -286,7 +286,7 @@ const crime =
 // A page about a nominee deal that tells the reader to act before the checks come:
 // the prediction and the word «nominee» can stand on different lines of a section.
 const checksAreComing =
-  /\bbefore (?:the )?(?:enforcement|checks?|inspections?|crackdowns?)[^.\n]{0,40}\b(?:escalat|reach|intensif|arriv|com(?:e|es|ing)\b|catch)|\bincreasingly (?:being )?(?:targeted|scrutini[sz]ed|audited|investigated)|sebelum (?:operasi )?(?:penegakan|pemeriksaan)[^.\n]{0,40}(?:diperparah|menjangkau|mencapai|meningkat|diperketat|datang)|semakin (?:sering )?(?:ditargetkan|diincar|diperiksa)|prima che (?:i controlli|l['’]applicazione)[^.\n]{0,40}(?:raggiung|intensific|arriv|inaspr)|sempre più (?:spesso )?(?:presi di mira|controllat)|avant que (?:l['’]application|les contrôles)[^.\n]{0,40}(?:attei|intensif|arriv|renforc)|de plus en plus (?:souvent )?(?:ciblé|contrôlé|visé)|(?:до|прежде чем|раньше,? чем) (?:эскалации|усилени\p{L}*|принудительн\p{L}*|проверк\p{L}*)|вс[её] чаще (?:становятся|попадают|проверя)/iu;
+  /\bbefore (?:the )?(?:enforcement|checks?|inspections?|crackdowns?)[^.\n]{0,40}\b(?:escalat|reach|intensif|arriv|com(?:e|es|ing)\b|catch|begin|start|find)|\b(?:do not|don['’]t|rather than|instead of) wait(?:ing)? for (?:an? |the )?(?:enforcement|regulatory trigger|inspection|audit)|(?:jangan|daripada) menunggu (?:tindakan |pemicu )?(?:penegakan|pemeriksaan|regulasi)|non aspettare (?:che )?(?:i controlli|un trigger)|plutôt que d['’]attendre (?:un |une |l['’])?(?:événement d['’]application|contrôle)|не ждите (?:события )?(?:применения|проверк\p{L}*)|\bincreasingly (?:being )?(?:targeted|scrutini[sz]ed|audited|investigated)|sebelum (?:operasi )?(?:penegakan|pemeriksaan)[^.\n]{0,40}(?:diperparah|menjangkau|mencapai|meningkat|diperketat|datang)|semakin (?:sering )?(?:ditargetkan|diincar|diperiksa)|prima che (?:i controlli|l['’]applicazione)[^.\n]{0,40}(?:raggiung|intensific|arriv|inaspr)|sempre più (?:spesso )?(?:presi di mira|controllat)|avant que (?:l['’]application|les contrôles)[^.\n]{0,40}(?:attei|intensif|arriv|renforc)|de plus en plus (?:souvent )?(?:ciblé|contrôlé|visé)|(?:до|прежде чем|раньше,? чем) (?:эскалации|усилени\p{L}*|принудительн\p{L}*|проверк\p{L}*)|вс[её] чаще (?:становятся|попадают|проверя)/iu;
 const nomineeSectionsWithChecks = (raw: string) => {
   let line = 1;
   return raw.split(/^(?=#{1,6} )/mu).flatMap((section) => {
@@ -303,7 +303,7 @@ const nomineeSectionsWithChecks = (raw: string) => {
 };
 // «The article names no criminal penalty» is the correct sentence.
 const deniesCrime =
-  /\b(?:no|not|never|without)\b[^.\n]{0,40}\bcriminal|\b(?:tidak|tanpa|bukan)\b[^.\n]{0,50}\bpidana|\b(?:non|nessun\p{L}*|senza)\b[^.\n]{0,50}\bpenal|\b(?:aucune?|pas|sans|ni)\b[^.\n]{0,50}(?<!\p{L})pénal|(?<!\p{L})(?:не|нет|без)(?!\p{L})[^.\n]{0,50}уголовн/iu;
+  /\b(?:no|not|never|nothing|without)\b[^.\n]{0,40}\bcriminal|\b(?:tidak|tanpa|bukan)\b[^.\n]{0,50}\bpidana|\b(?:non|nessun\p{L}*|senza)\b[^.\n]{0,50}\bpenal|\b(?:aucune?|pas|sans|ni)\b[^.\n]{0,50}(?<!\p{L})pénal|(?<!\p{L})(?:не|нет|без)(?!\p{L})[^.\n]{0,50}уголовн/iu;
 const makesNomineeOwner = (text: string) =>
   nomineeOwner.some((rule) => rule.test(text));
 const makesNomineeCrime = (text: string) =>
@@ -1188,6 +1188,7 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "Illegal work exposes individuals to criminal liability. A nominee arrangement is not a way around it: it is void by law.",
     "The legal owner of the land is on the certificate.",
     "For a nominee share agreement, art. 33 names no criminal penalty: the agreement is void.",
+    "Article 33 says nothing of a criminal penalty for a nominee agreement.",
     "Per l'accordo con il prestanome la legge non prevede una sanzione penale: è nullo.",
   ])("spares: %s", (line) => {
     expect(makesNomineeOwner(line) || makesNomineeCrime(line)).toBe(false);
@@ -1197,6 +1198,11 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "**Your situation:**\n- You own a villa via nominee arrangement\n\n- Consider selling property before enforcement escalates",
     "If you're in a nominee structure, consider legitimate options before enforcement reaches your area.",
     "Nominee arrangements are increasingly being targeted.",
+    "If you hold a nominee arrangement, ask whether restructuring is advisable before enforcement actions begin.",
+    "Nominee arrangements: ask for a structured compliance audit before enforcement finds you.",
+    "If you hold property through a nominee structure, consult a notary. Do not wait for enforcement actions to begin.",
+    "Struktur nominee: konsultasikan dengan notaris. Jangan menunggu tindakan penegakan hukum dimulai.",
+    "Under a nominee arrangement, commission a review now rather than waiting for a regulatory trigger.",
     "Jika Anda menggunakan struktur nominee, bertindaklah sebelum penegakan diperparah.",
     "Struttura con prestanome: considera di vendere prima che i controlli raggiungano la tua zona.",
     "Structure de prête-nom : vendez avant que l'application ne s'intensifie.",
