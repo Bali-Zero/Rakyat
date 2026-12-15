@@ -19,10 +19,12 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
+from backend.app.routers.analytics import is_storable_json
+from backend.app.routers.lead_capture import _LeadRoute
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.lead_capture.attribution import claim_session
 
@@ -90,6 +92,13 @@ class TouchRequest(BaseModel):
     step_state: dict[str, Any] = Field(default_factory=dict)
     lead_profile: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("step_state", "lead_profile")
+    @classmethod
+    def _state_must_be_storable(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not is_storable_json(v):
+            raise ValueError("step_state/lead_profile must be JSON PostgreSQL can store")
+        return v
+
 
 def _ip_hash(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for") or ""
@@ -98,7 +107,6 @@ def _ip_hash(request: Request) -> str:
     return hashlib.sha256(ip.encode()).hexdigest()[:64] if ip else ""
 
 
-@router.post("/session/touch")
 async def touch_session(
     req: TouchRequest,
     request: Request,
@@ -152,6 +160,14 @@ async def touch_session(
             _ip_hash(request),
         )
     return {"ok": True}
+
+
+router.add_api_route(
+    "/session/touch",
+    touch_session,
+    methods=["POST"],
+    route_class_override=_LeadRoute,
+)
 
 
 class ConvertRequest(BaseModel):

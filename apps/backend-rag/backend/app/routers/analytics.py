@@ -23,11 +23,11 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.database import get_database_pool as get_database_pool_dep
+from backend.app.routers.lead_capture import _contains_nul, _LeadRoute, _unstorable_text
 from backend.services.analytics.historical_analytics import (
     calculate_completion_rate,
     calculate_response_times,
@@ -213,6 +213,23 @@ def scrub_pii(value: Any) -> Any:
     return value
 
 
+def is_storable_json(value: Any) -> bool:
+    """False when PostgreSQL cannot store the value inside a jsonb text parameter.
+
+    Covers what ``json.dumps`` alone misses: NUL and lone UTF-16 surrogates in
+    keys or values (recursive, via the lead_capture helpers) make text/jsonb
+    parameters untranslatable, while NaN/Infinity serialize but fail the
+    server's jsonb parse. Shared with the funnel session route.
+    """
+    if _contains_nul(value):
+        return False
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return False
+    return True
+
+
 class FunnelEvent(BaseModel):
     session_id: str = Field(min_length=32, max_length=64)
     event: str
@@ -220,6 +237,20 @@ class FunnelEvent(BaseModel):
     # MYTHOS D3/D9 foundation: emitting hostname (window.location.hostname),
     # so denominators can be scoped to public hostnames (B2 reads this).
     hostname: str | None = Field(default=None, max_length=253)
+
+    @field_validator("payload")
+    @classmethod
+    def _payload_must_be_storable(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not is_storable_json(v):
+            raise ValueError("payload must be JSON PostgreSQL can store")
+        return v
+
+    @field_validator("hostname")
+    @classmethod
+    def _hostname_must_be_storable(cls, v: str | None) -> str | None:
+        if v is not None and _unstorable_text(v):
+            raise ValueError("hostname must not contain NUL or unpaired surrogate characters")
+        return v
 
 
 # The funnel events are small: every producer (packages/core/analytics, apps/mouth/src/lib/analytics.ts)
@@ -229,12 +260,15 @@ class FunnelEvent(BaseModel):
 MAX_FUNNEL_EVENT_BODY_BYTES = 4096
 
 
-class _BoundedBodyRoute(APIRoute):
+class _BoundedBodyRoute(_LeadRoute):
     """A route that refuses a body above MAX_FUNNEL_EVENT_BODY_BYTES with 413.
 
     The check runs before FastAPI parses and validates the body, so an oversized body gets 413
     whatever it holds, and a validation error never carries a large value back to the caller.
     FastAPI reads the cached bytes afterwards, and the documented body schema is unchanged.
+
+    Validation refusals are answered without echoing the input (the _LeadRoute behaviour):
+    the rejected payload can hold NaN or lone surrogates, which JSONResponse cannot render.
     """
 
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
