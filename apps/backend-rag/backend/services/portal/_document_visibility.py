@@ -78,12 +78,19 @@ def practice_visible_clause(alias: str = "", table: str = "documents") -> str:
     )
 
 
+# How the subject of every automatic status message starts. The writer
+# (`portal_notification_service.py`) builds it from here, so reader and writer cannot drift.
+STATUS_SUBJECT = "Status update: "
+
+
 def message_visible_clause(alias: str = "") -> str:
     """Return the SQL predicate for "this portal message may be shown to the client".
 
-    An automatic message (``is_system_generated`` true) about a practice hidden from the client
-    is not shown: it would name a practice the client must not see. A message a person wrote
-    stays visible whatever its practice; NULL in ``is_system_generated`` counts as a person's.
+    An automatic message about a practice hidden from the client is not shown: it would name a
+    practice the client must not see. It is automatic when ``is_system_generated`` is true or when
+    its subject is a status message's: until 2026-09-24 those were written without the mark. A
+    message a person wrote stays visible whatever its practice; NULL in the mark, with any other
+    subject, counts as a person's.
     What such a message says of its practice is withheld where it is selected, in
     ``_mixins/messaging.py``.
 
@@ -92,9 +99,15 @@ def message_visible_clause(alias: str = "") -> str:
     """
     prefix = f"{alias}." if alias else ""
     return (
-        f"(NOT COALESCE({prefix}is_system_generated, FALSE)"
+        f"(NOT (COALESCE({prefix}is_system_generated, FALSE)"
+        f" OR COALESCE({prefix}subject, '') LIKE '{STATUS_SUBJECT}%')"
         f" OR {practice_visible_clause(alias, 'portal_messages')})"
     )
 
 
-__all__ = ["document_visibility_clause", "message_visible_clause", "practice_visible_clause"]
+__all__ = [
+    "STATUS_SUBJECT",
+    "document_visibility_clause",
+    "message_visible_clause",
+    "practice_visible_clause",
+]

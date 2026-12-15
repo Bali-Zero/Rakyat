@@ -261,24 +261,36 @@ async def test_the_required_documents_list_leaves_out_a_hidden_practice(db_tx) -
 
 # the practice a message is about (1 hidden, 2 visible, 3 NULL, none, 99 no such practice)
 MESSAGE_PRACTICES = (1, 2, 3, None, 99)
-# how a message was written: an automatic one, a person's, a person's with NULL in the mark
-KINDS = {"auto": "true", "person": "false", "unmarked": "NULL"}
-HIDDEN_AUTOMATIC = 1  # id of the one message the client must not see
+# how a message was written, as (mark, subject): an automatic one, a status message from before the
+# mark existed, a person's, a person's with NULL in the mark or with no subject
+KINDS = {
+    "auto": ("true", "Zz subject"),
+    "old_status": ("false", "Status update: Zz Visa"),
+    "person": ("false", "Zz subject"),
+    "unmarked": ("NULL", "Zz subject"),
+    "no_subject": ("NULL", None),
+}
+AUTOMATIC = ("auto", "old_status")
+
+
+def _left_out(ids: dict[tuple, int]) -> set[int]:
+    return {ids[(HIDDEN, kind)] for kind in AUTOMATIC}
 
 
 async def _messages(db_tx) -> dict[tuple, int]:
-    """Fifteen unread team messages, one per (practice, kind); id = 10 * index + kind index."""
+    """One unread team message per (practice, kind); id = 10 * index + kind index."""
     ids: dict[tuple, int] = {}
     for i, practice in enumerate(MESSAGE_PRACTICES, start=1):
-        for j, (kind, mark) in enumerate(KINDS.items(), start=1):
+        for j, (kind, (mark, subject)) in enumerate(KINDS.items(), start=1):
             ids[(practice, kind)] = 10 * i + j
             await db_tx.execute(
                 "INSERT INTO portal_messages (id, client_id, direction, subject, content,"
                 " created_at, practice_id, is_system_generated, sent_by) VALUES"
-                f" ($1, 910001, 'team_to_client', 'Zz subject', 'Zz content', now(), $2, {mark},"
+                f" ($1, 910001, 'team_to_client', $3, 'Zz content', now(), $2, {mark},"
                 " 'team@example.test')",
                 ids[(practice, kind)],
                 practice,
+                subject,
             )
     return ids
 
@@ -292,8 +304,8 @@ async def test_the_message_list_leaves_out_an_automatic_message_about_a_hidden_p
 
     thread = await service.get_messages(CLIENT, current_user=USER)
 
-    assert {m["id"] for m in thread["messages"]} == set(ids.values()) - {ids[(HIDDEN, "auto")]}
-    assert thread["total"] == len(ids) - 1
+    assert {m["id"] for m in thread["messages"]} == set(ids.values()) - _left_out(ids)
+    assert thread["total"] == len(ids) - len(AUTOMATIC)
 
 
 @pytest.mark.asyncio
@@ -324,7 +336,7 @@ async def test_a_message_a_person_wrote_on_a_hidden_practice_stays_without_its_n
     names = {m["id"]: m["practice_name"] for m in thread["messages"]}
     linked = {m["id"]: m["practice_id"] for m in thread["messages"]}
 
-    for kind in ("person", "unmarked"):
+    for kind in ("person", "unmarked", "no_subject"):
         assert names[ids[(HIDDEN, kind)]] is None and linked[ids[(HIDDEN, kind)]] is None
     for practice in (VISIBLE, UNSET):
         for kind in KINDS:
@@ -343,7 +355,7 @@ async def test_the_unread_count_of_the_thread_leaves_out_the_hidden_automatic_me
 
     thread = await service.get_messages(CLIENT, current_user=USER)
 
-    assert thread["unread_count"] == len(ids) - 1
+    assert thread["unread_count"] == len(ids) - len(AUTOMATIC)
 
 
 @pytest.mark.asyncio
@@ -354,7 +366,7 @@ async def test_the_dashboard_unread_count_leaves_out_the_hidden_automatic_messag
     ids = await _messages(db_tx)
 
     assert (await service.get_dashboard(CLIENT, current_user=USER))["messages"] == {
-        "unread": len(ids) - 1
+        "unread": len(ids) - len(AUTOMATIC)
     }
 
 
@@ -366,7 +378,7 @@ async def test_the_dashboard_router_unread_count_leaves_out_the_hidden_automatic
     await db_tx.execute(_practices(1))
     ids = await _messages(db_tx)
 
-    assert await _fetch_unread_count(db_tx, CLIENT) == len(ids) - 1
+    assert await _fetch_unread_count(db_tx, CLIENT) == len(ids) - len(AUTOMATIC)
 
 
 @pytest.mark.asyncio
@@ -377,7 +389,7 @@ async def test_the_activity_feed_leaves_out_the_hidden_automatic_message(service
     entries = (await service.get_timeline(CLIENT, limit=300, current_user=USER))["entries"]
     feed = {e["id"] for e in entries if e["id"].startswith("msg-")}
 
-    assert feed == {f"msg-{i}" for i in set(ids.values()) - {ids[(HIDDEN, "auto")]}}
+    assert feed == {f"msg-{i}" for i in set(ids.values()) - _left_out(ids)}
 
 
 # ---- a message the client sends keeps its link to the client's own practice only -----------------

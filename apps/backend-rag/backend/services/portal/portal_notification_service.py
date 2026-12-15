@@ -15,6 +15,7 @@ import asyncpg
 
 from backend.app.utils.logging_utils import get_logger
 from backend.services.notifications.email_audit import notify_email_failure_critical
+from backend.services.portal._document_visibility import STATUS_SUBJECT
 
 logger = get_logger(__name__)
 
@@ -168,7 +169,7 @@ class PortalNotificationService:
         return await self._insert_message(
             client_id=client_id,
             practice_id=practice_id,
-            subject=f"Status update: {practice_type}",
+            subject=f"{STATUS_SUBJECT}{practice_type}",
             content=f"Your {practice_type} status has been updated to {status_display}.",
             sent_by=sent_by,
         )
