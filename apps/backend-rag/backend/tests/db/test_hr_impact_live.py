@@ -2860,6 +2860,34 @@ async def test_timing_origin_prevents_test_traffic_from_earning(live_db, monkeyp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("when", [STAMP, PRE])
+async def test_timing_origin_conflicting_id_invalidates_review(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        await timing(db, PRE, 300)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE
+        owner(user)
+        await timing(db, CLOSE, 200)
+        await post(http, decision(await read(http), "verify", "speed"))
+        verified = await read(http)
+        assert verified["amount"] == 35 and verified["can_sign"]
+        # Collision inside the current window or across the two periods.
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, execution_time_ms, $1, false
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            when,
+            STAMP,
+        )
+        changed = await read(http)
+        row = item(changed, "speed")
+        assert row["reading"]["status"] == "incomplete" and row["values"] is None
+        assert row["state"] == "changed" and changed["amount"] is None
+        await post(http, decision(verified, "sign"), 409)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [STAMP, PRE])
 async def test_timing_origin_missing_in_either_period_withholds_review(live_db, monkeypatch, when):
     db = live_db
     async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
@@ -2907,6 +2935,73 @@ async def test_timing_origin_only_matching_production_can_refresh_quiet_period(
         assert item(await read(http), "speed")["reading"]["status"] == "stale"
         await timing(db, CLOSE, 400)
         assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", [False, None, True])
+async def test_timing_origin_ambiguous_heartbeat_cannot_refresh(live_db, monkeypatch, origin):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        await timing(db, CLOSE, 200)
+        assert (await read(http))["provisional"] == 35
+        # Contradictory origin or value on the only later run.
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, 201, timestamp, $1
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            origin,
+            CLOSE,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 300)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [PRE, STAMP])
+async def test_timing_origin_replayed_id_cannot_refresh(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, execution_time_ms, $1, true
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            CLOSE,
+            when,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 250)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+async def test_timing_deterministic_limit_preserves_owner_rejection(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        owner(user)
+        clock[0] = CLOSE
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT i::text, 'journey','server',3,i,CASE WHEN i%2=0 THEN $1::timestamptz ELSE $2::timestamptz END, true
+               FROM generate_series(1,10050) i""",
+            PRE,
+            STAMP,
+        )
+        first = await read(http)
+        assert item(first, "speed")["reading"]["status"] == "incomplete"
+        assert first["provisional"] is None
+        await db.execute("SET enable_hashagg = off")
+        await post(http, decision(first, "reject", "speed"))
+        await db.execute("RESET enable_hashagg")
+        reviewed = await read(http)
+        assert item(reviewed, "speed")["state"] == "rejected" and reviewed["can_sign"]
+        await post(http, decision(reviewed, "sign"))
 
 
 @pytest.mark.asyncio

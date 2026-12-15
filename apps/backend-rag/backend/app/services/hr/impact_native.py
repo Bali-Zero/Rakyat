@@ -47,6 +47,7 @@ _ROLLUP = """
     SELECT is_new,unit,min(value) AS value, max(seen) AS seen,
            count(value)=count(*) AND min(value)=max(value) {condition} AS consistent
       FROM sample GROUP BY is_new,unit
+      ORDER BY is_new,unit
       LIMIT 10001
 )
 SELECT is_new, count(*) AS total, count(*) FILTER (WHERE consistent) AS valid,
@@ -59,17 +60,20 @@ SELECT is_new, count(*) AS total, count(*) FILTER (WHERE consistent) AS valid,
 _RATES = _ROLLUP.format(condition="", aggregate="sum(value)")
 
 
-# Keep unknown origins as coverage gaps in either sample. Only a known
-# nonproduction run can be dropped without changing the comparison.
+# Decide origin across both periods before excluding known test IDs. A mixed
+# ID keeps its invalid row, so neither a collision nor a replay can earn credit.
 _SPEED = (
     _WINDOWS
     + """
- SELECT is_new,workflow_id::text AS unit, a.timestamp AS seen,
-        CASE WHEN served_in_production AND execution_time_ms > 0
-                  AND nullif(trim(workflow_id::text),'') IS NOT NULL
-             THEN execution_time_ms END AS value
- FROM win JOIN workflow_analytics a ON a.timestamp>=lo AND a.timestamp<hi
- WHERE workflow_type=$5 AND source=$6 AND steps_count=$7 AND served_in_production IS NOT FALSE
+ SELECT is_new,unit,seen,value FROM (
+     SELECT is_new,workflow_id::text AS unit, a.timestamp AS seen,
+            CASE WHEN served_in_production AND execution_time_ms > 0
+                      AND nullif(trim(workflow_id::text),'') IS NOT NULL
+                 THEN execution_time_ms END AS value,
+            bool_or(served_in_production IS NOT FALSE) OVER (PARTITION BY workflow_id) AS keep
+     FROM win JOIN workflow_analytics a ON a.timestamp>=lo AND a.timestamp<hi
+     WHERE workflow_type=$5 AND source=$6 AND steps_count=$7
+ ) matches WHERE keep
 """
     + _ROLLUP.format(
         condition="AND min(seen)=max(seen) AND count(*) OVER (PARTITION BY unit)=1",
@@ -153,15 +157,26 @@ async def coverage(
     if key == "speed" and w.end - sample.latest > timedelta(hours=c.max_age_hours):
         # Unlike operational registers, a timing producer can have stopped reporting.
         if not await conn.fetchval(
-            "SELECT EXISTS (SELECT FROM workflow_analytics WHERE source=$1 "
-            "AND timestamp>=$2 AND timestamp<=$3 AND execution_time_ms>0 "
-            "AND workflow_type=$4 AND steps_count=$5 AND served_in_production "
-            "AND nullif(trim(workflow_id::text),'') IS NOT NULL)",
+            """
+            SELECT EXISTS (
+                SELECT FROM workflow_analytics
+                WHERE source=$1 AND workflow_type=$2 AND steps_count=$3
+                  AND ((timestamp >= $4 AND timestamp < $5) OR (timestamp >= $6 AND timestamp <= $8))
+                  AND nullif(trim(workflow_id::text),'') IS NOT NULL
+                GROUP BY workflow_id
+                HAVING min(timestamp) >= $7 AND min(timestamp) = max(timestamp)
+                   AND bool_and(served_in_production IS TRUE AND coalesce(execution_time_ms > 0, false))
+                   AND min(execution_time_ms) = max(execution_time_ms)
+            )
+            """,
             c.engine,
-            w.end,
-            w.now,
             c.workflow,
             c.steps,
+            w.baseline,
+            w.before_end,
+            w.start,
+            w.end,
+            w.now,
             timeout=TIMEOUT,
         ):
             return
