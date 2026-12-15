@@ -3,12 +3,11 @@ Unit tests for backend/app/routers/crm_enhanced_documents.py
 Covers: get_client_documents, create_document, create_documents_bulk,
 update_document, archive_document, get_document_categories,
 get_client_ocr_status, extract_visa_data, upload_document_base64,
-delete_document, _parse_date_or_none.
+delete_document.
 Direct function calls with mocked dependencies; the only TestClient is
 extract_visa_data's, because its body contract is FastAPI request validation.
 """
 
-from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -17,6 +16,14 @@ from fastapi import HTTPException
 # ============================================================
 # FIXTURES
 # ============================================================
+
+
+@pytest.fixture(autouse=True)
+def _physical_drive_roots(monkeypatch):
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "gdrive_individuals_folder_id", "individuals")
+    monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
 
 
 class _Tx:
@@ -64,37 +71,8 @@ def mock_current_user():
 
 
 # ============================================================
-# _parse_date_or_none helper
+# request-model date validation
 # ============================================================
-
-
-@pytest.fixture(autouse=True)
-def _physical_drive_roots(monkeypatch):
-    from backend.app.core.config import settings
-
-    monkeypatch.setattr(settings, "gdrive_individuals_folder_id", "individuals")
-    monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
-
-
-def test_parse_date_or_none_valid():
-    from backend.app.routers.crm_enhanced_documents import _parse_date_or_none
-
-    result = _parse_date_or_none("2026-06-15")
-    assert result == date(2026, 6, 15)
-
-
-def test_parse_date_or_none_empty():
-    from backend.app.routers.crm_enhanced_documents import _parse_date_or_none
-
-    assert _parse_date_or_none(None) is None
-    assert _parse_date_or_none("") is None
-
-
-def test_parse_date_or_none_invalid():
-    from backend.app.routers.crm_enhanced_documents import _parse_date_or_none
-
-    assert _parse_date_or_none("not-a-date") is None
-    assert _parse_date_or_none("2026/06/15") is None
 
 
 @pytest.mark.parametrize("invalid", ["0001-01-01", "9999-12-31"])

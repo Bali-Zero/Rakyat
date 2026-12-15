@@ -2,7 +2,8 @@
 
 An explicit ``expiry_date=None`` or ``expiry_date=""`` writes ``expiry_date = NULL``
 (and counts as a field to update), while a malformed string or one refused by
-``validate_client_document_date`` stays ignored so it can never wipe a valid date.
+``validate_client_document_date`` is refused with 422 (be-crm-h43, owner Q26
+2026-12-15) so it can never be stored as no-expiry or silently ignored.
 Direct handler calls with mocked pool; invented values only.
 """
 
@@ -81,35 +82,38 @@ async def test_explicit_empty_expiry_with_another_field_keeps_parameter_order(mo
 
 
 @pytest.mark.asyncio
-async def test_malformed_expiry_alone_still_answers_400(mock_db_pool):
+async def test_malformed_expiry_alone_is_refused_422(mock_db_pool):
     with pytest.raises(HTTPException) as exc_info:
         await _patch(mock_db_pool, DocumentUpdate(expiry_date="31/12/2027"))
 
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "No fields to update"
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail["code"] == "invalid_expiry_date"
+    assert "31/12/2027" not in str(exc_info.value.detail)
     mock_db_pool.conn.execute.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_malformed_expiry_with_another_field_is_ignored_not_cleared(mock_db_pool):
-    result = await _patch(mock_db_pool, DocumentUpdate(expiry_date="31/12/2027", notes="zz kept"))
+async def test_malformed_expiry_with_another_field_is_refused_422(mock_db_pool):
+    with pytest.raises(HTTPException) as exc_info:
+        await _patch(mock_db_pool, DocumentUpdate(expiry_date="31/12/2027", notes="zz kept"))
 
-    assert result == {"success": True}
-    assert _updated_set(mock_db_pool.conn) == {"notes": "zz kept"}
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail["code"] == "invalid_expiry_date"
+    mock_db_pool.conn.execute.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_expiry_refused_by_validate_client_document_date_is_ignored_not_cleared(
-    mock_db_pool,
-):
+async def test_expiry_refused_by_validate_client_document_date_is_422(mock_db_pool):
     mock_data = MagicMock()
     mock_data.model_dump.return_value = {"expiry_date": "0001-01-01", "notes": "zz kept"}
     mock_data.file_id = None
 
-    result = await _patch(mock_db_pool, mock_data)
+    with pytest.raises(HTTPException) as exc_info:
+        await _patch(mock_db_pool, mock_data)
 
-    assert result == {"success": True}
-    assert _updated_set(mock_db_pool.conn) == {"notes": "zz kept"}
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail["code"] == "invalid_expiry_date"
+    mock_db_pool.conn.execute.assert_not_called()
 
 
 @pytest.mark.asyncio
