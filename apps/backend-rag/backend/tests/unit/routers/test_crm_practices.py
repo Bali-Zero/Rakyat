@@ -783,7 +783,7 @@ class TestGetPractice:
             result = await get_practice(
                 request=MagicMock(), practice_id=1, db_pool=mock_db_pool, current_user=admin_user
             )
-        stages.assert_awaited_once_with(mock_db_conn, record["client_id"], [1])
+        stages.assert_awaited_once_with(mock_db_conn, record["client_id"], [1], staff=True)
         assert result["voa_stage"] == "refunded"
         assert result["payment_status"] == "paid" and result["status"] == record["status"]
 

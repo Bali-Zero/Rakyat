@@ -1,15 +1,21 @@
+import { closedVoaStage } from "@/lib/voa-stage";
 import type { PortalMatter } from "@/lib/api/portal/portal.types";
 
 /** A practice is active unless it is finished or called off. */
 const INACTIVE_STATUSES = new Set(["completed", "cancelled"]);
 
-export function isActiveMatter(matter: Pick<PortalMatter, "status">): boolean {
-  return !INACTIVE_STATUSES.has((matter.status ?? "").trim().toLowerCase());
+export function isActiveMatter(
+  matter: Pick<PortalMatter, "status" | "voa_stage">,
+): boolean {
+  return (
+    !closedVoaStage(matter.voa_stage) &&
+    !INACTIVE_STATUSES.has((matter.status ?? "").trim().toLowerCase())
+  );
 }
 
-export function activeMatters<T extends Pick<PortalMatter, "status">>(
-  matters: readonly T[],
-): T[] {
+export function activeMatters<
+  T extends Pick<PortalMatter, "status" | "voa_stage">,
+>(matters: readonly T[]): T[] {
   return matters.filter(isActiveMatter);
 }
 

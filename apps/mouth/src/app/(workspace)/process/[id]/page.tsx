@@ -1056,10 +1056,13 @@ function StaffProcessDetail({
           className="mb-4 rounded-xl border border-[var(--bz-border)] px-4 py-3 text-sm"
         >
           <strong>
-            Visa on Arrival · {VOA_STAGE_LABEL[practice.voa_stage]}
+            Visa on Arrival ·{" "}
+            {practice.voa_stage === "blocked"
+              ? "On hold"
+              : VOA_STAGE_LABEL[practice.voa_stage]}
           </strong>
           {practice.voa_stage === "refunded" &&
-            practice.payment_status !== "refunded" && (
+            practice.payment_status === "paid" && (
               <p>
                 The order was refunded. Reconcile the CRM payment record before
                 taking further action.

@@ -28,6 +28,7 @@ export const STATUS_TO_BATON: Record<string, Baton> = {
   payment_pending: "your_turn",
   waiting_payment: "your_turn",
   waiting_documents: "your_turn",
+  voa_blocked: "your_turn",
   quotation_sent: "your_turn", // client must review/accept the quote
   sending_invoice: "your_turn", // invoice is on the client to settle
   rejected: "your_turn", // a document was rejected → client must re-supply

@@ -122,3 +122,7 @@ describe("PracticeBaton — rendering", () => {
     expect(container.querySelector('[data-baton="done"]')).toBeTruthy();
   });
 });
+
+it("marks a VOA hold actionable even when no file slot was requested", () => {
+  expect(statusToBaton("voa_blocked")).toBe("your_turn");
+});

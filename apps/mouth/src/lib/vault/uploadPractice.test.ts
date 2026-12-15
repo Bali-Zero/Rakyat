@@ -53,3 +53,20 @@ describe("uploadPractice", () => {
     expect(uploadNeedsPractice([], null)).toBe(false);
   });
 });
+
+it("does not target closed VOA matters even before the CRM workflow is closed", () => {
+  const rows = (["delivered", "rejected", "refunded"] as const).map(
+    (voa_stage, i) => ({
+      id: i + 1,
+      status: "on_process",
+      voa_stage,
+    }),
+  );
+  expect(activeMatters(rows)).toEqual([]);
+  expect(
+    activeMatters([
+      ...rows,
+      { id: 7, status: "waiting_documents", voa_stage: "blocked" as const },
+    ]).map((x) => x.id),
+  ).toEqual([7]);
+});

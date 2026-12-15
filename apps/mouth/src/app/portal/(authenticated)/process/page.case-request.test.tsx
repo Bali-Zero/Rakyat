@@ -261,3 +261,29 @@ describe("Visa on Arrival case progress", () => {
     },
   );
 });
+
+it("does not offer replacement or alternative uploads for a closed decision", async () => {
+  mockGetProfile.mockResolvedValue({ id: 7, fullName: "Example" });
+  mockListMatters.mockResolvedValue({
+    matters: [
+      {
+        id: 603,
+        title: "Visa on Arrival",
+        status: "waiting_documents",
+        voa_stage: "refunded",
+      },
+    ],
+  });
+  mockGetMyRequiredDocuments.mockResolvedValue([
+    { ...asked, on_file: { from_service: "Other service" } },
+    { ...seeded, comes_from: { service: "Another matter", is_client: true } },
+  ]);
+  const { default: Page } = await import("./page");
+  render(<Page />);
+  await screen.findAllByText("Payment refunded");
+  expect(
+    screen.queryByRole("button", {
+      name: /send a newer one|send it yourself|^upload/i,
+    }),
+  ).toBeNull();
+});

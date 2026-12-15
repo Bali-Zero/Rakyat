@@ -7,7 +7,8 @@ import pytest
 
 from backend.app.core.database import init_asyncpg_connection
 from backend.app.routers import portal_matters
-from backend.services.garuda_ops.adapters_pg import PostgresCrmWriter
+from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA, PostgresCrmWriter
+from backend.services.garuda_portal.case_progress import accepts_client_file, stages_for_cases
 from backend.services.garuda_portal.staff_transitions import apply_transition
 from backend.tests.services.garuda_ops.test_adapters_pg import (
     PRACTICE_TYPE,
@@ -43,11 +44,13 @@ async def test_my_and_crm_follow_the_paid_case_through_its_decision(pool, decisi
         assert matter["type"] == "visa"
         assert "source_idempotency_key" not in matter and "private_staff_note" not in matter
         assert "order_id" not in matter and "Internal fixture" not in str(matter)
-        from backend.services.garuda_portal.case_progress import stages_for_cases
 
         async with pool.acquire() as conn:
             assert await stages_for_cases(conn, client, [crm]) == {crm: expected}
             assert not await stages_for_cases(conn, client + 1, [crm])
+            assert await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA) == (
+                expected not in {"delivered", "rejected", "refunded"}
+            )
 
     async def move(step, **fields):
         async with pool.acquire() as conn, conn.transaction():
@@ -90,6 +93,26 @@ async def test_my_and_crm_follow_the_paid_case_through_its_decision(pool, decisi
     assert tuple(
         await pool.fetchrow("SELECT status,payment_status FROM practices WHERE id=$1", crm)
     ) == ("on_process", "paid")
+
+    async with pool.acquire() as conn:
+        # A service change updates the foreign key, not the denormalized label.
+        original_id = await conn.fetchval("SELECT practice_type_id FROM practices WHERE id=$1", crm)
+        extension_id = await conn.fetchval("SELECT id FROM practice_types WHERE code='ext_b1_voa'")
+        assert extension_id and extension_id != original_id
+        await conn.execute(
+            "UPDATE practices SET practice_type_id=$2 WHERE id=$1", crm, extension_id
+        )
+        assert not await stages_for_cases(conn, client, [crm])
+        await conn.execute(
+            "UPDATE practices SET practice_type_id=$2,client_visible=false WHERE id=$1",
+            crm,
+            original_id,
+        )
+        assert not await stages_for_cases(conn, client, [crm])
+        stage = "delivered" if decision == "approved" else "refunded"
+        assert await stages_for_cases(conn, client, [crm], staff=True) == {crm: stage}
+        await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", crm)
+
     await pool.execute("UPDATE clients SET email='changed@example.invalid' WHERE id=$1", client)
     changed = await portal_matters.list_matters(client={"client_id": client}, pool=pool)
     assert "voa_stage" not in changed["matters"][0]

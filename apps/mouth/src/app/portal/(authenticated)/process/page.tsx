@@ -123,7 +123,11 @@ const PROCESS_STATUS_CONFIG: Record<string, { label: string; fg: string }> = {
       {
         label,
         fg:
-          stage === "delivered" ? "var(--state-success)" : "var(--state-info)",
+          stage === "blocked"
+            ? "var(--state-warning)"
+            : stage === "delivered"
+              ? "var(--state-success)"
+              : "var(--state-info)",
       },
     ]),
   ),
@@ -690,7 +694,8 @@ function ProcessCard({
                   }
                   statusLabel={statusLabel}
                   nextActionLabel={
-                    baton === "your_turn"
+                    baton === "your_turn" &&
+                    (firstPending || process.processStatus !== "voa_blocked")
                       ? firstPending
                         ? `Upload: ${firstPending.document_label}`
                         : "Review what's needed below"
@@ -905,7 +910,11 @@ export default function PortalProcessPage() {
             .map((m) => m.id),
         );
         setDocuments(
-          docs.filter((d) => !closed.has(d.practice_id) || !isAskedOfClient(d)),
+          docs.filter(
+            (d) =>
+              !closed.has(d.practice_id) ||
+              (d.status !== "pending" && d.status !== "rejected"),
+          ),
         );
       } catch (err) {
         if (showErrorToast) {
