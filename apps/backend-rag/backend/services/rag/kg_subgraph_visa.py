@@ -14,7 +14,6 @@ Reference: memory/langgraph-kg-evolution-plan.md (Phase 3)
 """
 
 import logging
-import re
 from typing import Any, TypedDict
 
 import asyncpg
@@ -144,15 +143,6 @@ _VISA_TYPE_TO_ENTITY_TYPE: dict[str, str] = {
 # Node 1: Identify Visa Type
 # ============================================================================
 
-# A KITAS for these reasons asks no work permit: family (E31), repatriation (E32), second home, retirement and
-# remote work (E33), investment (E28), study (E30). Official page of each code, read 2026-12-16.
-_NO_WORK_PERMIT = re.compile(
-    r"spouse|wife|husband|famil|child|parent|marri|istri|suami|keluarga|anak|moglie|marito|figli|coniuge"
-    r"|retire|pension|pensiun|lansia|invest|student|study|studen|studi|pelajar|mahasiswa|kuliah"
-    r"|second home|rumah kedua|seconda casa|nomad|remote|jarak jauh|remoto|repatria|\be(?:28|30|31|32|33)[a-z]?\b"
-)
-_WORK_PERMIT = re.compile(r"employ|\bjob\b|work (?:visa|permit|kitas)|working (?:visa|kitas)|karyawan|izin kerja|rptka|\be23\b")
-
 
 async def identify_visa_type_node(
     state: VisaState,
@@ -184,8 +174,7 @@ async def identify_visa_type_node(
     # Identify visa type from query keywords
     if "kitas" in query_lower:
         visa_type = "kitas"
-        no_permit = _NO_WORK_PERMIT.search(query_lower) and not _WORK_PERMIT.search(query_lower)
-        purpose = "stay" if no_permit else "work"
+        purpose = "work"
     elif "kitap" in query_lower:
         visa_type = "kitap"
         purpose = "retirement" if "retire" in query_lower else "permanent_stay"
@@ -537,12 +526,14 @@ _VISA_LABELS: dict[str, str] = {
 }
 
 
-def _official_steps(visa_type: str, needs_work_permit: bool) -> list[tuple[str, str]]:
+def _official_steps(visa_type: str) -> list[tuple[str, str]]:
     """(entity_id, text) of each step, as imigrasi.go.id states them (pages read 2026-12-16).
 
-    KITAS: the pages E23, E31A to E31J, E33E, E33F. KITAP: /id/saat-berada-di-indonesia. The manpower
-    side (RPTKA, its fees and its times) has no source here, so the text names only the permit that the
-    E23 page asks. No processing time: it differs from page to page.
+    KITAS: the pages E23, E28A, E30A, E30B, E31A to E31J, E33, E33E, E33F, E33G. KITAP and change of status:
+    /id/saat-berada-di-indonesia. The steps of a KITAS are the same for every question and say who each one is
+    for: the words of a question do not tell for sure whether the KITAS is for work ("KITAS for me and my wife").
+    The manpower side (RPTKA, its fees and its times) has no source here, so the text names only the permit that
+    the E23 page asks. No processing time: it differs from page to page.
     """
     if visa_type == "kitap":
         return [
@@ -557,25 +548,33 @@ def _official_steps(visa_type: str, needs_work_permit: bool) -> list[tuple[str, 
             ),
         ]
     if visa_type == "kitas":
-        steps = [
+        return [
+            (
+                "work_permit",
+                "Only for a KITAS to work for an employer (E23): the sponsor first gets the work permit from the "
+                "Ministry of Manpower. The pages of the family, investor, study, second home, retirement and "
+                "remote work visas do not ask for it",
+            ),
             (
                 "evisa_kitas",
-                "Apply for the visa online at evisa.imigrasi.go.id; the sponsor applies when the visa needs one",
+                "Apply for the visa online at evisa.imigrasi.go.id; the official page of the visa says whether "
+                "the sponsor applies or you do",
             ),
             ("kitas_entry", "Enter Indonesia within 90 days from the issue of the visa"),
             (
                 "kitas_issued",
-                "The KITAS and the re-entry permit are issued automatically when the immigration officer "
-                "lets you in: there is nothing to convert",
+                "The KITAS and the re-entry permit are issued automatically when the immigration officer lets you in",
+            ),
+            (
+                "kitas_from_visit",
+                "Already in Indonesia on a visit visa: for some activities (among them work, investment, family, "
+                "study and second home) the visit permit can be changed to a KITAS there, instead of a new visa. "
+                "Not directly from a visa on arrival or a visa-free entry",
             ),
         ]
-        if needs_work_permit:
-            steps.insert(0, ("work_permit", "The sponsor gets your work permit from the Ministry of Manpower"))
-        return steps
     if visa_type == "visa_on_arrival":
         return [("visa_on_arrival_entry", "Enter Indonesia with the visa on arrival")]
     return [(f"{visa_type}_entry", "Enter Indonesia with the visa you were given")]
-
 
 
 async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
@@ -593,11 +592,10 @@ async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     logger.info("📋 [Visa Subgraph] Synthesizing visa workflow...")
 
     visa_type = state.get("visa_type", "unknown")
-    requires_rptka = state.get("requires_rptka", False)
 
     steps = [
         {"step": number, "action": action, "entity_id": entity_id, "details": {}}
-        for number, (entity_id, action) in enumerate(_official_steps(visa_type, requires_rptka), 1)
+        for number, (entity_id, action) in enumerate(_official_steps(visa_type), 1)
     ]
 
     from dataclasses import asdict
