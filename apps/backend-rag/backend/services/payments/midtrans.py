@@ -514,6 +514,16 @@ class MidtransPaymentProvider:
                 provider_status="not_found",
                 unpaid_once_checkout_expired=True,
             )
+        if http_status != 200 or status is None:
+            # An outage, a throttle, a refused key or a body without a
+            # transaction_status says nothing about a charge. Answered as "not
+            # unpaid" it would open an OP-F08 late case with no charge id, which
+            # nothing can refund or close. Raise, as an unreachable API does:
+            # the sweep logs it and asks again on its next pass.
+            raise WebhookTransientError(
+                f"Status API HTTP {http_status} with transaction_status {status!r} "
+                f"for order {provider_session_id}"
+            )
         return ChargeConfirmation(
             confirmed_unpaid=status in _STATUSES_WITH_NO_ACCEPTED_CHARGE,
             provider_charge_id=str(charge_id) if charge_id else None,

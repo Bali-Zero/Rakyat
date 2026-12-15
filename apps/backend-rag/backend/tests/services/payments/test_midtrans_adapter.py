@@ -18,6 +18,7 @@ from backend.services.payments.midtrans import (
     ENABLED_PAYMENTS,
     MidtransFeeConfig,
     MidtransPaymentProvider,
+    WebhookTransientError,
 )
 from backend.services.payments.port import (
     NormalizedFailureEvent,
@@ -268,6 +269,27 @@ async def test_confirm_allow_list_only():
     result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
     assert result.confirmed_unpaid is False
     assert result.provider_status == "settlement"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http_status", "body"),
+    [
+        (500, {}),
+        (503, {"status_code": "503"}),
+        (429, {"status_code": "429"}),
+        (401, {"status_code": "401"}),
+        (502, {"transaction_status": "expire", "transaction_id": "txn_test_1"}),
+        (200, {}),
+        (200, {"status_code": "500", "transaction_id": "txn_test_1"}),
+    ],
+)
+async def test_an_answer_that_says_nothing_about_a_charge_is_never_a_confirmation(
+    http_status: int, body: dict[str, str]
+):
+    provider = _provider(lambda request: httpx.Response(http_status, json=body))
+    with pytest.raises(WebhookTransientError):
+        await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
 
 
 # -- refund -------------------------------------------------------------------
