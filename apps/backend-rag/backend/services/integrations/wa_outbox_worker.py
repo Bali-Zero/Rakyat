@@ -970,6 +970,7 @@ async def _process_claimed_row(
     persist_abstained = False
     persist_score: float | None = None
     persist_served_by: str | None = None
+    focus_kind: str | None = None
     package_ref: str | None = None
     if needs_generation:
         if thread["human_handling"]:
@@ -1128,6 +1129,7 @@ async def _process_claimed_row(
                 )
                 persist_score = leg.evidence_score
                 persist_served_by = leg.served_by
+                focus_kind = leg.focus_kind
                 package_ref = leg.package_ref
                 logger.info(
                     "wa_outbox: %s served outbox=%s", leg.served_by, outbox_id
@@ -1151,6 +1153,7 @@ async def _process_claimed_row(
             persist_abstained = False
             persist_score = None
             persist_served_by = None
+            focus_kind = None
             package_ref = None
         finally:
             heartbeat_task.cancel()
@@ -1602,7 +1605,8 @@ async def _process_claimed_row(
             SET status = 'done',
                 abstained_at = CASE WHEN $4::boolean THEN NOW() ELSE NULL END,
                 evidence_score = $5::numeric,
-                served_by = $6::text
+                served_by = $6::text,
+                focus_kind = $7::text, focus_epoch = $8::integer
             WHERE id = $1 AND claim_token = $2 AND status = $3
             RETURNING id
             """,
@@ -1612,6 +1616,8 @@ async def _process_claimed_row(
             persist_abstained,
             persist_score_bind,
             persist_served_by,
+            focus_kind,
+            thread["handling_version"] if focus_kind else None,
         )
         await conn.execute(
             """

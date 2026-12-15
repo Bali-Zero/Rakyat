@@ -118,10 +118,10 @@ import httpx
 
 from backend.app.core.config import settings
 from backend.services.communication import detect_language
-from backend.services.integrations import wa_broker
+from backend.services.integrations import wa_broker, wa_focus
 from backend.services.integrations.wa_agent import recognition, sender_style
 from backend.services.integrations.wa_completion_envelope import decode_completion
-from backend.services.integrations.wa_dialogue import resolve_turn
+from backend.services.integrations.wa_dialogue import prices_for_stage
 from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
     finalize_wa_answer,
@@ -517,6 +517,7 @@ class CodexLegResult:
     evidence_abstain_label: bool | None = None
     evidence_score: float | None = None
     package_ref: str | None = None
+    focus_kind: str | None = None
 
 
 # Deterministic scripted reply for a caption-less non-text attachment
@@ -999,11 +1000,18 @@ async def _attempt(
     if recognized:
         return CodexLegResult(text=recognized, served_by="scripted_identity")
 
-    clarification, question = resolve_turn(query, history)
-    if clarification:
-        return CodexLegResult(text=clarification, served_by="scripted_clarification")
-
     epoch = int(thread["handling_version"])
+    turn = await wa_focus.resolve(
+        pool, bound, thread_id=thread_id, outbox_id=outbox_id, claim_token=claim_token, epoch=epoch
+    )
+    if turn.clarification:
+        return CodexLegResult(
+            text=turn.clarification, served_by="scripted_clarification", focus_kind=turn.focus
+        )
+    question = turn.question
+    if turn.choice:
+        # Only the delivered menu and explicit choice belong in this quote.
+        history = history[-2:]
 
     try:
         client = await _get_rag_client()
@@ -1019,6 +1027,7 @@ async def _attempt(
                 "thread_epoch": epoch,
                 "dlp": True,
                 "conversation_style": style,
+                **({"confirmed_choice": turn.choice} if turn.choice else {}),
             },
             timeout=_BUILD_TIMEOUT,
         )
@@ -1060,6 +1069,17 @@ async def _attempt(
     # pre-offer, and falls off via the outer catch.
     parsed_wire = json.loads(wire)
     evidence_inputs = parsed_wire.get("evidence_inputs") or {}
+    if turn.choice:
+        # Also protects a rolling release with an older builder. A broad
+        # catalogue or missing match cannot be handed to the generator.
+        prices = parsed_wire.get("pricing_block")
+        if (
+            not prices
+            or prices_for_stage(question, history, prices, confirmed_choice=turn.choice) != prices
+        ):
+            return CodexLegResult(
+                text=wa_focus.unavailable(history), served_by="scripted_clarification"
+            )
 
     phone = str(thread["counterpart_phone"])
 
@@ -1548,6 +1568,11 @@ async def _attempt(
         return CodexLegResult(
             text=result.text,
             reason="completed",
+            focus_kind=(
+                turn.focus
+                if evidence_inputs.get("abstain") is False and result.human_reason is None
+                else None
+            ),
             evidence_abstain_label=bool(evidence_inputs.get("abstain")),
             evidence_score=_normalize_evidence_score(evidence_inputs.get("evidence_score")),
             package_ref=package_hash,

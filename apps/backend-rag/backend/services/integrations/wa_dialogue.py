@@ -918,6 +918,11 @@ _STAGE_PROMPTS = {
     "en": "Which investor KITAS total should I check? Reply “from Indonesia”, “from abroad” or “renewal”. To switch services, name the other service.",
     "id": "Total KITAS investor yang mana? Balas “dari Indonesia”, “dari luar Indonesia” atau “perpanjangan”. Untuk layanan lain, sebutkan nama layanannya.",
 }
+_FOCUS_PROMPTS = {
+    "it": "Quale totale vuoi verificare? Per il KITAS da investitore scrivi «dall’Indonesia», «dall’estero» o «rinnovo». Per quello di lavoro scrivi «KITAS lavoro».",
+    "en": "Which total should I check? For an investor KITAS, reply “from Indonesia”, “from abroad” or “renewal”. For a work permit, reply “work KITAS”.",
+    "id": "Mau cek total yang mana? Untuk KITAS investor, balas “dari Indonesia”, “dari luar Indonesia” atau “perpanjangan”. Untuk izin kerja, balas “KITAS kerja”.",
+}
 # Reply labels are not free-text classifiers. Only the advertised choices
 # and complete product names can generate these standalone questions.
 _STAGES = {
@@ -973,6 +978,36 @@ _PRODUCT_NAMES = {
 }
 
 
+def investor_request(query: str, question: str, history: list[dict[str, str]]) -> str | None:
+    """Record a resolved customer scenario before the model sees the question."""
+    scenario = _scenario(query)
+    if scenario and scenario[1] == "investment" and _after_documents(query, history) == question:
+        return {1: "investor_documents", 2: "investor_timing"}.get(_REQUESTS[question][1])
+    return None
+
+
+def focus_menu(history: list[dict[str, str]]) -> str | None:
+    pair = _pair(history)
+    if pair and (lang := _total_language(pair[0])) and pair[1] == _FOCUS_PROMPTS[lang]:
+        return lang
+    return None
+
+
+def stage_selection(query: str, lang: str) -> str | None:
+    key = _phrase(query).replace("’", "'")
+    return _STAGES[lang][key][0] if key in _STAGES[lang] else _PRODUCT_NAMES.get(key)
+
+
+def stage_label(history: list[dict[str, str]], selection: str) -> str:
+    """Display the matched catalogue product in the menu's language."""
+    lang = focus_menu(history)
+    if lang:
+        for choice, label in _STAGES[lang].values():
+            if selection == choice:
+                return label
+    return ""
+
+
 def _scripted_investor_turn(history: list[dict[str, str]]) -> bool:
     from backend.services.rag.agentic._reasoning_stubs import STUB_MESSAGES
 
@@ -1003,12 +1038,16 @@ _PRICE_ROWS = re.compile(
 
 
 def prices_for_stage(
-    query: str, history: list[dict[str, str]], block: dict[str, Any]
+    query: str,
+    history: list[dict[str, str]],
+    block: dict[str, Any],
+    *,
+    confirmed_choice: str | None = None,
 ) -> dict[str, Any] | None:
     """Independently recheck the exact prompt and lookup, never classify free text."""
-    lang = _stage_offer(history)
+    lang = focus_menu(history) if confirmed_choice else _stage_offer(history)
     if not lang:
-        return block
+        return None if confirmed_choice else block
     selection = next(
         (
             choice
@@ -1017,9 +1056,12 @@ def prices_for_stage(
         ),
         None,
     )
+    if confirmed_choice and confirmed_choice != selection:
+        return None
     if not selection:
         return block
-    rows = block["results"].get("kitas_permits")
+    groups = block.get("results")
+    rows = groups.get("kitas_permits") if isinstance(groups, dict) else None
     if not isinstance(rows, dict):
         return None
     product = "Working" if selection == "work" else "Investor"
@@ -1053,9 +1095,7 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
         return _QUOTE_PROMPTS[lang], query
     if lang := _stage_offer(history):
         key = _phrase(query).replace("’", "'")
-        selection = _PRODUCT_NAMES.get(key)
-        if key in _STAGES[lang]:
-            selection = _STAGES[lang][key][0]
+        selection = stage_selection(query, lang)
         if selection:
             return None, _STAGE_QUESTIONS[lang, selection]
         # Keep the existing full-product path, including explicit duration
