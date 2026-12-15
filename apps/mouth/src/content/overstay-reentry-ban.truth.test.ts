@@ -1,0 +1,374 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// Source of record (read 2026-12-14/15):
+// - Overstay fine: UU 6/2011 art. 78 (up to 60 days a "biaya beban" is paid, beyond
+//   60 days "Deportasi dan Penangkalan") and the PP 45/2024 PNBP annex, "Biaya Beban":
+//   "Melampaui Waktu Tidak Lebih dari 60 Hari ... per hari Rp 1.000.000". So the fine
+//   is IDR 1,000,000 per day for up to 60 days; beyond 60 days it is deportation and a
+//   re-entry ban. There is no "no cap", no "capped at 5 years' worth", no IDR 500M cap
+//   and no 180-day IDR 180M fine. (The IDR 500M / 5 years of art. 122 is the criminal
+//   penalty, a different claim.)
+// - Re-entry ban (penangkalan): UU 6/2011 art. 102(1) as amended by UU 63/2024 (in force
+//   17 October 2024): at most 10 years, extendable by at most 10 years; for life for a
+//   foreigner considered a threat to security and public order (art. 102(3)). The old
+//   "6 months renewable" is the 2011 text, and "1-5 years" or fixed tables of years by
+//   offence are not in any text.
+// ARTICLES_TEST_DIR lets a run point at a copy of the content (the RED check on the
+// pre-fix files); by default the real articles are scanned.
+const articles =
+  process.env.ARTICLES_TEST_DIR ??
+  path.join(process.cwd(), "src/content/articles");
+const locales = ["", ".id", ".it", ".fr", ".ru"];
+
+const slugs = [
+  "immigration/au-pair-visa-indonesia",
+  "immigration/balis-visa-crackdown-reaches-digital-nomads-as-australia-raises-alert",
+  "immigration/border-runs-indonesia-reality-check-2026",
+  "immigration/business-visit-vs-work-visa-indonesia-guide",
+  "immigration/e31b-spouse-dependent-kitas-guide",
+  "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation",
+  "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park",
+  "immigration/immigration-checks-documents-carry-indonesia",
+  "immigration/immigration-fines-penalties-complete",
+  "immigration/indonesia-immigration-blacklist-guide",
+  "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats",
+  "immigration/kitas-extension-renewal-guide",
+  "immigration/kitas-renewal-denied-common-reasons",
+  "immigration/kitas-side-business-freelance",
+  "immigration/multiple-kitas-indonesia",
+  "immigration/overstay-case-studies-resolution",
+  "immigration/visa-agent-vs-diy-indonesia",
+  "immigration/visa-overstay-penalties-indonesia-guide",
+  "immigration/wajib-lapor-reporting-obligations-guide",
+  "lifestyle/bali-sets-663m-tourist-target-while-raising-the-bar-for-entry",
+  "lifestyle/tougher-citizenship-rules-in-bali-what-tourists-and-expats-need-to-know",
+  "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation",
+];
+
+const yearsW = "(?:years?|yrs?|tahun|thn|anni|ans|лет|года|год)";
+const monthsW = "(?:months?|bulan|mesi|mois|месяц\\p{L}*)";
+const banEntity =
+  "(?:re-?entry|entry ban|\\bbando\\b|\\bban(?:ned|s)?\\b|blacklist|black-list|cekal|daftar hitam|larangan|penangkalan|divieto|lista nera|liste noire|interdiction|запрет|чёрн\\p{L}* списк)";
+// A fixed duration said as a rule: ranges of years, "minimum 5 years", six months.
+const wrongDuration =
+  "(?:\\b[1-9]\\s*(?:[-–]|to|à|a|hingga|sampai|до|по)\\s*(?:5|10)\\s*" +
+  yearsW +
+  "|\\b[0-9]+\\s*[-–]\\s*\\d+\\s*" +
+  yearsW +
+  "|\\bminimum (?:of )?\\d+ " +
+  yearsW +
+  "|\\b(?:six|6|enam|sei|шесть)\\s*" +
+  monthsW +
+  "|\\b[1-5][ -]?" +
+  yearsW +
+  "[ -]?(?:ban|blacklist|entry ban)|\\b(?:[1-5]|10)[ -]year (?:ban|entry ban|blacklist)|\\b(?:ban|banned|blacklist|blacklisted) (?:for )?(?:[1-5]|7) " +
+  yearsW +
+  ")";
+const prisonParen =
+  /\((?:[^)\n]*(?:prison|penjara|carcere|prison de|тюрем|jail)[^)\n]*)\)/giu;
+const prisonRange =
+  /(?:prison|penjara|carcere|imprisonment|тюремное заключение на)\s+(?:de\s+|di\s+|selama\s+)?(?:up to\s+|fino a\s+|hingga\s+)?\d+(?:\s*[-–]\s*\d+)?\s*\p{L}+/giu;
+const banWrong = new RegExp(
+  `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-9] ${yearsW}`,
+  "iu",
+);
+const sponsorLine = /(?:sponsor|parrain|sponsoriz|mensponsori|спонсир)/iu;
+const banLine = (line: string) =>
+  sponsorLine.test(line) ? "" : line.replace(prisonParen, "").replace(prisonRange, "");
+
+const overstayWord =
+  "(?:overstay|over-stay|dépassement de séjour|sconfinament|превышени\\p{L}* срок|просроч\\p{L}*)";
+const criminal =
+  /(?:prison|imprison|penjara|pidana|carcere|penale|pénal|тюрьм|лишени|уголов|criminal|art(?:icle|\.)? 122|pasal 122|company|perusahaan|azienda|entreprise|sponsor|working|bekerja|lavorare|travail)/iu;
+const capWrong = new RegExp(
+  [
+    "no (?:maximum |max )?cap\\b",
+    "without (?:a )?(?:maximum )?cap\\b",
+    "(?:fine|amende|multa|denda|штраф\\p{L}*) (?:does not|doesn't|n'est pas|non|tidak)[^\\n]{0,20}(?:cap|plafonn|tetto|batas|огранич)",
+    "capped at 5",
+    "plafonné[e]? à 5",
+    "tetto massimo pari a 5",
+    "dibatasi[^\\n]{0,10}5 tahun",
+    "IDR 180(?:,000,000|\\.000\\.000|M\\b| million| juta)",
+    "180 (?:million|juta|milioni|millions|млн)",
+    "(?:max(?:imum)?|maks(?:imum)?|massimo|максимум|up to|jusqu'à|fino a|hingga|до|cap|plafond|tetto|batas|лимит|лимит\\p{L}*)[^\\n|]{0,40}(?:IDR|Rp)\\s?500(?:[.,]000[.,]000|\\s?M\\b|\\s?(?:million|juta|milioni|millions|млн|jt))",
+    "(?:IDR|Rp)\\s?500(?:[.,]000[.,]000|\\s?M\\b|\\s?(?:million|juta|milioni|millions|млн))[^\\n|]{0,20}\\((?:cap|plafond|tetto|batas|лимит)",
+    "500 (?:days|jours|giorni|hari|дней)",
+  ].join("|"),
+  "iu",
+);
+const overstayCapLine = (line: string) =>
+  new RegExp(overstayWord + "|per day|/day|per hari|al giorno|par jour|в день", "iu").test(
+    line,
+  ) &&
+  !criminal.test(line) &&
+  capWrong.test(line);
+
+const cases = slugs.flatMap((slug) =>
+  locales.map((locale) => [slug, locale] as const),
+);
+// Articles that have no fr/ru twin at all; any other missing file is a failure, so a
+// rename or a deleted twin cannot silently take an article out of the scan.
+const noTwin = new Set([
+  "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation.fr",
+  "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation.ru",
+  "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park.fr",
+  "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park.ru",
+  "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats.fr",
+  "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats.ru",
+  "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation.fr",
+  "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation.ru",
+]);
+const read = (slug: string, locale: string) => {
+  const file = path.join(articles, `${slug}${locale}.mdx`);
+  if (fs.existsSync(file)) return fs.readFileSync(file, "utf8");
+  if (noTwin.has(`${slug}${locale}`)) return null;
+  throw new Error(`expected article missing: ${slug}${locale}`);
+};
+const lines = (raw: string) => raw.split("\n");
+
+describe("a re-entry ban is described by the art. 102 rule, not by fixed years", () => {
+  it.each([
+    "Deportation carries an automatic re-entry ban of six months to five years.",
+    "Penalties include detention, deportation and an immigration blacklist entry of 1-5 years.",
+    "Blacklist entry: minimum 5 years",
+    "Ban from Indonesia (1-5 years)",
+    "Deportation + 2-5 year entry ban",
+    "Deported and banned for 5 years.",
+    "Larangan masuk 1-5 tahun",
+    "Espulso, lista nera da 6 mesi a 5 anni",
+    "Interdiction d'entrée en Indonésie pendant 1 à 5 ans",
+    "Запрет на въезд в Индонезию сроком от 1 до 5 лет",
+    "Entry ban: 6 months to lifetime ban from re-entering Indonesia",
+  ])("rejects: %s", (s) => expect(banWrong.test(banLine(s))).toBe(true));
+  it.each([
+    "The re-entry ban can last up to 10 years, extendable by up to 10 more (Law 6/2011 art. 102 as amended by Law 63/2024).",
+    "Larangan masuk kembali paling lama 10 tahun, dapat diperpanjang paling lama 10 tahun.",
+    "Re-entry ban (max 10 years, extendable), possible criminal prosecution (prison 1-5 years + fine up to IDR 500 million).",
+    "Interdiction de retour, poursuites pénales possibles (prison de 1-5 ans + amende de 500 millions IDR).",
+    "Up to 5 years prison and IDR 500M fine for working without a permit.",
+    "The STM exit-reentry permit is valid for 1-12 months.",
+    "KITAS validity is 1-2 years, then you can extend.",
+    "Appeal timeline: 6-12 months; the ban stays in force meanwhile.",
+  ])("spares: %s", (s) => expect(banWrong.test(banLine(s))).toBe(false));
+
+  it.each(cases)("%s%s carries no fixed ban duration", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    const hits = lines(raw).filter((l) => banWrong.test(banLine(l)));
+    expect(hits).toEqual([]);
+  });
+});
+
+describe("the overstay fine is IDR 1,000,000 per day up to 60 days, then deportation", () => {
+  it.each([
+    "IDR 1,000,000 per day with no maximum cap",
+    "Overstay: IDR 1,000,000 per day (capped at 5 years' worth)",
+    "| 61+ days | IDR 1,000,000/day | IDR 500,000,000 (cap) | Mandatory deportation |",
+    "Overstay IDR 1M/day (max IDR 500M)",
+    "Overstay during processing | IDR 1,000,000/day (maximum IDR 500,000,000)",
+    "The fine does not cap - 180 days at IDR 1M/day is IDR 180M",
+    "L'overstay prevede una multa di Rp 1 milione al giorno (max Rp 500 milioni)",
+    "Overstay dikenai denda Rp 1 juta per hari (maks Rp 500 juta)",
+    "after 500 days of overstay, the fine stops accumulating",
+  ])("rejects: %s", (s) => expect(overstayCapLine(s)).toBe(true));
+  it.each([
+    "Overstay fine: IDR 1,000,000 per day for up to 60 days (at most IDR 60,000,000), then deportation and a re-entry ban.",
+    "Overstay can be treated as a violation subject to up to 5 years imprisonment and/or IDR 500,000,000 fine (art. 122).",
+    "Company fine IDR 500M for employing an illegal foreign worker",
+    "Sanzioni: multe fino a 500 milioni di IDR per chi lavora senza permesso",
+    "Overstay: IDR 1M per day, 30 days = IDR 30,000,000",
+  ])("spares: %s", (s) => expect(overstayCapLine(s)).toBe(false));
+
+  it.each(cases)("%s%s states no cap beyond the 60-day fine", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    const hits = lines(raw).filter(overstayCapLine);
+    expect(hits).toEqual([]);
+  });
+});
+
+const lifeWord =
+  "(?:permanent|permanen|permanente|постоянн\\p{L}*|lifetime|life|a vita|à vie|seumur hidup|пожизненн\\p{L}*)";
+const near = "(?:\\s+\\S+){0,2}\\s+";
+const nearBefore = "(?:\\s+\\S+){0,1}\\s+";
+const lifeBan = new RegExp(
+  "(?:" + banEntity + ")" + near + lifeWord + "|" + lifeWord + nearBefore + "(?:" + banEntity + ")",
+  "iu",
+);
+const lifeStrict =
+  /(?:for life|lifetime|life ban|\ba vita\b|\bà vie\b|seumur hidup|пожизненн\p{L}*)/iu;
+const art1023 = /102\s*\(3\)/u;
+const narrow = "(?:threat|ancaman|minacc|menace|угроз|serious|gravi\\b|graves|berat|тяжёл|тяжел)";
+const narrowedLife = new RegExp(
+  narrow + "[^\\n]{0,80}?" + lifeStrict.source + "|" + lifeStrict.source + "[^\\n]{0,80}?" + narrow,
+  "iu",
+);
+// A life ban exists only under art. 102(3), whose formula is "a foreigner considered
+// capable of disturbing security and public order"; it is not a ban for deportees,
+// repeat offenders or "serious cases", and it is not a Law 63/2024 invention.
+const lifeBanWrong = (line: string) =>
+  (lifeBan.test(line) && !art1023.test(line)) ||
+  (lifeStrict.test(line) && !art1023.test(line) && /102|63\/2024/u.test(line)) ||
+  (lifeStrict.test(line) && narrowedLife.test(line));
+
+const perDay300 = new RegExp(
+  "(?:(?:IDR|Rp)\\s?300(?:[.,\\s]000|\\s?K\\b|\\s?(?:ribu|thousand|mila|mille))|\\b300[.,\\s]000\\s*(?:IDR|Rp)?\\s*(?:per day|/day|per hari|/hari|al giorno|/giorno|par jour|/jour|в день|/день))",
+  "iu",
+);
+const oldDailyFine = (line: string) =>
+  perDay300.test(line) && new RegExp(overstayWord, "iu").test(line);
+
+// The law says: up to 60 days a fee per day; beyond 60 days deportation and
+// Penangkalan. "Not a bigger fine", "no further fine", a "Max IDR 60M" on a 61+ row
+// and a ban tied to an overstay paid under 60 days are inferences the text does not make.
+const day60Inference = new RegExp(
+  [
+    "not a (?:bigger|higher|larger|heavier) fine",
+    "no (?:further|more|additional|daily) fine",
+    "fine (?:stops|ceases|no longer|does not increase)",
+    "pas une amende plus lourde",
+    "non una multa più alta",
+    "bukan denda yang lebih besar",
+    "не больший штраф",
+    "а не больший штраф",
+  ].join("|"),
+  "iu",
+);
+const row61Cap =
+  /^\|\s*(?:61|91)[^|]*\|[^\n]*?(?:max|maks|макс)[a-zа-я.]*\s*(?:IDR\s*|Rp\s*)?60/iu;
+const banMaybe = new RegExp(
+  [
+    "\\bban (?:possible|likely|probable)\\b",
+    "\\b(?:possible|likely|probable) ban\\b",
+    "risk of (?:a )?ban",
+    "interdiction (?:possible|probable)",
+    "risque d.interdiction",
+    "divieto (?:possibile|probabile)",
+    "rischio di divieto",
+    "larangan (?:mungkin|kemungkinan)",
+    "risiko larangan",
+    "возможен запрет",
+    "вероятен запрет",
+    "риск запрета",
+  ].join("|"),
+  "iu",
+);
+const banForPaidShort =
+  /^\|[^|]*(?:fines paid|amendes payées|multe pagate|denda dibayar|штрафы оплачены)[^|]*\|/iu;
+const invents = (line: string) =>
+  day60Inference.test(line) ||
+  row61Cap.test(line) ||
+  (line.startsWith("|") && !art1023.test(line) && banMaybe.test(line)) ||
+  banForPaidShort.test(line) ||
+  oldDailyFine(line) ||
+  lifeBanWrong(line) ||
+  /(?:based on|in base alla|selon|sesuai|berdasarkan|исходя из)\s+(?:the\s+)?(?:severity|gravità|gravité|tingkat keparahan|тяжести)/iu.test(
+    line,
+  );
+
+describe("what the law text does not say is not said: life ban, day 60, old fine, short overstays", () => {
+  it.each([
+    "Lifetime ban: automatic for deportees",
+    "Deportation history: Automatic permanent ban in most cases",
+    "Riwayat deportasi: Larangan permanen otomatis dalam sebagian besar kasus",
+    "Cronologia di espulsione: divieto permanente automatico",
+    "Interdiction permanente automatique dans la plupart des cas",
+    "Автоматический постоянный запрет в большинстве случаев",
+    "a re-entry ban of up to 10 years, and for life where the foreigner is considered a threat to security and public order (Law 6/2011 art. 102 as amended by Law 63/2024)",
+    "Case by case; lifetime ban possible for security threats",
+    "A life ban for serious security cases (art. 102(3))",
+    "Overstay: IDR 300,000 per day (old system)",
+    "Denda overstay Rp 300.000 per hari",
+    "After day 60 it is deportation, not a bigger fine",
+    "Après le 60e jour, c'est la déportation, pas une amende plus lourde",
+    "| 61+ days           | IDR 1,000,000/day | Max IDR 60M  | Fine + detention + deportation      |",
+    "| 61-90 days | Max 60,000,000 + detention | Detention costs | Deportation + re-entry ban |",
+    "| Overstay 1-60 days | Warning only | Ban possible | Ban likely |",
+    "| 31-60 days | 31,000,000 - 60,000,000 | $2,015 - $3,900 | Pay fine + immediate exit + risk of ban |",
+    "| Minor overstay (under 30 days), fines paid  | Set case by case, max 10 yrs (extendable) |",
+    "Immigration decides the actual period case by case, based on the severity of the violation.",
+  ])("rejects: %s", (s) => expect(invents(s)).toBe(true));
+  it.each([
+    "| Foreigner considered capable of disturbing security and public order | Life ban may be imposed (Law 6/2011 art. 102(3)) |",
+    "### Can a lawyer remove a life ban under article 102(3)?",
+    "KITAP (permanent residency) holders can extend without a ban.",
+    "Overstay fine: IDR 1,000,000 per day for up to 60 days (IDR 60M), then deportation and a re-entry ban.",
+    "| 1-60 days | IDR 1,000,000/day | IDR 1M - 60M | Fine + departure |",
+    "| 61+ days | - | - | Deportation + re-entry ban |",
+    "Deportation history: a re-entry ban can follow a deportation (Law 6/2011 art. 102).",
+    "Removal costs IDR 10-50M+ depending on the severity of the violation.",
+    "The fee for a 300,000 IDR stamp is unrelated.",
+  ])("spares: %s", (s) => expect(invents(s)).toBe(false));
+
+  it.each(cases)("%s%s makes none of those claims", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(invents)).toEqual([]);
+  });
+});
+
+// The fine in Q5 is IDR 1,000,000 a day for an overstay of "Tidak Lebih dari 60 Hari"; beyond it
+// the law gives deportation and a ban, no amount. So an amount on a line about an overstay of
+// more than 60 days, a "repeat offender" row with no fine, and "(с продлением)" read as "10 years
+// extension included" are claims the source does not hold.
+const amountW =
+  "(?:(?:IDR|Rp)\\s?(?:60|180)(?:[.,\\s]000[.,\\s]000|\\s?M\\b|\\s?(?:million|juta|milioni|millions|млн|jt))|\\b(?:60|180)[.,\\s]000[.,\\s]000)";
+const dayUnit = "(?:days?|jours?|giorni|hari|дн\\p{L}*|день)";
+const longOverstay = new RegExp(
+  "(?:\\b(?:6[1-9]|[7-9]\\d|\\d{3,})\\s*(?:[-–]\\s*\\d+\\s*)?" + dayUnit + "|\\b(?:61|91)\\s*\\+)",
+  "iu",
+);
+const amountOnLongOverstay = (line: string) => {
+  const parts = line.startsWith("|") ? [line] : line.split(/(?<=[.!?])\s+/u);
+  return parts.some(
+    (p) => longOverstay.test(p) && new RegExp(amountW, "iu").test(p),
+  );
+};
+const repeatNoFine =
+  /^\|\s*(?:repeat offenders?|recidiv\p{L}*|récidiviste|pelanggar berulang|residivis|повторн\p{L}* нарушени\p{L}*)[^|]*\|\s*-\s*\|\s*-\s*\|/iu;
+const ruExtensionIncluded = /10 лет(?:\s*\(|,\s*)с продлением\)/u;
+const unsourcedPenaltyClaim = (line: string) =>
+  amountOnLongOverstay(line) || repeatNoFine.test(line) || ruExtensionIncluded.test(line);
+
+describe("the overstay text keeps no amount past day 60, no fineless repeat-offender row, no ambiguous extension", () => {
+  it.each([
+    "| 3    | Overstay confirmed: 180 days                          | IDR 60,000,000 fine calculated (60-day maximum)         |",
+    "| 3    | Dépassement de séjour confirmé : 180 jours            | Amende de IDR 60,000,000 calculée (maximum de 60 jours)      |",
+    "| 3   | Подтверждена просрочка: 180 дней                     | Рассчитан штраф IDR 60 000 000 (максимум за 60 дней)         |",
+    "Viktor stayed 180 days over and the fine came to IDR 60,000,000. He was then detained.",
+    "| Repeat offender (any duration) | - | - | Deportation + re-entry ban              |",
+    "| Pelanggar berulang (durasi apa pun) | - | - | Deportasi + larangan masuk kembali |",
+    "| Повторное нарушение (любая длительность) | - | - | Депортация + запрет на повторный въезд            |",
+    "| Серьёзное превышение срока (61+ дней) | Определяется по делу, макс. 10 лет (с продлением) |",
+    "Запрет на повторный въезд (до 10 лет, с продлением)",
+  ])("rejects: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(true));
+  it.each([
+    "| 3    | Overstay confirmed: 180 days                          | Fine calculated |",
+    "| 31-60 days | 31,000,000 - 60,000,000 | $2,015 - $3,900 | Pay fine + immediate exit |",
+    "A 60-day overstay costs IDR 60,000,000. After 60 days come deportation and a re-entry ban.",
+    "**Maximum fine period:** 60 days (IDR 60,000,000 total)",
+    "| Repeat offenders        | Criminal prosecution possible                                 |",
+    "| Повторное нарушение (вторая депортация) | Определяется по делу, макс. 10 лет (с возможностью продления) |",
+    "запрет до 10 лет с продлением ещё максимум на 10 лет (Закон 6/2011, ст. 102(1))",
+  ])("spares: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(false));
+
+  it.each(cases)("%s%s carries none of those claims", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(unsourcedPenaltyClaim)).toEqual([]);
+  });
+});
+
+describe("the blacklist guide states the art. 102 rule in every language", () => {
+  it.each(locales)("blacklist guide%s names Law 63/2024 and 10 years", (locale) => {
+    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
+    if (raw === null) return;
+    expect(raw).toMatch(/63\/2024/u);
+    expect(raw).toMatch(
+      new RegExp(`\\b10\\s*${yearsW}|\\bdix ans|dieci anni|sepuluh tahun|десят\\p{L}* лет`, "iu"),
+    );
+  });
+});
