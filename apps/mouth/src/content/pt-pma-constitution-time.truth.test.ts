@@ -2,9 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const articlesDir =
-  process.env.PTPMA_ARTICLES_DIR ??
-  path.join(process.cwd(), "src/content/articles");
+const articlesDir = process.env.ARTICLES_TEST_DIR
+  ? path.resolve(process.env.ARTICLES_TEST_DIR)
+  : path.join(process.cwd(), "src/content/articles");
 const locales = ["", ".id", ".it", ".fr", ".ru"];
 const families = [
   "immigration/icann-brings-global-internet-forum-to-bali-bypassing-oman",
@@ -212,7 +212,7 @@ const isApproved = (clause: string, d: Duration) =>
 const companyContext =
   /PT\s+PMA|company\s+(?:set[- ]?up|setup|formation|incorporation|registration)|(?:establish|register)(?:ing)?\s+(?:a\s+|the\s+)?company|incorpora\p{L}*|pendirian|mendirikan|costitu\p{L}*|constitu\p{L}*|cr[ée]ation|cr[ée]er|aprire\s+una\s+societ\p{L}*|создан\p{L}*|учрежден\p{L}*|учред\p{L}*|регистрац\p{L}*/iu;
 const timeClaim =
-  /\btotal\b|\btotale\b|jangka\s+waktu|timeline|tempistic\p{L}*|\btempi\b|délai|сроки?|durata|durée|lama|mise\s+en\s+place|impostazione|penyiapan|настройк\p{L}*|(?:PT\s+PMA|PMA)\**\s*\(|linimasa|PT\s+PMA\s+(?:incorporation|registration)\**\s*\(|complet\p{L}*|takes?|processing|duration|allow|\brequires?\b|memerlukan|setup|establish|form\s+PT\s+PMA|memakan|membutuhkan|mendirikan|waktu|pendirian|richiede|tempo|costituire|prend|création|établir|занима\p{L}*|срок|создан\p{L}*|учред\p{L}*|регистрац\p{L}*|gap\s+period|periode\s+jeda|periodo\s+di\s+gap|période\s+d.interruption|период\s+ожидания|время\s+обработки/iu;
+  /\btotal\b|\btotale\b|jangka\s+waktu|timeline|tempistic\p{L}*|\btempi\b|délai|сроки?|durata|durée|lama|mise\s+en\s+place|impostazione|penyiapan|настройк\p{L}*|(?:PT\s+PMA|PMA)\**\s*(?:\(|:)|linimasa|PT\s+PMA\s+(?:incorporation|registration)\**\s*\(|complet\p{L}*|takes?|processing|duration|allow|comptez|prévoyez|закладывайте|(?<!\p{L})target(?!\p{L})|obiettivo|fast-track|runway|ready|opened|(?<!\p{L})siap(?!\p{L})|\bapre\b|prête|открывается|\brequires?\b|memerlukan|setup|establish|form\s+PT\s+PMA|memakan|membutuhkan|mendirikan|waktu|pendirian|richiede|tempo|costituire|prend|création|établir|занима\p{L}*|срок|создан\p{L}*|учред\p{L}*|регистрац\p{L}*|gap\s+period|periode\s+jeda|periodo\s+di\s+gap|période\s+d.interruption|период\s+ожидания|время\s+обработки/iu;
 const structuredField = /duration\s*:|estimatedTotal\s*=|fastTrackNote\s*=/iu;
 const structuredCompanyContext =
   /(?:title|description):\s*"[^"]*(?:Establish PT PMA|Form Company|PT PMA registration|Register the company|Pendirian (?:Perusahaan|PT PMA)|Pendaftaran PT PMA|Costitu\p{L}* PT PMA|Registrazione PT PMA|Istituire PT PMA|Formare società|Établir une PT PMA|Enregistrement PT PMA|Создание компании|Регистрация PT PMA|Учреждение PT PMA|Формирование компании|company formation|trading company)/iu;
@@ -290,6 +290,8 @@ const phaseAfter =
   /^\s*\**\s*(?:for|per|untuk|pour|на|для)\s+(?:(?:the|second|secondo|deuxième|del|du|di|le|la|l['’]|approval|approbation|approvazione|одобрения|второго|persetujuan|kedua)\s*)*RPTKA/iu;
 const noCompanyNeeded =
   /\((?:no company establishment needed|tidak perlu mendirikan perusahaan|non è necessaria la costituzione di una società|aucune création de société nécessaire|учреждение компании не требуется)\)/iu;
+const nonConstitutionDuration =
+  /(?:passport|paspor|passaporto|passeport|паспорт).*(?:months?|bulan|mesi|mois|месяц)|(?:lease|sewa|locazione|bail|аренд).*(?:months?|bulan|mesi|mois|месяц)|BPJS|LKPM|(?:paid-up capital|modal disetor|capitale(?:\s+versato)?|capital(?:\s+versé)?|оплаченный капитал).*(?:stays|dikunci|dibatasi|resta|vincolato|bloqué|заблокирован)|(?:closing|penutupan|chiusura|fermeture|закрытие).*(?:PT\s+PMA)/iu;
 const vagueMonths =
   /mesi\s+necessari\s+per\s+costituire|memakan\s+waktu\s+berbulan-bulan/iu;
 const bankOwner =
@@ -359,6 +361,11 @@ const wrongLine = (
     if (!companyContext.test(context) || spared.has(clause.trim())) {
       return false;
     }
+    if (
+      nonConstitutionDuration.test(clause) ||
+      nonConstitutionDuration.test(nearby.replace(/\n/gu, " "))
+    )
+      return false;
     if (vagueMonths.test(clause)) return true;
     const found = durationsIn(clause);
     if (
@@ -381,11 +388,54 @@ const wrongLine = (
   });
 };
 
+const conversionBundle = /E33G\s*(?:→|->)\s*E(?:25B|28A)|E25B\s*\/\s*E23/iu;
+const wrongConversionClaim = (line: string) => {
+  if (!conversionBundle.test(line)) return false;
+  const durations = durationsIn(line);
+  return (
+    durations.length > 0 &&
+    (!durations.some((duration) => isApproved(line, duration)) ||
+      !quoteConfirmation.test(line))
+  );
+};
+
+const sectoralScope = /izin\s+sektoral|licenze\s+settoriali/iu;
+const wrongSectoralScope = (line: string) =>
+  /^\s*answer:/u.test(line) &&
+  sectoralScope.test(line) &&
+  durationsIn(line).some((duration) => isApproved(line, duration));
+
+const repeatedTotalLead =
+  /Total\s+timeline\s*:|Total\s+waktu\s*:|Tempistica\s+totale\s*:|Délai\s+total\s*:|Общий\s+срок\s*:/iu;
+const quoteConfirmation =
+  /(?:total\s+)?(?:is\s+)?confirmed\s+in\s+the\s+quote|(?:total\s+)?dikonfirmasi\s+dalam\s+penawaran|(?:totale\s+)?(?:è\s+)?confermato\s+in\s+preventivo|(?:total\s+)?confirmé\s+dans\s+le\s+devis|(?:общий\s+срок\s+)?подтверждается\s+в\s+коммерческом\s+предложении/iu;
+const wrongRepeatedTotal = (line: string) =>
+  repeatedTotalLead.test(line) && quoteConfirmation.test(line);
+
+const contextMarker =
+  /^\s*(?:#{1,6}\s+|(?:-\s+)?question\s*:|(?:[-*]\s+)?\*\*[^*]+:\*\*)/iu;
+const lastContextAbove = (lines: string[], index: number) => {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (contextMarker.test(lines[cursor])) return lines[cursor];
+  }
+  return "";
+};
+
 const wrongClaims = (raw: string, spared: ReadonlySet<string> = new Set()) => {
   const lines = raw.split("\n");
   return lines.flatMap((line, index) => {
-    const nearby = lines.slice(Math.max(0, index - 2), index + 3).join("\n");
-    return wrongLine(line, nearby, spared) ? [index + 1] : [];
+    const nearby = [
+      lastContextAbove(lines, index),
+      ...lines.slice(Math.max(0, index - 2), index + 3),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return (!conversionBundle.test(line) && wrongLine(line, nearby, spared)) ||
+      wrongConversionClaim(line) ||
+      wrongSectoralScope(line) ||
+      wrongRepeatedTotal(line)
+      ? [index + 1]
+      : [];
   });
 };
 
@@ -422,6 +472,8 @@ const spared: Record<string, string[]> = {
   ],
   "the 12 month lock on the paid-up capital": [
     "**Modal disetor IDR 2,5 miliar per perusahaan** — Sejak Oktober 2025 (Perka BKPM 5/2025 Pasal 26), modal disetor minimum saat pendirian ditetapkan **IDR 2,5 miliar per perusahaan** (tunduk pada ketentuan penguncian 12 bulan kecuali dibelanjakan untuk operasional sah), sedangkan komitmen total investasi tetap **> IDR 10 miliar per KBLI 5 digit per lokasi di luar tanah dan bangunan**.",
+    "Modal disetor bukanlah dana menganggur. Dana tersebut milik perusahaan dan dapat digunakan membiayai rencana investasi. Namun, dana itu tidak dapat ditarik keluar secara bebas: berdasarkan Pasal 27, pemindahan dana keluar dari rekening perusahaan dibatasi selama 12 bulan sejak penyetoran, dengan pengecualian untuk pembelian aset, pembangunan gedung, serta pengadaan mesin, fasilitas, atau peralatan. Simpan kontrak, faktur, dan mutasi rekening bank atas setiap transaksi tersebut.",
+    "**Capitale Versato e Investimento Totale (Reg. BKPM 5/2025 Art. 26):** Il capitale minimo versato è di **2,5 miliardi di IDR per società** (vincolato 12 mesi), mentre l'impegno di investimento totale resta **> 10 miliardi di IDR per codice KBLI a 5 cifre / sede (esclusi terreni ed edifici)**.",
     "26), il capitale minimo versato alla costituzione è pari a **2,5 miliardi di IDR per società** (con vincolo di 12 mesi salvo spese operative documentate), mentre l'impegno di investimento totale rimane **> 10 miliardi di IDR per codice KBLI a 5 cifre per sede, esclusi terreni ed edifici**.",
     "26), le capital versé minimum à la création est de **2,5 milliards IDR par société** (bloqué 12 mois sauf dépenses opérationnelles documentées), tandis que l'engagement d'investissement total reste **> 10 milliards IDR par code KBLI à 5 chiffres par site, hors terrains et bâtiments**.",
     "26) минимальный оплаченный капитал при регистрации составляет **2,5 миллиарда IDR на компанию** (с удержанием 12 месяцев, если средства не расходуются на подтвержденную деятельность), тогда как общие инвестиционные обязательства остаются **> 10 миллиардов IDR на 5-значный код KBLI и локацию без учета земли и зданий**.",
@@ -430,10 +482,13 @@ const spared: Record<string, string[]> = {
     "| Audit & Migrazione Codice KBLI    | Audit completo dei codici attuali vs. necessari            | 1-2 settimane       |",
     "| Audit et migration des codes KBLI       | Audit complet des codes actuels et requis                             | 1-2 semaines                 |",
   ],
-  "fast-track and delay figures, left as they were by the owner": [
-    'answer: "Fast-track dengan agen berpengalaman: 4 minggu.',
+  "one AHU rejection attempt and one OSS/NIB step": [
     'answer: "Penundaan umum: penolakan nama perusahaan oleh AHU (1-3 hari ekstra per percobaan), dokumen pemegang saham tidak diapostille, bank memerlukan dokumen kepatuhan tambahan, kode KBLI ditolak oleh OSS, dan penutupan akhir pekan/libur di kantor pemerintah."',
     '"Généralement 3 à 5 jours au total",',
+  ],
+  "a tax filing default and an investment outlook, not incorporation": [
+    "- **PER-19/PJ/2025:** DJP dapat secara otomatis menonaktifkan akses e-Faktur bagi perusahaan yang gagal menyampaikan SPT Masa PPN selama 3 bulan berturut-turut ATAU memiliki akumulasi kewajiban pajak belum dibayar di atas IDR 250 juta",
+    "**Investment Outlook:** IDR 2.5B PT PMA setup unlocks the Bali hospitality automation market. AI subscription model targeting 20-30 villa operators can achieve IDR 200M+ ARR within 12 months.",
   ],
   "the import licence process": [
     'Process takes 2-4 months."',
@@ -710,6 +765,31 @@ const guilt: Array<[string, string?]> = [
   ["incorporation обычно занимает от шести до восьми недель"],
   ["Срок обработки: 2-3 недели", "регистрация PT PMA"],
   ["PT PMA registration (2–3 месяца)"],
+  [
+    "Fast-track possible in 4 weeks.",
+    "How long does it take to set up a PT PMA?",
+  ],
+  [
+    "Target 2-4 minggu untuk kegiatan berisiko rendah",
+    "Berapa lama pendirian PT PMA?",
+  ],
+  [
+    "Obiettivo di 2-4 settimane per attività a basso rischio",
+    "Quanto tempo richiede la costituzione di una PT PMA?",
+  ],
+  [
+    "Comptez 4 à 6 semaines pour un dossier simple",
+    "Combien de temps prend la création d'une PT PMA ?",
+  ],
+  [
+    "Закладывайте 4-6 недель на стандартный пакет",
+    "Сколько времени занимает регистрация PT PMA?",
+  ],
+  ["Your PT PMA is ready in 2-3 weeks."],
+  ["PT PMA siap dalam 2-3 minggu."],
+  ["Una PT PMA si apre in 2-3 settimane."],
+  ["Votre PT PMA est prête en 2 à 3 semaines."],
+  ["PT PMA открывается за 2-3 недели."],
 ];
 
 const guiltOnMain = [
@@ -789,6 +869,50 @@ const innocence = [
   "Ouverture du compte bancaire : 2 à 4 semaines",
   "создание PT PMA занимает 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS)",
   "Открытие банковского счёта занимает 2-4 недели",
+  "A PT PMA requires its director to hold a passport valid for 18 months.",
+  "Pendirian PT PMA: modal disetor dikunci selama 12 bulan.",
+  "La PT PMA richiede che il direttore abbia un passaporto valido per 18 mesi.",
+  "Création de la PT PMA : le capital reste bloqué 12 mois.",
+  "После регистрации PT PMA отчёт LKPM подаётся раз в 3 месяца.",
+];
+
+const conversionGuilt = [
+  "| E33G → E25B | 4-6 weeks | 1 week | 2-3 weeks | 7-10 weeks |",
+  "| E33G → E25B | 4-6 minggu | 1 minggu | 2-3 minggu | 7-10 minggu |",
+  "| E33G → E25B | 4-6 settimane | 1 settimana | 2-3 settimane | 7-10 settimane |",
+  "| E33G → E25B | 4-6 semaines | 1 semaine | 2-3 semaines | 7-10 semaines |",
+  "| E33G → E25B | 4-6 недель | 1 неделя | 2-3 недели | 7-10 недель |",
+];
+const conversionInnocence = [
+  "| E33G → E28A | company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus KITAS; total confirmed in the quote |",
+  "| E33G → E28A | pendirian perusahaan 4-8 minggu (estimasi Bali Zero, di luar rekening bank dan KITAS), ditambah KITAS; total dikonfirmasi dalam penawaran |",
+  "| E33G → E28A | costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più KITAS; totale confermato in preventivo |",
+  "| E33G → E28A | création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus KITAS ; total confirmé dans le devis |",
+  "| E33G → E28A | создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс KITAS; общий срок подтверждается в коммерческом предложении |",
+];
+
+const sectoralGuilt = [
+  'answer: "Pendirian PT PMA memakan waktu 4-8 minggu (estimasi Bali Zero, di luar rekening bank dan KITAS), termasuk izin sektoral."',
+  'answer: "La costituzione di una PT PMA richiede 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), incluse le licenze settoriali."',
+];
+const sectoralInnocence = [
+  'answer: "Izin sektoral memerlukan waktu tambahan setelah NIB."',
+  'answer: "Le licenze settoriali richiedono tempo aggiuntivo dopo il NIB."',
+];
+
+const repeatedTotalGuilt = [
+  "Total timeline: company setup 4-8 weeks; total confirmed in the quote",
+  "Total waktu: pendirian perusahaan 4-8 minggu; total dikonfirmasi dalam penawaran",
+  "Tempistica totale: costituzione della società 4-8 settimane; totale confermato in preventivo",
+  "Délai total : création de la société 4 à 8 semaines ; total confirmé dans le devis",
+  "Общий срок: создание компании 4-8 недель; общий срок подтверждается в коммерческом предложении",
+];
+const repeatedTotalInnocence = [
+  "Timeline: company setup 4-8 weeks; total confirmed in the quote",
+  "Jangka waktu: pendirian perusahaan 4-8 minggu; total dikonfirmasi dalam penawaran",
+  "Tempistica: costituzione della società 4-8 settimane; totale confermato in preventivo",
+  "Délai : création de la société 4 à 8 semaines ; total confirmé dans le devis",
+  "Срок: создание компании 4-8 недель; общий срок подтверждается в коммерческом предложении",
 ];
 
 describe("PT PMA constitution time has one labelled estimate", () => {
@@ -800,6 +924,30 @@ describe("PT PMA constitution time has one labelled estimate", () => {
     expect(wrongLine(line, `PT PMA setup guide\n${line}`, sparedSet)).toBe(
       false,
     ),
+  );
+
+  it.each(conversionGuilt)("rejects conversion bundle: %s", (line) =>
+    expect(wrongConversionClaim(line)).toBe(true),
+  );
+
+  it.each(conversionInnocence)("spares conversion bundle: %s", (line) =>
+    expect(wrongConversionClaim(line)).toBe(false),
+  );
+
+  it.each(sectoralGuilt)("rejects sectoral scope: %s", (line) =>
+    expect(wrongSectoralScope(line)).toBe(true),
+  );
+
+  it.each(sectoralInnocence)("spares sectoral scope: %s", (line) =>
+    expect(wrongSectoralScope(line)).toBe(false),
+  );
+
+  it.each(repeatedTotalGuilt)("rejects repeated total: %s", (line) =>
+    expect(wrongRepeatedTotal(line)).toBe(true),
+  );
+
+  it.each(repeatedTotalInnocence)("spares repeated total: %s", (line) =>
+    expect(wrongRepeatedTotal(line)).toBe(false),
   );
 
   it.each(families)("has the expected base article: %s", (family) => {
@@ -839,11 +987,11 @@ describe("PT PMA constitution time has one labelled estimate", () => {
 
   it("labels the homepage FAQ estimate", () => {
     const faq = fs.readFileSync(
-      path.join(process.cwd(), "src/components/seo/HomepageFAQ.tsx"),
+      path.resolve(articlesDir, "../../components/seo/HomepageFAQ.tsx"),
       "utf8",
     );
     expect(faq).toContain(
-      "4-8 weeks processing (Bali Zero estimate, excluding bank account and KITAS).",
+      "Company setup: 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS).",
     );
   });
 });
