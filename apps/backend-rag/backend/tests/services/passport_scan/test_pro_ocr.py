@@ -1299,6 +1299,8 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None, part=0.9):
         ({"dpi": 90, "strips": 4, "over": 300, "part": 0.4}, True),  # one sharp piece on strips
         ({"dpi": 150}, False),
         ({"dpi": 120, "strips": 4}, False),
+        ({"dpi": 120, "strips": 2}, False),  # neither half is the scan
+        ({"dpi": 90, "strips": 2}, True),
         ({"dpi": 150, "size": 0.6}, False),
         ({"dpi": 150, "text": "hidden"}, False),
         ({"dpi": 75, "over": 300}, False),  # a coarse background under a sharp layer of text
@@ -1428,15 +1430,26 @@ async def test_a_photo_or_a_scan_gives_the_number_and_never_a_name(monkeypatch, 
 
 @pytest.mark.parametrize(("degrees", "rows"), [(0, 2), (90, 2), (1, 0), (45, 0)])
 async def test_slanted_text_is_not_the_text_of_a_page(degrees, rows):
+    assert await _rows_of(morph=degrees) == rows
+
+
+async def test_transparent_text_is_not_the_text_of_a_page():
+    assert await _rows_of(opacity=0) == 0
+    assert await _rows_of(opacity=0.5) == 2
+
+
+async def _rows_of(*, morph=0, opacity=1):
     import pymupdf
 
     doc = pymupdf.open()
     page = doc.new_page()
     pivot = pymupdf.Point(200, 200)
-    turn = (pivot, pymupdf.Matrix(degrees))
+    turn = (pivot, pymupdf.Matrix(morph))
     for y in (200, 240):
-        page.insert_text((200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn)
-    assert len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines"))) == rows
+        page.insert_text(
+            (200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn, fill_opacity=opacity
+        )
+    return len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines")))
 
 
 async def test_the_size_floor_is_the_one_of_the_kind():

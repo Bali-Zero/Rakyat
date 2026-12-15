@@ -82,13 +82,15 @@ def _ident(value: str) -> str | None:
     return value.upper() if ok else None
 
 
-def _rows(text: str) -> list[str]:
+def _rows(text: str, *, stray: bool = False) -> list[str]:
     """Normalised non-empty rows; a row that starts with ':' continues the row above it. A row
-    over _MAX_ROW characters is ignored."""
+    over _MAX_ROW characters is ignored. With stray, an accented letter glued to a number goes:
+    noise on a permit, but a letter of the name on a company paper."""
     rows: list[str] = []
     for line in text.splitlines():
         line = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
-        line = _STRAY.sub(lambda m: "" if m[0].isalpha() else m[0], line)
+        if stray:
+            line = _STRAY.sub(lambda m: "" if m[0].isalpha() else m[0], line)
         if not line or len(line) > _MAX_ROW:
             continue
         if line.startswith(":") and rows:
@@ -291,7 +293,7 @@ def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str |
 def parse_visa(text: str) -> dict[str, Any] | None:
     if len(text) > _MAX_TEXT:
         return None
-    rows = _rows(text)
+    rows = _rows(text, stray=True)
     if re.search(
         r"RPTKA|RENCANA PENGGUNAAN TENAGA KERJA|TAHUN PAJAK|\bSPT\b", " ".join(rows), re.I
     ):
