@@ -217,6 +217,17 @@ def test_router_owners_query_excludes_deleted_clients():
     assert "c.deleted_at IS NULL" in sqls[0]
 
 
+def test_router_owners_query_counts_only_active_links():
+    from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+
+    tc, conn = _client(_user(), company={"created_by": OTHER}, owners=[_owner(assigned=A)])
+    with tc:
+        _patch(tc)
+    sqls = [c.args[0] for c in conn.fetch.await_args_list]
+    assert len(sqls) == 1
+    assert ACTIVE_LINK_SQL in sqls[0]
+
+
 def _sync(tc):
     return tc.post("/api/crm/companies/1/sync-drive")
 

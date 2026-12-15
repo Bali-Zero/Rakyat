@@ -35,7 +35,7 @@ class VisaType(str, Enum):
     C7A = "C7A"  # Music performance
     C7B = "C7B"  # Music crew
     C18 = "C18"  # Work trial
-    C22A = "C22A"  # Internship 60d
+    C22A = "C22A"  # Academic internship: 180d first stay, one 180d extension, 12 months total
     # ── Multiple Entry (D-series) ────────────────────────────
     D2 = "D2"  # Multiple-entry business
     D12 = "D12"  # Pre-investment multiple-entry (180d per stay; one 180d extension if approved)
@@ -103,6 +103,11 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
     SEED_NB2 = "seed+NB2"
     C_RULES = "MEMORY.md reference_visa_c_duration_rules.md"
     NB2 = "NB-2 NotebookLM immigration notebook"
+    C22A_OFFICIAL = (
+        "imigrasi.go.id/wna/daftar-visa-indonesia/C22A, retrieved 2026-10-17 "
+        "(law/C/C22A.json, VERIFIED_FROM_SOURCE); activity basis Permenkumham 22/2023 Pasal 13 ayat (1) "
+        "huruf z (law/C/C22.json, which marks the code-to-activity link TO_VERIFY); the sheet names no article for the stay and extension lengths"
+    )
 
     return {
         # ── B-series (Visa on Arrival) ───────────────────────
@@ -213,13 +218,22 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             name_en="Visit Visa Internship Akademik",
             name_id="Visa Kunjungan Pemagangan Akademik",
             category="Visit Visa",
-            purposes=frozenset({Purpose.WORK_EMPLOYEE, Purpose.STUDENT}),
-            duration_days=60,
-            extensions=(0, 0),
+            # Not WORK_EMPLOYEE: the official sheet bars selling goods/services and taking pay or
+            # any consideration for work in Indonesia, so it is an internship route, not a work route.
+            purposes=frozenset({Purpose.STUDENT}),
+            duration_days=180,
+            # Official sheet: first stay up to 180 days; extendable by 180 days each time, the whole
+            # stay in Indonesia not more than 12 months. 180 + 180 = 360 days fits in 12 months, a
+            # second 180-day extension would not, so the sheet allows exactly one extension.
+            extensions=(1, 180),
             min_budget_idr=None,
-            notes="Short internship hosted by an Indonesian entity.",
+            notes=(
+                "Internship at an Indonesian host to meet a foreign academic requirement; sponsor required. "
+                "Up to 180 days on first arrival, one 180-day extension, never more than 12 months in all. "
+                "Can be converted to a KITAS (ITAS) with the same sponsor. No paid work."
+            ),
             seed_source=SEED_NB2,
-            duration_source=NB2,
+            duration_source=C22A_OFFICIAL,
         ),
         # ── D-series (Multiple Entry) ─────────────────────────
         # NOTE: see C2 above — D2 shares the same name/name_id (Multiple Entry variant).
