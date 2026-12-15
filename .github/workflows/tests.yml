@@ -5,6 +5,15 @@ on:
     types: [opened, synchronize, reopened]
   merge_group:
   workflow_dispatch:
+  # Called by editorial-verdict.yml with verdict=true: only the judge jobs run, on the composed tree.
+  workflow_call:
+    inputs:
+      verdict:
+        type: boolean
+        default: false
+      heads:
+        type: string
+        default: ""
   # Task #37 (2026-07-26). STRUCTURAL claim, not a snapshot of one night:
   # `cancel-in-progress: false` (below) protects a run that has already
   # STARTED — a run still QUEUED for a runner slot is superseded
@@ -103,7 +112,7 @@ concurrency:
   # "Expected — waiting for status" with nothing red to see. Concurrency is now
   # bounded only by the account-level ceiling, which QUEUES past it rather than
   # dropping: lateness is visible, an absent check-run is not.
-  group: tests-${{ github.event_name == 'schedule' && 'schedule-main' || github.ref }}
+  group: tests-${{ inputs.verdict && format('verdict-{0}', github.run_id) || (github.event_name == 'schedule' && 'schedule-main' || github.ref) }}
   cancel-in-progress: ${{ (github.event_name == 'schedule' || github.ref != 'refs/heads/main') && github.event_name != 'merge_group' }}
   # CHECKED, NOT CHANGED (2026-09-05 audit): for a `pull_request` event,
   # `github.ref` is `refs/pull/<n>/merge` — never `refs/heads/main` — so the
@@ -166,7 +175,7 @@ jobs:
   # any condition (superscar #9: two copies of one derivation is how they drift).
   backend-static:
     name: Backend Static (Python)
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.verdict }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -421,7 +430,7 @@ jobs:
   backend-shard:
     name: Backend Shard ${{ matrix.shard }}
     # No change map on Rakyat: every event runs the shard.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.verdict }}
     runs-on: ubuntu-latest
     # Coverage runs (see BACKEND_COLLECT_COVERAGE) are slower: on 2026-11-06 Shard 1
     # was at 64% when the old 30-minute cap cancelled it, on two runs in a row, so
@@ -765,7 +774,7 @@ jobs:
     # they always run; this runs and adjudicates, including when a shard failed
     # (`!cancelled()` overrides the implicit success() that `needs` imposes).
     if: >-
-      !cancelled() &&
+      !cancelled() && !inputs.verdict &&
       (
         needs.backend-shard.result != 'skipped' ||
         needs.backend-static.result != 'skipped'
@@ -1182,14 +1191,13 @@ jobs:
     timeout-minutes: 25
 
     strategy:
-      matrix:
-        # `mouth` runs with a coverage gate (test:coverage:check). The former
-        # `admin-dashboard` leg (no coverage gate) was removed 2026-10-19 with
-        # the app itself (tag archive/admin-dashboard). `web` is intentionally
-        # NOT in the matrix.
-        include:
-          - app: mouth
-            coverage: true
+      # `mouth` runs with a coverage gate (test:coverage:check). The former
+      # `admin-dashboard` leg (no coverage gate) was removed 2026-10-19 with
+      # the app itself (tag archive/admin-dashboard). `web` is intentionally
+      # NOT in the matrix. Outside a verdict the only leg is {app: mouth,
+      # coverage: true}, so the check name stays `Frontend Tests (Next.js) (mouth, true)`.
+      # A verdict runs 4 vitest shards without coverage.
+      matrix: ${{ fromJSON(inputs.verdict && '{"include":[{"app":"mouth","coverage":false,"shard":1},{"app":"mouth","coverage":false,"shard":2},{"app":"mouth","coverage":false,"shard":3},{"app":"mouth","coverage":false,"shard":4}]}' || '{"include":[{"app":"mouth","coverage":true}]}') }}
 
     steps:
       # Always runs: Rakyat has no change map, so every PR runs the full suite.
@@ -1200,6 +1208,13 @@ jobs:
       - name: Checkout code
         if: steps.decide.outputs.run == 'true'
         uses: actions/checkout@v7
+
+      # Verdict only: the checked-out commit plus the editorial PR heads (scripts/ci/compose_editorial.py).
+      - name: Compose the editorial verdict tree
+        if: ${{ inputs.verdict }}
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
 
       - name: Setup Node.js
         if: steps.decide.outputs.run == 'true'
@@ -1240,7 +1255,7 @@ jobs:
       - name: Save node cache (main only)
         if: >-
           steps.decide.outputs.run == 'true' &&
-          github.ref == 'refs/heads/main' &&
+          github.ref == 'refs/heads/main' && !inputs.verdict &&
           steps.node-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -1266,19 +1281,19 @@ jobs:
       # generator's freshness check in the required mouth leg, including when
       # only the product contract changes (explicit backend + mouth coupling).
       - name: Check GARUDA generated contract
-        if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
+        if: matrix.app == 'mouth' && (!matrix.shard || matrix.shard == 1) && steps.decide.outputs.run == 'true'
         run: |
           ./node_modules/.bin/openapi-typescript products/garuda-voa/contracts/openapi.yaml \
             --output apps/mouth/src/lib/api/garuda-voa.generated.d.ts --check
 
       - name: Verify AI Search & SSOT guardrails
-        if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
+        if: matrix.app == 'mouth' && (!matrix.shard || matrix.shard == 1) && steps.decide.outputs.run == 'true'
         working-directory: apps/mouth
         run: npm run verify:ai-seo-ssot
 
       - name: Typecheck mouth contract consumers
         id: mouth-typecheck
-        if: matrix.app == 'mouth' && steps.decide.outputs.run == 'true'
+        if: matrix.app == 'mouth' && (!matrix.shard || matrix.shard == 1) && steps.decide.outputs.run == 'true'
         working-directory: apps/mouth
         run: ../../node_modules/.bin/tsc --noEmit
 
@@ -1292,7 +1307,7 @@ jobs:
         if: ${{ !matrix.coverage && steps.decide.outputs.run == 'true' }}
         run: |
           cd apps/${{ matrix.app }}
-          npx vitest --run
+          npx vitest --run${{ matrix.shard && format(' --shard={0}/4', matrix.shard) || '' }}
 
       - name: Check coverage threshold
         if: matrix.coverage && steps.decide.outputs.run == 'true'
@@ -1348,7 +1363,7 @@ jobs:
     # next scheduled/PR run will surface anyway. `github.event_name !=
     # 'merge_group'` below trades that marginal earlier-sighting for one
     # fewer redundant job per queue entry.
-    if: ${{ !cancelled() && github.event_name != 'merge_group' }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && !inputs.verdict }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Two-layer advisory design (hardened after Codex red-team rounds 1-2 on
@@ -1463,7 +1478,7 @@ jobs:
   packages-core-tests:
     name: Shared Core Package Tests
     # Always runs: Rakyat has no change map.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.verdict }}
     runs-on: ubuntu-latest
     # suite-growth-probe finding, 2026-09-27: no timeout-minutes on this job at
     # all. Measured (last 40 completed tests.yml runs, gh Jobs API): real
@@ -1525,10 +1540,15 @@ jobs:
           path: packages/core/coverage/
 
   e2e-tests:
-    name: E2E Tests (Playwright)
+    # Outside a verdict one leg whose label is empty, so the name is exactly this one; a name that
+    # carries a matrix expression gets no matrix values appended by GitHub. A verdict has 3 legs.
+    name: E2E Tests (Playwright)${{ matrix.label }}
     # Always runs: Rakyat has no change map.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.verdict && '{"include":[{"shard":1,"label":" 1/3"},{"shard":2,"label":" 2/3"},{"shard":3,"label":" 3/3"}]}' || '{"include":[{"shard":0,"label":""}]}') }}
     # Measured cold setup took 711s before backend startup; retain room for
     # the bounded 120s startup, browser setup, production build and tests.
     timeout-minutes: 45
@@ -1569,7 +1589,7 @@ jobs:
       # This job needs Node, Python, Docker and Chromium; Android/.NET are unused.
       # Remove only preinstalled SDKs on disposable GitHub-hosted runners.
       - name: Recover hosted runner disk for E2E
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && !inputs.verdict
         run: |
           df -h "$GITHUB_WORKSPACE"
           sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
@@ -1579,6 +1599,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           filter: blob:none
+
+      # Verdict only: the checked-out commit plus the editorial PR heads (scripts/ci/compose_editorial.py).
+      - name: Compose the editorial verdict tree
+        if: ${{ inputs.verdict }}
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -1604,7 +1631,9 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           QDRANT_URL: ${{ secrets.QDRANT_URL }}
           QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # A run without secrets (a Dependabot PR, an editorial verdict) gets a word that opens nothing: with an
+          # empty key the search service is never built and the worker answers 503 for ever.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || 'no-key-in-this-run' }}
           # ANTHROPIC_API_KEY intentionally NOT set — project policy forbids
           # pay-as-you-go API keys (Max plan OAuth only, see
           # memory/feedback_claude_oauth_only.md). Backend Claude paths use
@@ -1762,7 +1791,16 @@ jobs:
 
       - name: Cache Playwright browser binaries
         id: playwright-cache
+        if: ${{ !inputs.verdict }}
         uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
+      # A verdict restores the cache and never saves one (actions/cache saves in its post step).
+      - name: Restore Playwright browser binaries (verdict, no save)
+        if: ${{ inputs.verdict }}
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -1823,6 +1861,8 @@ jobs:
           NUZANTARA_API_URL: http://localhost:8000
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PIN: ${{ secrets.E2E_TEST_PIN }}
+          # Empty outside a verdict. In one, this leg's third of the same spec selection.
+          E2E_SHARD: ${{ matrix.shard && format('--shard={0}/3', matrix.shard) || '' }}
         run: |
           cd apps/mouth
           # smoke/smoke.spec.ts hardcodes kita.balizero.com/fly.dev (production smoke),
@@ -1840,7 +1880,8 @@ jobs:
             --project=chromium \
             --ignore-snapshots \
             --reporter=list \
-            --grep "page Page|@offline"
+            --grep "page Page|@offline" \
+            ${E2E_SHARD:+"$E2E_SHARD"}
 
       # Cache hygiene (2026-09-10): restore-only + main-only save, same
       # rationale as the node caches above — a PR-ref or gh-readonly-queue/*
@@ -1853,7 +1894,7 @@ jobs:
       - name: Save Next.js build cache (mouth, main only)
         if: >-
           !cancelled() &&
-          github.ref == 'refs/heads/main' &&
+          github.ref == 'refs/heads/main' && !inputs.verdict &&
           steps.next-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -1872,7 +1913,7 @@ jobs:
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
-        if: always() && steps.playwright-report.outputs.exists == 'true'
+        if: always() && !inputs.verdict && steps.playwright-report.outputs.exists == 'true'
         with:
           name: playwright-report
           path: apps/mouth/playwright-report/
@@ -1916,6 +1957,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Verdict only: the checked-out commit plus the editorial PR heads (scripts/ci/compose_editorial.py).
+      - name: Compose the editorial verdict tree
+        if: ${{ inputs.verdict }}
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -1931,7 +1979,17 @@ jobs:
       # repo (checked: `find . -iname uv.lock` is empty), so a key on that
       # filename would never hit.
       - name: Cache uv package cache
+        if: ${{ !inputs.verdict }}
         uses: actions/cache@v6
+        with:
+          path: ~/.cache/uv
+          key: ${{ runner.os }}-uv-${{ hashFiles('apps/backend-rag/requirements.lock.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-uv-
+
+      - name: Restore uv package cache (verdict, no save)
+        if: ${{ inputs.verdict }}
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/uv
           key: ${{ runner.os }}-uv-${{ hashFiles('apps/backend-rag/requirements.lock.txt') }}
@@ -2016,7 +2074,16 @@ jobs:
 
       - name: Cache Playwright browser binaries
         id: playwright-cache
+        if: ${{ !inputs.verdict }}
         uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
+      # A verdict restores the cache and never saves one (actions/cache saves in its post step).
+      - name: Restore Playwright browser binaries (verdict, no save)
+        if: ${{ inputs.verdict }}
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -2122,6 +2189,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Verdict only: the checked-out commit plus the editorial PR heads (scripts/ci/compose_editorial.py).
+      - name: Compose the editorial verdict tree
+        if: ${{ inputs.verdict }}
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
+
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
@@ -2151,7 +2225,7 @@ jobs:
       - e2e-tests
       - repo-scanners
       - visa-oracle-fullstack-smoke
-    if: always()
+    if: always() && !inputs.verdict
     timeout-minutes: 10
 
     steps:
