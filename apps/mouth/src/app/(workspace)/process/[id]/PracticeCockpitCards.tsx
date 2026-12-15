@@ -334,6 +334,21 @@ export function PracticeDetailsCard({
   const expiry = expiryDate
     ? expiryNote(expiryDate, Date.now(), formatLongSpan)
     : null;
+  const priorityButton = useRef<HTMLButtonElement>(null);
+  const wasUpdatingPriority = useRef(isUpdatingPriority);
+
+  // The button is disabled while the write runs, and a disabled control cannot hold
+  // the focus: when the write ends with the focus on nothing, the button takes it back.
+  useEffect(() => {
+    if (
+      wasUpdatingPriority.current &&
+      !isUpdatingPriority &&
+      document.activeElement === document.body
+    ) {
+      priorityButton.current?.focus();
+    }
+    wasUpdatingPriority.current = isUpdatingPriority;
+  }, [isUpdatingPriority]);
 
   return (
     <section className={styles.sideCard} data-testid="practice-details-card">
@@ -343,6 +358,7 @@ export function PracticeDetailsCard({
         <dd>
           {canEdit && onCyclePriority ? (
             <button
+              ref={priorityButton}
               disabled={isUpdatingPriority}
               onClick={onCyclePriority}
               type="button"

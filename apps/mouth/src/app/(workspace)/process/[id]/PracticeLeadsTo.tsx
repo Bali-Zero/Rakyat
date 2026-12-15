@@ -72,6 +72,7 @@ const OPEN_STALE_CODES: readonly string[] = [
   "case_changed",
   "periods_already_claimed",
   "company_required",
+  "acknowledgement_required",
 ];
 
 const HEADINGS: ReadonlyArray<[LeadsToFactOf, string]> = [
