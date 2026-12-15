@@ -11,6 +11,7 @@ Orchestrates the complete invoice workflow:
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import re
@@ -224,6 +225,190 @@ def _row_pph(practice_row: Any, practice_id: int) -> tuple[PphWithholding | None
     return pph_from_metadata(metadata, practice_id=practice_id), pph_on_record(metadata)
 
 
+# Pauses before the 2nd and 3rd attempt to store a failed run (3 attempts in all).
+_FAILURE_RECORD_BACKOFF: tuple[float, ...] = (0.5, 2.0, 0.0)
+
+# The row is inserted only while no row of this practice already carries the run marker
+# "(run <run_id>)" in its description: a retry after a lost acknowledgement, or a replay of a
+# buffered line, adds nothing twice. The key is the marker, never the description text: a
+# replayed line has no PDF refusal detail, so its description differs from the original's.
+_FAILURE_INSERT_SQL = """
+INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+SELECT $1::text, $2::integer, $3::text, $4::text, $5::text
+WHERE NOT EXISTS (
+    SELECT 1 FROM activity_log
+    WHERE entity_type = 'practice'
+      AND entity_id = $2::integer
+      AND action = 'invoice_run_failed'
+      AND position($6::text in description) > 0
+)
+"""
+
+# Two processes (or two workers) can each see the run marker absent: NOT EXISTS alone is not
+# serialised. The check and the insert therefore run in ONE transaction on ONE connection, after
+# a transaction-scoped advisory lock keyed on the marker (released at commit or rollback); under
+# READ COMMITTED the insert that waited sees the other process's committed row.
+_FAILURE_RECORD_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended($1::text, $2::bigint))"
+_FAILURE_RECORD_LOCK_SEED = 0x1D2C0FA11  # module-own seed: shares no lock space with others
+
+# Recovery buffer for a run failure the database refused to take (ids and codes only), on the
+# api process's persistent volume (same root as services/observability/llm_cost_recorder.py).
+# One file per failure: written whole under a temp name, then renamed to ``<run_id>.json``, so a
+# record is either absent or complete. Nothing in this module ever deletes a file: a replayed
+# record moves from ``pending/`` to ``replayed/``.
+_FAILURE_DIR_NAME = "invoice_run_failures"
+_FAILURE_TEMP_PREFIX = ".tmp-"
+_FAILURE_REPLAY_PERFORMED_BY = "invoice_run_replay"
+# Serialises the replays of ONE process (two replays at once would still insert once, by the run
+# marker). Module level on purpose, so every service instance of the process shares it.
+_failure_replay_lock = asyncio.Lock()
+
+
+def _failure_root() -> str:
+    return os.path.join(os.getenv("INVOICE_RUN_FAILURE_JSONL_ROOT", "/data"), _FAILURE_DIR_NAME)
+
+
+def _run_marker(run_id: str) -> str:
+    """The exact marker every failure description ends with; the dedup key of one run."""
+    return f"(run {run_id})"
+
+
+def _failure_description(
+    code: str, *, mail: bool, stored: bool, run_id: str, detail: str = ""
+) -> str:
+    """What is known about a failed run; it says "no invoice" only when nothing could have happened."""
+    if mail or stored:
+        # Never claim "nothing happened" and never point at regenerate: a second run
+        # would mail and store a second invoice.
+        maybe = []
+        if stored:
+            maybe.append("the invoice may already be stored")
+        if mail:
+            maybe.append("the client may already have received the invoice mail")
+        return (
+            f"Automatic invoice run failed: {code}. The run did not complete, "
+            f"{' and '.join(maybe)}. Check the practice invoice and the client mail log "
+            f"before regenerating. {_run_marker(run_id)}"
+        )
+    return (
+        f"Automatic invoice run failed: {code}{detail}. "
+        f"No invoice was issued; fix the record and use regenerate. {_run_marker(run_id)}"
+    )
+
+
+def _fsync_directory(directory: str) -> None:
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _write_failure_file(root: str, run_id: str, payload: str) -> None:
+    """Store one failure record atomically (runs in a thread, never on the event loop).
+
+    Temp file in ``pending/``, whole payload (short writes completed), fsync, rename to
+    ``<run_id>.json``, fsync of the directory. Any step failing leaves at most a ``.tmp-*``
+    file, which replay ignores; it is never removed here.
+    """
+    pending = os.path.join(root, "pending")
+    os.makedirs(pending, exist_ok=True)
+    os.makedirs(os.path.join(root, "replayed"), exist_ok=True)
+    temp_path = os.path.join(pending, f"{_FAILURE_TEMP_PREFIX}{run_id}-{uuid.uuid4().hex}")
+    data = memoryview(payload.encode("utf-8"))
+    fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+    try:
+        # os.write may take fewer bytes than asked: write until the whole record is in.
+        while data:
+            written = os.write(fd, data)
+            if written <= 0:
+                raise OSError("short write")
+            data = data[written:]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(temp_path, os.path.join(pending, f"{run_id}.json"))
+    _fsync_directory(pending)
+
+
+def _log_replay_item_failed(step: str, name: str, exc: BaseException) -> None:
+    """One line per failed pending file: step, exception TYPE, a hash of the basename. No text.
+
+    The basename is ``<run_id>.json`` (a uuid hex), ids only; it is hashed anyway so a stray
+    file name can never carry anything into a log.
+    """
+    logger.error(
+        "invoice_run_failure_replay_item_failed",
+        extra={
+            "context": {
+                "event": "invoice_run_failure_replay_item_failed",
+                "step": step,
+                "exception_type": type(exc).__name__,
+                "file_hash": hashlib.sha256(name.encode("utf-8", "replace")).hexdigest()[:16],
+            }
+        },
+    )
+
+
+def _read_pending_failures(root: str) -> list[tuple[str, str | None]]:
+    """``(name, text)`` of every pending record in name order; ``.tmp-*`` files are skipped."""
+    pending = os.path.join(root, "pending")
+    try:
+        names = sorted(os.listdir(pending))
+    except FileNotFoundError:
+        return []
+    records: list[tuple[str, str | None]] = []
+    for name in names:
+        if name.startswith(_FAILURE_TEMP_PREFIX) or not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(pending, name), encoding="utf-8") as handle:
+                records.append((name, handle.read()))
+        except (OSError, UnicodeDecodeError) as exc:
+            # Unreadable: stays pending. ``None`` text tells the replay to log the read step.
+            records.append((name, None))
+            _log_replay_item_failed("read", name, exc)
+    return records
+
+
+def _mark_failure_replayed(root: str, name: str) -> None:
+    """Move a replayed record out of ``pending/`` (a rename; nothing is deleted)."""
+    replayed = os.path.join(root, "replayed")
+    os.makedirs(replayed, exist_ok=True)
+    os.replace(os.path.join(root, "pending", name), os.path.join(replayed, name))
+    _fsync_directory(replayed)
+
+
+async def _thread_held_through_cancel(function: Any, *args: Any) -> Any:
+    """Run blocking file I/O in a thread; a cancellation waits for the thread to finish.
+
+    A replay holds ``_failure_replay_lock``: it must not be released while the worker thread
+    still reads or moves a record.
+    """
+    task = asyncio.ensure_future(asyncio.to_thread(function, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.wait({task})
+            except asyncio.CancelledError:
+                continue
+        if not task.cancelled():
+            task.exception()  # consumed: the cancellation is what propagates
+        raise
+
+
+def _uncertainty(progress: dict[str, bool]) -> dict[str, bool]:
+    """The flags a failure result carries: only what can no longer be ruled out."""
+    flags: dict[str, bool] = {}
+    if progress.get("mail_requested"):
+        flags["delivery_may_have_occurred"] = True
+    if progress.get("invoice_may_be_persisted"):
+        flags["invoice_may_be_persisted"] = True
+    return flags
+
+
 class InvoiceAutomationService:
     """Handles automated invoice generation and distribution via Zoho Email or SMTP fallback."""
 
@@ -259,6 +444,9 @@ class InvoiceAutomationService:
         invoice_attempt_id = uuid.uuid4().hex
         email_sent = accounting_notified = drive_uploaded = email_attempted = False
         issuer_decision: InvoiceIssuerDecision | None = None
+        # What a failure can no longer rule out: the client mail request was made, or the
+        # invoices write was about to be issued (set inside _persist_invoice, before it).
+        progress: dict[str, bool] = {"mail_requested": False, "invoice_may_be_persisted": False}
 
         try:
             # Step 1: Fetch practice and client data
@@ -314,6 +502,9 @@ class InvoiceAutomationService:
                 pph = pph_from_metadata(practice_data.get("metadata"), practice_id=practice_id)
                 pph_amount = pph.amount_on(dpp_float) if pph else 0
                 final_amount_float = dpp_float - pph_amount
+                # The amounts the PDF and the mails are built from. The persist stores
+                # these and refuses when the live row no longer matches them.
+                run_amounts = (quoted_price_float, discount_amount_float, pph_amount)
 
                 pdf_bytes = self.invoice_generator.generate(
                     practice_id=practice_id,
@@ -362,6 +553,7 @@ class InvoiceAutomationService:
                     practice_id=practice_id,
                     client_id=client_data["id"],
                 )
+                progress["mail_requested"] = True
                 try:
                     await self._send_invoice_email_to_client(
                         client_email=client_data["email"],
@@ -490,6 +682,8 @@ class InvoiceAutomationService:
                 triggered_by=triggered_by,
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
+                run_amounts=run_amounts,
+                progress=progress,
             )
 
             if email_sent:
@@ -513,7 +707,12 @@ class InvoiceAutomationService:
 
         except InvoiceAmountError as error:
             logger.error("Invoice refused for practice %s: %s", practice_id, error.code)
-            return {"success": False, "error": str(error), "error_code": error.code}
+            return {
+                "success": False,
+                "error": str(error),
+                "error_code": error.code,
+                **_uncertainty(progress),
+            }
         except InvoiceIssuerResolutionError as error:
             logger.error(
                 "invoice_issuer_resolution_failed",
@@ -530,6 +729,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": f"Invoice issuer resolution failed: {error.reason}",
                 "error_code": "invoice_issuer_resolution_failed",
+                **_uncertainty(progress),
             }
         except InvoiceIssuerPersistenceError as error:
             decision = issuer_decision
@@ -553,6 +753,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": f"Invoice issuer persistence failed: {error.reason}",
                 "error_code": "invoice_issuer_persistence_failed",
+                **_uncertainty(progress),
                 "delivery_may_have_occurred": True,
             }
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as error:
@@ -560,10 +761,226 @@ class InvoiceAutomationService:
                 f"Invoice automation failed for practice {practice_id} "
                 f"({type(error).__name__}): {error}",
             )
-            return {"success": False, "error": str(error)}
+            return {"success": False, "error": str(error), **_uncertainty(progress)}
         except Exception as error:
             logger.exception("Unexpected error in invoice automation for practice %s", practice_id)
-            return {"success": False, "error": str(error)}
+            return {"success": False, "error": str(error), **_uncertainty(progress)}
+
+    async def run_automatic_invoice(self, practice_id: int, triggered_by: str) -> dict[str, Any]:
+        """Background entry of the automatic run: a failure is never only a returned dict.
+
+        Every ``success: False`` result and every exception becomes an error log with
+        the code and the practice id, and a durable ``activity_log`` row on the practice
+        (``invoice_run_failed``, once per run: the description carries the run id),
+        listed on the admin Team Activity screen. When the database refuses the row, a
+        file (ids and codes only) is buffered on the api volume and replayed later.
+        Nothing is sent outside.
+        """
+        run_id = uuid.uuid4().hex
+        try:
+            result = await self.trigger_on_sending_invoice(practice_id, triggered_by)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Ids and codes only: the exception text can carry client data.
+            logger.error(
+                "invoice_run_raised",
+                extra={
+                    "context": {
+                        "event": "invoice_run_raised",
+                        "practice_id": practice_id,
+                        "error_code": "invoice_run_raised",
+                        "exception_type": type(exc).__name__,
+                    }
+                },
+            )
+            # Where the run stopped is unknown: assume the worst, never "nothing happened".
+            result = {
+                "success": False,
+                "error": type(exc).__name__,
+                "error_code": "invoice_run_raised",
+                "delivery_may_have_occurred": True,
+                "invoice_may_be_persisted": True,
+            }
+        if not result.get("success") and not await self._record_run_failure(
+            practice_id, triggered_by, result, run_id
+        ):
+            result["failure_recorded"] = False
+        return result
+
+    async def _insert_failure_row(
+        self, practice_id: int, performed_by: str, description: str, run_id: str
+    ) -> None:
+        marker = _run_marker(run_id)
+        async with self.db_pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.fetchval(_FAILURE_RECORD_LOCK_SQL, marker, _FAILURE_RECORD_LOCK_SEED)
+                await conn.execute(
+                    _FAILURE_INSERT_SQL,
+                    "practice",
+                    practice_id,
+                    "invoice_run_failed",
+                    performed_by,
+                    description,
+                    marker,
+                )
+
+    @classmethod
+    async def replay_pending_failures(cls, db_pool: Any) -> None:
+        """Startup entry: replay the buffer once (best effort, never raises but on cancel).
+
+        Only the pool is needed, so the Drive and generator collaborators are not built.
+        """
+        service = cls.__new__(cls)
+        service.db_pool = db_pool
+        await service._replay_pending_failures()
+
+    async def _replay_pending_failures(self) -> None:
+        """Insert the pending failure files (idempotent), then move them to ``replayed/``.
+
+        A file that cannot be parsed or inserted stays in ``pending/`` and blocks nothing. A
+        replay error never reaches the caller; cancellation does.
+        """
+        try:
+            async with _failure_replay_lock:
+                root = _failure_root()
+                records = await _thread_held_through_cancel(_read_pending_failures, root)
+                for name, text in records:
+                    if text is None:
+                        continue  # unreadable: the read step already logged it
+                    step = "parse"
+                    try:
+                        entry = json.loads(text)
+                        replay_run_id = str(entry["run_id"])
+                        practice_id = entry["practice_id"]
+                        if not isinstance(practice_id, int) or isinstance(practice_id, bool):
+                            raise ValueError
+                        description = _failure_description(
+                            str(entry["error_code"]),
+                            mail=bool(entry.get("delivery_may_have_occurred")),
+                            stored=bool(entry.get("invoice_may_be_persisted")),
+                            run_id=replay_run_id,
+                        )
+                        step = "insert"
+                        await self._insert_failure_row(
+                            practice_id, _FAILURE_REPLAY_PERFORMED_BY, description, replay_run_id
+                        )
+                        step = "move"
+                        await _thread_held_through_cancel(_mark_failure_replayed, root, name)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        _log_replay_item_failed(step, name, exc)
+                        continue
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "invoice_run_failure_replay_failed",
+                extra={
+                    "context": {
+                        "event": "invoice_run_failure_replay_failed",
+                        "exception_type": type(exc).__name__,
+                    }
+                },
+            )
+
+    async def _buffer_failure(
+        self,
+        practice_id: int,
+        triggered_by: str,
+        code: str,
+        mail: bool,
+        stored: bool,
+        run_id: str,
+    ) -> bool:
+        """Store the failure as one file: ids, codes and flags, no text, no address."""
+        entry = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "run_id": run_id,
+            "practice_id": practice_id,
+            "error_code": code,
+            "delivery_may_have_occurred": mail,
+            "invoice_may_be_persisted": stored,
+            "triggered_by_kind": "user" if "@" in (triggered_by or "") else "system",
+        }
+        payload = json.dumps(entry, ensure_ascii=False)
+        try:
+            await _thread_held_through_cancel(_write_failure_file, _failure_root(), run_id, payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error(
+                "invoice_run_failure_unrecorded",
+                extra={
+                    "context": {
+                        "event": "invoice_run_failure_unrecorded",
+                        "practice_id": practice_id,
+                        "error_code": code,
+                        "exception_type": type(exc).__name__,
+                    }
+                },
+            )
+            return False
+        logger.error(
+            "invoice_run_failure_buffered",
+            extra={
+                "context": {
+                    "event": "invoice_run_failure_buffered",
+                    "practice_id": practice_id,
+                    "error_code": code,
+                }
+            },
+        )
+        return True
+
+    async def _record_run_failure(
+        self, practice_id: int, triggered_by: str, result: dict[str, Any], run_id: str
+    ) -> bool:
+        """Log and store the failure; False when neither the row nor the buffer took it."""
+        error = str(result.get("error") or "")
+        code = result.get("error_code")
+        if not code:
+            if error.startswith("PDF generation failed"):
+                code = "invoice_pdf_failed"
+            elif error == "Practice not found":
+                code = "practice_not_found"
+            elif error == "Client not found":
+                code = "client_not_found"
+            else:
+                code = "invoice_run_failed"
+        logger.error(
+            "invoice_run_failed",
+            extra={
+                "context": {
+                    "event": "invoice_run_failed",
+                    "practice_id": practice_id,
+                    "error_code": code,
+                }
+            },
+        )
+        mail = bool(result.get("delivery_may_have_occurred"))
+        stored = bool(result.get("invoice_may_be_persisted"))
+        # Only the generator's refusal text is kept: it names scripts, never the buyer.
+        detail = (
+            f" ({error[:300]})" if code == "invoice_pdf_failed" and not (mail or stored) else ""
+        )
+        description = _failure_description(
+            code, mail=mail, stored=stored, run_id=run_id, detail=detail
+        )
+        # Earlier buffered failures first; whatever happens there never blocks this one.
+        await self._replay_pending_failures()
+        for attempt, pause in enumerate(_FAILURE_RECORD_BACKOFF):
+            try:
+                await self._insert_failure_row(practice_id, triggered_by, description, run_id)
+                return True
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                if attempt < len(_FAILURE_RECORD_BACKOFF) - 1:
+                    await asyncio.sleep(pause)
+        # The database refused every attempt: keep a durable file for the next replay.
+        return await self._buffer_failure(practice_id, triggered_by, code, mail, stored, run_id)
 
     async def _send_invoice_email_to_client(
         self,
@@ -906,6 +1323,8 @@ class InvoiceAutomationService:
         *,
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
+        run_amounts: tuple[float, float, Any] | None = None,
+        progress: dict[str, bool] | None = None,
     ) -> None:
         """Persist the invoice; any database failure is a loud persistence error."""
         try:
@@ -915,6 +1334,8 @@ class InvoiceAutomationService:
                 triggered_by,
                 issuer_decision=issuer_decision,
                 invoice_attempt_id=invoice_attempt_id,
+                run_amounts=run_amounts,
+                progress=progress,
             )
         except (asyncio.CancelledError, InvoiceIssuerPersistenceError):
             raise
@@ -931,8 +1352,15 @@ class InvoiceAutomationService:
         *,
         issuer_decision: InvoiceIssuerDecision,
         invoice_attempt_id: str,
+        run_amounts: tuple[float, float, Any] | None = None,
+        progress: dict[str, bool] | None = None,
     ) -> None:
-        """Update practice with invoice information (dual-write: JSONB + invoices table)."""
+        """Update practice with invoice information (dual-write: JSONB + invoices table).
+
+        ``run_amounts`` is (quoted, discount, PPh) as the run built the PDF and the mails
+        from them. The row is stored only while it still says the same; otherwise the
+        persist is refused, since the client was told other amounts.
+        """
         async with self.db_pool.acquire() as conn:
             # ── 1. Fetch practice for amount + client_id + discount ───────────
             # Defensive try/except keeps the dual-write working on databases
@@ -978,6 +1406,9 @@ class InvoiceAutomationService:
             # amount_idr - pph_expected_idr - paid. TOTAL DUE on the PDF is that net.
             pph, pph_tracked = _row_pph(practice_row, practice_id)
             pph_expected = pph.amount_on(quoted - discount) if pph else 0
+            if run_amounts is not None and (quoted, discount, pph_expected) != tuple(run_amounts):
+                # Amounts, PPh or discount moved between the PDF and the persist.
+                raise InvoiceIssuerPersistenceError("invoice_amount_changed")
             args = (
                 practice_id,
                 practice_row["client_id"],
@@ -994,6 +1425,10 @@ class InvoiceAutomationService:
                 issuer_decision.routed_at,
                 DEFAULT_ENTITY_KEY,
             )
+            if progress is not None:
+                # Before the first statement that can commit: a write whose acknowledgement
+                # is lost may still have been applied.
+                progress["invoice_may_be_persisted"] = True
             pph_written = False
             if pph_tracked:
                 # A process that has (or had) a PPh also writes pph_expected_idr. A

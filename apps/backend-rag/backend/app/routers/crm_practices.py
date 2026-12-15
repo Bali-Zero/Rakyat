@@ -2706,7 +2706,7 @@ async def update_practice(
                 invoice_service = InvoiceAutomationService(db_pool)
                 # Run in background to not block the response
                 spawn(
-                    invoice_service.trigger_on_sending_invoice(
+                    invoice_service.run_automatic_invoice(
                         practice_id=practice_id,
                         triggered_by=user_email,
                     ),
