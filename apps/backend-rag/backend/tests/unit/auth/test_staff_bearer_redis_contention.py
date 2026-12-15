@@ -1,7 +1,10 @@
 """Real-pool contention coverage for the GARUDA staff Bearer revocation check.
 
-The check runs on the shared sync Redis pool (max_connections=5), which raises
-instead of waiting. These tests drive the REAL `is_session_revoked_sync` and a REAL
+The check runs on the shared sync Redis pool, which raises instead of waiting. This
+file builds its OWN pool of 5 on purpose (POOL_SIZE, not the production size
+SYNC_POOL_MAX_CONNECTIONS): a small pool makes a caller that holds more than one
+connection at a time visible. The production size is covered by
+test_sync_redis_pool_fits_the_threadpool.py. These tests drive the REAL `is_session_revoked_sync` and a REAL
 redis-py `ConnectionPool` against an in-process RESP stub, with many concurrent
 `_resolve_bearer_actor` calls, so a valid token refused under contention shows up.
 
@@ -165,14 +168,16 @@ async def test_concurrent_valid_staff_tokens_are_all_accepted_on_the_real_pool(w
             await asyncio.sleep(0.01)
 
     tick_task = asyncio.create_task(ticker())
-    results = await asyncio.wait_for(
-        asyncio.gather(
-            *(staff_auth._resolve_bearer_actor(_bearer(secret, i)) for i in range(CALLS))
-        ),
-        timeout=60,
-    )
-    stop.set()
-    await tick_task
+    try:
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                *(staff_auth._resolve_bearer_actor(_bearer(secret, i)) for i in range(CALLS))
+            ),
+            timeout=60,
+        )
+    finally:
+        stop.set()
+        await tick_task
 
     refused = [i for i, r in enumerate(results) if r is None]
     assert refused == []

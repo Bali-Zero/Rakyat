@@ -275,10 +275,11 @@ def _decode_staff_jwt(token: str) -> dict[str, Any] | None:
 
 
 # ONE worker on purpose: `_decode_staff_jwt` ends in a blocking check on the shared
-# sync Redis pool (core/redis_manager.py, max_connections=5, which RAISES instead of
-# waiting). Serialized, this caller never holds more than one connection, exactly as
-# when the loop ran the checks one at a time; more workers could exhaust the pool and
-# make a VALID token fail closed. Threads start lazily on first submit (fork-safe).
+# sync Redis pool (core/redis_manager.py, SYNC_POOL_MAX_CONNECTIONS, which RAISES
+# instead of waiting). The pool is sized with this executor counted as one holder, so
+# more workers here would break that count and could exhaust the pool and make a VALID
+# token fail closed. Serialized, this caller never holds more than one connection.
+# Threads start lazily on first submit: nothing runs at import.
 _STAFF_DECODE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="garuda-staff-auth")
 
 
