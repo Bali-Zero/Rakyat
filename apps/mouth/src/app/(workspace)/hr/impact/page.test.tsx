@@ -743,6 +743,37 @@ describe("Private simulation", () => {
     );
   });
 
+  it("locks an award-only month without proposing a bonus", async () => {
+    const data = {
+      ...fixture({ ...draft, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+    };
+    await show(data);
+    fireEvent.click(screen.getByRole("button", { name: "Sign off month" }));
+    const box = within(screen.getByRole("dialog"));
+    expect(box.queryByText(/Sign and add bonus|Simulation/)).toBeNull();
+    fireEvent.click(
+      box.getByRole("checkbox", {
+        name: /Lock this month without adding a bonus/,
+      }),
+    );
+    get.mockResolvedValueOnce({
+      ...data,
+      signed_at: "2027-03-01T00:02:00Z",
+      checked_at: "2027-03-01T00:02:01Z",
+      can_sign: false,
+    });
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm and lock month" }),
+    );
+    expect(await screen.findByText("Month signed off")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "No monthly bonus" }),
+    ).toBeInTheDocument();
+    expect(post.mock.calls[0][1]).not.toHaveProperty("bonus");
+  });
+
   it("shows the signature only for a signable month, and locks a signed month", async () => {
     const data = {
       ...fixture({ ...verified, actions: [] }, true),

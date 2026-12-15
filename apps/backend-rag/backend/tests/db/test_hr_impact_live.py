@@ -409,6 +409,15 @@ async def test_impact_reaches_member_and_bonus_run_but_never_salary(bonus_db, mo
     monkeypatch.setattr(hr, "business_today", lambda: date(2027, 2, 8))
     async with monthly_result(db, monkeypatch) as (http, user, data):
         await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}))
+        from backend.app.routers import hr as hr_routes
+
+        await db.execute("""
+            ALTER TABLE team_members ADD full_name text, ADD department text;
+            CREATE TEMP TABLE practices(id int, status text, client_id int);
+            CREATE TEMP TABLE clients(id int, full_name text);
+        """)
+        result = await hr_routes.list_bonuses(2, "approved", 1, 2027, user, Pool())
+        assert result["count"] == 1 and result["bonuses"][0]["source"] == "impact"
         [slip] = await db.fetch(service._MY_BONUSES_SQL, 2, 2027)
         assert slip["practice_type_code"] == "my_impact" and slip["amount_idr"] == 70
         assert not await db.fetch("SELECT * FROM hr_payroll_bonus_inputs($1,1,$2)", START, START)
@@ -482,11 +491,27 @@ async def test_impact_rollback_preserves_history_and_refuses_posted_results(bonu
 
 
 @pytest.mark.asyncio
+async def test_signed_bonus_does_not_turn_into_a_simulation_if_its_link_changes(
+    bonus_db, monkeypatch
+):
+    async with monthly_result(bonus_db, monkeypatch) as (http, user, data):
+        await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}))
+        member(user)
+        for facts in ({"bonus_id": 123, "month": "2027-02", "amount_idr": 70}, {}):
+            await bonus_db.execute(
+                "UPDATE hr_impact_proofs SET facts=$1::jsonb WHERE action='sign'", json.dumps(facts)
+            )
+            assert (await http.get(MONTH)).status_code == 409
+        assert await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 1
+
+
+@pytest.mark.asyncio
 async def test_award_is_outside_the_monthly_ledger(bonus_db, monkeypatch):
     async with monthly_result(bonus_db, monkeypatch, monthly=False) as (http, _, data):
         assert data["award"]["amount"] == 140 and "bonus" not in data
         await post(http, decision(data, "sign"))
-        assert (await read(http))["signed_at"]
+        signed = await read(http)
+        assert signed["signed_at"] and signed["bonus_enabled"] and "bonus" not in signed
         assert not await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger")
 
 

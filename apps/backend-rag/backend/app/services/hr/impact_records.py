@@ -120,9 +120,9 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
         if r["source_ref"] == impact_live.AUTO:
             impact_live.validate_history(who, month, r)
         elif r["action"] == "sign":
-            if r["facts"] and r["evidence_hash"] != digest(
-                [_evidence_hash(current(records)), r["facts"]]
-            ):
+            base = _evidence_hash(current(records))
+            signed_hash = digest([base, r["facts"]]) if r["facts"] else base
+            if r["evidence_hash"] != signed_hash:
                 raise fail(409, "Check the signed bonus confirmation.")
         else:
             key = r["metric"]

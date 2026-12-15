@@ -56,6 +56,9 @@ async def describe(
     data: dict[str, Any],
 ) -> None:
     """Read payout state from the original ledger row. Never rebuild a signed posting."""
+    if data["signed_at"] and not data["amount"] and enabled(who) and not rows[-1]["facts"]:
+        data["bonus_enabled"] = True
+        return
     if who.observer:
         # Visible totals are in the statement. Keep the payment record private.
         data["bonus_enabled"] = (

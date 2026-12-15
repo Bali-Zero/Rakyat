@@ -617,7 +617,7 @@ export function PayDetail({
             className={`rounded-2xl border border-dashed ${HAIR} px-4 py-6 text-center text-[14px] ${SOFT}`}
           >
             {you
-              ? "Your bonuses will appear here as they are recorded."
+              ? "No bonuses yet this year. New bonuses appear here when recorded."
               : "No bonuses yet this year."}
           </p>
         ) : (

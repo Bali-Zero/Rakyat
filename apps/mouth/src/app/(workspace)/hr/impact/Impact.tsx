@@ -342,9 +342,11 @@ export function Impact({
     : live
       ? "Estimate so far"
       : signed && data.checked_at
-        ? posted || (observer && linked)
+        ? posted || (observer && linked && data.amount)
           ? "Signed monthly bonus"
-          : "Signed estimate"
+          : linked
+            ? "No monthly bonus"
+            : "Signed estimate"
         : "Verified estimate";
   return (
     <div className={s.page} data-sentry-block="" data-private="">
