@@ -67,8 +67,13 @@ TRANSITIONS: dict[str, TransitionSpec] = {
 
 BLOCK_RESUME_TARGET: dict[str, str] = {"PR-03": "In_review", "PR-05": "In_review", "PR-08": "Submitted"}
 RESUME_EXPECTED_TARGET: dict[str, str] = {"PR-09": "In_review", "PR-10": "Submitted"}
-_REASON_PATTERN = "garuda_voa.practice."
-_ACTION_PATTERN = "garuda_voa.action."
+#: Anchored closed vocabularies, identical to `287_garuda_practices.sql`'s
+#: CHECKs on `customer_reason_key` / `required_action_key` and the frozen
+#: contract's patterns. Always applied with `fullmatch` (see `_ID_PATTERN`):
+#: a prefix-only `startswith` let "garuda_voa.practice.Bad-Key" through to the
+#: UPDATE, which then crashed with `CheckViolationError` (HTTP 500) instead of 422.
+_REASON_PATTERN = re.compile(r"garuda_voa\.practice\.[a-z0-9_]+")
+_ACTION_PATTERN = re.compile(r"garuda_voa\.action\.[a-z0-9_]+")
 _EVIDENCE_KIND: dict[str, str] = {"submit": "filing", "approve": "approval", "reject": "rejection"}
 
 #: Same character class as `garuda_practice_evidence`'s `evidence_id` CHECK
@@ -116,9 +121,9 @@ def validate_transition_body(transition_id: str, body: dict) -> dict[str, Any]:
         action = body.get("required_action_key")
         if (
             not isinstance(reason, str)
-            or not reason.startswith(_REASON_PATTERN)
+            or not _REASON_PATTERN.fullmatch(reason)
             or not isinstance(action, str)
-            or not action.startswith(_ACTION_PATTERN)
+            or not _ACTION_PATTERN.fullmatch(action)
         ):
             _fail()
         note = body.get("private_staff_note")
@@ -137,7 +142,7 @@ def validate_transition_body(transition_id: str, body: dict) -> dict[str, Any]:
             not isinstance(evidence_id, str)
             or not _ID_PATTERN.fullmatch(evidence_id)
             or not isinstance(reason, str)
-            or not reason.startswith(_REASON_PATTERN)
+            or not _REASON_PATTERN.fullmatch(reason)
         ):
             _fail()
         note = body.get("private_staff_note")
