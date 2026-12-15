@@ -1,6 +1,28 @@
-# Private impact simulation
+# Private impact pilot
 
-Kita shows an estimate for one member. The simulation cannot grant entitlement, write to payroll or a bonus ledger, send a message or initiate a payment. The separate innovation estimate never uses the monthly limit.
+Kita estimates one member's results. The default simulation creates no ledger entry.
+With a separate owner grant, signing a verified monthly result can approve a bonus.
+Salary, payment and staff notifications remain separate. The innovation award is excluded.
+
+## Monthly bonus posting
+
+Apply migration 487 and deploy both services before opting in. Set the private
+`KITA_IMPACT_BONUS_PILOT` to the current `impact_records.pilot` digest for the authorised
+owner, member, plan version, unit and launch. Removing it stops new postings. Existing
+signatures keep their original meaning. There is no backfill.
+
+A positive verified monthly result requires the owner's explicit confirmation of its amount
+and bonus month. Check for overlap with previous awards, including manual entries. The
+server computes the amount and resolves the member's active payroll card. It proposes the
+earliest open bonus month from the earned period through today in Bali. If a run closes,
+reload and confirm the new month. A stale quote or missing payroll card leaves the period
+unsigned. Zero and award-only signatures create no bonus.
+
+The signature records the confirmed month, amount and ledger ID with the evidence.
+The signature and approved ledger row commit together. The row identifies its earned
+month by `impact_period` and retains the normal run, hold and payment lifecycle. The
+member summary, administrative totals and exports use that same row. Never add the
+amount separately to salary or post another manual bonus for the same result.
 
 ## Availability
 

@@ -251,6 +251,33 @@ describe("aggregateByMember", () => {
 });
 
 describe("bonusesToCsv", () => {
+  it("counts a posted impact result once in the actual Bali bonus month", () => {
+    for (const [status, sums] of [
+      ["approved", [700000, 0, 700000]],
+      ["paid", [0, 700000, 700000]],
+      ["reversed", [0, 0, 0]],
+    ] as const) {
+      const rows = [
+        bonus({
+          id: 42,
+          source: "impact",
+          status,
+          employee_name: "Sample",
+          employee_email: "sample@example.test",
+          practice_id: null,
+          practice_type_code: "my_impact",
+          awarded_at: "2027-01-31T16:15:00Z",
+          amount_idr: 700000,
+        }),
+      ];
+      expect(aggregateByMember(rows)[0].total).toBe(sums[2]);
+      const csv = bonusesToCsv(groupBonusesByMonth(rows)).trim().split("\n");
+      expect(csv).toHaveLength(2);
+      expect(csv[1]).toMatch(/^2027-02,/);
+      expect(csv[1].split(",").slice(-3).map(Number)).toEqual(sums);
+    }
+  });
+
   it("emits one row per member per month plus a header", () => {
     const csv = bonusesToCsv(
       groupBonusesByMonth([

@@ -20,6 +20,23 @@ const row = (
 ): BonusRow => ({ id, awarded_at, amount_idr, status, practice_type_code });
 
 describe("summarizeBonuses", () => {
+  it("counts an impact entry once in the same monthly total and tracks its payout", () => {
+    const at = "2026-12-02T04:00:00Z";
+    const impact = row(2, at, 70, "approved", "my_impact");
+    const rows = [row(1, at, 15), impact];
+    const approved = summarizeBonuses(rows, NOW);
+    expect(approved.total).toBe(85);
+    expect(approved.sources).toContainEqual({ source: "impact", total: 70 });
+    expect(approved.approved).toBe(85);
+    const paid = summarizeBonuses(
+      [rows[0], { ...impact, status: "paid" }],
+      NOW,
+    );
+    expect([paid.total, paid.approved, paid.paid]).toEqual([85, 15, 70]);
+    expect(
+      summarizeBonuses([rows[0], { ...impact, status: "reversed" }], NOW).total,
+    ).toBe(15);
+  });
   it("cuts the month on the WITA day, not the UTC one", () => {
     const s = summarizeBonuses(
       [
