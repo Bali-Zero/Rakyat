@@ -22,7 +22,35 @@ from backend.services.garuda_orders.freshness_alarm import (
 )
 
 
+def _pin_other_sources_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the rule stamp is under test: the list, the catalogue and its two rows are
+    real stamps that go stale on their own calendar (2027), so they are held FRESH."""
+
+    def fresh(source):
+        return FreshnessReport(
+            source=source,
+            verdict=FreshnessVerdict.FRESH,
+            stamp="2026-12-15",
+            age_days=0,
+            max_age_days=90,
+            detail="pinned",
+        )
+
+    monkeypatch.setattr(
+        freshness,
+        "nationality_eligibility_freshness",
+        lambda *, today: fresh("nationality_eligibility"),
+    )
+    monkeypatch.setattr(
+        report_module, "price_catalogue_freshness", lambda *, today: fresh("price_catalogue")
+    )
+    monkeypatch.setattr(
+        report_module, "price_freshness_for_case", lambda case, *, today: fresh("price_catalogue")
+    )
+
+
 def _real_reports_on(monkeypatch: pytest.MonkeyPatch, day: date) -> list[FreshnessReport]:
+    _pin_other_sources_fresh(monkeypatch)
     monkeypatch.setattr(report_module, "garuda_today", lambda: day)
     return report_module.collect_real_reports()
 
@@ -47,8 +75,8 @@ def test_the_cliff_constant_is_fourteen_days():
 
 
 def test_fourteen_days_before_the_real_cliff_the_rules_stamp_pages(monkeypatch):
-    """RED IF: the alarm is absent or stops paging 14 days ahead of 2027-01-11."""
-    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2026, 12, 27)), now=0.0)
+    """RED IF: the alarm is absent or stops paging 14 days ahead of 2027-06-14."""
+    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 5, 30)), now=0.0)
     assert page is not None
     assert "rule_constants" in page
     assert "14d left" in page
@@ -56,14 +84,14 @@ def test_fourteen_days_before_the_real_cliff_the_rules_stamp_pages(monkeypatch):
 
 
 def test_the_page_after_the_cliff_says_stale(monkeypatch):
-    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 1, 11)), now=0.0)
+    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 6, 14)), now=0.0)
     assert page is not None
     assert "rule_constants" in page
     assert "STALE" in page
 
 
 def test_the_last_fresh_day_still_pages_with_zero_days_left(monkeypatch):
-    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 1, 10)), now=0.0)
+    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 6, 13)), now=0.0)
     assert page is not None
     assert "0d left" in page
 
@@ -98,7 +126,7 @@ def test_a_raising_stamp_accessor_pages():
 def test_the_day_before_the_window_opens_is_silent(monkeypatch):
     """RED IF: the alarm pages early (every day, or at the 15-day mark)."""
     assert (
-        FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2026, 12, 26)), now=0.0) is None
+        FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 5, 29)), now=0.0) is None
     )
 
 
@@ -116,7 +144,7 @@ def test_a_fresh_report_far_from_its_cliff_is_silent():
 
 
 def _due():
-    return [_report("2026-07-14", 170)]
+    return [_report("2026-12-15", 170)]
 
 
 def test_an_undelivered_page_refires_on_the_next_tick():
@@ -154,7 +182,7 @@ def test_a_silent_decide_does_not_commit_a_stale_pending():
 
 def test_the_freshness_page_carries_no_pii(monkeypatch):
     """The page is built only from FreshnessReport fields: names, stamp, ages."""
-    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 1, 11)), now=0.0)
+    page = FreshnessAlarm().decide(_real_reports_on(monkeypatch, date(2027, 6, 14)), now=0.0)
     assert page is not None
     assert "@" not in page
     allowed = {"rule_constants", "nationality_eligibility", "price_catalogue"}
