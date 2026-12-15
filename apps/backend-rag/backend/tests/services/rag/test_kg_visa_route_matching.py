@@ -128,6 +128,10 @@ def test_a_word_inside_another_word_is_not_a_keyword(question):
     assert _route(question) is None
 
 
+def test_a_longer_business_keyword_also_matches_inside_a_word():
+    assert _route("Can I open a cafeteria?") == "restaurant_foreigner"
+
+
 def test_a_code_with_no_route_still_leaves_the_business_route():
     assert _route("Can I open a restaurant with a B1 visa?") == "restaurant_foreigner"
 
@@ -164,7 +168,9 @@ def test_a_code_with_no_route_still_leaves_the_business_route():
         ("Do I need a business visa to set up a PT PMA?", BUSINESS),  # a tie: the visa is asked
         ("My B1 expired, can I get a tourist visa?", TOURISM),
         ("Can you quote PT PMA setup plus investor KITAS?", INVESTOR),
-        ("From B1 to spouse visa", FAMILY),  # one starts from a visa on arrival
+        ("From a B1 visa to a spouse visa", FAMILY),  # one starts from a visa on arrival
+        ("Which tourist visas are there?", TOURISM),
+        ("How do I get work permits for my restaurant staff?", WORK),
         ("Do I print the A4 documents for the tourist visa?", TOURISM),
     ],
 )
@@ -261,6 +267,26 @@ def test_a_question_that_names_no_visa_gets_no_visa_route(question):
     ],
 )
 def test_the_business_routes_keep_their_questions(question, route_id):
+    assert _route(question) == route_id
+
+
+@pytest.mark.parametrize(
+    ("question", "route_id"),
+    [
+        ("Can I work remotely from a cafe in Canggu with an E33G?", NOMAD),
+        ("Can I work remotely from a villa with the E33G visa?", NOMAD),
+        ("With E33G can I work remotely as a software engineer?", NOMAD),
+        ("Ho un E33G come nomade digitale, posso lavorare da un bar?", NOMAD),
+        ("saya pemegang E33G, digital nomad, boleh tinggal di hotel?", NOMAD),
+        ("With a spouse visa E31A can I work in a restaurant?", FAMILY),
+        ("Punya visa pasangan E31A, boleh kerja di restoran?", FAMILY),
+        ("I have a retirement visa E33E, can I stay in a hotel?", RETIREMENT),
+        ("With a pre-investment visa D12 can I look at a villa?", PRE_INVESTMENT),
+        ("My tourist visa C1 expires, I am in a hotel in Kuta", TOURISM),
+    ],
+)
+def test_the_visa_one_holds_keeps_its_question_when_it_is_named_twice(question, route_id):
+    """Its name and its code against one word of a business, which is only the place."""
     assert _route(question) == route_id
 
 

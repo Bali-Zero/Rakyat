@@ -1238,7 +1238,7 @@ class KGEnhancedRetrieval:
     _BETWEEN = r"\W+(?:(?:or|and|vs|e|o|dan|atau|[B-E]\d{1,2}[A-Z]?)\W+)*"
     _IMMIGRATION = re.compile(
         r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|overstay|(?:single|multiple) entry"
-        r"|(?:work|stay|residence) permit|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
+        r"|(?:work|stay|residence) permits?|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
         re.IGNORECASE,
     )
     # "ho visto" is "I have seen", "visto che" is "since".
@@ -1381,8 +1381,9 @@ class KGEnhancedRetrieval:
 
         Between a visa and a business, the route with most keywords wins and the visa wins
         a tie. The business keeps its question when no visa is spoken of ("a cafe for
-        digital nomads") and when the visa is only the one the person already holds
-        ("open a bar with an E33G").
+        digital nomads"). The visa the person already holds must outnumber the business, its
+        code counted as one word more: "open a bar with an E33G" is the bar, "can I work
+        remotely from a bar with an E33G?" is the visa.
         """
         codes = self._visa_codes(query)
         text = query.lower()
@@ -1390,6 +1391,7 @@ class KGEnhancedRetrieval:
         coded = next(
             ((self.VISA_CODE_ROUTES[c], h) for c, h in codes if c in self.VISA_CODE_ROUTES), None
         )
+        named = visa_count + bool(coded)
         if coded:
             visa, visa_count, has_it = coded[0], max(visa_count, 1), coded[1]
             # E33 alone is a family too: "E33 retirement visa" is E33E.
@@ -1402,7 +1404,9 @@ class KGEnhancedRetrieval:
 
         business, business_count = self._best_business(text)
         about_visa = (
-            visa and self.names_a_visa(query) and not has_it and visa_count >= business_count
+            visa
+            and self.names_a_visa(query)
+            and (named > business_count if has_it else visa_count >= business_count)
         )
         route_id = visa if about_visa or not business else business
 
