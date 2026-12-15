@@ -2665,7 +2665,7 @@ async def test_append_practice_document_preserves_invoice_object(
     invalidate = AsyncMock(return_value=0)
     monkeypatch.setattr(intake_writer, "invalidate_crm_stats", invalidate)
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={"documents": stored})
+    conn.fetchrow = AsyncMock(side_effect=[{"documents": stored}, {"practice_id": None}])
     conn.execute = AsyncMock(return_value="UPDATE 1")
     plan = intake_writer.CommitPlan(
         proposal_id=1,
@@ -2681,12 +2681,19 @@ async def test_append_practice_document_preserves_invoice_object(
 
     await intake_writer._append_practice_document(conn, plan, 99)
 
-    conn.fetchrow.assert_awaited_once()
-    assert "FOR UPDATE" in conn.fetchrow.await_args.args[0]
+    assert "FOR UPDATE" in conn.fetchrow.await_args_list[0].args[0]
     if not expected_written:
-        conn.execute.assert_not_awaited()
-        invalidate.assert_not_awaited()
+        assert conn.fetchrow.await_count == 2
+        assert "SELECT practice_id FROM documents" in conn.fetchrow.await_args_list[1].args[0]
+        conn.execute.assert_awaited_once()
+        sql, doc_id, practice_id = conn.execute.await_args.args
+        assert "UPDATE documents SET practice_id=" in sql
+        assert "practices" not in sql
+        assert (doc_id, practice_id) == (99, 20)
+        invalidate.assert_awaited_once_with()
         return
+
+    conn.fetchrow.assert_awaited_once()
 
     conn.execute.assert_awaited_once()
     sql, serialized, practice_id = conn.execute.await_args.args

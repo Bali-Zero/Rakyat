@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -472,3 +473,178 @@ async def test_rollback_on_array_removes_only_its_entry(pool, seed):
     assert rolled.doc_id == committed.doc_id
     after = await _practice_documents_row(pool, seed["array_practice"])
     assert _decoded(after["documents"]) == [existing]
+
+
+async def _insert_existing_document(
+    pool: asyncpg.Pool, seed: dict, *, practice_id: int | None
+) -> int:
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            """INSERT INTO documents (
+                   client_id, document_type, document_category, file_name, file_id,
+                   practice_id, status, storage_type, ocr_status,
+                   intake_idempotency_key, intake_proposal_id
+               ) VALUES ($1, 'npwp', 'tax', 'refInvoiced.pdf', 'drive-refInvoiced',
+                         $2, 'received', 'google_drive', 'completed', $3, $4)
+               RETURNING id""",
+            seed["cid"],
+            practice_id,
+            seed["inv_idem"],
+            seed["inv_pid"],
+        )
+
+
+async def test_commit_on_invoice_object_invalidates_crm_stats_and_preserves_documents(
+    pool, seed, monkeypatch
+):
+    invalidate = AsyncMock(return_value=0)
+    monkeypatch.setattr(intake_writer, "invalidate_crm_stats", invalidate)
+    before = await _practice_documents_row(pool, seed["invoiced_practice"])
+
+    result = await _commit(pool, seed["inv_pid"])
+
+    assert result.outcome == "committed"
+    invalidate.assert_awaited_once_with()
+    after = await _practice_documents_row(pool, seed["invoiced_practice"])
+    assert after["raw_text"] == before["raw_text"], "stored jsonb must stay byte-identical"
+    assert after["updated_at"] == before["updated_at"]
+
+
+async def test_commit_on_invoice_object_backfills_null_document_practice_id(pool, seed):
+    existing_doc_id = await _insert_existing_document(pool, seed, practice_id=None)
+    before = await _practice_documents_row(pool, seed["invoiced_practice"])
+
+    result = await _commit(pool, seed["inv_pid"])
+
+    assert result.outcome == "committed"
+    assert result.doc_id == existing_doc_id
+    after = await _practice_documents_row(pool, seed["invoiced_practice"])
+    assert after["raw_text"] == before["raw_text"]
+    assert after["updated_at"] == before["updated_at"]
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id, practice_id FROM documents "
+            "WHERE client_id = $1 AND intake_idempotency_key = $2",
+            seed["cid"],
+            seed["inv_idem"],
+        )
+    assert [dict(r) for r in rows] == [
+        {"id": existing_doc_id, "practice_id": seed["invoiced_practice"]}
+    ]
+
+
+async def test_commit_on_invoice_object_rejects_document_linked_to_another_practice(pool, seed):
+    other_practice = seed["array_practice"]
+    existing_doc_id = await _insert_existing_document(pool, seed, practice_id=other_practice)
+
+    async with pool.acquire() as conn:
+        doc_before = await conn.fetchrow("SELECT * FROM documents WHERE id = $1", existing_doc_id)
+        prop_before = await conn.fetchrow(
+            "SELECT * FROM document_routing_proposal WHERE id = $1", seed["inv_pid"]
+        )
+    inv_before = await _practice_documents_row(pool, seed["invoiced_practice"])
+    other_before = await _practice_documents_row(pool, other_practice)
+
+    with pytest.raises(RuntimeError, match="mid-TX"):
+        await _commit(pool, seed["inv_pid"])
+
+    async with pool.acquire() as conn:
+        doc_after = await conn.fetchrow("SELECT * FROM documents WHERE id = $1", existing_doc_id)
+        prop_after = await conn.fetchrow(
+            "SELECT * FROM document_routing_proposal WHERE id = $1", seed["inv_pid"]
+        )
+        committed_audits = await conn.fetchval(
+            "SELECT count(*) FROM intake_commit_audit "
+            "WHERE proposal_id = $1 AND outcome = 'committed'",
+            seed["inv_pid"],
+        )
+        doc_count = await conn.fetchval(
+            "SELECT count(*) FROM documents WHERE client_id = $1 AND intake_idempotency_key = $2",
+            seed["cid"],
+            seed["inv_idem"],
+        )
+    inv_after = await _practice_documents_row(pool, seed["invoiced_practice"])
+    other_after = await _practice_documents_row(pool, other_practice)
+
+    assert dict(doc_after) == dict(doc_before), (
+        "rollback must undo even the UPSERT's updated_at touch"
+    )
+    assert inv_after["raw_text"] == inv_before["raw_text"]
+    assert inv_after["updated_at"] == inv_before["updated_at"]
+    assert other_after["raw_text"] == other_before["raw_text"]
+    assert other_after["updated_at"] == other_before["updated_at"]
+    assert dict(prop_after) == dict(prop_before)
+    assert committed_audits == 0
+    assert doc_count == 1
+
+
+async def test_recommit_on_invoice_object_keeps_single_linked_document_and_object(pool, seed):
+    first = await _commit(pool, seed["inv_pid"])
+    assert first.outcome == "committed"
+    before = await _practice_documents_row(pool, seed["invoiced_practice"])
+
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE document_routing_proposal SET status = 'review_claimed' WHERE id = $1",
+            seed["inv_pid"],
+        )
+    second = await _commit(pool, seed["inv_pid"])
+
+    assert second.outcome == "committed"
+    assert second.doc_id == first.doc_id
+    after = await _practice_documents_row(pool, seed["invoiced_practice"])
+    assert after["raw_text"] == before["raw_text"]
+    assert after["updated_at"] == before["updated_at"]
+
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id, practice_id FROM documents "
+            "WHERE client_id = $1 AND intake_idempotency_key = $2",
+            seed["cid"],
+            seed["inv_idem"],
+        )
+    assert [dict(r) for r in rows] == [
+        {"id": first.doc_id, "practice_id": seed["invoiced_practice"]}
+    ]
+
+
+async def test_rollback_after_list_commit_turned_invoice_object_preserves_object(pool, seed):
+    committed = await _commit(pool, seed["arr_pid"])
+    assert committed.outcome == "committed"
+    linked = await _practice_documents_row(pool, seed["array_practice"])
+    assert [d["doc_id"] for d in _decoded(linked["documents"])] == [committed.doc_id]
+
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE practices SET documents = $1::text::jsonb, updated_at = NOW() WHERE id = $2",
+            json.dumps(_INVOICE_OBJECT),
+            seed["array_practice"],
+        )
+    before = await _practice_documents_row(pool, seed["array_practice"])
+    assert _decoded(before["documents"]) == _INVOICE_OBJECT
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            rolled = await intake_writer.rollback_commit(
+                conn,
+                client_id=seed["cid"],
+                idempotency_key=seed["arr_idem"],
+                committed_by=ADMIN["email"],
+            )
+
+    assert rolled.outcome == "rolled_back"
+    assert rolled.doc_id == committed.doc_id
+    after = await _practice_documents_row(pool, seed["array_practice"])
+    assert after["raw_text"] == before["raw_text"]
+    assert after["updated_at"] == before["updated_at"]
+
+    async with pool.acquire() as conn:
+        assert (
+            await conn.fetchval("SELECT count(*) FROM documents WHERE id = $1", committed.doc_id)
+            == 0
+        )
+        status = await conn.fetchval(
+            "SELECT status FROM document_routing_proposal WHERE id = $1", seed["arr_pid"]
+        )
+    assert status == "review_claimed"
