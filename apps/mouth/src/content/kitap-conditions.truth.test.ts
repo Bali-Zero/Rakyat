@@ -136,8 +136,10 @@ const marriageRules =
 const unsettled =
   /not (?:yet )?settled|belum (?:ada pengaturan|diatur|ditetapkan|jelas)|non è (?:ancora )?(?:fissat|stabilit|definit|chiarit)\p{L}|n['’]est pas (?:encore )?(?:fixé|tranché|réglé|défini)|не (?:закреплен|закреплён|урегулирован|определен|определён|установлен)\p{L}*/iu;
 // No rule says which conversion starts the 3 years again: the office decides.
-const resetsTheCount =
+const startsAgain =
   /reset\p{L}* (?:the |your |their )?(?:KITAP |eligibility )*clock|KITAP (?:eligibility )?clock|mengatur ulang (?:hitungan|perhitungan)|azzer\p{L}+ il conteggio|réinitialise\p{L}* (?:probablement )?l['’]horloge|horloge du KITAP|сб(?:росить|расывает|расывают) отсч[её]т/iu;
+const resetsTheCount = (line: string) =>
+  startsAgain.test(line) && /KITAP/u.test(line);
 const notSettled = (line: string) => unsettled.test(line) && /ITAP/u.test(line);
 
 describe("conditions of the KITAP and of a document check", () => {
@@ -342,16 +344,17 @@ describe("conditions of the KITAP and of a document check", () => {
   it.each([
     "**KITAP impact**: **May reset KITAP clock** (changing from work visa to investment visa).",
     "Some conversions reset your KITAP eligibility clock.",
+    "**KITAP impact**: Resets clock (category change).",
     "**Dampak KITAP**: Kemungkinan mengatur ulang hitungan (berpindah kategori).",
     "**Impatto sul KITAP**: Probabilmente azzera il conteggio (cambio di categoria).",
     "**Impact sur le KITAP** : **Peut réinitialiser l'horloge du KITAP**",
     "**Влияние на KITAP**: Вероятно, сбрасывает отсчет (смена категории).",
   ])("catches a count that a conversion resets: %s", (line) => {
-    expect(resetsTheCount.test(line)).toBe(true);
+    expect(resetsTheCount(line)).toBe(true);
   });
   it("spares the question to the office", () => {
     expect(
-      resetsTheCount.test(
+      resetsTheCount(
         "Ask the immigration office before you convert whether the count starts again.",
       ),
     ).toBe(false);
@@ -386,7 +389,7 @@ describe("conditions of the KITAP and of a document check", () => {
       lines.forEach((line, i) => {
         if (promisesToEveryone(lines, i))
           offenders.push(`${rel}:${i + 1} 3 years for every KITAS`);
-        if (resetsTheCount.test(line))
+        if (resetsTheCount(line))
           offenders.push(`${rel}:${i + 1} resets the count`);
         if (notSettled(line)) offenders.push(`${rel}:${i + 1} not settled`);
       });
