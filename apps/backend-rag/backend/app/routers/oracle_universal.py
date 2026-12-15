@@ -138,19 +138,6 @@ class OracleQueryResponse(BaseModel):
     )
 
 
-class FeedbackRequest(BaseModel):
-    """User feedback for continuous learning"""
-
-    user_email: str
-    query_text: str
-    original_answer: str
-    user_correction: str | None = None
-    feedback_type: str = Field(..., description="Type of feedback")
-    rating: int = Field(..., ge=1, le=5, description="User satisfaction rating")
-    notes: str | None = None
-    session_id: str | None = Field(None, description="Session identifier")
-
-
 router = APIRouter(prefix="/api/oracle", tags=["Oracle v5.3 - Ultra Hybrid"])
 
 
@@ -254,19 +241,6 @@ async def hybrid_oracle_query(
             execution_time_ms=0,
             document_count=0,
         )
-
-
-@router.post("/feedback")
-async def submit_user_feedback(feedback: FeedbackRequest) -> dict[str, Any]:
-    """
-    Submit user feedback for continuous learning and system improvement
-    """
-    try:
-        success = await oracle_service.submit_feedback(feedback.model_dump())
-        return {"success": success}
-    except Exception as e:
-        logger.error("Feedback error: %s", e)
-        return {"success": False, "error": "feedback_error"}
 
 
 @router.get("/health")
