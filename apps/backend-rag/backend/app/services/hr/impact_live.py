@@ -23,6 +23,8 @@ from backend.app.services.hr.impact_native import Sample
 from backend.app.services.hr.impact_rules import TARGETS, EvidenceError, calculate
 
 AUTO = "@observed/1"  # Outside the alphabet accepted for manual evidence.
+REFILED = "Refiled from "  # Server-only audit marker on a new manual submission.
+RETURNED = "month_correction"
 SOURCES = {
     "time": "Timed work and extra steps",
     "leads": "Comparable visits and matched enquiries",
@@ -159,24 +161,67 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
     return visible
 
 
+def move_reference(month: str, revision: int) -> str:
+    return f"{REFILED}{month}, revision {revision}"
+
+
+def _recipient(edges: dict[date, date]) -> date:
+    """Resolve one custody chain without trusting clock order, even on tied writes."""
+    roots = set(edges) - set(edges.values())
+    if len(roots) != 1:
+        raise fail(409, "Check the month correction history.")
+    period = roots.pop()
+    seen = set()
+    while period in edges and period not in seen:
+        seen.add(period)
+        period = edges[period]
+    if period in seen or len(seen) != len(edges):
+        raise fail(409, "Check the month correction history.")
+    return period
+
+
 async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[date, str]]:
-    # The first reservation survives corrections, disputes and rejections. A later
-    # duplicate review cannot take away a benefit already held by another measure.
+    # A return alone never frees a code. Only the accepted, linked resubmission
+    # moves its reservation. Later duplicate decisions cannot take it away.
     # Only a ready reading establishes ownership. A missing, stale or contested
     # observation cannot reserve someone else's events by being disputed first.
     rows = await conn.fetch(
         """
-        SELECT period,metric,benefit_hashes,
+        SELECT period,metric,benefit_hashes,action,reason,actor_id,source_ref,revision,
                CASE WHEN facts->'snapshot'->>'status' = 'ready'
                     THEN facts->'snapshot'->>'refs' END AS extras
           FROM hr_impact_proofs WHERE metric<>'' ORDER BY occurred_at,period,revision
         """,
         timeout=2,
     )
+    grants = {
+        move_reference(row["period"].strftime("%Y-%m"), row["revision"]): row
+        for row in rows
+        if row["action"] == "reject"
+        and row["reason"] == RETURNED
+        and row["actor_id"] == who.owner
+        and row["source_ref"] != AUTO
+    }
+    moves: dict[str, tuple[str, dict[date, date]]] = {}
     result = {}
     for row in rows:
+        if row["action"] == "submit" and row["reason"].startswith(REFILED):
+            grant = grants.get(row["reason"])
+            if (
+                grant is None
+                or row["actor_id"] != who.member
+                or any(row[k] != grant[k] for k in ("metric", "source_ref", "benefit_hashes"))
+            ):
+                raise fail(409, "Check the month correction history.")
+            for ref in row["benefit_hashes"]:
+                key, edges = moves.setdefault(ref, (row["metric"], {}))
+                if key != row["metric"] or grant["period"] in edges:
+                    raise fail(409, "Check the month correction history.")
+                edges[grant["period"]] = row["period"]
         for ref in [*row["benefit_hashes"], *json.loads(row["extras"] or "[]")]:
             result.setdefault(ref, (row["period"], row["metric"]))
+    for ref, (key, edges) in moves.items():
+        result[ref] = (_recipient(edges), key)
     for active, studies in who.cohorts.items():
         for key, study in studies.items():
             result.setdefault(digest(study.benefit.upper()), (impact.bounds(active)[1], key))
