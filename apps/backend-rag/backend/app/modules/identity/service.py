@@ -105,12 +105,19 @@ class IdentityService:
 
             # Query user (case-insensitive email, same as Node.js)
             # Note: Using full_name and active in SQL, mapped to name and is_active in Python model
+            # A soft-deleted CRM client must not be able to sign in, same rule
+            # as the main login: the LEFT JOIN keeps staff rows (no client
+            # link) untouched, and a linked client with deleted_at set falls
+            # through to the same generic None as an unknown user.
             query = """
-                SELECT id, full_name as name, email, pin_hash, role, department, language,
-                       personalized_response, active as is_active, last_login,
-                       failed_attempts, locked_until, created_at, updated_at
-                FROM team_members
-                WHERE LOWER(email) = LOWER($1) AND active = true
+                SELECT tm.id, tm.full_name as name, tm.email, tm.pin_hash, tm.role,
+                       tm.department, tm.language, tm.personalized_response,
+                       tm.active as is_active, tm.last_login,
+                       tm.failed_attempts, tm.locked_until, tm.created_at, tm.updated_at
+                FROM team_members tm
+                LEFT JOIN clients c ON c.id = tm.linked_client_id
+                WHERE LOWER(tm.email) = LOWER($1) AND tm.active = true
+                  AND (tm.linked_client_id IS NULL OR c.deleted_at IS NULL)
             """
 
             row = await conn.fetchrow(query, email)

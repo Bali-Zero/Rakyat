@@ -6,11 +6,13 @@ HTTP API endpoints for authentication
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
 from backend.app.modules.identity.service import IdentityService
 from backend.app.utils.cookie_auth import set_auth_cookies
+from backend.services.pii.violation_store import hash_subject
+from backend.services.security.brute_force import init_login_detector
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/team", tags=["identity"])
@@ -58,7 +60,7 @@ class LoginResponse(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def team_login(request: LoginRequest, response: Response) -> LoginResponse:
+async def team_login(request: LoginRequest, req: Request, response: Response) -> LoginResponse:
     """
     Team member login endpoint
 
@@ -73,12 +75,47 @@ async def team_login(request: LoginRequest, response: Response) -> LoginResponse
     Returns:
         LoginResponse with JWT token and user data
     """
+    client_ip = req.client.host if req else None
     try:
+        # S03-S3: same failed-attempt budget as the main login — the helper
+        # builds the detector with the same thresholds and the same keys, so
+        # a failure recorded on either route counts on the other.
+        brute_force = await init_login_detector()
+
+        if brute_force and await brute_force.is_blocked(client_ip or "", request.email):
+            logger.warning(
+                "S03: Login blocked (brute force) ip_hash=%s user_hash=%s",
+                hash_subject(client_ip),
+                hash_subject(request.email),
+            )
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed attempts. Please try again later.",
+            )
+
+        async def _record_failure() -> None:
+            if not brute_force:
+                return
+            try:
+                await brute_force.record_failure(client_ip or "", request.email)
+            except Exception as exc:
+                # Same graceful degradation as the main login: a failure to
+                # record the attempt must not hide the underlying refusal.
+                logger.warning(
+                    "auth.brute_force_record_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "client_ip": client_ip or "unknown",
+                    },
+                )
+
         # Validate PIN format (4-8 digits, same as Node.js)
         if not request.pin.isdigit():
+            await _record_failure()
             raise HTTPException(status_code=400, detail="Invalid PIN format. Must be 4-8 digits.")
 
         if len(request.pin) < 4 or len(request.pin) > 8:
+            await _record_failure()
             raise HTTPException(status_code=400, detail="Invalid PIN format. Must be 4-8 digits.")
 
         # Get service instance
@@ -88,8 +125,24 @@ async def team_login(request: LoginRequest, response: Response) -> LoginResponse
         user = await identity_service.authenticate_user(email=request.email, pin=request.pin)
 
         if not user:
+            await _record_failure()
             logger.warning(f"Login failed for {request.email}")
             raise HTTPException(status_code=401, detail="Invalid email or PIN. Please try again.")
+
+        # S03-S3: clear the same keys the main login clears on success.
+        if brute_force:
+            try:
+                await brute_force.clear_on_success(client_ip or "", request.email)
+            except Exception as exc:
+                # Failing to clear only inflates lockout risk on the next
+                # attempt; the login itself proceeds (same as the main login).
+                logger.warning(
+                    "auth.brute_force_clear_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "client_ip": client_ip or "unknown",
+                    },
+                )
 
         # Generate session ID (same format as Node.js)
         session_id = f"session_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{user.id}"
