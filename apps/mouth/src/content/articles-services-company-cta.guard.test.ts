@@ -142,6 +142,16 @@ const ARTICLES: [file: string, topic: string][] = [
   ],
   ["business/kbli-2025-tourism-travel-services.mdx", "Amed"],
   ["business/kbli-2025-construction-building.mdx", "Dinas PUPR"],
+  // Five more KBLI 2025 sector guides without a link (15 Dec 2026): IT and
+  // software, retail and e-commerce, consulting, creative industry and
+  // agribusiness. A topic word the card itself does not contain. No test
+  // names these files, so only the English files change. Editorial content
+  // only, not the KBLI data model.
+  ["business/kbli-2025-it-services-software.mdx", "Category J"],
+  ["business/kbli-2025-retail-ecommerce.mdx", "47920"],
+  ["business/kbli-2025-consulting-professional-services.mdx", "70201"],
+  ["business/kbli-2025-creative-design-industry.mdx", "Game Development"],
+  ["business/kbli-2025-agribusiness-aquaculture-bali-2026.mdx", "Beekeeping"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/company)";
