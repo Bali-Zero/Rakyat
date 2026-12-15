@@ -3,8 +3,9 @@ invoice sending does not send the invoice again.
 
 "Already paid" = payment_status = 'paid'; "the invoice exists" = any invoices row
 for the practice. With either, the transition still succeeds but the invoice
-automation is not spawned. From waiting_documents it always runs. Database fully
-mocked; synthetic data only.
+automation is not spawned. From waiting_documents it runs unless the practice is both
+paid and invoiced (Q36, test_crm_practices_paid_invoiced_gate). Database fully mocked;
+synthetic data only.
 
 Spec rows (behaviour -> test):
 S1 on_process -> sending_invoice, payment_status 'paid', no invoice row: the
