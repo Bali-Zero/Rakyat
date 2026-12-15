@@ -340,8 +340,6 @@ LEADS = study("ENQUIRIES01", **ENTRY)
 
 
 async def matched(db, i, stamp):
-    import hashlib
-
     sid = f"session-{i}"
     await practice(db, i, stamp)
     await db.execute("INSERT INTO funnel_sessions SELECT $2,uuid FROM clients WHERE id=$1", i, sid)
@@ -351,15 +349,20 @@ async def matched(db, i, stamp):
         sid,
         stamp,
     )
-    intent = f"li_{i:010d}"
+    return await record_handoff(db, i, sid, stamp, f"li_{i:010d}")
+
+
+async def record_handoff(db, i, sid, stamp, intent):
+    import hashlib
+
     context = {
         "funnel_session_sha256": hashlib.sha256(sid.encode()).hexdigest(),
         "slug": "sample-article",
     }
     url = build_whatsapp_url(
         source=LeadSource.ARTICLE,
-        context_lines=[],
-        result_hash=None,
+        context_lines=[("Example & context", "A/B + #1 — 100%")],
+        result_hash="demo-01",
         lead_intent_id=intent,
         wa_number="000",
     )
@@ -474,7 +477,7 @@ async def test_handoff_receipt_required_for_both_windows(live_db, monkeypatch, p
             data = await read(http)
             for key in ("paid", "leads"):
                 row = item(data, key)
-                assert row["reading"]["status"] == "attribution", (key, reason)
+                assert row["reading"]["status"] == "handoff", (key, reason)
                 assert "WhatsApp" in row["reading"]["detail"]
                 assert row["observed"] is None
             assert data["provisional"] is None
@@ -483,6 +486,10 @@ async def test_handoff_receipt_required_for_both_windows(live_db, monkeypatch, p
             "time only": dict(valid, match_method="phone_window"),
             "absent": None,
             "wrong structure": [valid],
+            "boolean": True,
+            "empty": {},
+            "scalar": 123,
+            "text": "lead_id",
             "no method": {k: v for k, v in valid.items() if k != "match_method"},
             "no identifier": {k: v for k, v in valid.items() if k != "lead_intent_id"},
             "wrong identifier": dict(valid, lead_intent_id="li_xxxxxxxxxx"),
@@ -495,13 +502,26 @@ async def test_handoff_receipt_required_for_both_windows(live_db, monkeypatch, p
                 json.dumps(value) if value is not None else None,
             )
             await held(reason)
+        await db.execute("UPDATE clients SET lead_metadata='null'::jsonb WHERE id=$1", person)
+        await held("JSON null")
         await db.execute(
             "UPDATE clients SET lead_metadata=$2::text::jsonb WHERE id=$1",
             person,
             json.dumps(valid),
         )
         assert (await read(http))["provisional"] == 168
-        for url in ("", "opaque", "https://wa.me/000?text=%0ALead%20ID%3A%20li_xxxxxxxxxx"):
+        real_url = await db.fetchval(
+            "SELECT whatsapp_url FROM lead_intents WHERE id=$1", valid["lead_intent_id"]
+        )
+        for url in (
+            None,
+            "",
+            "opaque",
+            "https://wa.me/000?text=%0ALead%20ID%3A%20li_xxxxxxxxxx",
+            real_url + "&extra=1",
+            real_url.replace("wa.me", "other.invalid"),
+            "https://wa.me/000?text=%0ALead%20ID%3A%20" + valid["lead_intent_id"],
+        ):
             await db.execute(
                 "UPDATE lead_intents SET whatsapp_url=$2 WHERE matched_client_id=$1",
                 str(person),
@@ -536,7 +556,7 @@ async def test_missing_evidence_preserves_independent_timings(live_db, monkeypat
         data = await read(http)
         assert item(data, "time")["reading"]["status"] == "unlinked"
         assert "comparison group" in item(data, "leads")["reading"]["detail"]
-        assert item(data, "paid")["reading"]["status"] == "attribution"
+        assert item(data, "paid")["reading"]["status"] == "handoff"
         assert item(data, "speed")["reading"]["status"] == "ready"
         assert data["provisional"] == item(data, "speed")["provisional"] > 0
         assert all(item(data, k)["observed"] is None for k in ("time", "paid", "leads"))
@@ -557,10 +577,13 @@ async def test_handoff_overwrite_after_review(live_db, monkeypatch, signed):
         if signed:
             await post(http, decision(checked, "sign"))
             closed = await read(http)
-        await db.execute("""
-            UPDATE clients SET lead_metadata=(SELECT lead_metadata FROM clients WHERE id=6)
-            WHERE id=5
-        """)
+        # A later inbound enquiry replaces the client's one mutable receipt,
+        # while both matched intents still point to the same client.
+        clock[0] += timedelta(hours=1)
+        await record_handoff(db, 5, "session-5", clock[0], "li_2027000005")
+        assert (
+            await db.fetchval("SELECT count(*) FROM lead_intents WHERE matched_client_id='5'") == 2
+        )
         current = await read(http)
         if signed:
             assert current["groups"] == closed["groups"] and current["amount"] == 168
@@ -584,7 +607,9 @@ async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
         assert item(await read(http), "leads")["reading"]["status"] == "unlinked"
         who = await impact.viewer(user, db)
         await feeds.publish(db, who, MONTH, "leads", STAMP, 40, [*exposures, exposures[0]])
-        assert item(await read(http), "leads")["reading"]["status"] == "attribution"
+        incomplete = item(await read(http), "leads")["reading"]
+        assert incomplete["status"] == "attribution"
+        assert "visit records" in incomplete["detail"] and "WhatsApp" not in incomplete["detail"]
         exposures[14] = observation(15, PRE, control=True, handoff=baseline_visit)
         clock[0] += timedelta(seconds=1)
         await feeds.publish(db, who, MONTH, "leads", clock[0], 40, exposures)

@@ -68,7 +68,14 @@ EXPLAIN = {
     "unlinked": "Waiting for an independent record of the effect.",
     "ready": "Measured automatically. The owner decides after the period closes.",
     "uncertain": "The measured sample does not establish the required comparison.",
-    "attribution": "The source link or individual contribution is unconfirmed.",
+    "attribution": (
+        "The visit records do not match the verified enquiries. "
+        "Each enquiry must appear once at its original time."
+    ),
+    "handoff": (
+        "Kita could not verify the WhatsApp enquiry code against the client record. "
+        "Timing alone cannot confirm the enquiry."
+    ),
 }
 
 
@@ -145,13 +152,6 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         detail=EXPLAIN[reading["status"]],
         token=token(who, month, key, reading),
     )
-    if key in {"paid", "leads"} and reading["status"] == "attribution":
-        visible["detail"] = (
-            "Kita needs the same enquiry code in the WhatsApp handoff and the linked client record. "
-            "Timing alone cannot confirm it."
-        )
-        if key == "leads":
-            visible["detail"] += " The visit and comparison records must also agree."
     if reading["status"] == "unlinked" and key in _MISSING:
         visible["detail"] = f"No source has supplied {_MISSING[key]}."
     if key == "speed" and reading["status"] == "incomplete":

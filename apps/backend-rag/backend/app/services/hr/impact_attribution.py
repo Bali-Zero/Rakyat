@@ -79,6 +79,6 @@ async def qualified(
         if len(rows) > LIMIT:
             return {}, "incomplete"
         if any(not row["confirmed"] for row in rows):
-            return {}, "attribution"
+            return {}, "handoff"
         matched.update({row["link"]: row["touched"] for row in rows})
     return matched, ""

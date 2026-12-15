@@ -168,7 +168,7 @@ async def payments(conn: asyncpg.Connection, c: Cohort, w: Window, launch: date)
         if n > LIMIT:
             return Sample(issue="incomplete")
         if row["unproven"]:
-            return Sample(issue="attribution")
+            return Sample(issue="handoff")
         stamps.append(row["stamp"])
         result.expected += n
         result.counted += n - row["missing"]
