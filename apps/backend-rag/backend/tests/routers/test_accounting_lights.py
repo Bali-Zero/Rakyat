@@ -1590,6 +1590,34 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
         assert conn.fetch.await_args_list[-1].args == (history_query,)
 
 
+def test_invoice_search_leaves_out_an_invoice_settled_net_of_its_recorded_pph(mock_db_pool):
+    _, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value=dict(_tx(7, 3_000_000, ""), direction="credit", reconciled_status="unmatched")
+    )
+    # invoice: (amount, recorded PPh, paid) -> what is still owed
+    cases = {
+        11: (10_000_000, 200_000, 9_700_000),  # 100,000
+        12: (10_000_000, 200_000, 9_800_000),  # nothing: settled net
+        13: (10_000_000, 200_000, 9_900_000),  # paid past the net
+        14: (10_000_000, 0, 9_800_000),  # 200,000: no PPh recorded
+        15: (10_000_000, 200_000, 0),  # 10,000,000: nothing paid, the whole amount
+        16: (10_000_000, 0, 10_000_000),  # nothing
+    }
+    rows = [
+        dict(_inv(i, "Example", amount), pph_expected_idr=pph, paid_idr=paid)
+        for i, (amount, pph, paid) in cases.items()
+    ]
+    conn.fetch = AsyncMock(side_effect=[rows, []])
+    body = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"}).json()
+    assert {r["invoice_id"]: r["balance_idr"] for r in body["results"]} == {
+        11: 100_000,
+        14: 200_000,
+        15: 10_000_000,
+    }
+    assert body["more"] == 0
+
+
 def test_invoice_search_on_an_unowned_account_offers_nothing(mock_db_pool):
     _, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
