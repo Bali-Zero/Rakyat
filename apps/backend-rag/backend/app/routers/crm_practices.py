@@ -2866,36 +2866,50 @@ async def delete_practice(
         user_email = current_user.get("email", "").lower()
 
         async with db_pool.acquire() as conn:
-            # Fetch practice to check ownership
-            practice_row = await conn.fetchrow(
-                """
-                SELECT created_by, assigned_to
-                FROM practices
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            if not practice_row:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            # RBAC: Check ownership or admin status
-            user_is_admin = is_crm_admin(current_user)
-            if not user_is_admin:
-                created_by = (practice_row.get("created_by") or "").lower()
-                assigned_to = (practice_row.get("assigned_to") or "").lower()
-                peers = caller_pool_peers(current_user)
-                created_by_match = created_by in peers
-                assigned_to_match = assigned_to in peers
-                if not (created_by_match or assigned_to_match):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You don't have permission to delete this practice",
-                    )
-
-            # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
+            # The read, the checks and the write stand or fall in one transaction;
+            # the locked row is what the ownership check and the state machine judge.
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                practice_row = await conn.fetchrow(
+                    """
+                    SELECT created_by, assigned_to, status
+                    FROM practices
+                    WHERE id = $1
+                    FOR UPDATE
+                    """,
+                    practice_id,
+                )
+
+                if not practice_row:
+                    raise HTTPException(status_code=404, detail="Practice not found")
+
+                # RBAC: Check ownership or admin status
+                user_is_admin = is_crm_admin(current_user)
+                if not user_is_admin:
+                    created_by = (practice_row.get("created_by") or "").lower()
+                    assigned_to = (practice_row.get("assigned_to") or "").lower()
+                    peers = caller_pool_peers(current_user)
+                    created_by_match = created_by in peers
+                    assigned_to_match = assigned_to in peers
+                    if not (created_by_match or assigned_to_match):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="You don't have permission to delete this practice",
+                        )
+
+                # Deleting is cancelling: the state machine decides exactly as on PATCH.
+                old = normalize_state(practice_row.get("status") or "")
+                if old == "cancelled":
+                    return {"success": True, "message": "Practice marked as cancelled"}
+                try:
+                    validate_transition(old, "cancelled", current_user)
+                except InvalidTransitionError as e:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid status transition: {e}",
+                    ) from e
+
+                # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
                 row = await conn.fetchrow(
                     """
                     UPDATE practices
