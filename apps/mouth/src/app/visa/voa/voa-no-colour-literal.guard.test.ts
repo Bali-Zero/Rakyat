@@ -19,26 +19,9 @@ import { describe, expect, it } from "vitest";
  * no per-token exemption here — every hex, every rgb()/hsl(), every
  * red-family Tailwind utility convicts.
  *
- * BINDING is a per-screen ratchet, same discipline as the desk scanner's
- * `DESK_PAGES`: "a page joins this list in the PR that restyles it, never
- * before — a baseline that lists a page it cannot hold is a guard that
- * reports green on uncured code." `SCREENS` below marks `bound: true` only
- * for the two screens that are ACTUALLY colour-literal-clean today:
- *   - `wizard` (`page.tsx`) — was already clean; never carried a literal.
- *   - `checkout` (`CheckoutFlow.tsx`) — this PR's fix leaves it clean: the
- *     ONLY literal it ever carried was the M6 red fallback this PR removes.
- * `verdict` and `tracker` are NOT bound yet: this PR cures their CTA's red
- * fallback (proven below, independent of the whole-screen scan), but both
- * screens still carry an UNRELATED literal outside this PR's scope — the
- * WhatsApp hand-off button's `#25D366`/`#0a0a0a` brand pair
- * (`[hash]/page.tsx:240-241`, `OrderTracker.tsx:345-346,389-390`), and
- * `OrderTracker.tsx:227` carries an `rgba(255,255,255,0.96)` fallback
- * unrelated to the action ground. `upload` is `UploadFlow.tsx`, still
- * carrying M1 (`text-red-600`) — a different lane's mandate. Widening the
- * ratchet to cover those four residuals here would be exactly the
- * guard-over-match this file is written to avoid: judging code this PR
- * never touched. Whichever lane cures each residual flips its `bound` flag
- * to `true` in the SAME commit — the ratchet only ever tightens.
+ * Bind each screen once all its colour literals are gone. Wizard, result,
+ * upload and checkout now use the product tokens, including the assisted
+ * actions. The legacy tracker retains its WhatsApp and status colours.
  */
 
 const VOA_DIR = (() => {
@@ -61,7 +44,7 @@ const SCREENS: Array<{ name: string; file: string; bound: boolean }> = [
   {
     name: "verdict (ACCEPT + DECLINE)",
     file: "[hash]/page.tsx",
-    bound: false, // residual: WhatsApp #25D366/#0a0a0a pair, out of scope here
+    bound: true,
   },
   {
     name: "upload",
@@ -76,7 +59,7 @@ const SCREENS: Array<{ name: string; file: string; bound: boolean }> = [
   {
     name: "tracker",
     file: "orders/OrderTracker.tsx",
-    bound: false, // residual: WhatsApp pair + rgba(255,255,255,0.96) marker
+    bound: true, // The tracker uses the same semantic tokens as the document step.
   },
 ];
 

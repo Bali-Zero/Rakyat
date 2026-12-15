@@ -69,7 +69,7 @@ describe("OrderTracker — Pay now", () => {
     serve("awaiting_payment", () =>
       jsonResponse(200, { checkout_url: XENDIT_URL }),
     );
-    render(<OrderTracker orderId="order-pay-1" />);
+    render(<OrderTracker paymentsLive orderId="order-pay-1" />);
 
     fireEvent.click(await screen.findByRole("button", { name: /pay now/i }));
 
@@ -83,7 +83,7 @@ describe("OrderTracker — Pay now", () => {
     "renders no Pay now button for a %s order",
     async (state) => {
       serve(state, () => jsonResponse(200, { checkout_url: XENDIT_URL }));
-      render(<OrderTracker orderId="order-pay-1" />);
+      render(<OrderTracker paymentsLive orderId="order-pay-1" />);
       await screen.findByText(/Rp/);
       expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
       expect(resumeCalls()).toHaveLength(0);
@@ -99,7 +99,7 @@ describe("OrderTracker — Pay now", () => {
     serve("awaiting_payment", () =>
       jsonResponse(200, { checkout_url: badUrl }),
     );
-    render(<OrderTracker orderId="order-pay-1" />);
+    render(<OrderTracker paymentsLive orderId="order-pay-1" />);
 
     fireEvent.click(await screen.findByRole("button", { name: /pay now/i }));
 
@@ -117,13 +117,14 @@ describe("OrderTracker — Pay now", () => {
         message_key: "garuda_voa.error.checkout_not_resumable",
       }),
     );
-    render(<OrderTracker orderId="order-pay-1" />);
+    render(<OrderTracker paymentsLive orderId="order-pay-1" />);
 
     fireEvent.click(await screen.findByRole("button", { name: /pay now/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /no longer available/i,
     );
+    expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
     expect(assign).not.toHaveBeenCalled();
     expect(
       screen.getByRole("link", {
@@ -148,7 +149,7 @@ describe("OrderTracker — Pay now", () => {
       }
       return jsonResponse(200, order("awaiting_payment"));
     });
-    render(<OrderTracker orderId="order-pay-1" />);
+    render(<OrderTracker paymentsLive orderId="order-pay-1" />);
 
     const button = await screen.findByRole("button", { name: /pay now/i });
     fireEvent.click(button);

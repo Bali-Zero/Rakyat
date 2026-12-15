@@ -49,6 +49,7 @@ const SCREEN_FILES = [
   "upload/messages.ts",
   "checkout/[resultId]/page.tsx",
   "checkout/[resultId]/CheckoutFlow.tsx",
+  "checkout/[resultId]/CheckoutReview.tsx",
   "orders/[orderId]/page.tsx",
   "orders/[orderId]/return/page.tsx",
   "orders/OrderTracker.tsx",
