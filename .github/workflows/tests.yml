@@ -468,11 +468,12 @@ jobs:
       # The articles, covers, homepage layout, daily editorial and prime zones are not
       # inputs of the backend shards. They are not in the working tree here, so no test
       # that reads the tree can change its result over an article, and the editorial
-      # merger needs no new backend run when main moves only under apps/backend-rag. It
-      # reads this step and the scanner step of the repo-scanners job: keep both names
-      # and shapes (scripts/ci/test_editorial_shadow.py). Git objects still hold the
-      # files: a test that judges articles, from either, belongs in the repo-scanners
-      # job, which has the full tree. No -f: a path that moved must fail.
+      # merger needs no new run of the shards when main moves only under
+      # apps/backend-rag: only the scanner tests of the repo-scanners job, which it runs
+      # itself. It reads this step and that one: keep both names and shapes
+      # (scripts/ci/test_editorial_shadow.py). Git objects still hold the files: a test
+      # that judges articles, from either, belongs in the repo-scanners job, which has
+      # the full tree. No -f: a path that moved must fail.
       - name: Remove the editorial files from the backend shard
         run: |
           rm -r -- \
@@ -2047,7 +2048,9 @@ jobs:
   # backend-tests (owner ruling 2026-10-18, option B: not every .py buys the
   # whole backend suite). change_map's `repo_scanners` domain is selected by ANY
   # changed path with a `.py` basename or a `*.py` directory segment. They stay
-  # in backend-tests too — this job is a second, light reader, not a move.
+  # in backend-tests too — this job is a second, light reader, not a move. The one
+  # exception is the Second-Home duration scan below: the shards run without the
+  # articles and deselect it, so this job is its only reader.
   # Four more single-file readers run here so their inputs need not buy the
   # backend suite: the Second-Home duration scan over apps/mouth/src/content
   # (an article .mdx) and the PENDING-ARMS ledger mirror pair. Both are stdlib

@@ -246,12 +246,20 @@ def test_the_shard_stops_when_an_editorial_file_is_back(tmp_path):
 def test_the_scanners_run_what_the_shards_deselect():
     jobs = workflow("tests.yml")
     shard = step(jobs["backend-shard"], "Run unit tests (sharded)")
+    deselected, _ = pytest_args(shard["run"])
     scanners = jobs["repo-scanners"]
     assert REMOVE not in [s.get("name") for s in scanners["steps"]]
+    # The only reader of what the shards leave out: one plain command, whose failure
+    # fails the job, and nothing on it but the nodes.
     scan = step(scanners, "Run the repo-wide scanner tests")
-    deselected, _ = pytest_args(shard["run"])
+    assert set(scan) == {"name", "working-directory", "run"}
+    assert set(scanners) == {"name", "if", "runs-on", "timeout-minutes", "steps"}
+    assert scanners["if"] == "${{ !cancelled() }}"
+    assert len(commands(scan["run"])) == 1
     skipped, scanned = pytest_args(scan["run"])
-    assert deselected and set(deselected) <= set(scanned) and not skipped
+    assert not skipped and scanned[:3] == ["--noconftest", "-p", "no:cacheprovider"]
+    assert all(re.fullmatch(r"backend/tests/\S+\.py::\w+", n) for n in scanned[3:])
+    assert deselected and set(deselected) <= set(scanned)
     assert "repo-scanners" in jobs["test-summary"]["needs"]
 
 
