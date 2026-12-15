@@ -12,7 +12,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -33,7 +33,6 @@ from backend.tests.unit.services.invoicing.test_invoice_issuer_service import (
 )
 
 STORED = "INV-202611-00123"
-DECEMBER = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
 
 
 async def _run(service, lookup):
@@ -86,7 +85,8 @@ async def test_regeneration_in_a_later_month_keeps_the_stored_number(env, synth)
     generated_at = [
         c.args[11] for c in conn.fetchrow.call_args_list if c.args[0] is _INVOICE_UPSERT_SQL
     ]
-    assert generated_at[0] is not None and generated_at[0].year >= 2026
+    assert generated_at[0] is not None
+    assert abs(datetime.now(timezone.utc) - generated_at[0]) < timedelta(minutes=5)
 
 
 @pytest.mark.asyncio
@@ -98,6 +98,126 @@ async def test_a_null_or_blank_stored_number_is_minted_once(env, synth, stored):
     assert result["invoice_number"] == "INV-202612-00001"
     _carried_everywhere(service, conn, email_client, "INV-202612-00001")
     service.invoice_generator.generate_invoice_number.assert_called_once_with(1)
+
+
+def _documents(number, *, as_json: bool):
+    documents = {"invoice": {"invoice_number": number}}
+    return json.dumps(documents) if as_json else documents
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_json", [False, True])
+async def test_a_number_only_in_documents_is_kept(env, synth, as_json):  # noqa: F811
+    """The mail went out, the invoices write failed: documents holds what the client has."""
+    service, _, email_client = env
+    lookup = {
+        **stored_lookup(A_KEY),
+        "existing_invoice_number": None,
+        "practice_documents": _documents(STORED, as_json=as_json),
+    }
+    result, conn = await _run(service, lookup)
+    assert result["invoice_number"] == STORED
+    _carried_everywhere(service, conn, email_client, STORED)
+    service.invoice_generator.generate_invoice_number.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_invoices_number_wins_over_a_different_documents_number(env, synth):  # noqa: F811
+    service, _, email_client = env
+    lookup = {
+        **stored_lookup(A_KEY),
+        "existing_invoice_number": STORED,
+        "practice_documents": _documents("INV-202610-00009", as_json=False),
+    }
+    result, conn = await _run(service, lookup)
+    assert result["invoice_number"] == STORED
+    _carried_everywhere(service, conn, email_client, STORED)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["", "   ", None, 12345, ["INV-1"], {"n": 1}])
+async def test_a_non_string_or_blank_documents_number_is_minted(env, synth, bad):  # noqa: F811
+    service, _, email_client = env
+    lookup = {
+        **stored_lookup(A_KEY),
+        "existing_invoice_number": None,
+        "practice_documents": _documents(bad, as_json=False),
+    }
+    result, conn = await _run(service, lookup)
+    assert result["invoice_number"] == "INV-202612-00001"
+    _carried_everywhere(service, conn, email_client, "INV-202612-00001")
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_number_was_decided_carries_it(env, synth):  # noqa: F811
+    service, _, _ = env
+    conn = service.db_pool._conn
+    lookup = {**stored_lookup(A_KEY), "existing_invoice_number": STORED}
+    conn.fetchrow = AsyncMock(
+        side_effect=[
+            practice_data(),
+            client_data(),
+            lookup,
+            practice_row(),
+            OSError("write failed"),
+        ]
+    )
+    conn.fetchval = AsyncMock(return_value=None)
+    conn.execute = AsyncMock()
+    result = await service.trigger_on_sending_invoice(1, "agent@example.test")
+    assert result["success"] is False
+    assert result["invoice_number"] == STORED
+
+
+@pytest.mark.asyncio
+async def test_a_failure_before_the_number_was_decided_carries_none(env, synth):  # noqa: F811
+    service, _, _ = env
+    conn = service.db_pool._conn
+    conn.fetchrow = AsyncMock(side_effect=OSError("down"))
+    result = await service.trigger_on_sending_invoice(1, "agent@example.test")
+    assert result["success"] is False
+    assert "invoice_number" not in result
+
+
+_HOSTILE_DOCUMENTS = ["[" * 200_000 + "]" * 200_000, "1" * 6000]
+
+
+@pytest.mark.parametrize("hostile", _HOSTILE_DOCUMENTS)
+def test_the_documents_helper_never_raises(hostile):
+    from backend.services.invoicing.invoice_service import _documents_invoice_number
+
+    assert _documents_invoice_number(hostile) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hostile", _HOSTILE_DOCUMENTS)
+async def test_hostile_documents_with_a_blank_invoices_number_are_minted(env, synth, hostile):  # noqa: F811
+    service, _, email_client = env
+    lookup = {
+        **stored_lookup(A_KEY),
+        "existing_invoice_number": "  ",
+        "practice_documents": hostile,
+    }
+    result, conn = await _run(service, lookup)
+    assert result["success"] is True
+    assert result["invoice_number"] == "INV-202612-00001"
+    _carried_everywhere(service, conn, email_client, "INV-202612-00001")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ValueError("bad"), RuntimeError("boom")])
+async def test_a_pdf_failure_carries_the_number_the_generator_received(env, synth, error):  # noqa: F811
+    service, _, _ = env
+    lookup = {**stored_lookup(A_KEY), "existing_invoice_number": STORED}
+    conn = service.db_pool._conn
+    conn.fetchrow = AsyncMock(side_effect=[practice_data(), client_data(), lookup])
+    conn.fetchval = AsyncMock(return_value=None)
+    conn.execute = AsyncMock()
+    service.invoice_generator.generate = MagicMock(side_effect=error)
+    result = await service.trigger_on_sending_invoice(1, "agent@example.test")
+    assert result["success"] is False and result["error"].startswith("PDF generation failed")
+    assert service.invoice_generator.generate.call_args.kwargs["invoice_number"] == STORED
+    assert result["invoice_number"] == STORED
 
 
 @pytest.mark.asyncio
