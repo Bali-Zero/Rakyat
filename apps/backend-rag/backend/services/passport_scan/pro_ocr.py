@@ -19,7 +19,7 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI, Request
@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException
 from backend.app.utils.crm_utils import extract_json_from_llm_response
 from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
+from backend.services.passport_scan import doc_fields
 from backend.services.passport_scan.prompt import PASSPORT_BIRTHPLACE_PROMPT, PASSPORT_OCR_PROMPT
 from backend.utils.passport_normalize import (
     mrz_check_digit,
@@ -399,12 +400,50 @@ async def read_birthplace(image: bytes, mime_type: str) -> str | None:
     return value
 
 
+class DocumentOcrUnavailable(RuntimeError):
+    """Apple Vision is absent, warming, timed out or failed (not 'nothing readable')."""
+
+
+_DOC_PARSERS = {"visa": doc_fields.parse_visa}
+
+
+async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, Any] | None:
+    """Fields of a visa or stay permit page read by Apple Vision alone; None when unreadable.
+
+    Raises DocumentOcrUnavailable when Vision could not run. Only kind, counts and timing are
+    logged, never a recognised value.
+    """
+    started = time.monotonic()
+    if not apple_vision_ocr.available():
+        raise DocumentOcrUnavailable("apple_vision_absent")
+    img = await _prepare_image(image, mime_type)
+    if img is None:
+        return None
+    try:
+        result = await apple_vision_ocr.recognize(img, timeout=20)
+        fields = _DOC_PARSERS[kind](apple_vision_ocr.group_rows(result["observations"]))
+    except Exception as exc:  # AppleVisionUnavailable / AppleVisionError / bad output
+        logger.warning("document_ocr kind=%s apple_vision failed: %s", kind, type(exc).__name__)
+        raise DocumentOcrUnavailable(type(exc).__name__) from exc
+    logger.info(
+        "document_ocr kind=%s engine=apple_vision_labels found=%s ms=%d",
+        kind,
+        fields is not None,
+        (time.monotonic() - started) * 1000,
+    )
+    return fields
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class PassportOcrRequest(BaseModel):
     image_base64: str = Field(..., max_length=14_000_000)
     mime_type: str = "image/jpeg"
+
+
+class DocumentOcrRequest(PassportOcrRequest):
+    kind: Literal["visa"]
 
 
 _MAX_BODY_BYTES = 15_000_000
@@ -530,3 +569,17 @@ async def passport_ocr(body: PassportOcrRequest):
         return JSONResponse({"ok": False, "error": "unreadable"}, status_code=422)
     fields, engine = result
     return {"ok": True, "engine": engine, "fields": fields}
+
+
+@app.post("/v1/document-ocr")
+async def document_ocr(body: DocumentOcrRequest):
+    image = _decode_image(body)
+    if image is None:
+        return JSONResponse({"ok": False, "error": "invalid_base64"}, status_code=400)
+    try:
+        fields = await read_document(image, body.mime_type, body.kind)
+    except DocumentOcrUnavailable:
+        return JSONResponse({"ok": False, "error": "ocr_unavailable"}, status_code=503)
+    if fields is None:
+        return JSONResponse({"ok": False, "error": "unreadable"}, status_code=422)
+    return {"ok": True, "engine": "apple_vision_labels", "fields": fields}
