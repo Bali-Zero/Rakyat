@@ -2,9 +2,9 @@
 
 The engine (`eligibility.py` / `safe_clock.py`) does not close its own
 inputs: ``screen()`` takes ``days_until_expiry`` as a caller-supplied int
-and ``passport_valid_6mo_from_entry`` as a caller-supplied bool, and
-``MIN_PASSPORT_VALIDITY_MONTHS`` (constants.py) was consumed by nothing
-(BUILD-SPEC-SLICE-A-2026-07-27.md §2 trap 3). This module closes that gap
+and ``passport_valid_6mo`` as a caller-supplied bool, and before this
+module nothing consumed ``MIN_PASSPORT_VALIDITY_MONTHS`` (constants.py;
+BUILD-SPEC-SLICE-A-2026-07-27.md §2 trap 3). This module closes that gap
 and orchestrates the verdict for the stateless owner preview: derive the two
 missing facts from raw dates → ``screen()`` → ``compute_stay()`` → one
 combined, auditable result. No I/O, no HTTP.
@@ -258,7 +258,7 @@ def _issuance_usability_window_verdict(
     *, entry_date: date, today: date
 ) -> tuple[DeclineCode | None, str | None]:
     """Issuance-only eVOA usability-window gate (GARUDA B1 truth-sheet,
-    line 41, verified 14 Jul 2026): an eVOA is usable for
+    line 41, re-read 2026-12-15): an eVOA is usable for
     ``EVOA_USABILITY_WINDOW_DAYS`` from issuance.
 
     There is no ``issuance_date`` input, and an eVOA for this request cannot
@@ -282,8 +282,13 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
 
     Two derivations close the gap the engine leaves open (spec §2 trap 3):
 
-    - ``passport_valid_6mo_from_entry`` from ``passport_expiry_date`` vs
-      ``entry_date`` + ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months.
+    - ``passport_valid_6mo`` from ``passport_expiry_date`` vs
+      ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months, counted from
+      ``entry_date`` on an issuance and from ``today``, the day the traveller
+      asks, on an extension. The extension source asks for "di atas 6 bulan"
+      without naming a start day; this is the prudent reading (decided
+      2026-12-15), because the office reads the passport when the extension
+      is filed, not when the traveller arrived.
     - ``days_until_expiry`` from ``voa_expiry_date`` vs ``today``,
       extension-only (``screen()`` itself already declines a missing value
       on an extension case — see eligibility.py).
@@ -300,9 +305,10 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
     if request.case_type is CaseType.EXTENSION and request.voa_expiry_date is not None:
         days_left = days_until_expiry(expiry_date=request.voa_expiry_date, today=today)
 
+    counted_from = today if request.case_type is CaseType.EXTENSION else request.entry_date
     try:
         passport_valid = request.passport_expiry_date >= earliest_accepted_passport_expiry(
-            request.entry_date
+            counted_from
         )
     except OverflowError:
         # Six months past the last supported year: no passport date can reach it.
@@ -313,7 +319,7 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
         simple_tourism=request.purpose is Purpose.TOURISM,
         single_adult_traveler=request.travellers == 1,
         clean_ordinary_passport=True,
-        passport_valid_6mo_from_entry=passport_valid,
+        passport_valid_6mo=passport_valid,
         self_pay=request.self_pay,
         willing_anonymous_feedback=True,
         is_extension=request.case_type is CaseType.EXTENSION,
