@@ -2932,7 +2932,7 @@ describe("opening a link", () => {
       expect(screen.getByTestId("leads-to-closed")).toBeTruthy();
     });
 
-    it.each(["client_busy", "acknowledgement_required", "request_id_reused"])(
+    it.each(["client_busy", "request_id_reused"])(
       "a 409 %s shows its sentence, does not read again and keeps the form",
       async (code) => {
         await refuse(refusal(code, `Zz says ${code}.`));
@@ -2941,6 +2941,60 @@ describe("opening a link", () => {
         formKept();
       },
     );
+
+    it("a 409 acknowledgement_required shows its sentence, reads again, and the timing box gates the next press", async () => {
+      apiMock.post.mockRejectedValueOnce(
+        refusal(
+          "acknowledgement_required",
+          "Zz says acknowledgement_required.",
+        ),
+      );
+      await shown(OPEN_READ());
+      const form = await openForm();
+      expect(
+        form.queryByRole("checkbox", { name: /I have read the timing/ }),
+      ).toBeNull();
+      await userEvent.click(form.getByRole("checkbox", { name: KICKOFF }));
+      apiMock.get.mockResolvedValue(
+        acting(
+          [COMPANY_Q],
+          [
+            link(1, "Zz first", { earliest: DECREE }),
+            link(2, "Zz second", WAITS),
+          ],
+        ),
+      );
+      await userEvent.click(openIt());
+
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "Zz says acknowledgement_required.",
+      );
+      expect(getsOf()).toBe(2);
+      // The form stays, with the person's choice, and the read again draws the timing box.
+      const kept = formOf("Zz first");
+      expect(kept.getByRole("checkbox", { name: KICKOFF })).toBeChecked();
+      const timing = kept.getByRole("checkbox", {
+        name: `I have read the timing: ${DECREE}`,
+      });
+      expect(timing).not.toBeChecked();
+      expect(openIt()).toBeDisabled();
+      expect(apiMock.post).toHaveBeenCalledTimes(1);
+
+      // Only after the person ticks it does the next press send, with the acknowledgement.
+      apiMock.post.mockResolvedValue(CREATED);
+      apiMock.get.mockResolvedValue(OPENED_READ());
+      await userEvent.click(timing);
+      await userEvent.click(openIt());
+      expect(apiMock.post).toHaveBeenCalledTimes(2);
+      const [first, second] = apiMock.post.mock.calls;
+      expect(second[0]).toBe(openUrlOf(1));
+      expect(second[1]).toEqual({
+        practice_type_id: 101,
+        request_id: first[1].request_id,
+        acknowledged: true,
+        notify_client: true,
+      });
+    });
 
     it.each([
       ["a 500", new ApiError("Boom", 500, undefined)],
