@@ -66,6 +66,7 @@ which a magic-link identity produces a non-`None` return from this module.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -275,7 +276,9 @@ async def _resolve_bearer_actor(authorization: str) -> dict[str, Any] | None:
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
-    payload = _decode_staff_jwt(token)
+    # `_decode_staff_jwt` ends in a blocking sync Redis revocation check; keep it
+    # off the event loop (to_thread copies the context and re-raises unchanged).
+    payload = await asyncio.to_thread(_decode_staff_jwt, token)
     if payload is None:
         return None
     return _staff_principal_from_role(
