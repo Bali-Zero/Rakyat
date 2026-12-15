@@ -14,6 +14,7 @@ import {
   initials,
   isBalanceUnknown,
   outstandingAmount,
+  paidAmount,
   passportFact,
   permitFact,
   type PermitFact,
@@ -38,6 +39,46 @@ const permit = (days: number | null): PermitFact => ({
   days,
   expiry: null,
   openVisaPractice: null,
+});
+
+describe("paidAmount", () => {
+  it("GUILT: a paid practice recorded with 0 or nothing counts its price", () => {
+    for (const paid_amount of ["0.00", 0, null, undefined])
+      expect(
+        paidAmount([
+          prac({
+            quoted_price: "1000.00",
+            payment_status: "paid",
+            paid_amount,
+          }),
+        ]),
+      ).toBe(1000);
+  });
+  it("INNOCENCE: a recorded amount wins over the price, partial included", () => {
+    expect(
+      paidAmount([
+        prac({
+          actual_price: 1000,
+          payment_status: "paid",
+          paid_amount: "980",
+        }),
+        prac({
+          actual_price: 500,
+          payment_status: "partial",
+          paid_amount: 200,
+        }),
+      ]),
+    ).toBe(1180);
+  });
+  it("INNOCENCE: unpaid, and partial with no amount, count nothing", () => {
+    expect(
+      paidAmount([
+        prac({ actual_price: 1000, payment_status: "unpaid" }),
+        prac({ actual_price: 1000, payment_status: "partial", paid_amount: 0 }),
+        prac({ payment_status: "paid" }),
+      ]),
+    ).toBe(0);
+  });
 });
 
 describe("outstandingAmount", () => {

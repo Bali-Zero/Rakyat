@@ -13,7 +13,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import FastAPI
 
@@ -192,6 +192,19 @@ _VISA_ORACLE_PURGE_LIMIT = 500
 #: one per 100ms pass.
 _ALARM_PERIOD_SECONDS = 300.0
 
+#: How often the GARUDA ops alarm READS the database (journal + practices). The
+#: tick is 300 s, but the shortest condition it judges is a 4 h practice SLA and
+#: a 24 h no-paid window, so a read every 5 minutes buys nothing: 30 minutes
+#: bounds the cost at 48 reads a day. An undelivered page bypasses this and is
+#: retried on the next tick.
+_OPS_ALARM_READ_PERIOD_SECONDS = 1800.0
+
+#: Hard bounds on one ops read, so a slow database cannot hold the tick (the
+#: payment outbox drain runs on the same loop): 5 s to get a connection, 5 s per
+#: statement (`ops_watch.READ_TIMEOUT_SECONDS`), 15 s over the whole read.
+_OPS_READ_ACQUIRE_TIMEOUT_SECONDS = 5.0
+_OPS_READ_TOTAL_TIMEOUT_SECONDS = 15.0
+
 #: Advisory-lock name for the OP-04 checkout-expiry sweep. Exactly ONE `api`
 #: machine runs the drain loop today (measured 2026-08-28: process group `api`
 #: has one machine), which is a scaling accident and not a contract — two would
@@ -354,19 +367,24 @@ async def _send_quarantine_alarm(client: "httpx.AsyncClient", text: str) -> bool
     return True
 
 
-async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
-    """Best-effort internal operational page for a truth stamp near its freshness cliff. NEVER raises.
+async def _send_internal_alarm(
+    client: "httpx.AsyncClient",  # noqa: F821
+    text: str,
+    *,
+    label: str,
+    subject: str,
+) -> bool:
+    """Best-effort internal operational page (the freshness/ops copies of one sender). NEVER raises.
 
     Telegram was retired by owner order (2026-11-07), so this sender checks
     `telegram_is_retired()` first and routes the zero-PII operational summary
     through the sanctioned internal email channel (`BrevoEmailSender` to
     `ADMIN_NOTIFICATION_EMAIL` / `settings.admin_notification_email`), never
-    calling Telegram or reading `TELEGRAM_BOT_TOKEN`.
+    calling Telegram or reading `TELEGRAM_BOT_TOKEN`. `label` only names the
+    alarm in the log lines; `subject` is the mail subject.
 
     Returns ``True`` ONLY when delivery actually succeeded; caller MUST gate
-    `confirm_sent` on the return value. `test_the_freshness_page_carries_no_pii`
-    pins that `text` carries only source names, stamps, ages and days left
-    (zero PII).
+    `confirm_sent` on the return value.
     """
 
     import html
@@ -380,8 +398,9 @@ async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:
 
     if not telegram_is_retired():
         logger.error(
-            "GARUDA freshness alarm skipped: telegram_is_retired() "
-            "returned False; refusing Telegram fallback."
+            "GARUDA %s alarm skipped: telegram_is_retired() "
+            "returned False; refusing Telegram fallback.",
+            label,
         )
         return False
 
@@ -389,9 +408,10 @@ async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:
     api_key = os.getenv("NUZANTARA_API_KEY", "").strip()
     if not recipient or not api_key:
         logger.error(
-            "GARUDA freshness alarm has something to report and NO WAY "
+            "GARUDA %s alarm has something to report and NO WAY "
             "TO SEND IT: ADMIN_NOTIFICATION_EMAIL or NUZANTARA_API_KEY is unset. "
-            "The log line above is the only record."
+            "The log line above is the only record.",
+            label,
         )
         return False
 
@@ -399,16 +419,48 @@ async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:
     try:
         await sender.send(
             to=recipient,
-            subject="[GARUDA] Rules/price freshness alarm",
+            subject=subject,
             html_body=f"<pre>{html.escape(text)}</pre>",
         )
     except EmailSendFailed as exc:
-        logger.error("GARUDA freshness alarm could not be delivered: %s", exc)
+        logger.error("GARUDA %s alarm could not be delivered: %s", label, exc)
         return False
     except Exception as exc:
-        logger.error("GARUDA freshness alarm unexpected delivery error: %s", exc)
+        logger.error("GARUDA %s alarm unexpected delivery error: %s", label, exc)
         return False
     return True
+
+
+async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
+    """Internal page for a truth stamp near its freshness cliff. NEVER raises.
+
+    `test_the_freshness_page_carries_no_pii` pins that `text` carries only
+    source names, stamps, ages and days left (zero PII).
+    """
+    return await _send_internal_alarm(
+        client, text, label="freshness", subject="[GARUDA] Rules/price freshness alarm"
+    )
+
+
+async def _send_ops_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
+    """Internal ALERT-ONLY page for the GARUDA operational alarms. NEVER raises.
+
+    `text` carries counts, states, hours and practice ids only (zero PII).
+    """
+    return await _send_internal_alarm(
+        client,
+        text,
+        label="ops",
+        subject="[GARUDA] Operational alarm (no paid order / stalled practice)",
+    )
+
+
+async def _read_ops_alarm_snapshot(pool, now: datetime):
+    """One bounded, read-only snapshot for the ops alarm (see `ops_watch`)."""
+    from backend.services.garuda_ops import ops_watch
+
+    async with pool.acquire(timeout=_OPS_READ_ACQUIRE_TIMEOUT_SECONDS) as conn:
+        return await ops_watch.read_ops_snapshot(conn, now=now)
 
 
 async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
@@ -456,6 +508,7 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
     import httpx
 
     from backend.services.garuda_flow.freshness_report import collect_real_reports
+    from backend.services.garuda_ops import ops_alarm as ops_alarm_mod
     from backend.services.garuda_orders import freshness_alarm as freshness_alarm_mod
     from backend.services.garuda_orders.outbox_alarm import OutboxAlarm
     from backend.services.garuda_orders.outbox_consumer import count_undrained, drain_once
@@ -552,6 +605,11 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
         # request, silently; this pages `PRE_CLIFF_DAYS` days ahead.
         freshness_alarm = freshness_alarm_mod.FreshnessAlarm()
         next_freshness_info = 0.0
+        # FIFTH, same tick: ALERT-ONLY operational alarms (no paid order for
+        # 24h once the funnel has sold; a practice OVERDUE in its state). It
+        # never shuts anything down.
+        ops_alarm = ops_alarm_mod.OpsAlarm()
+        next_ops_read = 0.0
         next_alarm_check = 0.0
         seen_unroutable: frozenset[str] = frozenset()
         while True:
@@ -666,6 +724,39 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
                         logger.exception(
                             "GARUDA freshness alarm check failed; the DRAIN is unaffected"
                         )
+
+                    # Operational alarms (alert only), its own try/except for the
+                    # same reason as the blocks above. The read is throttled and
+                    # bounded; any failure (a database error, a timeout, a send
+                    # fault) is logged and pages nothing, and never reaches the
+                    # payment outbox drain.
+                    try:
+                        if now >= next_ops_read or ops_alarm.has_pending_page:
+                            next_ops_read = now + _OPS_ALARM_READ_PERIOD_SECONDS
+                            wall_now = datetime.now(UTC)
+
+                            ops_snapshot = await asyncio.wait_for(
+                                _read_ops_alarm_snapshot(pool, wall_now),
+                                timeout=_OPS_READ_TOTAL_TIMEOUT_SECONDS,
+                            )
+                            logger.info(
+                                "GARUDA ops alarm: %s",
+                                ops_alarm_mod.summary(ops_snapshot, now=wall_now),
+                            )
+                            page = ops_alarm.decide(ops_snapshot, now=wall_now)
+                            for note in ops_alarm.cleared_notes:
+                                logger.info("GARUDA ops alarm cleared: %s", note)
+                            if page is not None:
+                                logger.error("GARUDA ops alarm: %s", page.replace(chr(10), " | "))
+                                delivered = await asyncio.wait_for(
+                                    _send_ops_alarm(client, page),
+                                    timeout=_ALARM_SEND_TIMEOUT_SECONDS,
+                                )
+                                # An undelivered page must page again next tick.
+                                if delivered:
+                                    ops_alarm.confirm_sent()
+                    except Exception:
+                        logger.exception("GARUDA ops alarm check failed; the DRAIN is unaffected")
 
                     # SECOND JOB THAT HAD NO CALLER, same tick. On origin/main
                     # `git grep -l reconcile_expired_checkouts` outside tests

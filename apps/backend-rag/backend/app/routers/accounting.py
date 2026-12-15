@@ -52,7 +52,11 @@ from backend.services.accounting.companies import (
     load_companies,
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
-from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
+from backend.services.accounting.invoice_balance import (
+    PAID_IDR_SQL,
+    finite_int,
+    invoice_balance_idr,
+)
 from backend.services.accounting.lights import YELLOW, _fits, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
@@ -804,7 +808,9 @@ async def invoice_search(
     matches: list[tuple[bool, bool, OpenInvoice]] = []
     for inv in invoices:
         issuer = company_key_for_issuer(inv.issuer_entity_key)
-        if issuer not in ENTITIES or inv.amount_idr <= inv.paid_idr:
+        # The same balance the results show: nothing left to pay, net of the recorded PPh.
+        owed = invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr)
+        if issuer not in ENTITIES or owed <= 0:
             continue
         names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
         number = (inv.invoice_number or "").casefold()

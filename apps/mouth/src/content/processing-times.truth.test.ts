@@ -397,10 +397,16 @@ const removedClaims: Array<{ file: RegExp; claim: RegExp }> = [
   },
 ];
 
+// The labelled estimate for setting up the company alone (fv-Q22) is right;
+// the same weeks as a total, or with a shorter label, stay stale.
+const companySetupEstimate =
+  /4\s*(?:-|–|à)\s*8\s+(?:weeks|minggu|settimane|semaines|недел\p{L}*)[^|()\n]{0,40}[(,]\s?(?:Bali Zero estimate, excluding|estimasi Bali Zero, di luar|stima Bali Zero, esclus|estimation Bali Zero, hors|оценка Bali Zero, без)/giu;
+
 function fileSpecificStale(file: string, line: string): boolean {
+  const rest = line.replace(companySetupEstimate, "");
   return [...fileStaleClaims, ...removedClaims].some(
     ({ file: filePattern, claim }) =>
-      filePattern.test(file) && claim.test(line),
+      filePattern.test(file) && claim.test(rest),
   );
 }
 
@@ -1076,4 +1082,29 @@ describe("new claim detectors have guilty and innocent examples", () => {
     expect(formulaPresent(guilty, "q34", locale as Locale)).toBe(true);
     expect(formulaPresent(innocent, "q34", locale as Locale)).toBe(false);
   });
+});
+
+describe("the company estimate is not a total", () => {
+  const setup = [
+    "**Timeline:** company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus RPTKA and KITAS; total confirmed in the quote",
+    "**Linimasa:** pendirian perusahaan 4-8 minggu (estimasi Bali Zero, di luar rekening bank dan KITAS), ditambah RPTKA dan KITAS; total dikonfirmasi dalam penawaran",
+    "**Tempistiche:** costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più RPTKA e KITAS; totale confermato in preventivo",
+    "**Délai :** création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus RPTKA et KITAS ; total confirmé dans le devis",
+    "**Сроки:** создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс RPTKA и KITAS; общий срок подтверждается в коммерческом предложении",
+  ];
+  const total = [
+    "**Total timeline:** 4-8 weeks (Bali Zero estimate)",
+    "**Linimasa:** 4-8 minggu (estimasi Bali Zero)",
+    "**Tempistiche:** 4-8 settimane",
+    "**Délai :** 4 à 8 semaines (estimation Bali Zero)",
+    "**Сроки:** 4-8 недель",
+  ];
+  const file = "immigration/divorce-kitas-implications.mdx";
+
+  it.each(setup)("spares: %s", (line) =>
+    expect(fileSpecificStale(file, line)).toBe(false),
+  );
+  it.each(total)("rejects: %s", (line) =>
+    expect(fileSpecificStale(file, line)).toBe(true),
+  );
 });
