@@ -311,6 +311,17 @@ const pressesTheReader = new RegExp(
   ].join("|"),
   "iu",
 );
+// How many people do it, who sells it and how it is watched: no source counts it.
+const saysHowCommon = new RegExp(
+  [
+    "alarmingly common|historically widespread|common but (?:extremely risky|\\*\\*prohibited)|most common risk for foreign buyers|greatest legal risk our clients|quiet fiction|whispered alternative|overwhelming majority of foreign transactions|usually nominee|clearest enforcement signal|subject to immediate audit|simple nominee tax structures is over|many foreign investors hold nominee|not a theoretical risk|not recognise a grace period",
+    "masih sangat umum|secara historis praktik ini tersebar luas|lazim terjadi, tetapi|umum dilakukan, tetapi|risiko paling umum bagi pembeli asing|risiko hukum terbesar yang dihadapi klien|wajib diaudit segera|bukan risiko teoretis|sinyal penegakan hukum paling jelas|tidak mengakui masa tenggang",
+    "allarmantemente diffusa|storicamente diffusi|comune,? ma (?:estremamente|\\*\\*vietato)|rischio più comune per gli acquirenti stranieri|più grande rischio legale affrontato|soggetti a verifica immediata|alternativa sussurrata|segnale di applicazione più chiaro|non come un rischio teorico|periodo di grazia per la regolarizzazione",
+    "alarmamment courante|courant mais (?:extrêmement|\\*\\*interdit)|risque le plus courant pour les acheteurs étrangers|soumises à un audit immédiat",
+    "тревожно распростран|распространено, но (?:крайне|\\*\\*запрещено)|распростран[её]нный риск для иностранных покупателей|подлежит немедленной проверке",
+  ].join("|"),
+  "iu",
+);
 const nomineeSectionsWithChecks = (raw: string) => {
   let line = 1;
   return raw.split(/^(?=#{1,6} )/mu).flatMap((section) => {
@@ -321,7 +332,8 @@ const nomineeSectionsWithChecks = (raw: string) => {
     return lines.flatMap((text, index) =>
       checksAreComing.test(text) ||
       waitsForChecks.test(text) ||
-      pressesTheReader.test(text)
+      pressesTheReader.test(text) ||
+      saysHowCommon.test(text)
         ? [`${start + index}: ${text.slice(0, 180)}`]
         : [],
     );
@@ -1255,6 +1267,16 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "Nominee arrangement: the cost of voluntary remediation is a fraction of the cost of an immigration audit.",
     "Arrangement nominatif : le coût de ce conseil est une fraction du coût d'une expulsion.",
     "Nominee structures: now is the time to engage qualified legal counsel.",
+    "The nominee arrangement remains alarmingly common.",
+    "Nominee: common but **prohibited and void**",
+    "Nominee fraud: the most common risk for foreign buyers in Bali.",
+    "Nominee-held land in agricultural zones is subject to immediate audit.",
+    "Nominee: Umum dilakukan, tetapi **dilarang dan batal karena hukum**",
+    "Pengaturan nominee: struktur yang masih sangat umum.",
+    "L'accordo con prestanome, una struttura che rimane allarmantemente diffusa.",
+    "Prestanome: comune, ma estremamente rischioso",
+    "Arrangement de prête-nom : courant mais extrêmement risqué",
+    "Номинальный владелец: распространено, но крайне рискованно",
   ])("rejects checks that are coming: %s", (text) => {
     expect(nomineeSectionsWithChecks(text)).toHaveLength(1);
   });
@@ -1264,6 +1286,8 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "If you hold property through a nominee arrangement, seek a legal review.",
     "Nominee deals are void by law.\n\n## Costs\nThe deed fee is a fraction of the cost of the land.",
     "Nominee arrangements were the target of the checks in Badung in 2025.",
+    "A nominee deal is void by law; a lease is the most common form of use for a foreigner.",
+    "Accordo con prestanome: nullo di diritto. Il contratto di locazione è comune.",
   ])("spares: %s", (text) => {
     expect(nomineeSectionsWithChecks(text)).toEqual([]);
   });
