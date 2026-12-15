@@ -164,6 +164,19 @@ async def test_family_document_leaves_the_client_company_npwp_empty(pool: asyncp
 
 
 @pytest.mark.asyncio
+async def test_a_family_document_over_a_blank_number_is_not_called_a_conflict(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture
+) -> None:
+    await pool.execute("UPDATE companies SET npwp_company = '' WHERE id = 1")
+    with caplog.at_level(logging.WARNING):
+        result = await _run_ocr(pool, _WITH_COMPANY, 12)
+
+    assert result["card_updated"] is False
+    assert await _company_npwp(pool, 1) == ""
+    assert not [r for r in caplog.records if "OCR conflict" in r.getMessage()]
+
+
+@pytest.mark.asyncio
 async def test_family_document_leaves_the_client_custom_fields_alone(pool: asyncpg.Pool) -> None:
     result = await _run_ocr(pool, _NO_COMPANY, 32)
 

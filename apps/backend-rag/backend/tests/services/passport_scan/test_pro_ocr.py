@@ -1299,6 +1299,8 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None, part=0.9):
         ({"dpi": 90, "strips": 4, "over": 300, "part": 0.4}, True),  # one sharp piece on strips
         ({"dpi": 150}, False),
         ({"dpi": 120, "strips": 4}, False),
+        ({"dpi": 120, "strips": 2}, False),  # neither half is the scan
+        ({"dpi": 90, "strips": 2}, True),
         ({"dpi": 150, "size": 0.6}, False),
         ({"dpi": 150, "text": "hidden"}, False),
         ({"dpi": 75, "over": 300}, False),  # a coarse background under a sharp layer of text
