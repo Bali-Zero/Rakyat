@@ -16,6 +16,8 @@ const TLDR =
 const FACTS =
   /^##\s+(?:The Facts|Facts|I fatti|Fatti|Fakta(?:-fakta(?:nya)?)?|Faktanya|Fakta Utama|Les faits|Faits|Факты)\s*$/iu;
 const END = /[.!?…:;]["'”»’)*\]_]*$/u;
+// «Law No.» is an abbreviation that lost its number, not the end of a sentence.
+const LOST_NUMBER = /(?:^|[\s(])(?:No|Nomor|Nr|n|art|Pasal)\.["'”»’)*\]_]*$/iu;
 const SOURCE_LINE = /https?:\/\/\S+$/u;
 const LIST_OR_TABLE = /^(?:[-*+]\s|\d+\.\s|[|>])/u;
 
@@ -54,11 +56,17 @@ const cutEnding = (raw: string, heading: RegExp): string[] => {
   const lines = section(raw, heading);
   const last = lines[lines.length - 1];
   if (last === undefined || LIST_OR_TABLE.test(last)) return [];
-  return END.test(last) || SOURCE_LINE.test(last) ? [] : [last];
+  if (SOURCE_LINE.test(last)) return [];
+  return END.test(last) && !LOST_NUMBER.test(last) ? [] : [last];
 };
 
-const escapedBold = (raw: string): string[] =>
-  section(raw, TLDR).filter((line) => line.includes("\\*\\*"));
+const brokenMarkup = (raw: string): string[] =>
+  section(raw, TLDR).filter(
+    (line) =>
+      line.includes("\\*\\*") ||
+      (line.match(/\*\*/gu) ?? []).length % 2 === 1 ||
+      /^(?:keywords|geo|faq|answerSnippet):/u.test(line),
+  );
 
 const articleFiles = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -109,10 +117,19 @@ describe("the TL;DR and the Facts end on a whole sentence", () => {
     },
   );
 
-  it("rejects a heading swallowed into escaped bold marks", () => {
+  it("rejects a sentence that stops before the number of a law", () => {
+    for (const cut of ["under Law No.", "la Legge n.", "Peraturan Nomor."]) {
+      expect(cutEnding(page("TL;DR", `**${cut}**`), TLDR)).toHaveLength(1);
+    }
+    expect(cutEnding(page("TL;DR", "**Under Law No. 5.**"), TLDR)).toEqual([]);
+  });
+
+  it("rejects markup and frontmatter that show on the page", () => {
     const swallowed = "\\*\\*## The Data\n\nOne line.\\*\\*";
-    expect(escapedBold(page("TL;DR", swallowed))).toHaveLength(2);
-    expect(escapedBold(page("TL;DR", "**One line.**"))).toEqual([]);
+    expect(brokenMarkup(page("TL;DR", swallowed))).toHaveLength(2);
+    expect(brokenMarkup(page("TL;DR", "**One line."))).toHaveLength(1);
+    expect(brokenMarkup(page("TL;DR", "keywords:"))).toHaveLength(1);
+    expect(brokenMarkup(page("TL;DR", "**One line.**"))).toEqual([]);
   });
 
   it("reads the whole corpus", () => {
@@ -131,7 +148,7 @@ describe("the TL;DR and the Facts end on a whole sentence", () => {
     expect(guilty((raw) => cutEnding(raw, FACTS))).toEqual([]);
   });
 
-  it("finds no escaped bold marks in a TL;DR", () => {
-    expect(guilty(escapedBold)).toEqual([]);
+  it("finds no broken markup in a TL;DR", () => {
+    expect(guilty(brokenMarkup)).toEqual([]);
   });
 });
