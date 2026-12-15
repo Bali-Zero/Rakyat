@@ -1084,6 +1084,7 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 A KITAS (ITAS) converts to a KITAP (ITAP) only for these activities: worker, religious figure (rohaniwan), foreign investment (PMA), family reunification (penyatuan keluarga), repatriation (repatriasi), second home (rumah kedua).
 Second home includes special skills (keahlian khusus), world figure (tokoh dunia) and age 55 or older.
 Any other KITAS activity is not in this list; confirm with the immigration office.
+A KITAP is given directly, without a KITAS, to a former dual-citizenship child who chose foreign citizenship or did not choose by age 21 in Indonesia, a child born in Indonesia to a KITAP holder, and an Indonesian who lost citizenship while in Indonesia (Permenkumham 11/2024 Pasal 120(2) and (4)).
 
 ## Time and filing
 Worker, religious figure, investor and second home need 3 years in a row in Indonesia since the first KITAS, not broken by an EPO or deportation.

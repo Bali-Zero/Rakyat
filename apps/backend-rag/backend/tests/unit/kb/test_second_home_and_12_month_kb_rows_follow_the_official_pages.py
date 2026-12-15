@@ -513,6 +513,13 @@ def test_the_concept_note_ties_the_three_years_to_work_religion_investment_and_s
     )
 
 
+def test_the_concept_note_keeps_the_direct_kitap_of_the_law():
+    # Permenkumham 11/2024 Pasal 120(2) and (4): these three get a KITAP without alih status.
+    line = next(x for x in _concept().splitlines() if x.startswith("A KITAP is given directly"))
+    for who in ("former dual-citizenship child", "born in Indonesia", "lost citizenship"):
+        assert who in line
+
+
 def test_the_concept_note_names_no_language_test_and_no_fourteen_working_days():
     # the official page requires the signed Pernyataan Integrasi and names no language test;
     # it gives no processing time (Permenkumham 22/2023 Pasal 182 gives 3 + 5 working days).
