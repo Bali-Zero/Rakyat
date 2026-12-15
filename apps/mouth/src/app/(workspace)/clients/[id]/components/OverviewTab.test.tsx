@@ -691,6 +691,50 @@ describe("OverviewTab — company practices and suggestions", () => {
     ).toBeNull();
   });
 
+  it("draws a company's practices and its suggestion label after that company's heading", () => {
+    render(
+      <OverviewTab
+        {...baseProps}
+        companyLinks={links}
+        companyView={buildClientCompanyView(practices, links)}
+        companySuggestionRows={[suggestion]}
+        needsViewerAction={false}
+      />,
+    );
+
+    const after = (first: Element, second: Element) =>
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const headingA = screen.getByRole("heading", {
+      level: 3,
+      name: /^Zz Company A/,
+    });
+    const groupA = headingA.closest("li")!;
+    expect(
+      after(
+        headingA,
+        within(groupA).getByRole("link", { name: /Zz Practice A #201/ }),
+      ),
+    ).toBeTruthy();
+    expect(
+      after(
+        headingA,
+        within(groupA).getByRole("heading", {
+          level: 4,
+          name: "May still need",
+        }),
+      ),
+    ).toBeTruthy();
+    for (const name of [
+      "Zz Company Past (no longer linked)",
+      "Not tied to a company",
+    ]) {
+      const heading = screen.getByRole("heading", { level: 3, name });
+      expect(
+        after(heading, within(heading.closest("li")!).getAllByRole("link")[0]),
+      ).toBeTruthy();
+    }
+  });
+
   // The page passes no suggestion row while the read is loading or after it
   // failed (pinned in ../ClientDetailClient.test.tsx).
   it("draws the practices and no suggestion heading with no suggestion rows", () => {
