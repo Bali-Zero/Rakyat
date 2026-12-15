@@ -40,6 +40,13 @@ The first record fixes the pair, start, unit and rules version. The first decisi
 - Before assigning a service, check representative volume with the agreed links, prior history and reversals. Each measure has a 700 ms read budget. For first purchases this includes both windows and coverage. A timeout withholds that measure. The 5,000-unit ceiling does not guarantee that a given cohort fits the time budget.
 - The page loads on entry and checks every visible minute and on return. A read never records a decision. Confirmations and disputes reference an exact reading. The owner checks the evidence and attribution independently after close, without entering source counts. Changed measurements require a fresh review. Signing rechecks all assigned measures and freezes the results. Historical reads use only the saved snapshots.
 
+### Which clients count
+
+Eligibility is checked in both windows before a rate or first purchase can be credited. The same marker rule applies to paid service obligations, which survive normal customer inactivity and archival. Exact test, sandbox, internal, spam and duplicate markers exclude a record. Case and surrounding spaces do not matter. An ordinary word such as `latest-campaign` still counts, including when no document or registration follows. A separate marker within a compound label, or a portal pilot without confirmed customer eligibility, leaves the sample incomplete. Resolve classification at the source. No tag text reaches the statement.
+
+The current article signal covers a direct handoff from that article with a prior linked session and a matching service case. A prior home session cannot prove search acquisition. A click from a service page cannot identify an earlier article. Do not assign an end-to-end search or article-to-service journey to either measure without independent evidence of those steps.
+
+
 ## Independent instruments
 
 The server reads portal use, registrations, first purchases, delay evidence and server timings directly where their prerequisites hold. The other nine monthly measures and the annual assessment depend on independent observations. This application has a publication interface and isolated tests for those windows. It currently has no production caller publishing them. Delay investigations may also require a separate finding. Check for a current complete window for the agreed cohort before treating any feed as connected.

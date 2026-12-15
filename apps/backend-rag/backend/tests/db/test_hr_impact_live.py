@@ -1399,6 +1399,130 @@ async def test_invalid_publication_cannot_claim_another_month(live_db, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL, "completion": REGISTRATION}, GOALS) as (
+        http,
+        _,
+        _,
+    ):
+        await schemas(db)
+        for i, at in [(10, PRE), (1, STAMP), (2, STAMP), (3, STAMP)]:
+            await practice(db, i, at)
+            await invite(db, i, at, at if i == 1 else None)
+        await upload(db, 1, STAMP)
+
+        async def tag(i, flags):
+            await db.execute("UPDATE clients SET tags=$1::text[] WHERE id=$2", flags, i)
+            report = await read(http)
+            assert all(f not in json.dumps(report) for f in flags if f and len(f) > 7)
+            return report
+
+        for client, label in [
+            (1, "contest-winner"),
+            (2, "latest-campaign"),
+            (3, "latest"),
+            (10, "attestation"),
+        ]:
+            data = await tag(client, [label])
+            for key in ("usage", "completion"):
+                assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 3, "after": 1}
+            assert data["provisional"] == 0
+
+        for flags in (
+            ["internal-team"],
+            ["TEST_2", "latest-campaign"],
+            ["sandbox/qa"],
+            ["portal-pilot"],
+            ["test_candidate"],
+        ):
+            data = await tag(3, flags)
+            for key in ("usage", "completion"):
+                row = item(data, key)
+                assert row["reading"]["status"] == "incomplete"
+                assert row["observed"] is None and row["values"] is None
+                assert row["reading"]["expected"] == 4 and row["reading"]["counted"] == 3
+            assert data["provisional"] is None
+
+        for mark in ("Test", "INTERNAL", "sandbox", "duplicate", "Spam"):
+            data = await tag(3, ["latest-campaign", "test_candidate", "  " + mark + "  "])
+            for key in ("usage", "completion"):
+                assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 2, "after": 1}
+            assert data["provisional"] == 70
+
+        baseline = await tag(10, ["suspected-duplicate"])
+        assert baseline["provisional"] is None
+        assert all(
+            item(baseline, k)["reading"]["status"] == "incomplete" for k in ("usage", "completion")
+        )
+        assert (await tag(10, []))["provisional"] == 70
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [5, 9, 15], ids=["settled", "open", "baseline-control"])
+async def test_eligibility_cannot_silently_remove_an_opportunity(live_db, monkeypatch, person):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+
+        async def sample(label):
+            await db.execute("UPDATE clients SET tags=ARRAY[$1::text] WHERE id=$2", label, person)
+            result = await read(http)
+            assert label not in json.dumps(result)
+            return result
+
+        complete = await sample("latest-campaign")
+        assert complete["provisional"] == 168
+        assert item(complete, "paid")["observed"] == 5
+        assert item(complete, "leads")["reading"]["status"] == "ready"
+        held = await sample("possible_duplicate")
+        for key in ("paid", "leads"):
+            row = item(held, key)
+            assert row["reading"]["status"] == "incomplete"
+            assert row["observed"] is None and row["values"] is None
+        assert held["provisional"] is None
+        assert (await sample("contest-finalist"))["provisional"] == 168
+        excluded = await sample("  InTeRnAL ")
+        assert item(excluded, "leads")["reading"]["status"] == "attribution"
+        if person == 5:
+            assert item(excluded, "paid")["observed"] == 4
+        if person == 15:
+            assert item(excluded, "paid")["reading"]["status"] == "baseline"
+
+
+@pytest.mark.asyncio
+async def test_eligibility_change_requires_a_new_review_but_cannot_rewrite_a_signature(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL}, GOALS) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 10, PRE)
+        latest = CLOSE - timedelta(hours=3)
+        for i in (1, 2, 3):
+            await practice(db, i, latest)
+        await upload(db, 1, latest)
+        await db.execute("UPDATE clients SET tags=ARRAY['test'] WHERE id=3")
+        clock[0] = CLOSE
+        owner(user)
+        await post(http, decision(await read(http), "verify", "usage"))
+        verified = await read(http)
+        assert verified["can_sign"] and verified["amount"] == 35
+        await db.execute("UPDATE clients SET tags=ARRAY['latest-campaign'] WHERE id=3")
+        changed = await read(http)
+        assert item(changed, "usage")["state"] == "changed" and not changed["can_sign"]
+        await post(http, decision(verified, "sign"), 409)
+        await post(http, decision(changed, "verify", "usage"))
+        await post(http, decision(await read(http), "sign"))
+        signed = await read(http)
+        assert signed["amount"] == 0 and signed["signed_at"]
+        await db.execute("UPDATE clients SET tags=ARRAY['internal'] WHERE id=3")
+        assert (await read(http))["groups"] == signed["groups"]
+
+
+@pytest.mark.asyncio
 async def test_portal_uses_real_eligible_clients_and_the_vault_visibility_rules(
     live_db, monkeypatch
 ):
@@ -2449,6 +2573,11 @@ async def test_cancelling_a_case_does_not_erase_an_unreversed_delay(live_db, mon
         ("sandbox", "excluded"),
         ("marked_status", "excluded"),
         ("uncertain_flag", "incomplete"),
+        ("latest-campaign", "cause"),
+        ("attestation", "cause"),
+        ("contest-winner", "cause"),
+        ("test-2027", "incomplete"),
+        ("portal-pilot", "incomplete"),
         ("blank", "incomplete"),
     ],
 )
