@@ -120,7 +120,7 @@ async def get_practice_type_id(db_pool, visa_type: str) -> int | None:
 
 
 async def check_existing_renewal_practice(
-    db_pool_or_conn,
+    db_pool,
     client_id: int,
     visa_record_id: int,
     practice_type_code: str,
@@ -134,7 +134,7 @@ async def check_existing_renewal_practice(
     (c) the client has a completed practice of the same type created in the last 120 days.
 
     Args:
-        db_pool_or_conn: Database connection pool or an open connection
+        db_pool: Database connection pool
         client_id: Client ID
         visa_record_id: Visa record ID
         practice_type_code: Mapped practice_types.code
@@ -142,17 +142,10 @@ async def check_existing_renewal_practice(
     Returns:
         True if a duplicate exists, False otherwise
     """
-    is_pool = "acquire" in getattr(db_pool_or_conn, "__dict__", {}) or hasattr(
-        type(db_pool_or_conn), "acquire"
-    )
-    if is_pool:
-        async with db_pool_or_conn.acquire() as conn:
-            return await _check_existing_renewal_practice(
-                conn, client_id, visa_record_id, practice_type_code
-            )
-    return await _check_existing_renewal_practice(
-        db_pool_or_conn, client_id, visa_record_id, practice_type_code
-    )
+    async with db_pool.acquire() as conn:
+        return await _check_existing_renewal_practice(
+            conn, client_id, visa_record_id, practice_type_code
+        )
 
 
 async def _check_existing_renewal_practice(
@@ -193,7 +186,6 @@ async def _check_existing_renewal_practice(
 async def create_renewal_practice(
     db_pool,
     client_id: int,
-    client_name: str,
     visa_record_id: int,
     visa_type: str,
     visa_number: str,
@@ -209,7 +201,6 @@ async def create_renewal_practice(
     Args:
         db_pool: Database connection pool
         client_id: Client ID
-        client_name: Client full name
         visa_record_id: Visa record ID
         visa_type: Visa type code
         visa_number: Visa number
@@ -242,7 +233,7 @@ async def create_renewal_practice(
                     "SELECT pg_advisory_xact_lock(hashtext('auto_practice_creator'), $1)",
                     client_id,
                 )
-                exists = await check_existing_renewal_practice(
+                exists = await _check_existing_renewal_practice(
                     conn, client_id, visa_record_id, practice_type_code
                 )
                 if exists:
@@ -274,7 +265,13 @@ async def create_renewal_practice(
                     expiry_date,
                     f"Visa renewal for {visa_type} expiring on {expiry_date}",
                     f"Auto-created by system at T-{days_until_expiry} days. Source visa: {visa_number}",
-                    f'{{"source_visa_record_id": {visa_record_id}, "auto_created": true, "created_at_days_before_expiry": {days_until_expiry}}}',
+                    # A native dict: the pool's jsonb codec encodes once. A string here would be
+                    # stored as a JSON string, and the source_visa_record_id lookup would miss it.
+                    {
+                        "source_visa_record_id": visa_record_id,
+                        "auto_created": True,
+                        "created_at_days_before_expiry": days_until_expiry,
+                    },
                     "system_auto_practice_creator",
                 )
 
@@ -306,11 +303,9 @@ async def create_renewal_practice(
             logger.info(
                 "Renewal practice created",
                 client_id=client_id,
-                client_name=client_name,
                 practice_id=practice_id,
                 practice_uuid=practice_uuid,
                 visa_type=visa_type,
-                visa_number=visa_number,
                 expiry_date=str(expiry_date),
                 days_until_expiry=days_until_expiry,
                 priority=priority,
@@ -369,7 +364,6 @@ async def run_auto_practice_creator(db_pool) -> dict:
                     vr.visa_number,
                     vr.expiry_date,
                     vr.status,
-                    c.full_name as client_name,
                     c.email as client_email,
                     c.assigned_to,
                     c.status as client_status
@@ -414,9 +408,7 @@ async def run_auto_practice_creator(db_pool) -> dict:
                     logger.info(
                         "Skipping: renewal practice already exists",
                         client_id=visa["client_id"],
-                        client_name=visa["client_name"],
                         visa_type=visa["visa_type"],
-                        visa_number=visa["visa_number"],
                     )
                     continue
 
@@ -424,7 +416,6 @@ async def run_auto_practice_creator(db_pool) -> dict:
                 practice_id = await create_renewal_practice(
                     db_pool=db_pool,
                     client_id=visa["client_id"],
-                    client_name=visa["client_name"],
                     visa_record_id=visa["visa_record_id"],
                     visa_type=visa["visa_type"],
                     visa_number=visa["visa_number"] or "N/A",
@@ -469,8 +460,11 @@ async def main():
     import asyncpg
 
     from backend.app.core.config import settings
+    from backend.core.pg_json_codec import init_asyncpg_connection
 
-    db_pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=3)
+    db_pool = await asyncpg.create_pool(
+        settings.database_url, min_size=1, max_size=3, init=init_asyncpg_connection
+    )
 
     try:
         stats = await run_auto_practice_creator(db_pool)

@@ -131,7 +131,6 @@ def _visa_row(
         "visa_number": "SYNTHETIC-VISA-1",
         "expiry_date": expiry_date,
         "status": status,
-        "client_name": "Synthetic Client",
         "client_email": "synthetic.client@example.invalid",
         "assigned_to": assigned_to,
         "client_status": "active",
@@ -236,12 +235,12 @@ async def test_check_existing_renewal_practice_uses_source_open_and_recent_compl
 
 
 @pytest.mark.asyncio
-async def test_check_existing_renewal_practice_accepts_connection_and_returns_false():
-    mock_conn = MagicMock(spec=["fetchrow"])
+async def test_check_existing_renewal_practice_returns_false_when_nothing_matches():
+    mock_pool, mock_conn = _make_pool()
     mock_conn.fetchrow = AsyncMock(return_value={"exists": False})
 
     result = await check_existing_renewal_practice(
-        mock_conn,
+        mock_pool,
         client_id=123,
         visa_record_id=456,
         practice_type_code="kitas_remote_worker_extend",
@@ -259,7 +258,6 @@ async def test_create_renewal_practice_unmapped_visa_returns_none_and_inserts_no
     result = await create_renewal_practice(
         db_pool=mock_pool,
         client_id=123,
-        client_name="Synthetic Client",
         visa_record_id=456,
         visa_type="C1",
         visa_number="SYNTHETIC-C1",
@@ -287,7 +285,6 @@ async def test_create_renewal_practice_success_writes_practice_and_timeline_in_o
         result = await create_renewal_practice(
             db_pool=mock_pool,
             client_id=123,
-            client_name="Synthetic Client",
             visa_record_id=456,
             visa_type="E23",
             visa_number="SYNTHETIC-E23",
@@ -348,7 +345,6 @@ async def test_create_renewal_practice_rolls_back_and_returns_none_when_timeline
     result = await create_renewal_practice(
         db_pool=mock_pool,
         client_id=123,
-        client_name="Synthetic Client",
         visa_record_id=456,
         visa_type="E23",
         visa_number="SYNTHETIC-E23",
@@ -372,7 +368,6 @@ async def test_create_renewal_practice_rechecks_duplicates_under_advisory_lock()
     result = await create_renewal_practice(
         db_pool=mock_pool,
         client_id=123,
-        client_name="Synthetic Client",
         visa_record_id=456,
         visa_type="E23",
         visa_number="SYNTHETIC-E23",
@@ -395,7 +390,6 @@ async def test_create_renewal_practice_no_practice_type():
     result = await create_renewal_practice(
         db_pool=mock_pool,
         client_id=123,
-        client_name="Synthetic Client",
         visa_record_id=456,
         visa_type="E23",
         visa_number="SYNTHETIC-E23",
@@ -427,7 +421,6 @@ async def test_create_renewal_practice_priority_uses_bali_date(
         await create_renewal_practice(
             db_pool=mock_pool,
             client_id=123,
-            client_name="Synthetic Client",
             visa_record_id=456,
             visa_type="E23",
             visa_number="SYNTHETIC-E23",

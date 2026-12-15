@@ -8,7 +8,6 @@ against real PostgreSQL rather than mocks.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
@@ -18,6 +17,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.core.pg_json_codec import init_asyncpg_connection
 from backend.jobs import auto_practice_creator as apc
 from backend.jobs.auto_practice_creator import DEFAULT_ASSIGNEE, run_auto_practice_creator
 
@@ -123,7 +123,12 @@ async def pool(monkeypatch: pytest.MonkeyPatch):
     db = None
     try:
         db = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+            dsn,
+            min_size=1,
+            max_size=4,
+            server_settings={"search_path": schema},
+            # The production codec: without it a double-encoded custom_fields looks right here.
+            init=init_asyncpg_connection,
         )
         await db.execute(_SCHEMA_SQL)
         for code, is_active in _PRACTICE_TYPES:
@@ -201,7 +206,7 @@ async def _insert_practice(
         client_id,
         practice_code,
         status,
-        json.dumps(custom_fields),
+        custom_fields,
         created_at,
     )
 
@@ -261,7 +266,7 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
         DEFAULT_ASSIGNEE,
         consultant,
     ]
-    custom_fields = [json.loads(r["custom_fields"]) for r in rows]
+    custom_fields = [r["custom_fields"] for r in rows]
     assert [cf["source_visa_record_id"] for cf in custom_fields] == [
         v_today,
         v_29,
@@ -286,6 +291,11 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
         "practices_skipped": 4,
         "errors": 0,
     }
+
+    # An operator cancels them all: the job reads its own source_visa_record_id back and
+    # does not open them again.
+    await pool.execute("UPDATE practices SET status = 'cancelled'")
+    assert await run_auto_practice_creator(pool) == second
     assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 4
     assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 4
 
@@ -358,7 +368,7 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
         "errors": 0,
     }
     created_sources = {
-        json.loads(r["custom_fields"])["source_visa_record_id"]
+        r["custom_fields"]["source_visa_record_id"]
         for r in await pool.fetch(
             "SELECT custom_fields FROM practices WHERE created_by = $1",
             "system_auto_practice_creator",
