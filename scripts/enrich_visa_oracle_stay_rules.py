@@ -406,6 +406,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=None,
+        validated_by="official E29 page, read 2026-12-15",
         notes="Research visa (official page E29). Sponsor (penjamin) required: an institution linked to scientific research; permit of the Badan Riset dan Inovasi Nasional. The official page says this stay permit can be changed to another stay permit.",
     ),
     # E30 — Education
@@ -416,10 +417,11 @@ RULES: dict[str, StayRule] = {
         extension_days=None,
         tier_days=[365, 730],
         max_extensions="can be extended; the official page gives no number of extensions",
-        initial_stay_text="1 or 2 years from arrival, as chosen at application (official sheet E30A)",
+        initial_stay_text="1 or 2 years from arrival (official page E30A)",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=None,
+        validated_by="official E30A page (law sheet E30A.json, read 2026-10-17)",
         notes="Student visa (school). The official page says this stay permit can be changed to another stay permit.",
     ),
     "E30B": StayRule(
@@ -429,10 +431,11 @@ RULES: dict[str, StayRule] = {
         extension_days=None,
         tier_days=[365, 730, 1460],
         max_extensions="can be extended; the official page gives no number of extensions",
-        initial_stay_text="1, 2 or 4 years from arrival, as chosen at application (official sheet E30B)",
+        initial_stay_text="1, 2 or 4 years from arrival (official page E30B)",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=None,
+        validated_by="official E30B page (law sheet E30B.json, read 2026-10-17)",
         notes="Education visa (general/university). The official page says this stay permit can be changed to another stay permit.",
     ),
     # E31 — Family
@@ -636,6 +639,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 (Working Holiday Visa)",
         kitap_eligible=None,
+        validated_by="official E35 page, read 2026-12-15",
         notes="Working Holiday Visa (official page E35). Holiday with certain work for at most 6 months, under the agreement between Indonesia and Australia. Sponsor (penjamin) required. Age and other countries: confirm before advising. The official page says this stay permit can be changed to another stay permit.",
     ),
 }
