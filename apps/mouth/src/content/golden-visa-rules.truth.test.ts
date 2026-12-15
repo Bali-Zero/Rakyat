@@ -94,15 +94,17 @@ const TOTAL_TIMELINE =
 // Run on bare(file): no stamp, no asterisks, not flat(file).
 const MONTH_COLUMN = /^\|\s*(?:Month|Bulan|Mese|Mois|Месяц)(?=[\s|])/im;
 const LAUNCH_YEAR =
-  /(?:launch|diluncurkan|meluncurkan|lanciat|lanc[ée]|запу[сщ])[^.|]{0,80}\b20(?:21|22|23|24)\b/i;
+  /(?:(?:launch|diluncurkan|meluncurkan|lanciat|lanc[ée]|запу[сщ])[^.|]{0,80}\b|(?:operational since|beroperasi sejak|operativ[oa] dal|op[ée]rationnel(?:le)? depuis|действ\S+ с)\s*)20(?:21|22|23|24)\b/i;
+const MONTH_APPROVAL =
+  /(?:three|four|five|six|nine)-month approval|persetujuan dalam (?:tiga|empat|lima|enam|sembilan) bulan|approvazione in (?:tre|quattro|cinque|sei|nove) mesi/i;
 const LAUNCH_SPAN =
   /golden visa[^.|\n]{0,60}(?:\(?2023\s*[-–]\s*(?:present|sekarang|oggi|à aujourd)|\bdal 2023\b|\sс 2023 года)/i;
 const SINCE_LAUNCH =
-  /one year (?:later|review|verdict)|after (?:12 months|one year)|(?:setahun|satu tahun) kemudian|setelah (?:12 bulan|setahun|satu tahun)|dopo (?:12 mesi|un anno)|un anno dopo|anno dal lancio|après (?:12 mois|un an)\b|un an plus tard|год спустя|спустя 12 месяцев/i;
+  /one year (?:later|review|verdict)|after (?:12 months|one year)(?! in Indonesia)|(?:setahun|satu tahun) kemudian|setelah (?:12 bulan|setahun|satu tahun)|dopo (?:12 mesi|un anno)(?! di soggiorno)|un anno dopo|anno dal lancio|après (?:12 mois|un an)\b|un an plus tard|год спустя|спустя 12 месяцев/i;
 const WRONG_PRESIDENTIAL_BASIS =
   /(?:Perpres|Peraturan Presiden|Presidential Regulation|Regolamento Presidenziale|règlement présidentiel|Постановлени\S+ Президента)\s*(?:No\.?|Nomor|n\.|n°|№)?\s*(?:62\/2023|63\/2024)/i;
 const FAST_TRACK =
-  /fast[- ]track|jalur cepat|elaborazione accelerata|corsia preferenziale|traitement accéléré|voie rapide|ускоренн(?:ое|ая) (?:рассмотрение|обработка)|быстрый путь/i;
+  /fast[- ]track|jalur cepat|elaborazione accelerata|corsia preferenziale|traitement accéléré|voie rapide|ускоренн(?:ое|ая) (?:рассмотрение|обработка)|быстрый путь|premium processing track|jalur pemrosesan premium|corsia di elaborazione premium|voie de traitement premium|приоритетный тракт/i;
 const WRONG_PASSPORT =
   /(?:passport|paspor|passaporto|passeport|паспорт)[^|\n]{0,80}?\b(?:18|24|36|60|120)\+?\s?(?:months?|bulan|mesi|mois|мес)|(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)[^.|;]{0,40}(passport|paspor|passaporto|passeport|паспорт)|\b6\+ (months?|bulan|mois|мес\.?) min[^|]{0,40}\b(24|60)/i;
 const WRONG_GOLDEN_LINE =
@@ -420,6 +422,46 @@ describe("Golden Visa launch year is not stated", () => {
     ...GCI,
   ])("$locale: $file has no launch year", ({ file }) => {
     expect(bare(file)).not.toMatch(LAUNCH_YEAR);
+    expect(bare(file)).not.toMatch(MONTH_APPROVAL);
+  });
+});
+
+const CORPUS_RULES: [string, RegExp][] = [
+  ["launch year", LAUNCH_YEAR],
+  ["launch span", LAUNCH_SPAN],
+  ["time since launch", SINCE_LAUNCH],
+  ["unsourced duration", UNSOURCED_TIME],
+  ["month-long approval", MONTH_APPROVAL],
+  ["fast track", FAST_TRACK],
+  ["superseded basis", WRONG_BASIS],
+  ["presidential basis", WRONG_PRESIDENTIAL_BASIS],
+  ["passport longer than six months", WRONG_PASSPORT],
+  ["old Golden Visa duration", WRONG_GOLDEN_LINE],
+];
+
+function goldenSentences(text: string): string[] {
+  const golden = new RegExp(GV, "i");
+  return text
+    .split(/\n+|(?<=[.!?])\s+/)
+    .filter((sentence) => golden.test(sentence));
+}
+
+describe("every sentence of the corpus that names the Golden Visa", () => {
+  const files = (
+    fs.readdirSync(ARTICLES_DIR, { recursive: true }) as string[]
+  ).filter((name) => name.endsWith(".mdx"));
+
+  it("reads the whole corpus", () => {
+    expect(files.length).toBeGreaterThan(1000);
+  });
+
+  it.each(CORPUS_RULES)("states no %s", (_label, pattern) => {
+    const hits = files.flatMap((name) =>
+      goldenSentences(bare(path.join(ARTICLES_DIR, name)))
+        .filter((sentence) => pattern.test(sentence))
+        .map((sentence) => name + ": " + sentence.trim().slice(0, 160)),
+    );
+    expect(hits).toEqual([]);
   });
 });
 
@@ -521,6 +563,47 @@ describe("reviewed guilt is caught and innocence spared", () => {
         "с Постановлением Президента № 62/2023",
       ],
       ["UU No. 63 Tahun 2024", "Law 63/2024"],
+    ],
+    [
+      "operational since",
+      LAUNCH_YEAR,
+      [
+        "The Golden Visa, operational since 2024",
+        "Golden Visa yang beroperasi sejak 2024",
+        "Il Golden Visa, operativo dal 2024",
+      ],
+      ["The GCI has been open since January 2026"],
+    ],
+    [
+      "month-long approval",
+      MONTH_APPROVAL,
+      [
+        "a six-month approval",
+        "persetujuan dalam enam bulan",
+        "approvazione in sei mesi",
+      ],
+      ["a passport valid for at least six months"],
+    ],
+    [
+      "premium track",
+      FAST_TRACK,
+      [
+        "which carried its own premium processing track",
+        "yang memiliki jalur pemrosesan premium tersendiri",
+        "che aveva la propria corsia di elaborazione premium",
+        "qui comportait sa propre voie de traitement premium",
+        "имело свой собственный приоритетный тракт обработки",
+      ],
+      ["formally established premium service tiers"],
+    ],
+    [
+      "time since arrival is not time since launch",
+      SINCE_LAUNCH,
+      ["After one year, the program shows modest adoption"],
+      [
+        "After one year in Indonesia you may renew",
+        "Dopo un anno di soggiorno si può rinnovare",
+      ],
     ],
     [
       "immediate permanence",
