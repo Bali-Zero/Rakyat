@@ -16,6 +16,7 @@ from backend.services.garuda_orders.repository import GarudaOrderRepository
     ("mode", "current", "error"),
     [
         ("sandbox", 790_000, PaymentProviderUnavailable),
+        (None, 790_000, PaymentProviderUnavailable),
         ("live", 800_000, PriceUnresolvable),
         ("live", 780_000, PriceUnresolvable),
     ],
@@ -23,6 +24,7 @@ from backend.services.garuda_orders.repository import GarudaOrderRepository
 async def test_no_charge_or_order_before_mode_and_price_agree(monkeypatch, mode, current, error):
     pool = MagicMock()
     conn = pool.acquire.return_value.__aenter__.return_value
+    conn.transaction = MagicMock()
     conn.fetchrow = AsyncMock(return_value=None)
     monkeypatch.setattr(
         "backend.services.garuda_orders.repository.idempotency.reserve",

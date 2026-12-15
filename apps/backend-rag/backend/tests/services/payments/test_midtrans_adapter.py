@@ -566,3 +566,22 @@ async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_ca
     event = _failure_from_body(provider, "expire", code="407")
     with pytest.raises(WebhookUnparseable, match="incoherent"):
         await provider.verify_failure_event(event)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        None, [], "not an object", {}, {"token": "t"},
+        {"token": 1, "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/1"},
+        {"token": "", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/"},
+        {"token": "a/b", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/a/b"},
+        {"token": "t", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/t?q=1"},
+    ],
+)
+async def test_malformed_snap_reply_is_rejected_consistently(body):
+    provider = _provider(lambda _: httpx.Response(201, content=json.dumps(body)))
+    with pytest.raises(WebhookUnparseable, match="redirect"):
+        await provider.create_checkout_session(
+            order_id="ord_fixture", price_idr=790000, idempotency_key="fixture"
+        )

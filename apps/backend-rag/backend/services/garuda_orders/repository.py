@@ -331,6 +331,12 @@ class GarudaOrderRepository:
 
     # ---- OP-00 + OP-01: createOrderFromCheck ---------------------------
 
+    def _require_checkout_provider(self, provider: PaymentProvider) -> None:
+        # A deployment may still have a sandbox adapter for reconciliation.
+        # Reading an existing order is safe. Invoking checkout is not.
+        if self._environment == "PRODUCTION" and getattr(provider, "mode", None) != "live":
+            raise PaymentProviderUnavailable("online checkout unavailable")
+
     async def create_order_and_checkout(
         self,
         *,
@@ -351,15 +357,13 @@ class GarudaOrderRepository:
         if not check.review_confirmed:
             raise OrderNotReady(result_id)
 
-        # The public page and order API deploy independently. A production
-        # checkout must never turn a staging credential into a customer link.
-        if self._environment == "PRODUCTION" and getattr(self._provider, "mode", None) != "live":
-            raise PaymentProviderUnavailable("online checkout unavailable")
-
         if not await self._active_order_policy_available():
             raise PersistencePolicyUnavailable("no active GARUDA_ORDER retention policy")
 
-        async with self._pool.acquire() as conn:
+        # The reservation, price check and binding commit together. A refused
+        # quote leaves the key free for a corrected request. All provider I/O
+        # stays outside this transaction.
+        async with self._pool.acquire() as conn, conn.transaction():
             outcome = await idempotency.reserve(
                 conn,
                 key_sha256=idempotency_key_sha256,
@@ -410,6 +414,7 @@ class GarudaOrderRepository:
                     # ref_live` and fall back to the same lookup-and-bind
                     # path as the `existing is not None` branch above,
                     # instead of letting the race surface as a 500.
+                    self._require_checkout_provider(self._provider)
                     # A new order must match the amount the visitor reviewed.
                     # Replays and existing orders keep their original price.
                     price_idr, price_key = pricing.price_for_case(
@@ -474,6 +479,8 @@ class GarudaOrderRepository:
                 "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1",
                 order_id,
             )
+            if row is not None and row["state"] == OrderState.CREATED.value:
+                self._require_checkout_provider(self._provider)
         if row is None:  # pragma: no cover - defensive, cannot happen post-insert
             raise OrderNotFound(order_id)
 
@@ -615,6 +622,7 @@ class GarudaOrderRepository:
             # Midtrans: the Snap URL is not retrievable and an unused token
             # cannot be voided, so it can never be re-served safely.
             raise CheckoutNotResumable(order_id)
+        self._require_checkout_provider(provider)
         try:
             status = await resume(provider_session_id=row["provider_session_id"])
         except Exception as exc:  # provider transport/HTTP errors

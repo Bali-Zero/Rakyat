@@ -414,6 +414,29 @@ class TestTheFunnelAVisitorActuallyWalks:
         assert reread.status_code == 200, reread.text
         assert reread.json()["price_idr"] == body["price_idr"]
 
+    async def test_repriced_check_refuses_before_reservation_and_allows_retry(
+        self, client: AsyncClient, app: FastAPI, pool, xendit: _XenditServerDouble, monkeypatch
+    ) -> None:
+        from backend.services.garuda_orders.repository import pricing
+
+        result_id, quote, _ = await _accepted_check(client)
+        app.state._e2e_actor = result_id
+        headers = {"Idempotency-Key": _key(), "Cookie": "garuda_session=e2e"}
+        data = {"result_id": result_id, "review_confirmed": True, "applicant": _APPLICANT}
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                pricing, "price_for_case", lambda *a, **kw: (quote["price_idr"] + 1, "stale")
+            )
+            result = await client.post("/api/visa/voa/orders", json=data, headers=headers)
+            assert result.status_code == 503
+            assert "PRICE_UNRESOLVABLE" in result.text
+        assert not xendit.bodies
+        assert await pool.fetchval("SELECT count(*) FROM garuda_order_idempotency") == 0
+        retry = await client.post("/api/visa/voa/orders", json=data, headers=headers)
+        assert retry.status_code == 201
+        assert retry.json()["price_idr"] == quote["price_idr"]
+        assert len(xendit.bodies) == 1
+
     async def test_midtrans_preview_uses_the_reviewed_total_once(
         self, client: AsyncClient, app: FastAPI, pool
     ) -> None:
@@ -443,9 +466,23 @@ class TestTheFunnelAVisitorActuallyWalks:
             order = await client.post("/api/visa/voa/orders", json=payload, headers=headers)
             assert order.status_code == 201
             assert order.json()["checkout_url"] == redirect
+            assert order.json()["price_idr"] == quote["price_idr"]
             replay = await client.post("/api/visa/voa/orders", json=payload, headers=headers)
+            assert replay.status_code == 201
+            assert replay.headers["Idempotency-Replayed"] == "true"
             assert replay.json()["order_id"] == order.json()["order_id"]
             assert replay.json()["checkout_url"] is None
+            fresh = await client.post(
+                "/api/visa/voa/orders", json=payload, headers={**headers, "Idempotency-Key": _key()}
+            )
+            assert fresh.status_code == 201
+            assert fresh.json() == replay.json()
+            resume = await client.post(
+                f"/api/visa/voa/orders/{order.json()['order_id']}/checkout-session",
+                headers={"Cookie": "garuda_session=e2e"},
+            )
+            assert resume.status_code == 409
+            assert "CHECKOUT_NOT_RESUMABLE" in resume.text
             assert len(calls) == 1
             assert calls[0]["transaction_details"] == {
                 "gross_amount": quote["price_idr"], "order_id": order.json()["order_id"],

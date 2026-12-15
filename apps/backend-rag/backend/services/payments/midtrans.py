@@ -248,7 +248,12 @@ class MidtransPaymentProvider:
             },
         )
         response.raise_for_status()
-        body: dict[str, Any] = response.json()
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise WebhookUnparseable("Invalid Snap redirect response") from exc
+        if not isinstance(body, dict):
+            raise WebhookUnparseable("Invalid Snap redirect response")
         redirect_url = body.get("redirect_url")
         token = body.get("token")
         if (

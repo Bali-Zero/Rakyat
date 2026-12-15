@@ -2756,3 +2756,60 @@ async def test_storable_text_agrees_with_the_database(pool, value: str) -> None:
     except (asyncpg.DataError, asyncpg.CharacterNotInRepertoireError, UnicodeEncodeError):
         kept = False
     assert _storable_text(value) is kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stale", [(800_000, "test"), (None, None), (790_000, None)])
+async def test_price_refusal_rolls_back_reservation_before_a_corrected_retry(
+    pool, repository, monkeypatch, stale
+):
+    from backend.services.garuda_orders.errors import PriceUnresolvable
+    from backend.services.garuda_orders.repository import pricing
+
+    args = {
+        "result_id": "result-quote-retry-0000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"r" * 32,
+        "canonical_payload_sha256": b"v" * 32,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(pricing, "price_for_case", lambda *a, **kw: stale)
+        with pytest.raises(PriceUnresolvable):
+            await repository.create_order_and_checkout(**args)
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 0
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_idempotency") == 0
+    args.update(canonical_payload_sha256=b"w" * 32)
+    response, replay = await repository.create_order_and_checkout(**args)
+    assert not replay and response["price_idr"] == 790_000
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+async def test_parked_provider_preserves_order_reads_but_cannot_resume(pool, repository, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from backend.services.garuda_orders.errors import PaymentProviderUnavailable
+
+    args = {
+        "result_id": "result-quote-resume-000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"q" * 32,
+        "canonical_payload_sha256": b"p" * 32,
+    }
+    body, _ = await repository.create_order_and_checkout(**args)
+    monkeypatch.setattr(repository, "_environment", "PRODUCTION")
+    monkeypatch.setattr(repository, "_active_order_policy_available", AsyncMock(return_value=True))
+    provider = repository.provider_for("xendit")
+    resume = AsyncMock(side_effect=AssertionError("must not contact a parked provider"))
+    monkeypatch.setattr(provider, "resume_checkout_session", resume, raising=False)
+    with pytest.raises(PaymentProviderUnavailable):
+        await repository.resume_checkout(order_id=body["order_id"], result_id=args["result_id"])
+    resume.assert_not_awaited()
+    for digest, replayed in ((b"q", True), (b"s", False)):
+        args.update(idempotency_key_sha256=digest * 32)
+        read, replay = await repository.create_order_and_checkout(**args)
+        assert replay is replayed
+        assert read == {**body, "checkout_url": None}
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
