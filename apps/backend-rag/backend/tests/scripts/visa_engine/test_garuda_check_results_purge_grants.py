@@ -295,6 +295,22 @@ async def test_forward_raises_when_the_session_cannot_grant(sandbox: _Sandbox) -
     assert not any((await _privileges(sandbox)).values())
 
 
+async def test_forward_raises_when_postgres_only_warns_about_the_grant(
+    sandbox: _Sandbox,
+) -> None:
+    """A session that may read the table but not grant gets a WARNING, not an error: only the
+    closing check of 485 keeps the migration from being recorded as applied."""
+    await _build_schema(sandbox)
+    await _run(sandbox.owner_dsn, f"GRANT SELECT ON TABLE {_TABLE} TO {sandbox.lowpriv_role}")
+    with pytest.raises(asyncpg.RaiseError, match="Migration 485: .* still lacks"):
+        await _run(
+            sandbox.owner_dsn,
+            _sql(485, "forward", sandbox.ledger_role),
+            role=sandbox.lowpriv_role,
+        )
+    assert not any((await _privileges(sandbox)).values())
+
+
 async def test_forward_skips_with_a_notice_when_the_ledger_role_is_absent() -> None:
     """The literal visa_ledger_owner is absent on this cluster, so the text runs unsubstituted."""
     admin = await asyncpg.connect(_ADMIN_URL)
