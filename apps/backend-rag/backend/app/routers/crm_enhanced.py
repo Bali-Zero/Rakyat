@@ -11,6 +11,7 @@ Provides endpoints for:
 import asyncio
 import logging
 import re as regex
+import unicodedata
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -35,6 +36,11 @@ from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +242,42 @@ async def _auto_ocr_passport(
     return result
 
 
+_OCR_UNREADABLE = "The page could not be read: type the fields by hand or upload a sharper page"
+_OCR_UNAVAILABLE = "Document reading is unavailable right now: try again later"
+_OCR_FAILED = "Document reading failed: type the fields by hand or try again later"
+
+
+def _ocr_failure(exc: Exception) -> str:
+    return _OCR_UNREADABLE if isinstance(exc, ProOcrUnreadable) else _OCR_UNAVAILABLE
+
+
+def _name_tokens(name: Any) -> set[str]:
+    folded = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode()
+    return set(regex.findall(r"[a-z0-9]+", folded.lower()))
+
+
+def _passport_key(value: Any) -> str:
+    return regex.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
+def _holder_is_client(extracted: dict, client: Any) -> bool:
+    """True when the permit's holder, as read, is this client: same passport number, or, when one
+    of the two passport numbers is missing, the name tokens match (one set holds the other with two
+    in common; equal for a one-word name). A different passport number or no holder read means no."""
+    if not client:
+        return False
+    read_passport = _passport_key(extracted.get("passport_number"))
+    known_passport = _passport_key(client.get("passport_number"))
+    if read_passport and known_passport:
+        return read_passport == known_passport
+    read, known = _name_tokens(extracted.get("full_name")), _name_tokens(client.get("full_name"))
+    if not read or not known:
+        return False
+    if len(read) == 1 or len(known) == 1:
+        return read == known
+    return (read <= known or known <= read) and len(read & known) >= 2
+
+
 async def _auto_ocr_visa(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
@@ -246,26 +288,13 @@ async def _auto_ocr_visa(
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
-        # Download from Drive + OCR (CLI free → API fallback)
+        # Download from Drive, then read the page on the Pro (Apple Vision, labels)
         image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this visa/immigration document: visa_type (KITAS/KITAP/B211/C31/etc), visa_number, expiry_date (YYYY-MM-DD), issue_date (YYYY-MM-DD), full_name, sponsor, telex_number, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR visa response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR visa JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        # Normalize date
-        for date_field in ["expiry_date", "issue_date"]:
-            if extracted.get(date_field):
-                date_str = extracted[date_field]
-                if regex.match(r"\d{2}-\d{2}-\d{4}", date_str):
-                    parts = date_str.split("-")
-                    extracted[date_field] = f"{parts[2]}-{parts[1]}-{parts[0]}"
+        try:
+            extracted = await read_document("visa", image_data, mime_type)
+        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
+            logger.info("Auto OCR visa not read for client %s: %s", client_id, type(exc).__name__)
+            return {"success": False, "error": _ocr_failure(exc)}
 
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
@@ -349,7 +378,16 @@ async def _auto_ocr_visa(
                 sync_params.append(sponsor[:255])
                 sync_idx += 1
 
-            if sync_parts:
+            if sync_parts and not _holder_is_client(
+                extracted,
+                await conn.fetchrow(
+                    "SELECT passport_number, full_name FROM clients WHERE id = $1", client_id
+                ),
+            ):
+                logger.info(
+                    "Visa OCR not synced to client %s: holder not read as client", client_id
+                )
+            elif sync_parts:
                 # The client's visa fields describe the client's OWN permit. A
                 # document of a family member (`family_member_id` set) keeps its
                 # OCR on the document only: the guard sits in the same statement,
@@ -386,7 +424,7 @@ async def _auto_ocr_visa(
 
     except Exception as e:
         logger.error("Auto OCR visa failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": _OCR_FAILED}
 
 
 async def _linked_company_for_ocr(conn: Any, client_id: int) -> Any:
