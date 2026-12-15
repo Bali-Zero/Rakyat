@@ -527,164 +527,185 @@ class MatchResult:
 
 # ── Pre-arrival step libraries ───────────────────────────────────
 
-# The official visa pages (imigrasi.go.id, read 2026-12-16: C7A, E23, E30A, E30B, E31A, E33E, E33F,
-# E33G) ask for a passport "valid for at least 6 months before its expiry", whatever the length of stay.
-_PASSPORT_6_MONTHS = "Passport valid \u2265 6 months"
+# One list per visa code, taken from the document list of that code's own page on imigrasi.go.id
+# (read 2026-12-16). The client reads it as "Pre-arrival checklist"; the funnel e-mail calls it
+# "the essentials". A line that no page asks for does not belong here.
+_PASSPORT_6_MONTHS = "Passport valid ≥ 6 months"
+_PASSPORT_12 = _PASSPORT_6_MONTHS + " (12 months for a travel document that is not a national passport)"
+_BANK_PLAIN = "Bank statement for the last 3 months, in your name or your sponsor's"
+_BANK_2000 = _BANK_PLAIN + ", of at least USD 2,000 or equivalent"
+_BANK_5000 = _BANK_PLAIN + ", of at least USD 5,000 or equivalent"
+_PHOTO = "Recent colour photo (taken within the last year)"
+_CV = "Curriculum vitae (CV)"
+_ITINERARY = "Travel itinerary"
+_LINK_LETTER = "Letter, invitation or correspondence from a government body or private institution that explains its link with you"
+_TRAVEL_DOC_EXTRA = (
+    "Re-entry permit to the country where you apply and a return or onward ticket, only if you are "
+    "stateless or hold a travel document that is not a national passport"
+)
 
-_STEPS_TOURISM: list[str] = [
-    "Passport valid ≥ 6 months from entry date",
-    "Confirmed accommodation for first 7 nights",
-    "Return or onward flight ticket",
-    "Travel insurance covering Indonesia",
-]
+_ORGANISER_STATEMENT = "Statement from the event organiser that it sponsors you"
+_ORGANISER_INVITATION = "Invitation letter from the event organiser, for performers of general arts and culture activities"
+_IMPRESARIAT_AND_CONTRACT = (
+    "Visa application letter from the impresariat and the performer's cooperation contract with the event "
+    "organiser, for music performers and crew"
+)
 
-_STEPS_DIGITAL_NOMAD: list[str] = [
-    "Proof of remote employment with a foreign company",
-    _PASSPORT_6_MONTHS,
-    "Health insurance with Indonesia coverage",
-    "CV + LinkedIn URL for immigration review",
-]
+#: A code that has no list of its own gets the documents the visa pages have in common. Never another visa's list.
+_STEPS_COMMON: list[str] = [_PASSPORT_6_MONTHS, _BANK_PLAIN, _PHOTO]
 
-_STEPS_IMPRESARIAT: list[str] = [
-    "Sponsorship by Bali Zero as impresario company (acts as your employer for this role)",
-    "RPTKA (temporary, max 6 months) and job title for your specific role (e.g. DJ, coach, dancer)",
-    "Portfolio and/or signed contract for the engagement",
-    _PASSPORT_6_MONTHS,
-    "Proof of accommodation in Indonesia",
-]
-
-# Purpose-level list: shown for D12 (pre-investment visit visa, "before committing to PT PMA").
-# E28A has its own list in `_STEPS_EXCLUSIVE_BY_VISA`; none of its post-incorporation documents
-# belong here.
-_STEPS_INVESTOR: list[str] = [
-    "PT PMA incorporated (or plan ready to incorporate on arrival)",
-    "Investment plan document for the business you want to explore",
-    "Proposed business address in Indonesia",
-]
-
-# Official E28A page (imigrasi.go.id, 2026-10-15): base documents + special requirements.
-_STEPS_E28A: list[str] = [
-    "Application letter for the visa",
-    "Passport valid \u2265 6 months",
-    "Bank statement for the last 3 months, in your name or your sponsor's, of at least USD 2,000 or equivalent",
-    "Recent colour photo (taken within the last year)",
-    "Curriculum vitae (CV)",
-    "Travel itinerary",
-    "Proof of your own shareholding of at least IDR 10 billion in the sponsoring company, registered at the Investment Ministry / BKPM",
-    "Kemenkumham decision approving the establishment of the sponsoring company",
-    "Company current-account statement for the last 2 months (a company under 2 months old may file it within 90 days after the ITAS is issued)",
-]
-
-_STEPS_EMPLOYEE: list[str] = [
-    "RPTKA from sponsoring Indonesian employer",
-    "Signed employment contract",
-    "Education certificate (notarised + translated)",
-    "Curriculum vitae",
-    _PASSPORT_6_MONTHS,
-]
-
-# Shared by both retirement routes. The route-specific money line is
-# prepended per product by `_steps_for` — see `_STEPS_BY_VISA` below.
-_STEPS_RETIREMENT: list[str] = [
-    _PASSPORT_6_MONTHS,
-    "Proof of accommodation (rental or property in Indonesia)",
-    "Domestic helper hire letter (optional but recommended)",
-    "Health insurance valid in Indonesia",
-]
-
-_STEPS_FAMILY: list[str] = [
-    "Sponsor's KTP & Kartu Keluarga (if Indonesian citizen) or KITAS/KITAP + passport copies",
-    "Marriage or birth certificate (notarised + translated)",
-    _PASSPORT_6_MONTHS,
-    "Proof of joint household (photos + rental/ownership docs)",
-]
-
-_STEPS_STUDENT: list[str] = [
-    "Acceptance letter from an accredited Indonesian school or educational institution (E30B applies for university higher education)",
-    "Sponsor letter from the accredited educational institution",
-    _PASSPORT_6_MONTHS,
-    "Health insurance valid in Indonesia",
-]
-
-# C22A (academic internship visit visa) has its own list: it is not a school enrolment.
-# Source: law/C/C22A.json `pengajuan_intro_verbatim` and `requirements_verbatim`.
-_STEPS_C22A: list[str] = [
-    "Your sponsor applies for the visa on evisa.imigrasi.go.id (the sponsor needs an account there first)",
-    "Application letter and the sponsor's statement",
-    "Passport valid for at least 6 months",
-    "Bank statement for the last 3 months, in the name of the foreigner or of the sponsor",
-    "Recent colour passport photo (taken within the last year)",
-    "Internship agreement, or a statement from the government agency or private institution that runs the internship",
-]
-
-
-_STEPS_BY_PURPOSE: dict[Purpose, list[str]] = {
-    Purpose.LONG_TOURISM: _STEPS_TOURISM,
-    Purpose.WORK_REMOTE: _STEPS_DIGITAL_NOMAD,
-    Purpose.INVESTOR: _STEPS_INVESTOR,
-    Purpose.WORK_EMPLOYEE: _STEPS_EMPLOYEE,
-    Purpose.RETIREMENT: _STEPS_RETIREMENT,
-    Purpose.FAMILY: _STEPS_FAMILY,
-    Purpose.STUDENT: _STEPS_STUDENT,
-}
-
-
-#: Financial requirements that belong to ONE product, prepended to the
-#: purpose-level list for the visa actually recommended.
-#:
-#: These cannot live in `_STEPS_BY_PURPOSE`. The result is rendered as an
-#: ordered "Pre-arrival checklist" in the frontend and introduced in the funnel
-#: email as "make sure you have the <visa> essentials" — i.e. as ONE visa's
-#: mandatory list. Putting both routes' money lines in it would tell an E33F
-#: client to place a USD 50,000 deposit they do not need, and would show an
-#: E33E client "no deposit required" immediately above a deposit.
-#:
-#: The two senior routes (when #5357 landed, the visa catalogue of that time
-#: named them with the generic retirement name; the price rows are now
-#: "E33E Second Home Senior (5 Years)" and "E33F Second Home Senior (1 Year,
-#: Offshore)" / "(1 Year, Altus/Onshore)") DO share the USD 3,000/month income
-#: requirement; only E33E adds a deposit on top. Both figures map to `confirmed`
-#: entries in research/secondhome/e33-fact-registry.json (e33e_requirements,
-#: e33f_requirements) and to the E33E price-row note text ("USD 50,000 deposit
-#: at a state-owned Indonesian bank").
 _STEPS_BY_VISA: dict[VisaType, list[str]] = {
+    VisaType.B1: [
+        _PASSPORT_12,
+        _PHOTO,
+        "Return or onward ticket to another country",
+    ],
+    VisaType.C1: [_PASSPORT_12, _BANK_2000, _PHOTO, _TRAVEL_DOC_EXTRA],
+    VisaType.C2: [_PASSPORT_12, _BANK_PLAIN, _PHOTO, _LINK_LETTER, _TRAVEL_DOC_EXTRA],
+    VisaType.C6: [
+        "Application letter and statement from your sponsor",
+        _PASSPORT_12,
+        _BANK_PLAIN,
+        _PHOTO,
+        "Letter from a government body or private institution that describes your activities and trip in Indonesia",
+        _TRAVEL_DOC_EXTRA,
+    ],
+    VisaType.C18: [
+        _PASSPORT_12,
+        _BANK_PLAIN,
+        _PHOTO,
+        "Invitation letter for the skill trial from a government body or private institution",
+        _TRAVEL_DOC_EXTRA,
+    ],
+    # Official C22A page: sponsor account, application letter, passport, bank statement, photo, internship paper.
+    VisaType.C22A: [
+        "Your sponsor applies for the visa on evisa.imigrasi.go.id (the sponsor needs an account there first)",
+        "Application letter and the sponsor's statement",
+        "Passport valid for at least 6 months (12 months for a travel document that is not a national passport)",
+        "Bank statement for the last 3 months, in the name of the foreigner or of the sponsor",
+        "Recent colour passport photo (taken within the last year)",
+        "Internship agreement, or a statement from the government agency or private institution that runs the internship",
+    ],
+    # The three event-performance visit visas share the organiser documents; C7A adds a guarantee letter.
+    VisaType.C7: [_ORGANISER_STATEMENT, _PASSPORT_12, _BANK_PLAIN, _PHOTO, _ORGANISER_INVITATION, _IMPRESARIAT_AND_CONTRACT],
+    VisaType.C7A: [
+        _ORGANISER_STATEMENT,
+        _PASSPORT_12,
+        _BANK_PLAIN,
+        _PHOTO,
+        _ORGANISER_INVITATION,
+        "Guarantee letter and visa application letter from the impresariat, and the performer's cooperation "
+        "contract with the event organiser, for music performers and crew",
+    ],
+    VisaType.C7B: [_ORGANISER_STATEMENT, _PASSPORT_12, _BANK_PLAIN, _PHOTO, _ORGANISER_INVITATION, _IMPRESARIAT_AND_CONTRACT],
+    VisaType.D2: [
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        _ITINERARY,
+        "Letter, invitation or correspondence from a government body or private institution that explains its link "
+        "with you, or a statement from your Indonesian spouse or parent about your family tie and your activities "
+        "in Indonesia, with the family card",
+        _TRAVEL_DOC_EXTRA,
+    ],
+    VisaType.D12: [_PASSPORT_12, _BANK_5000, _PHOTO, _CV, _ITINERARY, _LINK_LETTER, _TRAVEL_DOC_EXTRA],
+    # Official E28A page (imigrasi.go.id, 2026-10-15): base documents + special requirements.
+    VisaType.E28A: [
+        "Application letter for the visa",
+        "Passport valid ≥ 6 months",
+        "Bank statement for the last 3 months, in your name or your sponsor's, of at least USD 2,000 or equivalent",
+        "Recent colour photo (taken within the last year)",
+        "Curriculum vitae (CV)",
+        "Travel itinerary",
+        "Proof of your own shareholding of at least IDR 10 billion in the sponsoring company, registered at the Investment Ministry / BKPM",
+        "Kemenkumham decision approving the establishment of the sponsoring company",
+        "Company current-account statement for the last 2 months (a company under 2 months old may file it within 90 days after the ITAS is issued)",
+    ],
+    VisaType.E23: [
+        "Application letter and statement from your sponsor that the sponsor gives you work",
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        _ITINERARY,
+        "Work permit from the Ministry of Manpower",
+    ],
+    # E23-FREELANCE is an E23 KITAS: the E23 page is its reference. The sponsorship line and the RPTKA
+    # line need a manpower source and stay as they were (row x-route-hire-foreign-worker).
+    VisaType.E23_FREELANCE: [
+        "Sponsorship by Bali Zero as impresario company (acts as your employer for this role)",
+        "RPTKA (temporary, max 6 months) and job title for your specific role (e.g. DJ, coach, dancer)",
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        _ITINERARY,
+    ],
+    VisaType.E30A: [
+        "Acceptance letter from the school or university that states the length of the programme",
+        "Guarantee from your sponsor, an individual or the educational institution where you study",
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        _ITINERARY,
+    ],
+    # The catalogue has one code for the nine family visas (E31A to E31J): the lines name the cases.
+    VisaType.E31: [
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        _ITINERARY,
+        "Application letter from your Indonesian spouse, parent or child, or a guarantee from your sponsor, "
+        "depending on the family visa",
+        "Marriage certificate or birth certificate, depending on the family visa, translated into Indonesian "
+        "by a sworn translator unless it is in English",
+        "Family card (Kartu Keluarga) of your Indonesian parent, depending on the family visa",
+        "Valid KITAS, KITAP or limited stay visa of the parent, child or sibling you join, depending on the family visa",
+    ],
+    # E33E and E33F share the USD 3,000/month income; only E33E adds a deposit on top. Both figures map to
+    # `confirmed` entries in research/secondhome/e33-fact-registry.json (e33e_requirements, e33f_requirements).
+    # The result is rendered as ONE visa's mandatory list, so a route's money must not leak into the other.
     VisaType.E33E: [
-        "USD 50,000 deposit at a state-owned (BUMN) Indonesian bank, placed "
-        "within 90 days of arrival",
-        "Proof of pension or passive income \u2265 USD 3,000/month",
+        "USD 50,000 deposit at a state-owned (BUMN) Indonesian bank, placed within 90 days of arrival",
+        "Proof of income or allowance ≥ USD 3,000/month",
+        _PASSPORT_6_MONTHS,
+        "Bank statement for the last 3 months, in your own name, of at least USD 2,000 or equivalent",
+        _PHOTO,
+        _CV,
+        "Travel history and itinerary",
+        "Any other document that explains why you are coming to Indonesia",
     ],
     VisaType.E33F: [
-        "Proof of pension or passive income \u2265 USD 3,000/month "
-        "\u2014 this route requires no deposit",
+        "Proof of income or allowance ≥ USD 3,000/month (this route requires no deposit)",
+        "Guarantee letter from your sponsor",
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        "Travel history and itinerary",
     ],
-    # E33G requires annual foreign salary/income (not C1/C2/Impresariat).
     VisaType.E33G: [
         "Bank proof of salary or income of at least USD 60,000 a year",
+        "Employment agreement with a company established outside Indonesia",
+        _PASSPORT_6_MONTHS,
+        _BANK_2000,
+        _PHOTO,
+        _CV,
+        "Travel history and itinerary",
     ],
 }
 
 
-#: Visas whose checklist REPLACES the purpose-level list (it would be wrong for them).
-_STEPS_EXCLUSIVE_BY_VISA: dict[VisaType, list[str]] = {
-    VisaType.E28A: _STEPS_E28A,
-    VisaType.E23_FREELANCE: _STEPS_IMPRESARIAT,
-    VisaType.C22A: _STEPS_C22A,
-}
+def _steps_for(visa: VisaType | None) -> list[str]:
+    """Pre-arrival steps of the recommended VISA: the document list of that code's own official page.
 
-
-def _steps_for(visa: VisaType | None, purpose: Purpose) -> list[str]:
-    """Pre-arrival steps for the recommended VISA, not merely its purpose.
-
-    One purpose can rank several products with different money requirements,
-    and every caller presents this list as a single visa's mandatory
-    checklist — so a purpose-level list cannot carry a product-level figure.
+    Every caller presents the list as ONE visa's mandatory checklist, so it is keyed by the code and
+    never by the purpose.
     """
-    shared = _STEPS_BY_PURPOSE.get(purpose, [])
-    if visa in _STEPS_EXCLUSIVE_BY_VISA:
-        return list(_STEPS_EXCLUSIVE_BY_VISA[visa])
-    if visa is None:
-        return shared
-    return _STEPS_BY_VISA.get(visa, []) + shared
+    return list(_STEPS_BY_VISA.get(visa, _STEPS_COMMON)) if visa is not None else list(_STEPS_COMMON)
 
 
 # ── Scoring ──────────────────────────────────────────────────────
@@ -1106,6 +1127,6 @@ def recommend_visa(
 
     return MatchResult(
         ranking=ranking,
-        pre_arrival_steps=_steps_for(ranking[0].visa, purpose),
+        pre_arrival_steps=_steps_for(ranking[0].visa),
         referral_mode=False,
     )
