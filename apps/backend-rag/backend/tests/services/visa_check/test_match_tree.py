@@ -205,7 +205,7 @@ class TestSimpleBranches:
 
     def test_work_employee_short_can_suggest_c18(self):
         r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=3)
-        assert r.recommended_visa in {VisaType.E23, VisaType.C18, VisaType.C22A}
+        assert r.recommended_visa in {VisaType.E23, VisaType.C18}
 
     def test_family_is_E31(self):
         assert _call(purpose=Purpose.FAMILY).recommended_visa is VisaType.E31
@@ -220,7 +220,13 @@ class TestSimpleBranches:
         assert VisaType.E33E in visas
 
     def test_student_is_E30A(self):
-        assert _call(purpose=Purpose.STUDENT).recommended_visa is VisaType.E30A
+        assert _call(purpose=Purpose.STUDENT, duration_months=12).recommended_visa is VisaType.E30A
+
+    def test_student_six_month_plan_sees_the_academic_internship_visa_first(self):
+        # C22A is 180 + one 180-day extension (official sheet), so a 6-month plan fits it and the
+        # rubric's overkill penalty hits E30A (730 days > 4 x 6 months); both stay in the ranking.
+        r = _call(purpose=Purpose.STUDENT, duration_months=6)
+        assert [rv.visa for rv in r.ranking] == [VisaType.C22A, VisaType.E30A]
 
 
 class TestLongStayCoverage:
@@ -247,7 +253,7 @@ class TestLongStayCoverage:
 
     def test_tied_scores_order_by_covered_days_then_code(self):
         r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=36)
-        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18, VisaType.C22A]
+        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18]
 
     def test_long_tourism_nothing_fits_prefers_longest_stay(self):
         # recommend_visa refers a 12-month tourist plan, so rank directly.

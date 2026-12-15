@@ -809,9 +809,15 @@ def _rank_for_purpose(
         total_days = meta.duration_days + meta.extensions[0] * meta.extensions[1]
         return min(total_days, months * 30)
 
+    def _total_days(rv: RankedVisa) -> int:
+        meta = visa_meta[rv.visa]
+        return meta.duration_days + meta.extensions[0] * meta.extensions[1]
+
     # Sort by score desc; among equal scores prefer the visa that covers more of
-    # the requested stay (capped, so visas that already fit stay tied), then code.
-    candidates.sort(key=lambda rv: (-rv.score, -_covered_days(rv), rv.visa.value))
+    # the requested stay (capped, so visas that already fit stay tied), then the
+    # longer maximum stay (so a 360-day visit visa never outranks a 730-day KITAS
+    # that fits equally), then code.
+    candidates.sort(key=lambda rv: (-rv.score, -_covered_days(rv), -_total_days(rv), rv.visa.value))
     return candidates[:max_results]
 
 
