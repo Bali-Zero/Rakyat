@@ -484,7 +484,7 @@ RULES: dict[str, StayRule] = {
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(a)" + _BASIS_113_1,
         kitap_eligible=True,
         kitap_note=_KITAP_NO_WAIT + "; the marriage to the Indonesian must be at least 2 years old (Pasal 179(3))",
-        notes="Husband or wife of an Indonesian citizen. The official page asks for a sponsor, and a request letter from the Indonesian husband or wife. KITAP without the 3-year wait (Pasal 179(2)); the marriage must be at least 2 years old (Pasal 179(3)).",
+        notes="Husband or wife of an Indonesian citizen. The official page asks for a sponsor; the law exempts a foreigner legally married to an Indonesian (Permenkumham 11/2024 Pasal 191(4)(a)): confirm with the immigration office. The application needs a request letter from the husband or wife. KITAP without the 3-year wait (Pasal 179(2)); the marriage must be at least 2 years old (Pasal 179(3)).",
     ),
     "E31B": StayRule(
         code="E31B", visa_family="kitas",

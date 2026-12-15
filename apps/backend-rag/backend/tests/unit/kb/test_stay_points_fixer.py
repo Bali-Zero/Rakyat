@@ -597,6 +597,14 @@ OLD_CLAUSES = (
     ("E33G", "no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173"),
     ("E33G", "Pasal 173 as amended by Permenkumham 11/2024 (no direct ITAP)"),
     ("E33G", "No direct KITAP: remote worker is not listed in Pasal 173"),
+    ("E31A", "NO penjamin required"),
+    ("E31D", "limited by age 18"),
+    ("E31D", "Expires at age 18"),
+    ("E32A", "spouse KITAS"),
+    ("E32A", "KITAS pasangan"),
+    ("E32A", "dependent visa"),
+    ("E32B", "paling sedikit US$2.500.000"),
+    ("E32B", "at least US$ 2,500,000"),
     ("E33F", "1 year renewable up to 5 years cumulative"),
     ("E33F", "up to 5 years total"),
     ("E33F", "Permenkumham 11/2024 Pasal 33"),
@@ -1078,3 +1086,39 @@ def test_an_old_three_year_wait_surviving_outside_the_block_refuses(fx, src, cod
     found[code]["payload"]["text"] += "\n- eligible after 3 consecutive years on this KITAS\n"
     with pytest.raises(fx.RefusedError, match=rf"{code}.*old claim.*survives"):
         fx.plan_changes(src, found)
+
+
+def test_the_spouse_names_leave_the_card_of_a_former_citizen_and_nothing_else_moves(fx, src):
+    # The footer as the live point held it on 2026-12-15.
+    found = _family_found(src)
+    names = "Alternative names: spouse KITAS, KITAS pasangan, dependent visa"
+    before = found["E32A"]["payload"]["text"]
+    plain = next(c for c in fx.plan_changes(src, found) if c.label == "E32A").payload["text"]
+    found["E32A"]["payload"]["text"] = before + f"\n\n{names}\n\n## Procedural Notes\n"
+    new = next(c for c in fx.plan_changes(src, found) if c.label == "E32A").payload["text"]
+    assert names not in new
+    assert new == plain + "\n\n## Procedural Notes\n"
+
+
+def test_the_company_of_two_and_a_half_million_leaves_the_card_of_the_descendants(fx, src):
+    # https://www.imigrasi.go.id/id/detail-visa/e32b-visa-keturunan-ex-wni-5-atau-10-tahun, read 2026-12-16:
+    # US$30,000 for 5 years, US$60,000 for 10 years, no company to found.
+    found = _family_found(src)
+    (line,) = fx.WRONG_LINES["E32B"]
+    keep = "- Visa 10 tahun"
+    found["E32B"]["payload"]["text"] = f"- Visa 5 tahun\n{line}\n{keep}\n" + found["E32B"]["payload"]["text"]
+    new = next(c for c in fx.plan_changes(src, found) if c.label == "E32B").payload["text"]
+    assert "2.500.000" not in new
+    assert new.startswith(f"- Visa 5 tahun\n{keep}\n")
+
+
+def test_the_names_of_other_cards_stay(fx):
+    text = "x\n\nAlternative names: retirement visa 55+, visa lansia\n\n## Procedural Notes\n"
+    assert fx.drop_wrong_lines("E33F", text) == text
+    spouse = "Alternative names: spouse KITAS, KITAS pasangan, dependent visa"
+    assert fx.drop_wrong_lines("E31A", spouse) == spouse
+
+
+def test_the_alias_script_does_not_put_the_spouse_names_back():
+    source = (ROOT / "apps/backend-rag/scripts/add_visa_aliases.py").read_text(encoding="utf-8")
+    assert '"E32A"' not in source

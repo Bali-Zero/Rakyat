@@ -64,7 +64,6 @@ VISA_ALIAS_MAP: dict[str, list[str]] = {
     "E33E": ["retirement visa", "visa pensiun", "retirement KITAS"],
     "E33F": ["retirement visa 55+", "visa lansia"],
     "E33G": ["digital nomad KITAS", "remote worker visa", "E33G digital nomad"],
-    "E32A": ["spouse KITAS", "KITAS pasangan", "dependent visa"],
     "D12": ["multiple entry visa", "visa kunjungan beberapa kali", "VKMK"],
 }
 

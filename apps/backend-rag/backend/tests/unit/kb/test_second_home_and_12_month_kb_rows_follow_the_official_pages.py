@@ -906,6 +906,9 @@ def test_the_family_cards_keep_no_claim_that_neither_page_nor_law_makes():
     # E31A page: "Anda membutuhkan penjamin/sponsor"; "Surat permohonan visa dari suami/istri warga negara Indonesia".
     note = ENRICH.RULES["E31A"].notes
     assert "NO penjamin" not in note and "asks for a sponsor" in note
+    # Permenkumham 11/2024 Pasal 191(4)(a): no duty to have one for a foreigner legally married to an Indonesian.
+    assert "Pasal 191(4)(a)" in note and "confirm with the immigration office" in note
+    assert len(note) <= 500  # the metadata copy is cut there
     # E31D: neither the page nor Pasal 33(2)(h) number 4, 46 and 105(8)(d) name an age.
     assert "18" not in ENRICH.build_stay_section(ENRICH.RULES["E31D"])
 
