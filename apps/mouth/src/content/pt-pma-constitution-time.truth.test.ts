@@ -542,11 +542,11 @@ const retired: Array<[string, Array<[string, string]>]> = [
     ],
   ],
   [
-    "owner ruling: the map runs from site review to operating approval, so it now says that timing varies",
+    "the map runs from site review to operating approval, not the incorporation, so it says that timing varies",
     [
       [
         "business_regulations/setting-up-a-pt-pma-in-2026-costs-capital-and-ongoing.id.mdx",
-        '  estimatedTotal="4–6 weeks"',
+        '  estimatedTotal="4–6 minggu"',
       ],
       [
         "business_regulations/setting-up-a-pt-pma-in-2026-costs-capital-and-ongoing.mdx",
@@ -557,6 +557,26 @@ const retired: Array<[string, Array<[string, string]>]> = [
   [
     "the conversion matrix and summary rows name no company in the row",
     [
+      [
+        "immigration/kitas-upgrade-downgrade-conversion.fr.mdx",
+        "| **E33G → E28A**      | ✅ Oui      | ✅ Oui         | Élevée     | 4-6 semaines | IDR 42M+ (incl. PT) |",
+      ],
+      [
+        "immigration/kitas-upgrade-downgrade-conversion.id.mdx",
+        "| **E33G → E28A**     | ✅ Ya      | ✅ Ya     | Tinggi       | 4-6 minggu        | IDR 42M+ (termasuk PT) |",
+      ],
+      [
+        "immigration/kitas-upgrade-downgrade-conversion.it.mdx",
+        "| **E33G → E28A**     | ✅ Sì         | ✅ Sì        | Alta        | 4-6 settimane      | IDR 42M+ (incl. PT)  |",
+      ],
+      [
+        "immigration/kitas-upgrade-downgrade-conversion.mdx",
+        "| **E33G → E28A**     | ✅ Yes     | ✅ Yes    | High       | 4-6 weeks     | IDR 42M+ (incl. PT) |",
+      ],
+      [
+        "immigration/kitas-upgrade-downgrade-conversion.ru.mdx",
+        "| **E33G → E28A**     | ✅ Да      | ✅ Да        | Высокая   | 4-6 недель   | IDR 42M+ (вкл. PT) |",
+      ],
       [
         "immigration/kitas-upgrade-downgrade-conversion.fr.mdx",
         "| **E33G → E25B**      | ✅ Oui      | ✅ Oui         | Élevée     | 4-8 semaines | IDR 61M+ (incl. PT) |",
