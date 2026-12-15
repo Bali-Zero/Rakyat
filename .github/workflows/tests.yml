@@ -174,6 +174,23 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Same removal as the backend shard's (paths, `rm -r --`, no -f: see the comment on
+      # that step). An editorial PR changes only these files, so it cannot change the result
+      # of a job that does not have them. Jobs that keep the files, because they read the
+      # articles or build the site: frontend-tests, e2e-tests, repo-scanners and
+      # visa-oracle-fullstack-smoke (next.config.ts imports prime-zones.json). The list of
+      # both groups is checked in scripts/ci/test_editorial_shadow.py.
+      - name: Remove the editorial files
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
@@ -798,6 +815,18 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
+      # The backend shard's removal (see the comment on that step): no editorial file in this job.
+      - name: Remove the editorial files
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
@@ -1340,6 +1369,18 @@ jobs:
         with:
           filter: blob:none
 
+      # The backend shard's removal (see the comment on that step): no editorial file in this job.
+      - name: Remove the editorial files
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -1439,6 +1480,18 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      # The backend shard's removal (see the comment on that step): no editorial file in this job.
+      - name: Remove the editorial files
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
