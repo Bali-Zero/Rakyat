@@ -2086,6 +2086,26 @@ describe("a write that is accepted and whose body cannot be read", () => {
       expect(toastMock.success).not.toHaveBeenCalled();
     });
 
+    it("says the refusal of the old practice, reads no more of it and keeps the new line", async () => {
+      const changed = vi.fn();
+      const { user, shown } = await startSave(changed);
+      const answer = deferred<unknown>();
+      apiMock.put.mockReturnValue(answer.promise);
+      await user.click(button("Save"));
+      shown.rerender(view(11, changed));
+      await waitFor(() => expect(text()).toContain("Example Five Ltd"));
+      await act(async () => {
+        answer.reject(conflict("company_not_linked"));
+      });
+      await settled();
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      expect(
+        apiMock.get.mock.calls.filter(([url]) => url === urlOf(10)),
+      ).toHaveLength(1);
+      expect(text()).toContain("About company: Example Five Ltd");
+      expect(text()).not.toContain("Example One Ltd");
+    });
+
     it("says nothing and tells nothing when the re-read of the old practice was replaced", async () => {
       const changed = vi.fn();
       const { user, shown } = await startSave(changed);

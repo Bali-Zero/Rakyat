@@ -307,8 +307,10 @@ export function PracticeSubjectLine({
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
-      ask(kind);
       toast.error(refusal.message);
+      // The refusal is said; what follows belongs to the practice the write was for.
+      if (newest.current !== mine) return;
+      ask(kind);
       // A new list may take Confirm away: the focus is placed once that list is in.
       if (refusal.reread && kind === "confirm") await load(false);
       else if (refusal.reread) void load(false);
