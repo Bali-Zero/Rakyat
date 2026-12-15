@@ -79,9 +79,35 @@ def apply_reading(
         if reading["status"] not in {"stale", "delayed", "error", "incomplete", "maturing", "cause"}
         else {}
     )
-    rate = comparison(key, values) if progress is not None else None
+    rate = (
+        comparison(key, values)
+        if progress is not None or reading["status"] == "small_sample"
+        else None
+    )
+    visible = impact_live.expose(who, month, key, reading)
+    if key == "usage":
+        minimum = who.cohorts[month][key].minimum
+        sample = f"{minimum} eligible client" + ("s" if minimum != 1 else "")
+        item["measure"] = (
+            "Measure the share of clients who upload a valid document to a new case. "
+            f"Each client counts once. Both periods require at least {sample}."
+        )
+        item["evidence"] = (
+            "Check portal access and individual contribution. All portal upload paths count. "
+            "Clients without access remain in the total."
+        )
+        if reading["status"] in {"ready", "small_sample"}:
+            if reading["status"] == "small_sample":
+                missing = minimum - values["n"]
+                noun = "client" if missing == 1 else "clients"
+                visible["detail"] = (
+                    f"Waiting for {missing} more eligible {noun} before estimating a bonus."
+                )
+            visible["detail"] = (
+                f"{values['after']} of {values['n']} uploaded a document. {visible['detail']}"
+            )
     item.update(
-        reading=impact_live.expose(who, month, key, reading),
+        reading=visible,
         source=None,
         state=state,
         actions=impact_live.options(who.is_owner, closed, signed, state, reading["status"]),
@@ -126,6 +152,8 @@ def statement(
     now: date,
     rows: list[dict[str, Any]],
     readings: dict[str, dict[str, Any]] | None = None,
+    *,
+    enabled_accounts: int | None = None,
 ) -> dict[str, Any]:
     start, end = who.interval(month, now)
     if who.view_only and (rows or readings):
@@ -180,6 +208,11 @@ def statement(
         reading = prior if signed else readings.get(key)
         if reading is not None:
             apply_reading(items[key], who, month, closed, signed, record, reading)
+            if key == "usage" and who.is_owner and not signed and enabled_accounts is not None:
+                items[key]["reading"]["detail"] += (
+                    f" Portal access is enabled for {enabled_accounts} of {reading['values']['n']} now. "
+                    "Check access during the period before approval."
+                )
         else:
             if record and not signed and state == "rejected":
                 if who.is_owner and returnable(rows, key):

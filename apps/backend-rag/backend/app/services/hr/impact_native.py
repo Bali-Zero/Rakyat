@@ -102,7 +102,7 @@ _SPEED = (
 )
 
 # A useful portal action here is a real, retained client upload to a new visible case.
-_USAGE = (
+_UPLOAD_SAMPLE = (
     _WINDOWS
     + f"""
  SELECT is_new,p.client_id::text AS unit,
@@ -121,8 +121,41 @@ _USAGE = (
    AND marker.eligible IS NOT FALSE
  GROUP BY is_new,p.client_id,marker.eligible
 """
-    + _RATES
 )
+_USAGE = _UPLOAD_SAMPLE + _RATES
+_ENABLED = (
+    _UPLOAD_SAMPLE
+    + """
+)
+SELECT count(*) FILTER (WHERE EXISTS (
+    SELECT FROM team_members t WHERE t.linked_client_id=s.unit::bigint
+    AND t.role='client' AND t.active AND t.portal_access
+))
+FROM sample s WHERE s.is_new
+HAVING count(*)=$6 AND count(value)=count(*)
+"""
+)
+
+
+async def enabled_accounts(
+    conn: asyncpg.Connection, study: Cohort, start: date, end: date, now: datetime, total: int
+) -> int | None:
+    """Current reach for the owner's review. Keep it outside the signed source snapshot."""
+    w = Window.of(start, end, now, study)
+    try:
+        async with conn.transaction():
+            return await conn.fetchval(
+                _ENABLED,
+                w.baseline,
+                w.before_end,
+                w.start,
+                w.until,
+                study.service,
+                total,
+                timeout=TIMEOUT,
+            )
+    except (asyncpg.PostgresError, TimeoutError):
+        return None
 
 
 async def usage_preview(
