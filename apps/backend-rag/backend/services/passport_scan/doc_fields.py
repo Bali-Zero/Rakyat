@@ -330,7 +330,16 @@ def parse_visa(text: str) -> dict[str, Any] | None:
 def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
     """The fields that two readings of the same page agree on, the others None; None when the
     number or both dates are not among them. One misread digit is a valid date, so a single
-    reading is never trusted."""
-    both = {k: v if second and second.get(k) == v else None for k, v in first.items()}
-    ok = both["visa_number"] and (both["expiry_date"] or both["issue_date"])
-    return both if ok else None
+    reading is never trusted.
+
+    The type alone may come from one reading: it is a title out of a closed list, not characters
+    read one by one, and the text layer of a permit has no title. Two different titles give none.
+    """
+    second = second or {}
+    both = {k: v if second.get(k) == v else None for k, v in first.items()}
+    if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
+        return None
+    titles = {first["visa_type"], second["visa_type"]} & set(_TITLES.values())
+    if titles:
+        both["visa_type"] = titles.pop() if len(titles) == 1 else None
+    return both

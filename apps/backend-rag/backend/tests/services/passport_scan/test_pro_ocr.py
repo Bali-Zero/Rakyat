@@ -1257,6 +1257,59 @@ async def test_a_coarse_scan_in_a_pdf_is_unreadable(monkeypatch):
     assert (await pro_ocr._pdf_first_page_png(coarse)).startswith(b"\x89PNG")
 
 
+def _scan_pdf(dpi, *, strips=1, size=1.0, hidden=False, drawn=False):
+    """A scanned permit: cut into strips, on a part of the page, under the invisible text layer a
+    scanner adds, or a mere picture on a page whose text is drawn."""
+    import pymupdf
+
+    source = pymupdf.open(stream=_permit_pdf())[0]
+    doc = pymupdf.open()
+    page = doc.new_page()
+    width, height = page.rect.width, page.rect.height
+    for n in range(strips):
+        top, bottom = height * n / strips, height * (n + 1) / strips
+        clip = pymupdf.Rect(0, top, width, bottom)
+        picture = source.get_pixmap(dpi=dpi, clip=clip).tobytes("png")
+        box = pymupdf.Rect(0, top * size, width * size, bottom * size)
+        page.insert_image(box, stream=picture)
+    if hidden or drawn:
+        for x, y, text in _PERMIT:
+            page.insert_text((x, y), text, fontsize=9, render_mode=3 if hidden else 0)
+    return doc.tobytes()
+
+
+@pytest.mark.parametrize(
+    ("scan", "refused"),
+    [
+        ({"dpi": 90}, True),
+        ({"dpi": 90, "strips": 4}, True),
+        ({"dpi": 90, "hidden": True}, True),
+        ({"dpi": 90, "size": 0.6}, True),  # the same pixels on a third of the page
+        ({"dpi": 150}, False),
+        ({"dpi": 150, "strips": 4}, False),
+        ({"dpi": 150, "hidden": True}, False),
+        ({"dpi": 150, "size": 0.6}, False),
+        ({"dpi": 90, "drawn": True}, False),  # a background or a logo under printed text
+        ({"dpi": 90, "size": 0.2}, False),
+    ],
+)
+async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan, refused):
+    pdf = _scan_pdf(**scan)
+    for mode in ("lines", "fine"):
+        assert (await pro_ocr._pdf_child(pdf, mode) is None) is refused, mode
+
+
+@pytest.mark.parametrize("side", [75, 100, 150, 1000])
+async def test_a_logo_does_not_hide_a_coarse_scan(side):
+    import pymupdf
+
+    for size, logo in ((1.0, (0, 0, 90, 90)), (0.6, (0, 790, 50, 840))):  # on it, or far below
+        for dpi, refused in ((90, True), (150, False)):
+            doc = pymupdf.open(stream=_scan_pdf(dpi, size=size))
+            doc[0].insert_image(pymupdf.Rect(logo), stream=_photo(side, side))
+            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+
+
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     """A real permit prints "Passport Number" over "Nomor Paspor", half a line apart, with the
     value between the two: taken word by word they read "Nomor Passport Paspor Number"."""
