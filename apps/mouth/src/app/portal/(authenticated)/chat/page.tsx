@@ -58,6 +58,8 @@ import {
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import FileSendFlow from "@/components/portal/FileSendFlow";
+import FileMessageCard from "@/components/portal/FileMessageCard";
+import { parseFileMessage } from "@/lib/portal/fileMessage";
 import { useQueryClient } from "@tanstack/react-query";
 import { portalUnreadKey } from "@/hooks/usePortalUnreadMessages";
 import { useToast } from "@/components/ui/toast";
@@ -903,6 +905,7 @@ function MessageBubble({
     }
   }, [searchState]);
   const isFromTeam = message.direction === "team_to_client";
+  const fileMessage = parseFileMessage(message.content);
   const isUnread = isFromTeam && !message.readAt;
   const failed = message.localStatus === "failed";
 
@@ -1021,15 +1024,19 @@ function MessageBubble({
             </p>
           )}
 
-          {/* Message content */}
-          <p
-            className="text-sm whitespace-pre-wrap break-words"
-            style={{
-              color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
-            }}
-          >
-            {message.content}
-          </p>
+          {/* Message content: a file sent from chat renders as a file card */}
+          {fileMessage ? (
+            <FileMessageCard file={fileMessage} onWarm={!isFromTeam} />
+          ) : (
+            <p
+              className="text-sm whitespace-pre-wrap break-words"
+              style={{
+                color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
+              }}
+            >
+              {message.content}
+            </p>
+          )}
 
           {/* Time + ticks bottom-right, as in WhatsApp. Full-strength fg on
               both bubble kinds: 60%-opacity ink measured 2.54:1 on daylight
