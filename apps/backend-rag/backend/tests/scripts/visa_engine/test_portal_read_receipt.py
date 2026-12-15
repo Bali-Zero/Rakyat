@@ -7,6 +7,7 @@ fingerprint), each with a guilt twin.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import re
@@ -285,7 +286,7 @@ class TestNextFlightText:
         text = prr.visible_text(_next_page("e29_menu_only.html", _body_row("e29_body_row.html")))
         for heading in HEADINGS:
             assert heading in text
-        assert text.startswith("Direktorat Jenderal Imigrasi - Visa Kerja Peneliti")
+        assert text.startswith("Visa Kerja Peneliti - Direktorat Jenderal Imigrasi")
         assert "Rp. 6.000.000" in text
 
     def test_guilt_css_module_and_json_rows_stay_out(self) -> None:
@@ -304,7 +305,7 @@ class TestNextFlightText:
     def test_guilt_flight_data_without_a_body_adds_nothing_to_the_menu(self) -> None:
         plain = (PAGES / "e29_menu_only.html").read_text(encoding="utf-8")
         text = prr.visible_text(_next_page("e29_menu_only.html"))
-        assert text == prr.visible_text(plain)
+        assert text.split("\n")[1:] == prr.visible_text(plain).split("\n")[1:]  # not the title
         assert "Jenis visa" not in text
 
     def test_a_row_with_newlines_and_multibyte_text_keeps_the_rows_after_it_aligned(self) -> None:
@@ -708,7 +709,7 @@ class TestHolesInTheFlightData:
             "<script>self.__next_f.push([0]) // after the push</script>",
             "<script>self.__next_f.push([0]);/* after */</script>",
             "<script>(self.__next_f=self.__next_f||[]).push([0])</script>",
-            '<script>self.__next_f.push([0]);self.__next_f.push([1,"a"])</script>',
+            '<script>self.__next_f.push([0]);self.__next_f.push([1,"a\\n"])</script>',
             '<script src="/_next/static/chunks/__next_f-helper.js" async></script>',
             "<script>var unrelated = 1</script>",
         ],
@@ -873,11 +874,13 @@ class TestLinearScans:
 
 BLOCKS = json.loads((PAGES / "voa_content_blocks.json").read_text(encoding="utf-8"))
 NOTICE = "Mulai 1 Januari 2027 visa ini tidak diterbitkan lagi"
-E29_SHA = (
-    "1fd74538abb3626d4b0c8765ec6ef79052dd6945e6991c37953a69de04d24248"  # pragma: allowlist secret
+# the sha of the text of the E29 and D12 fixture pages WITHOUT their first line (the title), as
+# the reader of #2560 (f9e960fa1) gave it
+E29_REST_SHA = (
+    "ea35cc6a25f9595d344ca725d2a3b680d78f5dbbf0662d06f9efc866ecaf392a"  # pragma: allowlist secret
 )
-D12_SHA = (
-    "a4e1d940ae53fbaa7bcd83f3873498a15bd0eefb65be6e265b04b4b3cb44d6a8"  # pragma: allowlist secret
+D12_REST_SHA = (
+    "78a3f9052ff1e72e40413ea063157b424c0585f837d1a73521ba007a13cae48c"  # pragma: allowlist secret
 )
 
 
@@ -1156,10 +1159,12 @@ class TestFlightPageDecision:
 
 
 class TestShortBlocksInnocence:
-    def test_the_text_of_the_e29_and_d12_pages_is_what_main_gave(self) -> None:
-        for name, sha in (("e29", E29_SHA), ("d12", D12_SHA)):
+    def test_the_text_of_the_e29_and_d12_pages_is_what_main_gave_but_for_the_title(self) -> None:
+        for name, sha in (("e29", E29_REST_SHA), ("d12", D12_REST_SHA)):
             page = _next_page(f"{name}_menu_only.html", _body_row(f"{name}_body_row.html"))
-            assert prr.fingerprint(prr.visible_text(page)) == sha, name
+            first, _, rest = prr.visible_text(page).partition("\n")
+            assert first.endswith(" - Direktorat Jenderal Imigrasi"), name
+            assert prr.fingerprint(rest) == sha, name
             assert _holes(page) == 0
 
     def test_an_empty_map_and_a_page_without_flight_data_change_nothing(self) -> None:
@@ -1461,3 +1466,333 @@ class TestTheGuards:
 
         monkeypatch.setattr(prr, "_flight_texts", boom)
         assert "Jenis visa" not in prr.visible_text(_e29_with())
+
+
+# --------------------------------------------------------------------------------------
+# x-portal-rich-text + x-portal-title-fingerprint: every body block, one title per page.
+# --------------------------------------------------------------------------------------
+
+
+def _rich_row(*contents: object, row_id: str = "27") -> str:
+    """The shape of the real pages: translation.content.content = [RichTextSection, ...]."""
+    sections = [{"type": "RichTextSection", "props": {"content": c}} for c in contents]
+    page = {"translation": {"content": {"root": {"props": {}}, "content": sections}}}
+    return _json_row(row_id, ["$", "$L3e", None, {"pageContext": {"item": page}}])
+
+
+def _meta(**props: object) -> list[object]:
+    return _element("meta", props)
+
+
+class TestRichTextIsABlock:
+    @pytest.mark.parametrize(
+        "block",
+        [
+            NOTICE,
+            f"<strong>{NOTICE}</strong>",
+            f"<blockquote>{NOTICE}</blockquote>",
+            f"<a>{NOTICE}</a>",
+        ],
+        ids=["plain", "strong", "blockquote", "anchor"],
+    )
+    def test_guilt_a_second_section_with_no_body_tag_reaches_text_and_fingerprint(
+        self, block: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plain = _e29_with(_rich_row("$3f"))
+        noticed = _e29_with(_rich_row("$3f", block))
+        assert NOTICE not in prr.visible_text(plain)
+        assert NOTICE in prr.visible_text(noticed)
+        assert _holes(noticed) == 0
+        first = _read(monkeypatch, tmp_path, E29, plain)
+        second = _read(monkeypatch, tmp_path, E29, noticed)
+        assert second["key_phrase_found"] is True
+        assert first["visible_text_sha256"] != second["visible_text_sha256"]
+
+    def test_the_real_shape_reads_the_body_row_once_in_its_place(self) -> None:
+        text = prr.visible_text(_e29_with(_rich_row("$3f")))
+        assert text.count("Jenis visa") == 1
+
+    @pytest.mark.parametrize(
+        "content", ["$99", "$undefinedx", "$L3f", 5, True, False, 1.5], ids=lambda c: repr(c)
+    )
+    def test_guilt_a_content_that_cannot_be_placed_is_a_hole(self, content: object) -> None:
+        assert _holes(_e29_with(_rich_row(content))) >= 1
+
+    def test_guilt_a_content_that_names_a_json_row_is_a_hole(self) -> None:
+        assert _holes(_e29_with('44:["x"]', _rich_row("$44"))) == 1
+
+    @pytest.mark.parametrize("content", [None, "$undefined"], ids=["null", "undefined"])
+    def test_innocence_null_and_undefined_are_no_block(self, content: object) -> None:
+        page = _e29_with(_rich_row(content))
+        assert _holes(page) == 0
+        assert prr.visible_text(page) == prr.visible_text(_e29_with())
+
+    def test_innocence_a_content_that_is_a_list_or_a_map_is_structure_not_a_hole(self) -> None:
+        page = _e29_with(
+            _rich_row("$3f"), _json_row("28", ["$", "x", None, {"content": {"a": []}}])
+        )
+        assert _holes(page) == 0
+
+    def test_a_content_list_of_plain_strings_is_structure_and_stays_a_declared_limit(self) -> None:
+        page = _e29_with(_rich_row(["Plain words in a list"]))
+        assert "Plain words in a list" not in prr.visible_text(page)
+        assert _holes(page) == 0
+
+    def test_a_dollar_dollar_content_is_the_string_with_one_dollar(self) -> None:
+        assert "\n$5 per day" in prr.visible_text(_e29_with(_rich_row("$$5 per day")))
+
+    def test_the_props_of_any_element_have_a_content_block(self) -> None:
+        row = _json_row("27", ["$", "$L3e", None, {"content": NOTICE}])
+        assert NOTICE in prr.visible_text(_e29_with(row))
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            _json_row("27", _meta(name="description", content=NOTICE)),
+            _json_row("27", _meta(property="og:modified_time", content=NOTICE)),
+            _json_row("27", {"metadata": [{"name": "description", "content": NOTICE}]}),
+            _json_row("27", {"og": {"property": "og:title", "content": NOTICE}}),
+        ],
+        ids=["meta-name", "meta-property", "plain-dict-name", "plain-dict-property"],
+    )
+    def test_innocence_the_content_of_a_meta_is_not_a_block(self, row: str) -> None:
+        page = _e29_with(row)
+        assert NOTICE not in prr.visible_text(page)
+        assert _holes(page) == 0
+
+    def test_innocence_a_meta_with_a_number_is_not_a_hole(self) -> None:
+        assert _holes(_e29_with(_json_row("27", _meta(name="x", content=5)))) == 0
+
+
+class TestEveryReferenceResolves:
+    @pytest.mark.parametrize(
+        "row",
+        [
+            _json_row("27", ["$", "div", None, {"children": "$99"}]),
+            _json_row("27", ["$", "div", None, {"children": ["x", "$99"]}]),
+            _json_row("27", ["$", "script", None, {"children": "$99"}]),
+            _json_row("27", ["$", "script", None, {"dangerouslySetInnerHTML": {"__html": "$99"}}]),
+            _json_row("27", ["$", "div", None, {"dangerouslySetInnerHTML": {"__html": "$99"}}]),
+            _json_row("27", {"site": "$99:props:context:tenant"}),
+            _json_row("27", ["$", "script", None, {"children": "$99:props:x"}]),
+        ],
+        ids=["child", "children", "script-child", "script-html", "html", "path", "script-path"],
+    )
+    def test_guilt_a_reference_to_a_row_that_is_not_in_the_flow_is_a_hole(self, row: str) -> None:
+        assert _holes(_e29_with(row)) == 1
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            _json_row("27", ["$", "div", None, {"children": "$44"}]),
+            _json_row("27", ["$", "script", None, {"children": "$44"}]),
+            _json_row("27", {"site": "$44:props:x"}),
+            _json_row(
+                "27", {"v": "$99", "error": "$98"}
+            ),  # other keys: not a use that must resolve
+        ],
+        ids=["child", "script", "path", "other-keys"],
+    )
+    def test_innocence_references_that_resolve_or_are_not_content_are_no_hole(
+        self, row: str
+    ) -> None:
+        assert _holes(_e29_with('44:["x"]', row)) == 0
+
+    def test_guilt_a_path_reference_is_a_use_so_the_row_is_not_script_only(self) -> None:
+        page = _e29_with(
+            _text_row("41", JS),
+            _json_row("27", _element("script", {"children": "$41"})),
+            _json_row("28", {"site": "$41:props:x"}),
+        )
+        assert JS in prr.visible_text(page)
+
+    def test_innocence_without_the_path_reference_the_script_row_stays_out(self) -> None:
+        page = _e29_with(
+            _text_row("41", JS), _json_row("27", _element("script", {"children": "$41"}))
+        )
+        assert JS not in prr.visible_text(page)
+
+
+class TestAStrategyElementIsAScript:
+    def test_guilt_an_element_with_a_strategy_prop_is_a_script(self) -> None:
+        props = {"id": "ga-gtag-init", "strategy": "afterInteractive", "children": "$41"}
+        page = _e29_with(_text_row("41", JS), _json_row("27", ["$", "$L24", "ga", props]))
+        assert JS not in prr.visible_text(page)
+        assert prr.visible_text(page) == prr.visible_text(_e29_with())
+        assert _holes(page) == 0
+
+    def test_guilt_the_inner_html_of_a_strategy_element_is_not_text(self) -> None:
+        props = {
+            "strategy": "lazyOnload",
+            "dangerouslySetInnerHTML": {"__html": "<p>Not shown 2</p>"},
+        }
+        assert "Not shown 2" not in prr.visible_text(
+            _e29_with(_json_row("27", ["$", "$L24", "a", props]))
+        )
+
+    def test_innocence_an_element_without_a_strategy_names_its_row_as_text(self) -> None:
+        page = _e29_with(
+            _text_row("41", JS), _json_row("27", ["$", "$L24", None, {"children": "$41"}])
+        )
+        assert JS in prr.visible_text(page)
+
+
+class TestOneTitlePerPage:
+    TITLE = "Visa Kerja Peneliti"
+
+    def _with_title(self, title: str) -> str:
+        page = _e29_with()
+        old = re.search(r"<title[^>]*>.*?</title>", page, re.S)
+        assert old is not None
+        return page.replace(old.group(0), f"<title>{title}</title>", 1)
+
+    def test_guilt_the_two_builds_give_one_text_and_one_fingerprint(self) -> None:
+        front = prr.visible_text(self._with_title(f"Direktorat Jenderal Imigrasi - {self.TITLE}"))
+        back = prr.visible_text(self._with_title(f"{self.TITLE} - Direktorat Jenderal Imigrasi"))
+        assert front == back
+        assert front.startswith(f"{self.TITLE} - Direktorat Jenderal Imigrasi\n")
+        assert prr.fingerprint(front) == prr.fingerprint(back)
+
+    def test_guilt_a_changed_x_still_changes_the_fingerprint(self) -> None:
+        one = prr.visible_text(self._with_title(f"Direktorat Jenderal Imigrasi - {self.TITLE}"))
+        two = prr.visible_text(self._with_title("Direktorat Jenderal Imigrasi - Visa Lain"))
+        assert prr.fingerprint(one) != prr.fingerprint(two)
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Other site - Visa Kerja Peneliti",
+            "Direktorat Jenderal Imigrasi",
+            "Direktorat Jenderal Imigrasi - ",
+            "Direktorat Jenderal Imigrasi -x",
+            "direktorat jenderal imigrasi - Visa Kerja Peneliti",
+            "Direktorat Jenderal Imigrasi  -  Visa Kerja Peneliti",
+            "Visa Kerja Peneliti",
+        ],
+    )
+    def test_innocence_any_other_title_stays_as_it_is(self, title: str) -> None:
+        first = prr.visible_text(self._with_title(title)).split("\n")[0]
+        assert first == " ".join(title.split())
+
+    def test_the_title_keeps_its_entities_and_inner_spaces(self) -> None:
+        text = prr.visible_text(
+            self._with_title("Direktorat Jenderal Imigrasi - Izin &amp; Visa  Baru")
+        )
+        assert text.split("\n")[0] == "Izin & Visa Baru - Direktorat Jenderal Imigrasi"
+
+    def test_innocence_a_page_of_the_old_site_is_untouched(self) -> None:
+        page = "<html><title>Direktorat Jenderal Imigrasi - Old</title><p>x</p></html>"
+        assert prr.visible_text(page).startswith("Direktorat Jenderal Imigrasi - Old")
+
+    def test_innocence_the_saved_texts_and_the_fingerprint_function_do_not_change(self) -> None:
+        saved = sorted((REPO / "research" / "visa").glob("**/text/*.txt"))
+        assert len(saved) > 50
+        for path in saved[:20]:
+            body = path.read_text(encoding="utf-8")
+            assert prr.visible_text(body) == body.rstrip("\n"), path.name
+        assert prr.fingerprint("a") == hashlib.sha256(b"a").hexdigest()
+
+    def test_a_title_that_never_closes_is_left_alone(self) -> None:
+        page = _e29_with().replace("</title>", "", 1)
+        assert isinstance(prr.visible_text(page), str)
+
+
+class TestAmbiguousIdsAndACutId:
+    def test_guilt_a_row_id_two_rows_claim_and_a_script_names_is_not_script_only(self) -> None:
+        page = _e29_with(
+            _text_row("41", "<p>First claim</p>"),
+            _text_row("41", "<p>Second claim</p>"),
+            _json_row("27", _element("script", {"children": "$41"})),
+        )
+        text = prr.visible_text(page)
+        assert "First claim" in text and "Second claim" in text
+
+    def test_innocence_one_row_a_script_names_stays_out(self) -> None:
+        page = _e29_with(
+            _text_row("41", "<p>Only claim</p>"),
+            _json_row("27", _element("script", {"children": "$41"})),
+        )
+        assert "Only claim" not in prr.visible_text(page)
+
+    @pytest.mark.parametrize("tail", ["2", "2a", "ab12cd", "  x"])
+    def test_guilt_a_cut_inside_the_id_of_the_last_row_is_a_hole(self, tail: str) -> None:
+        page = f"<html><script>self.__next_f.push([1,{json.dumps('0:[1]' + chr(10) + tail)}])</script></html>"
+        assert prr.flight_unreadable(page) == 1
+
+    @pytest.mark.parametrize("tail", ["", "\n", "  \n", "\n\n"])
+    def test_innocence_a_flow_that_ends_after_its_newline_is_whole(self, tail: str) -> None:
+        page = f"<html><script>self.__next_f.push([1,{json.dumps('0:[1]' + chr(10) + tail)}])</script></html>"
+        assert prr.flight_unreadable(page) == 0
+
+
+class TestTheEndOfThePage:
+    def _page(self, tail: str) -> str:
+        stream = "0:[1]\n"
+        return f"<html><script>self.__next_f.push([1,{json.dumps(stream)}])</script>{tail}"
+
+    def test_guilt_html_must_be_at_the_end_not_anywhere(self) -> None:
+        assert prr.flight_unreadable(self._page("</html><p>and then the page goes on")) == 1
+        assert prr.flight_unreadable(self._page("</html>")) == 0
+
+    @pytest.mark.parametrize(
+        "after",
+        ["<!-- tail -->", "<script>x=1</script>", "<p>more</p>", "x"],
+        ids=["comment", "script", "markup", "text"],
+    )
+    def test_the_choice_anything_after_closing_html_is_refused(self, after: str) -> None:
+        assert prr.flight_unreadable(self._page("</html>" + after)) == 1
+        assert prr.flight_unreadable(self._page("</html>  \n")) == 0
+
+    def test_guilt_a_content_blocks_key_inside_a_script_is_not_text(self) -> None:
+        for tag_props in (
+            ("script", {"contentBlocks": {"a": "<p>Zzz block</p>"}}),
+            ("$L24", {"strategy": "x", "contentBlocks": {"a": "<p>Zzz block</p>"}}),
+        ):
+            page = _e29_with(_json_row("27", _element(*tag_props)))
+            assert "Zzz block" not in prr.visible_text(page)
+            assert _holes(page) == 0
+
+    def test_innocence_a_content_blocks_key_in_a_page_element_is_text(self) -> None:
+        page = _e29_with(
+            _json_row("27", _element("div", {"contentBlocks": {"a": "<p>Zzz block</p>"}}))
+        )
+        assert "Zzz block" in prr.visible_text(page)
+
+
+class TestTheMessage:
+    def test_a_refused_page_says_pieces_not_pushes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        receipt = _read(monkeypatch, tmp_path, E29, _e29_with(_rich_row("$99")))
+        assert receipt["body_missing"] == "unreadable flight data: 1 piece(s) could not be read"
+        assert "push(es)" not in json.dumps(receipt)
+        assert str(receipt["error"]).startswith("body missing: unreadable flight data")
+
+
+class TestTheWalkStaysLinear:
+    LIMIT = 4.0
+
+    @pytest.mark.parametrize("shape", ["meta", "content", "paths", "children", "strategy"])
+    def test_a_hundred_thousand_of_each_shape(self, shape: str) -> None:
+        n = 100_000
+        elements = {
+            "meta": [_meta(name="d", content="x") for _ in range(n)],
+            "content": [["$", "x", None, {"content": "<p>w</p>"}] for _ in range(n)],
+            "paths": [{"site": "$27:props:x"} for _ in range(n)],
+            "children": [["$", "x", None, {"children": "$27"}] for _ in range(n)],
+            "strategy": [
+                ["$", "$L24", None, {"strategy": "s", "children": "$27"}] for _ in range(n)
+            ],
+        }[shape]
+        page = _next_page("e29_menu_only.html", _json_row("27", elements))
+        started = time.monotonic()
+        prr.visible_text(page)
+        holes = prr.flight_unreadable(page)
+        assert time.monotonic() - started < self.LIMIT
+        assert holes == 0
+
+    def test_a_title_of_two_megabytes_of_spaces(self) -> None:
+        page = _e29_with().replace("<title>", "<title>" + " " * 2_000_000 + "X", 1)
+        started = time.monotonic()
+        prr.visible_text(page)
+        assert time.monotonic() - started < self.LIMIT

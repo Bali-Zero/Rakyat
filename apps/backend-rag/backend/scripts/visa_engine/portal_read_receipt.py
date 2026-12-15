@@ -219,6 +219,7 @@ _NOT_TEXT = None  # a row id that names a row which is not a text row
 _AMBIGUOUS = object()  # a row id that two different rows carry
 _MISSING = object()
 _UNDEFINED = "$undefined"
+_PATH_REF = re.compile(r"\$([0-9a-f]{1,8}):")
 
 
 def _is_css(row: str) -> bool:
@@ -234,6 +235,18 @@ def _is_css(row: str) -> bool:
     return ":" in inner and "{" not in inner
 
 
+def _block_value(value: Any) -> tuple[list[tuple[str, str]], int]:
+    """What one block value contributes: a string as it is, a ``$<id>`` reference, or a hole."""
+    if not isinstance(value, str):
+        return [], 1
+    if value.startswith("$$"):
+        return [("text", value[1:])], 0  # "$$x" is the string "$x"
+    if value.startswith("$"):
+        ref = _REF.match(value)
+        return ([("ref", ref.group(1))], 0) if ref is not None else ([], 1)
+    return [("text", value)], 0
+
+
 def _block_events(blocks: Any) -> tuple[list[tuple[str, str]], int]:
     """What the ``contentBlocks`` map of a JSON row contributes, in the order of the map.
 
@@ -247,32 +260,40 @@ def _block_events(blocks: Any) -> tuple[list[tuple[str, str]], int]:
     events: list[tuple[str, str]] = []
     holes = 0
     for value in blocks.values():
-        if not isinstance(value, str):
-            holes += 1
-        elif value.startswith("$$"):
-            events.append(("text", value[1:]))  # "$$x" is the string "$x"
-        elif value.startswith("$"):
-            ref = _REF.match(value)
-            if ref is None:
-                holes += 1
-            else:
-                events.append(("ref", ref.group(1)))
-        else:
-            events.append(("text", value))
+        found, lost = _block_value(value)
+        events.extend(found)
+        holes += lost
     return events, holes
+
+
+def _is_script_element(node: list[Any]) -> bool:
+    """``["$", tag, key, props]`` for a ``script``, ``style`` or ``noscript``, or any element
+    with a ``strategy`` prop (``next/script``: the site's analytics script is one)."""
+    if len(node) < 4 or node[0] != "$":
+        return False
+    props = node[3]
+    if isinstance(node[1], str) and node[1] in _NOT_TEXT_ELEMENTS:
+        return True
+    return isinstance(props, dict) and "strategy" in props
 
 
 def _json_events(payload: str) -> tuple[list[tuple[str, str]], int]:
     """The page text of one JSON flight row, and how many pieces of it cannot be placed.
 
-    Every ``contentBlocks`` value counts, and so does any other string that holds a tag of
-    body text (``p``, ``h1``-``h6``, ``ul``, ``ol``, ``li``, ``table``, ``div``), except the
-    strings of a ``script``, ``style`` or ``noscript`` element. A text row that only such an
-    element names (``("sref", id)``, as children or as ``__html``) is not page text, while a
-    row any other element names (``("eref", id)``) stays text. A row that does not parse
+    Every ``contentBlocks`` value counts, and so does the ``content`` of the props of an
+    element (the ``RichTextSection`` of the site, ``{"type": ..., "props": {"content": ...}}``)
+    when it is a string or a reference; a ``content`` that is a list or a map is structure and is
+    walked, ``null`` and ``"$undefined"`` are no block, and the ``content`` of a ``meta`` element
+    (name or property + content) is metadata, not a block. Any other string that holds a tag of
+    body text (``p``, ``h1``-``h6``, ``ul``, ``ol``, ``li``, ``table``, ``div``) counts too,
+    except the strings of a ``script``, ``style``, ``noscript`` or ``strategy`` element. A text
+    row that only such an element names (``("sref", id)``, as children or as ``__html``) is
+    not page text, while a row any other element names (``("eref", id)``), or a path
+    reference ``$id:props:...`` (``("uref", id)``), keeps it as text. A reference used as a
+    block value, as ``children`` or as ``__html`` must find its row (``flight_unreadable``).
+    A row that does not parse
     but names ``contentBlocks`` or holds such a tag is a hole, and so is a row too deep to
-    parse. The plain ``children`` strings of the row are not read (a declared limit: today
-    the only one that is not already in the text is a script).
+    parse. The plain ``children`` strings of the row are not read (a declared limit).
     """
     try:
         value = _JSON.decode(payload)
@@ -289,32 +310,60 @@ def _json_events(payload: str) -> tuple[list[tuple[str, str]], int]:
             found, lost = _block_events(node)
             events.extend(found)
             holes += lost
-        elif isinstance(node, str):
+            continue
+        if mode == "content" and not isinstance(node, (list, dict)):
+            if node is not None and node != _UNDEFINED:
+                found, lost = _block_value(node)
+                events.extend(found)
+                holes += lost
+            continue
+        if mode in ("content", "props") and not isinstance(node, dict):
+            mode = "page"
+        if isinstance(node, str):
+            path = _PATH_REF.match(node)
+            if path is not None:
+                events.append(("uref", path.group(1)))
             ref = _REF.match(node)
             if mode == "script":
                 if ref is not None:
                     events.append(("sref", ref.group(1)))
             else:
                 if ref is not None:
-                    events.append(("eref", ref.group(1)))
+                    events.append(("uref" if mode == "child" else "eref", ref.group(1)))
                 if _BODY_TAG.search(node):
                     events.append(("text", node))
         elif isinstance(node, list):
-            if (
-                mode == "page"
-                and len(node) > 1
-                and node[0] == "$"
-                and isinstance(node[1], str)
-                and node[1] in _NOT_TEXT_ELEMENTS
-            ):
-                mode = "script"
+            if mode != "script" and len(node) > 3 and node[0] == "$":  # an element
+                if _is_script_element(node):
+                    stack.extend(("script", child) for child in reversed(node))
+                    continue
+                props = node[3]
+                stack.extend(("page", child) for child in reversed(node[4:]))
+                is_meta = isinstance(node[1], str) and node[1] == "meta"
+                stack.append(
+                    ("props" if isinstance(props, dict) and not is_meta else "page", props)
+                )
+                stack.extend(("page", child) for child in reversed(node[:3]))
+                continue
             stack.extend((mode, child) for child in reversed(node))
         elif isinstance(node, dict):
-            stack.extend(
-                ("blocks" if mode == "page" and key == _BLOCKS_KEY else mode, child)
-                for key, child in reversed(list(node.items()))
-            )
+            items = reversed(list(node.items()))
+            if mode == "script":
+                stack.extend(("script", child) for _, child in items)
+            else:
+                stack.extend((_member_mode(mode, key), child) for key, child in items)
     return events, holes
+
+
+def _member_mode(mode: str, key: str) -> str:
+    """The mode of the value of ``key`` in a map read in ``mode`` (``page``, ``props``, ...)."""
+    if key == _BLOCKS_KEY:
+        return "blocks"
+    if key == "content" and mode == "props":
+        return "content"
+    if key in ("children", "__html"):
+        return "child"
+    return "props" if key == "props" else "page"
 
 
 def _register(table: dict[str, Any], row_id: str, text: str | None) -> None:
@@ -342,7 +391,8 @@ def _read_segment(
         if head is None:
             newline = data.find(b"\n", i)
             line = data[i : n if newline < 0 else newline].decode("utf-8", errors="replace")
-            if _BLOCKS_KEY in line or _BODY_TAG.search(line):
+            cut_id = newline < 0 and ends_flow and bool(line.strip())  # the flow ends in an id
+            if cut_id or _BLOCKS_KEY in line or _BODY_TAG.search(line):
                 holes += 1  # a row with no valid id that may carry body: it cannot be placed
             if newline < 0:
                 break
@@ -403,8 +453,11 @@ def _flight_texts(chunks: list[str | None]) -> tuple[list[str], int]:
         segment = []
     events = [e for item in items if item[0] == "json" for e in item[1]]
     referenced = {e[1] for e in events if e[0] == "ref"}
-    named_by_element = {e[1] for e in events if e[0] == "eref"} | referenced
-    script_only = {e[1] for e in events if e[0] == "sref"} - named_by_element
+    named = {e[1] for e in events if e[0] in ("eref", "uref")} | referenced
+    script_only = {
+        e[1] for e in events if e[0] == "sref" and table.get(e[1]) is not _AMBIGUOUS
+    } - named
+    holes += sum(e[0] in ("sref", "uref") and e[1] not in table for e in events)
     out: list[str] = []
     emitted: set[str] = set()
     for item in items:
@@ -544,8 +597,37 @@ def _strip_tags(text: str) -> str:
     return "".join(out)
 
 
+SITE_NAME = "Direktorat Jenderal Imigrasi"
+_TITLE_OPEN = re.compile(r"<(?ai:title)(?!\w)")
+_TITLE_CLOSE = re.compile(r"</(?ai:title)(?!\w)")
+
+
+def _one_title(text: str) -> str:
+    """``<title>Direktorat Jenderal Imigrasi - X</title>`` becomes ``X - Direktorat Jenderal Imigrasi``.
+
+    The site serves two builds at once and they put the site name on different sides of the
+    page title, so one page gave two fingerprints. Only the first ``<title>`` is looked at and
+    only that exact shape is turned round; any other title, and a changed X, stay as they are.
+    """
+    opener = _TITLE_OPEN.search(text)
+    if opener is None:
+        return text
+    tag_end = text.find(">", opener.end())
+    closer = _TITLE_CLOSE.search(text, tag_end + 1) if tag_end >= 0 else None
+    if closer is None:
+        return text
+    inner = text[tag_end + 1 : closer.start()].strip()
+    prefix = SITE_NAME + " - "
+    title = inner[len(prefix) :].strip() if inner.startswith(prefix) else ""
+    if not title:
+        return text
+    return f"{text[: tag_end + 1]}{title} - {SITE_NAME}{text[closer.start() :]}"
+
+
 def _plain_text(raw_html: str, *, flight: bool = False) -> str:
     text = _strip_blocks(raw_html, drop_unclosed_script=flight)
+    if flight:
+        text = _one_title(text)
     text = _strip_comments(text)
     text = re.sub(r"<br\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>", "\n", text, flags=re.IGNORECASE)
     text = _strip_tags(text)
@@ -755,7 +837,7 @@ def read_one(
     markers = body_markers(record, extra_body_markers)
     body_missing = body_check(text, markers)
     if holes:  # half a page cannot be proven whole, whatever its text says
-        body_missing = f"unreadable flight data: {holes} push(es) could not be read"
+        body_missing = f"unreadable flight data: {holes} piece(s) could not be read"
     receipt.update(
         {
             "http_status": status,
