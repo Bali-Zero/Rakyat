@@ -130,12 +130,6 @@ async def pool():
             pytest.fail(f"no reachable Postgres in CI at {_DSN}: {exc}")
         pytest.skip(f"no reachable Postgres at {_DSN}: {exc}")
     try:
-        async with p.acquire() as conn:
-            # Production has the column (the portal predicate and migrations_v2
-            # read and write it); the CI bootstrap schema does not carry it.
-            await conn.execute(
-                "ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible BOOLEAN DEFAULT TRUE"
-            )
         await _reset_suite_rows(p)
         yield p
         # Post-test cleanup, not just pre-test: see `_reset_suite_rows`'s

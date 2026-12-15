@@ -848,6 +848,8 @@ def main() -> int:
         for stmt in (
             "ALTER TABLE practices ADD COLUMN IF NOT EXISTS practice_type_code VARCHAR(100)",
             "ALTER TABLE practices ADD COLUMN IF NOT EXISTS title VARCHAR(500)",
+            # prod: boolean, nullable, default true; the GARUDA handoff writes it
+            "ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible BOOLEAN DEFAULT TRUE",
             "ALTER TABLE practices ALTER COLUMN inquiry_date SET DEFAULT NOW()",
             "ALTER TABLE practices ALTER COLUMN created_at SET DEFAULT NOW()",
             "ALTER TABLE practices ALTER COLUMN updated_at SET DEFAULT NOW()",
