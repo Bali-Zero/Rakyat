@@ -315,6 +315,8 @@ export function useCrmStats() {
               total: practiceStats.revenue.total_revenue,
               paid: practiceStats.revenue.paid_revenue,
               outstanding: practiceStats.revenue.outstanding_revenue,
+              collectedOnCancelled:
+                practiceStats.revenue.collected_on_cancelled ?? 0,
             }
           : null,
         byStatus: clientStats.by_status ?? {},

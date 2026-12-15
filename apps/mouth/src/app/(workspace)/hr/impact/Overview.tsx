@@ -69,10 +69,11 @@ export function Overview({
   sign: () => void;
 }) {
   const preview = data.view_only;
+  const observer = data.observer;
   const signed = Boolean(data.signed_at);
   const live = !!data.checked_at && !signed;
   const total = live ? (data.provisional ?? null) : data.amount;
-  const next = signed || preview ? null : findNext(data);
+  const next = signed || preview || observer ? null : findNext(data);
   const held = data.groups.some((g) =>
     g.items.some((i) => ["disputed", "changed", "pending"].includes(i.state)),
   );
@@ -114,7 +115,9 @@ export function Overview({
               ? preview
                 ? "Owner view"
                 : "Owner review"
-              : "Member view"}
+              : observer
+                ? "Read only"
+                : "Member view"}
           </span>
         </div>
         <label className={s.month}>
@@ -190,6 +193,16 @@ export function Overview({
               <p>
                 The 90-day pilot has not started. Team activity earns no
                 individual credit.
+              </p>
+            </div>
+          ) : observer ? (
+            <div>
+              <b>Read-only summary</b>
+              <p>
+                {data.signed_at
+                  ? "Signed off by the owner."
+                  : "Awaiting owner sign-off."}{" "}
+                Only the owner and member can review evidence.
               </p>
             </div>
           ) : data.signed_at ? (

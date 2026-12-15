@@ -157,3 +157,57 @@ describe("useCrmStats — practice-stats failure vs genuine zero", () => {
     expect(result.current.data?.activePractices).toBe(0);
   });
 });
+
+describe("useCrmStats — collected on cancelled practices", () => {
+  const clientStatsFixture = {
+    total: 3,
+    by_status: {},
+    by_team_member: [],
+    passport_expired: 0,
+    passport_expiring_soon: 0,
+    silent_30d: 0,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedRequest.mockResolvedValue(clientStatsFixture);
+    mockedGetInteractionStats.mockResolvedValue(interactionStatsFixture);
+  });
+
+  it("maps collected_on_cancelled to revenue.collectedOnCancelled", async () => {
+    mockedGetPracticeStats.mockResolvedValue({
+      ...practiceStatsFixture,
+      revenue: {
+        total_revenue: 0,
+        paid_revenue: 0,
+        outstanding_revenue: 0,
+        collected_on_cancelled: 5_000_000,
+      },
+    });
+
+    const queryClient = createClient();
+    const { result } = renderHook(() => useCrmStats(), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.revenue?.collectedOnCancelled).toBe(5_000_000);
+  });
+
+  // A cached practice-stats answer may predate the field: the key is optional
+  // in the API type and must default to 0, not undefined, so the page's
+  // `> 0` gate still sees a number.
+  it("defaults collectedOnCancelled to 0 when the key is missing", async () => {
+    mockedGetPracticeStats.mockResolvedValue(practiceStatsFixture);
+
+    const queryClient = createClient();
+    const { result } = renderHook(() => useCrmStats(), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.revenue?.collectedOnCancelled).toBe(0);
+  });
+});

@@ -57,8 +57,8 @@ function goals(item: Measure) {
   return null;
 }
 
-function Level({ item }: { item: Measure }) {
-  const value = item.observed;
+function Level({ item, observer }: { item: Measure; observer?: boolean }) {
+  const value = observer ? null : item.observed;
   const active =
     item.state === "verified"
       ? item.amount
@@ -88,7 +88,7 @@ function Level({ item }: { item: Measure }) {
       {item.steps.length > 1 && (
         <small>Only the highest step reached counts.</small>
       )}
-      {item.rates && (
+      {!observer && item.rates && (
         <p>
           Sample rate · {item.rates[0]} before, {item.rates[1]} now (rounded)
         </p>
@@ -122,12 +122,14 @@ function Detail({
   open,
   signed,
   viewOnly,
+  observer,
   checked,
 }: {
   item: Measure;
   open: (v: Selection) => void;
   signed: boolean;
   viewOnly?: boolean;
+  observer?: boolean;
   checked?: string;
 }) {
   return (
@@ -143,7 +145,7 @@ function Detail({
               : ""}
         </span>
       </div>
-      {viewOnly ? (
+      {observer ? null : viewOnly ? (
         item.source_name && (
           <p className={s.tip}>
             {item.related
@@ -154,13 +156,13 @@ function Detail({
       ) : (
         <Measurement item={item} signed={signed} checked={checked} />
       )}
-      <Level item={item} />
-      {item.source && (
+      <Level item={item} observer={observer} />
+      {!observer && item.source && (
         <p>
           Source · <b>{item.source}</b>
         </p>
       )}
-      {item.values && (
+      {!observer && item.values && (
         <details className={s.history}>
           <summary>
             {item.reading ? "What was measured" : "Reported figures"}
@@ -175,8 +177,10 @@ function Detail({
           ))}
         </details>
       )}
-      {item.correction && <p className={s.tip}>{item.correction}</p>}
-      {item.history.length > 0 && (
+      {!observer && item.correction && (
+        <p className={s.tip}>{item.correction}</p>
+      )}
+      {!observer && item.history.length > 0 && (
         <details className={s.history}>
           <summary>Review history ({item.history.length})</summary>
           <ol>
@@ -193,7 +197,7 @@ function Detail({
           </ol>
         </details>
       )}
-      {!viewOnly && !signed && item.actions.length > 0 && (
+      {!viewOnly && !observer && !signed && item.actions.length > 0 && (
         <div className={s.buttons}>
           {item.actions.map((action, i) => (
             <button
@@ -319,6 +323,7 @@ export function Impact({
 }) {
   const [selected, pick] = useState<Selection | null>(null);
   const viewOnly = data.view_only;
+  const observer = data.observer;
   const signed = Boolean(data.signed_at);
   const groups = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -370,9 +375,11 @@ export function Impact({
                 "unavailable",
               ].includes(i.state),
             ).length;
-            const guide = g.items.find(
-              (i) => i.reading && i.state === "observed" && nextStep(i),
-            );
+            const guide =
+              !observer &&
+              g.items.find(
+                (i) => i.reading && i.state === "observed" && nextStep(i),
+              );
             return (
               <details
                 key={g.name}
@@ -414,6 +421,7 @@ export function Impact({
                     key={item.key}
                     item={item}
                     viewOnly={viewOnly}
+                    observer={observer}
                     open={pick}
                     signed={signed}
                     checked={data.checked_at}
@@ -452,21 +460,23 @@ export function Impact({
         <Detail
           item={data.award}
           viewOnly={viewOnly}
+          observer={observer}
           open={pick}
           signed={signed}
           checked={data.checked_at}
         />
       </details>
-      {data.owner && <Activity context={data.context} />}
+      {data.owner && !observer && <Activity context={data.context} />}
       <footer>
         Count a benefit only once, even across months.{" "}
         {!viewOnly &&
           !signed &&
+          !observer &&
           !data.owner &&
           "Ask for a review before the month is signed. "}
         Dates use Bali time.
       </footer>
-      {!viewOnly && selected && (
+      {!viewOnly && !observer && selected && (
         <EvidenceDialog
           {...selected}
           data={data}

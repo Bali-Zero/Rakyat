@@ -162,6 +162,37 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  it("shows a read-only summary with no evidence or sign-off actions", async () => {
+    const info = { ...fixture(draft), observer: true, can_sign: true };
+    await show(info);
+    expect(screen.getByText("Read-only summary")).toBeInTheDocument();
+    expect(screen.getByLabelText("Month")).toBeEnabled();
+    expect(
+      screen.queryByText(/Add evidence|Sign off month|Ask for a review/),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps live source details out of the read-only summary", async () => {
+    const info = { ...observed(20), observer: true };
+    const item = info.groups[0].items[0];
+    item.source = "PRIVATE-EXAMPLE";
+    item.history = verified.history;
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    expect(await screen.findByText("Read-only summary")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText("Net hours saved")).toBeVisible();
+    expect(
+      screen.queryByText(
+        /PRIVATE-EXAMPLE|Timed work|Review history|What was measured|Ask for a review/,
+      ),
+    ).toBeNull();
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("reserves progress for actual totals, including a measured zero", async () => {
     const initial = fixture(draft);
     const hero = await show(initial);

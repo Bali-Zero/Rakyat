@@ -8,6 +8,14 @@ Apply migrations 479, 481 and 482 with the feature disabled. The server checks b
 
 Keep all settings private. Leave them unset by default.
 
+### Optional observer during an active pilot
+
+The owner can grant one further active human team account read access. Set the private
+`KITA_IMPACT_OBSERVER` to the exact owner, member and observer IDs in that order, comma-separated.
+Removing that setting revokes access. It does not change the pair, plan or proof history.
+The grant does not apply to a different pair or to the pre-pilot view. The observer sees rules,
+statuses and amounts. Evidence, team comparisons, review notes and all decisions stay private.
+
 ### View access before a pilot
 
 With owner approval, set only `KITA_IMPACT_VIEW_PAIR` (two distinct active team IDs, owner first, comma-separated) and `KITA_IMPACT_UNIT_IDR`. Use a release containing the view-only checks on both services. The existing two-person identity checks apply. A mixed configuration denies access, even when an extra setting is empty.

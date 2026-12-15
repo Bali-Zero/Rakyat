@@ -93,6 +93,33 @@ def apply_reading(
     )
 
 
+def _observer_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Only rules, status and amounts. No proof references, source values or review notes."""
+    public = (
+        "key",
+        "title",
+        "state",
+        "measure",
+        "evidence",
+        "example",
+        "unit",
+        "steps",
+        "target",
+        "amount",
+        "provisional",
+    )
+    return {
+        **{k: item[k] for k in public},
+        "actions": [],
+        "fields": {},
+        "history": [],
+        "source": None,
+        "values": None,
+        "rates": None,
+        "observed": None,
+    }
+
+
 def statement(
     who: Viewer,
     month: str,
@@ -205,7 +232,7 @@ def statement(
         it["state"] in {"pending", "disputed", "changed", "observed", "unavailable"}
         for it in items.values()
     )
-    return {
+    result = {
         "month": month,
         "months": who.months(now),
         "owner": who.is_owner,
@@ -229,3 +256,10 @@ def statement(
         "signed_at": rows[-1]["occurred_at"].isoformat() if signed else None,
         "can_sign": who.is_owner and closed and bool(latest) and not signed and not pending,
     }
+    if who.observer:
+        result.update(
+            observer=True, can_sign=False, plan="", award=_observer_item(items["innovation"])
+        )
+        for group in groups:
+            group["items"] = [_observer_item(entry) for entry in group["items"]]
+    return result

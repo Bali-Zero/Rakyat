@@ -365,6 +365,9 @@ export interface PracticeStats {
     total_revenue: number;
     paid_revenue: number;
     outstanding_revenue: number;
+    // Optional: a cached answer may predate the field. Collected on cancelled
+    // practices is reported apart from the three figures above.
+    collected_on_cancelled?: number;
   };
 }
 
