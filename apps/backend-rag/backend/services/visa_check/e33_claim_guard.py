@@ -352,13 +352,15 @@ _SEPARATOR_RE = re.compile(
 )
 
 #: "does not, under any circumstance, allow": an aside right after the negator
-#: (or after "is"/"è") is skipped. "BSI, not Mandiri, qualifies" needs no rule
-#: of its own: the comma after "Mandiri" opens the clause "qualifies".
+#: (or after "is"/"è") is skipped.
 _ASIDE_RE = re.compile(
     rf"\s*(?:(?:is|are|è|sono|dapat|bisa)\s*)?(?:(?P<comma>,)|(?P<open>\()|(?P<dash>{_DASH}))",
     re.IGNORECASE,
 )
 _CLOSER = {"comma": re.compile(","), "open": re.compile(r"\)"), "dash": _DASH_RE}
+#: A negator opened by a comma and followed by a second comma is itself an aside:
+#: "BSI, not Mandiri, qualifies as a state-owned bank" asserts that BSI qualifies.
+_COMMA_BEFORE_RE = re.compile(r",\s{0,4}$")
 #: "assume, as many agents do, that approval is guaranteed" and "not true that A
 #: and that B": a "that" clause stays inside the denial, whatever opens it.
 _THAT_RE = re.compile(r"(?:,|\b(?:and|e|dan))\s*(?:that|che|bahwa)(?![\w'’])", re.IGNORECASE)
@@ -368,9 +370,11 @@ _THAT_RE = re.compile(r"(?:,|\b(?:and|e|dan))\s*(?:that|che|bahwa)(?![\w'’])",
 #: automatic, guaranteed" is a list.
 _CLAUSE_RE = re.compile(
     r"^\s*(?:(?:also|then|so)\s+)?(?:it|you|we|they|tu|noi|loro|Anda|kami)(?!\w)"
-    r"|(?<!\w)(?:is|are|has|can|may|will|does|allows|permits|covers|guarantees|qualifies|works"
-    r"|è|e['’]|sono|ha|può|puoi|permette|consente|copre|garantisce|va"
-    r"|adalah|bisa|dapat|boleh|akan|memungkinkan|mengizinkan|menjamin)(?!\w)"
+    r"|(?<!\w)(?:is|are|has|can|may|will|does|allows|permits|authori[sz]es|entitles|covers|guarantees"
+    r"|qualifies|counts|works"
+    r"|è|e['’]|sono|ha|può|puoi|permette|consente|autorizza|abilita|copre|garantisce|vale|conta|va"
+    r"|adalah|bisa|dapat|boleh|akan|memungkinkan|mengizinkan|membolehkan|memperbolehkan|menjamin"
+    r"|memenuhi)(?!\w)"
     r"|(?<=\w\s)(?:guaranteed|garantit[oaie]|dijamin|terjamin|ditanggung|diterima|setara)(?!\w)",
     re.IGNORECASE,
 )
@@ -433,7 +437,14 @@ def _governs(text, negator, claim, target, sentence_end, modal):
         if not closer:
             return False
         pos = closer.end()
-    for stop in (_CONTRAST_RE, _SUBORDINATOR_RE, _SENTENCE_BOUNDARY_RE):
+    # "not only A but B": a contrast anywhere up to the end of the claim, even past its verb
+    if _CONTRAST_RE.search(text, pos, claim.end()):
+        return False
+    if _COMMA_BEFORE_RE.search(text, max(0, negator.start() - 8), negator.start()) and (
+        text.find(",", pos, claim.end()) != -1
+    ):
+        return False
+    for stop in (_SUBORDINATOR_RE, _SENTENCE_BOUNDARY_RE):
         if stop.search(text, pos, target):
             return False
     that = _THAT_RE.search(text, pos, target)
@@ -466,17 +477,21 @@ def _is_negated(text: str, match: re.Match[str]) -> bool:
     claim, else the end of the match) in the same sentence and within
     ``_NEGATION_WINDOW``, with none of these between them:
 
-    - a contrast word, "not only", a subordinator, a sentence boundary;
+    - "not only", a subordinator, a sentence boundary; a contrast word, up to
+      the end of the match (even past the verb: "not only A, but also B");
     - a spaced dash, or a ``)`` that closes an aside holding the negator;
-    - a comma that opens a clause (``_opens_clause``), or "and" unless one
+    - a comma that opens a clause (``_opens_clause``), a ", not X," aside before the
+      verb, or "and" unless one
       negated modal covers both verbs; "or" and "nor" never stop it.
 
     An aside right after the negator, a closed ``( )`` or dash pair, and an
     idiom ("it does not matter if you split") are skipped. The text is read
     with markdown marks blanked, and every scan is bounded.
 
-    Accepted false positives (the guard flags when in doubt): "not been
-    confirmed by X and Y as equivalent"; a last list item after "do not"
+    Accepted false positives (the guard flags when in doubt): a match that runs
+    into a second, true clause ("BSI has not been confirmed, so you should use a
+    state-owned bank"); "not been confirmed by X and Y as equivalent"; a last list
+    item after "do not"
     ("not USD 1,000, USD 2,000 or USD 1,500"); a "because" clause that reports a
     claim; a denial farther than ``_NEGATION_WINDOW``. Accepted misses: a comma
     splice whose verb is outside ``_CLAUSE_RE`` or absent ("..., with any bank

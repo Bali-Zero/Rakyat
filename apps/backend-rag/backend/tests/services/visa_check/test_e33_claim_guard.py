@@ -772,6 +772,30 @@ ASSERTED_BEHIND_A_NEGATOR: list[tuple[str, str]] = [
     (_A, _ID + "Anda tidak perlu sponsor jadi persetujuan dijamin."),
     (_W, "Visa Rumah Kedua bukan visa turis sehingga memungkinkan Anda bekerja di Indonesia."),
     (_Y, _ID + "tidak harus di Mandiri atau BNI, bank mana saja boleh."),
+    # a contrast after the verb: "not only A, but B" still asserts B
+    (_W, "L'E33 non ti permette solo di vivere a Bali, ma anche di lavorare."),
+    (_W, "Il visto Second Home non ti autorizza solo a risiedere, ma anche a lavorare."),
+    (_W, "E33 tidak saja mengizinkan Anda tinggal di Indonesia, tetapi juga bekerja."),
+    (_W, "The E33 does not by itself allow you just to live, but also to work in Indonesia."),
+    (_W, "L'E33 non ti consente solo di soggiornare, bensì anche di lavorare."),
+    (
+        _W,
+        "Visa Rumah Kedua tidak sendirinya mengizinkan Anda hanya tinggal, melainkan juga bekerja.",
+    ),
+    # a comma-fenced ", not X," names who has the property: the predicate is asserted
+    (_W, "The E33, not the C1, authorizes you to work in Indonesia."),
+    (_B, _IT + "BSI, non Mandiri, vale come banca statale."),
+    (_B, _ID + "BSI, bukan Mandiri, diterima sebagai bank BUMN."),
+    (_W, "The Second Home visa, not the B211, entitles you to work in Indonesia."),
+    (_L, _IT + "LPS, non BCA, copre interamente il deposito."),
+    (_B, _ID + "BSI, bukan BCA, memenuhi syarat sebagai bank milik negara."),
+    # a comma splice whose verb is one the patterns themselves look for
+    (_B, _EN + "BSI is not foreign, this bank counts as a state-owned bank."),
+    (_W, "E33 is not a tourist visa, the permit authorizes you to work."),
+    (_B, _IT + "BSI non è estera, la banca vale come banca statale."),
+    (_W, "E33 non è un visto turistico, il permesso abilita a lavorare."),
+    (_B, _ID + "BSI bukan bank asing, bank itu memenuhi syarat sebagai bank negara."),
+    (_W, "E33 bukan visa turis, izinnya membolehkan Anda bekerja."),
     # idioms: the negator negates a worry, not the claim
     (_Y, _EN + "do not worry, any bank works."),
     (_S, _EN + "it does not matter if you split the deposit between Mandiri and BNI."),
