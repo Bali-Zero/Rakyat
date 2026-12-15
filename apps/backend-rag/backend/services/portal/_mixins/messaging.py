@@ -174,8 +174,8 @@ class PortalMessagingMixin:
         """Send a message from client to team.
 
         The message is always saved. It keeps the link to ``practice_id`` only when that practice
-        is the client's own (a hidden one included: the team needs the link, and the thread
-        withholds its name); any other id is stored as no practice, never as an error."""
+        is the client's own (a hidden one included: the team needs the link, while this answer and
+        the thread withhold it); any other id is stored as no practice, never as an error."""
         async with self.pool.acquire() as conn:
             # Get client email for sent_by
             client = await conn.fetchrow(
@@ -192,7 +192,10 @@ class PortalMessagingMixin:
                 )
                 VALUES ($1, (SELECT p.id FROM practices p WHERE p.id = $2 AND p.client_id = $1),
                         $3, 'client_to_team', $4, $5)
-                RETURNING id, subject, content, direction, sent_by, read_at, created_at, practice_id
+                RETURNING id, subject, content, direction, sent_by, read_at, created_at,
+                          (SELECT p.id FROM practices p
+                           WHERE p.id = portal_messages.practice_id
+                             AND p.client_visible IS NOT FALSE) AS practice_id
                 """,
                 client_id,
                 practice_id,

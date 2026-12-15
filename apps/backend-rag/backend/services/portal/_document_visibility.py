@@ -78,19 +78,15 @@ def practice_visible_clause(alias: str = "", table: str = "documents") -> str:
     )
 
 
-# How the subject of every automatic status message starts. The writer
-# (`portal_notification_service.py`) builds it from here, so reader and writer cannot drift.
-STATUS_SUBJECT = "Status update: "
-
-
 def message_visible_clause(alias: str = "") -> str:
     """Return the SQL predicate for "this portal message may be shown to the client".
 
     An automatic message about a practice hidden from the client is not shown: it would name a
-    practice the client must not see. It is automatic when ``is_system_generated`` is true or when
-    its subject is a status message's: until 2026-09-24 those were written without the mark. A
-    message a person wrote stays visible whatever its practice; NULL in the mark, with any other
-    subject, counts as a person's.
+    practice the client must not see. It is automatic when ``is_system_generated`` is true. The
+    status messages written before 2026-09-25 do not carry that mark: one is recognised by all of
+    its date, its direction and the whole sentence the program composed from its own subject, so
+    that nothing a person wrote is taken for one. Every other message is a person's and stays
+    visible whatever its practice, NULL in the mark included.
     What such a message says of its practice is withheld where it is selected, in
     ``_mixins/messaging.py``.
 
@@ -98,16 +94,17 @@ def message_visible_clause(alias: str = "") -> str:
         alias: the alias of ``portal_messages`` in the query, or "" when it is unaliased.
     """
     prefix = f"{alias}." if alias else ""
+    unmarked_status = (
+        f"{prefix}created_at < TIMESTAMPTZ '2026-09-25 00:00:00+00'"
+        f" AND {prefix}direction = 'team_to_client'"
+        f" AND {prefix}subject LIKE 'Status update: %'"
+        f" AND starts_with({prefix}content, 'Your ' || substr({prefix}subject, 16)"
+        " || ' status has been updated to ')"
+    )
     return (
-        f"(NOT (COALESCE({prefix}is_system_generated, FALSE)"
-        f" OR COALESCE({prefix}subject, '') LIKE '{STATUS_SUBJECT}%')"
+        f"(NOT (COALESCE({prefix}is_system_generated, FALSE) OR COALESCE({unmarked_status}, FALSE))"
         f" OR {practice_visible_clause(alias, 'portal_messages')})"
     )
 
 
-__all__ = [
-    "STATUS_SUBJECT",
-    "document_visibility_clause",
-    "message_visible_clause",
-    "practice_visible_clause",
-]
+__all__ = ["document_visibility_clause", "message_visible_clause", "practice_visible_clause"]

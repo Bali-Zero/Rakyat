@@ -10,7 +10,7 @@ are rolled back with it: no schema change, nothing left behind). Invented rows o
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -261,16 +261,28 @@ async def test_the_required_documents_list_leaves_out_a_hidden_practice(db_tx) -
 
 # the practice a message is about (1 hidden, 2 visible, 3 NULL, none, 99 no such practice)
 MESSAGE_PRACTICES = (1, 2, 3, None, 99)
-# how a message was written, as (mark, subject): an automatic one, a status message from before the
-# mark existed, a person's, a person's with NULL in the mark or with no subject
-KINDS = {
-    "auto": ("true", "Zz subject"),
-    "old_status": ("false", "Status update: Zz Visa"),
-    "person": ("false", "Zz subject"),
-    "unmarked": ("NULL", "Zz subject"),
-    "no_subject": ("NULL", None),
+# how a message was written; the first two are automatic, a person wrote the others
+BEFORE_THE_MARK = datetime(2026, 8, 1, tzinfo=timezone.utc)
+STATUS = {
+    "subject": "Status update: Zz Visa",
+    "content": "Your Zz Visa status has been updated to In Progress.",
+}
+KINDS: dict[str, dict] = {
+    "auto": {"mark": True},
+    "old_status": {**STATUS, "created_at": BEFORE_THE_MARK},
+    "person": {},
+    "unmarked": {"mark": None},
+    "no_subject": {"mark": None, "subject": None, "created_at": BEFORE_THE_MARK},
+    "person_with_that_subject": {"subject": STATUS["subject"], "created_at": BEFORE_THE_MARK},
+    "person_with_that_text_later": STATUS,
+    "client_with_that_text": {
+        **STATUS,
+        "created_at": BEFORE_THE_MARK,
+        "direction": "client_to_team",
+    },
 }
 AUTOMATIC = ("auto", "old_status")
+UNREAD = len(MESSAGE_PRACTICES) * (len(KINDS) - 1) - len(AUTOMATIC)  # the client's own never counts
 
 
 def _left_out(ids: dict[tuple, int]) -> set[int]:
@@ -278,19 +290,22 @@ def _left_out(ids: dict[tuple, int]) -> set[int]:
 
 
 async def _messages(db_tx) -> dict[tuple, int]:
-    """One unread team message per (practice, kind); id = 10 * index + kind index."""
+    """One unread message per (practice, kind); id = 10 * index + kind index."""
     ids: dict[tuple, int] = {}
     for i, practice in enumerate(MESSAGE_PRACTICES, start=1):
-        for j, (kind, (mark, subject)) in enumerate(KINDS.items(), start=1):
+        for j, (kind, given) in enumerate(KINDS.items(), start=1):
             ids[(practice, kind)] = 10 * i + j
             await db_tx.execute(
                 "INSERT INTO portal_messages (id, client_id, direction, subject, content,"
-                " created_at, practice_id, is_system_generated, sent_by) VALUES"
-                f" ($1, 910001, 'team_to_client', $3, 'Zz content', now(), $2, {mark},"
-                " 'team@example.test')",
+                " created_at, practice_id, is_system_generated, sent_by)"
+                " VALUES ($1, 910001, $2, $3, $4, $5, $6, $7, 'team@example.test')",
                 ids[(practice, kind)],
+                given.get("direction", "team_to_client"),
+                given.get("subject", "Zz subject"),
+                given.get("content", "Zz content"),
+                given.get("created_at", datetime.now(timezone.utc)),
                 practice,
-                subject,
+                given.get("mark", False),
             )
     return ids
 
@@ -318,7 +333,8 @@ async def test_the_staff_view_of_the_thread_keeps_every_message_and_the_name(
     thread = await service.get_messages(CLIENT, current_user=USER, team_view=True)
 
     assert {m["id"] for m in thread["messages"]} == set(ids.values())
-    assert thread["total"] == len(ids) and thread["unread_count"] == len(ids)
+    assert thread["total"] == len(ids)
+    assert thread["unread_count"] == UNREAD + len(AUTOMATIC)
     names = {m["id"]: m["practice_name"] for m in thread["messages"]}
     assert names[ids[(HIDDEN, "person")]] == "Zz Visa"
     linked = {m["id"]: m["practice_id"] for m in thread["messages"]}
@@ -336,7 +352,7 @@ async def test_a_message_a_person_wrote_on_a_hidden_practice_stays_without_its_n
     names = {m["id"]: m["practice_name"] for m in thread["messages"]}
     linked = {m["id"]: m["practice_id"] for m in thread["messages"]}
 
-    for kind in ("person", "unmarked", "no_subject"):
+    for kind in KINDS.keys() - set(AUTOMATIC):
         assert names[ids[(HIDDEN, kind)]] is None and linked[ids[(HIDDEN, kind)]] is None
     for practice in (VISIBLE, UNSET):
         for kind in KINDS:
@@ -351,11 +367,11 @@ async def test_the_unread_count_of_the_thread_leaves_out_the_hidden_automatic_me
     service, db_tx
 ) -> None:
     await _seed(db_tx)
-    ids = await _messages(db_tx)
+    await _messages(db_tx)
 
     thread = await service.get_messages(CLIENT, current_user=USER)
 
-    assert thread["unread_count"] == len(ids) - len(AUTOMATIC)
+    assert thread["unread_count"] == UNREAD
 
 
 @pytest.mark.asyncio
@@ -363,10 +379,10 @@ async def test_the_dashboard_unread_count_leaves_out_the_hidden_automatic_messag
     service, db_tx
 ) -> None:
     await _seed(db_tx)
-    ids = await _messages(db_tx)
+    await _messages(db_tx)
 
     assert (await service.get_dashboard(CLIENT, current_user=USER))["messages"] == {
-        "unread": len(ids) - len(AUTOMATIC)
+        "unread": UNREAD
     }
 
 
@@ -376,9 +392,9 @@ async def test_the_dashboard_router_unread_count_leaves_out_the_hidden_automatic
 ) -> None:
     await db_tx.execute(TABLES)
     await db_tx.execute(_practices(1))
-    ids = await _messages(db_tx)
+    await _messages(db_tx)
 
-    assert await _fetch_unread_count(db_tx, CLIENT) == len(ids) - len(AUTOMATIC)
+    assert await _fetch_unread_count(db_tx, CLIENT) == UNREAD
 
 
 @pytest.mark.asyncio
@@ -423,7 +439,8 @@ async def test_a_sent_message_keeps_the_practice_only_when_it_is_the_clients_own
         CLIENT, "Zz hello", subject="Zz subject", practice_id=given, current_user=USER
     )
 
-    assert sent["practice_id"] == stored
+    # the answer says the same as the thread: a hidden practice's number is withheld
+    assert sent["practice_id"] == (stored if stored in (VISIBLE, UNSET) else None)
     row = await db_tx.fetchrow("SELECT * FROM portal_messages WHERE id = $1", sent["id"])
     assert row["practice_id"] == stored
     assert row["content"] == "Zz hello" and row["direction"] == "client_to_team"
