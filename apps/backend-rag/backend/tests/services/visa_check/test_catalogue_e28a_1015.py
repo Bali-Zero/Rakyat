@@ -97,7 +97,7 @@ def test_d12_keeps_its_own_list_without_the_e28a_post_incorporation_documents() 
     text = " | ".join(r.pre_arrival_steps)
     for forbidden in ("Company established", "Kemenkumham", "own shareholding", "current-account", "24 months"):
         assert forbidden not in text, forbidden
-    assert "Investment plan document" in text and len(r.pre_arrival_steps) >= 3
+    assert "Investment plan" not in text and "PT PMA incorporated" not in text and len(r.pre_arrival_steps) >= 3
     # and E28A, when it is the recommendation, does show them
     assert "Kemenkumham" in " | ".join(_investor(BudgetBand.OVER_500M).pre_arrival_steps)
 
