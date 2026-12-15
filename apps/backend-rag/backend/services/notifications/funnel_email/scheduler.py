@@ -197,9 +197,11 @@ async def subscribe_visa_match_prearrival(
 async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
     """Send all due rows, returning counts for observability.
 
-    Fire-and-forget send (internal_email swallows its own failures),
-    but we mark the row fired regardless to avoid infinite retries.
-    If a pre-fire template renders fail, we log and skip that row —
+    Claims each row before sending it (at most once): an overlapping run, or
+    an opt-out between the read and the send, takes/renounces the claim and
+    the row is skipped. Fire-and-forget send (internal_email swallows its
+    own failures), but we mark the row fired regardless to avoid infinite
+    retries. If a pre-fire template renders fail, we log and skip that row —
     no DB write happens so the cron will pick it up again next tick.
     """
     repo = EmailSubscriptionRepository(pool)
@@ -219,15 +221,15 @@ async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
             skipped_render += 1
             continue
 
+        if not await repo.claim_fire(sub.id, expected_next_fire_at=sub.next_fire_at):
+            continue  # another run took it, or the owner opted out since the read
+
         await send_internal_email(
             to=sub.email,
             subject=rendered.subject,
             body=rendered.html,
             log_context=f"funnel={sub.app} trigger={sub.trigger_type} sub_id={sub.id}",
         )
-        # Clock has 5 reminders — the next one is already scheduled as a
-        # separate row, so next_fire_at for THIS row is NULL (done).
-        await repo.mark_fired(sub.id, next_fire_at=None)
         sent += 1
 
     return {"due": len(due), "sent": sent, "skipped_render": skipped_render}

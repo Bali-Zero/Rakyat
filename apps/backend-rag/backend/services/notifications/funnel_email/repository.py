@@ -295,6 +295,26 @@ class EmailSubscriptionRepository:
                 subscription_id,
             )
 
+    async def claim_fire(self, subscription_id: int, *, expected_next_fire_at: datetime) -> bool:
+        """Take the right to send this row once: True only when it is still due
+        as it was read and its owner has not opted out. Marks it fired in the
+        same statement."""
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE email_subscriptions
+                   SET fired_count  = fired_count + 1,
+                       next_fire_at = NULL
+                 WHERE id = $1
+                   AND next_fire_at = $2
+                   AND unsubscribed = FALSE
+                 RETURNING id
+                """,
+                subscription_id,
+                expected_next_fire_at,
+            )
+        return row is not None
+
     async def unsubscribe_by_token(self, token: str) -> int:
         """One-click opt-out. Flips unsubscribed=TRUE for ALL rows sharing
         the same email+app as the token holder. Returns the count touched."""
