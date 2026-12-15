@@ -109,11 +109,13 @@ function Detail({
   item,
   open,
   signed,
+  viewOnly,
   checked,
 }: {
   item: Measure;
   open: (v: Selection) => void;
   signed: boolean;
+  viewOnly?: boolean;
   checked?: string;
 }) {
   return (
@@ -121,7 +123,7 @@ function Detail({
       <div className={s.between}>
         <h3>{item.title}</h3>
         <span className={s.state} data-state={item.state}>
-          {stateLabel[item.state]}
+          {viewOnly ? "Not scored" : stateLabel[item.state]}
           {item.amount !== null
             ? " · " + money(item.amount)
             : item.provisional != null
@@ -129,7 +131,17 @@ function Detail({
               : ""}
         </span>
       </div>
-      <Measurement item={item} signed={signed} checked={checked} />
+      {viewOnly ? (
+        item.source_name && (
+          <p className={s.tip}>
+            {item.related
+              ? item.related + " recorded for the team this month."
+              : "Source · " + item.source_name}
+          </p>
+        )
+      ) : (
+        <Measurement item={item} signed={signed} checked={checked} />
+      )}
       <Level item={item} />
       {item.source && (
         <p>
@@ -169,7 +181,7 @@ function Detail({
           </ol>
         </details>
       )}
-      {!signed && item.actions.length > 0 && (
+      {!viewOnly && !signed && item.actions.length > 0 && (
         <div className={s.buttons}>
           {item.actions.map((action, i) => (
             <button
@@ -312,6 +324,7 @@ export function Impact({
   save: Save;
 }) {
   const [selected, pick] = useState<Selection | null>(null);
+  const viewOnly = data.view_only;
   const signed = Boolean(data.signed_at);
   const next = signed ? null : findNext(data);
   const live = !!data.checked_at && !signed;
@@ -319,25 +332,33 @@ export function Impact({
   const held = data.groups.some((g) =>
     g.items.some((i) => ["disputed", "changed", "pending"].includes(i.state)),
   );
-  const title = live
-    ? "Estimate so far"
-    : signed && data.checked_at
-      ? "Signed estimate"
-      : "Verified estimate";
+  const title = viewOnly
+    ? "Monthly limit"
+    : live
+      ? "Estimate so far"
+      : signed && data.checked_at
+        ? "Signed estimate"
+        : "Verified estimate";
   return (
     <div className={s.page} data-sentry-block="" data-private="">
       <header className={s.between}>
         <div>
           <span className={s.kicker}>
             <LockKeyhole size={14} aria-hidden />
-            Private simulation · {data.owner ? "Owner review" : "Member view"}
+            Private simulation ·{" "}
+            {data.owner
+              ? viewOnly
+                ? "Owner view"
+                : "Owner review"
+              : "Member view"}
           </span>
-          <h1>{data.owner ? "Review impact" : "My impact"}</h1>
+          <h1>{data.owner && !viewOnly ? "Review impact" : "My impact"}</h1>
         </div>
         <label className={s.month}>
           <small>Month</small>
           <select
             value={data.month}
+            disabled={viewOnly}
             aria-label="Month"
             onChange={(e) => navigate(e.target.value)}
           >
@@ -356,34 +377,55 @@ export function Impact({
             {title}
           </span>
           <div className={s.figure} aria-live="polite" aria-atomic="true">
-            {total === null
-              ? signed
-                ? "No verified amount"
-                : live
-                  ? held
-                    ? "Under review"
-                    : "Waiting for data"
-                  : "Not verified yet"
-              : money(total)}
+            {viewOnly
+              ? money(data.cap)
+              : total === null
+                ? signed
+                  ? "No verified amount"
+                  : live
+                    ? held
+                      ? "Under review"
+                      : "Waiting for data"
+                    : "Not verified yet"
+                : money(total)}
           </div>
-          <span>Monthly limit · {money(data.cap)}</span>
-          <progress
-            aria-label={
-              live
-                ? "Estimated share of monthly limit"
-                : "Verified share of monthly limit"
-            }
-            aria-hidden={total === null}
-            value={total ?? 0}
-            max={data.cap}
-          />
-          <small>
-            {dateLabel(data.period[0])} – {dateLabel(data.period[1])} ·{" "}
-            {signed ? "Signed" : data.closed ? "Period ended" : "In progress"}
-          </small>
+          {viewOnly ? (
+            <span>Across six areas · separate innovation award</span>
+          ) : (
+            <>
+              <span>Monthly limit · {money(data.cap)}</span>
+              <progress
+                aria-label={
+                  live
+                    ? "Estimated share of monthly limit"
+                    : "Verified share of monthly limit"
+                }
+                aria-hidden={total === null}
+                value={total ?? 0}
+                max={data.cap}
+              />
+              <small>
+                {dateLabel(data.period[0])} – {dateLabel(data.period[1])} ·{" "}
+                {signed
+                  ? "Signed"
+                  : data.closed
+                    ? "Period ended"
+                    : "In progress"}
+              </small>
+            </>
+          )}
         </div>
         <div className={s.next}>
-          {data.signed_at ? (
+          {viewOnly ? (
+            <>
+              <b>View only</b>
+              <p>Open an area to see the targets, examples and amounts.</p>
+              <p>
+                The 90-day pilot has not started. Team activity earns no
+                individual credit.
+              </p>
+            </>
+          ) : data.signed_at ? (
             <>
               <b>Month signed off</b>
               <p>{at(data.signed_at)} · This statement is locked.</p>
@@ -447,8 +489,9 @@ export function Impact({
             Checked {at(data.checked_at)} · Refreshes every minute while visible
           </small>
         )}
-        90-day simulation only. No payment or change to salary. The owner signs
-        off each month.
+        {viewOnly
+          ? "These limits explain the rules. No bonus has been assigned. Evidence and sign-off are disabled."
+          : "90-day simulation only. No payment or change to salary. The owner signs off each month."}
       </p>
       <section className={s.list} aria-label="Six monthly areas">
         {data.groups.map((g) => {
@@ -481,13 +524,20 @@ export function Impact({
                     )}
                   </small>
                 </span>
-                <span className={s.value}>{areaLabel(g)}</span>
+                <span className={s.value}>
+                  {viewOnly
+                    ? g.items.length === 1
+                      ? "1 measure"
+                      : g.items.length + " measures"
+                    : areaLabel(g)}
+                </span>
                 <ChevronDown className={s.chev} size={16} aria-hidden />
               </summary>
               {g.items.map((item) => (
                 <Detail
                   key={item.key}
                   item={item}
+                  viewOnly={viewOnly}
                   open={pick}
                   signed={signed}
                   checked={data.checked_at}
@@ -504,16 +554,19 @@ export function Impact({
             Innovation award<small>One-off · Outside the monthly limit</small>
           </span>
           <span className={s.value}>
-            {data.award.provisional != null
-              ? money(data.award.provisional)
-              : data.award.amount === null
-                ? stateLabel[data.award.state]
-                : money(data.award.amount)}
+            {viewOnly
+              ? "See levels"
+              : data.award.provisional != null
+                ? money(data.award.provisional)
+                : data.award.amount === null
+                  ? stateLabel[data.award.state]
+                  : money(data.award.amount)}
           </span>
           <ChevronDown size={16} aria-hidden />
         </summary>
         <Detail
           item={data.award}
+          viewOnly={viewOnly}
           open={pick}
           signed={signed}
           checked={data.checked_at}
@@ -521,10 +574,11 @@ export function Impact({
       </details>
       {data.owner && <Activity context={data.context} />}
       <footer>
-        Count a benefit only once, even across months. Ask for a review before
-        the month is signed. Dates use Bali time.
+        Count a benefit only once, even across months.{" "}
+        {!viewOnly && "Ask for a review before the month is signed. "}Dates use
+        Bali time.
       </footer>
-      {selected && (
+      {!viewOnly && selected && (
         <EvidenceDialog
           {...selected}
           data={data}

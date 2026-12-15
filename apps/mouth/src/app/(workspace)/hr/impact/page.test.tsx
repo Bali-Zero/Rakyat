@@ -162,6 +162,39 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  it.each([false, true])(
+    "shows rules without write controls in view-only mode (owner %s)",
+    async (owner) => {
+      const info = fixture(
+        { ...draft, source_name: "Work records", related: "Team activity" },
+        owner,
+      );
+      get.mockResolvedValueOnce({
+        ...info,
+        view_only: true,
+        checked_at: "2027-02-20T05:00:00Z",
+        closed: false,
+        can_sign: true,
+        award: { ...draft, key: "innovation", title: "Separate award" },
+      });
+      render(<Page />);
+      expect(await screen.findByText("View only")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Time saved"));
+      fireEvent.click(screen.getAllByText("Separate award")[0]);
+      expect(screen.getByText(/Team activity recorded/)).toBeInTheDocument();
+      expect(
+        screen.getAllByText(/Compare matching records/).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.queryByText(
+          /Add evidence|Needs evidence|In progress|Awaiting owner/,
+        ),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { hidden: true })).toBeNull();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
   function observed(n: number, owner = false) {
     const reading: Measure = {
       ...draft,

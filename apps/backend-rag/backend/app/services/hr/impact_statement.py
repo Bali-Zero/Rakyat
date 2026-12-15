@@ -101,6 +101,8 @@ def statement(
     readings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     start, end = who.interval(month, now)
+    if who.view_only and (rows or readings):
+        raise fail()
     readings = readings or {}
     signed = bool(rows and rows[-1]["action"] == "sign")
     closed = end <= now
@@ -129,7 +131,7 @@ def statement(
             "steps": steps(key, who.unit),
             "target": target,
             "state": state,
-            "actions": choices(who.is_owner, state, closed, signed),
+            "actions": [] if who.view_only else choices(who.is_owner, state, closed, signed),
             "amount": record["estimate"] if record and state == "verified" else None,
             "observed": record["progress"] if record and visible else None,
             "values": record["facts"] if record and visible else None,
@@ -207,6 +209,7 @@ def statement(
         "month": month,
         "months": who.months(now),
         "owner": who.is_owner,
+        **({"view_only": True} if who.view_only else {}),
         "plan": who.plan(month),
         "period": [start.isoformat(), (end - timedelta(days=1)).isoformat()],
         "closed": closed,

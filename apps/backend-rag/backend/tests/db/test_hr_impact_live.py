@@ -120,6 +120,85 @@ async def timing(db, stamp, ms, origin=True):
 
 
 @pytest.mark.asyncio
+async def test_view_only_pair_reads_real_activity_without_enrolment(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        active_plan = (await read(http))["plan"]
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        for name in ("PAIR", "START", "COHORTS", "TARGETS"):
+            assert (await http.get("current")).status_code == 404
+            monkeypatch.delenv("KITA_IMPACT_" + name)
+
+        data = await read(http, "current")
+        assert data["plan"] != active_plan and data["view_only"]
+        assert item(data, "speed")["related"] is None
+        assert "context" not in data
+        await timing(live_db, STAMP - timedelta(days=1), 100)
+        for owner in (False, True):
+            if owner:
+                user.update(user_id="owner", email=OWNER, role="admin")
+            response = await http.get(MONTH)
+            assert response.headers["Cache-Control"] == "private, no-store"
+            report = response.json()
+            assert report["owner"] is owner and report["view_only"]
+            assert report["months"] == [MONTH] and report["revision"] == 0
+            assert report["amount"] is report["provisional"] is None
+            assert not report["can_sign"] and report["cap"] > 0
+            assert item(report, "speed")["related"] == "Workflow timings"
+            items = [i for group in report["groups"] for i in group["items"]]
+            assert len(items) == 14 and len(report["groups"]) == 6
+            assert all(i["steps"] and not i["actions"] for i in [*items, report["award"]])
+            for action in ("submit", "sign", "verify", "release", "dispute", "reject"):
+                assert (await http.post(MONTH, json={"action": action})).status_code == 404
+            assert (await http.post(MONTH, content=b"invalid")).status_code == 404
+
+        clock[0] = STAMP.replace(month=2, day=1)
+        assert (await read(http, "current"))["months"] == ["2027-02"]
+        assert (await http.get(MONTH)).status_code == 422
+        for field, value in (
+            ("user_id", "other"),
+            ("email", MEMBER),
+            ("role", "client"),
+            ("auth_method", "api_key"),
+            ("assistant_boundary", "team"),
+        ):
+            with monkeypatch.context() as patch:
+                patch.setitem(user, field, value)
+                assert (await http.get("current")).status_code == 404
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        assert (await http.get("current")).status_code == 404
+        assert await live_db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+        assert await live_db.fetchval("SELECT count(*) FROM hr_impact_observations") == 0
+
+
+@pytest.mark.asyncio
+async def test_view_only_never_inherits_an_active_statement(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, _):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        body = decision(
+            await read(http),
+            "submit",
+            metric="initiative",
+            source="Source00001",
+            benefits=["Result00001"],
+            values={"n": 7, "benefited": 1},
+        )
+        assert (await http.post(MONTH, json=body)).status_code == 200
+        for name in ("PAIR", "START", "COHORTS", "TARGETS"):
+            monkeypatch.delenv("KITA_IMPACT_" + name)
+        for pair in ("", "owner", "owner,owner", "member,owner", "owner,member,other"):
+            monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", pair)
+            assert (await http.get("current")).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        for is_owner in (False, True):
+            if is_owner:
+                owner(user)
+            assert (await http.get("current")).status_code == 409
+            assert (await http.post(MONTH, json=body)).status_code == 404
+        assert await live_db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 1
+
+
+@pytest.mark.asyncio
 async def test_upstream_alone_changes_estimate(live_db, monkeypatch):
     db_tx = live_db
     async with clients(db_tx, monkeypatch, {"speed": SPEED}) as (http, _, _):
