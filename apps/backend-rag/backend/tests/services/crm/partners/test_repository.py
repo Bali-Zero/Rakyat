@@ -285,12 +285,13 @@ async def test_activate_partner_transitions_status(repo):
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "pending_approval"
 
-    await repo.activate_partner(pid)
+    assert await repo.activate_partner(pid) is True
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "active"
 
-    # idempotent — calling again on already-active partner is a no-op (no row updated, no error)
-    await repo.activate_partner(pid)
+    # A partner that is not 'pending_approval' is not changed: the UPDATE
+    # matches no row and the repository reports that (be-crm-q14b).
+    assert await repo.activate_partner(pid) is False
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "active"
 
@@ -310,6 +311,37 @@ async def test_deactivate_partner_sets_status_and_timestamp(repo):
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "inactive"
     assert p.deactivated_at is not None
+
+
+# --------------------------------------------------------------------------
+# 9b. reactivate_partner flips 'inactive' back to 'active' (Q31, 2026-12-15)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_flips_only_inactive_rows(repo):
+    pid = await repo.insert_partner(
+        full_name="Reactivated Hotel", email="uxx11@f.io", entity_type="individual"
+    )
+    # pending_approval: not eligible — the guarded UPDATE matches no row.
+    assert await repo.reactivate_partner(pid) is False
+    assert (await repo.get_partner(pid)).onboarding_status == "pending_approval"
+
+    await repo.activate_partner(pid)
+    await repo.deactivate_partner(pid)
+    assert (await repo.get_partner(pid)).deactivated_at is not None
+
+    assert await repo.reactivate_partner(pid) is True
+    p = await repo.get_partner(pid)
+    assert p.onboarding_status == "active"
+    # mirrors deactivate: the deactivation stamp is cleared on reactivation.
+    assert p.deactivated_at is None
+
+    # active again: not eligible anymore.
+    assert await repo.reactivate_partner(pid) is False
+
+    # absent partner: no row, reported as no change.
+    assert await repo.reactivate_partner(uuid4()) is False
 
 
 # --------------------------------------------------------------------------

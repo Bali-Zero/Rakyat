@@ -772,6 +772,10 @@ async def activate_partner(
 
     CRIT-2: welcome email is enqueued atomically inside the same transaction
     that activates the partner. The send happens via /outbox/flush or cron.
+
+    Q31/be-crm-q14b: a partner that is not 'pending_approval' is refused with
+    409 and no welcome is queued; the answer is decided from the rowcount of
+    the guarded UPDATE inside this transaction, not from a separate read.
     """
     _require_admin(user)
     try:
@@ -779,7 +783,9 @@ async def activate_partner(
             svc = PartnersService(conn)
             async with conn.transaction():
                 # CATA-5: actor_user is team_members.id string — no UUID wrapping
-                await svc.activate_partner(partner_id, actor_user=str(user["user_id"]))
+                changed = await svc.activate_partner(partner_id, actor_user=str(user["user_id"]))
+                if not changed:
+                    raise HTTPException(status_code=409, detail={"code": "partner_not_pending"})
                 from backend.services.crm.partners.emails import enqueue_welcome
 
                 await enqueue_welcome(conn, partner_id, actor_user=str(user["user_id"]))
@@ -788,6 +794,36 @@ async def activate_partner(
         raise
     except Exception:
         logger.exception("activate_partner failed")
+        raise HTTPException(status_code=500, detail="internal error")
+
+
+@router.post("/{partner_id}/reactivate", status_code=status.HTTP_204_NO_CONTENT)
+async def reactivate_partner(
+    partner_id: UUID,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Response:
+    """Reactivate an inactive partner. Admin only (owner decision Q31, 2026-12-15).
+
+    An inactive partner's commissions stay frozen (Q7) because the commission
+    engine requires onboarding_status='active' to approve or pay. This route
+    flips 'inactive' back to 'active' with one guarded UPDATE and one audit
+    row. It does NOT approve or pay any commission by itself and does NOT
+    queue a welcome email; it never touches partner_commissions,
+    partner_email_outbox or welcome_email_sent_at. 409 partner_not_inactive
+    when the partner is not inactive; 404 when absent.
+    """
+    _require_admin(user)
+    try:
+        async with pool.acquire() as conn:
+            svc = PartnersService(conn)
+            # CATA-5: actor_user is team_members.id string — no UUID wrapping
+            await svc.reactivate_partner(partner_id, actor_user=str(user["user_id"]))
+            return Response(status_code=204)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("reactivate_partner failed")
         raise HTTPException(status_code=500, detail="internal error")
 
 
