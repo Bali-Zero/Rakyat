@@ -7,6 +7,7 @@ here is staff text: a row never carries a review note, a practice or another cli
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -28,6 +29,9 @@ from backend.services.crm.duty_reads import (
 from backend.services.crm.practice_cases import _state
 from backend.services.crm.practice_periods import unit_of
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+from backend.services.crm.welcome.log_facts import id_fact
+
+logger = logging.getLogger(__name__)
 
 TAX_CATEGORIES = ("tax", "tax_annual", "tax_monthly", "tax_monthly_bundled", "tax_standalone")
 PERSONAL_RULE = "spt_personal"
@@ -204,42 +208,49 @@ def _rows_for_company(
         rows = [r for r in claims if r["company_id"] == cid and r["duty_key"] == key_name]
         decided = decisions.get((cid, key_name), [])
         claim_facts, decision_facts = _facts(rows, decided)
-        window = duty_window(
-            unit=duty["unit"],
-            opens=duty["opens"],
-            look_back=duty["look_back"],
-            fiscal_year_end=inputs.profile.fiscal_year_end,
-            claims=claim_facts,
-            decisions=decision_facts,
-            today=today,
-            active=True,
-        )
-        pairs: list[tuple[list[str], str]]
-        if window.carried:
-            keys = _carried_keys(rows, window, decided, duty["unit"], client_id, visible)
-            pairs = [(duty["rule_ids"], key) for key in keys]
-        else:
-            not_needed = _latest_not_needed(decided, duty["unit"])
-            pairs = []
-            for rule_id in duty["rule_ids"]:
-                key = _uncarried_key(rule_id, inputs, window, not_needed, today)
-                if key is not None:
-                    pairs.append(([rule_id], key))
-        for rule_ids, key in pairs:
-            for d in dates_for_period(rule_ids, inputs, key, today):
-                out.append(
-                    date_row(
-                        company_id=cid,
-                        company_name=company["company_name"],
-                        rule_id=d["rule_id"],
-                        rule_name=d["rule_name"],
-                        condition=d["condition"],
-                        key=key,
-                        unit=duty["unit"],
-                        due=date.fromisoformat(d["due_date"]),
-                        today=today,
+        try:
+            window = duty_window(
+                unit=duty["unit"],
+                opens=duty["opens"],
+                look_back=duty["look_back"],
+                fiscal_year_end=inputs.profile.fiscal_year_end,
+                claims=claim_facts,
+                decisions=decision_facts,
+                today=today,
+                active=True,
+            )
+            pairs: list[tuple[list[str], str]]
+            if window.carried:
+                keys = _carried_keys(rows, window, decided, duty["unit"], client_id, visible)
+                pairs = [(duty["rule_ids"], key) for key in keys]
+            else:
+                not_needed = _latest_not_needed(decided, duty["unit"])
+                pairs = []
+                for rule_id in duty["rule_ids"]:
+                    key = _uncarried_key(rule_id, inputs, window, not_needed, today)
+                    if key is not None:
+                        pairs.append(([rule_id], key))
+            for rule_ids, key in pairs:
+                for d in dates_for_period(rule_ids, inputs, key, today):
+                    out.append(
+                        date_row(
+                            company_id=cid,
+                            company_name=company["company_name"],
+                            rule_id=d["rule_id"],
+                            rule_name=d["rule_name"],
+                            condition=d["condition"],
+                            key=key,
+                            unit=duty["unit"],
+                            due=date.fromisoformat(d["due_date"]),
+                            today=today,
+                        )
                     )
-                )
+        except ValueError:
+            logger.warning(
+                "Tax calendar: a period of company %s duty cannot be dated: the duty is skipped",
+                id_fact(cid),
+            )
+            continue
     return out
 
 

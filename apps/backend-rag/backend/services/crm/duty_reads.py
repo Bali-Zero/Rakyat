@@ -666,8 +666,18 @@ async def due_desk(
             for pid, assignee in sorted(closures.get(company, {}).items())
         ]
         latest_ref = _ref(owners, latest["practice_id"], latest["assigned_to"])
-        for key in window.proposed:
-            dates = dates_for_period(duty["rule_ids"], inputs, key, today)
+        try:
+            keyed = [
+                (key, dates_for_period(duty["rule_ids"], inputs, key, today))
+                for key in window.proposed
+            ]
+        except ValueError:
+            logger.warning(
+                "Due desk: a proposed period of company %s duty has no computable dates: the group is skipped",
+                id_fact(company),
+            )
+            continue
+        for key, dates in keyed:
             due, overdue = _first_due(dates)
             can_add = (
                 duty["unit"] != "year"
@@ -903,32 +913,39 @@ async def company_duties(
             if not counted and not decided:
                 continue
             claim_facts, decision_facts = _facts(rows, decided)
-            window = duty_window(
-                unit=duty["unit"],
-                opens=duty["opens"],
-                look_back=duty["look_back"],
-                fiscal_year_end=inputs.profile.fiscal_year_end,
-                claims=claim_facts,
-                decisions=decision_facts,
-                today=today,
-                active=active,
-            )
-            newest = sorted(counted, key=lambda r: r["period_key"], reverse=True)[:_HISTORY]
-            entries.append(
-                {
-                    "duty_key": duty_key,
-                    "duty_label": duty["label"],
-                    "unit": duty["unit"],
-                    "carried": window.carried,
-                    "claims": [
-                        _claim_view(r, owners, review_reasons(r, duty["unit"], inputs))
-                        for r in newest
-                    ],
-                    "decisions": [_decision_view(d) for d in decided[:_HISTORY]],
-                    "stopped_from": window.stopped_from,
-                    "next_due": _next_due(window, duty, inputs, today),
-                }
-            )
+            try:
+                window = duty_window(
+                    unit=duty["unit"],
+                    opens=duty["opens"],
+                    look_back=duty["look_back"],
+                    fiscal_year_end=inputs.profile.fiscal_year_end,
+                    claims=claim_facts,
+                    decisions=decision_facts,
+                    today=today,
+                    active=active,
+                )
+                newest = sorted(counted, key=lambda r: r["period_key"], reverse=True)[:_HISTORY]
+                entries.append(
+                    {
+                        "duty_key": duty_key,
+                        "duty_label": duty["label"],
+                        "unit": duty["unit"],
+                        "carried": window.carried,
+                        "claims": [
+                            _claim_view(r, owners, review_reasons(r, duty["unit"], inputs))
+                            for r in newest
+                        ],
+                        "decisions": [_decision_view(d) for d in decided[:_HISTORY]],
+                        "stopped_from": window.stopped_from,
+                        "next_due": _next_due(window, duty, inputs, today),
+                    }
+                )
+            except ValueError:
+                logger.warning(
+                    "Company duties: a period of company %s duty cannot be read: the duty is skipped",
+                    id_fact(cid),
+                )
+                continue
         out["companies"].append(
             {
                 "company_id": cid,

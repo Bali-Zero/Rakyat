@@ -121,7 +121,7 @@ async def test_a_counted_claim_in_year_9999_skips_its_group_and_not_the_desk(row
 
 @pytest.mark.asyncio
 async def test_a_counted_claim_at_the_last_writable_year_is_walked_normally(rows, caplog) -> None:
-    rows.append(_claim_row(11, 1, 101, "9998-12", company_name="Test Company Far"))
+    rows.append(_claim_row(11, 1, 101, "9997-12", company_name="Test Company Far"))
     with caplog.at_level(logging.WARNING, logger="backend.services.crm.duty_reads"):
         read = await duty_reads.due_desk(None, owners=None, grant="all", today=TODAY)
     assert read["proposals"] == []
@@ -146,19 +146,18 @@ def test_the_window_itself_still_refuses_to_walk_past_year_9999(key: str) -> Non
 # -- the write: the doors refuse a period of year 9999 like a malformed key -----------------------------------
 
 
-def test_the_write_doors_shape_check_also_refuses_year_9999_and_later() -> None:
+def test_the_write_doors_shape_check_also_refuses_a_period_outside_the_band() -> None:
     assert write_unit_of("2026-12") == "month"
     assert write_unit_of("2026-Q4") == "quarter"
     assert write_unit_of("FY2026") == "year"
-    assert write_unit_of("9998-12") == "month"
-    assert write_unit_of("9998-Q4") == "quarter"
-    assert write_unit_of("FY9998") == "year"
-    for too_late in ("9999-12", "9999-Q4", "FY9999"):
+    assert write_unit_of("1900-12") == "month"
+    assert write_unit_of("9997-12") == "month"
+    for too_late in ("9998-12", "9998-Q4", "FY9998", "9999-12", "9999-Q4", "FY9999"):
         assert write_unit_of(too_late) is None, too_late
+    for too_early in ("1899-12", "1899-Q4", "FY1899", "0202-Q1", "0000-01"):
+        assert write_unit_of(too_early) is None, too_early
     for malformed in ("2026-13", "2026-Q5", "FY26", ""):
         assert write_unit_of(malformed) is None, malformed
-    # the shape check never had a lower bound: none is added
-    assert write_unit_of("0000-01") == "month"
 
 
 def _opening(period_key: str) -> DutyOpening:
@@ -191,7 +190,7 @@ def test_the_duty_opening_and_decision_refuse_a_period_of_year_9999(key: str) ->
         _decision(key)
 
 
-@pytest.mark.parametrize("key", ["2026-12", "2026-Q4", "FY2026", "9998-12", "9998-Q4", "FY9998"])
+@pytest.mark.parametrize("key", ["2026-12", "2026-Q4", "FY2026", "9997-12", "9997-Q4", "FY9997"])
 def test_the_duty_opening_and_decision_still_accept_a_writable_period(key: str) -> None:
     _opening(key)
     _decision(key)

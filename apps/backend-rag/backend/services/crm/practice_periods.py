@@ -53,19 +53,26 @@ def unit_of(period_key: str) -> str | None:
     return None
 
 
-_MAX_WRITABLE_YEAR = 9998  # next_key of a last period of year 9999 would build a 5-digit year key
+# The write band: the period arithmetic and the obligations register work on four-digit
+# years from 1900 on (a stored key below 1000 used to miss every register key and raise on
+# a read), and the next period and its due dates must stay inside year 9999 (``next_key``
+# of a last period of year 9998 reaches due dates in year 10000, which ``date`` refuses).
+_MIN_WRITABLE_YEAR = 1900
+_MAX_WRITABLE_YEAR = 9997
 
 
 def write_unit_of(period_key: str) -> str | None:
-    """``unit_of``'s answer at a write door: None also for a key of year 9999 or later. ``next_key``
-    of a last period of year 9999 builds a key the period arithmetic refuses with ValueError, and
-    one stored claim of that kind takes the whole due desk down; the write doors refuse it instead,
-    with the same refusal a malformed key already gets."""
+    """``unit_of``'s answer at a write door: None also for a key of year outside 1900-9997.
+    Below the band the obligations register keys would not match the stored key and a read
+    would raise ValueError; above it the next period's due dates fall in year 10000, which
+    ``date`` refuses with ValueError, and one stored claim of that kind takes a whole duty
+    read down. The write doors refuse such a key instead, with the same refusal a malformed
+    key already gets."""
     unit = unit_of(period_key)
     if unit is None:
         return None
     year = int(period_key[:4]) if unit != "year" else int(period_key[2:])
-    return unit if year <= _MAX_WRITABLE_YEAR else None
+    return unit if _MIN_WRITABLE_YEAR <= year <= _MAX_WRITABLE_YEAR else None
 
 
 async def _year_end_of(conn: asyncpg.Connection, company_id: int) -> str | None:
