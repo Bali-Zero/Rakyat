@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
-from backend.app.routers.analytics import is_storable_json
+from backend.app.routers.analytics import is_storable_json, scrub_pii
 from backend.app.routers.lead_capture import _LeadRoute
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.lead_capture.attribution import claim_session
@@ -117,8 +117,15 @@ async def touch_session(
     # pre-serialized string dumped AGAIN and land as a jsonb string
     # scalar (funnel_sessions had 6674/3508 polluted rows, live-probe
     # 2026-07-16). Typing the param as text makes the server parse it.
-    state = {**req.step_state, "first_funnel": req.funnel.value}
-    first = state.pop("first_touch", None)
+    # Scrub PII from every client-supplied value (MYTHOS §6, parity with the twin
+    # event route) — except the first_touch tags, which the allow-list below
+    # validates; a campaign label like "2026-12-16-launch" matches the phone
+    # pattern and must survive verbatim. A client-supplied first_funnel is
+    # overwritten by the server's value a few lines below.
+    raw_first = req.step_state.get("first_touch")
+    rest = {k: v for k, v in req.step_state.items() if k != "first_touch"}
+    state = {**scrub_pii(rest), "first_funnel": req.funnel.value}
+    first = raw_first
     if isinstance(first, dict):
         tags = {
             key: value
@@ -131,7 +138,7 @@ async def touch_session(
         if tags:
             state["first_touch"] = tags
     step_state_json = json.dumps(state)
-    lead_profile_json = json.dumps(req.lead_profile)
+    lead_profile_json = json.dumps(scrub_pii(req.lead_profile))
     if (
         len(step_state_json.encode("utf-8")) > _MAX_FUNNEL_JSON_BYTES
         or len(lead_profile_json.encode("utf-8")) > _MAX_FUNNEL_JSON_BYTES
