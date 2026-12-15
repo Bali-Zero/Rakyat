@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 # fit every thread that can hold a connection at once: 40 (anyio's default threadpool,
 # which runs the plain `def` auth dependencies that call is_session_revoked_sync) + 1
 # (the event loop: rate limiter and health checks, one at a time) + 1 (the one-worker
-# staff-auth executor) = 42. Connections are opened lazily, on demand, so the ceiling
-# costs nothing while idle. Do not make the pool blocking.
+# staff-auth executor) = 42. Connections are opened on demand; after a burst the pool
+# keeps the ones it opened, at most 42 per process. Do not make the pool blocking.
 SYNC_POOL_MAX_CONNECTIONS = 42
 
 # TTL configuration by key prefix (seconds)

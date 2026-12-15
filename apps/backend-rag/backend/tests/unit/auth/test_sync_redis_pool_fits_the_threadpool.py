@@ -7,9 +7,8 @@ client. A pool smaller than that answers a VALID token with 503 under load.
 
 These tests use the REAL `RedisManager.initialize`, a REAL pool and a REAL FastAPI app
 driven through httpx's ASGITransport, against an in-process RESP stub (no real Redis).
-The stub parks the first EXISTS of every connection until PARKED_CONNECTIONS distinct
-connections have arrived (bounded by HOLD_TIMEOUT), so all 40 threadpool threads really
-hold a connection at the same moment.
+No clock decides the outcome: each thread that takes a connection keeps it until all
+40 threads have asked the pool for one, whether they got it or were refused.
 """
 
 from __future__ import annotations
@@ -32,25 +31,22 @@ from backend.core import redis_manager
 from backend.core.redis_manager import SYNC_POOL_MAX_CONNECTIONS, RedisManager
 
 REQUESTS = 40
-PARKED_CONNECTIONS = 40
-HOLD_TIMEOUT = 4.0  # under the client's 5 s socket timeout
 # holders other than the threadpool: the event loop and the staff-auth executor
 OTHER_HOLDERS = 2
 
 
 class _Stub:
     def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.exists_conns: set[int] = set()
-        self.released = threading.Event()
         stub = self
 
         class Handler(socketserver.StreamRequestHandler):
+            timeout = 10  # a connection left open cannot hang close()
+
             def handle(self) -> None:
                 stub.serve(self)
 
         class Server(socketserver.ThreadingTCPServer):
-            daemon_threads = True
+            daemon_threads = False  # server_close() joins the handler threads
             allow_reuse_address = True
             request_queue_size = 128  # 40 connections arrive at once
 
@@ -71,7 +67,6 @@ class _Stub:
         return parts
 
     def serve(self, handler) -> None:
-        conn_id = id(handler)
         while True:
             try:
                 cmd = self._read_command(handler.rfile)
@@ -81,12 +76,6 @@ class _Stub:
                 return
             name = cmd[0].upper()
             if name == b"EXISTS":
-                with self.lock:
-                    self.exists_conns.add(conn_id)
-                    if len(self.exists_conns) >= PARKED_CONNECTIONS:
-                        self.released.set()
-                self.released.wait(HOLD_TIMEOUT)
-                self.released.set()
                 reply = b":0\r\n"
             elif name == b"HELLO":
                 # redis-py defaults to RESP3: answer the handshake with a RESP3 map
@@ -125,10 +114,43 @@ def secret(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 @pytest.fixture
-def fresh_manager():
+async def fresh_manager(stub):
+    """A clean singleton, with both clients closed before the stub goes away."""
     RedisManager.reset()
     yield
+    await RedisManager.get_instance().close()
     RedisManager.reset()
+
+
+class _HeldPool:
+    """Wraps the real pool's get_connection: nobody gives back before all have asked."""
+
+    def __init__(self, pool, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.take = pool.get_connection
+        self.lock = threading.Lock()
+        self.all_asked = threading.Event()
+        self.asked = 0
+        self.held = 0
+        monkeypatch.setattr(pool, "get_connection", self.get_connection)
+
+    def get_connection(self, *args, **kwargs):
+        if self.all_asked.is_set():
+            return self.take(*args, **kwargs)
+        try:
+            connection = self.take(*args, **kwargs)
+        except Exception:
+            self._count(held=0)
+            raise
+        self._count(held=1)
+        assert self.all_asked.wait(timeout=60), "fewer than 40 threads asked for a connection"
+        return connection
+
+    def _count(self, *, held: int) -> None:
+        with self.lock:
+            self.asked += 1
+            self.held += held
+            if self.asked == REQUESTS:
+                self.all_asked.set()
 
 
 def _bearer(secret: str, n: int) -> dict[str, str]:
@@ -146,9 +168,13 @@ def _bearer(secret: str, n: int) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_forty_concurrent_valid_bearers_are_all_accepted(stub, secret, fresh_manager) -> None:
+async def test_forty_concurrent_valid_bearers_are_all_accepted(
+    stub, secret, fresh_manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
     RedisManager.get_instance().initialize(redis_url=stub.url)
-    assert RedisManager.get_instance().get_sync_client() is not None
+    client = RedisManager.get_instance().get_sync_client()
+    assert client is not None
+    pool = _HeldPool(client.connection_pool, monkeypatch)
 
     app = FastAPI()
 
@@ -162,11 +188,11 @@ async def test_forty_concurrent_valid_bearers_are_all_accepted(stub, secret, fre
             asyncio.gather(
                 *(client.get("/whoami", headers=_bearer(secret, i)) for i in range(REQUESTS))
             ),
-            timeout=30,
+            timeout=90,
         )
 
     assert [r.status_code for r in responses] == [200] * REQUESTS
-    assert len(stub.exists_conns) == REQUESTS
+    assert pool.held == REQUESTS  # all 40 held a connection at the same moment
 
 
 @pytest.mark.asyncio
