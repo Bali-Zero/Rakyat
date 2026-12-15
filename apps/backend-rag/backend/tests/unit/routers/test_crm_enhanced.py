@@ -1327,7 +1327,8 @@ class TestAutoOCRVisa:
 
         written = [call.args for call in mock_db_conn.execute.await_args_list]
         assert written, "the OCR sync must still run its UPDATE"
-        assert any("UPDATE clients" in str(args[0]) for args in written)
+        # No usable expiry, so no visa field of the card is touched, the type included.
+        assert not any("UPDATE clients" in str(args[0]) for args in written)
         assert not any("visa_expiry_date" in str(args[0]) for args in written)
         assert not any(
             isinstance(arg, date) and arg.year in (1, 9999) for args in written for arg in args[1:]

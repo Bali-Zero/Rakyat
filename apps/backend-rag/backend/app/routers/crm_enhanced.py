@@ -345,7 +345,9 @@ async def _auto_ocr_visa(
                 sync_params.append(expiry_date_parsed)
                 sync_idx += 1
 
-            if visa_type:
+            # The type only with the expiry printed beside it: alone it would sit on the card
+            # next to the expiry of another permit.
+            if visa_type and expiry_date_parsed:
                 sync_parts.append(f"current_visa_type = ${sync_idx}")
                 sync_params.append(visa_type[:50])
                 sync_idx += 1

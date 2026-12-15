@@ -445,5 +445,5 @@ def test_two_readings_must_agree_on_the_minimum():
 
 def test_accented_letters_glued_to_a_number_are_dropped_but_never_digits():
     assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027\u015a\u017a")) == parse_visa(ITAS)
-    for tail in ("\uff11", "\u0661", "7", "A", "\u0410"):
+    for tail in ("\uff11", "\u0661", "\u00b2", "\u00b2\u015a", "7", "A", "\u0410"):
         assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027" + tail)) is None
