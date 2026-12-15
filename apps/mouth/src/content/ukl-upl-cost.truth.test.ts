@@ -44,8 +44,16 @@ const costFigure = new RegExp(figure, "i");
 // row of the licence-cost table, which is not UKL-UPL.
 const sectoral =
   /Sectoral|Settoriale|Sectoriel|Sektoral|\u0421\u0435\u043a\u0442\u043e\u0440\u0430\u043b\u044c\u043d\u043e\u0435/;
+// Any other spelling: a line that names UKL-UPL and carries a sum of money,
+// once the AMDAL cost (50-200 million) is taken out of it.
+const amdalCost =
+  /(?:IDR\s+|Rp\.?\s*)?50\s?[-–]\s?200\s?(?:M\b|\p{L}*illion\p{L}*|juta|milioni|м\p{L}+)\+?/giu;
+const money =
+  /(?:IDR|Rp\.?|USD|US\$)\s?\d|\d\s?(?:millions?|juta|jt|mln|milioni|миллион\p{L}*|млн)(?!\p{L})|\d\s?M?\s?IDR/iu;
 const isGuilty = (line: string) =>
-  costFigure.test(line) && !sectoral.test(line);
+  line.includes("UKL-UPL")
+    ? costFigure.test(line) || money.test(line.replace(amdalCost, ""))
+    : costFigure.test(line) && !sectoral.test(line);
 
 const quote: Record<string, RegExp> = {
   "": /by quote,? according to the project/i,
@@ -79,6 +87,14 @@ describe("UKL-UPL cost detector", () => {
     "Prevedi IDR 15-25M e 6-8 settimane",
     "Pr\u00e9voyez IDR 15-25M et 6-8 semaines",
     "**UKL-UPL consultant:** IDR 10-30M depending on complexity",
+    "UKL-UPL: IDR 10M-30M",
+    "UKL-UPL costs 10 to 30 million",
+    "UKL-UPL: da IDR 10 a 30 milioni",
+    "UKL-UPL: IDR 10-30 jt",
+    "UKL-UPL: Rp 10.000.000-30.000.000",
+    "UKL-UPL costs about IDR 25 million, AMDAL IDR 50-200M",
+    "UKL-UPL: USD 600-1,800",
+    "| Sectoral UKL-UPL | Varies | IDR 20-50M |",
   ])("flags: %s", (line) => expect(isGuilty(line)).toBe(true));
 
   it.each([
@@ -89,6 +105,7 @@ describe("UKL-UPL cost detector", () => {
     "AMDAL typically costs IDR 50-200 million+ depending on complexity",
     "Medium businesses need UKL-UPL (1-2 months, cost by quote, according to the project).",
     "Budget 6-8 weeks for the UKL-UPL review",
+    "AMDAL (IDR 50-200M, 3-6 months), UKL-UPL (cost by quote, according to the project; 1-2 months)",
     '        Cost: "IDR 1-5M",',
     '        Cost: "IDR 100M-500M+",',
     "| 17xxx | Paper manufacturing | > 100 tons/month | 20-100 tons/month | < 20 tons/month |",
