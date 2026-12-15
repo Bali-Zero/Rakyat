@@ -660,38 +660,20 @@ async def _do_poll_drive_changes(
                     skipped += 1
                     continue
                 # Preserve visa rotation, but only after ownership and billing revalidation.
-                if subfolder_value == "Actual Visa":
-                    old_actual = await conn.fetchrow(
-                        """SELECT id FROM documents
-                           WHERE client_id = $1 AND subfolder = 'Actual Visa'
-                             AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
-                             AND family_member_id IS NULL
-                           ORDER BY created_at DESC LIMIT 1""",
-                        client_id,
-                    )
-                    if old_actual:
-                        await conn.execute(
-                            "UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW() WHERE id = $1",
-                            old_actual["id"],
-                        )
-                        logger.info(f"Drive poll: rotated doc {old_actual['id']} to Previous Visa")
-
-                doc_id = await conn.fetchval(
-                    """INSERT INTO documents (
-                        client_id, document_type, document_category, file_name, file_id,
-                        status, storage_type, ocr_status, subfolder, content_hash,
-                        client_visible
-                    ) VALUES ($1, $2, $3, $4, $5, 'active', 'google_drive', 'pending', $6, $7, $8)
-                    RETURNING id""",
-                    client_id,
-                    _infer_document_type(file_name, folder_name),
-                    doc_category,
-                    file_name,
-                    file_id,
-                    subfolder_value,
-                    content_hash,
-                    drive_default_client_visible(file_name),
+                doc_id = await _register_polled_document(
+                    conn,
+                    client_id=client_id,
+                    file_id=file_id,
+                    file_name=file_name,
+                    document_type=_infer_document_type(file_name, folder_name),
+                    doc_category=doc_category,
+                    subfolder_value=subfolder_value,
+                    content_hash=content_hash,
+                    client_visible=drive_default_client_visible(file_name),
                 )
+                if doc_id is None:
+                    skipped += 1
+                    continue
             await invalidate_crm_stats()  # F32
 
             # Touch client updated_at so CRM reflects new document
@@ -790,6 +772,60 @@ async def _do_poll_drive_changes(
                 logger.warning("Drive poll: failed to release lock connection", exc_info=True)
         if db_pool:
             await db_pool.close()
+
+
+async def _register_polled_document(
+    conn: Any,
+    *,
+    client_id: int,
+    file_id: str,
+    file_name: str,
+    document_type: str,
+    doc_category: str,
+    subfolder_value: str | None,
+    content_hash: str | None,
+    client_visible: bool,
+) -> int | None:
+    async with conn.transaction():
+        # same lock class and key text as register_archive_document, so the poll and the archive route cannot both insert one file
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(742021, hashtext($1))",
+            f"{client_id}:{file_id}",
+        )
+        if await conn.fetchval("SELECT id FROM documents WHERE file_id = $1", file_id):
+            return None
+        if subfolder_value == "Actual Visa":
+            old_actual = await conn.fetchrow(
+                """SELECT id FROM documents
+                           WHERE client_id = $1 AND subfolder = 'Actual Visa'
+                             AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
+                             AND family_member_id IS NULL
+                           ORDER BY created_at DESC LIMIT 1""",
+                client_id,
+            )
+            if old_actual:
+                await conn.execute(
+                    "UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW() WHERE id = $1",
+                    old_actual["id"],
+                )
+                logger.info(f"Drive poll: rotated doc {old_actual['id']} to Previous Visa")
+
+        return await conn.fetchval(
+            """INSERT INTO documents (
+                        client_id, document_type, document_category, file_name, file_id,
+                        status, storage_type, ocr_status, subfolder, content_hash,
+                        client_visible
+                    ) VALUES ($1, $2, $3, $4, $5, 'active', 'google_drive', 'pending', $6, $7, $8)
+                    RETURNING id""",
+            client_id,
+            document_type,
+            doc_category,
+            file_name,
+            file_id,
+            subfolder_value,
+            content_hash,
+            client_visible,
+        )
 
 
 def _infer_document_type(filename: str, folder_name: str) -> str:
