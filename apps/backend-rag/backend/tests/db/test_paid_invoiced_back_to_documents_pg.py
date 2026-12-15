@@ -46,6 +46,7 @@ from fastapi import HTTPException
 
 from backend.app.routers import crm_practices
 from backend.app.routers.crm_practices import PracticeUpdate
+from backend.services.crm import waiting_documents_service
 from backend.tests.db.test_invoice_company_production_shape_pg import (  # noqa: F401
     USER,
     client,
@@ -70,6 +71,20 @@ def invoice_automation_double(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     service.run_automatic_invoice = AsyncMock(return_value={"success": True})
     monkeypatch.setattr(crm_practices, "InvoiceAutomationService", lambda _pool: service)
     return service
+
+
+@pytest.fixture(autouse=True)
+def waiting_documents_double(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Doubles the document request that every step into Documents starts.
+
+    The real service posts to the production e-mail endpoint by default, so it must
+    never start from a test. The router imports the class inside the route, hence the
+    patch on its own module.
+    """
+    service = AsyncMock()
+    factory = MagicMock(return_value=service)
+    monkeypatch.setattr(waiting_documents_service, "WaitingDocumentsService", factory)
+    return factory
 
 
 async def roster(pool: asyncpg.Pool) -> None:
@@ -128,7 +143,9 @@ async def log_count(pool: asyncpg.Pool, practice_id: int) -> int:
 
 @pytest.mark.asyncio
 async def test_non_admin_step_back_is_refused_pg(
-    pool: asyncpg.Pool, invoice_automation_double: MagicMock
+    pool: asyncpg.Pool,
+    invoice_automation_double: MagicMock,
+    waiting_documents_double: MagicMock,
 ) -> None:
     practice = await settled_practice(pool, "paid", invoiced=True)
     before = await log_count(pool, practice)
@@ -141,11 +158,14 @@ async def test_non_admin_step_back_is_refused_pg(
     )
     assert await log_count(pool, practice) == before
     invoice_automation_double.run_automatic_invoice.assert_not_called()
+    waiting_documents_double.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_admin_step_back_is_allowed_pg(
-    pool: asyncpg.Pool, invoice_automation_double: MagicMock
+    pool: asyncpg.Pool,
+    invoice_automation_double: MagicMock,
+    waiting_documents_double: MagicMock,
 ) -> None:
     practice = await settled_practice(pool, "paid", invoiced=True)
     before = await log_count(pool, practice)
@@ -156,6 +176,8 @@ async def test_admin_step_back_is_allowed_pg(
     )
     assert await log_count(pool, practice) == before + 1
     invoice_automation_double.run_automatic_invoice.assert_not_called()
+    waiting_documents_double.assert_called_once()
+    waiting_documents_double.return_value.trigger_on_waiting_documents.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -209,7 +231,7 @@ async def test_undone_payment_steps_back_and_resends_pg(
 async def test_paid_without_invoice_gets_its_first_invoice_pg(
     pool: asyncpg.Pool, invoice_automation_double: MagicMock
 ) -> None:
-    """PROD: 1 practice is paid and never invoiced; its first invoice must go out."""
+    """A practice paid and never invoiced: its first invoice must go out."""
     practice = await settled_practice(pool, "paid", invoiced=False, status="waiting_documents")
     out = await move(pool, practice, "sending_invoice", OWNER)
     assert out["status"] == "sending_invoice"
@@ -222,7 +244,7 @@ async def test_paid_without_invoice_gets_its_first_invoice_pg(
 async def test_partial_is_not_paid_step_back_and_resend_pg(
     pool: asyncpg.Pool, invoice_automation_double: MagicMock
 ) -> None:
-    """PROD: 16 practices are partial; partial is NOT paid, both doors stay open."""
+    """Partial is NOT paid: both doors stay open."""
     practice = await settled_practice(pool, "partial", invoiced=True)
     out = await move(pool, practice, "waiting_documents", OWNER)
     assert out["status"] == "waiting_documents"

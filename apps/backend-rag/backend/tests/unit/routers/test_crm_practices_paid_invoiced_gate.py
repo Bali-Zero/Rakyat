@@ -303,6 +303,8 @@ def test_non_admin_cannot_step_paid_and_invoiced_back_to_documents(mock_db_pool,
     # the early old-row read is the only statement that ran: no UPDATE,
     # no status activity row
     assert mock_db_conn.fetchrow.call_count == 1
+    # the mocked row always carries payment_status: prove that the real read asks for it
+    assert "p.payment_status" in mock_db_conn.fetchrow.await_args_list[0].args[0]
     assert mock_db_conn.execute.await_args_list == []
     service.run_automatic_invoice.assert_not_called()
 
@@ -347,7 +349,7 @@ def test_corrections_before_payment_are_unchanged(mock_db_pool, mock_db_conn, pa
 
 def test_paid_without_invoice_steps_back_freely(mock_db_pool, mock_db_conn):
     """Paid but never invoiced: no money-invoice pair to protect, the owner
-    keeps the step back (PROD: 1 such practice)."""
+    keeps the step back."""
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
             _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
