@@ -1,12 +1,13 @@
-"""Deterministic label reading of a visa or stay permit page from Apple Vision rows.
+"""Deterministic label reading of a permit, a tax card (NPWP) or a NIB from Apple Vision rows.
 
 Input is `apple_vision_ocr.group_rows` text (one visual row per line). No model. A row is cut at
 its printed captions (English and Indonesian, the fields we never return included) and a value is
 the text between a caption and the next one, accepted only when the WHOLE segment has the shape of
 its field. Captions that touch with only spaces, "/" or ":" between them are one field when they
 translate each other, otherwise the row is ambiguous and the value goes to none of them. Two
-different values for one field leave that field None. Names are never returned: the name and
-guarantor captions only end the value before them. Nothing read here is ever logged.
+different values for one field leave that field None. The names on a permit are never returned:
+the name and guarantor captions only end the value before them. What may be the name on a tax card or
+a NIB is returned to be compared with the CRM card, never stored or shown. Nothing read here is ever logged.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date, timedelta
+from itertools import pairwise
 from typing import Any
 
 _MAX_TEXT = 20_000
@@ -334,3 +336,67 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     both = {k: v if second and second.get(k) == v else None for k, v in first.items()}
     ok = both["visa_number"] and (both["expiry_date"] or both["issue_date"])
     return both if ok else None
+
+
+# ---- Tax card (NPWP) and NIB ------------------------------------------------------------
+# Only the two documents themselves. A receipt, a tax return or a letter that quotes the same
+# number is not read: one of them can be the request to cancel it.
+_DOTTED = r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}\.[0-9]-[0-9]{3}\.[0-9]{3}"
+_TAX_OFFICE = re.compile(r"\b(?:KANTOR PELAYANAN PAJAK|KPP)\b", re.I)
+_CARD_NUMBER = re.compile(rf"((?:[0-9]{{4}} ){{3}}[0-9]{{4}}|{_DOTTED})(?: npwp\.?)?", re.I)
+_TAX_HEAD = re.compile(r"DIREKTORAT JENDERAL PAJAK", re.I)  # the older card, number captioned
+_OLD_NUMBER = re.compile(rf"NPWP ?: ?({_DOTTED})", re.I)
+_NIB_NUMBER = re.compile(r"NOMOR INDUK BERUSAHA(?: \(NIB\))? ?: ?([0-9]{13})", re.I)
+_NIB_NAME = re.compile(r"1 ?\. ?Nama Pelaku Usaha ?: ?(.+)", re.I)
+_NIB_NEXT = re.compile(r"2 ?\. ?(?:Nomor Pokok Wajib Pajak|Alamat Kantor)\b", re.I)
+
+
+def name_key(value: Any) -> tuple[str, ...]:
+    """The words of a name for an equality test: accents, case, order, punctuation and the legal
+    form do not count. Empty when nothing is left, and an empty key equals no name."""
+    folded = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    words = re.findall(r"[A-Z0-9]+", folded.upper().replace(".", " "))
+    return tuple(sorted(w for w in words if w not in {"PT", "CV"}))
+
+
+def parse_npwp(text: str) -> dict[str, Any] | None:
+    """The number as printed under the tax office, and what may be the name under it: the next
+    row, and the next two joined (a long name wraps, and nothing printed says where it ends)."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    hits = [
+        (i, m[1])
+        for i, (above, row) in enumerate(pairwise(rows), 1)
+        for head, number in ((_TAX_OFFICE, _CARD_NUMBER), (_TAX_HEAD, _OLD_NUMBER))
+        if head.search(above) and (m := number.fullmatch(row))
+    ]
+    if len(hits) != 1:
+        return None
+    i, number = hits[0]
+    under = rows[i + 1 : i + 3]
+    return {
+        "npwp_number": number,
+        "printed_names": [" ".join(under[:n]) for n in range(1, len(under) + 1)],
+    }
+
+
+def parse_nib(text: str) -> dict[str, Any] | None:
+    """The 13 digits of the title row and the name of field 1, when field 2 is right under it."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    numbers = [m[1] for r in rows if (m := _NIB_NUMBER.fullmatch(r))]
+    if len(numbers) != 1:
+        return None
+    names = [
+        m[1]
+        for r, under in pairwise(rows)
+        if (m := _NIB_NAME.fullmatch(r)) and _NIB_NEXT.match(under)
+    ]
+    return {"nib_number": numbers[0], "printed_names": names if len(names) == 1 else []}
+
+
+def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The number when two readings give the same one, with the names both of them read."""
+    number = next(k for k in first if k != "printed_names")
+    if not second or first[number] != second[number]:
+        return None
+    seen = {name_key(n) for n in second["printed_names"]} - {()}
+    return {**first, "printed_names": [n for n in first["printed_names"] if name_key(n) in seen]}

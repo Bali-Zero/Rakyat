@@ -1,4 +1,4 @@
-"""Fly-side client of the Pro Mac OCR service for a visa or stay permit page.
+"""Fly-side client of the Pro Mac OCR service for a permit, a tax card (NPWP) or a NIB.
 
 Uses the same PASSPORT_OCR_URL / PASSPORT_OCR_TOKEN as the passport scan. A value read from the
 page is never logged: only the kind and the exception type.
@@ -27,7 +27,7 @@ class ProOcrUnreadable(RuntimeError):
 
 
 async def read_document(kind: str, data: bytes, mime_type: str) -> dict[str, Any]:
-    """The fields of a page of this kind ("visa"); raises ProOcrUnreadable / ProOcrUnavailable."""
+    """The fields of a page of this kind ("visa", "npwp", "nib"); raises ProOcrUnreadable / ProOcrUnavailable."""
     url = os.environ.get("PASSPORT_OCR_URL", "")
     token = os.environ.get("PASSPORT_OCR_TOKEN", "")
     if not (url and token):

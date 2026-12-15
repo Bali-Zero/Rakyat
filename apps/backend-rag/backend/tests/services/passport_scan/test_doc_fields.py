@@ -447,3 +447,108 @@ def test_accented_letters_glued_to_a_number_are_dropped_but_never_digits():
     assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027\u015a\u017a")) == parse_visa(ITAS)
     for tail in ("\uff11", "\u0661", "\u00b2", "\u00b2\u015a", "7", "A", "\u0410"):
         assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027" + tail)) is None
+
+
+# ---- Tax card (NPWP) and NIB: the layouts in use, with invented values
+
+CARD_16 = """npwp KANTOR PELAYANAN PAJAK PRATAMA CONTOH UTARA www.pajak.go.id
+1000 0000 0000 1234 npwp.
+SYNTHETIC HOLDER
+JALAN CONTOH NO. 1 RT. 000 RW. 000, CONTOH,
+TANGGAL TERDAFTAR 07/12/2026"""
+CARD_15 = """KPP PRATAMA CONTOH UTARA
+00.000.000.1-234.000
+PT. SYNTHETIC LONG
+NAME
+NPWP16 : 0000 0000 0123 4000
+JALAN CONTOH NO. 1
+Tanggal Terdaftar 18/08/2023"""
+CARD_OLD = """KEMENTERIAN KEUANGAN REPUBLIK INDONESIA
+DIREKTORAT JENDERAL PAJAK
+NPWP : 00.000.000.1-234.000
+SYNTHETIC HOLDER
+NIK : X1234567
+KPP PRATAMA CONTOH"""
+NIB = """PEMERINTAH REPUBLIK INDONESIA
+PERIZINAN BERUSAHA BERBASIS RISIKO
+NOMOR INDUK BERUSAHA: 0000000001234
+menerbitkan Nomor Induk Berusaha (NIB) kepada:
+1. Nama Pelaku Usaha : PT SYNTHETIC NAME
+2. Alamat Kantor : JALAN CONTOH NO. 1"""
+
+
+def _keys(reading):
+    return {doc_fields.name_key(n) for n in reading["printed_names"]}
+
+
+@pytest.mark.parametrize(
+    ("text", "number", "name"),
+    [
+        (CARD_16, "1000 0000 0000 1234", "Synthetic Holder"),
+        (CARD_15, "00.000.000.1-234.000", "PT Synthetic Long Name"),
+        (CARD_OLD, "00.000.000.1-234.000", "Synthetic Holder"),
+    ],
+)
+def test_the_tax_cards_in_use(text, number, name):
+    reading = doc_fields.parse_npwp(text)
+    assert reading["npwp_number"] == number
+    assert doc_fields.name_key(name) in _keys(reading)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # a receipt, a letter that cancels the number, a tax return, a power of attorney
+        "Direktorat Jenderal Pajak\nNomor BPE : BPE-1/CT/KPP.1/2026\nNPWP : 1000000000001234\n"
+        "Nama Wajib Pajak : SYNTHETIC HOLDER",
+        "KANTOR PELAYANAN PAJAK PRATAMA CONTOH\nJALAN CONTOH\nNPWP/NIK : 1000000000001234\n"
+        "Nama : SYNTHETIC HOLDER\nJenis Permohonan/Surat : PENGHAPUSAN NPWP",
+        "SPT TAHUNAN\nA. IDENTITAS WAJIB PAJAK\n1. NPWP 1000000000001234\n2. NAMA SYNTHETIC HOLDER",
+        "1000 0000 0000 1234\nSYNTHETIC HOLDER",
+        CARD_16 + "\n" + CARD_15,  # two cards on one page
+        CARD_16.replace("1234", "123"),
+        CARD_16.replace("1234", "12\uff133"),
+        CARD_15.replace("-234", "234"),
+        "x" * 20_001,
+        "",
+    ],
+)
+def test_what_only_quotes_a_tax_number_is_not_a_card(text):
+    assert doc_fields.parse_npwp(text) is None
+
+
+def test_a_nib_gives_its_number_and_the_name_of_field_one():
+    for under in ("2. Alamat Kantor :", "2. Nomor Pokok Wajib Pajak :"):
+        reading = doc_fields.parse_nib(NIB.replace("2. Alamat Kantor :", under))
+        assert reading == {"nib_number": "0000000001234", "printed_names": ["PT SYNTHETIC NAME"]}
+    wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
+    assert wrapped == {"nib_number": "0000000001234", "printed_names": []}
+    for other in (
+        NIB.replace("NOMOR INDUK BERUSAHA:", "SERTIFIKAT STANDAR :"),
+        NIB.replace("0000000001234", "000000001234"),
+        NIB + "\nNOMOR INDUK BERUSAHA: 0000000009999",
+    ):
+        assert doc_fields.parse_nib(other) is None
+
+
+def test_a_tax_number_needs_two_readings_and_keeps_only_the_names_of_both():
+    for text, parse, digit in (
+        (CARD_16, doc_fields.parse_npwp, "1234"),
+        (NIB, doc_fields.parse_nib, "1234"),
+    ):
+        right = parse(text)
+        assert doc_fields.agree_named(right, parse(text)) == right
+        assert doc_fields.agree_named(right, None) is None
+        misread = parse(text.replace(digit, "1284"))
+        assert misread and doc_fields.agree_named(right, misread) is None
+        assert doc_fields.agree_named(misread, right) is None
+        other_name = parse(text.replace("SYNTHETIC", "SYNTHETlC X"))
+        assert doc_fields.agree_named(right, other_name)["printed_names"] == []
+
+
+def test_a_name_is_compared_by_its_words():
+    key = doc_fields.name_key
+    assert key("PT. Synthétic Name") == key("SYNTHETIC NAME PT") == key("name, synthetic")
+    assert key("PT Synthetic Name Two") != key("PT Synthetic Name")
+    assert key("PT.SYNTHETIC") == key("Synthetic")
+    assert key(None) == key("") == key("PT") == key("\u0418\u0432\u0430\u043d") == ()

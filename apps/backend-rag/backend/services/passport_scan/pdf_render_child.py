@@ -1,7 +1,7 @@
 """Render page 1 of a PDF (stdin) to PNG (stdout) in its own process.
 
-Argument: none (200 dpi), "fine" (300 dpi, refused when the page is a coarse scan) or "lines"
-(the text layer of page 1 as a JSON list of {"text", "x", "y", "w", "h"}, one per printed line,
+Arguments: none (200 dpi), "fine" and a number of pixels (300 dpi, refused when the page is a
+scan smaller than that on the long side) or "lines" (the text layer of page 1 as a JSON list of {"text", "x", "y", "w", "h"}, one per printed line,
 the shape of a Vision observation, instead of a picture).
 
 Run by pro_ocr under a wall-clock timeout and killed if it overruns: a hostile PDF
@@ -24,31 +24,34 @@ MAX_PAGE_PT = 20000
 MAX_RENDER_PX = 2600
 MAX_FINE_PX = 3900
 MAX_LINES = 2000
-MIN_SCAN_PX = 1200  # the same floor as MIN_PICTURE_PX in pro_ocr
 
 
-def _lines(page) -> list[dict]:
-    """Whole printed lines: the words of two stacked captions would interleave by position."""
+def _lines(page, pymupdf) -> list[dict]:
+    """Whole printed lines: the words of two stacked captions would interleave by position. The
+    boxes are turned as the page is shown (a tax card is a page rotated by 90 degrees)."""
     out = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
-            x0, y0, x1, y1 = line["bbox"]
+            box = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
             text = "".join(span["text"] for span in line["spans"])
-            out.append({"text": text, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
+            out.append({"text": text, "x": box.x0, "y": box.y0, "w": box.width, "h": box.height})
     return out[:MAX_LINES]
 
 
-def _coarse_scan(page) -> bool:
+def _coarse_scan(page, floor: int) -> bool:
+    """A page that is one picture and nothing else, under this many pixels on the long side."""
+    if page.get_text("words"):
+        return False  # printed text over a background picture
     half = abs(page.rect) / 2
     sides = [max(i["width"], i["height"]) for i in page.get_image_info() if _area(i["bbox"]) > half]
-    return bool(sides) and max(sides) < MIN_SCAN_PX
+    return bool(sides) and max(sides) < floor
 
 
 def _area(box) -> float:
     return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
-def main(mode: str = "") -> int:
+def main(mode: str = "", floor: str = "0") -> int:
     import pymupdf
 
     data = sys.stdin.buffer.read(MAX_INPUT + 1)
@@ -61,8 +64,8 @@ def main(mode: str = "") -> int:
             if longest <= 0 or longest > MAX_PAGE_PT:
                 return 3
             if mode == "lines":
-                out = json.dumps(_lines(page)).encode()
-            elif mode == "fine" and _coarse_scan(page):
+                out = json.dumps(_lines(page, pymupdf)).encode()
+            elif mode == "fine" and _coarse_scan(page, int(floor)):
                 return 3
             else:
                 dpi, cap = (300, MAX_FINE_PX) if mode == "fine" else (200, MAX_RENDER_PX)
@@ -76,4 +79,4 @@ def main(mode: str = "") -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:2]))
+    sys.exit(main(*sys.argv[1:3]))

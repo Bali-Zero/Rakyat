@@ -19,7 +19,7 @@ import pytest
 
 ROUTER = "backend.app.routers.crm_enhanced"
 NPWP = "00.000.000.0-000.000"
-_OCR = {"npwp_number": NPWP, "kpp_name": "KPP Synthetic", "confidence": 0.9}
+_OCR = {"npwp_number": NPWP, "printed_names": ["PT. SYNTHETIC", "PT. SYNTHETIC HOLDER"]}
 
 
 def _pool(conn: MagicMock) -> MagicMock:
@@ -34,8 +34,7 @@ async def _run(conn: MagicMock, doc_id: int | None = 5) -> dict[str, Any]:
 
     with (
         patch(f"{ROUTER}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value="{}")),
-        patch(f"{ROUTER}.extract_json_from_llm_response", return_value=dict(_OCR)),
+        patch(f"{ROUTER}.read_document", new=AsyncMock(return_value=dict(_OCR))),
     ):
         return await _auto_ocr_npwp(_pool(conn), 42, "synthetic-file", doc_id)
 
@@ -53,14 +52,15 @@ def _squash(sql: str) -> str:
 @pytest.mark.asyncio
 async def test_company_write_fills_only_an_empty_npwp_and_skips_family_documents() -> None:
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={"id": 10})
+    conn.fetchval = AsyncMock(return_value="Someone Else")
+    conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Synthetic"})
     conn.execute = AsyncMock(return_value="UPDATE 1")
 
     result = await _run(conn, doc_id=5)
 
     assert result["success"] is True
     sql, args = _write(conn, "companies")
-    assert "(npwp_company IS NULL OR npwp_company = '')" in _squash(sql)
+    assert "btrim(COALESCE(npwp_company, '')) = ''" in _squash(sql)
     assert "WHERE id = $3 AND family_member_id IS NOT NULL" in _squash(sql)
     assert args == (NPWP, 10, 5)
 
@@ -68,7 +68,8 @@ async def test_company_write_fills_only_an_empty_npwp_and_skips_family_documents
 @pytest.mark.asyncio
 async def test_client_write_skips_family_documents() -> None:
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value=None)
+    conn.fetchval = AsyncMock(return_value="Holder Synthetic")
+    conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Another"})
     conn.execute = AsyncMock(return_value="UPDATE 1")
 
     result = await _run(conn, doc_id=5)
@@ -89,7 +90,8 @@ async def test_an_npwp_held_by_another_company_is_skipped_and_not_logged(
         return "UPDATE 1"
 
     conn = MagicMock()
-    conn.fetchrow = AsyncMock(return_value={"id": 10})
+    conn.fetchval = AsyncMock(return_value="Someone Else")
+    conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Synthetic"})
     conn.execute = AsyncMock(side_effect=execute)
 
     with caplog.at_level(logging.DEBUG, logger=ROUTER):
