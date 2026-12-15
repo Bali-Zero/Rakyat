@@ -270,24 +270,110 @@ def test_the_business_routes_keep_their_questions(question, route_id):
     assert _route(question) == route_id
 
 
+def _second(question):
+    route = KG.second_route(question)
+    return route.route_id if route else None
+
+
+# The same visa and the same place: once the visa is asked, once the business. The words do not
+# tell them apart, so both texts go into the context.
+PAIRS = [
+    ("E33G digital nomad visa: can I work from a bar with my E33G?", "restaurant_foreigner", NOMAD),
+    ("I have an E33G digital nomad visa, can I open a bar?", "restaurant_foreigner", NOMAD),
+    ("Can I work remotely from a cafe in Canggu with an E33G?", "restaurant_foreigner", NOMAD),
+    ("As a remote worker on an E33G visa, can I rent a villa?", "villa_rental_business", NOMAD),
+    ("With an E33G can I open a cafe in Canggu?", "restaurant_foreigner", NOMAD),
+    ("With a spouse visa E31A can I work in a restaurant?", "restaurant_foreigner", FAMILY),
+    ("With a spouse visa E31A can I open a restaurant?", "restaurant_foreigner", FAMILY),
+    ("Ho un E33G da nomade digitale, posso lavorare da un bar?", "restaurant_foreigner", NOMAD),
+    ("Ho un E33G da nomade digitale, posso aprire un bar?", "restaurant_foreigner", NOMAD),
+    ("Punya visa pasangan E31A, boleh kerja di restoran?", "restaurant_foreigner", FAMILY),
+    ("Saya punya visa pasangan E31A, mau buka restoran", "restaurant_foreigner", FAMILY),
+    ("I have an E33E retirement visa, can I rent a villa?", "villa_rental_business", RETIREMENT),
+    ("I have an E33E retirement visa, can I buy land?", "buy_property_foreigner", RETIREMENT),
+    ("With a pre-investment visa can I open a bar?", "restaurant_foreigner", PRE_INVESTMENT),
+    ("I have a work permit for a restaurant, can I change job?", "restaurant_foreigner", WORK),
+]
+
+
+@pytest.mark.parametrize(("question", "business", "visa"), PAIRS)
+def test_a_visa_and_a_business_in_one_question_give_both_texts(question, business, visa):
+    assert {_route(question), _second(question)} == {business, visa}
+
+
+def test_the_business_comes_first_when_the_visa_is_one_already_held():
+    assert _route("open a bar with an E33G") == "restaurant_foreigner"
+    assert _second("open a bar with an E33G visa") == NOMAD
+    assert _route("Do I need a business visa to set up a PT PMA?") == BUSINESS
+    assert _second("Do I need a business visa to set up a PT PMA?") == "pt_pma_setup"
+
+
+def test_a_visa_not_yet_held_comes_first_unless_the_business_has_more_words():
+    question = "Do I need an investor KITAS to open a restaurant with a bar and a cafe?"
+    assert (_route(question), _second(question)) == ("restaurant_foreigner", INVESTOR)
+
+
 @pytest.mark.parametrize(
     ("question", "route_id"),
     [
-        ("Can I work remotely from a cafe in Canggu with an E33G?", NOMAD),
-        ("Can I work remotely from a villa with the E33G visa?", NOMAD),
-        ("With E33G can I work remotely as a software engineer?", NOMAD),
-        ("Ho un E33G come nomade digitale, posso lavorare da un bar?", NOMAD),
-        ("saya pemegang E33G, digital nomad, boleh tinggal di hotel?", NOMAD),
-        ("With a spouse visa E31A can I work in a restaurant?", FAMILY),
-        ("Punya visa pasangan E31A, boleh kerja di restoran?", FAMILY),
-        ("I have a retirement visa E33E, can I stay in a hotel?", RETIREMENT),
-        ("With a pre-investment visa D12 can I look at a villa?", PRE_INVESTMENT),
-        ("My tourist visa C1 expires, I am in a hotel in Kuta", TOURISM),
+        ("Berapa biaya visa turisnya?", TOURISM),
+        ("Apa syarat visa lansianya?", RETIREMENT),
+        ("Bagaimana cara buka restorannya?", "restaurant_foreigner"),
     ],
 )
-def test_the_visa_one_holds_keeps_its_question_when_it_is_named_twice(question, route_id):
-    """Its name and its code against one word of a business, which is only the place."""
+def test_the_indonesian_suffix_nya_does_not_hide_a_word(question, route_id):
     assert _route(question) == route_id
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the E33G digital nomad visa?",
+        "a cafe for digital nomads",  # no visa is spoken of
+        "I have an E33G, how do I extend it?",  # no business
+        "Can I open a restaurant with a B1 visa?",  # a code with no text of its own
+        "How do I open a restaurant?",
+        "What is the weather in Bali?",
+    ],
+)
+def test_every_other_question_gets_one_text_at_most(question):
+    assert _second(question) is None
+
+
+def test_the_context_carries_the_first_route_and_then_the_other():
+    kg = KG
+    question = "I have an E33G digital nomad visa, can I open a bar?"
+    bar, visa = kg.match_golden_route(question), kg.second_route(question)
+    text = kg.build_graph_summary([], [], [], bar, second_route=visa)
+    note = "The question also names this:"
+    assert (
+        text.index(f"[GOLDEN ROUTE: {bar.name}]")
+        < text.index(note)
+        < text.index(f"[GOLDEN ROUTE: {visa.name}]")
+    )
+    assert text.count("[GOLDEN ROUTE:") == 2
+    assert note not in kg.build_graph_summary([], [], [], bar)
+
+
+@pytest.mark.asyncio
+async def test_the_context_of_a_question_holds_both_texts(monkeypatch):
+    kg = KGEnhancedRetrieval(db_pool=object())
+    monkeypatch.setattr(kg, "extract_entities_from_query", lambda query: [])
+
+    async def no_chunks(ids):
+        return []
+
+    monkeypatch.setattr(kg, "get_source_chunks", no_chunks)
+    both = await kg.get_context_for_query("Can I work remotely from a cafe with an E33G?")
+    assert both.golden_route.route_id == "restaurant_foreigner"
+    assert both.graph_summary.count("[GOLDEN ROUTE:") == 2
+    one = await kg.get_context_for_query("How do I open a cafe?")
+    assert one.graph_summary.count("[GOLDEN ROUTE:") == 1
+
+
+@pytest.mark.parametrize("permit", ["work permits", "stay permits", "residence permits"])
+def test_the_plural_of_a_permit_is_a_visa_word(permit):
+    assert KG.names_a_visa(f"How do {permit} work?")
 
 
 def test_every_keyword_list_and_code_points_to_a_real_route():
