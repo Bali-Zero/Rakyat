@@ -234,6 +234,7 @@ E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
         (("C", ("bukti pelaporan kelahiran pada perwakilan republik indonesia", "jika orang asing lahir di luar wilayah")),),
     ),
     (
+        # Under 18 and unmarried: art. 47(1).
         "If you are under 18, unmarried and join a parent who holds a KITAS or KITAP: your birth certificate and your "
         "parents' marriage certificate",
         (("E", ("surat keterangan nikah atau buku nikah", "surat keterangan lahir")),),
@@ -255,7 +256,7 @@ E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
         (("H", ("akta kelahiran",)),),
     ),
     (
-        # Both birth certificates: art. 50A(2)(a) and (b); the page names the one of the brother or sister.
+        # Under 18 and unmarried: art. 50A(1). Both birth certificates: art. 50A(2)(a) and (b); the page names the one of the brother or sister.
         "If you are under 18, unmarried and join a brother or sister who holds a KITAS or KITAP: your birth certificate "
         "and theirs",
         (("J", ("akta kelahiran saudara kandung",)),),
