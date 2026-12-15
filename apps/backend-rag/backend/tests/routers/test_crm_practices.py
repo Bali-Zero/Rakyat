@@ -238,6 +238,75 @@ class TestUpdatePractice:
         assert response.json()["practice_type_code"] == "kitas_investor"
 
     @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("flag", "expected_visible", "expected_step"),
+        # NULL: the pre-existing timeline code reads a NULL row value as hidden;
+        # only the notification follows the portal predicate (NULL = visible).
+        [(False, False, False), (None, True, False), (True, True, True)],
+    )
+    def test_a_status_change_reaches_the_client_only_when_the_practice_is_visible(
+        self,
+        client: TestClient,
+        mock_db_pool,
+        flag,
+        expected_visible,
+        expected_step,
+    ) -> None:
+        """client_visible = false: no timeline step and no portal message at a
+        real status change; true keeps both; NULL (visible by the portal
+        predicate) keeps the portal message only, because the pre-existing
+        timeline code reads a NULL row value as hidden."""
+
+        _pool, conn = mock_db_pool
+        conn.fetchval.return_value = 1  # Visible practice target
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {
+                    "status": "inquiry",
+                    "client_id": 1,
+                    "client_visible": flag,
+                    "created_by": "test@balizero.com",
+                    "assigned_to": "test@balizero.com",
+                    "client_lead": "test@balizero.com",
+                },
+                {
+                    **_practice_row(status="waiting_documents"),
+                    "client_visible": flag,
+                    "client_name": "Alice Example",
+                    "client_email": "alice@example.com",
+                    "client_phone": "+628400022000",
+                    "client_lead": "test@balizero.com",
+                    "practice_type_name": "Investor KITAS",
+                    "practice_type_code": "kitas_investor",
+                    "practice_category": "visa",
+                    "required_documents": [],
+                },
+            ],
+        )
+        conn.execute = AsyncMock(return_value="OK")
+        notification_service = MagicMock()
+        notification_service.notify_practice_status_changed = MagicMock(return_value=None)
+
+        with (
+            patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True),
+            patch("backend.app.routers.crm_practices.validate_transition", return_value=None),
+            patch("backend.app.routers.crm_practices.invalidate_cache", AsyncMock()),
+            patch(
+                "backend.services.portal.portal_notification_service.PortalNotificationService",
+                return_value=notification_service,
+            ),
+            patch("backend.app.routers.crm_practices.spawn", MagicMock()),
+        ):
+            response = client.patch("/api/crm/practices/10", json={"status": "waiting_documents"})
+
+        assert response.status_code == 200
+        timeline_writes = [
+            c for c in conn.execute.await_args_list if "INSERT INTO timeline_events" in c.args[0]
+        ]
+        assert bool(timeline_writes) is expected_step
+        assert notification_service.notify_practice_status_changed.called is expected_visible
+
+    @pytest.mark.integration
     def test_update_practice_status_invalid_transition_returns_400(
         self,
         client: TestClient,

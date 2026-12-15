@@ -48,10 +48,10 @@ relatedArticles:
   - "overstay-penalties"
 tableOfContents: true
 seoTitle: "Exit & Re-Entry Permits Indonesia 2026 Guide"
-seoDescription: "Exit and re-entry permits for KITAS holders in Indonesia 2026. MERP vs single ERP, EPO rules, costs, and travel tips for foreign residents."
+seoDescription: "Exit and re-entry permits for KITAS holders in Indonesia 2026. The re-entry permit comes with the stay permit; EPO rules, costs, and travel tips for foreign residents."
 aiOptimization:
   primaryQuestion: "Do KITAS holders need exit re-entry permits to leave Indonesia?"
-  answerSnippet: "Yes. KITAS holders must have a valid re-entry permit (ERP or MERP) before leaving Indonesia. Without one, your KITAS is cancelled upon exit. The MERP price is quoted on request for unlimited exits over one year. EPO is for final departure only."
+  answerSnippet: "No separate permit to buy. KITAS and KITAP holders are granted a re-entry permit together with the stay permit, valid as long as the stay permit and for multiple trips. Come back before your stay permit expires. With a KITAP, also do not stay outside Indonesia for more than one year, because it can end (Law 6/2011 art. 62(1)(a)). EPO is for final departure only."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Imigrasi"
@@ -61,12 +61,12 @@ aiOptimization:
     - type: "Document"
       name: "Exit Permit Only (EPO)"
 faq:
-  - question: "What happens if I leave Indonesia without a re-entry permit?"
-    answer: "Your KITAS is automatically cancelled. You would need to apply for a new VITAS and go through the entire KITAS process again from scratch, including new fees. Always obtain ERP or MERP before traveling."
+  - question: "Do I need a separate re-entry permit before leaving Indonesia?"
+    answer: "No. KITAS and KITAP holders are granted a re-entry permit together with the stay permit, so there is nothing separate to obtain before each trip. A KITAS ends if you go home with no intention to return, or if you do not come back within the validity of the re-entry permit, which lasts as long as the KITAS. Come back before your stay permit expires. With a KITAP, also do not stay outside Indonesia for more than one year, because it can end (Law 6/2011 art. 62(1)(a))."
   - question: "How much does a Multiple Exit Re-Entry Permit cost?"
-    answer: "The MERP price is quoted on request for 1 year of unlimited exits. KITAS and KITAP holders are granted a re-entry permit valid for as long as their stay permit and for multiple trips (Law 6/2011 art. 64, as amended by Law 63/2024), so there is no separate single re-entry permit to buy."
-  - question: "Can I apply for re-entry permit at the airport?"
-    answer: "Emergency ERP may be available at major airport immigration offices, but it is not guaranteed. Always apply at your local immigration office before travel."
+    answer: "The MERP price is quoted on request. KITAS and KITAP holders are granted a re-entry permit valid for as long as their stay permit and for multiple trips (Law 6/2011 art. 64, as amended by Law 63/2024), so there is no separate single re-entry permit to buy."
+  - question: "Do I need to apply for a re-entry permit at the airport?"
+    answer: "No. The re-entry permit is granted with the KITAS or KITAP, so there is nothing to apply for at the airport. Before travelling, check that your stay permit is still valid and that you will be back before it expires. With a KITAP, also do not stay outside Indonesia for more than one year, because it can end (Law 6/2011 art. 62(1)(a))."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -85,13 +85,13 @@ import {
 
 # Exit & Re-Entry Permits Indonesia 2026: KITAS Holder Guide
 
-If you hold a KITAS and need to travel abroad, you'll need to understand exit and re-entry permit rules. Here's your guide.
+If you hold a KITAS and need to travel abroad, the re-entry permit comes with your stay permit. Here's your guide.
 
 ## Permit Types
 
 <ComparisonTable
   title="Exit/Re-Entry Permit Types"
-  description="Which one do you need?"
+  description="What each one is"
   items={[
     {
       name: "MERP",
@@ -100,19 +100,9 @@ If you hold a KITAS and need to travel abroad, you'll need to understand exit an
         Trips: "Unlimited",
         Duration: "Matches KITAS validity",
         Cost: "On request",
-        "Best for": "Regular travelers",
+        "Best for": "KITAS and KITAP holders",
       },
       highlight: true,
-    },
-    {
-      name: "SERP",
-      subtitle: "Single Exit Re-Entry",
-      values: {
-        Trips: "One trip",
-        Duration: "Set period",
-        Cost: "Granted with the KITAS/KITAP (Law 63/2024)",
-        "Best for": "One-time travel",
-      },
     },
     {
       name: "EPO",
@@ -133,7 +123,7 @@ If you hold a KITAS and need to travel abroad, you'll need to understand exit an
 
 ### What is MERP?
 
-<InfoCard variant="note" title="Most Common Choice">
+<InfoCard variant="note" title="Granted With Your Stay Permit">
 **MERP allows:**
 
 - Unlimited exits and entries
@@ -141,7 +131,7 @@ If you hold a KITAS and need to travel abroad, you'll need to understand exit an
 - No need to apply each trip
 - Most convenient for business travelers
 
-Most KITAS holders get MERP from the start.
+Every KITAS holder gets it together with the stay permit.
 
 </InfoCard>
 
@@ -151,85 +141,44 @@ Most KITAS holders get MERP from the start.
 | ------------- | ----------------------------- |
 | Validity      | Same as KITAS validity        |
 | Trips allowed | Unlimited                     |
-| Application   | Usually with KITAS processing |
+| Application   | Issued with the stay permit   |
 | Cost          | On request                    |
-| Processing    | 3-5 working days              |
 
-### Applying for MERP
+### Before you travel
 
 <Checklist
-  title="MERP Application"
-  description="What you need"
+  title="Before you travel"
+  description="What to check"
   persistKey="merp-checklist"
   items={[
     {
       id: "kitas",
-      label: "Valid KITAS",
-      description: "Current KITAS card/sticker",
+      label: "Valid KITAS or KITAP",
+      description: "The re-entry permit lasts as long as your stay permit",
       required: true,
       category: "documents",
     },
     {
       id: "passport",
       label: "Passport",
-      description: "Original + copy",
+      description: "Original, valid for the whole trip",
       required: true,
       category: "documents",
     },
     {
-      id: "form",
-      label: "Application form",
-      description: "Immigration form",
+      id: "return",
+      label: "Return date",
+      description: "Come back before your stay permit expires. KITAP: do not stay abroad for more than one year",
       required: true,
       category: "application",
-    },
-    {
-      id: "photo",
-      label: "Passport photo",
-      description: "Recent photo",
-      required: true,
-      category: "documents",
-    },
-    {
-      id: "fee",
-      label: "Payment",
-      description: "Government fee",
-      required: true,
-      category: "payment",
     },
   ]}
   categories={[
     { id: "documents", label: "Documents", color: "blue" },
-    { id: "application", label: "Application", color: "green" },
-    { id: "payment", label: "Payment", color: "amber" },
+    { id: "application", label: "Planning", color: "green" },
   ]}
   showProgress={true}
 />
-
----
-
-## SERP (Single Exit Re-Entry Permit)
-
-### When to Use
-
-| Use Case         | SERP Makes Sense     |
-| ---------------- | -------------------- |
-| One planned trip | Short KITAS validity |
-| Rare travel      | Don't travel often   |
-
-### SERP Limitations
-
-<InfoCard variant="warning" title="One Trip Only">
-**SERP allows only ONE exit and re-entry:**
-
-- Used up after one trip
-- Must apply again for next trip
-- Less convenient than MERP
-- Consider MERP if you might travel more
-
-If you're likely to travel multiple times, consider MERP.
-
-</InfoCard>
 
 ---
 
@@ -259,13 +208,14 @@ EPO effectively cancels your KITAS.
 
 ### EPO Process
 
-| Step | Action                       |
+| Step | Action |
 | ---- | ---------------------------- |
-| 1    | Submit KITAS for cancelation |
-| 2    | Apply for EPO                |
-| 3    | Pay fees                     |
-| 4    | Receive EPO                  |
-| 5    | Must depart within 7 days    |
+| 1    | You, your guarantor or the person in charge asks for the EPO through the immigration application, before the stay permit expires, with the passport and the KITAS or KITAP |
+| 2    | The immigration fee is paid |
+| 3    | The office sends the permit electronically within 3 working days of the payment |
+| 4    | You must leave Indonesia within 7 days of the date of issue |
+
+The steps are in Permenkumham 22/2023 art. 144. If your guarantor cannot apply, you apply alone and add a paper that depends on your permit: the end of the work contract for a worker; for an investor, that you no longer hold a position or shares, or that the company is no longer active; the divorce certificate for the spouse of an Indonesian citizen.
 
 ---
 
@@ -275,10 +225,10 @@ EPO effectively cancels your KITAS.
 
 | Check                | Action                   |
 | -------------------- | ------------------------ |
-| MERP validity        | Ensure still valid       |
+| Stay permit validity | Ensure still valid       |
 | KITAS validity       | Must cover travel period |
 | Passport validity    | 6+ months usually        |
-| Return within permit | Don't overstay abroad    |
+| Return before expiry | Don't overstay abroad    |
 
 ### At Immigration
 
@@ -293,8 +243,7 @@ EPO effectively cancels your KITAS.
 
 | Issue                   | Solution                    |
 | ----------------------- | --------------------------- |
-| No MERP                 | Apply before travel         |
-| Expired MERP            | Renew or get SERP           |
+| Stay permit expiring    | Come back before it expires |
 | Lost KITAS abroad       | Contact embassy immediately |
 | Overstayed KITAS abroad | Contact immigration/agent   |
 
@@ -314,7 +263,8 @@ EPO effectively cancels your KITAS.
 <InfoCard variant="note" title="KITAP Different">
 **KITAP holders:**
 
-- MERP usually included automatically
+- Re-entry permit granted with the KITAP, valid as long as the KITAP
+- Do not stay outside Indonesia for more than one year: the KITAP can end (Law 6/2011 art. 62(1)(a))
 - Longer validity (5 years)
 - Less administrative burden
 - Same travel freedom
@@ -331,7 +281,7 @@ KITAP is more convenient for frequent travelers.
 
 | Tip               | Why                     |
 | ----------------- | ----------------------- |
-| Get MERP early    | Don't wait until trip   |
+| Come back in time | Before the stay permit expires |
 | Keep copies       | Passport, KITAS, MERP   |
 | Track validity    | Set calendar reminders  |
 | Use agent         | For renewals            |
@@ -344,7 +294,7 @@ KITAP is more convenient for frequent travelers.
 | Lost passport abroad       | Indonesian embassy            |
 | KITAS expired while abroad | Contact sponsor/agent         |
 | Medical emergency          | Embassy assistance            |
-| Family emergency           | Can travel, sort permit later |
+| Family emergency           | Can travel: the re-entry permit comes with the stay permit |
 
 ---
 
@@ -353,9 +303,8 @@ KITAP is more convenient for frequent travelers.
 <InfoCard variant="note" title="Recent Updates">
 **Recent changes:**
 
-- Digital MERP increasingly common
-- Some integration with visa systems
-- Processing may be faster
+- The re-entry permit is granted together with the KITAS and the KITAP, and covers several trips
+- For the KITAP it is valid as long as the stay permit (the old 2-year limit is gone)
 - Always check current requirements
 
 Requirements can change - verify before travel.
@@ -372,7 +321,7 @@ Requirements can change - verify before travel.
   suggestedQuestions={[
     "Do I need MERP for every trip?",
     "What if my KITAS expires while abroad?",
-    "How long does MERP take to process?",
+    "Is my re-entry permit included in my KITAS?",
     "Can I cancel EPO and stay?",
   ]}
 />

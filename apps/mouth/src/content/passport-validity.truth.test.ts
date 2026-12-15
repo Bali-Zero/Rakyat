@@ -128,10 +128,6 @@ const anotherRule = new Map<string, string>([
     "immigration/indonesia-tightens-passport-rules-originals-required-at-interview",
     "passports of Indonesian directors, not a visa application",
   ],
-  [
-    "immigration/stm-exit-reentry-permit-guide",
-    "re-entry permit, not a visa application: declared residue",
-  ],
 ]);
 
 const baseName = (file: string) =>
