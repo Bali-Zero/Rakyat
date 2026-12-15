@@ -76,8 +76,11 @@ def _utc_now() -> str:
 
 
 _JSON = json.JSONDecoder()
-_SCRIPT_OPEN = re.compile(r"<script\b", re.IGNORECASE)
-_SCRIPT_CLOSE = re.compile(r"</script\b", re.IGNORECASE)
+# Tag names are matched in ASCII only, as HTML does: ``(?ai:...)`` scopes the flags to the
+# name, so U+017F, U+0131, U+0130 and U+212A are not "s", "i" or "k". What follows the name
+# keeps the Unicode ``\w`` of the original regex.
+_SCRIPT_OPEN = re.compile(r"<(?ai:script)(?!\w)")
+_SCRIPT_CLOSE = re.compile(r"</(?ai:script)(?!\w)")
 _FLIGHT_PUSH = "self.__next_f.push("
 #: A flight row that carries page markup starts with an HTML tag. CSS (``@font-face``,
 #: ``@layer``), module lists and JSON rows never do.
@@ -86,22 +89,26 @@ _ROW_ID = re.compile(rb"[0-9a-f]{1,8}:")
 _TEXT_ROW = re.compile(rb"T([0-9a-f]{1,10}),")
 
 
-def _flight_chunks(raw_html: str) -> list[str]:
+def _flight_chunks(raw_html: str) -> list[str | None]:
     """The string payloads of every ``self.__next_f.push([1,"..."])`` script, decoded as JSON.
 
-    A script is found by ``str.find`` (linear: a ``<script`` with no closer ends the search,
-    because no later one can have a closer either). A chunk that is not valid JSON, or not
-    ``[1, "<string>"]``, is skipped: the body it carried is then simply absent.
+    A push that cannot be read (invalid JSON, a ``[1, <not a string>]`` shape, or a script cut
+    before its closer) is a HOLE: ``None`` in the list. The rows around a hole are read apart
+    (see ``_flight_markup_rows``) and ``flight_unreadable`` counts the holes. Pushes of other
+    types (``[0]``, ``[2, ...]``) are readable and carry no page text: not holes.
     """
-    chunks: list[str] = []
+    chunks: list[str | None] = []
+    next_gt = _NextGt(raw_html)
     pos = 0
     while True:
         opener = _SCRIPT_OPEN.search(raw_html, pos)
         if opener is None:
             break
-        tag_end = raw_html.find(">", opener.end())
+        tag_end = next_gt(opener.end())
         closer = _SCRIPT_CLOSE.search(raw_html, tag_end + 1) if tag_end >= 0 else None
         if closer is None:
+            if tag_end >= 0 and raw_html.startswith(_FLIGHT_PUSH, tag_end + 1):
+                chunks.append(None)  # a push cut off before its closer
             break
         body = raw_html[tag_end + 1 : closer.start()].lstrip()
         pos = closer.end()
@@ -110,25 +117,50 @@ def _flight_chunks(raw_html: str) -> list[str]:
         try:
             value, _end = _JSON.raw_decode(body, len(_FLIGHT_PUSH))
         except (ValueError, RecursionError):
+            chunks.append(None)
             continue
-        if (
-            isinstance(value, list)
-            and len(value) == 2
-            and value[0] == 1
-            and isinstance(value[1], str)
-        ):
+        if not isinstance(value, list) or not value or value[0] != 1:
+            continue
+        if len(value) == 2 and isinstance(value[1], str):
             chunks.append(value[1])
+        else:
+            chunks.append(None)
     return chunks
 
 
-def _flight_markup_rows(chunks: list[str]) -> list[str]:
-    """The rows of the joined flight stream that carry page markup.
+def flight_unreadable(raw_html: str) -> int:
+    """How many flight pushes of the page could not be read (0 for a server-rendered page)."""
+    if _FLIGHT_PUSH not in raw_html:
+        return 0
+    try:
+        return _flight_chunks(raw_html).count(None)
+    except Exception:  # a page that breaks the reader is not proven whole
+        return 1
 
-    A row is ``<hex id>:<payload>`` ending at a newline, except a text row
+
+def _flight_markup_rows(chunks: list[str | None]) -> list[str]:
+    """The rows of the flight stream that carry page markup.
+
+    A hole (``None``) splits the stream into segments read apart: a row never takes bytes from
+    beyond a hole, and a text row the hole cut is dropped. Within a segment a row is
+    ``<hex id>:<payload>`` ending at a newline, except a text row
     ``<id>:T<hex byte length>,<payload>``, whose payload is exactly that many UTF-8 bytes and
-    may itself contain newlines (a row cut short is dropped). Anything that does not parse is skipped to the next newline.
+    may itself contain newlines. Anything that does not parse is skipped to the next newline.
+    A row lost whole inside a hole cannot be seen from here: ``read_one`` refuses a page with
+    any hole for that reason.
     """
-    data = "".join(chunks).encode("utf-8", errors="replace")
+    rows: list[str] = []
+    segment: list[str] = []
+    for chunk in [*chunks, None]:
+        if chunk is not None:
+            segment.append(chunk)
+            continue
+        rows.extend(_segment_rows("".join(segment).encode("utf-8", errors="replace")))
+        segment = []
+    return rows
+
+
+def _segment_rows(data: bytes) -> list[str]:
     rows: list[str] = []
     i, n = 0, len(data)
     while i < n:
@@ -143,7 +175,7 @@ def _flight_markup_rows(chunks: list[str]) -> list[str]:
         text_row = _TEXT_ROW.match(data, i)
         if text_row is not None:
             end = text_row.end() + int(text_row.group(1), 16)
-            if end > n:  # the stream was cut inside this row: half a body is not a body
+            if end > n:  # the segment ends inside this row: half a body is not a body
                 break
             payload = data[text_row.end() : end]
             i = end
@@ -158,21 +190,47 @@ def _flight_markup_rows(chunks: list[str]) -> list[str]:
     return rows
 
 
-_OPEN_BLOCK = re.compile(r"<(script|style|noscript)\b", re.IGNORECASE)
-_CLOSERS = {n: re.compile(f"</{n}>", re.IGNORECASE) for n in ("script", "style", "noscript")}
+_OPEN_BLOCK = re.compile(r"<((?ai:script|style|noscript))(?!\w)")
+_CLOSERS = {n: re.compile(f"</(?ai:{n})>") for n in ("script", "style", "noscript")}
+
+
+class _NextGt:
+    """``text.find(">", start)`` for non-decreasing ``start``, never rescanning.
+
+    The first ``>`` at or after an earlier ``start`` is also the first at or after any later
+    ``start`` that does not pass it (and none at all stays none), so a page of ``<script ``
+    repeated with one ``>`` at the end costs one scan, not one per opener.
+    """
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._at: int | None = None
+
+    def __call__(self, start: int) -> int:
+        if self._at is None or (self._at != -1 and self._at < start):
+            self._at = self._text.find(">", start)
+        return self._at
 
 
 def _strip_blocks(raw_html: str, *, drop_unclosed_script: bool = False) -> str:
     """``_SCRIPT_STYLE.sub(" ", raw_html)``, in linear time.
 
     The regex rescans to the end of the page from every opener that never closes, which a
-    page of unclosed ``<script`` turns into minutes. Same matches, same output: an opener
-    whose closer is missing is skipped, and so is every later opener of that name.
+    page of unclosed ``<script`` turns into minutes. An opener whose closer is missing is
+    skipped, and so is every later opener of that name; the ``>`` that ends an opener is
+    looked for once, not once per opener.
+
+    Equal to the old regex's output on every input except where a tag NAME is spelled with a
+    look-alike letter (U+017F, U+0131, U+0130, U+212A): the regex, being Unicode and
+    case-insensitive, read ``<\u017fcript>...</\u017fcript>`` as a script and dropped it; this
+    reads names in ASCII only, as HTML does, so such a "tag" is ordinary markup and its
+    content stays visible. Nothing else differs (fuzzed against the old regex).
 
     ``drop_unclosed_script`` (flight pages only) ends the text at a ``<script`` that never
     closes: a page cut inside a flight chunk must not leak that chunk's half as visible text.
     """
     out: list[str] = []
+    next_gt = _NextGt(raw_html)
     pos = copied = 0
     no_closer: set[str] = set()
     while True:
@@ -180,7 +238,7 @@ def _strip_blocks(raw_html: str, *, drop_unclosed_script: bool = False) -> str:
         if opener is None:
             break
         name = opener.group(1).lower()
-        tag_end = raw_html.find(">", opener.end())
+        tag_end = next_gt(opener.end())
         if tag_end < 0:
             break
         if name in no_closer:
@@ -292,27 +350,38 @@ def _squash(text: str) -> str:
     return " ".join(text.split()).lower()
 
 
-def body_markers(
-    record: dict[str, Any], override: tuple[str, ...] | None = None
-) -> tuple[str, ...]:
+def clean_markers(extra: tuple[str, ...] | list[str] | None) -> tuple[str, ...]:
+    """The caller's own markers, or ``()``; a blank one is refused (it matches any page)."""
+    if not extra:
+        return ()
+    for marker in extra:
+        if not isinstance(marker, str) or not marker.strip():
+            raise ValueError("a body marker must not be empty or blank: it would match any page")
+    return tuple(extra)
+
+
+def body_markers(record: dict[str, Any], extra: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """What a page must show beyond its menu for the read to count; ``()`` when unknown.
 
-    ``override`` is the caller's own marker for a page this module does not know.
+    The page's known markers (the pinned one, or the three visa headings) always apply. The
+    caller's ``extra`` markers ADD to them; they stand alone only for a page with no known
+    marker.
     """
-    if override:
-        return tuple(override)
+    added = clean_markers(extra)
     pinned = BODY_MARKER_BY_SOURCE_KEY.get(record["source_key"])
     if pinned:
-        return pinned
-    if _VISA_URL.match(record["canonical_url"]):
-        return VISA_BODY_HEADINGS
-    return ()
+        known = pinned
+    elif _VISA_URL.match(record["canonical_url"]):
+        known = VISA_BODY_HEADINGS
+    else:
+        known = ()
+    return (*known, *(m for m in added if m not in known))
 
 
 def body_check(text: str, markers: tuple[str, ...]) -> str | None:
     """None when the body is there, else the reason it is missing (never a key phrase matter)."""
     if not markers:
-        return "no body marker is known for this page: pass body_markers (--body-marker)"
+        return "no body marker is known for this page: pass extra_body_markers (--body-marker)"
     squashed = _squash(text)
     absent = [m for m in markers if _squash(m) not in squashed]
     if not absent:
@@ -372,8 +441,9 @@ def read_one(
     *,
     reader: str,
     text_dir: Path,
-    body_markers_override: tuple[str, ...] | None = None,
+    extra_body_markers: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
+    clean_markers(extra_body_markers)  # a blank marker is a caller bug: refuse before any fetch
     fetched_at = _utc_now()
     phrase = key_phrase(record)
     receipt: dict[str, Any] = {
@@ -389,14 +459,18 @@ def read_one(
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         receipt.update({"http_status": None, "error": f"{type(exc).__name__}: {exc}"})
         return receipt
-    text = visible_text(body.decode("utf-8", errors="replace"))
+    page = body.decode("utf-8", errors="replace")
+    text = visible_text(page)
+    holes = flight_unreadable(page)
     found_at = text.lower().find(phrase.lower())
     short_id = record["source_record_id"][:8]
     text_path = _new_text_path(text_dir, short_id, fetched_at)
     text_path.write_text(text + "\n", encoding="utf-8")
     redirected = final_url != record["canonical_url"]
-    markers = body_markers(record, body_markers_override)
+    markers = body_markers(record, extra_body_markers)
     body_missing = body_check(text, markers)
+    if holes:  # half a page cannot be proven whole, whatever its text says
+        body_missing = f"unreadable flight data: {holes} push(es) could not be read"
     receipt.update(
         {
             "http_status": status,
@@ -433,7 +507,8 @@ def main(argv: list[str] | None = None) -> int:
         "--body-marker",
         action="append",
         default=None,
-        help="text the page body must show (repeatable); needed for a page this tool has no marker for",
+        help="text the page body must also show (repeatable); added to the page's known markers, "
+        "and alone only for a page this tool has no marker for",
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--ids", help="comma-separated source_record_id prefixes")
@@ -442,6 +517,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", args.reader):
         sys.exit("--reader must be a short lowercase slug")
+    try:
+        clean_markers(args.body_marker)
+    except ValueError as exc:
+        sys.exit(f"--body-marker: {exc}")
     pack = json.loads(args.pack.read_text(encoding="utf-8"))
     records = select(portal_records(pack), None if args.all else args.ids.split(","))
 
@@ -456,7 +535,7 @@ def main(argv: list[str] | None = None) -> int:
                 record,
                 reader=args.reader,
                 text_dir=text_dir,
-                body_markers_override=tuple(args.body_marker) if args.body_marker else None,
+                extra_body_markers=tuple(args.body_marker) if args.body_marker else None,
             )
             receipts.write(json.dumps(receipt, ensure_ascii=False) + "\n")
             receipts.flush()

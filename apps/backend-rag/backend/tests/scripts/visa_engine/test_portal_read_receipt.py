@@ -264,6 +264,11 @@ def _read(
     return prr.read_one(record, reader="reader-x", text_dir=tmp_path, **kwargs)  # type: ignore[arg-type]
 
 
+MAIN_SSR_SHA = (
+    "fb73cbfe5b2ca8d52e9272b9f4ba73f18b6437e853b6a168d4145e2df52c9380"  # pragma: allowlist secret
+)
+
+
 class TestNextFlightText:
     def test_the_body_rows_of_the_flight_data_join_the_visible_text(self) -> None:
         text = prr.visible_text(_next_page("e29_menu_only.html", _body_row("e29_body_row.html")))
@@ -313,10 +318,7 @@ class TestNextFlightText:
     def test_innocence_a_server_rendered_page_keeps_its_text_and_hash(self) -> None:
         text = prr.visible_text(PAGE)
         assert text.startswith("WNA E31B Visa Keluarga")
-        assert (
-            prr.fingerprint(text)
-            == "fb73cbfe5b2ca8d52e9272b9f4ba73f18b6437e853b6a168d4145e2df52c9380"
-        )  # pragma: allowlist secret
+        assert prr.fingerprint(text) == MAIN_SSR_SHA
 
     def test_innocence_a_page_with_other_scripts_is_untouched_by_the_flight_reader(self) -> None:
         page = PAGE.replace(
@@ -471,7 +473,7 @@ class TestBodyCheck:
         }
         receipt = _read(monkeypatch, tmp_path, record, "<h1>E29</h1>")
         assert receipt["key_phrase_found"] is False
-        assert "pass body_markers" in str(receipt["body_missing"])
+        assert "pass extra_body_markers" in str(receipt["body_missing"])
 
     def test_innocence_a_caller_marker_opens_an_unknown_page(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -482,11 +484,11 @@ class TestBodyCheck:
             "canonical_url": "https://portal.example.test/x",
         }
         page = "<h1>E29</h1><p>the body</p>"
-        assert _read(monkeypatch, tmp_path, record, page, body_markers_override=("the body",))[
+        assert _read(monkeypatch, tmp_path, record, page, extra_body_markers=("the body",))[
             "key_phrase_found"
         ]
         assert not _read(
-            monkeypatch, tmp_path, record, "<h1>E29</h1>", body_markers_override=("the body",)
+            monkeypatch, tmp_path, record, "<h1>E29</h1>", extra_body_markers=("the body",)
         )["key_phrase_found"]
 
     def test_a_redirect_keeps_its_own_error_and_still_records_the_body_state(
@@ -573,3 +575,181 @@ class TestTheFourOtherPages:
         self,
     ) -> None:
         assert set(prr.BODY_MARKER_BY_SOURCE_KEY) == set(prr.KEY_PHRASE_BY_SOURCE_KEY)
+
+
+def _push_scripts(pieces: list[str]) -> str:
+    return "".join(f"<script>self.__next_f.push([1,{json.dumps(p)}])</script>" for p in pieces)
+
+
+class TestHolesInTheFlightData:
+    def _e29_in_800_char_pushes(self, break_index: int | None) -> str:
+        stream = "\n".join(
+            [
+                _text_row("2", CSS_ROW),
+                _body_row("e29_body_row.html"),
+                '27:[null,["$","$L3e",null,{}]]',
+            ]
+        )
+        pieces = [stream[i : i + 800] for i in range(0, len(stream) + 1, 800)]
+        scripts = _push_scripts(pieces)
+        if break_index is not None:
+            parts = scripts.split("</script>")
+            parts[break_index] = parts[break_index].replace("[1,", "[1;", 1)
+            scripts = "</script>".join(parts)
+        menu = (PAGES / "e29_menu_only.html").read_text(encoding="utf-8")
+        return menu.replace("</body>", scripts + "</body>")
+
+    def test_innocence_the_same_pushes_unbroken_pass(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        receipt = _read(monkeypatch, tmp_path, E29, self._e29_in_800_char_pushes(None))
+        assert receipt["key_phrase_found"] is True
+
+    @pytest.mark.parametrize("hole", [2, 4, 7])
+    def test_guilt_one_broken_push_in_the_body_is_never_a_whole_page(
+        self, hole: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = self._e29_in_800_char_pushes(hole)
+        text = prr.visible_text(page)
+        assert '"$"' not in text and "$L3e" not in text, "no JSON reaches the text"
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["key_phrase_found"] is False
+        assert "unreadable flight data" in str(receipt["body_missing"])
+        assert str(receipt["error"]).startswith("body missing")
+
+    def test_guilt_a_hole_outside_the_body_row_is_refused_too(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = self._e29_in_800_char_pushes(0)
+        assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is False
+
+    def test_guilt_a_push_cut_off_before_its_closer_is_a_hole(self) -> None:
+        page = (
+            "<p>menu</p>"
+            + _push_scripts(["1:<p>a</p>\n"])
+            + '<script>self.__next_f.push([1,"2:<p>b'
+        )
+        assert prr.flight_unreadable(page) == 1
+
+    def test_innocence_other_push_types_are_not_holes(self) -> None:
+        page = "<p>menu</p><script>self.__next_f.push([0])</script>" + _push_scripts(
+            ["1:<p>a</p>\n"]
+        )
+        assert prr.flight_unreadable(page) == 0
+        assert prr.flight_unreadable("<p>no flight</p>") == 0
+
+    def test_guilt_a_data_push_that_is_not_a_string_is_a_hole(self) -> None:
+        page = "<p>menu</p><script>self.__next_f.push([1,5])</script>"
+        assert prr.flight_unreadable(page) == 1
+
+    def test_a_look_alike_script_opener_is_not_a_flight_push(self) -> None:
+        page = (
+            "<p>m</p><script>self.__next_f.push([0])</script>"
+            "<\u017fcript>self.__next_f.push([1;</script>"
+        )
+        assert prr.flight_unreadable(page) == 0
+
+    def test_a_row_never_takes_bytes_from_beyond_a_hole(self) -> None:
+        rows = prr._flight_markup_rows(
+            ["3f:T20,<h2>Jenis visa</h2>", None, "<p>tail</p>\n41:<p>x</p>\n"]
+        )
+        assert rows == ["<p>x</p>"]
+        joined = prr._flight_markup_rows(
+            ["3f:T20,<h2>Jenis visa</h2>", "<p>tail</p>\n41:<p>x</p>\n"]
+        )
+        assert joined != rows, "without the hole the same bytes WOULD be one row"
+
+
+class TestCallerMarkersAdd:
+    @pytest.mark.parametrize("marker", ["Beranda", "E29"])
+    def test_guilt_a_caller_marker_does_not_replace_the_visa_headings(
+        self, marker: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        receipt = _read(
+            monkeypatch,
+            tmp_path,
+            E29,
+            _next_page("e29_menu_only.html"),
+            extra_body_markers=(marker,),
+        )
+        assert receipt["key_phrase_found"] is False
+        assert receipt["body_markers"] == [*HEADINGS, marker]
+
+    @pytest.mark.parametrize("marker", ["", " ", "\n\t"])
+    def test_guilt_a_blank_marker_is_refused_before_any_fetch(
+        self, marker: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_fetch(url: str) -> tuple[int, bytes, str]:
+            raise AssertionError("fetched")
+
+        monkeypatch.setattr(prr, "fetch", no_fetch)
+        with pytest.raises(ValueError, match="empty or blank"):
+            prr.read_one(E29, reader="r", text_dir=tmp_path, extra_body_markers=(marker,))
+
+    def test_guilt_main_refuses_a_blank_body_marker(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(json.dumps({"payload": {"source_records": [E29]}}), encoding="utf-8")
+        argv = [
+            "--pack",
+            str(pack_path),
+            "--out-dir",
+            str(tmp_path / "l"),
+            "--reader",
+            "r",
+            "--all",
+        ]
+        with pytest.raises(SystemExit, match="--body-marker"):
+            prr.main([*argv, "--body-marker", " "])
+
+    def test_innocence_an_added_marker_the_page_has_still_passes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _next_page("e29_menu_only.html", _body_row("e29_body_row.html"))
+        receipt = _read(monkeypatch, tmp_path, E29, page, extra_body_markers=("Penjamin",))
+        assert receipt["key_phrase_found"] is True
+
+    def test_a_pinned_page_keeps_its_marker_when_the_caller_adds_one(self) -> None:
+        record = {**VOA_LIST, "canonical_url": "https://x.test/y"}
+        assert prr.body_markers(record, ("Zzz",)) == ("Amerika Serikat", "Zzz")
+
+
+class TestAsciiTagNames:
+    @pytest.mark.parametrize(
+        ("name", "swap", "letter"),
+        [
+            ("script", "s", "\u017f"),
+            ("style", "s", "\u017f"),
+            ("noscript", "s", "\u017f"),
+            ("script", "i", "\u0131"),
+            ("script", "i", "\u0130"),
+            ("noscript", "i", "\u0131"),
+        ],
+    )
+    def test_guilt_look_alike_letters_raise_nothing_and_are_not_blocks(
+        self, name: str, swap: str, letter: str
+    ) -> None:
+        odd = name.replace(swap, letter, 1)
+        text = prr.visible_text(f"a<{odd}>b</{odd}>c <p>visible</p>")
+        assert "visible" in text
+        assert "b" in text.split(), "HTML does not read this as a script: its content stays"
+
+    def test_guilt_a_look_alike_closer_does_not_close_an_ascii_block(self) -> None:
+        assert prr.visible_text("a<script>b</\u017fcript>c</script>d") == "a d"
+
+    def test_innocence_ascii_names_in_any_case_are_still_blocks(self) -> None:
+        assert prr.visible_text("a<SCRIPT>b</Script>c<Style>d</STYLE>e") == "a c e"
+
+    def test_innocence_a_name_followed_by_a_unicode_letter_is_not_a_block(self) -> None:
+        assert "b" in prr.visible_text("a<script\u00e9>b</script\u00e9>c").split()
+
+
+class TestLinearScans:
+    @pytest.mark.parametrize("size", [1_000_000, 2_000_000, 5_000_000])
+    def test_script_openers_with_one_final_gt_are_linear(self, size: int) -> None:
+        page = "<script " * (size // 8) + ">"
+        started = time.monotonic()
+        prr.visible_text(page)
+        prr.visible_text("self.__next_f.push(" + page)
+        assert time.monotonic() - started < 3

@@ -70,7 +70,7 @@ def test_innocence_a_read_at_its_canonical_url_is_verified(
     )
 
     receipt = portal_receipt.read_one(
-        RECORD, reader="synthetic-reader", text_dir=tmp_path, body_markers_override=("E31B",)
+        RECORD, reader="synthetic-reader", text_dir=tmp_path, extra_body_markers=("E31B",)
     )
 
     assert receipt["key_phrase_found"] is True
