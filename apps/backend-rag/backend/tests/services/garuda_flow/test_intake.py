@@ -118,6 +118,33 @@ class TestPassportValidityDerivation:
         assert "PASSPORT_VALIDITY" not in ok.decline_codes
         assert "PASSPORT_VALIDITY" in short.decline_codes
 
+    @pytest.mark.parametrize(
+        ("passport_expiry", "declined"),
+        [
+            (date(2027, 6, 1), True),  # six months from the entry, not from the request
+            (date(2027, 6, 21), True),
+            (date(2027, 6, 22), False),
+        ],
+    )
+    def test_an_extension_counts_the_six_months_from_the_day_of_the_request(
+        self, passport_expiry: date, declined: bool
+    ) -> None:
+        verdict = build_verdict(
+            _extension(
+                entry_date=date(2026, 12, 1),
+                voa_expiry_date=date(2026, 12, 30),
+                passport_expiry_date=passport_expiry,
+            ),
+            today=date(2026, 12, 22),
+        )
+        assert verdict.decline_codes == (["PASSPORT_VALIDITY"] if declined else [])
+
+    def test_an_issuance_still_counts_the_six_months_from_the_entry(self) -> None:
+        # Counted from the request (22 December) this passport would pass.
+        request = _issuance(entry_date=date(2027, 1, 5), passport_expiry_date=date(2027, 7, 4))
+        verdict = build_verdict(request, today=date(2026, 12, 22))
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
+
     def test_an_entry_so_late_that_no_passport_can_reach_six_months_is_declined(self) -> None:
         entry = date(9999, 8, 1)  # six months later is year 10000: not representable
         req = _issuance(entry_date=entry, passport_expiry_date=date.max)
@@ -437,7 +464,7 @@ class TestIssuanceSubmissionWindowGate:
 
 
 class TestIssuanceUsabilityWindowGate:
-    """GARUDA B1 truth-sheet (line 41, verified 14 Jul 2026): an eVOA is
+    """GARUDA B1 truth-sheet (line 41, re-read 2026-12-15): an eVOA is
     usable for 90 days from issuance. The engine has no issuance_date input,
     so `today` is the anchor; this gate declines issuance requests whose
     arrival is strictly later than `today + EVOA_USABILITY_WINDOW_DAYS`.
