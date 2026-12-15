@@ -216,7 +216,7 @@ NIB berfungsi sebagai TDP (Pendirian Perusahaan), API (ID Importir), dan akses b
       tips: [
         "Alamat lengkap diperlukan",
         "Koordinat GPS",
-        "Sesuaikan dengan surat domisili",
+        "Sesuaikan dengan alamat di Anggaran Dasar",
       ],
     },
     {
@@ -340,8 +340,8 @@ Setelah memasukkan KBLI, OSS menentukan tingkat risiko:
     {
       id: "domicile",
       label: "Surat Domisili",
-      description: "Dari pemilik/pembangun gedung",
-      required: true,
+      description: "Hanya jika bank atau kantor memintanya (tidak wajib menurut hukum)",
+      required: false,
       category: "location",
     },
     {

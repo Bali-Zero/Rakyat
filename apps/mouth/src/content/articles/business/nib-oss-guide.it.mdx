@@ -216,7 +216,7 @@ Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso do
       tips: [
         "Indirizzo completo richiesto",
         "Coordinate GPS",
-        "Corrispondi alla lettera di domicilio",
+        "Corrispondi all'indirizzo nell'Atto Costitutivo",
       ],
     },
     {
@@ -340,8 +340,8 @@ Dopo aver inserito i codici KBLI, l'OSS determina il livello di rischio:
     {
       id: "domicile",
       label: "Lettera di Domicilio",
-      description: "Da proprietario/edificio",
-      required: true,
+      description: "Solo se una banca o un ufficio la richiede (non obbligatoria per legge)",
+      required: false,
       category: "location",
     },
     {
