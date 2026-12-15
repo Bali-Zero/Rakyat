@@ -413,7 +413,11 @@ async def get_company(
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get company details with associates (Drive file ids and tax record follow Q1)."""
+    """Get company details with associates and documents.
+
+    Only the tax record follows Q1; Drive file ids are visible to all staff
+    (owner question Q33 decides per-person file access).
+    """
     async with db.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM companies WHERE id = $1", company_id)
         if not row:
@@ -483,10 +487,11 @@ async def get_company(
                 "issue_date": d["issue_date"].isoformat() if d["issue_date"] else None,
                 "expiry_date": d["expiry_date"].isoformat() if d["expiry_date"] else None,
                 "status": d["status"],
-                "google_drive_file_id": d["google_drive_file_id"] if allowed_sensitive else None,
-                # The Drive URL is only read to compute has_file: it is not part
-                # of the detail response, so outside the dossier rule nothing
-                # Drive-specific leaks beyond the boolean.
+                "google_drive_file_id": d["google_drive_file_id"],
+                # Only the tax record follows Q1: Drive file ids stay visible to
+                # all staff (owner question Q33 decides per-person file access).
+                # The Drive URL is only read to compute has_file and is not
+                # part of the detail response.
                 "has_file": bool(
                     (d["google_drive_file_id"] or "").strip()
                     or (d["google_drive_file_url"] or "").strip()

@@ -1,11 +1,12 @@
-"""Q30 (be-crm-h55 F4): Drive file ids and the company tax record follow the Q1 dossier rule.
+"""Q30 (be-crm-h55 F4, narrowed 2026-12-15): only the company tax record follows Q1.
 
 Synthetic data only (@example.test). GET /api/crm/companies/{id} keeps returning the
-company, its associates and its document metadata to every team member, but
-``google_drive_file_id`` and ``tax_record`` go only to a CRM admin, an active
-tax-department member, or a pool peer assigned to a non-deleted client with an
-ACTIVE link to the company. Every document carries ``has_file`` for every caller.
-GET /api/crm/companies/{id}/tax answers 403 with a fixed detail outside that rule.
+company, its associates, its document metadata and ``google_drive_file_id`` to every
+team member (owner question Q33 decides per-person file access). Only ``tax_record``
+goes to a CRM admin, an active tax-department member, or a pool peer assigned to a
+non-deleted client with an ACTIVE link to the company. Every document carries
+``has_file`` for every caller. GET /api/crm/companies/{id}/tax answers 403 with a
+fixed detail outside that rule.
 """
 
 from __future__ import annotations
@@ -272,11 +273,7 @@ def _get_detail(user: dict[str, Any], conn: _FakeConn | None = None) -> tuple[di
 
 
 def _without_gated_fields(body: dict[str, Any]) -> dict[str, Any]:
-    rest = {k: v for k, v in body.items() if k != "tax_record"}
-    rest["documents"] = [
-        {k: v for k, v in doc.items() if k != "google_drive_file_id"} for doc in body["documents"]
-    ]
-    return rest
+    return {k: v for k, v in body.items() if k != "tax_record"}
 
 
 def _assert_full_access(body: dict[str, Any]) -> None:
@@ -334,13 +331,16 @@ def test_pool_peer_of_active_assignee_gets_drive_ids_and_tax_record(
     ],
     ids=["unrelated", "ended-link", "inactive-tax", "deleted-client-assignee"],
 )
-def test_callers_outside_q1_get_null_ids_null_tax_and_accurate_has_file(
+def test_callers_outside_q1_get_drive_ids_null_tax_and_accurate_has_file(
     user: dict[str, Any],
 ) -> None:
     insider, _ = _get_detail(ADMIN)
     outsider, conn = _get_detail(user)
 
-    assert [d["google_drive_file_id"] for d in outsider["documents"]] == [None, None]
+    assert [d["google_drive_file_id"] for d in outsider["documents"]] == [
+        "drive-synthetic-npwp-41",
+        None,
+    ]
     assert [d["has_file"] for d in outsider["documents"]] == [True, False]
     assert outsider["tax_record"] is None
     assert _without_gated_fields(outsider) == _without_gated_fields(insider)
@@ -359,10 +359,12 @@ def test_has_file_counts_a_document_known_by_its_drive_url(user: dict[str, Any])
     body, _ = _get_detail(user, conn)
 
     assert [d["has_file"] for d in body["documents"]] == [True, True, True, False]
-    expected_ids = (
-        ["drive-id-only-41", None, "", None] if user is ADMIN else [None, None, None, None]
-    )
-    assert [d["google_drive_file_id"] for d in body["documents"]] == expected_ids
+    assert [d["google_drive_file_id"] for d in body["documents"]] == [
+        "drive-id-only-41",
+        None,
+        "",
+        None,
+    ]
     assert all("google_drive_file_url" not in d for d in body["documents"])
 
 

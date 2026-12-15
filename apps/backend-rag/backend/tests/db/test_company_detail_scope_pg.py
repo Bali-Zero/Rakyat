@@ -1,8 +1,9 @@
-"""Q30 (be-crm-h55 F4) against a real Postgres: company detail and /tax follow the Q1 rule.
+"""Q30 (be-crm-h55 F4, narrowed 2026-12-15) against Postgres: only tax follows Q1.
 
 Synthetic data only (@example.test). Exercises the real scope SQL shared with
 ``evidence_dossier._COMPANY_SQL`` and the Pydantic serialization of
-``GET /api/crm/companies/{id}`` in a disposable schema.
+``GET /api/crm/companies/{id}`` in a disposable schema: Drive file ids stay visible
+to every staff caller, while ``tax_record`` and ``/{id}/tax`` follow the Q1 rule.
 
 Skips without a local disposable test database (TEST_DATABASE_URL), same gate as
 ``test_evidence_dossier_scope_pg.py``.
@@ -226,11 +227,7 @@ def _client_for(pool: asyncpg.Pool, user: dict) -> httpx.AsyncClient:
 
 
 def _without_gated_fields(body: dict) -> dict:
-    rest = {k: v for k, v in body.items() if k != "tax_record"}
-    rest["documents"] = [
-        {k: v for k, v in doc.items() if k != "google_drive_file_id"} for doc in body["documents"]
-    ]
-    return rest
+    return {k: v for k, v in body.items() if k != "tax_record"}
 
 
 @pytest.mark.asyncio
@@ -288,7 +285,7 @@ async def test_pg_pool_peer_of_active_assignee_gets_drive_ids_and_tax_record(
     ],
     ids=["unrelated", "ended-status", "ended-date", "inactive-tax", "deleted-client-assignee"],
 )
-async def test_pg_callers_outside_q1_get_null_ids_null_tax_and_accurate_has_file(
+async def test_pg_callers_outside_q1_get_drive_ids_null_tax_and_accurate_has_file(
     pool: asyncpg.Pool, company_id: int, caller: dict
 ) -> None:
     async with _client_for(pool, _ADMIN) as tc:
@@ -298,13 +295,59 @@ async def test_pg_callers_outside_q1_get_null_ids_null_tax_and_accurate_has_file
         tax_resp = await tc.get(f"/api/crm/companies/{company_id}/tax")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert [d["google_drive_file_id"] for d in body["documents"]] == [None, None]
+    by_type = {d["document_type"]: d for d in body["documents"]}
+    assert by_type["npwp"]["google_drive_file_id"] == "drive-pg-synthetic-42"
+    assert by_type["nib"]["google_drive_file_id"] is None
     assert {d["document_type"]: d["has_file"] for d in body["documents"]} == {
         "npwp": True,
         "nib": False,
     }
     assert body["tax_record"] is None
     assert _without_gated_fields(body) == _without_gated_fields(insider)
+    assert tax_resp.status_code == 403
+    assert tax_resp.json() == {"detail": "Not allowed to view this company's tax record"}
+
+
+@pytest.mark.asyncio
+async def test_pg_assignee_of_another_company_only_cannot_read_this_tax_record(
+    pool: asyncpg.Pool, company_id: int
+) -> None:
+    """The Q1 scope correlates the ACTIVE link to THIS company, not just any company."""
+    other_company_id = await pool.fetchval(
+        "INSERT INTO companies (company_name, company_type, status, nib, created_by)"
+        " VALUES ('PT PG OTHER SYNTHETIC', 'PT PMA', 'active', '9900000000044', 'owner@example.test')"
+        " RETURNING id"
+    )
+    await pool.execute(
+        "INSERT INTO tax_records (entity_type, entity_id, npwp, npwp_status)"
+        " VALUES ('company', $1, '00.000.000.0-000.044', 'active')",
+        other_company_id,
+    )
+    await pool.execute(
+        "INSERT INTO team_members (email, department, active, role)"
+        " VALUES ('other.company@example.test', 'operations', true, 'Consultant')"
+    )
+    other_client_id = await pool.fetchval(
+        "INSERT INTO clients (full_name, assigned_to)"
+        " VALUES ('Other Company Person', 'other.company@example.test') RETURNING id"
+    )
+    await pool.execute(
+        "INSERT INTO client_company_links (client_id, company_id, role, is_primary, status)"
+        " VALUES ($1, $2, 'Director', true, 'active')",
+        other_client_id,
+        other_company_id,
+    )
+
+    caller = {"email": "other.company@example.test", "role": "Consultant"}
+    async with _client_for(pool, caller) as tc:
+        own_resp = await tc.get(f"/api/crm/companies/{other_company_id}")
+        resp = await tc.get(f"/api/crm/companies/{company_id}")
+        tax_resp = await tc.get(f"/api/crm/companies/{company_id}/tax")
+
+    assert own_resp.status_code == 200, own_resp.text
+    assert own_resp.json()["tax_record"]["npwp"] == "00.000.000.0-000.044"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["tax_record"] is None
     assert tax_resp.status_code == 403
     assert tax_resp.json() == {"detail": "Not allowed to view this company's tax record"}
 
@@ -318,13 +361,9 @@ _URL_MATRIX = [
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "caller,insider",
-    [(_ADMIN, True), (_OUTSIDER, False)],
-    ids=["insider", "outsider"],
-)
+@pytest.mark.parametrize("caller", [_ADMIN, _OUTSIDER], ids=["insider", "outsider"])
 async def test_pg_has_file_counts_a_document_known_by_its_drive_url(
-    pool: asyncpg.Pool, caller: dict, insider: bool
+    pool: asyncpg.Pool, caller: dict
 ) -> None:
     cid = await pool.fetchval(
         "INSERT INTO companies (company_name, company_type, status, nib, created_by)"
@@ -349,6 +388,10 @@ async def test_pg_has_file_counts_a_document_known_by_its_drive_url(
     body = resp.json()
     by_type = {d["document_type"]: d for d in body["documents"]}
     assert [by_type[t]["has_file"] for t, _, _ in _URL_MATRIX] == [True, True, True, False]
-    expected_ids = ["drive-pg-url-1", None, "", None] if insider else [None, None, None, None]
-    assert [by_type[t]["google_drive_file_id"] for t, _, _ in _URL_MATRIX] == expected_ids
+    assert [by_type[t]["google_drive_file_id"] for t, _, _ in _URL_MATRIX] == [
+        "drive-pg-url-1",
+        None,
+        "",
+        None,
+    ]
     assert all("google_drive_file_url" not in d for d in body["documents"])
