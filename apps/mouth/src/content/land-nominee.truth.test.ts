@@ -9,6 +9,11 @@ type DetectorCase = {
   guilty: Sample[];
   innocent: Sample[];
 };
+type NomineeClaimDetector = {
+  claim: (text: string) => boolean;
+  guilty: Sample[];
+  innocent: Sample[];
+};
 
 // Sources of record: UUPA (UU 5/1960) arts. 21(1) and 26(2), and
 // Investment Law (UU 25/2007) art. 33. Hak Milik is reserved to Indonesian
@@ -232,6 +237,208 @@ const reviewedDetectors: DetectorCase[] = [
     ],
   },
 ];
+
+const courtPractice: RegExp[] = [
+  /\b(?:courts?|courtroom|judges?)\b[^.\n]{0,60}?\b(?:(?:consistently|repeatedly|routinely|usually|typically|almost universally|generally|may|can|will) (?:not )?(?:rule|ruled|hold|held|uphold|upheld|find|found|declare|declared|refuse|refused|reject|rejected|enforce|protect|void)|(?:have|has) (?:\w+ )?(?:ruled|held|upheld|found|declared|refused|rejected)(?! on\b)|(?:rules|ruled|declares|declared|refuses|refuse|refused) (?:it|that|the|these|those|to|nominee))\b|\b(?:unenforceable|enforced|defended|struck down)\b[^.\n]{0,8}\b(?:in|by|before) (?:\w+ ){0,2}courts?\b|\bcourtroom\b[^.\n]{0,20}worth almost nothing|no recourse available through the formal legal system|\bcase law\b[^.\n]{0,40}\b(?:is clear|is settled|confirms?|shows?|holds?|treats?)\b/iu,
+  /(?:pengadilan|hakim)(?: indonesia)?(?: telah)? (?:secara konsisten|berulang kali|hampir secara universal|hampir selalu|mungkin tidak|tidak akan|biasanya|dapat|telah|menolak|menyatakan(?:nya)?|memutuskan)(?: telah)?(?: (?:menyatakan(?:nya)?|memutuskan|menolak|menegakkan|melindungi)| perjanjian| struktur| pengaturan| bahwa|(?= batal))|(?:tidak dapat|tak dapat) (?:ditegakkan|dipaksakan|dilaksanakan|diberlakukan|dibela secara hukum) di pengadilan|pengadilan indonesia, nilainya hampir nol|tanpa (?:jalan keluar|upaya hukum)[^.\n]{0,60}sistem hukum formal/iu,
+  /(?:\btribunal[ei]|\bgiudic[ei])(?: indonesian[oi])? (?:(?:li |lo |le |la )?(?:hanno|ha) (?:costantemente |ripetutamente )?(?:dichiarat|ritenut|stabilit\p{L}* che|annullat|respint)|rifiutano|rifiuta|respinge|respingono|(?:lo |la |li )?dichiara|non applicheranno|potrebbero non|possono dichiarar)|\b(?:non eseguibil[ei]|inapplicabil[ei]|non (?:può|possono) essere (?:legalmente )?dife[ios]\p{L}*)\b[^.\n]{0,12}\b(?:in|nei|dai|davanti ai?) tribunal[ei]|in un tribunale indonesiano, vale quasi nulla|senza alcun rimedio disponibile[^.\n]{0,60}sistema giuridico formale/iu,
+  /\b(?:tribuna(?:l|ux)|juges?|cours?)(?: indonésien(?:ne)?s?)? (?:(?:le |la |les |l['’])?(?:ont|a) (?:systématiquement |toujours )?(?:déclaré|jugé|statué que|considéré|annulé|rejeté)|refuse(?:nt)?|(?:le |la |les )?déclare|n['’]exécuter|peuvent (?:ne pas|le déclarer))|(?:inexécutables?|non exécutoires?|pas (?:opposables?|exécutoires?)|ne peuvent pas être défendus légalement)[^.\n]{0,4} devant (?:les?|un)\s*(?:tribuna(?:l|ux)|juges?|$)|dans une cour indonésienne,[^.\n]{0,40} vaut presque rien|sans recours disponible[^.\n]{0,60}système juridique formel/iu,
+  /суды?(?: (?:индонезии|последовательно|неоднократно|почти всегда|обычно))* (?:признава|призна(?:ю|[её])т|постанов|отказыва|не исполня|могут не (?:призна|защи|исполн|примен|поддерж)|могут признать)|(?:не подлеж[аи]т исполнению|не может быть юридически защищена)(?: в)?(?: индонезийск\p{L}+)? суд(?:ах|е)|в индонезийском суде она практически ничего не стоит|без возможности обратиться к формальной правовой системе/iu,
+];
+
+const increasedEnforcement: RegExp[] = [
+  /\b(?:increas\p{L}*|grow\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*)[^.\n]{0,50}\b(?:scrutin\p{L}*|enforcement)|\b(?:enforcement|scrutin\p{L}*)[^.\n]{0,50}\b(?:increas\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*|rising)|with more scrutiny/iu,
+  /(?:meningkat\p{L}*|peningkatan|semakin|memperketat|pengetatan)[^.\n]{0,40}(?:pengawasan|penegakan|diperiksa|ditargetkan)|(?:penegakan|pengawasan)[^.\n]{0,50}(?:meningkat|diperketat)/iu,
+  /(?:intensificat\p{L}*|rafforz\p{L}*|aumentat\p{L}*|maggior\p{L}*|sempre (?:più|maggior\p{L}*))[^.\n]{0,40}(?:controll\p{L}*|scrut\p{L}*|applicazion\p{L}*)|controll\p{L}* sempre maggior\p{L}*|applicazione[^.\n]{0,70}aumentat\p{L}*/iu,
+  /(?:surveillance|contrôles?|application|exécution)[^.\n]{0,60}(?:accrue?s?|croissante?s?|renforc\p{L}*|augmenté|intensifi\p{L}*)|(?:intensifi\p{L}*|resserré|renforc\p{L}*)[^.\n]{0,30}(?:contrôles?|application|exécution)/iu,
+  /(?:ужесточ\p{L}*|усил\p{L}*|раст\p{L}*)[^.\n]{0,40}(?:контрол\p{L}*|правоприменен\p{L}*|вниман\p{L}*|принудительн\p{L}*|применение законов)|правоприменен\p{L}*[^.\n]{0,50}усил\p{L}*/iu,
+];
+
+const nomineeMention =
+  /\bnominees?\b|prestanome|\bnomini\b|accord\p{L}* fiduciari\p{L}*|intestazione fiduciaria|nominativ[oi]\b|tramite nomina\b|prête-nom|arrangement de mandataire|structures? de nomination|(?:pengaturan|hubungan|struktur|sebagai) penjamin(?:an)?|penama(?:an)?\b|struktur penunjukan|номинал\p{L}*/iu;
+const hasCourtPractice = (text: string) =>
+  courtPractice.some((rule) => rule.test(text));
+const hasIncreasedEnforcement = (text: string) =>
+  increasedEnforcement.some((rule) => rule.test(text));
+const isForbiddenCourtPractice = (text: string) =>
+  nomineeMention.test(text) && hasCourtPractice(text);
+const isForbiddenIncreasedEnforcement = (text: string) =>
+  nomineeMention.test(text) && hasIncreasedEnforcement(text);
+const isForbiddenNomineeClaim = (text: string) =>
+  isForbiddenCourtPractice(text) || isForbiddenIncreasedEnforcement(text);
+
+const nomineeClaimDetectors: NomineeClaimDetector[] = [
+  {
+    claim: isForbiddenCourtPractice,
+    guilty: [
+      {
+        locale: "en",
+        text: "Nominee agreements: courts have consistently ruled them unenforceable.",
+      },
+      {
+        locale: "id",
+        text: "Perjanjian nominee: pengadilan secara konsisten menyatakannya tidak dapat dilaksanakan.",
+      },
+      {
+        locale: "it",
+        text: "Accordi con prestanome: i tribunali li hanno costantemente dichiarati inapplicabili.",
+      },
+      {
+        locale: "fr",
+        text: "Accords de prête-nom : les tribunaux les ont systématiquement déclarés inexécutables.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальные соглашения: суды последовательно признавали их неисполнимыми.",
+      },
+      {
+        locale: "fr",
+        text: "Le tribunal déclare l’accord de prête-nom inexécutable.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальное соглашение не подлежит исполнению в суде.",
+      },
+      {
+        locale: "en",
+        text: "Nominee case law is clear: the foreigner loses.",
+      },
+      {
+        locale: "fr",
+        text: "Dans une cour indonésienne, le prête-nom ne vaut presque rien.",
+      },
+      {
+        locale: "fr",
+        text: "L’accord de prête-nom n’est pas opposable devant le tribunal.",
+      },
+      {
+        locale: "en",
+        text: "The courts have ruled that the nominee deed is void.",
+      },
+      {
+        locale: "it",
+        text: "I tribunali hanno stabilito che l’accordo con prestanome è nullo.",
+      },
+      {
+        locale: "ru",
+        text: "Суды признают номинальные соглашения недействительными.",
+      },
+      {
+        locale: "ru",
+        text: "Суд признает номинальное соглашение недействительным.",
+      },
+      {
+        locale: "ru",
+        text: "Суды могут не признать номинальное соглашение.",
+      },
+    ],
+    innocent: [
+      {
+        locale: "en",
+        text: "Nominee land arrangements are prohibited and void by law; the land falls to the State.",
+      },
+      {
+        locale: "id",
+        text: "Pengaturan nominee atas tanah dilarang dan batal karena hukum; tanahnya jatuh kepada Negara.",
+      },
+      {
+        locale: "it",
+        text: "Gli accordi con prestanome sui terreni sono vietati e nulli di diritto; il terreno passa allo Stato.",
+      },
+      {
+        locale: "fr",
+        text: "Les accords de prête-nom fonciers sont interdits et nuls de plein droit ; le terrain revient à l’État.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальные соглашения в отношении земли запрещены и ничтожны в силу закона; земля переходит государству.",
+      },
+      {
+        locale: "en",
+        text: "A nominee dispute is filed at the civil court and typically takes 6 to 24 months.",
+      },
+      {
+        locale: "id",
+        text: "Penjamin KITAS harus melapor; jika pengadilan memutuskan perceraian, KITAS berakhir.",
+      },
+      {
+        locale: "it",
+        text: "Gli accordi con prestanome sono nulli di diritto; per una lite si va in tribunale.",
+      },
+      {
+        locale: "fr",
+        text: "L’accord de prête-nom est nul de plein droit ; un litige se porte devant le tribunal.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальное соглашение ничтожно в силу закона; спор подают в суд.",
+      },
+      {
+        locale: "en",
+        text: "We found no published decision showing that courts have ruled on this nominee clause.",
+      },
+      {
+        locale: "it",
+        text: "Gli accordi nominee sono nulli di diritto; nessuna fonte mostra che i tribunali hanno stabilito una prassi.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальный директор отвечает за отчётность; суды могут не принять документы без перевода.",
+      },
+    ],
+  },
+  {
+    claim: isForbiddenIncreasedEnforcement,
+    guilty: [
+      {
+        locale: "en",
+        text: "For nominee arrangements, enforcement against the foreign party has increased since 2021.",
+      },
+      {
+        locale: "id",
+        text: "Untuk pengaturan nominee, penegakan terhadap pihak asing telah meningkat sejak 2021.",
+      },
+      {
+        locale: "it",
+        text: "Per gli accordi con prestanome, l'applicazione delle norme nei confronti della parte straniera è aumentata dal 2021.",
+      },
+      {
+        locale: "fr",
+        text: "Pour les accords de prête-nom, l’application des règles à l’encontre de la partie étrangère a augmenté depuis 2021.",
+      },
+      {
+        locale: "ru",
+        text: "Для номинальных соглашений правоприменение в отношении иностранной стороны усилилось с 2021 года.",
+      },
+    ],
+    innocent: [
+      {
+        locale: "en",
+        text: "A foreigner behind a nominee arrangement risks losing the land.",
+      },
+      {
+        locale: "id",
+        text: "Orang asing di balik pengaturan nominee berisiko kehilangan tanahnya.",
+      },
+      {
+        locale: "it",
+        text: "Lo straniero dietro un accordo con prestanome rischia di perdere il terreno.",
+      },
+      {
+        locale: "fr",
+        text: "L’étranger derrière un accord de prête-nom risque de perdre le terrain.",
+      },
+      {
+        locale: "ru",
+        text: "Иностранец, стоящий за номинальным соглашением, рискует потерять землю.",
+      },
+    ],
+  },
+];
+const nomineeClaimExceptionFamilies = new Set([
+  "business/bali-property-nominee-risks-unverified-85-percent-claim.mdx",
+  "business_regulations/pt-pma-vs-nominee-the-math-of-the-bet.mdx",
+]);
 
 const wrongClaims = [
   /nominee[^.\n]{0,140}not (?:explicitly|expressly|strictly) (?:prohibited|banned|forbidden)/iu,
@@ -648,6 +855,131 @@ const files = (
 const targetNames = new Set(targets.map(([name]) => name));
 const articleFamily = (name: string) =>
   name.replace(/\.(?:id|it|fr|ru)\.mdx$/u, ".mdx");
+const articleLocale = (name: string): Locale => {
+  if (name.endsWith(".id.mdx")) return "id";
+  if (name.endsWith(".it.mdx")) return "it";
+  if (name.endsWith(".fr.mdx")) return "fr";
+  if (name.endsWith(".ru.mdx")) return "ru";
+  return "en";
+};
+const courtPracticeTargetFamilies = new Set([
+  "business/foreign-property-ownership-in-indonesia-what-the-law-actually-allows.mdx",
+  "business/the-truth-about-foreign-property-ownership-in-indonesia.mdx",
+  "business/the-nominee-trap-how-10000-bali-investors-paid-for-land-they-never-legally-owned.mdx",
+  "business/buying-a-bali-villa-in-2026-the-legal-structures-that-work-and-the-traps-that-dont.mdx",
+  "business/balis-r600k-dream-homes-what-the-leasehold-fine-print-really-means.mdx",
+  "immigration/leasehold-or-freehold-in-bali-what-foreign-buyers-must-know-in-2026.mdx",
+  "property/land-ownership-rules.mdx",
+  "property/property-disputes-indonesia.mdx",
+  "property/title-insurance-indonesia.mdx",
+  "property/villa-investment-guide.mdx",
+  "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
+]);
+const increasedEnforcementTargetFamilies = new Set([
+  "business/foreign-property-ownership-in-indonesia-what-the-law-actually-allows.mdx",
+  "business/the-truth-about-foreign-property-ownership-in-indonesia.mdx",
+  "business/the-nominee-trap-how-10000-bali-investors-paid-for-land-they-never-legally-owned.mdx",
+  "business/buying-a-bali-villa-in-2026-the-legal-structures-that-work-and-the-traps-that-dont.mdx",
+  "business/balis-r600k-dream-homes-what-the-leasehold-fine-print-really-means.mdx",
+  "business/balis-2026-short-term-rental-rules-what-owners-must-do-now.mdx",
+  "business/leasehold-vs-freehold-what-foreign-investors-must-know-in-southeast-asia.mdx",
+  "immigration/leasehold-or-freehold-in-bali-what-foreign-buyers-must-know-in-2026.mdx",
+  "property/land-ownership-rules.mdx",
+  "property/property-disputes-indonesia.mdx",
+  "property/title-insurance-indonesia.mdx",
+  "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
+]);
+// Declared follow-up: these eight families still state increased enforcement
+// without a source. No corpus scan covers increased enforcement yet.
+const increasedEnforcementFollowUpFamilies = new Set([
+  "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
+  "immigration/bali-governor-downplays-crime-surge-as-foreign-cases-mount.mdx",
+  "immigration/canggus-breakfast-economy-what-the-caf-boom-tells-expats-about-living-costs.mdx",
+  "immigration/bali-opens-new-dining-frontiers-march-2026s-restaurant-wave.mdx",
+  "immigration/bali-property-market-2025-what-the-numbers-actually-reveal.mdx",
+  "business/indonesia-replaced-its-building-permit-in-2021-bali-is-enforcing-the-change.mdx",
+  "business_regulations/bali-market-entry-2026-the-regulatory-maze-foreign-investors-must-navigate.mdx",
+  "business/thailand-vs-bali-the-hidden-cost-of-picking-the-wrong-jurisdiction.mdx",
+]);
+const landRiskByLocale: Record<Locale, string> = {
+  en: "risks losing the land",
+  id: "berisiko kehilangan tanahnya",
+  it: "rischia di perdere il terreno",
+  fr: "risque de perdre le terrain",
+  ru: "рискует потерять землю",
+};
+const canonicalRiskByLocale: Record<Locale, string> = {
+  en: "A foreign investor behind such a structure risks losing the land",
+  id: "Investor asing di balik struktur semacam itu berisiko kehilangan tanahnya",
+  it: "Lo straniero dietro una simile struttura rischia di perdere il terreno",
+  fr: "L’étranger derrière une telle structure risque de perdre le terrain",
+  ru: "Иностранец, стоящий за такой структурой, рискует потерять землю",
+};
+const nomineeTrapRiskByLocale: Record<Locale, string> = {
+  en: "By law it is void, and the foreigner risks losing the land",
+  id: "Namun pengaturan itu batal karena hukum, dan warga asing berisiko kehilangan tanahnya",
+  it: "Per legge è nullo, e lo straniero rischia di perdere il terreno",
+  fr: "La loi le rend nul de plein droit, et l'étranger risque de perdre le terrain",
+  ru: "По закону она ничтожна, и иностранец рискует потерять землю",
+};
+const sideAgreementByLocale: Record<Locale, string> = {
+  en: "A side agreement does not make the arrangement valid",
+  id: "Perjanjian sampingan tidak membuat pengaturan itu sah",
+  it: "Un accordo collaterale non rende valida la struttura",
+  fr: "Un accord annexe ne rend pas l'arrangement valable",
+  ru: "Дополнительное соглашение не делает схему действительной",
+};
+const courtPracticeCorrection = (family: string, locale: Locale) => {
+  if (
+    family === "property/land-ownership-rules.mdx" ||
+    family === "property/property-disputes-indonesia.mdx"
+  ) {
+    return landRiskByLocale[locale];
+  }
+  if (
+    family ===
+    "business/the-nominee-trap-how-10000-bali-investors-paid-for-land-they-never-legally-owned.mdx"
+  ) {
+    return nomineeTrapRiskByLocale[locale];
+  }
+  if (family === "property/title-insurance-indonesia.mdx") {
+    return sideAgreementByLocale[locale];
+  }
+  if (family === "property/villa-investment-guide.mdx") {
+    return {
+      en: "Void by law",
+      id: "Batal karena hukum",
+      it: "Nullo di diritto",
+      fr: "Nul de plein\n  droit",
+      ru: "Ничтожно\n  в силу закона",
+    }[locale];
+  }
+  return canonicalRiskByLocale[locale];
+};
+const increasedEnforcementCorrection = (family: string, locale: Locale) => {
+  if (courtPracticeTargetFamilies.has(family)) {
+    return courtPracticeCorrection(family, locale);
+  }
+  if (
+    family ===
+    "business/balis-2026-short-term-rental-rules-what-owners-must-do-now.mdx"
+  ) {
+    return {
+      en: "Some properties are managed under a [nominee arrangement]",
+      id: "Sebagian properti dikelola berdasarkan [pengaturan nominee]",
+      it: "Alcuni immobili sono gestiti nell'ambito di un [accordo nominee]",
+      fr: "",
+      ru: "",
+    }[locale];
+  }
+  return {
+    en: "Nominee arrangements — structures where foreign nationals",
+    id: "Pengaturan nominee — struktur di mana warga negara asing",
+    it: "Gli accordi nominee — strutture in cui cittadini stranieri",
+    fr: "Les arrangements de prête-nom — structures où des nationaux étrangers",
+    ru: "Номинальные соглашения — структуры, где иностранные граждане",
+  }[locale];
+};
 
 describe("land and nominee claims follow the UUPA and Investment Law", () => {
   reviewedDetectors.forEach((detector, index) => {
@@ -662,6 +994,22 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
       `spares detector ${index + 1} $locale innocence: $text`,
       ({ text }) => {
         expect(detector.rule.test(text)).toBe(false);
+      },
+    );
+  });
+
+  nomineeClaimDetectors.forEach((detector, index) => {
+    it.each(detector.guilty)(
+      `rejects nominee claim detector ${index + 1} $locale guilt: $text`,
+      ({ text }) => {
+        expect(detector.claim(text)).toBe(true);
+      },
+    );
+
+    it.each(detector.innocent)(
+      `spares nominee claim detector ${index + 1} $locale innocence: $text`,
+      ({ text }) => {
+        expect(detector.claim(text)).toBe(false);
       },
     );
   });
@@ -689,6 +1037,46 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
 
     expect(targetNames.size).toBe(targets.length);
     expect(missingTwins).toEqual([]);
+  });
+
+  it("makes every requested locale file carry the court-practice correction", () => {
+    const requestedFiles = files.filter((name) =>
+      courtPracticeTargetFamilies.has(articleFamily(name)),
+    );
+    const failures = requestedFiles.flatMap((name) => {
+      const raw = fs.readFileSync(path.join(articles, name), "utf8");
+      const family = articleFamily(name);
+      const hasForbiddenClaim = raw.split("\n").some(hasCourtPractice);
+      const hasCorrection = raw.includes(
+        courtPracticeCorrection(family, articleLocale(name)),
+      );
+      const corrected = !hasForbiddenClaim && hasCorrection;
+
+      return corrected ? [] : [name];
+    });
+
+    expect(requestedFiles).toHaveLength(49);
+    expect(failures).toEqual([]);
+  });
+
+  it("makes every corrected family replace increased-enforcement copy with the reviewed text", () => {
+    const requestedFiles = files.filter((name) =>
+      increasedEnforcementTargetFamilies.has(articleFamily(name)),
+    );
+    const failures = requestedFiles.flatMap((name) => {
+      const raw = fs.readFileSync(path.join(articles, name), "utf8");
+      const family = articleFamily(name);
+      const corrected =
+        !raw.split("\n").some(isForbiddenIncreasedEnforcement) &&
+        raw.includes(
+          increasedEnforcementCorrection(family, articleLocale(name)),
+        );
+
+      return corrected ? [] : [name];
+    });
+
+    expect(requestedFiles).toHaveLength(52);
+    expect(failures).toEqual([]);
   });
 
   it("tells a nominee's foreign buyer what the law says, not what courts do", () => {
@@ -720,5 +1108,32 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
         ),
     );
     expect(hits).toEqual([]);
+  });
+
+  it("keeps nominee court-practice claims out of every non-exempt locale", () => {
+    const hits = files.flatMap((name) => {
+      if (nomineeClaimExceptionFamilies.has(articleFamily(name))) return [];
+
+      return fs
+        .readFileSync(path.join(articles, name), "utf8")
+        .split("\n")
+        .flatMap((line, index) =>
+          isForbiddenCourtPractice(line)
+            ? [`${name}:${index + 1}: ${line.slice(0, 180)}`]
+            : [],
+        );
+    });
+
+    expect(hits).toEqual([]);
+  });
+
+  it("names the eight increased-enforcement families left to a follow-up", () => {
+    const corpusFamilies = new Set(files.map(articleFamily));
+    const missingFamilies = [...increasedEnforcementFollowUpFamilies].filter(
+      (family) => !corpusFamilies.has(family),
+    );
+
+    expect(increasedEnforcementFollowUpFamilies.size).toBe(8);
+    expect(missingFamilies).toEqual([]);
   });
 });
