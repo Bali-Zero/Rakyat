@@ -117,7 +117,8 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
 
 _FALLBACK_RPTKA_STEPS: list[str] = [
     "Submit the RPTKA application online on TKA Online",
-    "Provide the reason, the position, the term and the Indonesian counterpart (pendamping)",
+    "Provide the reason, the position, the term and the Indonesian counterpart (pendamping), then the worker's "
+    "documents with the number of the BPJS Ketenagakerjaan enrolment or of the insurance policy",
     "Pay DKPTKA (compensation fund) USD 100 per position per person per month, in advance for the whole term",
     "Obtain the RPTKA approval (Pengesahan RPTKA)",
     "Proceed to the E23 visa application at evisa.imigrasi.go.id",
@@ -280,7 +281,7 @@ async def check_rptka_requirements_node(state: VisaState, db_pool: asyncpg.Pool)
     # PP 34/2021 art. 17(1)-(3).
     rptka_validity: str = (
         "Up to 6 months, not extendable, for temporary work; up to 2 years, extendable, "
-        "for work over 6 months; 5 years only in a special economic zone"
+        "for work over 6 months; up to 5 years, extendable, only in a special economic zone"
     )
     kg_sources = 0
 
@@ -565,7 +566,7 @@ def _official_steps(visa_type: str) -> list[tuple[str, str]]:
         return [
             (
                 "work_permit",
-                "Only for a KITAS to work: for an employer (E23), as a commissioner or director (E25A, E25B), as "
+                "Only for a KITAS to work, for example for an employer (E23), as a commissioner or director (E25A, E25B), as "
                 "crew (E26) or as a religious worker (E27). The employer first gets the approval of its foreign "
                 "worker plan (RPTKA) from the Ministry of Manpower. The law exempts a director or commissioner "
                 "whose shareholding meets the investment rules and a few other cases (PP 34/2021 art. 19(1)). The "

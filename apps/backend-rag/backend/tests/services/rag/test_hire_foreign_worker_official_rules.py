@@ -193,11 +193,8 @@ def test_evisa_step_does_not_promise_a_page_for_every_code():
 def test_the_hire_route_keeps_the_limits_the_law_writes():
     route = ROUTES["hire_foreign_worker"]
     path, conditions = "\n".join(route.path), "\n".join(route.key_conditions)
-    assert "how many workers, for which positions and for how long" in path
-    assert "BPJS Ketenagakerjaan) if the work lasts more than 6 months" in path
-    assert "insurance policy if it lasts less" in path
+    assert "how many workers, for which positions, for how long" in path
     assert "at least 30 working days before it ends" in path
-    assert "unless the worker is on the exempt list below" in path
     assert "personnel (HR) positions and two positions in one company are banned" in conditions
     assert "Indonesian workers come first in every position" in conditions
     assert "under one month pays one full month" in conditions
@@ -206,7 +203,7 @@ def test_the_hire_route_keeps_the_limits_the_law_writes():
     assert "social and religious institutions and some education posts" in conditions
     assert "up to 6 months and cannot be extended for temporary work" in conditions
     assert "up to 2 years, extendable, for work over 6 months" in conditions
-    assert "up to 5 years only in a special economic zone (KEK)" in conditions
+    assert "up to 5 years, extendable, only in a special economic zone (KEK)" in conditions
 
 
 # PP art. 12(2)(d): the plan states the number of workers, so one plan can cover several.
@@ -221,3 +218,82 @@ async def test_the_rptka_requirement_names_who_is_exempt_and_the_two_terms_of_th
     assert "whose shareholding meets the investment rules" in req["exemption"]
     assert "2 working days" in req["duration"]
     assert "no total time" in req["duration"]
+
+
+# PP art. 12(2)(g) and 14(3)(d), Permenaker art. 10(1)(a)(7), 15(1)(a)(4) and 16(1)-(2): the counterpart is
+# named in the application, the insurance is a condition of the approval. Both come before it.
+def test_the_counterpart_and_the_insurance_come_before_the_approval():
+    path = ROUTES["hire_foreign_worker"].path
+    approval = path.index("Receive the RPTKA approval (Pengesahan RPTKA)")
+    for words in (
+        "pendamping TKA",
+        "BPJS Ketenagakerjaan",
+        "insurance policy",
+        "appoints the counterpart",
+    ):
+        steps = [i for i, s in enumerate(path) if words in s]
+        assert steps and max(steps) < approval, words
+    fallback = list(_FALLBACK_RPTKA_STEPS)
+    approval = fallback.index("Obtain the RPTKA approval (Pengesahan RPTKA)")
+    for words in ("pendamping", "BPJS Ketenagakerjaan", "insurance policy"):
+        steps = [i for i, s in enumerate(fallback) if words in s]
+        assert steps and max(steps) < approval, words
+
+
+# Whole sentences: one changed word turns the rule round and the word checks above do not see it.
+@pytest.mark.parametrize(
+    ("route_id", "sentence"),
+    [
+        (
+            "hire_foreign_worker",  # PP art. 7(3), 12(1), 12(2)(c), (d), (e) and (g)
+            "The employer applies on TKA Online for the approval of its foreign worker plan (RPTKA): how many "
+            "workers, for which positions, for how long, and which Indonesian counterpart (pendamping TKA) will "
+            "learn from them, unless the position is on the exempt list below",
+        ),
+        (
+            "hire_foreign_worker",  # PP art. 8(1), Permenaker art. 16(1)-(2)
+            "Insure the worker before the approval: BPJS Ketenagakerjaan if the work lasts more than 6 months, "
+            "an insurance policy that covers work accidents if it lasts less",
+        ),
+        (
+            "hire_foreign_worker",  # PP art. 7(3)
+            "An Indonesian counterpart is required, except for directors, commissioners, heads of a "
+            "representative office, foundation board members and temporary work",
+        ),
+        (
+            "hire_foreign_worker",  # PP art. 17(1)-(3)
+            "The RPTKA runs up to 6 months and cannot be extended for temporary work; up to 2 years, extendable, "
+            "for work over 6 months; up to 5 years, extendable, only in a special economic zone (KEK)",
+        ),
+        (
+            "tech_company_digital",  # PP art. 6(1), 19(1)(c), 19(2), (3) and (5)
+            "Get the approval of your foreign worker plan (RPTKA) before you hire foreign tech workers; a "
+            "technology start-up may employ one for up to 3 months without it, only in the positions the "
+            "Minister sets and after it sends the worker's details on TKA Online",
+        ),
+        (
+            "restaurant_foreigner",  # PP art. 2(1)
+            "Indonesian workers come first in every position; no fixed ratio is set",
+        ),
+    ],
+)
+def test_the_whole_sentence_is_the_one_read_against_the_law(route_id, sentence):
+    assert sentence in _route_text(route_id).split("\n")
+
+
+@pytest.mark.asyncio
+async def test_the_term_of_the_rptka_requirement_is_the_one_of_article_17():
+    req = await _rptka_req_with_empty_kg()
+    assert req["validity"] == (
+        "Up to 6 months, not extendable, for temporary work; up to 2 years, extendable, for work over 6 months; "
+        "up to 5 years, extendable, only in a special economic zone"
+    )
+
+
+def test_the_employer_gets_the_approval_and_the_transition_permit_leads_to_a_kitas():
+    steps = dict(_official_steps("kitas"))
+    assert (
+        "The employer first gets the approval of its foreign worker plan (RPTKA)"
+        in steps["work_permit"]
+    )
+    assert "which can then be changed to a KITAS" in steps["kitas_from_visit"]

@@ -398,7 +398,7 @@ async def test_the_steps_of_a_kitas_say_who_each_one_is_for():
     permit, visa, entry, issued, inside = [s["action"] for s in (await _workflow("kitas"))["steps"]]
     # PP 34/2021 art. 6(1): every employer of a foreign worker needs the approved plan (RPTKA),
     # director and commissioner included; art. 19(1) names the exemptions.
-    assert permit.startswith("Only for a KITAS to work: for an employer (E23)")
+    assert permit.startswith("Only for a KITAS to work, for example for an employer (E23)")
     assert "Ministry of Manpower" in permit and "(RPTKA)" in permit
     assert "commissioner or director (E25A, E25B)" in permit and "art. 19(1)" in permit
     assert "exempts a director or commissioner whose shareholding" in permit
