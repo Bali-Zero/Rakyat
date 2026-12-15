@@ -40,8 +40,15 @@ const familyRoute =
   /22\/2023, (?:art\. 179\(2\)|Pasal 179 ayat \(2\)|art\. 179, comma 2|art\. 179, paragraphe 2|ст\. 179, ч\. 2)/u;
 const exception =
   /22\/2023, (?:art\. 120\(6\)|Pasal 120 ayat \(6\)|art\. 120, comma 6|art\. 120, paragraphe 6|ст\. 120, ч\. 6)/u;
+// The same route told without its article, and the summary of a child's path.
+const familyNoWait =
+  /KITAP.*(?:without a waiting period|tanpa masa tunggu|senza periodo di attesa|sans période d['’]attente|без периода ожидания)/iu;
+const childAfterParent =
+  /(?:After parent obtains KITAP, children|Setelah orang tua memperoleh KITAP, anak|Dopo che il genitore ottiene il KITAP, anche i figli|Après que le parent ait obtenu le KITAP, les enfants|После получения родителями KITAP, дети)/iu;
 const missesException = (lines: string[], i: number) =>
-  familyRoute.test(lines[i]) &&
+  (familyRoute.test(lines[i]) ||
+    familyNoWait.test(lines[i]) ||
+    childAfterParent.test(lines[i])) &&
   !exception.test(lines[i]) &&
   !exception.test(lines[i + 1] ?? "");
 
@@ -49,6 +56,11 @@ const tenBillion =
   /(?<![\d.,])10(?:\s*[-–]?\s*(?:billion|miliar|miliardi|milliards|млрд|миллиард\p{L}*)|\s*B(?![\p{L}])|[.,]000[.,]000[.,]000)/iu;
 const investorToKitap =
   /^\s*[-*]\s+(?:\*\*)?(?:Investor KITAS|KITAS Investor|KITAS per investitori|KITAS d['’]investisseur|Инвесторский KITAS).*(?<!\d)3\s+(?:years|tahun|anni|ans|года)|^\s*[-*]\s+(?:Investment maintained|Investasi tetap dipertahankan|Investimento mantenuto|Investissement maintenu|Сохранение инвестиций)/iu;
+
+// A step to the KITAP that asks an investment and gives no amount: the reader
+// takes the IDR 10 billion of the E28A for it.
+const investmentWithoutAmount =
+  /^\s*\d\.\s+\*\*(?:Maintained investment|Investasi yang dipertahankan|Investimento mantenuto|Investissement maintenu|Сохранение инвестиций)\*\*(?!.*\d)/iu;
 
 const schoolForKitap =
   /^\s*[-*]\s+\*\*(?:Dependent|Tanggungan|Familiare a carico|Personne à charge)\s?:\*\*.*(?:school|sekolah|scolastic|scolaire|обучени|школ)/iu;
@@ -67,6 +79,10 @@ describe("conditions of the KITAP and of a document check", () => {
     "- Il marito può presentare domanda (Permenkumham 22/2023, art. 179, comma 2)",
     "- Le mari peut déposer une demande (Permenkumham 22/2023, art. 179, paragraphe 2)",
     "- Муж может подать заявление (Permenkumham 22/2023, ст. 179, ч. 2)",
+    "   - A husband, wife or child of a foreign sponsor who holds a KITAP can apply without a waiting period",
+    "   - Le mari ou l'enfant d'un parrain titulaire d'un KITAP peuvent demander sans période d'attente",
+    "4. **Family KITAP:** After parent obtains KITAP, children can also apply",
+    "4. **KITAP keluarga:** Setelah orang tua memperoleh KITAP, anak juga dapat mengajukan",
   ])("catches the family route without its exception: %s", (line) => {
     expect(missesException([line, "- Next item"], 0)).toBe(true);
   });
@@ -80,6 +96,7 @@ describe("conditions of the KITAP and of a document check", () => {
       "",
     ],
     ["- 2 years of marriage (Permenkumham 22/2023, art. 179(3))", ""],
+    ["- The KITAS of a child is issued without a waiting period", ""],
   ])("spares: %s", (line, next) => {
     expect(missesException([line, next], 0)).toBe(false);
   });
@@ -116,6 +133,19 @@ describe("conditions of the KITAP and of a document check", () => {
   });
 
   it.each([
+    "3. **Maintained investment** (if investor)",
+    "3. **Сохранение инвестиций** (если инвестор)",
+  ])("catches a KITAP step without its amount: %s", (line) => {
+    expect(investmentWithoutAmount.test(line)).toBe(true);
+  });
+  it.each([
+    "3. **Shares worth at least IDR 15 billion** (investor route)",
+    "3. **Maintained investment** of at least IDR 15 billion in shares",
+  ])("spares the KITAP step: %s", (line) => {
+    expect(investmentWithoutAmount.test(line)).toBe(false);
+  });
+
+  it.each([
     "- Must have at least 6 months validity remaining",
     "- [ ] Paspor masih berlaku dengan sisa masa berlaku 6+ bulan",
     "1. Validità del passaporto - almeno 6 mesi residui",
@@ -144,6 +174,8 @@ describe("conditions of the KITAP and of a document check", () => {
         if (missesException(lines, i)) offenders.push(`${rel}:${i + 1} 120(6)`);
         if (investorToKitap.test(line) && tenBillion.test(line))
           offenders.push(`${rel}:${i + 1} investor figure`);
+        if (investmentWithoutAmount.test(line))
+          offenders.push(`${rel}:${i + 1} investment without amount`);
         if (schoolForKitap.test(line)) offenders.push(`${rel}:${i + 1} school`);
         if (checkPage && asksSixMonths(line))
           offenders.push(`${rel}:${i + 1} six months`);
