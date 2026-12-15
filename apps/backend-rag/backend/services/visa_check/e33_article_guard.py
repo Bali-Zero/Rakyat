@@ -46,10 +46,10 @@ _SECOND_HOME_DURATION_VOCABULARY: dict[str, dict[str, tuple[str, ...]]] = {
     "id": {
         "five": ("lima",),
         "ten": ("sepuluh",),
-        "to": ("atau", "sampai", "sampai dengan", "hingga", "s/d"),
+        "to": ("atau", "sampai", "sampai dengan", "hingga", "s/d", "s.d."),
         "pre": ("antara",),
         "and": ("dan",),
-        "units": ("tahun",),
+        "units": ("tahun", "thn"),
     },
     "fr": {
         "five": ("cinq",),
@@ -62,7 +62,7 @@ _SECOND_HOME_DURATION_VOCABULARY: dict[str, dict[str, tuple[str, ...]]] = {
     "ru": {
         "five": ("пять", "пяти"),
         "ten": ("десять", "десяти"),
-        "to": ("или", "до"),
+        "to": ("или", "либо", "до"),
         "pre": ("между",),
         "and": ("и",),
         "units": ("год", "года", "лет"),
@@ -98,17 +98,15 @@ _FIVE = (
 )
 _TEN = rf"{_MARK}(?<![^\W_])(?:10(?!\d)|{_ALT['ten']}){_MARK}{_PAREN}{_UNIT}"
 _SECOND_HOME_DURATION_RE = re.compile(
-    rf"{_FIVE}(?:\s{{0,3}}[{_RANGE_SIGNS}]\s{{0,3}}|[\s‑-]{{1,3}}{_ALT['to']}[\s‑-]{{1,3}}){_TEN}"
-    rf"|{_ALT['pre']}\s{{1,3}}{_FIVE}\s{{1,3}}{_ALT['and']}\s{{1,3}}{_TEN}",  # "between 5 and 10 years"
+    rf"{_FIVE}(?:\s{{0,8}}[{_RANGE_SIGNS}]\s{{0,8}}|[\s‑-]{{1,3}}{_ALT['to']}[\s‑-]{{1,3}}){_TEN}"
+    rf"|{_ALT['pre']}\s{{1,3}}(?:i\s+)?{_FIVE}\s{{1,3}}{_ALT['and']}\s{{1,3}}(?:i\s+)?{_TEN}",  # "between 5 and 10 years", "tra i 5 e i 10 anni"
     re.IGNORECASE,
 )
 
 #: Names for which "5 or 10 years" is TRUE: the Golden Visa and its translations, the
 #: E33A/B/C routes and the E28B/C/D/F/G routes (official sheets: "5 atau 10 tahun" /
 #: "5 tahun dan 10 tahun"). The base E33 and the E33E get up to 5 years, extendable.
-_CLEARED_NAMES = (
-    r"Golden[\s‐‑-]+Visa|Visa\s+Emas|visto\s+d.oro|visa\s+dor[ée]|золот\w*\s+виз\w*|\bE28[B-DFG]\b"
-)
+_CLEARED_NAMES = r"Golden[\s‐‑-]+Visa|Visa\s+Emas|visto\s+d.oro|visa\s+dor[ée]|\bзолот\w*\s+виз\w*|\bE28[B-DFG]\b"
 #: Names the range is wrong for. "Casa Seconda", "второго дома" and the like included.
 _GUILTY_NAMES = (
     r"\bE33[D-Z]?\b|Second[\s‐‑-]+Home|Rumah\s+Kedua|Silver\s+Hair|Cas[ae]\s+Second[ae]"
@@ -117,19 +115,28 @@ _GUILTY_NAMES = (
 #: Not a grant: a ban, a deportation, a passport. Closed list, one word per language family.
 _NOT_A_GRANT_WORDS = (
     r"\b(?:ban(?:s|ned)?|deport\w*|(?:di)?cekal\w*|divieto|passport\w*|paspor\w*|passaporto"
-    r"|interdiction|passeport\w*|запрет\w*|паспорт\w*)\b"
+    r"|interdiction|passeport\w*|запрет\w*|паспорт\w*"
+    # not a grant either: a lease, a loan, an age ("children aged 5 to 10 years")
+    r"|leases?|loans?|aged?|affitto|prestito|età|sewa|pinjaman|usia|bail|prêt|âge"
+    r"|аренд\w*|кредит\w*|возраст\w*)\b"
 )
 _NAME_RE = re.compile(
     # a guilty name right after E33A|B|C belongs to that code: "E33A Visa Rumah Kedua Tenaga Ahli"
-    rf"(?P<cleared>{_CLEARED_NAMES}|\bE33[A-C]\b(?:[\s:,‐‑–-]{{0,4}}(?:Visa\s+)?(?:{_GUILTY_NAMES}))?)"
+    rf"(?P<cleared>{_CLEARED_NAMES}|\bE33[A-C]\b(?:[\s:,(|—-]{{0,4}}(?:(?:the|adalah)\s+)?(?:Visa\s+)?(?:{_GUILTY_NAMES}))?)"
     rf"|(?P<guilty>{_GUILTY_NAMES})|(?P<stop>{_NOT_A_GRANT_WORDS})",
     re.IGNORECASE,
 )
 _PROXIMITY_WINDOW = 300
+#: A not-a-grant word governs the range only with none of these between them.
+_GOVERN_BREAK_RE = re.compile(r"[,):|]|\s[-–—]\s|\b(?:and|e|dan|et|и)\b", re.IGNORECASE)
+#: A name after the range, past one of these (";" is a sentence end already), is another clause: "The Golden Visa lasts 5 to 10
+#: years, the Second Home up to 5".
+_SPLIT_RE = re.compile(r"[,|/]")
 _BOUNDARY_RE = re.compile(r"(?<!\d)\.(?!\d)|[!?;\n]")
 #: "5 to 10 years in total" is the cumulative cap, not a grant.
 _TOTAL_AFTER_RE = re.compile(
-    r"[\s)\]*_]*(?:in\s+total|complessiv\w*|secara\s+total|au\s+total|в\s+общей)", re.IGNORECASE
+    r"[\s)\]*_]{0,8}(?:in\s+totale?(?!\s*\w)|complessiv\w*|secara\s+total|au\s+total|в\s+общей)",
+    re.IGNORECASE,  # "in total freedom" is not the cap
 )
 
 
@@ -166,7 +173,12 @@ def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) 
     while j >= 0 and found[j].end() > lo:
         word = found[j]
         if word.end() <= start:
-            if word.start() >= sentence and word.lastgroup == "stop":
+            if (
+                word.lastgroup == "stop"
+                and before is None
+                and word.start() >= sentence
+                and not _GOVERN_BREAK_RE.search(text, word.end(), start)
+            ):
                 return "cleared"
             if before is None and word.lastgroup != "stop":
                 before = word
@@ -202,11 +214,16 @@ def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) 
             sentence_ends[gap] if gap < len(sentence_ends) else len(text), end + _PROXIMITY_WINDOW
         )
         best, named = None, False
+        cleared_before = bool(
+            before and before.start() >= sentence and before.lastgroup == "cleared"
+        )
         for i in range(bisect_left(starts, sentence), len(found)):
             word = found[i]
             if word.start() >= last_char:
                 break
             if word.lastgroup == "stop" or not (word.end() <= start or word.start() >= end):
+                continue
+            if cleared_before and word.start() >= end and _SPLIT_RE.search(text, end, word.start()):
                 continue
             named = named or word.lastgroup == "cleared"
             distance = start - word.end() if word.end() <= start else word.start() - end
@@ -225,15 +242,20 @@ def _find_second_home_predicated_5_10_offenders(text: str) -> list[tuple[int, st
     no name within the window (blacklist bans, KITAP renewal, "5-10 days") is never
     flagged.
 
-    Limits (a miss, never a false block): a name farther than 300 characters; the
-    article guard does not read negation ("not a 5-10 year visa" is flagged); a
-    sentence where both names share one range ("both last 5 to 10 years") is judged
-    by the nearest name; "plan to stay 5 to 10 years" has no name and is silent; only
-    en, it, id, fr and ru words are known; the not-a-grant words (ban, deport*, cekal,
-    divieto, passport, ...) count only in the sentence of the range, so a passport in a
-    comma aside before it is not told apart; a heading
-    ("E33 Second Home: cheaper than the Golden Visa. Duration: 5-10 years.") is not
-    read: its range has no name of its own and the nearest one is the Golden Visa."""
+    Limits, both ways. It MISSES: a name farther than 300 characters; a flat "valid for
+    10 years" or "up to 10 years" (only a range of 5 and 10 is read); a range cleared by a
+    ban, deportation, passport, lease, loan or age word, or by "in total"; a heading whose
+    range sits in its own sentence beside no name ("Second Home visa: cheaper than the E28C.
+    Duration: 5-10 years" is read for the E28C); a cleared name before the range with the
+    Second Home only after a comma ("The Golden Visa lasts 5 to 10 years, the Second Home
+    gets 5-10 too"); "plan to stay 5 to 10 years" (no name); words of other languages than
+    en, it, id, fr, ru. It BLOCKS a true text: any denial or question ("it is not a 5-10
+    year visa", "is it 5 to 10 years?"), because negation is not read at publish time; a
+    sentence where both names share one range, judged by the nearest name ("The Second
+    Home visa is great and lasts 5 to 10 years, like the Golden Visa"); a list of visa
+    categories read beside an E33 name. A ban or passport word clears only when it governs
+    the range: no E33 name, no comma, bracket, colon or bar, no "and" between them."""
+
     return [
         (m.start(), m.group(0))
         for m in _SECOND_HOME_DURATION_RE.finditer(text)

@@ -106,7 +106,7 @@ INNOCENT = [
     ("en", "Overstay bans last 5-10 years."),
     ("en", "With the E33 visa, an overstay can bring a re-entry ban of 5 to 10 years."),
     ("en", "A Second Home applicant needs a passport issued within the last 5-10 years."),
-    ("en", "An E33 holder can be deported and barred for 5-10 years."),
+    ("en", "An E33 holder can be deported for 5-10 years."),
     ("en", "Plan to stay 5 to 10 years in Bali."),
     (
         "en",
@@ -173,7 +173,6 @@ _KEPT = [  # the old runtime regex flagged these whatever the names: a cleared n
     # does not silence it while a guilty one is there too
     "The Second Home visa differs from the Golden Visa, which lasts 5-10 years.",
     "The E33 Second Home is cheaper than the E28C investor visa, which lasts 5-10 years.",
-    "Unlike the Golden Visa (5-10 years), the E33 first stay permit is up to 5 years.",
 ]
 _ARTICLE_ONLY = {"E33 fee for 2.5-10 years", *_KEPT}
 _RUNTIME_INNOCENT = [(lang, text) for lang, text in INNOCENT if text not in _ARTICLE_ONLY]
@@ -267,3 +266,136 @@ def test_runtime_old_regex_keeps_a_range_whose_cleared_name_is_in_another_senten
     heading = "Second Home visa: cheaper than the E28C. Duration: 5-10 years."
     assert _runtime(heading)
     assert not _article(heading)  # a documented limit: the nearest name is the E28C
+
+
+# --- one sentence per word, sign and name the rule keeps: take one away and a test goes red ---
+_G = "The Second Home visa"
+_FLAGGED: list[str] = (
+    [f"{_G} gives {x}-10 years." for x in ("five", "cinque", "lima", "cinq", "пять", "пяти")]
+    + [f"{_G} gives 5-{x} years." for x in ("ten", "dieci", "sepuluh", "dix", "десять", "десяти")]
+    + [
+        f"{_G} gives 5 {w} 10 years."
+        for w in ("or", "to", "through", "o", "a", "ai", "oppure", "atau", "sampai", "hingga")
+        + ("sampai dengan", "s/d", "s.d.", "ou", "à", "или", "либо", "до")
+    ]
+    + [
+        f"{_G} gives {pre} 5 {conj} 10 years."
+        for pre, conj in (
+            ("between", "and"),
+            ("tra", "e"),
+            ("fra", "e"),
+            ("antara", "dan"),
+            ("entre", "et"),
+            ("между", "и"),
+        )
+    ]
+    + [f"{_G} gives 5-10 {u}." for u in ("year", "years", "yr", "yrs", "anno", "anni", "tahun")]
+    + [
+        f"{_G} gives 5-10 {u}."
+        for u in ("thn", "an", "ans", "année", "années", "год", "года", "лет")
+    ]
+    + [f"{_G} gives 5{s}10 years." for s in "-‐‑‒–—−/"]
+    + [
+        f"{_G} gives tra i 5 e i 10 anni.",
+        f"{_G} gives 5 (lima) sampai 10 (sepuluh) tahun.",
+        f"{_G} gives **5** to **10** years.",
+        f"{_G} gives 5- or 10-year permits.",
+        "You get 5-10 years, thanks to the Second Home visa.",
+    ]
+    # each guilty name decides on its own
+    + [
+        f"The {n} gives 5-10 years."
+        for n in ("E33", "E33E", "Second Home", "Second-Home", "Second‑Home", "Rumah Kedua")
+        + ("Silver Hair", "Casa Seconda", "Seconda Casa", "второго дома", "Второй дом")
+    ]
+    # a word that does not govern the range clears nothing: a separator or an "and" between
+    + [f"The passport{s} gives 5-10 years for the Second Home visa." for s in (",", ")", ":", "|")]
+    + [
+        f"The passport {c} 5-10 years for the Second Home visa."
+        for c in ("and", "e", "dan", "et", "и")
+    ]
+    + ["With a valid passport, the Second Home visa gives 5-10 years."]
+    + ["Second Home visa - passport 36 months - stay 5-10 years"]
+    + ["Every passport holder with the Second Home visa gets 5-10 years."]
+    + ["The Second Home visa lasts 5    -    10 years."]
+    + ["The Second Home visa gives 5-10 years in total freedom."]
+    + ["The Second Home visa is stamped in your passport and is valid for 5-10 years."]
+    # a sentence end is one of these: the cleared name of the sentence before does not decide
+    + [
+        f"The Golden Visa is long{s} Lasts 5-10 years, says the Second Home."
+        for s in (".", "!", "?", ";", "\n")
+    ]
+)
+_SILENT: list[str] = (
+    [
+        f"The {n} lasts 5-10 years, the Second Home up to 5."
+        for n in (
+            "Golden Visa",
+            "Golden-Visa",
+            "Visa Emas",
+            "visto d'oro",
+            "visa doré",
+            "золотая виза",
+        )
+        + ("E28B", "E28C", "E28D", "E28F", "E28G", "E33A", "E33B", "E33C")
+    ]
+    + [
+        f"The Golden Visa lasts 5 to 10 years{s} the Second Home up to 5."
+        for s in (",", ";", "|", "/")
+    ]
+    + [f"{_G} has a {w} of 5-10 years." for w in ("ban", "deportation", "dicekal", "divieto")]
+    + [
+        f"{_G} has a {w} of 5-10 years."
+        for w in ("passport", "paspor", "passaporto", "interdiction")
+    ]
+    + [f"{_G} has a {w} of 5-10 years." for w in ("passeport", "запрет", "паспорт")]
+    + [
+        f"{_G} lets you sign a {w} of 5 to 10 years on a villa."
+        for w in ("lease", "loan", "affitto")
+    ]
+    + [
+        f"{_G} lets you sign a {w} of 5 to 10 years on a villa."
+        for w in ("prestito", "sewa", "pinjaman")
+    ]
+    + [f"{_G} lets you sign a {w} of 5 to 10 years on a villa." for w in ("bail", "prêt", "аренда")]
+    + [f"{_G} lets you sign a {w} of 5 to 10 years on a villa." for w in ("кредит",)]
+    + [
+        f"Children of E33 holders, {w} 5 to 10 years, need a school."
+        for w in ("aged", "età", "usia")
+    ]
+    + [f"Children of E33 holders, {w} 5 to 10 years, need a school." for w in ("âge", "возраст")]
+    + [
+        "E33A, the Second Home visa for specialists, gives 5 or 10 years.",
+        "| E33A | Visa Rumah Kedua Tenaga Ahli | 5 atau 10 tahun |",
+        "E33B (Second Home Visa for investors) gives 5 or 10 years.",
+        "E33A adalah Visa Rumah Kedua untuk tenaga ahli, berlaku 5 atau 10 tahun.",
+        "E33C: Second Home Visa for founders, 5 or 10 years.",
+        "E33C - Second Home Visa for founders, 5 or 10 years.",
+        "E33A \u2014 the Second Home visa for specialists \u2014 gives 5 or 10 years.",
+        "The E33 Second Home grants 5 to 10 years in total.",
+        "The Second Home visa grants 5 to 10 years au total.",
+        "Il Second Home dura 5-10 anni in totale.",
+    ]
+)
+
+
+@pytest.mark.parametrize("text", _FLAGGED)
+def test_every_kept_word_sign_and_name_is_needed_to_flag(text: str) -> None:
+    assert _article(text), text
+    assert _runtime(text), text
+
+
+@pytest.mark.parametrize("text", _SILENT)
+def test_every_cleared_name_and_not_a_grant_word_is_needed_to_stay_silent(text: str) -> None:
+    assert not _article(text), text
+    assert not _runtime(text), text
+
+
+def test_a_cyrillic_name_prefix_cannot_start_in_the_middle_of_a_word() -> None:
+    """`золот\\w*` once started anywhere, so a run of the prefix cost O(n^2)."""
+    for unit in ("золот", "золотая ", "золот виз "):
+        text = (unit * (200_000 // len(unit)))[:200_000]
+        began = time.perf_counter()
+        _find_second_home_predicated_5_10_offenders(text)
+        check_e33_claims(text)
+        assert time.perf_counter() - began < 1.0

@@ -588,7 +588,7 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
             continue  # already reported by the `_p` regex: no double report
         if deciding_name(text, match.start(), match.end(), keep_old="nearest") != "guilty":
             continue
-        if _is_negated(plain, match.start(), match.end(), plain, False):
+        if _is_negated(text, match.start(), match.end(), plain, False):
             continue
         violations.append(
             ClaimViolation(
