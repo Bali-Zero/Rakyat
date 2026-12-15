@@ -26,6 +26,7 @@ from backend.services.notifications.email_audit import (
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
 from backend.services.notifications.email_http import get_email_client
+from backend.services.notifications.practice_contact import team_contact
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -79,7 +80,7 @@ class WaitingDocumentsService:
             if not client_data:
                 return {"success": False, "error": "Client not found"}
 
-            team_leader_email = practice_data.get("assigned_to") or practice_data.get("created_by")
+            team_leader_email = team_contact(practice_data)
 
             results = {
                 "team_leader_notified": False,

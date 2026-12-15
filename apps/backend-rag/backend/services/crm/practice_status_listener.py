@@ -54,6 +54,7 @@ from backend.services.notifications.email_audit import (
     record_email_result,
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
+from backend.services.notifications.practice_contact import team_contact
 
 logger = get_logger(__name__)
 
@@ -653,7 +654,7 @@ class PracticeStatusListener:
           1. Client: payment receipt + "we're starting soon"
           2. Team member (assigned_to): payment in, start working
         """
-        assigned_to = data.get("assigned_to") or data.get("created_by") or ACCOUNTING_EMAIL
+        assigned_to = team_contact(data) or ACCOUNTING_EMAIL
         try:
             await self._send_payment_emails(practice_id, triggered_by=assigned_to)
         except _ReadsStalled:
@@ -692,7 +693,7 @@ class PracticeStatusListener:
         practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         client_name = client_data["full_name"]
         client_email = client_data.get("email")
-        team_member_email = practice_data.get("assigned_to") or practice_data.get("created_by")
+        team_member_email = team_contact(practice_data)
 
         # ── Email 1: Client — payment received ──────────────────────────
         if client_email:
@@ -795,6 +796,8 @@ Zantara — Bali Zero Team
                     redact_identifier_for_log(team_member_email),
                     _read_error_class(exc),
                 )
+        else:
+            logger.warning("M4: no team address for practice %s: team mail skipped", practice_id)
 
     # ── M5 handler ────────────────────────────────────────────────────────
 

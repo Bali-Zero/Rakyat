@@ -27,6 +27,7 @@ C10 Practice not found: error, no activity row, no mail -> test_unknown_practice
 from __future__ import annotations
 
 import inspect
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -39,6 +40,7 @@ from backend.services.crm.completed_process_service import (
 CLIENT_EMAIL = "client.placeholder@example.test"
 ASSIGNEE = "consultant.placeholder@example.test"
 CREATOR = "creator.placeholder@example.test"
+PROGRAM_CREATOR = "system_auto_practice_creator"
 
 
 def _make_service() -> tuple[CompletedProcessService, MagicMock]:
@@ -175,6 +177,32 @@ def test_team_recipient_truth_table() -> None:
         None,
         "no_client_email",
     )
+
+
+def test_team_recipient_program_name_creator_is_no_recipient() -> None:
+    """be-crm-h75e: a creator that is not an e-mail address is nobody to tell."""
+    assert team_recipient(
+        _practice(assigned_to=None, created_by=PROGRAM_CREATOR), CLIENT_EMAIL
+    ) == (
+        None,
+        "no_assignee",
+    )
+
+
+@pytest.mark.asyncio
+async def test_program_name_creator_sends_no_team_mail_and_logs_the_skip(caplog) -> None:
+    """assigned_to=None and created_by=system_auto_practice_creator: no team mail,
+    the activity row is still written once, and the counted warning logs only the id."""
+    svc = _service(_practice(assigned_to=None, created_by=PROGRAM_CREATOR), _client())
+    with caplog.at_level(logging.WARNING):
+        result = await svc.trigger_on_completed(501, "staff@example.test")
+    assert result == {"success": True, "team_notified": False}
+    assert _sent(svc) == []
+    svc._log_activity.assert_awaited_once()
+    warnings = [r for r in caplog.records if "no team address" in r.getMessage()]
+    assert len(warnings) == 1
+    assert warnings[0].args == (501,)
+    assert PROGRAM_CREATOR not in warnings[0].getMessage()
 
 
 # --- C1 / C2 ----------------------------------------------------------------------------

@@ -590,6 +590,52 @@ class TestTriggerOnSendingInvoice:
         assert result["drive_file_id"] == "drive-file-id"
 
     @pytest.mark.asyncio
+    async def test_program_name_creator_is_neither_copy_nor_payload_assignee(
+        self, service, mock_db_pool
+    ):
+        """be-crm-h75e: a creator that is not an address never reaches the client
+        invoice mail — not in the cc list, not as the payload's assigned_to."""
+        program = "system_auto_practice_creator"
+        conn = mock_db_pool._mock_conn
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                _practice_data(assigned_to=None, created_by=program),
+                _client_data(),
+                _issuer_lookup_row(),
+                {"client_id": 100, "quoted_price": 5_000_000},
+                _persisted_issuer_row(),
+            ]
+        )
+        conn.fetchval = AsyncMock(return_value=None)
+        conn.execute = AsyncMock()
+
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+
+        with patch(
+            "backend.services.invoicing.invoice_service.httpx.AsyncClient"
+        ) as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_client_cls.return_value = mock_client
+
+            result = await service.trigger_on_sending_invoice(1, "zero@balizero.com")
+
+        assert result["success"] is True
+        assert result["email_sent"] is True
+        payloads = [call.kwargs["json"] for call in mock_client.post.call_args_list]
+        client_payloads = [p for p in payloads if p["to"] == "john@example.com"]
+        assert len(client_payloads) == 1
+        payload = client_payloads[0]
+        assert payload["assigned_to"] is None
+        assert program not in payload["cc"]
+        for other in payloads:
+            if other is not payload:
+                assert program not in other["to"]
+
+    @pytest.mark.asyncio
     async def test_practice_not_found(self, service, mock_db_pool):
         conn = mock_db_pool._mock_conn
         conn.fetchrow = AsyncMock(return_value=None)

@@ -30,6 +30,7 @@ from backend.services.notifications.email_audit import (
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
 from backend.services.notifications.email_http import get_email_client
+from backend.services.notifications.practice_contact import creator_address
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -50,14 +51,15 @@ def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str |
     The listener's client mail already cc's ``assigned_to`` when the client has an email and
     ``assigned_to`` is somebody else. Only when that cc did not happen does the team member get
     this mail: the client has no email (listener skipped entirely) or nobody is assigned (the
-    listener mail had no cc). Recipient: ``assigned_to``, else ``created_by``; never the client's
-    own address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
+    listener mail had no cc). Recipient: ``assigned_to``, else ``created_by`` when it is an
+    e-mail address; never the client's own address. Returns ``(email, reason)``, or
+    ``(None, None)`` when the team already knows.
     """
     assigned_to = practice_data.get("assigned_to") or None
     if client_email and assigned_to and assigned_to != client_email:
         return None, None
     reason = _REASON_NO_CLIENT_EMAIL if not client_email else _REASON_NO_ASSIGNEE
-    for candidate in (assigned_to, practice_data.get("created_by")):
+    for candidate in (assigned_to, creator_address(practice_data)):
         if candidate and candidate != client_email:
             return candidate, reason
     return None, reason
@@ -113,6 +115,11 @@ class CompletedProcessService:
 
             recipient, reason = team_recipient(practice_data, client_email)
             team_notified = False
+            if recipient is None and reason:
+                logger.warning(
+                    "Process completion: no team address for practice %s: team mail skipped",
+                    practice_id,
+                )
             if recipient and reason:
                 try:
                     await self._send_team_leader_completion_notification(

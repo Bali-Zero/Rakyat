@@ -53,6 +53,7 @@ from backend.services.notifications.email_audit import (
 )
 from backend.services.notifications.email_branding import team_email_html
 from backend.services.notifications.email_http import get_email_client
+from backend.services.notifications.practice_contact import team_contact
 
 logger = get_logger(__name__)
 
@@ -575,9 +576,7 @@ class InvoiceAutomationService:
                         filename=filename,
                         amount=final_amount_float,
                         triggered_by=triggered_by,
-                        team_member_email=(
-                            practice_data.get("assigned_to") or practice_data.get("created_by")
-                        ),
+                        team_member_email=team_contact(practice_data),
                     )
                     email_sent = True
                     await record_email_result(
