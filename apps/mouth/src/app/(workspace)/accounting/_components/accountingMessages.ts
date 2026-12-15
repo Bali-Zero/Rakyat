@@ -450,7 +450,7 @@ const BY_TEXT: Array<[RegExp, string]> = [
 
 // Texts the cash receipt already writes in plain words with the next step: shown as they are.
 const AS_WRITTEN =
-  /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
+  /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|This receipt was undone\. Enter it again as a new receipt\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
 
 /**
  * A confirmation refused because its invoice changed: exactly when the sentence for the failure
