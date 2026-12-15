@@ -552,7 +552,7 @@ describe("a passing mention of the tax holiday says that it is closed", () => {
 });
 
 const offeredInAList =
-  /planning to apply for (?:BKPM incentives|investment incentives)[^.]{0,60}tax holidays|berencana mengajukan insentif investasi[^.]{0,30}tax holiday|intendono richiedere incentivi agli investimenti[^.]{0,30}esenzioni fiscali|demander des incitations à l[’']investissement[^.]{0,30}exonérations fiscales|подать заявку на инвестиционные стимулы[^.]{0,30}налоговые каникулы|(?:may apply|mungkin berlaku|ulteriori incentivi fiscali) \(tax holidays?|\|\s*(?:Tax holiday up to|Congedo fiscale fino a) 20|(?:tetap berlaku|restano) (?:secara formal|formalmente in vigore), (?:tetapi|ma) |\b(?:can|dapat|possono) (?:reduce|menurunkan|ridurre) [^.]{0,60}(?:near zero|mendekati nol|quasi a zero)|(?:focuses on|Insentif pajak seperti|Sector-specific incentives\*\*:|Insentif khusus sektor\*\*:|Incentivi settoriali\*\*:) \*?(?:tax holidays?|esenzioni fiscali)/iu;
+  /planning to apply for (?:BKPM incentives|investment incentives)[^.]{0,60}tax holidays|berencana mengajukan insentif investasi[^.]{0,30}tax holiday|intendono richiedere incentivi agli investimenti[^.]{0,30}esenzioni fiscali|demander des incitations à l[’']investissement[^.]{0,30}exonérations fiscales|подать заявку на инвестиционные стимулы[^.]{0,30}налоговые каникулы|(?:may apply|mungkin berlaku|ulteriori incentivi fiscali) \(tax holidays?|\|\s*(?:Tax holiday up to|Congedo fiscale fino a) 20|(?:tetap berlaku|restano) (?:secara formal|formalmente in vigore), (?:tetapi|ma) |(?<!dahulu )\b(?:can|dapat|possono) (?:reduce|menurunkan|ridurre) [^.]{0,60}(?:near zero|mendekati nol|quasi a zero)|(?:focuses on|Insentif pajak seperti|Sector-specific incentives\*\*:|Insentif khusus sektor\*\*:|Incentivi settoriali\*\*:) \*?(?:tax holidays?|esenzioni fiscali)/iu;
 
 const listMentions = [
   ...withLocales(
@@ -601,6 +601,7 @@ describe("other articles do not list the tax holiday among open incentives", () 
     "| Pioneer Industry | Tax holiday, closed to new applications since 31 December 2025 | Holidays already granted |",
     "Companies that receive tax holiday incentives also receive extended loss carryforward periods",
     "could reduce effective tax rates to near zero for qualifying pioneer industries",
+    "dahulu dapat menurunkan tarif pajak efektif hingga mendekati nol bagi industri pionir",
   ])("spares: %s", (innocent) => {
     expect(innocent).not.toMatch(offeredInAList);
   });
