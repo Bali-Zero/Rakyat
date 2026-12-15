@@ -26,6 +26,7 @@ import hashlib
 import json
 import re
 import secrets
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -157,7 +158,7 @@ class PostgresCheckStore:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
         key_sha256 = _scoped_key_sha256(namespace=_CREATE_KEY_NAMESPACE, raw_key=idempotency_key)
         payload_sha256 = hashlib.sha256(_canonical_json(canonical_request)).digest()
@@ -195,6 +196,13 @@ class PostgresCheckStore:
                     idempotency_replayed=True,
                     session_secret=None,
                 )
+
+            # A new key: only now is the outcome evaluated (and priced) when the
+            # caller passed a factory. Before the policy check, so a request that
+            # cannot be priced still answers as it did when the caller evaluated
+            # first. A raise rolls the transaction back and stores nothing.
+            if callable(outcome):
+                outcome = outcome()
 
             now = datetime.now(UTC)
             if not await self._policy_available(conn, created_at=now):
