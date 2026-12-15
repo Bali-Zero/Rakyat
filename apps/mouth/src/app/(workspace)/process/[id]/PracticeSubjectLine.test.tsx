@@ -976,6 +976,7 @@ describe("where the focus goes", () => {
     // Outside act the commit and its passive effects are separate tasks; a
     // mutation observer runs between them, which is where the person's click lands.
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -997,7 +998,7 @@ describe("where the focus goes", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
     expect(focused()).toBe(button("Change"));
@@ -1009,6 +1010,7 @@ describe("where the focus goes", () => {
     fireEvent.change(select(), { target: { value: "2" } });
     apiMock.put.mockRejectedValue(conflict("practice_closed"));
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -1031,10 +1033,41 @@ describe("where the focus goes", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(focused()).toBe(button("Remove"));
     act(() => button("Remove").blur());
+    view.rerender(
+      <>
+        <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />
+        {null}
+      </>,
+    );
+    await settled();
+    expect(focused()).toBe(document.body);
+  });
+
+  it("does not hold the target of an accepted Save when the focus rests outside the editor", async () => {
+    const user = userEvent.setup();
+    const view = await shown(SET_ONE);
+    await user.click(button("Change"));
+    await user.selectOptions(select(), "2");
+    const answer = deferred<unknown>();
+    apiMock.put.mockReturnValue(answer.promise);
+    await user.click(button("Save"));
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(1));
+    // The person goes to a control outside the editor while the write runs.
+    const outside = document.createElement("input");
+    document.body.appendChild(outside);
+    outside.focus();
+    await act(async () => {
+      answer.resolve(SET_TWO);
+    });
+    await settled();
+    expect(screen.queryByLabelText(SELECT_LABEL)).toBeNull();
+    expect(focused()).toBe(outside);
+    act(() => outside.blur());
+    outside.remove();
     view.rerender(
       <>
         <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />
