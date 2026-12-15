@@ -35,6 +35,7 @@ from backend.app.routers.crm_practices import PracticeCreate, PracticeUpdate
 from backend.app.utils import client_pools
 from backend.db.migration_base import split_migration_sql
 from backend.services.crm.company_link_access import LINK_REFUSAL
+from backend.services.invoicing.invoice_company import resolve_invoice_company
 
 pytestmark = pytest.mark.integration
 
@@ -449,3 +450,34 @@ async def test_pg_form_refusal_logs_one_record_with_form_door(
     assert context["door"] == "practice_invoice_company"
     assert context["company_id"] == company_id
     assert re.fullmatch(r"actor:[0-9a-f]{10}", context["actor"])
+
+
+@pytest.mark.asyncio
+async def test_pg_the_typed_npwp_is_written_only_after_the_guard_lets_the_caller_through(
+    pool: asyncpg.Pool,
+) -> None:
+    """The order is the resolver's own, not a gift of the route's rollback."""
+    client_id = await make_client(pool, OTHER)
+    company_id = await make_company(pool, "PT Synthetic Order Ada", created_by=OTHER)
+    stored = "SELECT npwp_company FROM companies WHERE id = $1"
+    seen: list[str | None] = []
+
+    async def resolve(guard) -> int:
+        async with pool.acquire() as conn, conn.transaction():
+            return await resolve_invoice_company(
+                conn,
+                client_id=client_id,
+                company_id=None,
+                name="PT Synthetic Order Ada",
+                npwp="04.567.890.1-234.000",
+                actor=OTHER,
+                link_guard=guard,
+            )
+
+    async def looks(conn: asyncpg.Connection, existing_id: int) -> None:
+        assert existing_id == company_id
+        seen.append(await conn.fetchval(stored, existing_id))
+
+    assert await resolve(looks) == company_id
+    assert seen == [None]
+    assert await pool.fetchval(stored, company_id) == "04.567.890.1-234.000"
