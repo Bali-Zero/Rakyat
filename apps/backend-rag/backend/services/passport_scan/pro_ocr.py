@@ -449,7 +449,7 @@ async def _second_reading(
     """The same page read another way: the text layer of a PDF when it holds the document (the
     printed characters themselves), else Vision at another resolution. None when it cannot be."""
     if mime_type == "application/pdf" or image[:4] == b"%PDF":
-        lines = await _pdf_child(image, "lines", str(floor))
+        lines = await _pdf_child(image, "lines")
         fields = parse(apple_vision_ocr.group_rows(json.loads(lines))) if lines else None
         if fields is not None:
             return fields

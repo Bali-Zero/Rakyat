@@ -382,7 +382,7 @@ def test_one_misreading_anywhere_never_gives_a_wrong_value(page):
         out = parse_visa("\n".join(rows))
         seen += out is not None
         for field, allowed in _TRUE.items() if out else ():
-            assert out[field] is None or out[field] in allowed, (field, out[field], rows)
+            assert not out[field] or out[field] in allowed, (field, out[field], rows)
     assert seen > 100
 
 
@@ -459,6 +459,9 @@ def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
         ("E28A", "E28A", "E28A"),
         ("E28A", "E23A", None),
         ("E28A", None, None),
+        ("ITAS", "", None),  # one reading saw two titles
+        ("E28A", "", None),
+        ("", "", None),
     ):
         for a, b in ((one, other), (other, one)):
             both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
