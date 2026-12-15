@@ -22,6 +22,14 @@ def mock_response():
     return response
 
 
+@pytest.fixture
+def mock_request():
+    """Mock FastAPI request (what the route reads the client IP from)"""
+    request = MagicMock()
+    request.client.host = "testclient"
+    return request
+
+
 class TestIdentityRouter:
     """Tests for identity router"""
 
@@ -37,7 +45,7 @@ class TestIdentityRouter:
         assert service is service2
 
     @pytest.mark.asyncio
-    async def test_team_login_success(self, mock_response):
+    async def test_team_login_success(self, mock_response, mock_request):
         """Test successful team login"""
         with patch("backend.app.modules.identity.router.get_identity_service") as mock_get_service:
             # Mock user object
@@ -66,7 +74,7 @@ class TestIdentityRouter:
                 from backend.app.modules.identity.router import LoginRequest, team_login
 
                 request = LoginRequest(email="test@example.com", pin="1234")
-                result = await team_login(request, mock_response)
+                result = await team_login(request, mock_request, mock_response)
 
                 assert result.success is True
                 assert result.token == "mock_jwt_token"
@@ -74,7 +82,7 @@ class TestIdentityRouter:
                 assert result.csrfToken == "csrf_token_123"
 
     @pytest.mark.asyncio
-    async def test_team_login_invalid_pin_format(self, mock_response):
+    async def test_team_login_invalid_pin_format(self, mock_response, mock_request):
         """Test login with invalid PIN format (non-digit)"""
         from fastapi import HTTPException
 
@@ -83,13 +91,13 @@ class TestIdentityRouter:
         request = LoginRequest(email="test@example.com", pin="abcd")
 
         with pytest.raises(HTTPException) as exc_info:
-            await team_login(request, mock_response)
+            await team_login(request, mock_request, mock_response)
 
         assert exc_info.value.status_code == 400
         assert "PIN" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_team_login_auth_failed(self, mock_response):
+    async def test_team_login_auth_failed(self, mock_response, mock_request):
         """Test login with wrong credentials"""
         with patch("backend.app.modules.identity.router.get_identity_service") as mock_get_service:
             mock_service = MagicMock()
@@ -103,13 +111,13 @@ class TestIdentityRouter:
             request = LoginRequest(email="test@example.com", pin="1234")
 
             with pytest.raises(HTTPException) as exc_info:
-                await team_login(request, mock_response)
+                await team_login(request, mock_request, mock_response)
 
             assert exc_info.value.status_code == 401
             assert "Invalid" in exc_info.value.detail
 
     @pytest.mark.asyncio
-    async def test_team_login_service_error(self, mock_response):
+    async def test_team_login_service_error(self, mock_response, mock_request):
         """Test login when service throws error"""
         with patch("backend.app.modules.identity.router.get_identity_service") as mock_get_service:
             mock_service = MagicMock()
@@ -123,7 +131,7 @@ class TestIdentityRouter:
             request = LoginRequest(email="test@example.com", pin="1234")
 
             with pytest.raises(HTTPException) as exc_info:
-                await team_login(request, mock_response)
+                await team_login(request, mock_request, mock_response)
 
             assert exc_info.value.status_code == 500
 

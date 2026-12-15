@@ -30,13 +30,18 @@ Every number here is traceable to a governance document, NOT invented:
   `app/routers/garuda_voa.py` for the boundary this backs.
 - ``INTERNAL_ESCALATION_DAYS`` (D-3) / ``FINAL_CHECK_DAYS`` (D-1): internal
   Bali Zero checkpoints only (SOP §6) — never quoted to clients.
-- ``MIN_PASSPORT_VALIDITY_MONTHS`` (6 CALENDAR months from entry): the official
+- ``MIN_PASSPORT_VALIDITY_MONTHS`` (6 CALENDAR months, counted from entry on an
+  issuance and from the day of the request on an extension): the official
   B1 page, https://www.imigrasi.go.id/wna/daftar-visa-indonesia/B1 (re-read
   2026-12-15), says "paling singkat 6 bulan"; the passport must expire on or
-  after ``earliest_accepted_passport_expiry(entry_date)``, never a day count.
+  after ``earliest_accepted_passport_expiry(...)``, never a day count. For the
+  extension the Ngurah Rai page asks for "di atas 6 bulan" and names no start
+  day; counting from the request is the prudent reading (decided
+  2026-12-15).
 - ``RULES_VERIFIED_ON``: the single machine-read stamp `freshness.py` reads for
   the "rule constants" truth source (DECISIONS.md Q9 / GROUND.md §2 — D-7,
-  D-14, the eVOA usability window, and the max-total-stay convention). This
+  D-14, the eVOA usability window, the passport validity and the
+  max-total-stay convention). This
   bundle was re-read in full on the official pages on 2026-12-15 (D-7 and
   D-14 on https://ngurahrai.imigrasi.go.id/layanan-wna/, which still states
   both readings of D-14; on the B1 page the e-VOA 90 days, the passport 6
@@ -75,7 +80,7 @@ INTERNAL_ESCALATION_DAYS: int = 3  # D-3 — internal escalation checkpoint
 FINAL_CHECK_DAYS: int = 1  # D-1 — internal final-check checkpoint
 
 # ── Intake ───────────────────────────────────────────────────────────
-# 6 calendar months from entry; official B1 page, re-read 2026-12-15: "paling singkat 6 bulan"
+# 6 calendar months; official B1 page, re-read 2026-12-15: "paling singkat 6 bulan"
 MIN_PASSPORT_VALIDITY_MONTHS: int = 6
 # eVOA usability window from the GARUDA charter truth-sheet
 # (## GARUDA B1 — fatti chiave, line 41; re-read 2026-12-15):
@@ -103,20 +108,20 @@ def b1_max_total_stay_exceeded(day_difference: int, max_total_stay_days: int) ->
     return day_difference >= max_total_stay_days
 
 
-def earliest_accepted_passport_expiry(entry_date: date) -> date:
-    """The earliest passport expiry date accepted for an entry on ``entry_date``.
+def earliest_accepted_passport_expiry(counted_from: date) -> date:
+    """The earliest passport expiry date accepted, counting from ``counted_from``.
 
     Same day ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months later; when that
     month is shorter, its LAST day (31 Aug -> 28/29 Feb), never the next month.
     Raises ``OverflowError`` when the target falls past the last supported
     year, the same exception the engine raises for any other uncomputable date.
     """
-    month_index = entry_date.month - 1 + MIN_PASSPORT_VALIDITY_MONTHS
-    year = entry_date.year + month_index // 12
+    month_index = counted_from.month - 1 + MIN_PASSPORT_VALIDITY_MONTHS
+    year = counted_from.year + month_index // 12
     month = month_index % 12 + 1
     if year > date.max.year:
         raise OverflowError("date value out of range")
-    day = min(entry_date.day, calendar.monthrange(year, month)[1])
+    day = min(counted_from.day, calendar.monthrange(year, month)[1])
     return date(year, month, day)
 
 

@@ -18,6 +18,7 @@ from backend.services.payments.midtrans import (
     ENABLED_PAYMENTS,
     MidtransFeeConfig,
     MidtransPaymentProvider,
+    WebhookTransientError,
 )
 from backend.services.payments.port import (
     NormalizedFailureEvent,
@@ -233,9 +234,10 @@ async def test_snap_404_inside_window_is_not_confirmed_unpaid():
 
 
 @pytest.mark.asyncio
-async def test_snap_404_asks_the_caller_to_judge_the_window_on_the_order_row():
+@pytest.mark.parametrize("http_status", [404, 200])
+async def test_snap_404_asks_the_caller_to_judge_the_window_on_the_order_row(http_status: int):
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, json={"status_code": "404"})
+        return httpx.Response(http_status, json={"status_code": "404"})
 
     provider = _provider(handler)
     result = await provider.confirm_no_successful_charge(provider_session_id="ord_unknown")
@@ -268,6 +270,36 @@ async def test_confirm_allow_list_only():
     result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
     assert result.confirmed_unpaid is False
     assert result.provider_status == "settlement"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http_status", "body"),
+    [
+        (500, {}),
+        (503, {"status_code": "503"}),
+        (429, {"status_code": "429"}),
+        (401, {"status_code": "401"}),
+        (502, {"transaction_status": "expire", "transaction_id": "txn_test_1"}),
+        (503, {"status_code": "404"}),
+        (200, {}),
+        (200, {"status_code": "500", "transaction_id": "txn_test_1"}),
+    ],
+)
+async def test_an_answer_that_says_nothing_about_a_charge_is_never_a_confirmation(
+    http_status: int, body: dict[str, str]
+):
+    provider = _provider(lambda request: httpx.Response(http_status, json=body))
+    with pytest.raises(WebhookTransientError):
+        await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
+
+
+@pytest.mark.asyncio
+async def test_an_expired_transaction_answered_with_body_code_407_is_confirmed_unpaid():
+    body = {"status_code": "407", "transaction_status": "expire", "transaction_id": "txn_test_1"}
+    provider = _provider(lambda request: httpx.Response(200, json=body))
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
+    assert result.confirmed_unpaid is True
 
 
 # -- refund -------------------------------------------------------------------

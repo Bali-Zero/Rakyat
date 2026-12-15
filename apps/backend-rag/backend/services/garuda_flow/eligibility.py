@@ -86,7 +86,7 @@ class DeclineCode(str, Enum):
     ARRIVAL_DATE_UNCONFIRMED = "ARRIVAL_DATE_UNCONFIRMED"
     # Not emitted by `screen()` either — layered on by
     # `intake.build_verdict` for the issuance-only eVOA usability-window
-    # gate (GARUDA B1 truth-sheet, line 41, verified 14 Jul 2026):
+    # gate (GARUDA B1 truth-sheet, line 41, re-read 2026-12-15):
     # an eVOA is usable for EVOA_USABILITY_WINDOW_DAYS from issuance.
     # With no issuance_date input, `today` is the earliest possible issuance
     # date, so an arrival strictly later than today + that window cannot be
@@ -146,7 +146,7 @@ class EligibilityInput:
     simple_tourism: bool
     single_adult_traveler: bool
     clean_ordinary_passport: bool
-    passport_valid_6mo_from_entry: bool
+    passport_valid_6mo: bool
     self_pay: bool
     willing_anonymous_feedback: bool
 
@@ -200,8 +200,8 @@ def screen(inp: EligibilityInput) -> EligibilityResult:
         _decline(DeclineCode.GROUP_CASE, "not a single adult traveler")
     if not inp.clean_ordinary_passport:
         _decline(DeclineCode.PASSPORT_TYPE, "not a clean ordinary passport")
-    if not inp.passport_valid_6mo_from_entry:
-        _decline(DeclineCode.PASSPORT_VALIDITY, "passport not valid >= 6 months from entry")
+    if not inp.passport_valid_6mo:
+        _decline(DeclineCode.PASSPORT_VALIDITY, "passport not valid >= 6 months")
     if not inp.self_pay:
         _decline(DeclineCode.NOT_SELF_PAY, "not self-pay")
     if not inp.willing_anonymous_feedback:

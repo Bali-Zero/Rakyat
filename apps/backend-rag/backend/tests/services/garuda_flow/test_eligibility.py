@@ -32,7 +32,7 @@ def _clean_extension(**overrides: object) -> EligibilityInput:
         "simple_tourism": True,
         "single_adult_traveler": True,
         "clean_ordinary_passport": True,
-        "passport_valid_6mo_from_entry": True,
+        "passport_valid_6mo": True,
         "self_pay": True,
         "willing_anonymous_feedback": True,
         "is_extension": True,
@@ -123,7 +123,7 @@ class TestExclusions:
 
     def test_passport_under_6mo_declines(self) -> None:
         assert (
-            screen(_clean_extension(passport_valid_6mo_from_entry=False)).decision
+            screen(_clean_extension(passport_valid_6mo=False)).decision
             is Decision.DECLINE
         )
 

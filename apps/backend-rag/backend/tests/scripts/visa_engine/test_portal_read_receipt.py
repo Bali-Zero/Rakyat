@@ -581,47 +581,156 @@ def _push_scripts(pieces: list[str]) -> str:
     return "".join(f"<script>self.__next_f.push([1,{json.dumps(p)}])</script>" for p in pieces)
 
 
+HOLE_VARIANTS = {
+    # name -> how the push that carries a piece of the body is replaced (text in {chunk})
+    "invalid-json": "<script>self.__next_f.push([1;{chunk}])</script>",
+    "type-3": '<script>self.__next_f.push([3,"QUJD"])</script>',
+    "unknown-type": "<script>self.__next_f.push([9,{chunk}])</script>",
+    "window-name": "<script>window.__next_f.push([1,{chunk}])</script>",
+    "comment-before-push": "<script>/* x */self.__next_f.push([1,{chunk}])</script>",
+    "html-commented-opener": "<!--<script>--><script>self.__next_f.push([1,{chunk}])</script>",
+    "two-pushes-one-type-3": (
+        '<script>self.__next_f.push([1,{chunk}]);self.__next_f.push([3,"QUJD"])</script>'
+    ),
+}
+
+
 class TestHolesInTheFlightData:
-    def _e29_in_800_char_pushes(self, break_index: int | None) -> str:
-        stream = "\n".join(
-            [
-                _text_row("2", CSS_ROW),
-                _body_row("e29_body_row.html"),
-                '27:[null,["$","$L3e",null,{}]]',
-            ]
-        )
-        pieces = [stream[i : i + 800] for i in range(0, len(stream) + 1, 800)]
-        scripts = _push_scripts(pieces)
-        if break_index is not None:
-            parts = scripts.split("</script>")
-            parts[break_index] = parts[break_index].replace("[1,", "[1;", 1)
-            scripts = "</script>".join(parts)
+    """The real E29 body row in 800-character pushes, with a fake page tail of 3000+ characters.
+
+    The tail matters: a body row whose declared length runs past the stream is dropped, so a
+    short tail made the OLD reader refuse these pages for a reason that is not the hole. With
+    the tail, the old reader (5a732f31b) reads a row made of the bytes after the lost piece
+    and returns key_phrase_found True with part of the body gone.
+    """
+
+    TAIL = "\n".join(f'{0x100 + i:x}:["$","$L{i}",null,{{"k":"{"v" * 90}"}}]' for i in range(40))
+
+    def _stream_pieces(self) -> list[str]:
+        stream = "\n".join([_text_row("2", CSS_ROW), _body_row("e29_body_row.html"), self.TAIL])
+        assert len(self.TAIL) >= 3000
+        return [stream[i : i + 800] for i in range(0, len(stream), 800)]
+
+    def _page(self, hole_index: int | None = None, variant: str = "invalid-json") -> str:
+        pieces = self._stream_pieces()
+        scripts = [
+            f"<script>self.__next_f.push([1,{json.dumps(piece)}])</script>" for piece in pieces
+        ]
+        if hole_index is not None:
+            scripts[hole_index] = HOLE_VARIANTS[variant].format(
+                chunk=json.dumps(pieces[hole_index])
+            )
         menu = (PAGES / "e29_menu_only.html").read_text(encoding="utf-8")
-        return menu.replace("</body>", scripts + "</body>")
+        return menu.replace("</body>", "".join(scripts) + "</body>")
 
     def test_innocence_the_same_pushes_unbroken_pass(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        receipt = _read(monkeypatch, tmp_path, E29, self._e29_in_800_char_pushes(None))
-        assert receipt["key_phrase_found"] is True
+        page = self._page()
+        assert prr.flight_unreadable(page) == 0
+        assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is True
 
+    @pytest.mark.parametrize("variant", sorted(HOLE_VARIANTS))
     @pytest.mark.parametrize("hole", [2, 4, 7])
-    def test_guilt_one_broken_push_in_the_body_is_never_a_whole_page(
-        self, hole: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    def test_guilt_a_piece_of_the_body_the_reader_cannot_place_is_never_a_whole_page(
+        self, hole: int, variant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        page = self._e29_in_800_char_pushes(hole)
-        text = prr.visible_text(page)
-        assert '"$"' not in text and "$L3e" not in text, "no JSON reaches the text"
+        page = self._page(hole, variant)
         receipt = _read(monkeypatch, tmp_path, E29, page)
         assert receipt["key_phrase_found"] is False
+        text = prr.visible_text(page)
+        assert '"$"' not in text and "$L1" not in text, "no JSON reaches the text"
         assert "unreadable flight data" in str(receipt["body_missing"])
         assert str(receipt["error"]).startswith("body missing")
 
-    def test_guilt_a_hole_outside_the_body_row_is_refused_too(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("variant", sorted(HOLE_VARIANTS))
+    def test_a_hole_at_the_start_of_the_body_row_is_refused(
+        self, variant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        page = self._e29_in_800_char_pushes(0)
+        """Push 0 holds the start of the body row, headings included: not a false green on
+        the old reader either (it lacked the headings), so this one is a regression test."""
+        receipt = _read(monkeypatch, tmp_path, E29, self._page(0, variant))
+        assert receipt["key_phrase_found"] is False
+
+    @pytest.mark.parametrize("variant", sorted(HOLE_VARIANTS))
+    def test_guilt_a_hole_in_the_tail_after_a_whole_body_is_refused_too(
+        self, variant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = self._page(len(self._stream_pieces()) - 1, variant)
         assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is False
+
+    @pytest.mark.parametrize(
+        "body",
+        ['[1,""]', "[]", "[0]", "[2,null]", '[2,["$","x"]]'],
+    )
+    def test_innocence_pushes_that_carry_no_page_text_are_not_holes(self, body: str) -> None:
+        page = _push_scripts(["1:<p>a</p>\n"]) + f"<script>self.__next_f.push({body})</script>"
+        assert prr.flight_unreadable(page) == 0
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '[3,"QUJD"]',
+            "[4]",
+            "[-1]",
+            "[1,null]",
+            "[1]",
+            "[1,5]",
+            '[1,"a","b"]',
+            '["1","a"]',
+            '[true,"a"]',
+            "[false]",
+            "5",
+        ],
+    )
+    def test_guilt_a_push_of_another_type_or_shape_is_a_hole(self, body: str) -> None:
+        assert prr.flight_unreadable(f"<script>self.__next_f.push({body})</script>") == 1
+
+    @pytest.mark.parametrize(
+        "script",
+        [
+            '<script nonce="abc123">self.__next_f.push([0])</script>',
+            "<script>self.__next_f.push([0]) // after the push</script>",
+            "<script>self.__next_f.push([0]);/* after */</script>",
+            "<script>(self.__next_f=self.__next_f||[]).push([0])</script>",
+            '<script>self.__next_f.push([0]);self.__next_f.push([1,"a"])</script>',
+            '<script src="/_next/static/chunks/__next_f-helper.js" async></script>',
+            "<script>var unrelated = 1</script>",
+        ],
+    )
+    def test_innocence_recognised_scripts_and_scripts_without_the_name_are_not_holes(
+        self, script: str
+    ) -> None:
+        assert prr.flight_unreadable("<p>m</p>" + script) == 0
+
+    def test_two_pushes_in_one_script_are_both_read(self) -> None:
+        page = '<script>self.__next_f.push([1,"1:<p>a</p>\\n"]);self.__next_f.push([1,"2:<p>b</p>\\n"])</script>'
+        assert prr._flight_chunks(page) == ["1:<p>a</p>\n", "2:<p>b</p>\n"]
+
+    @pytest.mark.parametrize(
+        "script",
+        [
+            "<script>/* c */self.__next_f.push([0])</script>",
+            "<script>window.__next_f.push([0])</script>",
+            '<script>var s = "self.__next_f.push(x)";</script>',
+            "<!--<script>--><script>self.__next_f.push([0])</script>",
+            "<script>self.__next_f.push([0]); self.__next_f.push([3,'x'])</script>",
+        ],
+    )
+    def test_guilt_a_script_that_mentions_the_name_and_is_not_a_push_is_a_hole(
+        self, script: str
+    ) -> None:
+        assert prr.flight_unreadable("<p>m</p>" + script) == 1
+
+    def test_guilt_a_push_without_its_closing_parenthesis_is_a_hole(self) -> None:
+        page = '<script>self.__next_f.push([1,"a"] oops</script>'
+        assert prr._flight_chunks(page) == [None]
+
+    def test_guilt_a_push_that_is_not_a_list_is_a_hole(self) -> None:
+        assert prr._flight_chunks("<script>self.__next_f.push(5)</script>") == [None]
+
+    def test_guilt_a_cut_off_script_that_mentions_the_name_is_a_hole(self) -> None:
+        assert prr.flight_unreadable('<p>m</p><script>window.__next_f.push([1,"a') == 1
 
     def test_guilt_a_push_cut_off_before_its_closer_is_a_hole(self) -> None:
         page = (
@@ -629,17 +738,6 @@ class TestHolesInTheFlightData:
             + _push_scripts(["1:<p>a</p>\n"])
             + '<script>self.__next_f.push([1,"2:<p>b'
         )
-        assert prr.flight_unreadable(page) == 1
-
-    def test_innocence_other_push_types_are_not_holes(self) -> None:
-        page = "<p>menu</p><script>self.__next_f.push([0])</script>" + _push_scripts(
-            ["1:<p>a</p>\n"]
-        )
-        assert prr.flight_unreadable(page) == 0
-        assert prr.flight_unreadable("<p>no flight</p>") == 0
-
-    def test_guilt_a_data_push_that_is_not_a_string_is_a_hole(self) -> None:
-        page = "<p>menu</p><script>self.__next_f.push([1,5])</script>"
         assert prr.flight_unreadable(page) == 1
 
     def test_a_look_alike_script_opener_is_not_a_flight_push(self) -> None:
