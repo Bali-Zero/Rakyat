@@ -51,7 +51,7 @@ aiOptimization:
       sameAs: "https://jdih.kemenkeu.go.id"
 faq:
   - question: "Kapan digital nomad menjadi subjek pajak dalam negeri Indonesia?"
-    answer: "Setelah tinggal 183 hari dalam periode 12 bulan. Ini bersifat kumulatif di berbagai kunjungan. Begitu menjadi subjek pajak, Anda wajib daftar NPWP dan lapor SPT tahunan. Beberapa negara juga mempertahankan domisili pajak, menciptakan potensi kewajiban ganda yang dapat diselesaikan melalui perjanjian pajak (P3B)."
+    answer: "Setelah tinggal lebih dari 183 hari dalam periode 12 bulan mana pun. Ini bersifat kumulatif di berbagai kunjungan. Begitu menjadi subjek pajak, Anda wajib daftar NPWP dan lapor SPT tahunan. Beberapa negara juga mempertahankan domisili pajak, menciptakan potensi kewajiban ganda yang dapat diselesaikan melalui perjanjian pajak (P3B)."
   - question: "Apakah saya membayar pajak Indonesia atas penghasilan kerja remote saya?"
     answer: "Penghasilan sumber luar negeri (dari klien non-Indonesia) dikenakan pajak 0% di bawah PMK 18/2021 jika tidak dikirim ke bank Indonesia. Penghasilan sumber Indonesia dikenakan pajak dengan tarif progresif (5-35%). Simpan catatan jelas yang memisahkan sumber pendapatan luar negeri dan domestik."
   - question: "Dapatkah saya menghindari pajak berganda sebagai pekerja remote di Indonesia?"
@@ -98,9 +98,9 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
   nodes={[
     {
       id: "start",
-      question: "How long in Indonesia this year?",
+      question: "How many days in Indonesia in any 12-month period?",
       options: [
-        { label: "Less than 183 days", next: "nonresident" },
+        { label: "183 days or fewer", next: "nonresident" },
         { label: "More than 183 days", next: "resident-check" },
       ],
     },
@@ -117,7 +117,7 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
       result: {
         title: "Non-Resident Status",
         description:
-          "Under 183 days generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
       },
     },
     {
@@ -125,7 +125,7 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
       result: {
         title: "Tax Resident",
         description:
-          "Over 183 days with intent to stay means Indonesian tax residency. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+          "Over 183 days in any 12-month period means Indonesian tax residency, even without intent to stay. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
       },
     },
     {
@@ -169,7 +169,7 @@ Ini berlaku terlepas dari jenis visa!
   items={[
     {
       name: "Tourist/Short Stay",
-      subtitle: "< 183 days",
+      subtitle: "≤ 183 days",
       values: {
         "Indo Tax Resident": "No",
         "Indo Tax Due": "Only on Indo-source income",
@@ -181,7 +181,7 @@ Ini berlaku terlepas dari jenis visa!
       name: "Extended Nomad",
       subtitle: "More than 183 days, no intent",
       values: {
-        "Indo Tax Resident": "Possibly",
+        "Indo Tax Resident": "Yes",
         "Indo Tax Due": "Unclear - get advice",
         "Home Country Tax": "May still apply",
         "Action Needed": "Seek tax advice",
@@ -380,7 +380,7 @@ Indonesia memiliki perjanjian pajak dengan banyak negara yang:
 | PT PMA               | Perusahaan Indonesia, Anda sebagai direktur |
 | Perusahaan asing     | Tetap bekerja untuk entitas asing       |
 | Freelance dengan NPWP | Bekerja mandiri di Indonesia           |
-| Tetap non-residen    | Di bawah 183 hari                       |
+| Tetap non-residen    | 183 hari atau kurang                    |
 
 <InfoCard variant="tip" title="For Longer Stays">
 **Jika tinggal dalam jangka panjang:**

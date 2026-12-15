@@ -243,7 +243,7 @@ The application and the documents around it are part of our visa work. [See our 
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Days in Indonesia in Any 12-Month Period",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -269,7 +269,7 @@ The application and the documents around it are part of our visa work. [See our 
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days >= 183) {
+    if (days > 183) {
       status = "Likely Tax Resident";
       risk = "High";
     } else if (days >= 120 && intention === "yes") {

@@ -51,7 +51,7 @@ aiOptimization:
       sameAs: "https://jdih.kemenkeu.go.id"
 faq:
   - question: "Quando i digital nomad diventano residenti fiscali in Indonesia?"
-    answer: "Dopo aver soggiornato 183 giorni in un periodo di 12 mesi (anche non consecutivi). Una volta diventato residente fiscale, devi registrarti per il NPWP e presentare la dichiarazione SPT annuale."
+    answer: "Dopo aver soggiornato più di 183 giorni in un qualsiasi periodo di 12 mesi (anche non consecutivi). Una volta diventato residente fiscale, devi registrarti per il NPWP e presentare la dichiarazione SPT annuale."
   - question: "Devo pagare tasse indonesiane sul mio reddito da lavoro remoto?"
     answer: "I redditi di fonte estera (da clienti non indonesiani) sono tassati allo 0% secondo la PMK 18/2021 se non vengono trasferiti su conti bancari indonesiani. I redditi di fonte indonesiana sono tassati con aliquote progressive (5-35%)."
   - question: "Posso evitare la doppia tassazione come lavoratore remoto in Indonesia?"
@@ -98,9 +98,9 @@ I lavoratori da remoto e i digital nomad affrontano questioni fiscali uniche. Ec
   nodes={[
     {
       id: "start",
-      question: "How long in Indonesia this year?",
+      question: "How many days in Indonesia in any 12-month period?",
       options: [
-        { label: "Less than 183 days", next: "nonresident" },
+        { label: "183 days or fewer", next: "nonresident" },
         { label: "More than 183 days", next: "resident-check" },
       ],
     },
@@ -117,7 +117,7 @@ I lavoratori da remoto e i digital nomad affrontano questioni fiscali uniche. Ec
       result: {
         title: "Non-Resident Status",
         description:
-          "Under 183 days generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
       },
     },
     {
@@ -125,7 +125,7 @@ I lavoratori da remoto e i digital nomad affrontano questioni fiscali uniche. Ec
       result: {
         title: "Tax Resident",
         description:
-          "Over 183 days with intent to stay means Indonesian tax residency. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+          "Over 183 days in any 12-month period means Indonesian tax residency, even without intent to stay. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
       },
     },
     {
@@ -169,7 +169,7 @@ Questo vale indipendentemente dal tipo di visto!
   items={[
     {
       name: "Tourist/Short Stay",
-      subtitle: "< 183 days",
+      subtitle: "≤ 183 days",
       values: {
         "Indo Tax Resident": "No",
         "Indo Tax Due": "Only on Indo-source income",
@@ -181,7 +181,7 @@ Questo vale indipendentemente dal tipo di visto!
       name: "Extended Nomad",
       subtitle: "More than 183 days, no intent",
       values: {
-        "Indo Tax Resident": "Possibly",
+        "Indo Tax Resident": "Yes",
         "Indo Tax Due": "Unclear - get advice",
         "Home Country Tax": "May still apply",
         "Action Needed": "Seek tax advice",
@@ -380,7 +380,7 @@ Indonesia ha trattati fiscali con molti paesi che:
 | PT PMA               | Società indonesiana, sei amministratore  |
 | Società estera       | Rimani dipendente dell'entità estera     |
 | Freelance con NPWP   | Lavoratore autonomo in Indonesia         |
-| Restare non residente | Meno di 183 giorni                      |
+| Restare non residente | 183 giorni o meno                       |
 
 <InfoCard variant="tip" title="For Longer Stays">
 **Se rimani a lungo termine:**

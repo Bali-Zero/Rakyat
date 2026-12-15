@@ -45,7 +45,7 @@ seoTitle: "Panduan Pajak Indonesia untuk Orang Asing 2026 | Lengkap"
 seoDescription: "Panduan lengkap pajak Indonesia untuk orang asing. Aturan residensi pajak, tarif PPh 21 (5-35%), pendaftaran NPWP, manfaat tax treaty, pelaporan tahunan, dan perencanaan pajak ekspatriat."
 aiOptimization:
   primaryQuestion: "Apa saja pajak yang dibayar orang asing di Indonesia?"
-  answerSnippet: "Orang asing di Indonesia membayar pajak penghasilan progresif (PPh 21) sebesar 5-35% atas penghasilan kerja. Residensi pajak dipicu setelah 183 hari. Residen memerlukan pendaftaran NPWP, melaporkan SPT tahunan paling lambat 31 Maret, dan dapat memanfaatkan tax treaty. Penghasilan dari sumber luar negeri dapat memenuhi syarat untuk 0% berdasarkan aturan teritorial PMK 18/2021."
+  answerSnippet: "Orang asing di Indonesia membayar pajak penghasilan progresif (PPh 21) sebesar 5-35% atas penghasilan kerja. Residensi pajak dimulai setelah lebih dari 183 hari dalam periode 12 bulan mana pun. Residen memerlukan pendaftaran NPWP, melaporkan SPT tahunan paling lambat 31 Maret, dan dapat memanfaatkan tax treaty. Penghasilan dari sumber luar negeri dapat memenuhi syarat untuk 0% berdasarkan aturan teritorial PMK 18/2021."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -55,7 +55,7 @@ aiOptimization:
       sameAs: "https://pajak.go.id/id/uu-hpp"
 faq:
   - question: "Kapan orang asing menjadi residen pajak di Indonesia?"
-    answer: "Anda menjadi residen pajak Indonesia setelah tinggal selama 183 hari dalam periode 12 bulan apa pun, atau jika Anda berniat untuk tinggal di Indonesia (dibuktikan dengan KITAS/izin kerja). Residen pajak membayar tarif progresif atas penghasilan seluruh dunia dan harus mendaftar NPWP."
+    answer: "Residensi pajak dimulai setelah lebih dari 183 hari dalam periode 12 bulan mana pun, atau jika Anda berniat untuk tinggal di Indonesia (dibuktikan dengan KITAS/izin kerja). Residen pajak membayar tarif progresif atas penghasilan seluruh dunia dan harus mendaftar NPWP."
   - question: "Berapa tarif pajak penghasilan untuk orang asing di Indonesia?"
     answer: "Berlaku tarif progresif: 5% untuk penghasilan hingga Rp 60 juta, 15% untuk Rp 60-250 juta, 25% untuk Rp 250-500 juta, 30% untuk Rp 500 juta - 5 miliar, dan 35% di atas Rp 5 miliar. Non-residen membayar pajak pemotongan flat 20% atas penghasilan yang bersumber dari Indonesia."
   - question: "Apakah ekspatriat di Indonesia membayar pajak atas penghasilan luar negeri?"
@@ -144,7 +144,7 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
           label: "Yes, more than 183 days",
           nextNodeId: "result-resident-days",
         },
-        { label: "No, less than 183 days", nextNodeId: "check-intent" },
+        { label: "No, 183 days or fewer", nextNodeId: "check-intent" },
         { label: "I'm not sure", nextNodeId: "count-days" },
       ],
     },
@@ -201,7 +201,7 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
         "Let's count your days. In the past 12 months, approximately how many days in Indonesia?",
       options: [
         { label: "0-90 days", nextNodeId: "result-short-stay" },
-        { label: "91-182 days", nextNodeId: "result-approaching" },
+        { label: "91-183 days", nextNodeId: "result-approaching" },
         { label: "More than 183 days", nextNodeId: "result-resident-days" },
       ],
     },
@@ -311,7 +311,7 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
       title: "Approaching Residency Threshold",
       description: "You're close to becoming a tax resident.",
       recommendation:
-        "91-182 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
+        "91-183 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
       nextSteps: [
         "Track days precisely",
         "Plan exit strategy if needed",
@@ -325,7 +325,7 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
 <InfoCard variant="important" title="The 183-Day Rule">
 183 hari tersebut tidak harus berturut-turut. Indonesia menghitung hari dalam setiap **periode 12 bulan**, yang dapat mencakup beberapa tahun kalender. Hari masuk dan hari keluar sama-sama dihitung sebagai satu hari penuh.
 
-Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hingga 30 September 2026—jumlah hari Anda berada di Indonesia selama periode ini menentukan status domisili.
+Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hingga 30 September 2025—jumlah hari Anda berada di Indonesia selama periode ini menentukan status domisili.
 
 </InfoCard>
 

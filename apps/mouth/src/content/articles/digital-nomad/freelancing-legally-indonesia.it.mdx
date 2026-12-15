@@ -241,7 +241,7 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Days in Indonesia in Any 12-Month Period",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -267,7 +267,7 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days >= 183) {
+    if (days > 183) {
       status = "Likely Tax Resident";
       risk = "High";
     } else if (days >= 120 && intention === "yes") {
