@@ -479,7 +479,7 @@ const spared: Record<string, string[]> = {
     "26) минимальный оплаченный капитал при регистрации составляет **2,5 миллиарда IDR на компанию** (с удержанием 12 месяцев, если средства не расходуются на подтвержденную деятельность), тогда как общие инвестиционные обязательства остаются **> 10 миллиардов IDR на 5-значный код KBLI и локацию без учета земли и зданий**.",
   ],
   "KBLI code audit rows": [
-    "| Audit & Migrazione Codice KBLI    | Audit completo dei codici attuali vs. necessari            | 1-2 settimane       |",
+    "| Verifica e migrazione dei codici KBLI | Verifica completa dei codici attuali rispetto a quelli necessari | 1-2 settimane           |",
     "| Audit et migration des codes KBLI       | Audit complet des codes actuels et requis                             | 1-2 semaines                 |",
   ],
   "one AHU rejection attempt and one OSS/NIB step": [
