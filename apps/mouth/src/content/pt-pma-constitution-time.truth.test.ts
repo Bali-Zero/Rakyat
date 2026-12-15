@@ -188,14 +188,18 @@ type Duration = {
   to: number | undefined;
   unit: string;
 };
+// The months a bookkeeping package covers are not the time a company takes.
+const servicePeriod = /pelaporan pajak bulanan selama\s*$/iu;
 const durationsIn = (clause: string): Duration[] =>
-  [...clause.matchAll(durationPattern)].map((m) => ({
-    start: m.index ?? 0,
-    end: (m.index ?? 0) + m[0].length,
-    from: valueOf(m[1]),
-    to: m[2] === undefined ? undefined : valueOf(m[2]),
-    unit: m[3],
-  }));
+  [...clause.matchAll(durationPattern)]
+    .filter((m) => !servicePeriod.test(clause.slice(0, m.index ?? 0)))
+    .map((m) => ({
+      start: m.index ?? 0,
+      end: (m.index ?? 0) + m[0].length,
+      from: valueOf(m[1]),
+      to: m[2] === undefined ? undefined : valueOf(m[2]),
+      unit: m[3],
+    }));
 
 // The one approved claim: four to eight weeks, followed at once by the whole
 // estimate label in the language of the unit it is written with.
@@ -667,6 +671,7 @@ const retired: Array<[string, Array<[string, string]>]> = [
 ];
 
 const guilt: Array<[string, string?]> = [
+  ["Pendirian PT PMA memakan waktu total 12 bulan"],
   ["PT PMA setup takes 4-12 weeks total."],
   ["Setup ~IDR 25M, 2-3 weeks processing.", "PT PMA setup"],
   [
@@ -756,6 +761,7 @@ const guiltOnMain = [
 ];
 
 const innocence = [
+  "Biaya pendirian PT PMA mencakup akta, NIB, dan pelaporan pajak bulanan selama 12 bulan",
   "PT PMA setup takes 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS).",
   "Bank account opening takes 2-4 weeks with in-person verification",
   "AHU approval (5-7 days), NPWP (2-3 days), OSS/NIB (1-3 days)",
