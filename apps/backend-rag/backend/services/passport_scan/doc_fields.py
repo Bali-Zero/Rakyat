@@ -314,7 +314,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         ]
     )
     return {
-        "visa_type": next(iter(kinds)) if len(kinds) == 1 else None if kinds else index,
+        "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
         "visa_number": number,
         "expiry_date": expiry,
         "issue_date": issue,
@@ -339,7 +339,8 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
         return None
-    titles = {first["visa_type"], second["visa_type"]} & set(_TITLES.values())
-    if titles:
-        both["visa_type"] = titles.pop() if len(titles) == 1 else None
+    types = {first["visa_type"], second["visa_type"]}
+    titles = types & set(_TITLES.values())
+    if titles or "" in types:  # "": one reading saw two titles
+        both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
     return both
