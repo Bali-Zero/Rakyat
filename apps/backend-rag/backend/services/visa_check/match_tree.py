@@ -527,6 +527,10 @@ class MatchResult:
 
 # ── Pre-arrival step libraries ───────────────────────────────────
 
+# The official visa pages (imigrasi.go.id, read 2026-12-16: C7A, E23, E30A, E30B, E31A, E33E, E33F,
+# E33G) ask for a passport "valid for at least 6 months before its expiry", whatever the length of stay.
+_PASSPORT_6_MONTHS = "Passport valid \u2265 6 months"
+
 _STEPS_TOURISM: list[str] = [
     "Passport valid ≥ 6 months from entry date",
     "Confirmed accommodation for first 7 nights",
@@ -536,7 +540,7 @@ _STEPS_TOURISM: list[str] = [
 
 _STEPS_DIGITAL_NOMAD: list[str] = [
     "Proof of remote employment with a foreign company",
-    "Passport valid ≥ 18 months",
+    _PASSPORT_6_MONTHS,
     "Health insurance with Indonesia coverage",
     "CV + LinkedIn URL for immigration review",
 ]
@@ -545,7 +549,7 @@ _STEPS_IMPRESARIAT: list[str] = [
     "Sponsorship by Bali Zero as impresario company (acts as your employer for this role)",
     "RPTKA (temporary, max 6 months) and job title for your specific role (e.g. DJ, coach, dancer)",
     "Portfolio and/or signed contract for the engagement",
-    "Passport valid ≥ 18 months",
+    _PASSPORT_6_MONTHS,
     "Proof of accommodation in Indonesia",
 ]
 
@@ -576,13 +580,13 @@ _STEPS_EMPLOYEE: list[str] = [
     "Signed employment contract",
     "Education certificate (notarised + translated)",
     "Curriculum vitae",
-    "Passport valid ≥ 18 months",
+    _PASSPORT_6_MONTHS,
 ]
 
 # Shared by both retirement routes. The route-specific money line is
 # prepended per product by `_steps_for` — see `_STEPS_BY_VISA` below.
 _STEPS_RETIREMENT: list[str] = [
-    "Passport valid ≥ 18 months",
+    _PASSPORT_6_MONTHS,
     "Proof of accommodation (rental or property in Indonesia)",
     "Domestic helper hire letter (optional but recommended)",
     "Health insurance valid in Indonesia",
@@ -591,14 +595,14 @@ _STEPS_RETIREMENT: list[str] = [
 _STEPS_FAMILY: list[str] = [
     "Sponsor's KTP & Kartu Keluarga (if Indonesian citizen) or KITAS/KITAP + passport copies",
     "Marriage or birth certificate (notarised + translated)",
-    "Passport valid ≥ 18 months",
+    _PASSPORT_6_MONTHS,
     "Proof of joint household (photos + rental/ownership docs)",
 ]
 
 _STEPS_STUDENT: list[str] = [
     "Acceptance letter from an accredited Indonesian school or educational institution (E30B applies for university higher education)",
     "Sponsor letter from the accredited educational institution",
-    "Passport valid ≥ the full study programme",
+    _PASSPORT_6_MONTHS,
     "Health insurance valid in Indonesia",
 ]
 
