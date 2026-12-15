@@ -341,6 +341,27 @@ async def test_bound_observer_reads_summaries_only(live_db, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_observer_cannot_follow_a_disabled_pilot_or_inactive_member(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, _):
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        assert (await read(http))["observer"]
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        assert (await http.get(MONTH)).status_code == 404
+        await live_db.execute("UPDATE team_members SET active=true WHERE id='member'")
+        for setting in ("PAIR", "START", "TARGETS", "COHORTS"):
+            monkeypatch.delenv("KITA_IMPACT_" + setting)
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        assert (await http.get(MONTH)).status_code == 404
+        member(user)
+        assert (await read(http))["view_only"]
+
+
+@pytest.mark.asyncio
 async def test_only_the_owner_can_return_unused_evidence_for_another_month(live_db, monkeypatch):
     async with clients(live_db, monkeypatch, {}) as (http, user, clock):
         monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
