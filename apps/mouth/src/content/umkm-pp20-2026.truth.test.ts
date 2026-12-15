@@ -125,12 +125,7 @@ const blocksOf = (lines: string[]): [number, string][] => {
   return out;
 };
 
-// Open findings outside this PR's edit list, named so the owner decides: the
-// sentence says a company under IDR 4.8 billion may qualify, while PT PMAs are
-// not admitted (spec-UMKM section 5, new finding). Remove the entry with the fix.
-const KNOWN_OPEN: [string, string][] = [
-  ["R-PMA", "business_regulations/pt-pma-compliance-in-indonesia-what-foreign-investors-must-track"],
-];
+const KNOWN_OPEN: [string, string][] = [];
 const isKnownOpen = (rule: string, rel: string) =>
   KNOWN_OPEN.some(([r, slug]) => r === rule && rel.replace(/\.(?:id|it|fr|ru)?\.?mdx$/u, "").replace(/\.mdx$/u, "") === slug);
 
