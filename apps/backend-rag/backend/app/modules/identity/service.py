@@ -14,7 +14,6 @@ import jwt
 from backend.app.core.config import settings
 from backend.app.modules.identity.models import User
 from backend.app.utils.service_accounts import is_group_staff
-from backend.services.pii.violation_store import hash_subject
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +69,7 @@ class IdentityService:
             hashed_bytes = hashed_password.encode("utf-8")
             return bcrypt.checkpw(plain_bytes, hashed_bytes)
         except Exception as e:
-            logger.error("Bcrypt verification failed: %s", e)
+            logger.error("Bcrypt verification failed: %s", type(e).__name__)
             return False
 
     async def get_db_connection(self) -> asyncpg.Connection:
@@ -101,7 +100,7 @@ class IdentityService:
         """
         # Validate PIN format (4-8 digits, same as Node.js)
         if not pin or not pin.isdigit() or len(pin) < 4 or len(pin) > 8:
-            logger.warning("Invalid PIN format for %s", email)
+            logger.warning("Team login refused: bad_pin_format")
             return None
 
         conn = None
@@ -128,23 +127,24 @@ class IdentityService:
             row = await conn.fetchrow(query, email)
 
             if not row:
-                logger.warning("User not found or inactive: %s", email)
+                logger.warning("Team login refused: user_not_found_or_inactive")
                 return None
 
             if is_group_staff(row["role"]):
-                logger.warning("Group staff account refused for PIN login: %s", email)
+                logger.warning("Team login refused: group_staff team_member_id=%s", row["id"])
                 return None
 
             # Check if account is locked
             if row["locked_until"] and row["locked_until"] > datetime.now(timezone.utc):
-                logger.warning(f"Account locked until {row['locked_until']} for {email}")
+                logger.warning(
+                    "Team login refused: locked team_member_id=%s locked_until=%s",
+                    row["id"],
+                    row["locked_until"],
+                )
                 return None
 
             # Verify PIN
             pin_hash_from_db = row["pin_hash"]
-            logger.info(
-                f"🔍 Verifying PIN for {email}, hash length: {len(pin_hash_from_db)}, hash prefix: {pin_hash_from_db[:20] if pin_hash_from_db else 'None'}",
-            )
 
             if not self.verify_password(pin, pin_hash_from_db):
                 # Increment failed attempts
@@ -157,10 +157,8 @@ class IdentityService:
                     """,
                     row["id"],
                 )
-                logger.warning("❌ Invalid PIN for %s (hash verification failed)", email)
+                logger.warning("Team login refused: bad_pin team_member_id=%s", row["id"])
                 return None
-
-            logger.info("✅ PIN verified successfully for %s", email)
 
             # Reset failed attempts on successful login
             await conn.execute(
@@ -194,15 +192,11 @@ class IdentityService:
                 updated_at=row["updated_at"],
             )
 
-            logger.info(f"✅ User authenticated: {user.name} ({user.email})")
+            logger.info("Team login: authenticated team_member_id=%s role=%s", user.id, user.role)
             return user
 
         except Exception as e:
-            logger.error(
-                "Authentication error for user_hash=%s: type=%s",
-                hash_subject(email),
-                type(e).__name__,
-            )
+            logger.error("Team login error: type=%s", type(e).__name__)
             raise
         finally:
             if conn:

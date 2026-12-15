@@ -143,7 +143,7 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
 
         if not user:
             await _record_failure()
-            logger.warning(f"Login failed for {request.email}")
+            logger.warning("Team login refused")
             raise HTTPException(status_code=401, detail="Invalid email or PIN. Please try again.")
 
         # S03-S3: clear the same keys the main login clears on success.
@@ -198,12 +198,12 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
             csrfToken=csrf_token,  # For frontend CSRF protection
         )
 
-        logger.info(f"🔐 Team login successful: {user.name} ({user.role}) - Session: {session_id}")
+        logger.info("Team login successful: team_member_id=%s role=%s", user.id, user.role)
 
         return login_response
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Login error for {request.email}: {e}", exc_info=True)
+        logger.error("Team login error: type=%s", type(e).__name__)
         raise HTTPException(status_code=500, detail="Authentication service unavailable") from None
