@@ -63,7 +63,7 @@ aiOptimization:
       name: "RPTKA (Rencana Penggunaan Tenaga Kerja Asing)"
 faq:
   - question: "What is the fastest possible work permit processing time?"
-    answer: "Under ideal conditions with complete documentation and no backlogs, the fastest processing is approximately 3-4 weeks. This requires pre-prepared documents, an experienced agent, and no holiday periods or system outages."
+    answer: "Under ideal conditions with complete documentation and no backlogs, the fastest processing is approximately 4-6 weeks (Bali Zero estimate). This requires pre-prepared documents, an experienced agent, and no holiday periods or system outages."
   - question: "What commonly delays work permit processing?"
     answer: "Top delays: incomplete or incorrect documents (adds 1-2 weeks), Kemnaker system backlogs (adds 1-2 weeks), holiday periods like Ramadan or year-end (adds 2-4 weeks), company compliance issues (indefinite), and immigration office queues for biometrics."
   - question: "Can I work while waiting for my work permit?"
@@ -93,15 +93,15 @@ import {
 
 | Этап            | Продолжительность | Общая      |
 | --------------- | ----------------- | ---------- |
-| Одобрение RPTKA | Официальный предельный срок Kemnaker: 2 рабочих дня на этап | 2 недели   |
+| Одобрение RPTKA | Официальный предельный срок Kemnaker: 2 рабочих дня на этап | —          |
 | Notifikasi      | 1-3 дня           | 2,5 недели |
 | VITAS           | 3-5 дней          | 3 недели   |
 | Въезд + KITAS   | 5-7 дней          | 4 недели   |
 | SKTT/Отчетность | 7-14 дней         | 5-6 недель |
-| **Всего**       | **4-6 недель**    | —          |
+| **Всего**       | **4–6 недель (оценка Bali Zero)** | —          |
 
 <InfoCard variant="warning" title="Планируйте дольше">
-  Хотя процесс МОЖЕТ занять 4 недели, **планируйте 6-8 недель** с учетом: -
+  Процесс занимает **4–6 недель** (оценка Bali Zero); заложите запас с учётом: -
   Неполных документов - Задержек системы - Государственных праздников - Проблем
   с проверкой компании
 </InfoCard>
@@ -113,7 +113,7 @@ import {
 <JourneyMap
   title="График получения разрешения на работу"
   description="Понедельная разбивка"
-  estimatedTotal="4-8 недель"
+  estimatedTotal="4–6 недель (оценка Bali Zero)"
   steps={[
     {
       id: "prep",
@@ -278,7 +278,7 @@ import {
       values: {
         Preparation: "Документы готовы",
         Processing: "3-4 недели",
-        Total: "4 недели",
+        Total: "Уточняется в коммерческом предложении",
       },
     },
     {
@@ -287,7 +287,7 @@ import {
       values: {
         Preparation: "1-2 недели",
         Processing: "4-5 недель",
-        Total: "5-7 недель",
+        Total: "4–6 недель (оценка Bali Zero)",
       },
       highlight: true,
     },
@@ -297,7 +297,7 @@ import {
       values: {
         Preparation: "2-3 недели",
         Processing: "5-6 недель",
-        Total: "7-9 недель",
+        Total: "Уточняется в коммерческом предложении",
       },
     },
     {
