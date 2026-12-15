@@ -414,6 +414,44 @@ class TestTheFunnelAVisitorActuallyWalks:
         assert reread.status_code == 200, reread.text
         assert reread.json()["price_idr"] == body["price_idr"]
 
+    async def test_midtrans_preview_uses_the_reviewed_total_once(
+        self, client: AsyncClient, app: FastAPI, pool
+    ) -> None:
+        from backend.services.payments.midtrans import MidtransFeeConfig, MidtransPaymentProvider
+
+        calls = []
+        redirect = "https://app.sandbox.midtrans.com/snap/v2/vtweb/test-session"
+
+        def snap(request):
+            assert str(request.url) == "https://app.sandbox.midtrans.com/snap/v1/transactions"
+            calls.append(json.loads(request.content))
+            return httpx.Response(201, json={"token": "test-session", "redirect_url": redirect})
+
+        result_id, quote, _ = await _accepted_check(client)
+        app.state._e2e_actor = result_id
+        async with AsyncClient(transport=httpx.MockTransport(snap)) as transport:
+            provider = MidtransPaymentProvider(
+                server_key="SB-Mid-server-test-only", public_base_url="https://example.invalid",
+                client=transport, fee_config=MidtransFeeConfig(),
+            )
+            app.state.garuda_order_repository = GarudaOrderRepository(
+                pool, eligibility_lookup=PostgresEligibilityCheckLookup(pool),
+                provider=provider, provider_name="midtrans", environment="TEST",
+            )
+            payload = {"result_id": result_id, "review_confirmed": True, "applicant": _APPLICANT}
+            headers = {"Idempotency-Key": _key(), "Cookie": "garuda_session=e2e"}
+            order = await client.post("/api/visa/voa/orders", json=payload, headers=headers)
+            assert order.status_code == 201
+            assert order.json()["checkout_url"] == redirect
+            replay = await client.post("/api/visa/voa/orders", json=payload, headers=headers)
+            assert replay.json()["order_id"] == order.json()["order_id"]
+            assert replay.json()["checkout_url"] is None
+            assert len(calls) == 1
+            assert calls[0]["transaction_details"] == {
+                "gross_amount": quote["price_idr"], "order_id": order.json()["order_id"],
+            }
+            assert "customer_details" not in calls[0]
+
     async def test_buying_reaches_xendit_with_the_contract_we_think_we_send(
         self, client: AsyncClient, app: FastAPI, xendit: _XenditServerDouble
     ) -> None:

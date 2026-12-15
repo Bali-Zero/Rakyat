@@ -42,7 +42,7 @@ from urllib.parse import urlsplit
 
 import asyncpg
 
-from backend.services.garuda_flow import pricing
+from backend.services.garuda_flow import civil_clock, pricing
 from backend.services.garuda_orders import idempotency, journal
 from backend.services.garuda_orders.errors import (
     CheckoutNotResumable,
@@ -351,13 +351,13 @@ class GarudaOrderRepository:
         if not check.review_confirmed:
             raise OrderNotReady(result_id)
 
-        today = datetime.now(UTC).date()
+        # The public page and order API deploy independently. A production
+        # checkout must never turn a staging credential into a customer link.
+        if self._environment == "PRODUCTION" and getattr(self._provider, "mode", None) != "live":
+            raise PaymentProviderUnavailable("online checkout unavailable")
+
         if not await self._active_order_policy_available():
             raise PersistencePolicyUnavailable("no active GARUDA_ORDER retention policy")
-
-        price_idr, price_key = pricing.price_for_case(check.case_type, today=today)
-        if price_idr is None or price_key is None:
-            raise PriceUnresolvable(check.case_type.value)
 
         async with self._pool.acquire() as conn:
             outcome = await idempotency.reserve(
@@ -410,6 +410,13 @@ class GarudaOrderRepository:
                     # ref_live` and fall back to the same lookup-and-bind
                     # path as the `existing is not None` branch above,
                     # instead of letting the race surface as a 500.
+                    # A new order must match the amount the visitor reviewed.
+                    # Replays and existing orders keep their original price.
+                    price_idr, price_key = pricing.price_for_case(
+                        check.case_type, today=civil_clock.garuda_today()
+                    )
+                    if price_idr is None or price_key is None or price_idr != check.price_idr:
+                        raise PriceUnresolvable(check.case_type.value)
                     candidate_order_id = journal.new_opaque_id("ord")
                     try:
                         async with conn.transaction():
