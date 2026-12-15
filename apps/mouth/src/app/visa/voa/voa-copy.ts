@@ -228,9 +228,9 @@ const en = {
   "decline.PURPOSE_NOT_ELIGIBLE.mirror":
     "You told us you're coming for {purpose}.",
   "decline.PURPOSE_NOT_ELIGIBLE.forbids":
-    "The Visa on Arrival doesn't cover that purpose of travel.",
+    "This online form only takes simple tourism trips, so it can't file yours.",
   "decline.PURPOSE_NOT_ELIGIBLE.alternative":
-    "Here's what does: our Visa Match tool matches your real purpose to the right visa and its cost.",
+    "Our Visa Match tool matches your real purpose to the right visa and its cost.",
   "decline.GROUP_CASE.mirror":
     "You told us you're travelling with {travellers} people on this application.",
   "decline.GROUP_CASE.forbids":
@@ -248,11 +248,11 @@ const en = {
   "decline.PASSPORT_VALIDITY.forbids":
     "The Visa on Arrival needs more validity left on the passport than yours currently has.",
   "decline.PASSPORT_VALIDITY.alternative":
-    "Renew the passport and this same online check will clear — or a consultant can confirm the exact margin you need.",
+    "Renew the passport and run this check again — or a consultant can confirm the exact margin you need.",
   "decline.NOT_SELF_PAY.mirror":
     "You told us someone else is paying for this application.",
   "decline.NOT_SELF_PAY.forbids":
-    "The online checkout only accepts payment from the traveller's own card.",
+    "The online checkout is only for travellers who pay for their own application.",
   "decline.NOT_SELF_PAY.alternative":
     "A consultant can take a third-party payment for you.",
   "decline.EXTENSION_ALREADY_USED.mirror": "You told us you want to {case}.",
@@ -315,12 +315,12 @@ const en = {
     "Don't wait: contact a consultant now, and they can look at your case by hand.",
   "decline.ARRIVAL_TOO_SOON.mirror": "You told us your arrival date.",
   "decline.ARRIVAL_TOO_SOON.forbids":
-    "It's too close for this online check to confirm eligibility yet.",
+    "The last day we could take that arrival date online has passed.",
   "decline.ARRIVAL_TOO_SOON.alternative":
-    "A consultant can fast-track the same case by hand.",
+    "A consultant can look at the same case by hand.",
   "decline.ARRIVAL_TOO_FAR.mirror": "You told us your arrival date.",
   "decline.ARRIVAL_TOO_FAR.forbids":
-    "It's too far out for us to quote a price we can stand behind today.",
+    "It's too far ahead: an online Visa on Arrival issued today would no longer be valid when you land.",
   "decline.ARRIVAL_TOO_FAR.alternative":
     "Come back closer to your travel date, or ask a consultant to watch it for you.",
   "decline.ARRIVAL_DATE_UNCONFIRMED.mirror": "You told us your arrival date.",
@@ -574,9 +574,9 @@ const id: Record<VoaCopyKey, string> = {
   "decline.PURPOSE_NOT_ELIGIBLE.mirror":
     "Anda memberi tahu kami bahwa Anda datang untuk {purpose}.",
   "decline.PURPOSE_NOT_ELIGIBLE.forbids":
-    "Visa on Arrival tidak mencakup tujuan perjalanan tersebut.",
+    "Formulir online ini hanya menerima perjalanan wisata, jadi permohonan Anda tidak dapat diajukan di sini.",
   "decline.PURPOSE_NOT_ELIGIBLE.alternative":
-    "Yang mencakupnya: alat Visa Match kami mencocokkan tujuan Anda yang sebenarnya dengan visa yang tepat beserta biayanya.",
+    "Alat Visa Match kami mencocokkan tujuan Anda yang sebenarnya dengan visa yang tepat beserta biayanya.",
   "decline.GROUP_CASE.mirror":
     "Anda memberi tahu kami bahwa Anda bepergian dengan {travellers} orang dalam permohonan ini.",
   "decline.GROUP_CASE.forbids":
@@ -594,11 +594,11 @@ const id: Record<VoaCopyKey, string> = {
   "decline.PASSPORT_VALIDITY.forbids":
     "Visa on Arrival memerlukan sisa masa berlaku paspor yang lebih panjang daripada yang Anda miliki saat ini.",
   "decline.PASSPORT_VALIDITY.alternative":
-    "Perpanjang paspornya dan pengecekan online yang sama ini akan lolos — atau konsultan dapat memastikan berapa sisa masa berlaku yang Anda perlukan.",
+    "Perpanjang paspornya lalu ulangi pengecekan ini — atau konsultan dapat memastikan berapa sisa masa berlaku yang Anda perlukan.",
   "decline.NOT_SELF_PAY.mirror":
     "Anda memberi tahu kami bahwa orang lain yang membayar permohonan ini.",
   "decline.NOT_SELF_PAY.forbids":
-    "Pembayaran online hanya menerima kartu milik pelancong itu sendiri.",
+    "Pembayaran online hanya untuk pelancong yang membayar sendiri permohonannya.",
   "decline.NOT_SELF_PAY.alternative":
     "Konsultan dapat memproses pembayaran dari pihak ketiga untuk Anda.",
   "decline.EXTENSION_ALREADY_USED.mirror":
@@ -660,17 +660,17 @@ const id: Record<VoaCopyKey, string> = {
   "decline.EXPIRES_TOO_SOON.forbids":
     "Sisa waktunya tidak cukup untuk mengajukan perpanjangan melalui formulir online ini.",
   "decline.EXPIRES_TOO_SOON.alternative":
-    "Jangan menunggu: hubungi konsultan sekarang, dan kasus Anda dapat ditinjau secara langsung.",
+    "Jangan menunggu: hubungi konsultan sekarang, dan kasus Anda dapat ditinjau secara manual.",
   "decline.ARRIVAL_TOO_SOON.mirror":
     "Anda memberi tahu kami tanggal kedatangan Anda.",
   "decline.ARRIVAL_TOO_SOON.forbids":
-    "Tanggalnya terlalu dekat untuk dapat dipastikan kelayakannya lewat pengecekan online ini.",
+    "Hari terakhir kami dapat menerima tanggal kedatangan itu secara online sudah lewat.",
   "decline.ARRIVAL_TOO_SOON.alternative":
-    "Konsultan dapat mempercepat kasus yang sama secara manual.",
+    "Konsultan dapat meninjau kasus yang sama secara manual.",
   "decline.ARRIVAL_TOO_FAR.mirror":
     "Anda memberi tahu kami tanggal kedatangan Anda.",
   "decline.ARRIVAL_TOO_FAR.forbids":
-    "Tanggalnya terlalu jauh untuk kami memberikan harga yang bisa kami pertanggungjawabkan hari ini.",
+    "Tanggalnya terlalu jauh: Visa on Arrival online yang diterbitkan hari ini sudah tidak berlaku saat Anda tiba.",
   "decline.ARRIVAL_TOO_FAR.alternative":
     "Kembalilah mendekati tanggal perjalanan Anda, atau minta konsultan memantaunya untuk Anda.",
   "decline.ARRIVAL_DATE_UNCONFIRMED.mirror":

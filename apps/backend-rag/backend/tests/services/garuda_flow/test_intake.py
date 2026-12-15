@@ -150,8 +150,8 @@ class TestPassportValidityDerivation:
     def test_a_short_passport_is_the_last_reason(
         self, overrides: dict[str, object], first: str
     ) -> None:
-        # The page shows the first reason only, and the passport text promises
-        # that renewing clears the check.
+        # The page shows the first reason only, and the passport text says to
+        # renew and check again.
         verdict = build_verdict(
             _extension(passport_expiry_date=_TODAY + timedelta(days=90), **overrides),
             today=_TODAY,
