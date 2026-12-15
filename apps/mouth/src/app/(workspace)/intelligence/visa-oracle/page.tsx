@@ -37,9 +37,70 @@ type SortType = "date-desc" | "date-asc" | "title-asc" | "title-desc";
 // archive). They are no longer in the queue: nothing can approve or reject them.
 const isInQueue = (item: StagingItem) => item.status !== "published";
 
-// Approving only starts a team vote, and that vote ran on Telegram (retired).
-const VOTE_UNAVAILABLE =
-  "The team vote ran on Telegram, which is retired, so nothing can be approved from this page for now.";
+// Approve ingests the item into the Knowledge Base with one admin approver and
+// records who approved (owner decision 2026-12-15). Only an admin can approve.
+const NOT_ADDED = "Nothing was added; the item is still waiting for approval.";
+const ADMIN_ONLY = "Only an admin can approve an item. Nothing was added.";
+// What the backend's answer proves about the write. Only a coded pre-write outcome
+// proves that nothing was added; anything else leaves the outcome unknown.
+const errorCode = (error: unknown) => (error as { code?: string } | null)?.code;
+const errorStatus = (error: unknown) =>
+  (error as { status?: number } | null)?.status;
+const INGESTED_NOT_RECORDED = "ingested_not_recorded";
+const APPROVED_WITHOUT_INGEST = "approved_without_ingest";
+const INGEST_NOT_CONFIRMED = "ingest_not_confirmed";
+const NOT_ADDED_CODES = new Set(["item_busy"]);
+const UNKNOWN_OUTCOME =
+  "Approval did not complete. Reload to see whether the item was added.";
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "";
+
+type ApproveOutcome =
+  | "added_not_recorded" // 409 ingested_not_recorded: the write happened
+  | "old_flow" // 409 approved_without_ingest
+  | "forbidden" // 403
+  | "not_confirmed" // 502 ingest_not_confirmed: the write may or may not have happened
+  | "not_added" // coded pre-write refusal (422 guard, 409 item_busy)
+  | "unknown"; // uncoded 5xx, network error, unknown code
+
+const classifyApproveError = (error: unknown): ApproveOutcome => {
+  const code = errorCode(error);
+  const status = errorStatus(error);
+  if (code === INGESTED_NOT_RECORDED) return "added_not_recorded";
+  if (code === APPROVED_WITHOUT_INGEST) return "old_flow";
+  if (code === INGEST_NOT_CONFIRMED) return "not_confirmed";
+  if (status === 403) return "forbidden";
+  if (status === 422) return "not_added";
+  if (code && NOT_ADDED_CODES.has(code)) return "not_added";
+  return "unknown";
+};
+
+// What the failed items of a bulk approve mean, said for each kind of failure.
+const bulkFailureNotes = (counts: Record<ApproveOutcome, number>): string[] => {
+  const notes: string[] = [];
+  if (counts.added_not_recorded > 0)
+    notes.push(
+      `${counts.added_not_recorded} failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them.`,
+    );
+  if (counts.old_flow > 0)
+    notes.push(
+      `${counts.old_flow} failed item(s) were approved by the old flow and were never added to the Knowledge Base.`,
+    );
+  if (counts.forbidden > 0) notes.push("Only an admin can approve an item.");
+  if (counts.not_confirmed > 0)
+    notes.push(
+      `${counts.not_confirmed} failed item(s) were not confirmed by the Knowledge Base; they may or may not have been added and are still waiting for approval. Approving them again is safe.`,
+    );
+  if (counts.not_added > 0)
+    notes.push(
+      `${counts.not_added} failed item(s) were not added and are still waiting for approval.`,
+    );
+  if (counts.unknown > 0)
+    notes.push(
+      `${counts.unknown} failed item(s) did not complete. Reload to see whether they were added.`,
+    );
+  return notes;
+};
 
 // A source is offered as a link only when it is a web address.
 const webAddress = (value: string | null | undefined): string | null =>
@@ -202,7 +263,7 @@ export default function VisaOraclePage() {
     });
 
     sonnerToast(
-      "Send to the team vote? Nothing is added to the Knowledge Base by this click.",
+      "Approve and add this item to the Knowledge Base? Your name is recorded as the approver.",
       {
         action: {
           label: "Approve",
@@ -233,11 +294,18 @@ export default function VisaOraclePage() {
 
     setProcessing(id);
     try {
-      await intelligenceApi.approveItem("visa", id);
-      toast.success(
-        "Sent to team vote",
-        "Nothing is added to the Knowledge Base by this click.",
-      );
+      const result = await intelligenceApi.approveItem("visa", id);
+      const by = result.approved_by
+        ? ` Approved by ${result.approved_by}.`
+        : "";
+      if (result.already_approved) {
+        toast.success("Already approved", `Nothing was added again.${by}`);
+      } else {
+        toast.success(
+          "Approved and added",
+          `Added to the Knowledge Base.${by}`,
+        );
+      }
       setItems((prev) => prev.filter((i) => i.id !== id));
       dropSelection(new Set([id]));
       if (previewId === id) {
@@ -261,10 +329,17 @@ export default function VisaOraclePage() {
         },
         error as Error,
       );
-      toast.error(
-        "Vote could not start",
-        `Nothing was added. ${VOTE_UNAVAILABLE}`,
-      );
+      const outcome = classifyApproveError(error);
+      if (outcome === "added_not_recorded")
+        toast.error("Added, approval not recorded", errorMessage(error));
+      else if (outcome === "old_flow")
+        toast.error("Not in the Knowledge Base", errorMessage(error));
+      else if (outcome === "forbidden") toast.error("Admin only", ADMIN_ONLY);
+      else if (outcome === "not_confirmed")
+        toast.error("Approval not confirmed", errorMessage(error));
+      else if (outcome === "not_added")
+        toast.error("Approval failed", NOT_ADDED);
+      else toast.error("Approval failed", UNKNOWN_OUTCOME);
     } finally {
       setProcessing(null);
     }
@@ -309,7 +384,7 @@ export default function VisaOraclePage() {
       return;
     }
     sonnerToast(
-      `Approve ${ids.length} item(s)? This sends them to the team vote; nothing is added to the Knowledge Base by this click.`,
+      `Approve ${ids.length} item(s)? Each one is added to the Knowledge Base and your name is recorded as the approver.`,
       {
         action: { label: "Approve", onClick: () => void doBulkApprove(ids) },
         cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
@@ -325,6 +400,14 @@ export default function VisaOraclePage() {
     });
 
     const results = { success: 0, failed: 0 };
+    const counts: Record<ApproveOutcome, number> = {
+      added_not_recorded: 0,
+      old_flow: 0,
+      forbidden: 0,
+      not_confirmed: 0,
+      not_added: 0,
+      unknown: 0,
+    };
     const done = new Set<string>();
 
     for (const id of ids) {
@@ -336,6 +419,7 @@ export default function VisaOraclePage() {
         setItems((prev) => prev.filter((i) => i.id !== id));
       } catch (error) {
         results.failed++;
+        counts[classifyApproveError(error)]++;
         logger.error(
           "Bulk approval failed for item",
           {
@@ -351,15 +435,14 @@ export default function VisaOraclePage() {
     }
 
     dropSelection(done);
-    const summary = `${results.success} sent to team vote, ${results.failed} failed.`;
-    if (results.failed === 0)
-      toast.success("Bulk send to vote completed", summary);
+    const summary = `${results.success} approved and added, ${results.failed} failed.`;
+    if (results.failed === 0) toast.success("Bulk approval completed", summary);
     else
       toast.error(
         results.success === 0
-          ? "Bulk send to vote failed"
-          : "Bulk send to vote partly failed",
-        `${summary} Nothing was added. ${VOTE_UNAVAILABLE}`,
+          ? "Bulk approval failed"
+          : "Bulk approval partly failed",
+        [summary, ...bulkFailureNotes(counts)].join(" "),
       );
 
     logger.info("Bulk approval completed", {
@@ -1015,12 +1098,12 @@ export default function VisaOraclePage() {
               >
                 {processing === item.id ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Starting
-                    vote...
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />{" "}
+                    Ingesting...
                   </>
                 ) : (
                   <>
-                    <Check className="w-3.5 h-3.5" /> Approve for Vote
+                    <Check className="w-3.5 h-3.5" /> Approve &amp; Ingest
                   </>
                 )}
               </button>
