@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // Source of record: UU 36/2008 (UU PPh) art. 2(3)(a): an individual is a
 // domestic taxpayer if domiciled in Indonesia, OR present in Indonesia MORE
-// THAN 183 days within ANY 12-month period, OR present in a tax year with the
+// THAN 183 days within 12 months counted from the arrival, OR present in a tax year with the
 // intention to reside. It is not a calendar-year, tax-year or per-year count,
 // and the threshold is "more than 183", never "183 or more".
 const root = path.join(process.cwd(), "src/content/articles");
@@ -59,7 +59,7 @@ const wrongLine = (line: string) =>
 const rightLine = (line: string) =>
   names183.test(line) && twelveMonths.test(line) && !wrongLine(line);
 
-describe("183-day tax residency is more than 183 days in any 12-month period", () => {
+describe("183-day tax residency is more than 183 days within 12 months counted from arrival", () => {
   it.each([
     "If you spend more than 183 days in a calendar year in Indonesia, you become a tax resident.",
     "defined as 183 days or more in a tax year",
@@ -73,14 +73,14 @@ describe("183-day tax residency is more than 183 days in any 12-month period", (
     expect(wrongLine(sample)).toBe(true),
   );
   it.each([
-    "more than 183 days in any 12-month period",
-    "more than 183 days in any 12-month period, or present in a tax year with the intention to reside",
+    "more than 183 days within 12 months counted from arrival",
+    "more than 183 days within 12 months counted from arrival, or present in a tax year with the intention to reside",
     "lebih dari 183 hari dalam jangka waktu 12 bulan, atau dalam suatu tahun pajak berada di Indonesia dan mempunyai niat untuk bertempat tinggal di Indonesia",
-    "dopo più di 183 giorni di presenza in un qualsiasi periodo di 12 mesi",
-    "plus de 183 jours sur une période de 12 mois quelconque",
-    "oltre 183 giorni in un qualsiasi periodo di 12 mesi",
-    "lebih dari 183 hari dalam periode 12 bulan mana pun",
-    "более 183 дней в течение любого 12-месячного периода",
+    "dopo più di 183 giorni di presenza in 12 mesi contati dall’arrivo",
+    "plus de 183 jours sur 12 mois comptés à partir de l’arrivée",
+    "oltre 183 giorni in 12 mesi contati dall’arrivo",
+    "lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan",
+    "более 183 дней в течение 12 месяцев с даты прибытия",
     "Filing is due by March 31 of the following year.",
     "A calendar year ends on 31 December.",
     "Stay up to 5 years and keep your NPWP active.",

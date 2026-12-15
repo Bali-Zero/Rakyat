@@ -75,7 +75,7 @@ tags:
 canonicalUrl: "https://balizero.com/digital-nomad/freelancing-legally-indonesia"
 ogImage: "/static/insights/lifestyle/freelancing.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "aa8f3bab5a50bcd93e08c3255a0743138f2e5fed7a40e75fab662d1789a0150e"
+source_sha256: "958735231b0f6d7023f9381b679d49a63d13b89ce28c83a438e1903db173e8e4"
 ---
 
 import {
@@ -239,12 +239,12 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
 ### Domisili Pajak
 
 <Calculator
-  title="Tax Residency Calculator"
-  description="Check if you're an Indonesian tax resident"
+  title="Kalkulator Residensi Pajak"
+  description="Periksa apakah Anda subjek pajak dalam negeri Indonesia"
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia in Any 12-Month Period",
+      label: "Hari di Indonesia dalam 12 Bulan Sejak Kedatangan",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -253,12 +253,12 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Bertempat Tinggal atau Berniat Bertempat Tinggal di Sini?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "Tidak, hanya sementara" },
+        { value: "maybe", label: "Belum yakin" },
+        { value: "yes", label: "Ya" }
       ],
       defaultValue: "maybe"
     }
@@ -267,32 +267,31 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
     const days = Number(values.days);
     const intention = values.intention;
 
-    let status = "Non-resident";
-    let risk = "Low";
+    let status = "Bukan subjek pajak dalam negeri";
+    let risk = "Rendah";
 
-    if (days > 183) {
-      status = "Likely Tax Resident";
-      risk = "High";
-    } else if (days >= 120 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
+    if (days > 183 || intention === "yes") {
+      status = "Kemungkinan besar subjek pajak dalam negeri";
+      risk = "Tinggi";
+    } else if (intention === "maybe") {
+      status = "Mungkin subjek pajak dalam negeri";
+      risk = "Sedang";
     }
 
     return {
       total: days,
       breakdown: [
-        { label: "Days in Indonesia", amount: days },
-        { label: "Threshold for Tax Residency", amount: 183 }
+        { label: "Hari di Indonesia", amount: days },
+        { label: "Ambang uji kehadiran", amount: 183 }
       ],
       currency: "days",
-      note: `Status: ${status} | Risk Level: ${risk}`
+      note: `Status: ${status} | Tingkat risiko: ${risk}`
     };
 
 }}
 />
+
+Jumlah hari hanyalah satu dari tiga uji. Dengan hari yang lebih sedikit pun Anda adalah subjek pajak dalam negeri jika bertempat tinggal di Indonesia, atau jika dalam tahun pajak itu berada di sini dan berniat bertempat tinggal. KITAS yang berlaku lebih dari 183 hari dapat membuktikan niat tersebut (PER-23/PJ/2025, Pasal 4).
 
 ### Tarif Pajak untuk Penduduk
 

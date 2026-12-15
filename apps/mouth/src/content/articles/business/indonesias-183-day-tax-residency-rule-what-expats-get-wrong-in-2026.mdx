@@ -23,7 +23,7 @@ seoDescription: "Count days across visas, check when Indonesia taxes worldwide i
 tags: ["Indonesia tax residency", "E33G", "KITAS", "worldwide income", "CoreTax", "NPWP", "P3B", "CRS"]
 aiOptimization:
   primaryQuestion: "Does an E33G remote worker pay tax on worldwide income under Indonesia’s 183-day rule?"
-  answerSnippet: "E33G remote workers generally report worldwide income once resident in Indonesia. More than 183 days in any rolling 12 months establishes residency. Living in Indonesia or arriving with intent to reside can establish it earlier. A one-year E33G permit can prove intent."
+  answerSnippet: "E33G remote workers generally report worldwide income once resident in Indonesia. More than 183 days within 12 months counted from arrival in Indonesia establishes residency. Living in Indonesia or arriving with intent to reside can establish it earlier. A one-year E33G permit can prove intent."
   entityMentions:
     - type: "Country"
       name: "Indonesia"
@@ -35,7 +35,7 @@ faq:
   - question: "Do I pay Indonesian tax on E33G salary paid into a foreign account?"
     answer: "An E33G visa gives no general tax exemption. Indonesian residents generally report worldwide income. Where you perform the work matters even when your employer and bank are abroad. Check the employment article of any applicable treaty."
   - question: "Do C1 and Visa on Arrival days count if I later enter on E33G?"
-    answer: "Yes. Count each date you spent any time in Indonesia across all visas. Exactly 183 days falls short of the physical presence threshold. Day 184 within any rolling 12 months crosses it."
+    answer: "Yes. Count each date you spent any time in Indonesia across all visas. Exactly 183 days falls short of the physical presence threshold. Day 184 within 12 months counted from arrival in Indonesia crosses it."
   - question: "Can a KITAS make me tax resident before day 184?"
     answer: "Yes. Once you are in Indonesia, a limited stay permit valid for more than 183 days can establish intent to reside. Your home and ordinary activities can also establish residence independently."
   - question: "Can a digital nomad claim four years of tax-free foreign income?"
@@ -46,7 +46,7 @@ faq:
     answer: "Do not assume the return is complete. Compare the CoreTax draft with your own bank and investment statements. Report income, assets and liabilities as required, even if no foreign information appears in the draft."
 ---
 
-<AnswerBox>Resident E33G holders generally report worldwide income (5%–35%). More than 183 days in Indonesia in any 12 months, or presence with intent to reside, creates tax residency (SPDN) under UU PPh No. 36/2008 Art. 2, UU HPP No. 7/2021, PMK 18/2021 and PER-23/PJ/2025. Bali Zero’s NPWP/CoreTax setup costs IDR 1,000,000 with KITAS, IDR 1,500,000 without. Annual SPT: IDR 1,000,000.</AnswerBox>
+<AnswerBox>Resident E33G holders generally report worldwide income (5%–35%). More than 183 days in Indonesia within 12 months counted from arrival, or presence with intent to reside, creates tax residency (SPDN) under UU PPh No. 36/2008 Art. 2, UU HPP No. 7/2021, PMK 18/2021 and PER-23/PJ/2025. Bali Zero’s NPWP/CoreTax setup costs IDR 1,000,000 with KITAS, IDR 1,500,000 without. Annual SPT: IDR 1,000,000.</AnswerBox>
 
 <KeyTakeaway
   points={[
@@ -67,7 +67,7 @@ Immigration and tax ask different questions of the same person. [Indonesian immi
 Indonesia’s [Income Tax Law](https://jdih.kemenkeu.go.id/dok/uu-7-tahun-2021) (*Undang-Undang Pajak Penghasilan*, or UU PPh) is Law No. 7/1983, as amended by laws including No. 36/2008 and the Harmonisation of Tax Regulations Law (UU HPP No. 7/2021), with aligned administrative updates under Law No. 6/2023. Article 2 defines who is resident. Under [PER-23/PJ/2025, Articles 3 and 4](https://www.pajak.go.id/id/peraturan/Ar1PvQwleX-per-23-pj-2025), any one of three conditions makes an individual a domestic tax subject (*Subjek Pajak Dalam Negeri*, or SPDN).
 
 - **You live in Indonesia.** A home available for your regular use, the centre of your personal or economic affairs (*pusat kegiatan utama*), or an everyday routine here is enough.
-- **You spend more than 183 days here in any rolling 12 months.** Weekends, holidays and part-days count, whether or not you worked.
+- **You spend more than 183 days here within 12 months counted from arrival.** Weekends, holidays and part-days count, whether or not you worked.
 - **You are here during the tax year and intend to reside.** DJP accepts a limited stay permit (ITAS) valid for more than 183 days as evidence. A long lease or a family move shows the same thing.
 
 The third condition is the one E33G holders tend to overlook. The permit runs for a year, so it is documentary evidence of intent from the day of arrival. Add a year-round rental and a family in residence, and the date of the 184th day ceases to matter. Review the tax position from the first day.
@@ -88,7 +88,7 @@ Maya spent 90 days in Bali in 2026. She plans to return on 1 February 2027 and f
 | 1–4 May 2027 | 4 | 183 |
 | 5 May 2027, departure day | 1 | **184** |
 
-Both trips fall inside a single 12-month window, **1 September 2026 to 31 August 2027**. Neither calendar year contains more than 94 of the days, which is why the result surprises people. The test measures any 12 consecutive months and ignores the calendar. Leaving the country in between changes nothing.
+Both trips fall inside a single 12-month window, **1 September 2026 to 31 August 2027**. Neither calendar year contains more than 94 of the days, which is why the result surprises people. The test counts 12 months from your arrival and ignores the calendar year. Leaving the country in between changes nothing.
 
 The last flight decides the outcome. A departure on the evening of 4 May leaves Maya at exactly 183 days, one short of the threshold. A departure on the morning of 5 May adds a whole day, even if she leaves before breakfast, because any part of a day counts as one.
 
@@ -256,7 +256,7 @@ Settle domestic status first, then look for relief you can document. The table s
   nodes={[
     {
       id: "start",
-      question: "Have you spent more than 183 days in Indonesia in any rolling 12 months?",
+      question: "Have you spent more than 183 days in Indonesia within 12 months counted from arrival?",
       options: [
         { label: "Yes", nextNodeId: "dual" },
         { label: "No", nextNodeId: "ties" }

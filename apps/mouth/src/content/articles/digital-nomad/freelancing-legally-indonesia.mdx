@@ -243,7 +243,7 @@ The application and the documents around it are part of our visa work. [See our 
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia in Any 12-Month Period",
+      label: "Days in Indonesia within 12 Months of Your Arrival",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -252,12 +252,12 @@ The application and the documents around it are part of our visa work. [See our 
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Do You Live Here, or Are You Here to Reside?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "No, a temporary stay" },
+        { value: "maybe", label: "I'm not sure" },
+        { value: "yes", label: "Yes" }
       ],
       defaultValue: "maybe"
     }
@@ -269,15 +269,12 @@ The application and the documents around it are part of our visa work. [See our 
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days > 183) {
+    if (days > 183 || intention === "yes") {
       status = "Likely Tax Resident";
       risk = "High";
-    } else if (days >= 120 && intention === "yes") {
+    } else if (intention === "maybe") {
       status = "Possible Tax Resident";
       risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
     }
 
     return {
@@ -292,6 +289,8 @@ The application and the documents around it are part of our visa work. [See our 
 
 }}
 />
+
+The day count is one of three tests. You are also a tax resident with fewer days if you live in Indonesia, or if you are here during the tax year with the intention to reside. A KITAS valid for more than 183 days can prove that intention (PER-23/PJ/2025, art. 4).
 
 ### Tax Rates for Residents
 

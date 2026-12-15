@@ -51,7 +51,7 @@ aiOptimization:
       sameAs: "https://jdih.kemenkeu.go.id"
 faq:
   - question: "Quando i digital nomad diventano residenti fiscali in Indonesia?"
-    answer: "Dopo aver soggiornato più di 183 giorni in un qualsiasi periodo di 12 mesi (anche non consecutivi). Una volta diventato residente fiscale, devi registrarti per il NPWP e presentare la dichiarazione SPT annuale."
+    answer: "Dopo aver soggiornato più di 183 giorni in 12 mesi contati dall'arrivo in Indonesia (anche non consecutivi). Una volta diventato residente fiscale, devi registrarti per il NPWP e presentare la dichiarazione SPT annuale."
   - question: "Devo pagare tasse indonesiane sul mio reddito da lavoro remoto?"
     answer: "I redditi di fonte estera (da clienti non indonesiani) sono tassati allo 0% secondo la PMK 18/2021 se non vengono trasferiti su conti bancari indonesiani. I redditi di fonte indonesiana sono tassati con aliquote progressive (5-35%)."
   - question: "Posso evitare la doppia tassazione come lavoratore remoto in Indonesia?"
@@ -75,7 +75,7 @@ tags:
 canonicalUrl: "https://balizero.com/it/digital-nomad/remote-work-tax"
 ogImage: "/static/insights/lifestyle/remote-work-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6acfd616048122ed20b82a663734d72cca677a780eb018076793f46c3f0a2e72"
+source_sha256: "7ef27a47ea1064cf5cbcf5f8cae55f9fd3e256adcbbeede39fa49fd58ead51d7"
 ---
 
 import {
@@ -93,47 +93,71 @@ I lavoratori da remoto e i digital nomad affrontano questioni fiscali uniche. Ec
 ## La domanda chiave
 
 <DecisionTree
-  title="Are You Tax Resident?"
-  description="Determine your status"
+  title="Sei residente fiscale?"
+  description="Verifica il tuo stato"
   nodes={[
     {
       id: "start",
-      question: "How many days in Indonesia in any 12-month period?",
+      question:
+        "Quanti giorni hai passato in Indonesia nei 12 mesi contati dal tuo arrivo?",
+      description:
+        "Somma tutte le visite fatte in quei 12 mesi. Una parte di giorno vale un giorno intero.",
       options: [
-        { label: "183 days or fewer", next: "resident-check" },
-        { label: "More than 183 days", next: "resident" },
+        { label: "183 giorni o meno", next: "lives-here" },
+        { label: "Più di 183 giorni", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Do you intend to stay in Indonesia?",
+      id: "lives-here",
+      question: "Vivi in Indonesia?",
+      description:
+        "Sì, se hai qui un'abitazione che puoi usare in ogni momento, se il centro dei tuoi affari personali, sociali, economici o finanziari è qui, o se svolgi qui le tue abitudini o attività quotidiane.",
       options: [
-        { label: "Yes, I live here", next: "complex" },
-        { label: "Just extended stay", next: "nonresident" },
+        { label: "Sì", next: "resident-home" },
+        { label: "No", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "In questo anno fiscale sei in Indonesia con l'intenzione di risiedervi?",
+      description:
+        "Possono provarlo un KITAP, oppure un VITAS o KITAS valido per più di 183 giorni.",
+      options: [
+        { label: "Sì", next: "resident-intention" },
+        { label: "No", next: "nonresident" },
       ],
     },
     {
       id: "nonresident",
       result: {
-        title: "Non-Resident Status",
+        title: "Non residente",
         description:
-          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 giorni o meno, nessuna abitazione qui e nessuna intenzione di risiedere significano in genere che non sei residente fiscale in Indonesia. I tuoi obblighi fiscali dipendono dalle regole del tuo paese e dalla fonte dei tuoi redditi.",
       },
     },
     {
       id: "resident",
       result: {
-        title: "Tax Resident",
+        title: "Residente fiscale",
         description:
-          "Over 183 days in any 12-month period means Indonesian tax residency, even without intent to stay. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+          "Più di 183 giorni in 12 mesi contati dall'arrivo in Indonesia significano residenza fiscale indonesiana, anche senza l'intenzione di restare. Sei tassato sui redditi di tutto il mondo. Servono l'NPWP e la dichiarazione annuale.",
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "Situation Depends",
+        title: "Residente fiscale",
         description:
-          "Gray area requiring analysis. Factors include: intent, ties to Indonesia, visa type, where you're paid. Consider professional tax advice.",
+          "Vivere in Indonesia è un test a sé: non servono 183 giorni. Sei tassato sui redditi di tutto il mondo. Servono l'NPWP e la dichiarazione annuale.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Residente fiscale",
+        description:
+          "Essere qui durante l'anno fiscale con l'intenzione di risiedere è sufficiente: non servono 183 giorni. Sei tassato sui redditi di tutto il mondo. Servono l'NPWP e la dichiarazione annuale.",
       },
     },
   ]}
@@ -146,8 +170,9 @@ I lavoratori da remoto e i digital nomad affrontano questioni fiscali uniche. Ec
 <InfoCard variant="warning" title="The 183-Day Rule">
 **Criteri che determinano la residenza fiscale indonesiana:**
 
-1. Presenza in Indonesia per **più di 183 giorni** in un qualsiasi periodo di 12 mesi, OPPURE
-2. Residenza in Indonesia con **intenzione di rimanere**
+1. Presenza in Indonesia per **più di 183 giorni** in 12 mesi contati dall'arrivo, OPPURE
+2. Residenza in Indonesia, OPPURE
+3. Presenza in Indonesia durante l'anno fiscale con **l'intenzione di risiedere**
 
 **Se sei residente fiscale:**
 

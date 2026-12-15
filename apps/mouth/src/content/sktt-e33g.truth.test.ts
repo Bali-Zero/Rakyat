@@ -55,7 +55,7 @@ const wrongShortStay =
 const sixYears = /6\s+(?:years|tahun|anni|ans|лет)(?!\p{L})/iu;
 const approval = /approval|persetujuan|approvazione|approbation|одобрени/iu;
 const unqualifiedTaxThreshold =
-  /more than 183 days(?!\s+in any 12-month period)|lebih dari 183 hari(?!\s+dalam periode 12 bulan mana pun)|più di 183 giorni(?!\s+in un qualsiasi periodo di 12 mesi)|plus de 183 jours(?!\s+sur une période de 12 mois quelconque)|более 183 дней(?!\s+в течение любого 12-месячного периода)/iu;
+  /more than 183 days(?!\s+within 12 months counted from arrival)|lebih dari 183 hari(?!\s+dalam jangka waktu 12 bulan sejak kedatangan)|più di 183 giorni(?!\s+in 12 mesi contati dall['’]arrivo)|plus de 183 jours(?!\s+sur 12 mois comptés à partir de l['’]arrivée)|более 183 дней(?!\s+в течение 12 месяцев с даты прибытия)/iu;
 const approvalTargets = new Set([
   "indonesias-digital-nomad-kitas-the-full-legal-picture-for-2025",
   "bali-digital-nomad-visa-how-to-apply-simify",
@@ -104,7 +104,7 @@ const localeCases = [
     taxPeriodBad:
       "Staying more than 183 days makes the holder an Indonesian tax resident.",
     taxPeriodGood:
-      "Staying more than 183 days in any 12-month period makes the holder an Indonesian tax resident.",
+      "Staying more than 183 days within 12 months counted from arrival in Indonesia makes the holder an Indonesian tax resident.",
     validityBad: "E33G is renewable up to 6 years in total.",
     validityGood:
       "E33G extensions are subject to immigration approval, within a legal cap of 6 years in total.",
@@ -128,7 +128,7 @@ const localeCases = [
     taxPeriodBad:
       "Tinggal lebih dari 183 hari menjadikan pemegang sebagai wajib pajak Indonesia.",
     taxPeriodGood:
-      "Tinggal lebih dari 183 hari dalam periode 12 bulan mana pun menjadikan pemegang sebagai wajib pajak Indonesia.",
+      "Tinggal lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan menjadikan pemegang sebagai wajib pajak Indonesia.",
     validityBad: "E33G dapat diperpanjang hingga total 6 tahun.",
     validityGood:
       "Perpanjangan E33G memerlukan persetujuan imigrasi, dengan batas hukum 6 tahun secara keseluruhan.",
@@ -152,7 +152,7 @@ const localeCases = [
     taxPeriodBad:
       "Risiedere più di 183 giorni rende il titolare residente fiscale in Indonesia.",
     taxPeriodGood:
-      "Risiedere più di 183 giorni in un qualsiasi periodo di 12 mesi rende il titolare residente fiscale in Indonesia.",
+      "Risiedere più di 183 giorni in 12 mesi contati dall’arrivo rende il titolare residente fiscale in Indonesia.",
     validityBad: "E33G è rinnovabile fino a un totale di 6 anni.",
     validityGood:
       "Le proroghe E33G sono soggette ad approvazione dell'immigrazione, entro un limite di legge di 6 anni complessivi.",
@@ -176,7 +176,7 @@ const localeCases = [
     taxPeriodBad:
       "Résider plus de 183 jours rend le titulaire résident fiscal indonésien.",
     taxPeriodGood:
-      "Résider plus de 183 jours sur une période de 12 mois quelconque rend le titulaire résident fiscal indonésien.",
+      "Résider plus de 183 jours sur 12 mois comptés à partir de l’arrivée rend le titulaire résident fiscal indonésien.",
     validityBad: "E33G est renouvelable jusqu'à 6 ans au total.",
     validityGood:
       "Les prolongations E33G sont soumises à l'approbation de l'immigration, dans la limite légale de 6 ans au total.",
@@ -200,7 +200,7 @@ const localeCases = [
     taxPeriodBad:
       "Проживание более 183 дней делает владельца налоговым резидентом Индонезии.",
     taxPeriodGood:
-      "Проживание более 183 дней в течение любого 12-месячного периода делает владельца налоговым резидентом Индонезии.",
+      "Проживание более 183 дней в течение 12 месяцев с даты прибытия делает владельца налоговым резидентом Индонезии.",
     validityBad: "E33G продлевается до 6 лет.",
     validityGood:
       "Продление E33G требует одобрения иммиграционной службы, общий предел — 6 лет.",

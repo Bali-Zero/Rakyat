@@ -51,7 +51,7 @@ aiOptimization:
       sameAs: "https://jdih.kemenkeu.go.id"
 faq:
   - question: "Kapan digital nomad menjadi subjek pajak dalam negeri Indonesia?"
-    answer: "Setelah tinggal lebih dari 183 hari dalam periode 12 bulan mana pun. Ini bersifat kumulatif di berbagai kunjungan. Begitu menjadi subjek pajak, Anda wajib daftar NPWP dan lapor SPT tahunan. Beberapa negara juga mempertahankan domisili pajak, menciptakan potensi kewajiban ganda yang dapat diselesaikan melalui perjanjian pajak (P3B)."
+    answer: "Setelah tinggal lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan di Indonesia. Ini bersifat kumulatif di berbagai kunjungan. Begitu menjadi subjek pajak, Anda wajib daftar NPWP dan lapor SPT tahunan. Beberapa negara juga mempertahankan domisili pajak, menciptakan potensi kewajiban ganda yang dapat diselesaikan melalui perjanjian pajak (P3B)."
   - question: "Apakah saya membayar pajak Indonesia atas penghasilan kerja remote saya?"
     answer: "Penghasilan sumber luar negeri (dari klien non-Indonesia) dikenakan pajak 0% di bawah PMK 18/2021 jika tidak dikirim ke bank Indonesia. Penghasilan sumber Indonesia dikenakan pajak dengan tarif progresif (5-35%). Simpan catatan jelas yang memisahkan sumber pendapatan luar negeri dan domestik."
   - question: "Dapatkah saya menghindari pajak berganda sebagai pekerja remote di Indonesia?"
@@ -75,7 +75,7 @@ tags:
 canonicalUrl: "https://balizero.com/id/digital-nomad/remote-work-tax"
 ogImage: "/static/insights/lifestyle/remote-work-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6acfd616048122ed20b82a663734d72cca677a780eb018076793f46c3f0a2e72"
+source_sha256: "7ef27a47ea1064cf5cbcf5f8cae55f9fd3e256adcbbeede39fa49fd58ead51d7"
 ---
 
 import {
@@ -93,47 +93,71 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
 ## Pertanyaan Utama
 
 <DecisionTree
-  title="Are You Tax Resident?"
-  description="Determine your status"
+  title="Apakah Anda Subjek Pajak Dalam Negeri?"
+  description="Periksa status Anda"
   nodes={[
     {
       id: "start",
-      question: "How many days in Indonesia in any 12-month period?",
+      question:
+        "Berapa hari Anda berada di Indonesia dalam 12 bulan sejak kedatangan Anda?",
+      description:
+        "Jumlahkan semua kunjungan dalam 12 bulan itu. Sebagian hari dihitung sebagai satu hari penuh.",
       options: [
-        { label: "183 days or fewer", next: "resident-check" },
-        { label: "More than 183 days", next: "resident" },
+        { label: "183 hari atau kurang", next: "lives-here" },
+        { label: "Lebih dari 183 hari", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Do you intend to stay in Indonesia?",
+      id: "lives-here",
+      question: "Apakah Anda bertempat tinggal di Indonesia?",
+      description:
+        "Ya, jika Anda memiliki tempat tinggal di sini yang dapat Anda gunakan setiap saat, jika pusat urusan pribadi, sosial, ekonomi, atau keuangan Anda ada di sini, atau jika Anda menjalankan kebiasaan atau kegiatan sehari-hari di sini.",
       options: [
-        { label: "Yes, I live here", next: "complex" },
-        { label: "Just extended stay", next: "nonresident" },
+        { label: "Ya", next: "resident-home" },
+        { label: "Tidak", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "Apakah dalam tahun pajak ini Anda berada di Indonesia dengan niat untuk bertempat tinggal di sini?",
+      description:
+        "KITAP, atau VITAS atau KITAS yang berlaku lebih dari 183 hari, dapat membuktikannya.",
+      options: [
+        { label: "Ya", next: "resident-intention" },
+        { label: "Tidak", next: "nonresident" },
       ],
     },
     {
       id: "nonresident",
       result: {
-        title: "Non-Resident Status",
+        title: "Subjek Pajak Luar Negeri",
         description:
-          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 hari atau kurang, tanpa tempat tinggal di sini dan tanpa niat untuk menetap, umumnya berarti Anda bukan subjek pajak dalam negeri Indonesia. Kewajiban pajak Anda bergantung pada aturan negara asal Anda dan sumber penghasilan Anda.",
       },
     },
     {
       id: "resident",
       result: {
-        title: "Tax Resident",
+        title: "Subjek Pajak Dalam Negeri",
         description:
-          "Over 183 days in any 12-month period means Indonesian tax residency, even without intent to stay. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+          "Lebih dari 183 hari dalam 12 bulan sejak kedatangan di Indonesia berarti Anda subjek pajak dalam negeri, meskipun tanpa niat untuk menetap. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "Situation Depends",
+        title: "Subjek Pajak Dalam Negeri",
         description:
-          "Gray area requiring analysis. Factors include: intent, ties to Indonesia, visa type, where you're paid. Consider professional tax advice.",
+          "Bertempat tinggal di Indonesia adalah uji tersendiri: tidak perlu 183 hari. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Subjek Pajak Dalam Negeri",
+        description:
+          "Berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal sudah cukup: tidak perlu 183 hari. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
       },
     },
   ]}
@@ -146,8 +170,9 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
 <InfoCard variant="warning" title="The 183-Day Rule">
 **Pemicu status subjek pajak dalam negeri Indonesia:**
 
-1. Berada di Indonesia selama **lebih dari 183 hari** dalam periode 12 bulan mana pun, ATAU
-2. Bertempat tinggal di Indonesia dengan **niat untuk menetap**
+1. Berada di Indonesia selama **lebih dari 183 hari** dalam jangka waktu 12 bulan sejak kedatangan, ATAU
+2. Bertempat tinggal di Indonesia, ATAU
+3. Berada di Indonesia dalam suatu tahun pajak dengan **niat untuk bertempat tinggal**
 
 **Jika menjadi subjek pajak dalam negeri:**
 

@@ -243,7 +243,7 @@ De nombreux nomades numériques travaillent en freelance pendant leur séjour en
   fields={[
     {
       id: "days",
-      label: "Jours en Indonésie sur une période de 12 mois quelconque",
+      label: "Jours en Indonésie sur 12 mois à partir de l'arrivée",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -252,12 +252,12 @@ De nombreux nomades numériques travaillent en freelance pendant leur séjour en
     },
     {
       id: "intention",
-      label: "Intention de rester à long terme ?",
+      label: "Vivez-vous ici, ou y êtes-vous pour résider ?",
       type: "select",
       options: [
-        { value: "no", label: "Non, seulement temporaire" },
-        { value: "maybe", label: "Peut-être, incertain" },
-        { value: "yes", label: "Oui, je prévois de rester" }
+        { value: "no", label: "Non, séjour temporaire" },
+        { value: "maybe", label: "Je ne sais pas" },
+        { value: "yes", label: "Oui" }
       ],
       defaultValue: "maybe"
     }
@@ -269,15 +269,12 @@ De nombreux nomades numériques travaillent en freelance pendant leur séjour en
     let status = "Non-résident";
     let risk = "Faible";
 
-    if (days > 183) {
+    if (days > 183 || intention === "yes") {
       status = "Probablement résident fiscal";
       risk = "Élevé";
-    } else if (days >= 120 && intention === "yes") {
+    } else if (intention === "maybe") {
       status = "Possiblement résident fiscal";
       risk = "Moyen";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possiblement résident fiscal";
-      risk = "Faible-Moyen";
     }
 
     return {
@@ -292,6 +289,8 @@ De nombreux nomades numériques travaillent en freelance pendant leur séjour en
 
 }}
 />
+
+Le décompte des jours est l'un des trois critères. Avec moins de jours, vous êtes aussi résident fiscal si vous vivez en Indonésie, ou si vous y êtes pendant l'année fiscale avec l'intention d'y résider. Un KITAS valable plus de 183 jours peut prouver cette intention (PER-23/PJ/2025, art. 4).
 
 ### Taux d'Imposition pour les Résidents
 

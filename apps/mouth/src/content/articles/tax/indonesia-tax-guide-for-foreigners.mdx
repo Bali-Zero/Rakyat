@@ -46,7 +46,7 @@ seoTitle: "Indonesia Tax Guide for Foreigners 2026 | Complete"
 seoDescription: "Complete Indonesia tax guide for foreigners. Tax residency rules, PPh 21 rates (5-35%), NPWP registration, treaty benefits, annual filing, and expat tax..."
 aiOptimization:
   primaryQuestion: "What taxes do foreigners pay in Indonesia?"
-  answerSnippet: "Foreigners in Indonesia pay progressive income tax (PPh 21) at 5-35% on employment income. Tax residency starts after more than 183 days in any 12-month period. Residents need NPWP registration, file annual SPT by March 31, and may benefit from tax treaties. Foreign-sourced income may qualify for 0% under PMK 18/2021 territorial..."
+  answerSnippet: "Foreigners in Indonesia pay progressive income tax (PPh 21) at 5-35% on employment income. Tax residency starts after more than 183 days within 12 months counted from arrival in Indonesia. Residents need NPWP registration, file annual SPT by March 31, and may benefit from tax treaties. Foreign-sourced income may qualify for 0% under PMK 18/2021 territorial..."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -56,7 +56,7 @@ aiOptimization:
       sameAs: "https://pajak.go.id/id/uu-hpp"
 faq:
   - question: "When does a foreigner become a tax resident in Indonesia?"
-    answer: "You become an Indonesian tax resident after staying more than 183 days in any 12-month period, or if you intend to stay in Indonesia (evidenced by KITAS/work permit). Tax residents pay progressive rates on worldwide income and must register for NPWP."
+    answer: "You become an Indonesian tax resident after staying more than 183 days within 12 months counted from arrival, or if you live in Indonesia, or are here during the tax year with the intention to reside (a KITAS valid for more than 183 days can prove it). Tax residents pay progressive rates on worldwide income and must register for NPWP."
   - question: "What are the income tax rates for foreigners in Indonesia?"
     answer: "Progressive rates apply: 5% on income up to IDR 60 million, 15% on IDR 60-250M, 25% on IDR 250-500M, 30% on IDR 500M-5B, and 35% above IDR 5 billion. Non-residents pay a flat 20% withholding tax on Indonesian-sourced income."
   - question: "Do expats in Indonesia pay tax on foreign income?"
@@ -138,51 +138,51 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
     {
       id: "start",
       question:
-        "Have you been in Indonesia for more than 183 days in a 12-month period?",
+        "Have you been in Indonesia for more than 183 days within 12 months counted from your arrival?",
       options: [
         {
           label: "Yes, more than 183 days",
           nextNodeId: "result-resident-days",
         },
-        { label: "No, 183 days or fewer", nextNodeId: "check-intent" },
+        { label: "No, 183 days or fewer", nextNodeId: "check-home" },
         { label: "I'm not sure", nextNodeId: "count-days" },
       ],
     },
     {
+      id: "count-days",
+      question:
+        "Let's count your days. How many days have you spent in Indonesia in the 12 months that start on your arrival?",
+      description:
+        "Add up all your visits in those 12 months. A part of a day counts as a full day.",
+      options: [
+        { label: "183 days or fewer", nextNodeId: "check-home" },
+        { label: "More than 183 days", nextNodeId: "result-resident-days" },
+      ],
+    },
+    {
+      id: "check-home",
+      question: "Do you live in Indonesia?",
+      description:
+        "You do if you live in a place here that is at your disposal at any time and is not a stopover, or if the centre of your personal, social, economic or financial affairs is here, or if you carry on your daily habits or activities here (PER-23/PJ/2025, art. 4(1)).",
+      options: [
+        { label: "Yes", nextNodeId: "result-resident-home" },
+        { label: "No", nextNodeId: "check-intent" },
+      ],
+    },
+    {
       id: "check-intent",
-      question: "Do you intend to stay in Indonesia permanently or long-term?",
+      question:
+        "Are you in Indonesia during this tax year with the intention to reside here?",
+      description:
+        "Documents that can prove it: a KITAP, a VITAS or KITAS valid for more than 183 days, a contract for work or business in Indonesia of more than 183 days, a lease of more than 183 days, papers that show your family moving here (PER-23/PJ/2025, art. 4(3)).",
       options: [
-        { label: "Yes, I plan to live here", nextNodeId: "check-ties" },
-        { label: "No, temporary stay only", nextNodeId: "check-kitas" },
-      ],
-    },
-    {
-      id: "check-ties",
-      question: "Do you have strong ties to Indonesia?",
-      helpText: "Family, permanent home, primary business activities, etc.",
-      options: [
-        {
-          label: "Yes, I have strong ties",
-          nextNodeId: "result-resident-ties",
-        },
-        { label: "No strong ties yet", nextNodeId: "check-kitas" },
-      ],
-    },
-    {
-      id: "check-kitas",
-      question: "What type of stay permit do you have?",
-      options: [
-        {
-          label: "KITAS (work, spouse, investor)",
-          nextNodeId: "result-likely-resident",
-        },
-        { label: "Tourist visa / VOA", nextNodeId: "check-work" },
-        { label: "Business visa / multiple entry", nextNodeId: "check-work" },
+        { label: "Yes", nextNodeId: "result-resident-intent" },
+        { label: "No", nextNodeId: "check-work" },
       ],
     },
     {
       id: "check-work",
-      question: "Are you earning income in Indonesia?",
+      question: "Do you have income from Indonesia?",
       options: [
         {
           label: "Yes, from Indonesian sources",
@@ -190,140 +190,129 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
         },
         { label: "No, only foreign income", nextNodeId: "result-non-resident" },
         {
-          label: "Remote work for foreign company",
-          nextNodeId: "result-remote-complex",
+          label: "I work remotely from Indonesia for a foreign company",
+          nextNodeId: "result-remote",
         },
-      ],
-    },
-    {
-      id: "count-days",
-      question:
-        "Let's count your days. In the past 12 months, approximately how many days in Indonesia?",
-      options: [
-        { label: "0-90 days", nextNodeId: "result-short-stay" },
-        { label: "91-183 days", nextNodeId: "result-approaching" },
-        { label: "More than 183 days", nextNodeId: "result-resident-days" },
       ],
     },
     {
       id: "result-resident-days",
       isResult: true,
-      title: "Tax Resident (183-Day Rule)",
-      description:
-        "You are an Indonesian tax resident based on physical presence.",
-      recommendation:
-        "As a tax resident, Indonesia can tax your worldwide income. You must obtain NPWP, file annual SPT, and report all income sources. Tax credits available for foreign taxes paid.",
-      nextSteps: [
-        "Register for NPWP immediately",
-        "Track all income sources",
-        "Consider tax treaty benefits",
-        "File SPT Tahunan by March 31",
-      ],
+      result: {
+        title: "Tax resident: more than 183 days",
+        color: "red",
+        description:
+          "You meet the presence test of the Income Tax Law.",
+        recommendations: [
+          "Indonesia can tax your worldwide income, not only your Indonesian income.",
+          "The count ignores the calendar year: it runs for 12 months from your arrival.",
+        ],
+        nextSteps: [
+          "Register for an NPWP",
+          "List all your income sources, in Indonesia and abroad",
+          "Check the tax treaty with your country",
+          "File the annual SPT by March 31",
+        ],
+      },
     },
     {
-      id: "result-resident-ties",
+      id: "result-resident-home",
       isResult: true,
-      title: "Tax Resident (Intention/Ties)",
-      description:
-        "You may be considered tax resident based on intention to stay and ties.",
-      recommendation:
-        "Even without 183 days, strong ties (family, home ownership, business) can establish residency. Consult a tax advisor to confirm your status.",
-      nextSteps: [
-        "Document your ties to Indonesia",
-        "Get NPWP",
-        "Consider timing of residency",
-        "Review tax treaty",
-      ],
+      result: {
+        title: "Tax resident: you live in Indonesia",
+        color: "red",
+        description:
+          "Living in Indonesia is a test of its own. You do not need 183 days.",
+        recommendations: [
+          "Indonesia can tax your worldwide income, not only your Indonesian income.",
+          "What counts is the real situation: your home, the centre of your affairs, your daily life.",
+        ],
+        nextSteps: [
+          "Register for an NPWP",
+          "Keep the papers that show where you live and since when",
+          "Check the tax treaty with your country",
+          "File the annual SPT by March 31",
+        ],
+      },
     },
     {
-      id: "result-likely-resident",
+      id: "result-resident-intent",
       isResult: true,
-      title: "Likely Tax Resident (KITAS Holder)",
-      description: "KITAS holders are generally treated as tax residents.",
-      recommendation:
-        "If you hold KITAS and work in Indonesia, you're almost certainly a tax resident. Your employer should withhold PPh 21. You must file annual SPT.",
-      nextSteps: [
-        "NPWP through employer or direct",
-        "Monthly PPh 21 withholding",
-        "Annual SPT filing",
-        "Check if you need to report foreign assets",
-      ],
+      result: {
+        title: "Tax resident: you are here to reside",
+        color: "red",
+        description:
+          "Being in Indonesia during the tax year with the intention to reside is enough. You do not need 183 days.",
+        recommendations: [
+          "Indonesia can tax your worldwide income, not only your Indonesian income.",
+          "A KITAS valid for more than 183 days can prove the intention.",
+        ],
+        nextSteps: [
+          "Register for an NPWP",
+          "Keep your stay permit, contracts and lease together",
+          "Check the tax treaty with your country",
+          "File the annual SPT by March 31",
+        ],
+      },
     },
     {
       id: "result-non-resident-taxable",
       isResult: true,
-      title: "Non-Resident with Indonesian Income",
-      description:
-        "You're not a tax resident but have Indonesian-source income.",
-      recommendation:
-        "Non-residents pay tax only on Indonesian-source income. Withholding tax (PPh 26) at 20% applies unless tax treaty reduces this. No SPT filing required.",
-      nextSteps: [
-        "Check if tax treaty applies",
-        "Ensure withholding is correct",
-        "Obtain SKD for treaty benefits",
-        "Keep records for home country",
-      ],
+      result: {
+        title: "Non-resident with Indonesian income",
+        color: "amber",
+        description:
+          "On these answers you are not a tax resident, but your Indonesian income is taxed.",
+        recommendations: [
+          "Withholding tax (PPh 26) applies to Indonesian-source income at 20%, unless a tax treaty reduces it.",
+        ],
+        nextSteps: [
+          "Check if a tax treaty applies",
+          "Ask for a certificate of tax residence in your home country",
+          "Keep the withholding slips",
+        ],
+      },
     },
     {
       id: "result-non-resident",
       isResult: true,
-      title: "Non-Resident, No Indonesian Income",
-      description: "You have no Indonesian tax obligations.",
-      recommendation:
-        "No Indonesian-source income means no Indonesian tax liability. You don't need NPWP. Be careful not to exceed 183 days or create taxable presence.",
-      nextSteps: [
-        "Track your days carefully",
-        "Avoid Indonesian-source income",
-        "Consider home country obligations",
-        "Review if situation changes",
-      ],
+      result: {
+        title: "Non-resident, no Indonesian income",
+        color: "green",
+        description:
+          "On these answers Indonesia has no income of yours to tax.",
+        recommendations: [
+          "The answer changes if you pass 183 days, if you come to live here, or if you come with the intention to reside.",
+        ],
+        nextSteps: [
+          "Keep a record of your entry and exit dates",
+          "Check again when your permit, home or plans change",
+        ],
+      },
     },
     {
-      id: "result-remote-complex",
+      id: "result-remote",
       isResult: true,
-      title: "Digital Nomad / Remote Worker",
-      description: "Your situation requires careful analysis.",
-      recommendation:
-        "Remote work is a gray area. Technically, work performed in Indonesia could be Indonesian-source income. Many digital nomads don't register, but this carries risk. Second Home Visa holders have specific rules.",
-      nextSteps: [
-        "Consider Second Home Visa rules",
-        "Track days carefully",
-        "Consult tax professional",
-        "Consider voluntary registration",
-      ],
-    },
-    {
-      id: "result-short-stay",
-      isResult: true,
-      title: "Short-Term Visitor",
-      description: "You're clearly not a tax resident.",
-      recommendation:
-        "With under 90 days, you're a non-resident. Only Indonesian-source income is taxable (rare for short visitors). Focus on your home country tax obligations.",
-      nextSteps: [
-        "No Indonesian tax registration needed",
-        "Declare any Indonesian income at home",
-        "Track entry/exit dates",
-      ],
-    },
-    {
-      id: "result-approaching",
-      isResult: true,
-      title: "Approaching Residency Threshold",
-      description: "You're close to becoming a tax resident.",
-      recommendation:
-        "91-183 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
-      nextSteps: [
-        "Track days precisely",
-        "Plan exit strategy if needed",
-        "Consider tax implications",
-        "Consult advisor before crossing 183",
-      ],
+      result: {
+        title: "Remote work from Indonesia: have it checked",
+        color: "amber",
+        description:
+          "These answers alone do not settle how your pay is taxed.",
+        recommendations: [
+          "It depends on your days in Indonesia, on your intention to reside, on your contract and on the tax treaty with your country.",
+        ],
+        nextSteps: [
+          "Count your days from your arrival",
+          "Read what your treaty says about employment income",
+          "Ask a registered tax consultant before you file",
+        ],
+      },
     },
   ]}
 />
 
 <InfoCard variant="important" title="The 183-Day Rule">
-The 183 days don't need to be consecutive. Indonesia counts days in any **12-month period**, which can span calendar years. Entry and exit days both count as full days.
+The 183 days don't need to be consecutive. Indonesia counts the days within **12 months from your arrival**, which can span calendar years. Entry and exit days both count as full days.
 
 Example: If you arrive October 1, 2024, and count forward 12 months to September 30, 2025—total days in Indonesia during this period determines residency.
 
@@ -1004,7 +993,7 @@ Indonesia doesn't have a specific "digital nomad" tax regime. Technically:
 
 **Reality**: Many digital nomads don't register. This is a risk. The tax office is increasingly aware of remote workers.
 
-**Safest approach**: Stay under 183 days, or consider voluntary registration if staying longer.
+**Safest approach**: Do not rely on the day count alone. With fewer than 183 days you are still a tax resident if you live here, or if you are here with the intention to reside, and a stay permit valid for more than 183 days can prove that intention (PER-23/PJ/2025, art. 4).
 
 </InfoCard>
 
