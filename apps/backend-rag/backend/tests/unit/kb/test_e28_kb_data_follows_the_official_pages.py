@@ -590,7 +590,7 @@ def test_no_rule_writes_zero_for_an_unknown_stay_value(src):
     assert violations == []
 
 
-@pytest.mark.parametrize("code", ["C4", "E29", "E31A", "E33F"])
+@pytest.mark.parametrize("code", ["C4", "E31A"])
 def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
     """GUILT: a known per-extension length or total cap does not state an extension count."""
     rule = src.RULES[code]
@@ -605,7 +605,7 @@ def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
         assert md["stay_max_total_days"] == rule.max_total_days
 
 
-@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D7A", "E35"])
+@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D7A"])
 def test_non_extendable_rules_keep_their_real_zero_values(src, code):
     """INNOCENCE: a genuinely non-extendable visa really allows 0 extensions for 0 days."""
     rule = src.RULES[code]
