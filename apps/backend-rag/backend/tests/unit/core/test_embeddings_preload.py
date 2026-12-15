@@ -1,4 +1,4 @@
-"""After `preload_openai_embeddings` the first embedding call imports no further openai module."""
+"""Building the OpenAI generator imports the SDK modules the first embedding call needs."""
 
 import os
 import subprocess
@@ -8,48 +8,58 @@ from pathlib import Path
 BACKEND_RAG = Path(__file__).resolve().parents[4]
 PROBE = """
 import asyncio, sys
-from backend.core.embeddings import preload_openai_embeddings
+import httpx
 from openai import AsyncOpenAI
 
 def loaded():
-    return {m for m in sys.modules if m.split(".")[0] == "openai"}
+    return sum(m.split(".")[0] == "openai" for m in sys.modules)
 
-client = AsyncOpenAI(api_key="x", base_url="http://127.0.0.1:1", max_retries=0, timeout=2)
-before = loaded()
-if sys.argv[1] == "preload":
-    preload_openai_embeddings()
-ready = loaded()
+def answer(request):
+    row = {"object": "embedding", "index": 0, "embedding": [0.5] * 1536}
+    usage = {"prompt_tokens": 1, "total_tokens": 1}
+    return httpx.Response(200, json={"object": "list", "data": [row], "model": "m", "usage": usage})
 
-async def first_call():
-    try:
-        await client.embeddings.create(model="text-embedding-3-small", input=["x"])
-    except Exception:
-        pass
+def client():
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    return AsyncOpenAI(api_key="x", max_retries=0, http_client=http)
 
-asyncio.run(first_call())
-print(len(ready - before), len(loaded() - ready))
+async def sdk_only():
+    sdk = client()
+    before = loaded()
+    result = await sdk.embeddings.create(model="text-embedding-3-small", input=["x"])
+    return len(result.data[0].embedding), loaded() - before
+
+async def generator():
+    from backend.core.embeddings import EmbeddingsGenerator
+
+    built = EmbeddingsGenerator(api_key="x", provider="openai")
+    built.client = client()
+    before = loaded()
+    (vector,) = await built._embed_batch(["x"])
+    return len(vector), loaded() - before
+
+print(*asyncio.run({"sdk_only": sdk_only, "generator": generator}[sys.argv[1]]()))
 """
 
 
-def _probe(mode: str) -> tuple[int, int]:
+def _probe(which: str) -> tuple[int, int]:
     result = subprocess.run(
-        [sys.executable, "-c", PROBE, mode],
+        [sys.executable, "-c", PROBE, which],
         cwd=BACKEND_RAG,
         env={**os.environ, "PYTHONPATH": str(BACKEND_RAG)},
         capture_output=True,
         text=True,
         timeout=120,
-        check=True,
     )
-    preloaded, first_call = result.stdout.split()[-2:]
-    return int(preloaded), int(first_call)
+    assert result.returncode == 0, result.stderr[-2000:]
+    dimensions, imported = result.stdout.split()[-2:]
+    return int(dimensions), int(imported)
 
 
-def test_the_first_call_is_the_one_that_imports_without_the_preload():
-    preloaded, first_call = _probe("bare")
-    assert preloaded == 0 and first_call > 100
+def test_the_sdk_alone_imports_its_resources_inside_the_first_call():
+    dimensions, imported = _probe("sdk_only")
+    assert dimensions == 1536 and imported > 100
 
 
-def test_the_preload_takes_every_openai_import_off_the_first_call():
-    preloaded, first_call = _probe("preload")
-    assert preloaded > 100 and first_call == 0
+def test_a_built_generator_leaves_no_sdk_import_to_the_first_call():
+    assert _probe("generator") == (1536, 0)

@@ -183,17 +183,6 @@ async def lifespan(app: FastAPI):
         app.state.notification_scheduler = None
         logger.info("Notification Scheduler runs on the api process")
 
-        # Before ready, so no question can meet it: the first embedding call would otherwise import
-        # ~490 openai modules on the event loop and freeze the process for seconds.
-        try:
-            if settings.embedding_provider == "openai":
-                from backend.core.embeddings import preload_openai_embeddings
-
-                await asyncio.to_thread(preload_openai_embeddings)
-                logger.info("✅ OpenAI embeddings modules preloaded")
-        except Exception as e:
-            logger.warning("⚠️ OpenAI embeddings preload failed (non-critical): %s", e)
-
         # P0-0: mark startup complete so /health stops returning warmup status.
         app.state.startup_complete = True
         logger.info("✅ ZANTARA startup complete - all services ready")
@@ -228,14 +217,6 @@ async def lifespan(app: FastAPI):
             logger.info("✅ AgenticRAGOrchestrator singleton warmed at startup")
         except Exception as e:
             logger.warning("⚠️ Orchestrator warm-up failed (non-critical): %s", e)
-
-        # The first legal search also pays a ready check of the index; it has a 6 s budget to keep.
-        try:
-            from backend.services.rag.agentic import lex_scope
-
-            await lex_scope.warm()
-        except Exception as e:
-            logger.warning("⚠️ legal_lex_v1 warm-up failed (non-critical): %s", e)
 
         # Background workers kill switch (2026-04-12 incident).
         # When DISABLE_BACKGROUND_WORKERS=1 we skip every long-running async

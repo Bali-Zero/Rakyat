@@ -115,11 +115,6 @@ def _check_ready(cfg) -> None:
     _ready_ok = True
 
 
-async def warm(cfg) -> None:
-    """Open the Qdrant client and run the ready check; nothing is sent to Voyage."""
-    await io(_check_ready, cfg)
-
-
 def _query(cfg, request: dict[str, Any], where: models.Filter, limit: int) -> list:
     return (
         _reader(cfg)
