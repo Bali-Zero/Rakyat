@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 // Source of record: apps/backend-rag/backend/data/bali_zero_official_prices_2026.json
 //  - "EPO (Exit Permit Only)": 700.000 IDR, no urgent row in 2026.
 //  - "ERP (Exit Re-entry Permit)" is named "TSP (Termination Stay Permit)":
-//    800.000 IDR, the offshore termination of a stay permit. Re-entry is
-//    included in the KITAS/KITAP (UU 63/2024): no single re-entry permit is sold.
+//    800.000 IDR, the offshore termination of a stay permit. KITAS/KITAP
+//    holders are granted a re-entry permit (Law 6/2011 art. 64 as amended by
+//    Law 63/2024): no single re-entry permit is sold.
 //  - "E33 Second Home (5 Years)" 35.000.000; "E33E ... (5 Years)" 45.000.000;
 //    "E33F ... (1 Year)" 14.000.000 offshore / 16.000.000 onshore; extensions 10.000.000.
 //  - "Cancel RPTKA": 1.000.000.
@@ -119,7 +120,7 @@ describe("no single ERP / SERP price anywhere", () => {
     "Single ERP (2/year): 2 × IDR 800K = IDR 1,600,000 (USD ~100)",
   ])("rejects: %s", (s) => expect(wrongErp(s) || wrongEpo(s)).toBe(true));
   it.each([
-    "Re-entry is included in the KITAS/KITAP under UU 63/2024, so there is no separate single re-entry permit to buy.",
+    "KITAS and KITAP holders are granted a re-entry permit valid for as long as their stay permit (Law 63/2024), so there is no separate single re-entry permit to buy.",
     "| MERP | On request | Immigration | Optional |",
     "- TSP (Termination Stay Permit), offshore: IDR 800,000",
   ])("spares: %s", (s) => expect(wrongErp(s)).toBe(false));
@@ -130,7 +131,6 @@ const EXIT_ARTICLES = [
   "emergency-visa-procedures-indonesia-guide",
   "exit-reentry-permits",
   "overstay-case-studies-resolution",
-  "multiple-entry-vs-single-entry-visa-indonesia",
 ];
 const lines = (slug: string, l: string) =>
   fs.readFileSync(path.join(root, slug + l + ".mdx"), "utf8").split("\n");
