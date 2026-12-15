@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any
@@ -56,8 +57,10 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return data
 
 
-def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
-    """Do not permit retroactive cohorts, overlapping baselines or reused assignments."""
+def parse(
+    raw: str, launch: date, *, confirm_usage: Callable[[Cohort], bool] | None = None
+) -> dict[str, dict[str, Cohort]]:
+    """Require prior agreement except for an explicitly confirmed opening observation."""
     if len(raw) > 32_768:
         raise ValueError
     config = json.loads(raw, object_pairs_hook=_unique)
@@ -82,7 +85,6 @@ def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
             c = Cohort.model_validate(payload)
             if (
                 c.benefit.upper() in reserved
-                or date.fromisoformat(c.approved) > start
                 or bool(c.service) != (metric in SERVICE)
                 or (bool(c.article), bool(c.journey)) != (metric in {"leads", "paid"},) * 2
                 or (bool(c.workflow), bool(c.engine), bool(c.steps)) != (metric == "speed",) * 3
@@ -100,8 +102,25 @@ def parse(raw: str, launch: date) -> dict[str, dict[str, Cohort]]:
                 base = date.fromisoformat(c.baseline)
                 if base + (stop - start) > start or base < start - timedelta(days=366):
                     raise ValueError
+            approved = date.fromisoformat(c.approved)
+            if approved > start:
+                if (
+                    metric != "usage"
+                    or start != launch
+                    or launch.day == 1
+                    or c.approved != approved.isoformat()
+                    or approved != launch + timedelta(days=1)
+                    or approved >= stop
+                    or confirm_usage is None
+                    or not confirm_usage(c)
+                ):
+                    raise ValueError
+                confirm_usage = None
             reserved.add(c.benefit.upper())
             result[key][metric] = c
+    # Never silently drop a confirmed measurement or fall back to self-reporting.
+    if confirm_usage is not None:
+        raise ValueError
     return result
 
 
