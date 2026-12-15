@@ -4,6 +4,7 @@ Uses asyncpg like other CRM routers
 """
 
 import asyncio
+import json
 import logging
 import os
 from typing import Any
@@ -26,6 +27,7 @@ from backend.app.utils.crm_utils import can_create_company, is_crm_admin, verify
 from backend.services.common.background import spawn
 from backend.services.crm.company_duplicates import (
     find_nib_owner,
+    find_npwp_owner,
     find_same_name,
     same_name_message,
 )
@@ -260,6 +262,10 @@ async def create_company(
         nib_owner = await find_nib_owner(conn, data.nib)
         if nib_owner is not None:
             raise _identifier_in_use("create_company", "nib", "NIB", nib_owner)
+        # The unique key on npwp_company only catches an identical spelling; same cure.
+        npwp_owner = await find_npwp_owner(conn, data.npwp_company)
+        if npwp_owner is not None:
+            raise _identifier_in_use("create_company", "npwp_company", "NPWP", npwp_owner)
         # Same name: a warning the caller can answer, before a row exists. Staff cannot
         # delete a company from the UI, so a warning after the insert would come too late.
         if not data.confirm_duplicate_name:
@@ -558,6 +564,9 @@ async def update_company(
         nib_owner = await find_nib_owner(conn, payload.get("nib"), exclude_id=company_id)
         if nib_owner is not None:
             raise _identifier_in_use("update_company", "nib", "NIB", nib_owner)
+        npwp_owner = await find_npwp_owner(conn, payload.get("npwp_company"), exclude_id=company_id)
+        if npwp_owner is not None:
+            raise _identifier_in_use("update_company", "npwp_company", "NPWP", npwp_owner)
 
         try:
             row = await conn.fetchrow(query, *params)
@@ -1043,21 +1052,22 @@ async def sync_company_drive_folder(
         sa_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
 
         if sa_json:
-            import tempfile
-
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-                f.write(sa_json)
-                sa_path = f.name
-        elif not sa_path:
-            raise HTTPException(
-                status_code=503,
-                detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+            # The key never touches the disk: it is parsed in memory, so no copy of
+            # it is left behind when the call ends.
+            creds = service_account.Credentials.from_service_account_info(
+                json.loads(sa_json),
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
             )
-
-        creds = service_account.Credentials.from_service_account_file(
-            sa_path,
-            scopes=["https://www.googleapis.com/auth/drive.readonly"],
-        )
+        else:
+            if not sa_path:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+                )
+            creds = service_account.Credentials.from_service_account_file(
+                sa_path,
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
+            )
         return build("drive", "v3", credentials=creds)
 
     # The Drive client is synchronous: reading the credentials, building the client
@@ -1119,44 +1129,51 @@ async def sync_company_drive_folder(
             company_id,
         )
 
-        for f in files:
-            file_id = f["id"]
-            filename = f["name"]
-            web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
-
-            # Check if already tracked
-            existing = await conn.fetchval(
-                "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
-                company_id,
-                file_id,
+        # Serialises syncs of one company: a second concurrent sync waits for this
+        # transaction, then finds every file tracked and skips it.
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"company-drive-sync:{company_id}",
             )
-            if existing:
-                skipped.append(filename)
-                continue
+            for f in files:
+                file_id = f["id"]
+                filename = f["name"]
+                web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
 
-            doc_type = _infer_doc_type(filename)
+                # Check if already tracked
+                existing = await conn.fetchval(
+                    "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
+                    company_id,
+                    file_id,
+                )
+                if existing:
+                    skipped.append(filename)
+                    continue
 
-            doc_id = await conn.fetchval(
-                """
-                INSERT INTO company_documents
-                  (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
-                VALUES ($1, $2, $3, $4, $5, 'active', false)
-                RETURNING id
-                """,
-                company_id,
-                doc_type,
-                filename,
-                file_id,
-                web_url,
-            )
-            added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
-            logger.info(
-                "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
-            )
+                doc_type = _infer_doc_type(filename)
 
-            # Queue for OCR if applicable
-            if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
-                ocr_tasks.append((file_id, filename, doc_type, doc_id))
+                doc_id = await conn.fetchval(
+                    """
+                    INSERT INTO company_documents
+                      (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
+                    VALUES ($1, $2, $3, $4, $5, 'active', false)
+                    RETURNING id
+                    """,
+                    company_id,
+                    doc_type,
+                    filename,
+                    file_id,
+                    web_url,
+                )
+                added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
+                logger.info(
+                    "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
+                )
+
+                # Queue for OCR if applicable
+                if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
+                    ocr_tasks.append((file_id, filename, doc_type, doc_id))
 
     # Trigger OCR in background for newly added docs
     if ocr_tasks and primary_client_id:

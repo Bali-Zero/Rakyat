@@ -78,11 +78,29 @@ class _Drive:
         return {"files": TREE[folder]}
 
 
+class _Transaction:
+    """The transaction the sync takes around its write loop."""
+
+    def __init__(self, database: _Database) -> None:
+        self.database = database
+
+    async def __aenter__(self) -> _Transaction:
+        self.database.transaction_entered = True
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        self.database.transaction_exited = True
+        return False
+
+
 class _Database:
     """The pool and its one connection: the company row, no tracked document, new ids."""
 
     def __init__(self) -> None:
         self.inserted: list[tuple[Any, ...]] = []
+        self.executed: list[tuple[str, tuple[Any, ...]]] = []
+        self.transaction_entered = False
+        self.transaction_exited = False
 
     def acquire(self) -> _Database:
         return self
@@ -92,6 +110,13 @@ class _Database:
 
     async def __aexit__(self, *exc: object) -> bool:
         return False
+
+    def transaction(self) -> _Transaction:
+        return _Transaction(self)
+
+    async def execute(self, sql: str, *args: Any) -> str:
+        self.executed.append((sql, args))
+        return "SELECT 1"
 
     async def fetchrow(self, _sql: str, company_id: int) -> dict[str, Any]:
         return {"id": company_id, "company_name": "Zz Company", "google_drive_folder_id": ROOT}
