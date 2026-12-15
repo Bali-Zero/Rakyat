@@ -33,11 +33,14 @@ export function StatusPill({ status }: { status: string }) {
 
 export function SourceBadge({ source }: { source: Bonus["source"] }) {
   const manual = source === "manual";
-  const label = manual
-    ? "Manual"
-    : source === "editorial"
-      ? "Editorial"
-      : "Practice";
+  const label =
+    source === "impact"
+      ? "My impact"
+      : manual
+        ? "Manual"
+        : source === "editorial"
+          ? "Editorial"
+          : "Practice";
   const tone = manual ? "var(--bz-accent)" : "var(--bz-text-2)";
   return (
     <span
@@ -75,7 +78,12 @@ export function BonusRow({
       ? (editorialCodeLabel(bonus.practice_type_code) ??
         bonus.practice_type_code.replace(/_/g, " "))
       : null;
-  const title = manual ? (service ?? "Manual bonus") : service;
+  const title =
+    bonus.source === "impact"
+      ? "Monthly performance"
+      : manual
+        ? (service ?? "Manual bonus")
+        : service;
 
   const ask = (
     kind: "reject" | "delete",
@@ -143,7 +151,9 @@ export function BonusRow({
         >
           {formatBonusDate(bonus.awarded_at)}
           {bonus.client_name && ` — ${bonus.client_name}`}
-          {(manual || bonus.source === "editorial") &&
+          {(manual ||
+            bonus.source === "editorial" ||
+            bonus.source === "impact") &&
             bonus.reason &&
             ` — ${bonus.reason}`}
           {manual &&

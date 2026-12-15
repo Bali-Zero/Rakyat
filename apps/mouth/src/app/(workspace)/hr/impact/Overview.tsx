@@ -71,6 +71,8 @@ export function Overview({
   const preview = data.view_only;
   const observer = data.observer;
   const signed = Boolean(data.signed_at);
+  const linked = data.bonus_enabled || data.bonus;
+  const posted = signed && data.bonus;
   const live = !!data.checked_at && !signed;
   const total = live ? (data.provisional ?? null) : data.amount;
   const next = signed || preview || observer ? null : findNext(data);
@@ -94,7 +96,11 @@ export function Overview({
     : live
       ? "Estimate so far"
       : signed && data.checked_at
-        ? "Signed estimate"
+        ? posted || (observer && linked && data.amount)
+          ? "Signed monthly bonus"
+          : linked
+            ? "No monthly bonus"
+            : "Signed estimate"
         : "Verified estimate";
   const noValue = signed
     ? "No verified amount"
@@ -110,7 +116,7 @@ export function Overview({
           <h1>{data.owner && !preview ? "Review impact" : "My impact"}</h1>
           <span className={s.kicker}>
             <LockKeyhole aria-hidden size={14} />
-            Private simulation ·{" "}
+            {linked ? "Private pilot" : "Private simulation"} ·{" "}
             {data.owner
               ? preview
                 ? "Owner view"
@@ -212,6 +218,21 @@ export function Overview({
                 Month signed off
               </b>
               <p>{at(data.signed_at)} · This statement is locked.</p>
+              {posted && (
+                <p>
+                  My impact · {monthLabel(posted.month)} bonus ·{" "}
+                  {money(posted.amount_idr)}
+                  {" · "}
+                  {posted.status === "paid"
+                    ? "Paid"
+                    : posted.status === "reversed"
+                      ? "Reversed"
+                      : "Approved, awaiting payment"}
+                  {posted.run && posted.run !== posted.month
+                    ? " · " + monthLabel(posted.run) + " run"
+                    : ""}
+                </p>
+              )}
             </div>
           ) : (
             <>
@@ -224,7 +245,8 @@ export function Overview({
               </div>
               {data.can_sign ? (
                 <button className={s.primary} onClick={sign}>
-                  Sign off month <ArrowRight size={16} aria-hidden />
+                  {data.bonus ? "Review and add bonus" : "Sign off month"}{" "}
+                  <ArrowRight size={16} aria-hidden />
                 </button>
               ) : next ? (
                 <button
@@ -273,7 +295,9 @@ export function Overview({
         <p>
           {preview
             ? "These limits explain the rules. No bonus has been assigned. Evidence and sign-off are disabled."
-            : "90-day simulation only. No payment or change to salary. The owner signs off each month."}
+            : linked
+              ? "Only the verified monthly amount enters the bonus register at owner sign-off. Salary stays unchanged. The innovation award is separate."
+              : "90-day simulation only. No payment or change to salary. The owner signs off each month."}
         </p>
       </div>
     </>
