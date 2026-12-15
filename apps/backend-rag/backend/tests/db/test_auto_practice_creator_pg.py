@@ -46,29 +46,47 @@ CREATE TABLE visa_records (
 CREATE TABLE practices (
     id SERIAL PRIMARY KEY,
     uuid UUID,
-    client_id INTEGER NOT NULL REFERENCES clients(id),
-    practice_type_id INTEGER NOT NULL REFERENCES practice_types(id),
-    status VARCHAR,
-    priority VARCHAR,
-    assigned_to VARCHAR,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    practice_type_id INTEGER REFERENCES practice_types(id),
+    status VARCHAR(100) DEFAULT 'inquiry',
+    priority VARCHAR(50) NOT NULL,
+    assigned_to VARCHAR(255),
     inquiry_date TIMESTAMPTZ,
     expiry_date DATE,
     notes TEXT,
     internal_notes TEXT,
     custom_fields JSONB,
-    created_by VARCHAR,
+    created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Column definitions mirror production for every column the job writes
+-- (scripts/qa/synthetic_gate_schema.sql and the migrations): clients FK with
+-- ON DELETE CASCADE, nullable practice_type_id (migration 353), status
+-- VARCHAR(100) DEFAULT 'inquiry', the only production CHECK being on
+-- discount columns the job never writes. Production status is NOT NULL; this
+-- synthetic table keeps it nullable so the duplicate-rule test can create the
+-- legacy NULL-status row the COALESCE(status, 'inquiry') rule exists for.
+-- priority is NOT NULL: the job always writes 'high' or 'normal', so a missing
+-- priority fails here instead of silently passing.
 CREATE TABLE timeline_events (
     id SERIAL PRIMARY KEY,
-    client_id INTEGER NOT NULL REFERENCES clients(id),
-    practice_id INTEGER REFERENCES practices(id),
-    event_type VARCHAR,
-    title VARCHAR,
+    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    practice_id INTEGER REFERENCES practices(id) ON DELETE SET NULL,
+    event_type VARCHAR(100) NOT NULL,
+    title VARCHAR(255) NOT NULL,
     description TEXT,
-    event_date TIMESTAMPTZ,
-    color VARCHAR,
-    client_visible BOOLEAN DEFAULT false
+    event_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    client_visible BOOLEAN NOT NULL DEFAULT TRUE,
+    color VARCHAR(50) DEFAULT 'info',
+    CONSTRAINT chk_timeline_event_type CHECK (
+        event_type IN (
+            'deadline', 'milestone', 'document_request', 'document_received',
+            'status_change', 'payment_due', 'appointment', 'reminder', 'completion'
+        )
+    ),
+    CONSTRAINT chk_timeline_color CHECK (
+        color IN ('info', 'warning', 'success', 'error')
+    )
 );
 """
 
@@ -105,9 +123,7 @@ def _is_local_test_dsn(dsn: str) -> bool:
         return False
     parsed = urlsplit(dsn)
     host = parse_qs(parsed.query).get("host", [parsed.hostname or ""])[0]
-    local_host = host in {"localhost", "127.0.0.1", "::1"} or host.startswith(
-        "/private/tmp/claude-501/s/584839048894/scratchpad/pg-"
-    )
+    local_host = host in {"localhost", "127.0.0.1", "::1"} or host.startswith("/")
     return local_host and "test" in parsed.path
 
 
@@ -198,9 +214,9 @@ async def _insert_practice(
     )
     return await pool.fetchval(
         """INSERT INTO practices (
-               client_id, practice_type_id, status, custom_fields, created_at, created_by
+               client_id, practice_type_id, status, priority, custom_fields, created_at, created_by
            )
-           SELECT $1, id, $3, $4::jsonb, $5, 'synthetic.operator'
+           SELECT $1, id, $3, 'normal', $4::jsonb, $5, 'synthetic.operator'
            FROM practice_types WHERE code = $2
            RETURNING id""",
         client_id,
@@ -218,19 +234,19 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
     client_b = await _insert_client(pool, "Synthetic Beta", assigned_to=None)
     inactive_client = await _insert_client(pool, "Synthetic Inactive", status="inactive")
 
-    await _insert_visa(pool, client_a, "E23", _BALI_TODAY - timedelta(days=1))  # yesterday: out
-    v_today = await _insert_visa(pool, client_a, "E23", _BALI_TODAY)  # today: in, high
-    v_29 = await _insert_visa(pool, client_b, "E33G", _BALI_TODAY + timedelta(days=29))  # in, high
+    await _insert_visa(pool, client_a, "E33F", _BALI_TODAY - timedelta(days=1))  # yesterday: out
+    v_today = await _insert_visa(pool, client_a, "E33F", _BALI_TODAY)  # today: in, high
+    v_29 = await _insert_visa(pool, client_b, "E33E", _BALI_TODAY + timedelta(days=29))  # in, high
     v_30 = await _insert_visa(
-        pool, client_b, "E33E", _BALI_TODAY + timedelta(days=30)
+        pool, client_b, "E33G", _BALI_TODAY + timedelta(days=30)
     )  # in, normal
     v_60 = await _insert_visa(
         pool, client_a, "E28A", _BALI_TODAY + timedelta(days=60)
     )  # in, normal
-    await _insert_visa(pool, client_a, "E33F", _BALI_TODAY + timedelta(days=61))  # +61: out
+    await _insert_visa(pool, client_a, "E28A", _BALI_TODAY + timedelta(days=61))  # +61: out
     await _insert_visa(pool, client_a, "C1", _BALI_TODAY + timedelta(days=10))  # unmapped: out
-    await _insert_visa(pool, inactive_client, "E23", _BALI_TODAY + timedelta(days=10))
-    await _insert_visa(pool, client_a, "E23", _BALI_TODAY + timedelta(days=10), status="expired")
+    await _insert_visa(pool, inactive_client, "E33E", _BALI_TODAY + timedelta(days=10))
+    await _insert_visa(pool, client_a, "E33E", _BALI_TODAY + timedelta(days=10), status="expired")
 
     first = await run_auto_practice_creator(pool)
 
@@ -255,9 +271,9 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
     ]
     assert [r["priority"] for r in rows] == ["high", "high", "normal", "normal"]
     assert [r["practice_code"] for r in rows] == [
-        "kitas_working_extend",
-        "kitas_remote_worker_extend",
         "kitas_retirement_extend",
+        "kitas_retirement_extend",
+        "kitas_remote_worker_extend",
         "kitas_investor_2yr_extend",
     ]
     assert [r["assigned_to"] for r in rows] == [
@@ -278,10 +294,11 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
     assert all(r["status"] == "inquiry" for r in rows)
     assert all(r["created_by"] == "system_auto_practice_creator" for r in rows)
 
-    timeline_count = await pool.fetchval(
-        "SELECT COUNT(*) FROM timeline_events WHERE client_visible IS TRUE"
+    timeline = await pool.fetch(
+        "SELECT event_type, color, client_visible FROM timeline_events ORDER BY id"
     )
-    assert timeline_count == 4
+    assert [r["event_type"] for r in timeline] == ["milestone"] * 4
+    assert all(r["color"] == "info" and r["client_visible"] is True for r in timeline)
 
     second = await run_auto_practice_creator(pool)
 
@@ -309,26 +326,26 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
     c_old_done = await _insert_client(pool, "Synthetic Old Done")
     c_cancelled = await _insert_client(pool, "Synthetic Cancelled")
 
-    # (b) Open practice of the same type, 400 days old -> blocks E23, not E33G.
+    # (b) Open practice of the same type, 400 days old -> blocks E33G, not E33E.
     await _insert_practice(
         pool,
         c_open,
-        "kitas_working_extend",
+        "kitas_remote_worker_extend",
         status="on_process",
         created_at=now - timedelta(days=400),
     )
-    await _insert_visa(pool, c_open, "E23", _BALI_TODAY + timedelta(days=10))
-    v_open_other_type = await _insert_visa(pool, c_open, "E33G", _BALI_TODAY + timedelta(days=10))
+    await _insert_visa(pool, c_open, "E33G", _BALI_TODAY + timedelta(days=10))
+    v_open_other_type = await _insert_visa(pool, c_open, "E33E", _BALI_TODAY + timedelta(days=10))
 
     # (b) NULL status is treated as open ('inquiry') via COALESCE.
     await _insert_practice(
         pool,
         c_null_open,
-        "kitas_remote_worker_extend",
+        "kitas_retirement_extend",
         status=None,
         created_at=now - timedelta(days=5),
     )
-    await _insert_visa(pool, c_null_open, "E33G", _BALI_TODAY + timedelta(days=10))
+    await _insert_visa(pool, c_null_open, "E33F", _BALI_TODAY + timedelta(days=10))
 
     # (c) Completed 119 days ago -> blocks; completed 121 days ago -> does not block.
     await _insert_practice(
@@ -349,11 +366,11 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
     v_old_done = await _insert_visa(pool, c_old_done, "E28A", _BALI_TODAY + timedelta(days=10))
 
     # (a) Cancelled practice carrying this source_visa_record_id -> blocks forever.
-    v_cancelled = await _insert_visa(pool, c_cancelled, "E33E", _BALI_TODAY + timedelta(days=10))
+    v_cancelled = await _insert_visa(pool, c_cancelled, "E33G", _BALI_TODAY + timedelta(days=10))
     await _insert_practice(
         pool,
         c_cancelled,
-        "kitas_retirement_extend",
+        "kitas_remote_worker_extend",
         status="cancelled",
         created_at=now - timedelta(days=2),
         source_visa_record_id=v_cancelled,
@@ -380,7 +397,7 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
 @pytest.mark.asyncio
 async def test_concurrent_runs_create_only_one_practice_and_timeline(pool: asyncpg.Pool):
     client_id = await _insert_client(pool, "Synthetic Race")
-    await _insert_visa(pool, client_id, "E23", _BALI_TODAY + timedelta(days=5))
+    await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=5))
 
     results = await asyncio.gather(run_auto_practice_creator(pool), run_auto_practice_creator(pool))
 
@@ -390,3 +407,4 @@ async def test_concurrent_runs_create_only_one_practice_and_timeline(pool: async
     assert sum(r["errors"] for r in results) == 0
     assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 1
     assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 1
+    assert await pool.fetchval("SELECT event_type FROM timeline_events") == "milestone"

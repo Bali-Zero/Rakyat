@@ -1,7 +1,9 @@
 """
-Auto-Practice Creation Job (NOT ARMED: no scheduler, cron or workflow calls it).
+Auto-Practice Creation Job.
 
-Triggered manually via POST /api/admin/practice/auto-create (API-key only).
+Nothing in this repository schedules it; POST /api/admin/practice/auto-create
+may be called from outside, so every run must be safe to repeat. The route is
+API-key only.
 
 Business Logic:
 - Only KITAS visa codes in KITAS_EXTENSION_BY_VISA_CODE are eligible; every other
@@ -67,6 +69,9 @@ BALI_TZ = ZoneInfo("Asia/Makassar")
 
 # Q24: Only KITAS visa codes whose family has exactly ONE active extension practice type.
 # Explicitly NOT mapped (each creates nothing until the catalogue or visa code can tell):
+# - E23 (Working KITAS): the one code also covers the 180-day freelance (impresariat)
+#   permit, which is not extendable (services/compliance/renewal_rules.py), and the
+#   code alone does not say which product a record is: ambiguous, so it creates nothing.
 # - Spouse and dependent families E31, E31A-E31J: two durations exist (1 and 2 years,
 #   kitas_spouse_1yr_extend / kitas_spouse_2yr_extend and kitas_dependent_1yr_extend /
 #   kitas_dependent_2yr_extend) and the visa code cannot tell which duration applies.
@@ -79,7 +84,6 @@ BALI_TZ = ZoneInfo("Asia/Makassar")
 # Inactive catalogue codes (extension_kitas, extension_visa, kitas, kitas_application)
 # are never used.
 KITAS_EXTENSION_BY_VISA_CODE: dict[str, str] = {
-    "E23": "kitas_working_extend",
     "E28A": "kitas_investor_2yr_extend",
     "E33E": "kitas_retirement_extend",
     "E33F": "kitas_retirement_extend",
@@ -291,7 +295,7 @@ async def create_renewal_practice(
                         color,
                         client_visible
                     )
-                    VALUES ($1, $2, 'practice_created', $3, $4, NOW(), 'info', true)
+                    VALUES ($1, $2, 'milestone', $3, $4, NOW(), 'info', true)
                 """,
                     client_id,
                     practice_id,
@@ -319,15 +323,17 @@ async def create_renewal_practice(
                 "Failed to create renewal practice",
                 client_id=client_id,
                 visa_type=visa_type,
-                error=str(e),
-                exc_info=True,
+                error_type=type(e).__name__,
+                constraint_name=getattr(e, "constraint_name", None),
             )
             return None
 
 
 async def run_auto_practice_creator(db_pool) -> dict:
     """
-    Main job execution (manual trigger only; NOT ARMED).
+    Main job execution. Nothing in this repository schedules it; POST
+    /api/admin/practice/auto-create may be called from outside, so every run
+    must be safe to repeat.
 
     Checks active/expiring_soon visas of active clients whose expiry_date falls
     between today (Asia/Makassar) and today + 60 days (inclusive), restricted to
@@ -353,7 +359,9 @@ async def run_auto_practice_creator(db_pool) -> dict:
     }
 
     try:
-        # Find mapped KITAS visas expiring from today through today + 60 days
+        # Find mapped KITAS visas expiring from today through today + 60 days.
+        # The fetch connection is released before the loop: the helpers below
+        # acquire their own connections, so the run must not hold one while they wait.
         async with db_pool.acquire() as conn:
             visas = await conn.fetch(
                 """
@@ -380,65 +388,64 @@ async def run_auto_practice_creator(db_pool) -> dict:
                 window_end,
             )
 
-            logger.info(
-                f"Found {len(visas)} mapped visas expiring in 0 to {RENEWAL_TRIGGER_DAYS} days"
+        logger.info(f"Found {len(visas)} mapped visas expiring in 0 to {RENEWAL_TRIGGER_DAYS} days")
+
+        for visa in visas:
+            stats["visas_checked"] += 1
+            practices_checked.inc()
+
+            practice_type_code = KITAS_EXTENSION_BY_VISA_CODE.get(visa["visa_type"].upper())
+            if practice_type_code is None:
+                practices_skipped.labels(reason="unmapped_visa_type").inc()
+                stats["practices_skipped"] += 1
+                continue
+
+            # Check if practice already exists
+            exists = await check_existing_renewal_practice(
+                db_pool,
+                visa["client_id"],
+                visa["visa_record_id"],
+                practice_type_code,
             )
 
-            for visa in visas:
-                stats["visas_checked"] += 1
-                practices_checked.inc()
-
-                practice_type_code = KITAS_EXTENSION_BY_VISA_CODE.get(visa["visa_type"].upper())
-                if practice_type_code is None:
-                    practices_skipped.labels(reason="unmapped_visa_type").inc()
-                    stats["practices_skipped"] += 1
-                    continue
-
-                # Check if practice already exists
-                exists = await check_existing_renewal_practice(
-                    db_pool,
-                    visa["client_id"],
-                    visa["visa_record_id"],
-                    practice_type_code,
-                )
-
-                if exists:
-                    practices_skipped.labels(reason="already_exists").inc()
-                    stats["practices_skipped"] += 1
-                    logger.info(
-                        "Skipping: renewal practice already exists",
-                        client_id=visa["client_id"],
-                        visa_type=visa["visa_type"],
-                    )
-                    continue
-
-                # Create renewal practice
-                practice_id = await create_renewal_practice(
-                    db_pool=db_pool,
+            if exists:
+                practices_skipped.labels(reason="already_exists").inc()
+                stats["practices_skipped"] += 1
+                logger.info(
+                    "Skipping: renewal practice already exists",
                     client_id=visa["client_id"],
-                    visa_record_id=visa["visa_record_id"],
                     visa_type=visa["visa_type"],
-                    visa_number=visa["visa_number"] or "N/A",
-                    expiry_date=visa["expiry_date"],
-                    assigned_to=visa["assigned_to"],
                 )
+                continue
 
-                if practice_id:
-                    stats["practices_created"] += 1
-                elif await check_existing_renewal_practice(
-                    db_pool,
-                    visa["client_id"],
-                    visa["visa_record_id"],
-                    practice_type_code,
-                ):
-                    # A concurrent run won the advisory lock after our pre-check
-                    practices_skipped.labels(reason="already_exists").inc()
-                    stats["practices_skipped"] += 1
-                else:
-                    stats["errors"] += 1
+            # Create renewal practice
+            practice_id = await create_renewal_practice(
+                db_pool=db_pool,
+                client_id=visa["client_id"],
+                visa_record_id=visa["visa_record_id"],
+                visa_type=visa["visa_type"],
+                visa_number=visa["visa_number"] or "N/A",
+                expiry_date=visa["expiry_date"],
+                assigned_to=visa["assigned_to"],
+            )
 
-        # Update last run metric
-        job_last_run.set(datetime.now(timezone.utc).timestamp())
+            if practice_id:
+                stats["practices_created"] += 1
+            elif await check_existing_renewal_practice(
+                db_pool,
+                visa["client_id"],
+                visa["visa_record_id"],
+                practice_type_code,
+            ):
+                # A concurrent run won the advisory lock after our pre-check
+                practices_skipped.labels(reason="already_exists").inc()
+                stats["practices_skipped"] += 1
+            else:
+                stats["errors"] += 1
+
+        # Update last run metric only when the run had no errors
+        if stats["errors"] == 0:
+            job_last_run.set(datetime.now(timezone.utc).timestamp())
 
         logger.info(
             "Auto-practice-creator job completed",
@@ -451,12 +458,16 @@ async def run_auto_practice_creator(db_pool) -> dict:
         return stats
 
     except Exception as e:
-        logger.error("Auto-practice-creator job failed", error=str(e), exc_info=True)
+        logger.error(
+            "Auto-practice-creator job failed",
+            error_type=type(e).__name__,
+            constraint_name=getattr(e, "constraint_name", None),
+        )
         raise
 
 
 async def main():
-    """Entry point for direct execution (cron job)"""
+    """Entry point for direct execution"""
     import asyncpg
 
     from backend.app.core.config import settings

@@ -29,7 +29,6 @@ BALI_TODAY = date(2026, 12, 15)
 WINDOW_END = date(2027, 2, 13)  # 2026-12-15 + 60 days
 
 EXPECTED_MAPPING = {
-    "E23": "kitas_working_extend",
     "E28A": "kitas_investor_2yr_extend",
     "E33E": "kitas_retirement_extend",
     "E33F": "kitas_retirement_extend",
@@ -37,6 +36,10 @@ EXPECTED_MAPPING = {
 }
 
 EXPLICITLY_UNMAPPED_CODES = [
+    # E23: the one code covers both the working KITAS and the 180-day freelance
+    # (impresariat) permit, which cannot be extended; the code alone does not say
+    # which product a record is, so it is ambiguous and maps to nothing.
+    "E23",
     # Spouse and dependent families: two durations (1 and 2 years), ambiguous from the code
     "E31",
     *[f"E31{c}" for c in "ABCDEFGHIJ"],
@@ -118,7 +121,7 @@ def _use_transaction(conn: AsyncMock) -> AsyncMock:
 def _visa_row(
     visa_record_id: int = 1,
     client_id: int = 101,
-    visa_type: str = "E23",
+    visa_type: str = "E33G",
     expiry_date: date = WINDOW_END,
     status: str = "active",
     assigned_to: str | None = "agent@example.invalid",
@@ -146,8 +149,6 @@ def test_kitas_extension_mapping_is_exact_and_excludes_ambiguous_codes():
 @pytest.mark.parametrize(
     ("visa_type", "expected_code"),
     [
-        ("E23", "kitas_working_extend"),
-        ("e23", "kitas_working_extend"),
         ("E28A", "kitas_investor_2yr_extend"),
         ("e28a", "kitas_investor_2yr_extend"),
         ("E33E", "kitas_retirement_extend"),
@@ -176,7 +177,7 @@ async def test_get_practice_type_id_mapped_code_missing_or_inactive_returns_none
     mock_pool, mock_conn = _make_pool()
     mock_conn.fetchrow.return_value = None
 
-    result = await get_practice_type_id(mock_pool, "E23")
+    result = await get_practice_type_id(mock_pool, "E33G")
 
     assert result is None
     mock_conn.fetchrow.assert_awaited_once()
@@ -285,8 +286,8 @@ async def test_create_renewal_practice_success_writes_practice_and_timeline_in_o
             db_pool=mock_pool,
             client_id=123,
             visa_record_id=456,
-            visa_type="E23",
-            visa_number="SYNTHETIC-E23",
+            visa_type="E33G",
+            visa_number="SYNTHETIC-E33G",
             expiry_date=BALI_TODAY + timedelta(days=60),
             assigned_to="agent@example.invalid",
         )
@@ -318,15 +319,17 @@ async def test_create_renewal_practice_success_writes_practice_and_timeline_in_o
     }
     assert practice_args[9] == "system_auto_practice_creator"
 
-    # Timeline insert keeps client_visible = true and the exact existing text
+    # Timeline insert keeps client_visible = true, the 'milestone' event type
+    # production's chk_timeline_event_type allows, and the exact existing text
     timeline_sql, *timeline_args = mock_conn.execute.await_args_list[1][0]
     assert "INSERT INTO timeline_events" in timeline_sql
+    assert "'milestone'" in timeline_sql
     assert "'info', true" in timeline_sql
     assert timeline_args == [
         123,
         999,
-        "Visa Renewal Practice Created: E23",
-        "We've initiated your visa renewal process for E23 (expires 2027-02-13). "
+        "Visa Renewal Practice Created: E33G",
+        "We've initiated your visa renewal process for E33G (expires 2027-02-13). "
         "Our team will contact you shortly with next steps.",
     ]
 
@@ -346,8 +349,8 @@ async def test_create_renewal_practice_rolls_back_and_returns_none_when_timeline
         db_pool=mock_pool,
         client_id=123,
         visa_record_id=456,
-        visa_type="E23",
-        visa_number="SYNTHETIC-E23",
+        visa_type="E33G",
+        visa_number="SYNTHETIC-E33G",
         expiry_date=BALI_TODAY + timedelta(days=10),
         assigned_to=None,
     )
@@ -369,8 +372,8 @@ async def test_create_renewal_practice_rechecks_duplicates_under_advisory_lock()
         db_pool=mock_pool,
         client_id=123,
         visa_record_id=456,
-        visa_type="E23",
-        visa_number="SYNTHETIC-E23",
+        visa_type="E33G",
+        visa_number="SYNTHETIC-E33G",
         expiry_date=BALI_TODAY + timedelta(days=10),
         assigned_to=None,
     )
@@ -391,8 +394,8 @@ async def test_create_renewal_practice_no_practice_type():
         db_pool=mock_pool,
         client_id=123,
         visa_record_id=456,
-        visa_type="E23",
-        visa_number="SYNTHETIC-E23",
+        visa_type="E33G",
+        visa_number="SYNTHETIC-E33G",
         expiry_date=BALI_TODAY + timedelta(days=60),
         assigned_to=None,
     )
@@ -422,8 +425,8 @@ async def test_create_renewal_practice_priority_uses_bali_date(
             db_pool=mock_pool,
             client_id=123,
             visa_record_id=456,
-            visa_type="E23",
-            visa_number="SYNTHETIC-E23",
+            visa_type="E33G",
+            visa_number="SYNTHETIC-E33G",
             expiry_date=BALI_TODAY + timedelta(days=days_ahead),
             assigned_to=None,
         )
@@ -505,7 +508,7 @@ async def test_run_auto_practice_creator_window_bounds_today_and_plus_60_inside(
 async def test_run_auto_practice_creator_creates_practices():
     mock_pool, mock_conn = _make_pool()
     mock_conn.fetch.return_value = [
-        _visa_row(visa_record_id=1, client_id=101, visa_type="E23", status="active"),
+        _visa_row(visa_record_id=1, client_id=101, visa_type="E28A", status="active"),
         _visa_row(
             visa_record_id=2,
             client_id=102,
@@ -533,9 +536,9 @@ async def test_run_auto_practice_creator_creates_practices():
         "practices_skipped": 0,
         "errors": 0,
     }
-    assert [c.kwargs["visa_type"] for c in mock_create.await_args_list] == ["E23", "E33G"]
+    assert [c.kwargs["visa_type"] for c in mock_create.await_args_list] == ["E28A", "E33G"]
     assert [c.args[3] for c in mock_exists.await_args_list] == [
-        "kitas_working_extend",
+        "kitas_investor_2yr_extend",
         "kitas_remote_worker_extend",
     ]
 
@@ -560,7 +563,7 @@ async def test_run_auto_practice_creator_skips_existing():
         "practices_skipped": 1,
         "errors": 0,
     }
-    mock_exists.assert_awaited_once_with(mock_pool, 101, 1, "kitas_working_extend")
+    mock_exists.assert_awaited_once_with(mock_pool, 101, 1, "kitas_remote_worker_extend")
     mock_create.assert_not_called()
 
 
