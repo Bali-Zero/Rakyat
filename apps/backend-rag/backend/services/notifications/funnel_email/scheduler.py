@@ -13,12 +13,19 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from backend.app.services.internal_email import send_internal_email
+from backend.services.notifications.funnel_email.confirmation import (
+    CONFIRM_TOKEN_TTL,
+    confirmation_url,
+    issue_confirmation_token,
+)
 from backend.services.notifications.funnel_email.repository import (
+    PENDING_KEY,
     EmailSubscription,
     EmailSubscriptionRepository,
 )
 from backend.services.notifications.funnel_email.templates import (
     render_clock,
+    render_clock_confirmation,
     render_match_prearrival,
 )
 
@@ -32,6 +39,26 @@ _PUBLIC_HOST = os.getenv("PUBLIC_HOST", "https://balizero.com").rstrip("/")
 # ----------------------------------------------------------------------
 
 
+CONFIRMATION_SENT = "confirmation_sent"
+CONFIRMATION_ALREADY_SENT = "confirmation_already_sent"
+NOTHING_TO_CONFIRM = "nothing_to_confirm"
+
+
+class ClockSubscribed(list):  # type: ignore[type-arg]
+    """The subscriptions of one subscribe, plus what happened to the confirmation e-mail.
+
+    ``confirmation`` is CONFIRMATION_SENT, CONFIRMATION_ALREADY_SENT (one went to
+    this address in the last 7 days and its link also confirms this request), or
+    NOTHING_TO_CONFIRM when no held future row was stored (already confirmed,
+    opted out, or every date past) - one value, so no case is revealed.
+    """
+
+    confirmation: str = NOTHING_TO_CONFIRM
+    # Reminder rows held by this request (awaiting the click). Rows a dedup returned
+    # already released, and rows not stored (opted out, past), do not count.
+    held_count: int = 0
+
+
 async def subscribe_visa_clock(
     *,
     email: str,
@@ -41,12 +68,14 @@ async def subscribe_visa_clock(
     result_hash: str,
     whatsapp_url: str,
     pool: Any,
-) -> list[EmailSubscription]:
-    """Schedule all 5 Clock reminders at once (D-60/30/14/7/1).
+) -> ClockSubscribed:
+    """Hold all 5 Clock reminders (D-60/30/14/7/1) until the address confirms.
 
-    Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of.
-    Ones already in the past are skipped, and an opted-out email+app
-    yields no subscriptions (nothing is scheduled, so none is counted).
+    Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of, but only
+    after the owner of the address uses the signed link in the single
+    confirmation e-mail sent here (double opt-in). Ones already in the past
+    are skipped, and an opted-out email+app yields no subscriptions. A repeat
+    subscribe sends no second confirmation within the token lifetime.
     """
     repo = EmailSubscriptionRepository(pool)
     now = datetime.now(timezone.utc)
@@ -79,11 +108,42 @@ async def subscribe_visa_clock(
             app="visa_clock",
             trigger_type=trigger,
             payload=payload_common,
-            next_fire_at=fire_at,
+            next_fire_at=None,
+            pending_fire_at=fire_at,
         )
         if not sub.unsubscribed:
             out.append(sub)
-    return out
+
+    result = ClockSubscribed(out)
+    result.held_count = sum(1 for s in out if PENDING_KEY in (s.payload or {}))
+    anchor = next((s for s in out if PENDING_KEY in (s.payload or {})), None)
+    if anchor is not None:
+        result.confirmation = await _send_confirmation_once(repo, anchor, now=now)
+    return result
+
+
+class ConfirmationNotSent(RuntimeError):
+    """The confirmation e-mail could not be delivered; the claim was given back."""
+
+
+async def _send_confirmation_once(
+    repo: EmailSubscriptionRepository, anchor: EmailSubscription, *, now: datetime
+) -> str:
+    if not await repo.claim_confirmation(anchor.id, now=now, not_before=now - CONFIRM_TOKEN_TTL):
+        return CONFIRMATION_ALREADY_SENT  # its link (7 days) also confirms this request
+    rendered = render_clock_confirmation(
+        confirm_url=confirmation_url(issue_confirmation_token(anchor)),
+    )
+    sent = await send_internal_email(
+        to=anchor.email,
+        subject=rendered.subject,
+        body=rendered.html,
+        log_context=f"funnel=visa_clock trigger=confirmation sub_id={anchor.id}",
+    )
+    if not sent:
+        await repo.release_confirmation(anchor.id, stamp=now)
+        raise ConfirmationNotSent
+    return CONFIRMATION_SENT
 
 
 async def subscribe_visa_match_prearrival(
