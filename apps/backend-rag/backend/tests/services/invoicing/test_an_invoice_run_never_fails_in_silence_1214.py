@@ -1222,18 +1222,33 @@ async def _close_pool(pool) -> None:
         pool.terminate()
 
 
-async def _reap(task: asyncio.Task) -> None:
-    """Leave the task finished and observed: cancel and await it, or consume its outcome."""
+async def _reap(task: asyncio.Task, *terminable) -> None:
+    """Cancel the task and leave it finished and observed on every path.
+
+    The task is cancelled and waited for with a bound. If the bound expires, the resources it can
+    be blocked on (pool first, then the side connection) are terminated, which makes every pending
+    database call fail, and the task is awaited to completion. Only then is its outcome retrieved.
+    """
     if not task.done():
         task.cancel()
-        try:
-            await asyncio.wait_for(asyncio.shield(task), _PG_CLEANUP_TIMEOUT)
-        except (asyncio.CancelledError, asyncio.TimeoutError):
-            pass
-        except Exception:  # noqa: BLE001 - the task's own failure, observed here
-            pass
-    elif not task.cancelled():
+        done, _pending = await asyncio.wait({task}, timeout=_PG_CLEANUP_TIMEOUT)
+        if not done:
+            for resource in terminable:
+                resource.terminate()
+            await asyncio.gather(task, return_exceptions=True)
+    if not task.cancelled():
         task.exception()
+
+
+async def _drop_scratch_schema(dsn: str, schema: str) -> None:
+    """Drop the scratch schema on a fresh connection of its own; a failure to connect is raised."""
+    conn = await asyncpg.connect(
+        dsn, timeout=_PG_CLEANUP_TIMEOUT, command_timeout=_PG_CLEANUP_TIMEOUT
+    )
+    try:
+        await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+    finally:
+        await _close_connection(conn)
 
 
 @pytest.mark.asyncio
@@ -1246,7 +1261,10 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
     task is done or its backend waits on the advisory lock of THAT marker's key in pg_locks, then
     commits the side transaction. With the lock the task was seen waiting and one row remains;
     without it the task finishes at once on a snapshot that cannot see the side row, and two rows
-    remain. Everything is bounded by a deadline and every resource is released on every path.
+    remain. Cleanup: the schema drop is registered before CREATE SCHEMA is sent and runs last, on
+    a fresh connection of its own; the recording task is cancelled and, if it does not finish
+    within a bound, the pool and the side connection are terminated and the task is awaited to
+    completion and its outcome retrieved, before any connection is closed normally.
     """
     schema = f"inv_run_lock_{os.getpid()}"
     waiting = False
@@ -1258,17 +1276,14 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
             if os.environ.get("CI"):
                 raise
             pytest.skip(f"no test PostgreSQL reachable: {type(exc).__name__}")
+        # LIFO: the drop registered first runs last, on its own connection, even if CREATE
+        # SCHEMA was applied and its acknowledgement lost.
+        stack.push_async_callback(_drop_scratch_schema, _REAL_DSN, schema)
         stack.push_async_callback(_close_connection, admin)
-
-        async def drop_schema() -> None:
-            await asyncio.wait_for(
-                admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'), _PG_CLEANUP_TIMEOUT
-            )
 
         async with asyncio.timeout(_PG_DEADLINE):
             await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
             await admin.execute(f'CREATE SCHEMA "{schema}"')
-            stack.push_async_callback(drop_schema)
             await admin.execute(
                 f'CREATE TABLE "{schema}".activity_log (id serial PRIMARY KEY, entity_type text,'
                 " entity_id integer, action text, performed_by text, description text)"
@@ -1315,7 +1330,7 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
                     PRACTICE_ID, "agent@example.test", f"d {marker}", run_id
                 )
             )
-            stack.push_async_callback(_reap, task)
+            stack.push_async_callback(_reap, task, pool, side)
             for _ in range(2000):
                 if task.done():
                     break
