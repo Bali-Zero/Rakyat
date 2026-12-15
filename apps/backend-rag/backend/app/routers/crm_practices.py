@@ -2698,15 +2698,27 @@ async def update_practice(
 
             # 🚀 Invoice Automation: Trigger when status changes to 'sending_invoice'
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
-                invoice_service = InvoiceAutomationService(db_pool)
-                # Run in background to not block the response
-                spawn(
-                    invoice_service.run_automatic_invoice(
-                        practice_id=practice_id,
-                        triggered_by=user_email,
-                    ),
+                # Decision Q21 (be-crm-6, 2026-12-15): a practice moved BACK from on_process
+                # does not send its invoice again when it is already paid or an invoice
+                # exists. The move itself succeeds. From waiting_documents the automation
+                # always runs: it is the first invoice, or a corrected one after a step back.
+                already_settled = old_status == "on_process" and (
+                    updated_practice.get("payment_status") == "paid"
+                    or await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
                 )
-                logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
+                if not already_settled:
+                    invoice_service = InvoiceAutomationService(db_pool)
+                    # Run in background to not block the response
+                    spawn(
+                        invoice_service.run_automatic_invoice(
+                            practice_id=practice_id,
+                            triggered_by=user_email,
+                        ),
+                    )
+                    logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
 
             # NOTE: on_process automation handled by PracticeStatusListener (M5)
             # via PG NOTIFY trigger — no need to duplicate here.
