@@ -574,8 +574,11 @@ def test_practice_history_outsider_sees_placeholder_owner_keeps_text(mock_db_poo
     assert outsider.status_code == 200
     row = outsider.json()["history"][0]
     assert row["summary"] == WHATSAPP_SUMMARY_PLACEHOLDER
-    # full_content and entities stay as they are (be-crm-h47d), metadata unchanged
-    assert row["full_content"] == WA_TEXT
+    # the full text is the same message: hiding only the summary would hide nothing
+    assert row["full_content"] is None
+    assert row["extracted_entities"] is None
+    assert row["action_items"] is None
+    assert WA_TEXT not in outsider.text
     assert row["subject"] == "WhatsApp inbound message"
     assert row["interaction_type"] == "whatsapp_message"
 
@@ -583,6 +586,7 @@ def test_practice_history_outsider_sees_placeholder_owner_keeps_text(mock_db_poo
     owner = client.get("/api/crm/interactions/practice/10/history")
     assert owner.status_code == 200
     assert owner.json()["history"][0]["summary"] == WA_TEXT
+    assert owner.json()["history"][0]["full_content"] == WA_TEXT
 
 
 def test_practice_history_email_row_untouched_for_outsider(mock_db_pool, mock_db_conn):
@@ -594,10 +598,16 @@ def test_practice_history_email_row_untouched_for_outsider(mock_db_pool, mock_db
     )
 
     _as_user(app, _user(OUTSIDER))
+    reads_before = mock_db_conn.fetchrow.await_count
     response = client.get("/api/crm/interactions/practice/10/history")
 
     assert response.status_code == 200
-    assert response.json()["history"][0]["summary"] == EMAIL_TEXT
+    row = response.json()["history"][0]
+    assert row["summary"] == EMAIL_TEXT
+    assert row["full_content"] == WA_TEXT  # synthetic value of the row, returned as before
+    # no WhatsApp row: the client's owners are not even read
+    owner_reads = mock_db_conn.fetchrow.await_args_list[reads_before:]
+    assert not any("JOIN clients c" in call.args[0] for call in owner_reads)
 
 
 def test_practice_history_practice_without_client_only_admin_or_author_keep_text(
@@ -781,3 +791,20 @@ async def test_neural_pulse_fallback_email_summary_unchanged():
     result = await _call_neural_pulse(mock_db_conn)
 
     assert result["last_activity"] == f"Last CRM: {EMAIL_TEXT[:30]}..."
+
+
+@pytest.mark.asyncio
+async def test_neural_pulse_fallback_without_summary_is_not_an_error():
+    """A row with a NULL summary keeps the default text; the route swallows errors, so
+    the proof is that nothing was logged as a failure."""
+    results = []
+    for row in ({"interaction_type": "email", "summary": None}, None):
+        mock_db_conn = AsyncMock()
+        mock_db_conn.fetchval = AsyncMock(return_value=None)
+        mock_db_conn.fetchrow = AsyncMock(return_value=row)
+        with patch("backend.app.routers.dashboard_summary.logger") as mock_logger:
+            result = await _call_neural_pulse(mock_db_conn)
+        mock_logger.warning.assert_not_called()
+        results.append(result["last_activity"])
+
+    assert results[0] == results[1]

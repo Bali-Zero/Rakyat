@@ -14,11 +14,7 @@ from pydantic import BaseModel, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.process_access import process_session, require_visible_process
-from backend.app.utils.client_pools import (
-    caller_pool_peers,
-    neutral_last_summary,
-    redact_interaction_details,
-)
+from backend.app.utils.client_pools import caller_pool_peers, redact_interaction_details
 from backend.app.utils.crm_utils import is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
@@ -460,22 +456,6 @@ async def get_practice_history(
     try:
         async with db_pool.acquire() as conn:
             await require_visible_process(conn, practice_id, current_user)
-
-            # Q35 scope for the summary: the practice's client owners decide who
-            # is inside the rule. A practice without a client leaves assigned_to /
-            # created_by NULL, so only an admin or the row's author keeps the text.
-            owner_row = await conn.fetchrow(
-                """
-                SELECT c.assigned_to AS assigned_to, c.created_by AS created_by
-                FROM practices p
-                LEFT JOIN clients c ON c.id = p.client_id
-                WHERE p.id = $1
-                """,
-                practice_id,
-            )
-            assigned_to = owner_row["assigned_to"] if owner_row else None
-            created_by = owner_row["created_by"] if owner_row else None
-
             rows = await conn.fetch(
                 """
                 SELECT id, client_id, practice_id, conversation_id, interaction_type, channel,
@@ -488,18 +468,32 @@ async def get_practice_history(
                 practice_id,
             )
 
-            history = []
-            for row in rows:
-                item = dict(row)
-                item["summary"] = neutral_last_summary(
-                    current_user,
-                    assigned_to,
-                    created_by,
-                    item.get("interaction_type"),
-                    item.get("team_member"),
-                    item.get("summary"),
+            history = [dict(row) for row in rows]
+            # Q35: outside the Q15 rule a WhatsApp row keeps its metadata, not its text.
+            # Summary and full_content hold the same message, so both go; every other
+            # type is returned as before. The practice's client decides who is inside:
+            # without a client only an admin or the row's author keeps the text.
+            if any(item.get("interaction_type") == "whatsapp_message" for item in history):
+                owner = await conn.fetchrow(
+                    """
+                    SELECT c.assigned_to, c.created_by
+                    FROM practices p
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.id = $1
+                    """,
+                    practice_id,
                 )
-                history.append(item)
+                history = [
+                    redact_interaction_details(
+                        [item],
+                        current_user,
+                        owner["assigned_to"] if owner else None,
+                        owner["created_by"] if owner else None,
+                    )[0]
+                    if item.get("interaction_type") == "whatsapp_message"
+                    else item
+                    for item in history
+                ]
 
             return {
                 "practice_id": practice_id,

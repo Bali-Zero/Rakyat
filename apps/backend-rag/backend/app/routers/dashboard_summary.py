@@ -681,7 +681,7 @@ async def get_neural_pulse(
                     if last_int:
                         if last_int["interaction_type"] == "whatsapp_message":
                             last_activity = f"Last CRM: {WHATSAPP_SUMMARY_PLACEHOLDER}..."
-                        else:
+                        elif last_int["summary"]:
                             last_activity = f"Last CRM: {last_int['summary'][:30]}..."
 
         except Exception as e:
