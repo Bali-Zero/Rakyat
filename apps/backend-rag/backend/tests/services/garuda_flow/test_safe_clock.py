@@ -19,10 +19,11 @@ from backend.services.visa_check.catalogue import VisaType
 
 
 class TestComputeStay:
-    def test_b1_estimated_expiry_is_entry_plus_30(self) -> None:
+    def test_b1_estimated_expiry_is_entry_plus_29(self) -> None:
+        # Owner decision 2026-12-15: arrival day is day 1, so day 30 = entry + 29.
         w = compute_stay(entry_date=date(2026, 7, 13))
         assert w.visa_type is VisaType.B1
-        assert w.expiry_date == date(2026, 8, 12)  # 13 Jul + 30 days
+        assert w.expiry_date == date(2026, 8, 11)  # day 1 = 13 Jul, day 30 = 11 Aug
         assert w.expiry_is_estimated is True
         assert w.max_total_days == 60  # 30 + 1×30
 
@@ -35,29 +36,26 @@ class TestComputeStay:
         # SOP §2: the printed document wins over the computed estimate.
         w = compute_stay(
             entry_date=date(2026, 7, 13),
-            printed_expiry=date(2026, 8, 11),  # e.g. immigration printed 11th, not 12th
+            printed_expiry=date(2026, 8, 12),  # e.g. immigration printed 12th, not 11th
         )
-        assert w.expiry_date == date(2026, 8, 11)
+        assert w.expiry_date == date(2026, 8, 12)
         assert w.expiry_is_estimated is False
 
     def test_estimate_is_nominal_and_flagged_not_authoritative(self) -> None:
-        # The estimate may be up to +1 day optimistic (arrival-day counting is
-        # unresolved); it must always be flagged so a caller never mistakes it
-        # for the printed last-legal-day. Grader finding 2026-07-25 (Kimi K3).
+        # The estimate (day 1 = arrival, entry + 29) must always be flagged so a
+        # caller never mistakes it for the printed last-legal-day.
         est = compute_stay(entry_date=date(2026, 7, 13))
         assert est.expiry_is_estimated is True
-        printed = compute_stay(
-            entry_date=date(2026, 7, 13), printed_expiry=date(2026, 8, 11)
-        )
-        # A printed date one day earlier than the nominal estimate is exactly
+        printed = compute_stay(entry_date=date(2026, 7, 13), printed_expiry=date(2026, 8, 10))
+        # A printed date one day earlier than the estimate is exactly
         # the unsafe case the flag exists to surface — and it overrides cleanly.
         assert printed.expiry_date < est.expiry_date
         assert printed.expiry_is_estimated is False
 
     def test_safe_clock_anchored_to_expiry(self) -> None:
-        w = compute_stay(entry_date=date(2026, 7, 13))  # expiry 12 Aug
-        assert w.extension_window_opens == date(2026, 7, 29)  # D-14
-        assert w.published_filing_deadline == date(2026, 8, 5)  # D-7
+        w = compute_stay(entry_date=date(2026, 7, 13))  # expiry 11 Aug (day 30)
+        assert w.extension_window_opens == date(2026, 7, 28)  # D-14
+        assert w.published_filing_deadline == date(2026, 8, 4)  # D-7
 
     def test_only_the_published_deadline_is_client_facing(self) -> None:
         w = compute_stay(entry_date=date(2026, 7, 13))
@@ -79,6 +77,37 @@ class TestComputeStay:
         assert labels == {"D-14", "D-10", "D-7", "D-3", "D-1"}
 
 
+class TestArrivalDayIsDayOne:
+    """Owner decision 2026-12-15 (be-garuda-finance-48): day 1 = arrival day."""
+
+    def test_worked_example_arrival_2026_12_22(self) -> None:
+        # Day 1 = 2026-12-22, day 30 = 2027-01-20 (22 Dec + 29 days).
+        w = compute_stay(entry_date=date(2026, 12, 22))
+        assert w.expiry_date == date(2027, 1, 20)
+        assert w.last_legal_day == date(2027, 1, 20)
+        assert w.expiry_is_estimated is True
+        assert w.published_filing_deadline == date(2027, 1, 13)  # D-7
+        assert w.extension_window_opens == date(2027, 1, 6)  # D-14
+        at = {c.label: c.at for c in w.checkpoints}
+        assert at["D-10"] == date(2027, 1, 10)
+        assert at["D-3"] == date(2027, 1, 17)
+        assert at["D-1"] == date(2027, 1, 19)
+
+    def test_estimate_is_entry_plus_duration_minus_one(self) -> None:
+        from datetime import timedelta
+
+        from backend.services.visa_check.catalogue import VISA_META
+
+        entry = date(2026, 12, 22)
+        w = compute_stay(entry_date=entry)
+        assert w.expiry_date == entry + timedelta(days=VISA_META[VisaType.B1].duration_days - 1)
+
+    def test_printed_expiry_is_not_shifted(self) -> None:
+        w = compute_stay(entry_date=date(2026, 12, 22), printed_expiry=date(2027, 1, 21))
+        assert w.expiry_date == date(2027, 1, 21)
+        assert w.published_filing_deadline == date(2027, 1, 14)
+
+
 class TestFilingWindowOpensFor:
     """D-14 as a standalone, client-facing accessor (defect-fix pin: the
     frontend result page consumes this field directly and must never
@@ -94,9 +123,7 @@ class TestFilingWindowOpensFor:
         assert filing_window_opens_for(w.expiry_date) == w.extension_window_opens
 
     def test_derives_from_printed_expiry_not_estimated_one(self) -> None:
-        printed = compute_stay(
-            entry_date=date(2026, 7, 13), printed_expiry=date(2026, 8, 11)
-        )
+        printed = compute_stay(entry_date=date(2026, 7, 13), printed_expiry=date(2026, 8, 11))
         assert filing_window_opens_for(printed.expiry_date) == date(2026, 7, 28)
 
 
