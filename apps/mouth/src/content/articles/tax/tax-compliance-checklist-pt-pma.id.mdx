@@ -44,7 +44,7 @@ seoTitle: "Checklist Batas Waktu & Denda Pajak PT PMA 2026 | Bali Zero"
 seoDescription: "Kalender kepatuhan pajak PT PMA untuk tahun 2026. Batas waktu bulanan PPh 21/23/25 dan PPN, persyaratan SPT Badan tahunan, dan jumlah denda untuk setiap pelanggaran."
 aiOptimization:
   primaryQuestion: "Apa saja kewajiban pajak bulanan untuk perusahaan PT PMA di Indonesia?"
-  answerSnippet: "Perusahaan PT PMA wajib melapor bulanan: PPh 21 (pajak karyawan, tgl 15), PPh 23 (pemotongan jasa, tgl 15), PPh 25 (angsuran badan, tgl 15), dan PPN (akhir bulan berikutnya). Masing-masing memiliki batas waktu bayar dan lapor yang terpisah. Telat bayar denda bunga 2% per bulan, telat lapor denda Rp 100rb-500rb per jenis SPT."
+  answerSnippet: "Perusahaan PT PMA wajib melapor bulanan: PPh 21 (pajak karyawan, tgl 15), PPh 23 (pemotongan jasa, tgl 15), PPh 25 (angsuran badan, tgl 15), dan PPN (akhir bulan berikutnya). Masing-masing memiliki batas waktu bayar dan lapor yang terpisah. Telat bayar dikenai bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan), telat lapor denda Rp 100rb-500rb per jenis SPT."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -54,7 +54,7 @@ aiOptimization:
       sameAs: "https://www.pajak.go.id"
 faq:
   - question: "Apa yang terjadi jika PT PMA saya telat lapor pajak?"
-    answer: "Denda keterlambatan lapor tergantung pada jenis SPT: SPT Masa PPN (Rp 500.000), SPT Masa PPh (Rp 100.000), SPT Tahunan Badan (Rp 1.000.000). Keterlambatan pembayaran dikenakan denda bunga 2% per bulan dari jumlah yang belum dibayar, dihitung dari tanggal jatuh tempo hingga tanggal bayar. Keterlambatan berulang dapat memicu audit pajak (pemeriksaan pajak)."
+    answer: "Denda keterlambatan lapor tergantung pada jenis SPT: SPT Masa PPN (Rp 500.000), SPT Masa PPh (Rp 100.000), SPT Tahunan Badan (Rp 1.000.000). Keterlambatan pembayaran dikenakan bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) dari jumlah yang belum dibayar, dihitung dari tanggal jatuh tempo hingga tanggal bayar. Keterlambatan berulang dapat memicu audit pajak (pemeriksaan pajak)."
   - question: "Apakah PT PMA baru tanpa pendapatan tetap harus lapor pajak?"
     answer: "Ya. Meskipun pendapatan nol, PT PMA tetap wajib melaporkan semua laporan SPT Masa bulanan (laporan nihil) dan SPT Badan tahunan. Kegagalan melapor meskipun nihil tetap merupakan pelanggaran yang dikenakan denda. Satu-satunya pengecualian adalah jika Anda telah mengajukan permohonan penonaktifan NPWP (status non-efektif), yang memerlukan aplikasi khusus ke kantor pajak Anda."
   - question: "Kapan PT PMA perlu mendaftar sebagai PKP untuk PPN?"
@@ -67,7 +67,7 @@ relatedArticles:
   - "e-faktur-vat-invoice-guide"
   - "pph-23-withholding-tax-guide"
   - "tax-penalties-interest-indonesia"
-source_sha256: "6110020d77c3afefe8eac8fec0eab8614e8a6c15ef27f0229557c7f1d58f50d4"
+source_sha256: "60fa30fc4dc91fd3914ac8bc136cc954b1c050c7a3f863a05bf2f56947e28974"
 ---
 
 ## Mengapa Kepatuhan Pajak Penting bagi Perusahaan PT PMA
@@ -132,12 +132,12 @@ PPh 21 adalah pajak penghasilan yang dipotong dari gaji, bonus, dan penghasilan 
 6. Terbitkan bukti potong kepada setiap karyawan
 7. Laporkan SPT Masa PPh 21 melalui e-Bupot paling lambat tanggal 20
 
-**Sanksi keterlambatan pembayaran:** Bunga 2% per bulan atas jumlah yang belum dibayar  
+**Sanksi keterlambatan pembayaran:** Bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas jumlah yang belum dibayar  
 **Sanksi keterlambatan pelaporan:** IDR 100,000 per SPT Masa
 
 ### PPh 23: Pajak Pemotongan Dalam Negeri
 
-PPh 23 berlaku ketika perusahaan Anda melakukan pembayaran kepada badan atau individu Indonesia atas jasa, bunga, dividen, dan royalti.
+PPh 23 berlaku ketika perusahaan Anda melakukan pembayaran kepada badan atau individu Indonesia atas jasa, bunga, dan royalti.
 
 **Kapan harus dipotong:**
 
@@ -147,9 +147,7 @@ PPh 23 berlaku ketika perusahaan Anda melakukan pembayaran kepada badan atau ind
 | Jasa manajemen              | 2% dari bruto | Konsultasi manajemen               |
 | Jasa konsultasi             | 2% dari bruto | Konsultasi hukum, pajak, bisnis    |
 | Jasa akuntansi              | 2% dari bruto | Audit, pembukuan                   |
-| Jasa konstruksi             | 2% dari bruto | Pembangunan, renovasi              |
 | Jasa kebersihan/katering    | 2% dari bruto | Kebersihan kantor, katering acara  |
-| Dividen                     | 15% dari bruto | Pembayaran dividen kepada individu |
 | Bunga                       | 15% dari bruto | Bunga pinjaman kepada individu     |
 | Royalti                     | 15% dari bruto | Lisensi kekayaan intelektual       |
 
@@ -269,11 +267,11 @@ Walaupun setiap karyawan individu mengajukan SPT Tahunan mereka sendiri (Form 17
 
 | Jenis Pajak         | Tarif Bunga    | Dasar Perhitungan                    |
 | ------------------- | -------------- | ------------------------------------ |
-| PPh 21              | 2% per bulan   | Atas jumlah belum dibayar, maks. 24 bulan |
-| PPh 23/26           | 2% per bulan   | Atas jumlah belum dibayar, maks. 24 bulan |
-| PPh 25              | 2% per bulan   | Atas jumlah belum dibayar, maks. 24 bulan |
-| PPN                 | 2% per bulan   | Atas jumlah belum dibayar, maks. 24 bulan |
-| PPh Badan Tahunan   | 2% per bulan   | Atas kekurangan pembayaran, maks. 24 bulan |
+| PPh 21              | Variabel, ditetapkan KMK   | Atas jumlah belum dibayar, maks. 24 bulan |
+| PPh 23/26           | Variabel, ditetapkan KMK   | Atas jumlah belum dibayar, maks. 24 bulan |
+| PPh 25              | Variabel, ditetapkan KMK   | Atas jumlah belum dibayar, maks. 24 bulan |
+| PPN                 | Variabel, ditetapkan KMK   | Atas jumlah belum dibayar, maks. 24 bulan |
+| PPh Badan Tahunan   | Variabel, ditetapkan KMK   | Atas kekurangan pembayaran, maks. 24 bulan |
 
 ### Sanksi Keterlambatan Pelaporan
 
@@ -288,7 +286,7 @@ Walaupun setiap karyawan individu mengajukan SPT Tahunan mereka sendiri (Form 17
 
 | Skenario                          | Sanksi                                                   |
 | --------------------------------- | -------------------------------------------------------- |
-| Pembetulan sukarela sebelum pemeriksaan | Bunga 2% per bulan atas kekurangan pembayaran      |
+| Pembetulan sukarela sebelum pemeriksaan | Bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas kekurangan pembayaran      |
 | Kekurangan pembayaran ditemukan saat pemeriksaan | 50% dari jumlah kurang bayar + bunga      |
 | Pelaporan kurang secara sengaja   | 100-200% dari jumlah kurang bayar + tuntutan pidana     |
 | Gagal melakukan pemotongan (PPh 21/23) | Perusahaan bertanggung jawab atas seluruh jumlah pajak + sanksi 100% |
