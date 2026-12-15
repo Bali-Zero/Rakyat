@@ -845,7 +845,7 @@ const increasedEnforcementTargetFamilies = new Set([
   "property/title-insurance-indonesia.mdx",
   "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
 ]);
-// Owner decision: these eight unsourced increased-enforcement families are a
+// Declared follow-up: these eight unsourced increased-enforcement families are a
 // separate follow-up, so the corpus scan names rather than silently ignores them.
 const increasedEnforcementFollowUpFamilies = new Set([
   "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
@@ -1083,7 +1083,7 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     expect(hits).toEqual([]);
   });
 
-  it("names all eight owner-deferred increased-enforcement families as follow-up exceptions", () => {
+  it("names the eight increased-enforcement families left to a follow-up", () => {
     const corpusFamilies = new Set(files.map(articleFamily));
     const missingFamilies = [...increasedEnforcementFollowUpFamilies].filter(
       (family) => !corpusFamilies.has(family),
