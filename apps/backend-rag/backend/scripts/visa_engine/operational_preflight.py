@@ -97,7 +97,9 @@ def _unjudgeable_construct(body: str) -> str | None:
             end = body.find("*/", i + 2)
             if end == -1:
                 return "an unterminated block comment"
-            if body.startswith("/*/", i) or "/*" in body[i + 2 : end]:
+            # `end + 1` keeps the `*` a `/*` shares with the closing `*/`: PostgreSQL
+            # reads `/* a /*/` as opening a second level, not as closing.
+            if body.startswith("/*/", i) or "/*" in body[i + 2 : end + 1]:
                 return "a nested block comment"
             i = end + 2
         else:

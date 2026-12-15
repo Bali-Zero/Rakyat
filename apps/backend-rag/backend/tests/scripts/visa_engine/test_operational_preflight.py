@@ -823,6 +823,98 @@ def test_unjudgeable_body_before_an_unscoped_lookup_is_refused(noise: str) -> No
     assert operational_preflight._active_lookups_are_scoped(body) is False
 
 
+_PREFIXED = "a prefixed string literal"
+_QUOTED_IDENT = "a quoted identifier holding"
+# One input per classifier rule, each triggering ONLY that rule: no backslash and
+# no apostrophe glued to a letter unless that is the rule under test.
+_RULE_CASES = {
+    "backslash-in-a-comment": ("-- a\\b", "a backslash"),
+    "carriage-return": ("PERFORM 1;\r", "a carriage return"),
+    "vertical-tab": ("PERFORM 1;\x0b", "a carriage return, vertical tab or form feed"),
+    "form-feed": ("PERFORM 1;\x0c", "a carriage return, vertical tab or form feed"),
+    "non-ascii-in-a-comment": ("-- caf\u00e9", "a non-ASCII character"),
+    "prefix-E": ("RAISE NOTICE E'x';", _PREFIXED),
+    "prefix-lowercase-e": ("RAISE NOTICE e'x';", _PREFIXED),
+    "prefix-unicode-escape": ("RAISE NOTICE U&'x';", _PREFIXED),
+    "prefix-bit": ("RAISE NOTICE B'0';", _PREFIXED),
+    "prefix-hex": ("RAISE NOTICE X'0';", _PREFIXED),
+    "prefix-national": ("RAISE NOTICE N'x';", _PREFIXED),
+    "continuation": ("RAISE NOTICE 'a'\n    'b';", "a string continuation"),
+    "nested-comment": ("/* a /* b */ c */", "a nested block comment"),
+    "comment-reopened-on-shared-star": ("/* a /*/ b */ c */", "a nested block comment"),
+    "comment-opener-slash-star-slash": ("/*/ b */", "a nested block comment"),
+    "comment-reopened-on-double-slash": ("/* a //*/ b */ c */", "a nested block comment"),
+    "dollar-inside-identifier": ("PERFORM x$q$ 1 $q$;", "a dollar sign inside"),
+    "identifier-with-dash-dash": ('PERFORM 1 AS "a--b";', _QUOTED_IDENT),
+    "identifier-with-comment-opener": ('PERFORM 1 AS "a/*b";', _QUOTED_IDENT),
+    "identifier-with-dollar": ('PERFORM 1 AS "a$b";', _QUOTED_IDENT),
+    "identifier-with-doubled-quote": ('PERFORM 1 AS "a""b";', _QUOTED_IDENT),
+    "identifier-with-apostrophe": ('PERFORM 1 AS "a b\'";', _QUOTED_IDENT),
+    "unterminated-literal": ("RAISE NOTICE 'abc;", "an unterminated string literal"),
+    "unterminated-block-comment": ("/* abc", "an unterminated block comment"),
+    "unterminated-dollar-quote": ("RAISE NOTICE $$ abc;", "an unterminated dollar quote"),
+    "unterminated-quoted-identifier": ('PERFORM 1 AS "abc;', "an unterminated quoted identifier"),
+}
+
+
+@pytest.mark.parametrize(
+    "noise, construct",
+    list(_RULE_CASES.values()),
+    ids=list(_RULE_CASES),
+)
+def test_each_classifier_rule_names_itself(noise: str, construct: str) -> None:
+    """GUILT (be-visa-h12). Each rule is pinned by an input no other rule
+    catches, and the construct it names is asserted, not only `is not None`."""
+
+    body = _noisy_unscoped_body(noise)
+    named = operational_preflight._unjudgeable_construct(body)
+    assert named is not None and construct in named
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "noise, construct",
+    list(_RULE_CASES.values()),
+    ids=list(_RULE_CASES),
+)
+async def test_binder_check_detail_carries_the_construct_name(
+    noise: str, construct: str
+) -> None:
+    connection = FakePreflightConnection()
+    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(
+        noise
+    )
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert f"binder body uses {construct}" in check.detail
+
+
+@pytest.mark.parametrize(
+    "hiding_comment",
+    [
+        "/* note /*/ AND policy_scope = 'VISA_DECISION' */ */",
+        "/* note //*/ AND policy_scope = 'VISA_DECISION' */ */",
+    ],
+    ids=["slash-star-slash", "double-slash-star-slash"],
+)
+def test_a_comment_reopened_on_a_shared_asterisk_cannot_hide_the_lookup(
+    hiding_comment: str,
+) -> None:
+    """GUILT (be-visa-h12, gate round 1). PostgreSQL reads `/*/` inside a comment
+    as opening a second level, so the predicate below is still a comment and the
+    lookup after it is unscoped."""
+
+    body = (
+        "BEGIN\n    SELECT id INTO STRICT policy\n"
+        "      FROM public.visa_decision_retention_policies\n"
+        f"     WHERE environment = NEW.environment {hiding_comment}\n"
+        "       AND effective_period @> NEW.evaluated_at;\nEND;"
+    )
+    assert "nested block comment" in (operational_preflight._unjudgeable_construct(body) or "")
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
 def test_carriage_return_ending_a_line_comment_is_refused() -> None:
     """GUILT (be-visa-h12). PostgreSQL ends `--` at CR, the masker at LF."""
 
