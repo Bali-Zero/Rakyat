@@ -29,11 +29,12 @@ export function PracticeHiddenNotice({ practice, canEdit, onShown }: Props) {
   const running = useRef(false);
   const shownByUs = useRef(false);
 
-  // The notice disappears under the focus: hand it to the page title.
+  // The notice disappears under the focus: hand it to the practice title. The
+  // workspace layout has an h1 of its own, before it and invisible.
   useEffect(() => {
     if (hidden || !shownByUs.current) return;
     shownByUs.current = false;
-    const title = document.querySelector<HTMLElement>("h1");
+    const title = document.querySelector<HTMLElement>("h1:not(#bz-page-title)");
     if (!title) return;
     if (!title.hasAttribute("tabindex")) title.tabIndex = -1;
     title.focus();

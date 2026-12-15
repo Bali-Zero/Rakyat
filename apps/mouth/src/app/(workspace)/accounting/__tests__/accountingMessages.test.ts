@@ -285,7 +285,9 @@ describe("accountingMessage", () => {
 describe("email lines promise only what the listener sends", () => {
   it("never promises the client an email without an address on file", () => {
     for (const note of [CONFIRM_EMAIL_NOTE, CASH_EMAIL_NOTE]) {
-      expect(note).toMatch(/client if they have an email address on file/);
+      expect(note).toMatch(
+        /client if they have an email address on file and the case is not hidden from them/,
+      );
       expect(note).not.toMatch(/The client and the team get/);
     }
     expect(PART_PAYMENT_EMAIL_NOTE).not.toMatch(/the client gets/i);

@@ -870,6 +870,151 @@ async def test_upload_preview_fails_closed_without_blocking_the_statement(live_d
         assert await read(http) == locked
 
 
+def opening_grant(study, goal=(0, 2500)):
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    return impact.digest(
+        [
+            "opening-usage-v1",
+            impact.VERSION,
+            ["owner", "member"],
+            7,
+            "2027-01-10",
+            goal,
+            Cohort.model_validate(study).model_dump(),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_opening_usage_requires_a_separate_exact_confirmation(live_db, monkeypatch):
+    source = dict(PORTAL, approved="2027-01-11", minimum=4)
+    name = "KITA_IMPACT_USAGE_CONFIRMATION"
+    async with clients(live_db, monkeypatch, {"usage": source}, {"usage": [0, 2500]}) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        # A read-only preview or an absent or mismatched confirmation never suffices.
+        monkeypatch.setenv("KITA_IMPACT_USAGE_PREVIEW", f"preview,{MONTH},{BASE},{SERVICE}")
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(name, opening_grant(source, (0, 5000)))
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(name, opening_grant(source))
+        clock[0] = STAMP.replace(day=10)
+        assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP.replace(day=11)
+        assert (await impact.viewer(user, live_db)).cohorts[MONTH]["usage"].minimum == 4
+        for field, value in (
+            ("UNIT_IDR", "8"),
+            ("COHORTS", "{}"),
+            ("COHORTS", json.dumps({MONTH: {"usage": dict(source, minimum=1)}})),
+            ("COHORTS", json.dumps({MONTH: {"usage": dict(source, service="unrelated")}})),
+            ("TARGETS", "{}"),
+        ):
+            with monkeypatch.context() as change:
+                change.setenv(f"KITA_IMPACT_{field}", value)
+                assert (await http.get(MONTH)).status_code == 404
+        clock[0] = CLOSE
+        for month, key, day in (
+            (MONTH, "completion", "2027-01-11"),
+            (MONTH, "usage", "20270111"),
+            (MONTH, "usage", "2027-01-12"),
+            (MONTH, "usage", "2027-01-10"),
+            ("2027-02", "usage", "2027-02-02"),
+        ):
+            invalid = dict(source, approved=day)
+            monkeypatch.setenv(name, opening_grant(invalid))
+            monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({month: {key: invalid}}))
+            assert (await http.get(MONTH)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_opening_usage_displays_the_rate_but_pays_only_after_review(bonus_db, monkeypatch):
+    from backend.app.services.hr import impact_records
+
+    db = bonus_db
+    source = dict(PORTAL, approved="2027-01-11", minimum=4)
+    async with clients(db, monkeypatch, {"usage": source}, {"usage": [0, 2500]}) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        monkeypatch.setenv("KITA_IMPACT_USAGE_CONFIRMATION", opening_grant(source))
+        viewer = await impact.viewer(user, db)
+        assert viewer is not None
+        monkeypatch.setenv("KITA_IMPACT_BONUS_PILOT", impact_records.pilot(viewer))
+        await schemas(db)
+        for i in range(1, 5):
+            await practice(db, i, PRE)
+        # Outside the partial month and inside the same calendar month.
+        await practice(db, 5, STAMP.replace(day=9))
+        await upload(db, 5, STAMP.replace(day=9))
+        for i in range(6, 9):
+            await practice(db, i, STAMP)
+        await upload(db, 6, STAMP)
+        await upload(db, 6, STAMP)
+        report = await read(http)
+        partial = item(report, "usage")
+        assert partial["rates"] == ["0.00%", "33.33%"]
+        assert partial["reading"]["status"] == "small_sample"
+        assert partial["state"] == "unavailable" and partial["observed"] is None
+        assert partial["amount"] is partial["provisional"] is report["provisional"] is None
+        assert "submit" not in partial["actions"]
+        assert "1 of 3" in partial["reading"]["detail"] and "4" in partial["measure"]
+        assert "1 more eligible client " in partial["reading"]["detail"]
+        await post(http, decision(report, "submit", "usage"), 422)
+        await upload(db, 1, PRE)
+        changed = item(await read(http), "usage")
+        assert changed["reading"]["status"] == "uncertain"
+        assert changed["rates"] is changed["provisional"] is None
+        await db.execute("DELETE FROM documents WHERE client_id=1")
+        await db.execute("UPDATE clients SET tags=ARRAY['possible test'] WHERE id=8")
+        unclear = item(await read(http), "usage")
+        assert unclear["reading"]["status"] == "incomplete"
+        assert unclear["values"] is unclear["rates"] is None
+        await db.execute("UPDATE clients SET tags=NULL WHERE id=8")
+        owner(user)
+        # A missing contextual table column cannot remove the result.
+        assert item(await read(http), "usage")["rates"] == partial["rates"]
+        await db.execute("""
+            ALTER TABLE team_members ADD linked_client_id int, ADD portal_access boolean;
+            INSERT INTO team_members VALUES
+              ('reader','reader@example.test','team',true,NULL,NULL),
+              ('one',NULL,'client',true,6,true),('two',NULL,'client',true,6,true),
+              ('three',NULL,'client',false,7,true),('four',NULL,'client',true,8,false)
+        """)
+        advisory = item(await read(http), "usage")["reading"]
+        assert "enabled for 1 of 3 now" in advisory["detail"]
+        assert advisory["token"] == partial["reading"]["token"]
+        member(user)
+        assert "enabled for" not in item(await read(http), "usage")["reading"]["detail"]
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        summary = item(await read(http), "usage")
+        assert "reading" not in summary and summary["rates"] is summary["values"] is None
+        owner(user)
+        clock[0] = CLOSE
+        small = await read(http)
+        await post(http, decision(small, "verify", "usage"), 409)
+        await practice(db, 9, STAMP)
+        ready = await read(http)
+        assert item(ready, "usage")["rates"] == ["0.00%", "25.00%"]
+        await db.execute("UPDATE team_members SET portal_access=false WHERE role='client'")
+        assert "enabled for 0 of 4 now" in item(await read(http), "usage")["reading"]["detail"]
+        assert ready["provisional"] == 35 and ready["amount"] is None
+        await post(http, decision(ready, "verify", "usage"))
+        checked = await read(http)
+        assert checked["bonus"] == {"month": MONTH, "amount_idr": 35, "status": "ready"}
+        assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 0
+        approve = decision(checked, "sign", bonus={"month": MONTH, "amount_idr": 35})
+        await post(http, approve)
+        await post(http, approve, 409)
+        assert await db.fetchval("SELECT sum(amount_idr) FROM hr_bonus_ledger") == 35
+
+
 @pytest.mark.asyncio
 async def test_read_only_portal_updates_dispute_review_close_and_freeze(live_db, monkeypatch):
     db = live_db

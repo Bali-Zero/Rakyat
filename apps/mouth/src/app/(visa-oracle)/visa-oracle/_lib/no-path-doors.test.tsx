@@ -260,7 +260,7 @@ describe("no-path doors — the evidence behind every named alternative", () => 
         "D12_NOT_CONVERTIBLE",
       ],
     });
-    expect(replay.pack.file).toBe("rulepack-prod-037.signed.json");
+    expect(replay.pack.file).toBe("rulepack-prod-038.signed.json");
   });
 
   for (const walk of replay.walks.filter(

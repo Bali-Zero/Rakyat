@@ -1,0 +1,518 @@
+"""be-crm-h38: only a permanent 403 refusal (by structured Drive reason) is skipped."""
+
+import json
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from googleapiclient.errors import HttpError
+from httplib2 import Response
+
+from backend.app.core.config import settings
+from backend.services.crm import drive_poll_ownership
+from backend.services.crm.drive_poll_ownership import FOLDER_MIME, revalidate_poll_owner
+
+
+@pytest.fixture(autouse=True)
+def configured_roots(monkeypatch):
+    monkeypatch.setattr(settings, "gdrive_individuals_folder_id", "individuals")
+    monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
+
+
+class _Tx:
+    async def __aenter__(self) -> "_Tx":
+        return self
+
+    async def __aexit__(self, *_args: Any) -> bool:
+        return False
+
+
+def _http_error(status: int, body: bytes) -> HttpError:
+    return HttpError(Response({"status": str(status)}), body)
+
+
+def _reason_body(*reasons: str, message: str = "synthetic") -> bytes:
+    return json.dumps(
+        {
+            "error": {
+                "errors": [{"reason": r, "domain": "global"} for r in reasons],
+                "code": 403,
+                "message": message,
+            }
+        }
+    ).encode("utf-8")
+
+
+def client(cid=11, root="root", **kwargs):
+    return {
+        "id": cid,
+        "google_drive_folder_id": root,
+        "client_type": "individual",
+        "deleted_at": None,
+        **kwargs,
+    }
+
+
+def folder(cid=11, name="01_Profile", fid="profile"):
+    return {"client_id": cid, "subfolder_name": name, "subfolder_id": fid}
+
+
+def metadata(fid, name, parent):
+    return {"id": fid, "name": name, "parents": [parent], "mimeType": FOLDER_MIME, "trashed": False}
+
+
+def valid_context(rows=None, refs=None):
+    conn = AsyncMock()
+    conn.fetch.side_effect = [
+        rows if rows is not None else [client()],
+        refs if refs is not None else [folder()],
+    ]
+    conn.fetchval.return_value = False
+    drive = MagicMock()
+    drive.get_file_metadata = AsyncMock(
+        side_effect=[
+            metadata("root", "Client", "individuals"),
+            metadata("profile", "01_Profile", "root"),
+        ]
+    )
+    return conn, drive
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason", ["forbidden", "insufficientFilePermissions", "appNotAuthorizedToFile"]
+)
+@pytest.mark.parametrize("site", ["root", "ancestor"])
+async def test_permanent_403_reason_skips_and_records_reason(reason, site):
+    conn, drive = valid_context()
+    error = _http_error(403, _reason_body(reason))
+    drive.get_file_metadata.side_effect = (
+        [error] if site == "root" else [metadata("root", "Client", "individuals"), error]
+    )
+    refusals: list[str] = []
+    assert not await revalidate_poll_owner(
+        conn, drive, 11, "root", "profile", "01_Profile", refusals=refusals
+    )
+    assert refusals == [reason]
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_permanent_403_with_rate_limit_message_is_skipped():
+    conn, drive = valid_context()
+    drive.get_file_metadata.side_effect = [
+        _http_error(403, _reason_body("forbidden", message="User Rate Limit Exceeded"))
+    ]
+    refusals: list[str] = []
+    assert not await revalidate_poll_owner(
+        conn, drive, 11, "root", "profile", "01_Profile", refusals=refusals
+    )
+    assert refusals == ["forbidden"]
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_permanent_403_without_refusals_list_still_skips():
+    conn, drive = valid_context()
+    drive.get_file_metadata.side_effect = [_http_error(403, _reason_body("forbidden"))]
+    assert not await revalidate_poll_owner(conn, drive, 11, "root", "profile", "01_Profile")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,body",
+    [
+        (403, _reason_body("rateLimitExceeded")),
+        (403, _reason_body("userRateLimitExceeded")),
+        (403, _reason_body("sharingRateLimitExceeded")),
+        (403, _reason_body("dailyLimitExceeded")),
+        (403, _reason_body("forbidden", "rateLimitExceeded")),
+        (403, _reason_body("rateLimitExceeded", "forbidden")),
+        (
+            403,
+            _reason_body(
+                "rateLimitExceeded", message="The user does not have sufficient permissions"
+            ),
+        ),
+        (403, _reason_body("userRateLimitExceeded", message="Forbidden")),
+        (403, b"not json"),
+        (403, b'{"error":{}}'),
+        (403, b'{"error":{"errors":[]}}'),
+        (403, b'{"error":{"errors":[{"domain":"global"}]}}'),
+        (403, b'{"error":{"errors":[{"reason":null}]}}'),
+        (403, b'{"error":{"errors":"forbidden"}}'),
+        (403, b'{"error":"forbidden"}'),
+        (403, b"\xff\xfe\x80"),
+        (401, _reason_body("forbidden")),
+        (429, _reason_body("forbidden")),
+        (500, _reason_body("forbidden")),
+        (503, _reason_body("forbidden")),
+    ],
+    ids=[
+        "rateLimitExceeded",
+        "userRateLimitExceeded",
+        "sharingRateLimitExceeded",
+        "dailyLimitExceeded",
+        "mixed-forbidden-first",
+        "mixed-rate-first",
+        "rate-reason-permission-message",
+        "rate-reason-forbidden-message",
+        "not-json",
+        "missing-errors",
+        "empty-errors",
+        "entry-without-reason",
+        "null-reason",
+        "errors-not-a-list",
+        "error-not-a-dict",
+        "non-utf8",
+        "401",
+        "429",
+        "500",
+        "503",
+    ],
+)
+async def test_non_permanent_or_unreadable_403_reraises_same_error(status, body):
+    conn, drive = valid_context()
+    error = _http_error(status, body)
+    drive.get_file_metadata.side_effect = [error]
+    refusals: list[str] = []
+    with pytest.raises(HttpError) as caught:
+        await revalidate_poll_owner(
+            conn, drive, 11, "root", "profile", "01_Profile", refusals=refusals
+        )
+    assert caught.value is error
+    assert refusals == []
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_404_still_skips_without_recording_a_refusal():
+    conn, drive = valid_context()
+    drive.get_file_metadata.side_effect = [
+        _http_error(404, b'{"error":{"errors":[{"reason":"notFound"}]}}')
+    ]
+    refusals: list[str] = []
+    assert not await revalidate_poll_owner(
+        conn, drive, 11, "root", "profile", "01_Profile", refusals=refusals
+    )
+    assert refusals == []
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (403, _reason_body("forbidden"), "forbidden"),
+        (403, _reason_body("insufficientFilePermissions"), "insufficientFilePermissions"),
+        (403, _reason_body("appNotAuthorizedToFile"), "appNotAuthorizedToFile"),
+        (
+            403,
+            _reason_body("insufficientFilePermissions", "forbidden"),
+            "forbidden",
+        ),
+        (403, _reason_body("rateLimitExceeded"), None),
+        (403, _reason_body("forbidden", "dailyLimitExceeded"), None),
+        (403, b'{"error":{"errors":[{"reason":"forbidden"}],"message":"Forbidden"}}', "forbidden"),
+        (403, b'{"error":{"errors":[{"reason":"rateLimitExceeded"}],"message":"forbidden"}}', None),
+        (403, b"not json", None),
+        (403, b"", None),
+        (403, b"\xff", None),
+        (403, b"[]", None),
+        (403, b'{"error":{"errors":[{}]}}', None),
+        (404, _reason_body("forbidden"), None),
+        (429, _reason_body("forbidden"), None),
+        (503, _reason_body("forbidden"), None),
+    ],
+)
+def test_permanent_forbidden_reason_table(status, body, expected):
+    assert drive_poll_ownership._permanent_forbidden_reason(_http_error(status, body)) == expected
+
+
+def _poll_change(file_id: str) -> dict[str, Any]:
+    return {
+        "file": {
+            "id": file_id,
+            "name": f"{file_id}.pdf",
+            "mimeType": "application/pdf",
+            "parents": ["zz-profile"],
+        },
+        "removed": False,
+    }
+
+
+def _build_poll_mocks(
+    changes: list[dict[str, Any]],
+    root_errors: dict[str, list[HttpError]],
+    stored_settings: dict[str, str] | None = None,
+):
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes  # noqa: F401
+
+    conn = AsyncMock()
+    conn.transaction = MagicMock(return_value=_Tx())
+    conn.fetchrow.return_value = {"value": "start-token"}
+    subfolders = [{"client_id": 42, "subfolder_name": "01_Profile", "subfolder_id": "zz-profile"}]
+    clients = [
+        {
+            "id": 42,
+            "google_drive_folder_id": "zz-root",
+            "drive_folder_id": None,
+            "client_type": "individual",
+            "deleted_at": None,
+            "status": "active",
+        }
+    ]
+    inserted_files: list[str] = []
+
+    async def fetch(sql, *_args):
+        if "FROM client_drive_subfolders" in sql:
+            return subfolders
+        if "FROM clients" in sql:
+            return clients
+        if "FROM companies" in sql:
+            return []
+        raise AssertionError(sql)
+
+    async def fetchval(sql, *args):
+        if "FROM system_settings" in sql and "FOR UPDATE" in sql:
+            assert stored_settings is not None
+            return stored_settings.get(args[0])
+        if "EXISTS" in sql:
+            return False
+        if "SELECT id FROM documents" in sql:
+            return None
+        if "INSERT INTO documents" in sql:
+            inserted_files.append(args[4])
+            return 900 + len(inserted_files)
+        raise AssertionError(sql)
+
+    async def execute(sql, *args):
+        if "INSERT INTO system_settings" in sql:
+            assert stored_settings is not None
+            stored_settings.setdefault(args[0], "[]")
+            return None
+        if "UPDATE system_settings SET value = $2" in sql:
+            assert stored_settings is not None
+            stored_settings[args[0]] = args[1]
+            return None
+        if "UPDATE system_settings" in sql:
+            return None
+        return None
+
+    conn.fetch.side_effect = fetch
+
+    conn.fetchval.side_effect = fetchval
+    conn.execute.side_effect = execute
+
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    pool.close = AsyncMock()
+
+    drive = MagicMock()
+    drive.list_changes_since = AsyncMock(
+        return_value={"changes": changes, "new_page_token": "next-token"}
+    )
+    metadata_by_id = {
+        "zz-file-1": {"id": "zz-file-1", "size": "0"},
+        "zz-file-2": {"id": "zz-file-2", "size": "0"},
+        "zz-root": metadata("zz-root", "Client", "individuals"),
+        "zz-profile": metadata("zz-profile", "01_Profile", "zz-root"),
+    }
+    root_calls = 0
+
+    async def get_metadata(fid):
+        nonlocal root_calls
+        if fid == "zz-root":
+            root_calls += 1
+            queued = root_errors.get("zz-root")
+            if queued and root_calls <= len(queued):
+                raise queued[root_calls - 1]
+        return metadata_by_id[fid]
+
+    drive.get_file_metadata = AsyncMock(side_effect=get_metadata)
+    return conn, pool, drive, inserted_files
+
+
+@pytest.mark.asyncio
+async def test_poll_skips_permanent_403_file_records_it_and_moves_cursor_for_the_rest():
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes
+
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1"), _poll_change("zz-file-2")],
+        {"zz-root": [_http_error(403, _reason_body("forbidden"))]},
+        stored,
+    )
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        result = await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+
+    assert result["processed"] == 1
+    assert result["skipped"] == 1
+    assert result["forbidden_skipped"] == 1
+    assert inserted_files == ["zz-file-2"]
+    cursor_writes = [
+        c
+        for c in conn.execute.call_args_list
+        if "UPDATE system_settings" in c.args[0] and "drive_poll_page_token" in c.args[0]
+    ]
+    assert len(cursor_writes) == 1
+    assert cursor_writes[0].args[1:] == ("next-token",)
+    state = json.loads(stored["drive_poll_forbidden_files"])
+    assert state["dropped"] == 0
+    assert len(state["files"]) == 1
+    entry = state["files"][0]
+    assert entry["file_id"] == "zz-file-1"
+    assert entry["folder_id"] == "zz-profile"
+    assert entry["client_id"] == 42
+    assert entry["reason"] == "forbidden"
+    assert entry["times"] == 1
+
+
+@pytest.mark.asyncio
+async def test_second_poll_of_same_forbidden_file_updates_one_entry_without_duplicating():
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes
+
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1")],
+        {"zz-root": [_http_error(403, _reason_body("appNotAuthorizedToFile"))]},
+        stored,
+    )
+
+    async def always_forbidden_root(fid):
+        if fid == "zz-root":
+            raise _http_error(403, _reason_body("appNotAuthorizedToFile"))
+        return {
+            "zz-file-1": {"id": "zz-file-1", "size": "0"},
+            "zz-profile": metadata("zz-profile", "01_Profile", "zz-root"),
+        }[fid]
+
+    drive.get_file_metadata.side_effect = always_forbidden_root
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        first = await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+        second = await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+
+    assert first["forbidden_skipped"] == 1
+    assert second["forbidden_skipped"] == 1
+    assert inserted_files == []
+    state = json.loads(stored["drive_poll_forbidden_files"])
+    assert state["dropped"] == 0
+    assert len(state["files"]) == 1
+    assert state["files"][0]["file_id"] == "zz-file-1"
+    assert state["files"][0]["times"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        _http_error(503, b'{"error":{"message":"synthetic"}}'),
+        _http_error(403, _reason_body("rateLimitExceeded", message="User Rate Limit Exceeded")),
+    ],
+    ids=["503", "403-rateLimitExceeded"],
+)
+async def test_poll_transient_or_rate_limit_error_propagates_without_cursor_or_entry(error):
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes
+
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1")],
+        {"zz-root": [error]},
+        stored,
+    )
+    record = AsyncMock()
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.record_forbidden_file", record),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        with pytest.raises(HttpError) as caught:
+            await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+
+    assert caught.value is error
+    record.assert_not_awaited()
+    assert inserted_files == []
+    assert stored == {}
+    cursor_writes = [
+        c
+        for c in conn.execute.call_args_list
+        if "UPDATE system_settings" in c.args[0] and "drive_poll_page_token" in c.args[0]
+    ]
+    assert cursor_writes == []
+
+
+@pytest.mark.asyncio
+async def test_poll_failing_forbidden_record_propagates_without_cursor_or_document():
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes
+
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1")],
+        {"zz-root": [_http_error(403, _reason_body("forbidden"))]},
+        stored,
+    )
+    record = AsyncMock(side_effect=RuntimeError("synthetic db write failure"))
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.record_forbidden_file", record),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        with pytest.raises(RuntimeError, match="synthetic db write failure"):
+            await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+
+    record.assert_awaited_once()
+    assert record.await_args.kwargs == {
+        "file_id": "zz-file-1",
+        "folder_id": "zz-profile",
+        "client_id": 42,
+        "reason": "forbidden",
+    }
+    assert inserted_files == []
+    cursor_writes = [
+        c
+        for c in conn.execute.call_args_list
+        if "UPDATE system_settings" in c.args[0] and "drive_poll_page_token" in c.args[0]
+    ]
+    assert cursor_writes == []

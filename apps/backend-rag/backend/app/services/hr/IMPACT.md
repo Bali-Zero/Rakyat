@@ -70,9 +70,38 @@ This read does not reserve a benefit, change the plan or require a decision.
 It disappears with the first record in the month, a usage target or assignment,
 or the close of the period. Remove the setting when the comparison ends.
 
+## Confirming the first portal observation
+
+An owner may explicitly confirm the opening portal observation on the second
+Bali day of a partial launch month. Keep the actual approval date. Before
+activation check the dated owner decision, the original service and comparison,
+both live identities, the agreed rate, the minimum and the absence of any
+existing proof in that month. A preview or a target alone cannot assign credit.
+Never use this to change signed or submitted terms.
+
+For this exception only, provision the cohort and the private
+`KITA_IMPACT_USAGE_CONFIRMATION` setting in the same release after deploying
+support. The setting is `impact.digest` of an array containing these values in order.
+
+1. The string `opening-usage-v1` and the current rules version as separate elements
+2. The ordered pair of owner and member IDs as one array, the integer unit and the launch ISO date
+3. The two usage rates in basis points as one array and the full validated usage cohort from `model_dump()`
+
+This binds the configuration to the recorded agreement. It neither authenticates
+an owner nor approves a payment. Keep the setting with the cohort for future
+reads. An unmatched confirmation blocks the pilot. Older builds reject this
+late date. Before any proof, roll back both settings together before reverting
+the code. After a proof, preserve the original plan and use a compatible build.
+
+A complete, fresh sample below the minimum can display its percentage. It cannot
+produce an estimate or a verification. Check access during the assessment and
+the individual's contribution. The owner also sees how many eligible clients
+have an active portal account now, when available. That advisory count cannot
+change the denominator, a review token or the approved amount.
+
 ## Automatic evidence
 
-`KITA_IMPACT_COHORTS` is optional private JSON keyed by month, then by metric. It binds an agreed intervention and its eligible population to one member. Do not assign broad team totals. Use an independent private agreement dated before the work begins. Keep all configuration outside version control.
+`KITA_IMPACT_COHORTS` is optional private JSON keyed by month, then by metric. It binds an agreed intervention and its eligible population to one member. Do not assign broad team totals. Use an independent private agreement dated before the work begins except for the opening observation above. Keep all configuration outside version control.
 
 - Each entry takes a unique opaque `benefit` code, `approved` date, `minimum` sample count and `max_age_hours` from 1 to 168. Use ISO dates and Bali calendar boundaries. Every comparison takes a fixed earlier `baseline` start with the same duration as the agreed period.
 - `speed` compares the server's 75th percentile for the same `workflow`, `engine` and number of `steps`. The timer covers a preparation phase including parallel entity and knowledge work. Client page load remains unmeasured.

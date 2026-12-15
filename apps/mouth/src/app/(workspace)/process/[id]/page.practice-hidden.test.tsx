@@ -265,4 +265,30 @@ describe("the hidden-from-client notice on the page", () => {
       client_visible: true,
     });
   });
+
+  it("keeps the notice when the saved answer still says hidden", async () => {
+    await draw({ client_visible: false, internal_notes: NOTE });
+    mocks.updatePractice.mockResolvedValue(practice({ client_visible: false }));
+    const button = await screen.findByRole("button", {
+      name: "Show it to the client",
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.updatePractice).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByTestId("practice-hidden-notice")).toBeVisible();
+  });
+
+  it("offers no button to a reader who cannot edit the practice", async () => {
+    await draw({
+      client_visible: false,
+      internal_notes: NOTE,
+      can_edit_process: false,
+    });
+    expect(
+      await screen.findByTestId("practice-hidden-notice"),
+    ).toHaveTextContent(NOTE);
+    expect(
+      screen.queryByRole("button", { name: "Show it to the client" }),
+    ).toBeNull();
+  });
 });

@@ -1122,3 +1122,12 @@ def test_the_names_of_other_cards_stay(fx):
 def test_the_alias_script_does_not_put_the_spouse_names_back():
     source = (ROOT / "apps/backend-rag/scripts/add_visa_aliases.py").read_text(encoding="utf-8")
     assert '"E32A"' not in source
+
+
+def test_the_docstring_says_two_lines_outside_the_block_are_taken_off(fx):
+    # F4: the text of the fixer said the rest was kept as it is; WRONG_LINES takes two whole lines off.
+    doc = " ".join((fx.__doc__ or "").split())
+    assert "Two whole lines OUTSIDE the block are taken off (``WRONG_LINES``)" in doc
+    assert "on E32A the line of the spouse visa names" in doc
+    assert "on E32B the line of the company of US$2,500,000" in doc
+    assert sorted(fx.WRONG_LINES) == ["E32A", "E32B"]
