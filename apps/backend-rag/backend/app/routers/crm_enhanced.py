@@ -336,39 +336,27 @@ async def _auto_ocr_visa(
                         extra={"raw_expiry_len": len(str(extracted.get("expiry_date")))},
                     )
 
-            sync_parts: list[str] = []
-            sync_params: list[Any] = []
-            sync_idx = 1
-
-            if expiry_date_parsed:
-                sync_parts.append(f"visa_expiry_date = ${sync_idx}")
-                sync_params.append(expiry_date_parsed)
-                sync_idx += 1
-
-            # The type only with the expiry printed beside it: alone it would sit on the card
-            # next to the expiry of another permit.
-            if visa_type and expiry_date_parsed:
-                sync_parts.append(f"current_visa_type = ${sync_idx}")
-                sync_params.append(visa_type[:50])
-                sync_idx += 1
-
             client_updated = False
             passport_key = _passport_key(extracted.get("passport_number"))
-            if sync_parts and passport_key:
-                # The client's visa fields describe the client's OWN permit: the
-                # passport number printed on it must be the one on the card, and a
-                # document of a family member (`family_member_id` set) keeps its
-                # OCR on the document only. Both guards sit in the same statement,
-                # so they hold whichever caller ran the OCR. No doc_id (NULL)
-                # matches no document.
-                sync_params.extend([passport_key, client_id, doc_id])
+            if expiry_date_parsed and passport_key:
+                # The client's visa fields describe the client's OWN permit in force: the
+                # passport number printed on it must be the one on the card, a document of a
+                # family member (`family_member_id` set) keeps its OCR on the document only, and
+                # an older permit never takes the place of a later expiry. The guards sit in the
+                # same statement, so they hold whichever caller ran the OCR. No doc_id (NULL)
+                # matches no document. The type goes only with the expiry printed beside it.
                 result = await conn.execute(
-                    f"UPDATE clients SET {', '.join(sync_parts)}, updated_at = NOW() "
-                    "WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') "
-                    f"= ${sync_idx} AND id = ${sync_idx + 1} AND NOT EXISTS ("
-                    f"SELECT 1 FROM documents WHERE id = ${sync_idx + 2} "
+                    "UPDATE clients SET visa_expiry_date = $1, "
+                    "current_visa_type = COALESCE($2, current_visa_type), updated_at = NOW() "
+                    "WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3 "
+                    "AND id = $4 AND (visa_expiry_date IS NULL OR visa_expiry_date <= $1) "
+                    "AND NOT EXISTS (SELECT 1 FROM documents WHERE id = $5 "
                     "AND family_member_id IS NOT NULL)",
-                    *sync_params,
+                    expiry_date_parsed,
+                    visa_type[:50] if visa_type else None,
+                    passport_key,
+                    client_id,
+                    doc_id,
                 )
                 client_updated = result != "UPDATE 0"
             logger.info(

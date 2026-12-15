@@ -382,7 +382,7 @@ def test_one_misreading_anywhere_never_gives_a_wrong_value(page):
         out = parse_visa("\n".join(rows))
         seen += out is not None
         for field, allowed in _TRUE.items() if out else ():
-            assert out[field] is None or out[field] in allowed, (field, out[field], rows)
+            assert not out[field] or out[field] in allowed, (field, out[field], rows)
     assert seen > 100
 
 
@@ -447,3 +447,22 @@ def test_accented_letters_glued_to_a_number_are_dropped_but_never_digits():
     assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027\u015a\u017a")) == parse_visa(ITAS)
     for tail in ("\uff11", "\u0661", "\u00b2", "\u00b2\u015a", "7", "A", "\u0410"):
         assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027" + tail)) is None
+
+
+def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
+    page = {**parse_visa(ITAS), "visa_type": None}
+    for one, other, expected in (
+        ("ITAS", None, "ITAS"),
+        ("ITAS", "E28A", "ITAS"),  # the index printed on the page, when no title was read
+        ("ITAS", "ITAS", "ITAS"),
+        ("ITAS", "ITAP", None),
+        ("E28A", "E28A", "E28A"),
+        ("E28A", "E23A", None),
+        ("E28A", None, None),
+        ("ITAS", "", None),  # one reading saw two titles
+        ("E28A", "", None),
+        ("", "", None),
+    ):
+        for a, b in ((one, other), (other, one)):
+            both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
+            assert both == {**page, "visa_type": expected}

@@ -1257,6 +1257,82 @@ async def test_a_coarse_scan_in_a_pdf_is_unreadable(monkeypatch):
     assert (await pro_ocr._pdf_first_page_png(coarse)).startswith(b"\x89PNG")
 
 
+def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None):
+    """A scanned permit: cut into strips, on a part of the page, with text on it ("hidden" as a
+    scanner adds it, "printed", or one printed space), or with a sharper or coarser layer."""
+    import pymupdf
+
+    source = pymupdf.open(stream=_permit_pdf())[0]
+    doc = pymupdf.open()
+    page = doc.new_page()
+    width, height = page.rect.width, page.rect.height
+    for n in range(strips):
+        top, bottom = height * n / strips, height * (n + 1) / strips
+        clip = pymupdf.Rect(0, top, width, bottom)
+        picture = source.get_pixmap(dpi=dpi, clip=clip).tobytes("png")
+        box = pymupdf.Rect(0, top * size, width * size, bottom * size)
+        page.insert_image(box, stream=picture)
+    if over:
+        page.insert_image(page.rect, stream=source.get_pixmap(dpi=over).tobytes("png"))
+    if text == "space":
+        page.insert_text((290, 830), " ", fontsize=9)
+    elif text:
+        for x, y, row in _PERMIT:
+            page.insert_text((x, y), row, fontsize=9, render_mode=3 if text == "hidden" else 0)
+    return doc.tobytes(deflate=True)
+
+
+@pytest.mark.parametrize(
+    ("scan", "refused"),
+    [
+        ({"dpi": 90}, True),
+        ({"dpi": 90, "strips": 4}, True),
+        ({"dpi": 90, "size": 0.6}, True),  # the same pixels on a third of the page
+        ({"dpi": 90, "text": "hidden"}, True),
+        ({"dpi": 90, "text": "space"}, True),
+        ({"dpi": 90, "text": "space", "size": 0.6}, True),
+        ({"dpi": 90, "text": "printed"}, True),
+        ({"dpi": 75, "over": 90}, True),
+        ({"dpi": 150}, False),
+        ({"dpi": 120, "strips": 4}, False),
+        ({"dpi": 150, "size": 0.6}, False),
+        ({"dpi": 150, "text": "hidden"}, False),
+        ({"dpi": 75, "over": 300}, False),  # a coarse background under a sharp layer of text
+        ({"dpi": 300, "over": 75}, False),
+        ({"dpi": 90, "size": 0.6, "text": "printed"}, False),  # a logo beside printed text
+        ({"dpi": 90, "size": 0.2}, False),
+    ],
+)
+async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan, refused):
+    assert (await pro_ocr._pdf_child(_scan_pdf(**scan), "fine") is None) is refused
+
+
+@pytest.mark.parametrize(("text", "rows"), [("printed", len(_PERMIT)), ("hidden", 0), ("space", 0)])
+async def test_only_printed_text_is_the_text_of_a_page(text, rows):
+    assert len(json.loads(await pro_ocr._pdf_child(_scan_pdf(150, text=text), "lines"))) == rows
+
+
+async def test_a_picture_that_fits_the_page_is_measured_by_its_own_pixels():
+    import pymupdf
+
+    for side, refused in ((1200, False), (1199, True)):
+        doc = pymupdf.open()
+        page = doc.new_page(width=595, height=842)
+        page.insert_image(page.rect, stream=_photo(900, side))
+        assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+
+
+@pytest.mark.parametrize("side", [75, 100, 150, 1000])
+async def test_a_logo_does_not_hide_a_coarse_scan(side):
+    import pymupdf
+
+    for size, logo in ((1.0, (0, 0, 90, 90)), (0.6, (0, 790, 50, 840))):  # on it, or far below
+        for dpi, refused in ((90, True), (150, False)):
+            doc = pymupdf.open(stream=_scan_pdf(dpi, size=size))
+            doc[0].insert_image(pymupdf.Rect(logo), stream=_photo(side, side))
+            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+
+
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     """A real permit prints "Passport Number" over "Nomor Paspor", half a line apart, with the
     value between the two: taken word by word they read "Nomor Passport Paspor Number"."""

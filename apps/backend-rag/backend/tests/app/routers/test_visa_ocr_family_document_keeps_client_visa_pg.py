@@ -181,3 +181,22 @@ async def test_a_client_without_a_passport_number_is_never_matched(
     for passport in ("X1234567", "", None):
         assert (await _run_ocr(pool, _OWN_DOC, passport))["client_updated"] is False
     assert await _client_visa(pool) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("on_card", "changed"),
+    [(None, True), ("2027-12-30", True), ("2027-12-31", True), ("2028-01-01", False)],
+)
+async def test_an_older_permit_never_takes_the_place_of_a_later_expiry(
+    pool: asyncpg.Pool, on_card: str | None, changed: bool
+) -> None:
+    on_card = on_card and date.fromisoformat(on_card)
+    await pool.execute("UPDATE clients SET visa_expiry_date = $1", on_card)
+    result = await _run_ocr(pool, _OWN_DOC)
+
+    assert result["success"] is True and result["client_updated"] is changed
+    visa_type, expiry, _ = await _client_visa(pool)
+    assert (visa_type, expiry) == (("ITK", date(2027, 12, 31)) if changed else ("E33G", on_card))
+    doc = await pool.fetchrow("SELECT expiry_date FROM documents WHERE id = $1", _OWN_DOC)
+    assert doc["expiry_date"] == date(2027, 12, 31)
