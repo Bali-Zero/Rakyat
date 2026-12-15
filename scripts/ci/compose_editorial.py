@@ -5,7 +5,9 @@ Reads HEADS from the environment (never from the command line or an expression):
 `<pr>:<12 hex>` separated by one space. Every item is validated before any use; each PR head is fetched from
 `refs/pull/<pr>/head` and must start with the given hex; every path its diff touches must be under the removal
 list (the one in the backend shard's step of tests.yml) or be that list's prime-zones file; the heads are merged
-in the given order. On a refusal it prints one line `EDITORIAL-COMPOSE refused pr=<n> reason=<why>` and exits 1.
+in the given order, and what each merge really changed is judged by the same rule, because a rename on main can
+carry a PR's edit elsewhere. Every listed path must still be there: the blind jobs remove them all by name.
+On a refusal it prints one line `EDITORIAL-COMPOSE refused pr=<n> reason=<why>` and exits 1.
 """
 from __future__ import annotations
 
@@ -50,6 +52,20 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
 
 
+def editorial_only(old: str, new: str, listed: list[str]) -> int | None:
+    """How many files differ between two commits, or None when one of them is not editorial content: outside the
+    list, a link, a submodule or an executable file (any new mode but a plain file or a deletion), or a .git*
+    file, which could change how the next head merges. A diff that cannot be read is None too."""
+    diff = git("diff", "--no-renames", "--raw", "-z", old, new)
+    if diff.returncode:
+        return None
+    fields = diff.stdout.split("\0")[:-1]
+    modes, paths = {f.split()[1] for f in fields[::2]}, fields[1::2]
+    if modes - {"100644", "000000"} or not all(allowed(p, listed) and "/.git" not in p for p in paths):
+        return None
+    return len(paths)
+
+
 def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
     if not HEADS.fullmatch(heads):
         number = re.match(r"[0-9]{1,7}(?=[: ]|$)", heads)
@@ -68,16 +84,14 @@ def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
         base = git("merge-base", "HEAD", head).stdout.strip()
         if not base:
             raise Refused(pr, "bad-head")
-        diff = git("diff", "--no-renames", "--raw", "-z", f"{base}..{head}")
-        fields = diff.stdout.split("\0")[:-1]
-        modes, paths = {f.split()[1] for f in fields[::2]}, fields[1::2]
-        # A diff that could not be read, or is empty, proves nothing; a link, a submodule or an executable
-        # file (any new mode but a plain file or a deletion) is not editorial content.
-        if diff.returncode or not paths or modes - {"100644", "000000"} or not all(allowed(p, listed) for p in paths):
+        if not editorial_only(base, head, listed):  # an empty diff proves nothing
             raise Refused(pr, "path")
+        before = git("rev-parse", "HEAD").stdout.strip()
         if git(*IDENT, "merge", "--no-ff", "-q", "-m", f"verdict: PR {pr}", head).returncode:
             git("merge", "--abort")
             raise Refused(pr, "conflict")
+        if editorial_only(before, "HEAD", listed) is None or git("ls-tree", "HEAD", "--", *listed).stdout.count("\n") != len(listed):
+            raise Refused(pr, "path")
     print(f"EDITORIAL-COMPOSE ok merged={len(items)}")
     return 0
 

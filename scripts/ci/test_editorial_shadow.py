@@ -564,6 +564,15 @@ def test_the_required_names_are_unchanged_and_a_verdict_has_its_shards():
     unit = next(s["run"] for s in front["steps"] if "--shard=" in str(s.get("run")))
     for text, job in ((unit, front), (str(step(e2e, "Run E2E tests")["env"]["E2E_SHARD"]), e2e)):
         assert re.findall(r"--shard=\{0\}/(\d+)', matrix\.shard", text) == [str(len(legs(job, True)))]
+    # What a frontend leg runs: coverage on the pull request leg, the plain run on every verdict leg, and the
+    # checks that are not sharded once, on the pull request leg and on the first verdict leg.
+    once = "matrix.app == 'mouth' && (!matrix.shard || matrix.shard == 1) && steps.decide.outputs.run == 'true'"
+    conditions = {s["name"]: s.get("if") for s in front["steps"] if "name" in s}
+    for name in ("Check GARUDA generated contract", "Verify AI Search & SSOT guardrails", "Typecheck mouth contract consumers"):
+        assert conditions[name] == once
+    assert conditions["Run tests (with coverage)"] == "matrix.coverage && steps.decide.outputs.run == 'true'"
+    assert conditions["Run tests (no coverage gate)"] == "${{ !matrix.coverage && steps.decide.outputs.run == 'true' }}"
+    assert step(front, "Decide whether to run")["run"].startswith('echo "run=true"')
     # The spec selection stays whole: only an extra argument that is empty outside a verdict.
     run = step(e2e, "Run E2E tests")
     assert '--grep "page Page|@offline"' in run["run"] and "E2E_SHARD" in run["env"]
@@ -708,6 +717,9 @@ def test_the_secrets_scan_of_a_verdict_reads_files_with_unusual_names(tmp_path):
 # ---- scripts/ci/compose_editorial.py on synthetic repositories ----
 LIST = compose_editorial.removal_list(WORKFLOWS / "tests.yml")
 OTHER = ARTICLE.replace("guide", "other")
+LONG = ARTICLE.replace("guide", "long")
+# One file for each listed path: a file itself, or something inside a directory.
+LISTED_FILES = {p if "." in Path(p).name else f"{p}/keep.txt": "x\n" for p in LIST}
 
 
 @pytest.fixture
@@ -719,7 +731,8 @@ def prs(tmp_path, monkeypatch):
     work.mkdir()
     git(work, "init", "-q", "-b", "main")
     git(work, "remote", "add", "origin", str(origin))
-    base = commit(work, {"service.py": "one\n", ARTICLE: "a\nb\nc\n", OTHER: "x\n"})
+    lines = "".join(f"line {i} of an article long enough for a rename to be seen\n" for i in range(20))
+    base = commit(work, {"service.py": "one\n", **LISTED_FILES, ARTICLE: "a\nb\nc\n", OTHER: "x\n", LONG: lines})
     monkeypatch.chdir(work)
 
     def make(number, files):
@@ -805,6 +818,36 @@ def test_compose_a_link_or_an_executable_file_is_refused(prs, kind):
     assert refusal(f"5:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=5 reason=path"
 
 
+def test_compose_judges_what_the_merge_changed_not_only_what_the_pr_changed(prs):
+    text = (prs.work / LONG).read_text()
+    item = prs(6, {LONG: text + "one more line\n"})
+    moved = "apps/mouth/archived/long.mdx"
+    (prs.work / moved).parent.mkdir(parents=True)
+    git(prs.work, "mv", LONG, moved)
+    git(prs.work, "-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-qm", "main moves the article away")
+    assert refusal(item) == "EDITORIAL-COMPOSE refused pr=6 reason=path"
+
+
+def test_compose_a_head_cannot_change_how_the_next_one_merges(prs):
+    attributes = str(Path(ARTICLE).parent / ".gitattributes")
+    first = prs(1, {attributes: "*.mdx merge=union\n", ARTICLE: "a\nONE\nc\n"})
+    second = prs(2, {ARTICLE: "a\nTWO\nc\n"})
+    assert refusal(f"{first} {second}") == "EDITORIAL-COMPOSE refused pr=1 reason=path"
+    plain = prs(3, {ARTICLE: "a\nONE\nc\n"})
+    assert refusal(f"{plain} {second}") == "EDITORIAL-COMPOSE refused pr=2 reason=conflict"
+
+
+def test_compose_a_listed_path_that_disappears_is_refused(prs):
+    gone = next(p for p in LISTED_FILES if p.endswith("/keep.txt") and "articles" not in p)
+    assert refusal(prs(1, {gone: None})) == "EDITORIAL-COMPOSE refused pr=1 reason=path"
+
+
+def test_compose_a_pr_whose_change_is_already_on_main_is_not_refused(prs, capsys):
+    item = prs(1, {OTHER: "y\n"})
+    commit(prs.work, {OTHER: "y\n", "service.py": "three\n"})
+    assert compose_editorial.compose(item, LIST) == 0
+
+
 def test_compose_a_diff_that_fails_or_is_empty_is_refused(prs, monkeypatch):
     real = compose_editorial.git
     item = prs(8, {"service.py": "two\n"})
@@ -814,6 +857,13 @@ def test_compose_a_diff_that_fails_or_is_empty_is_refused(prs, monkeypatch):
             lambda *a: subprocess.CompletedProcess(a, 128, "", "fatal") if a[0] == "diff" else real(*a),
         )
         assert refusal(item) == "EDITORIAL-COMPOSE refused pr=8 reason=path"
+    good = prs(10, {OTHER: "z\n"})
+    with monkeypatch.context() as m:  # the diff of the result cannot be read
+        m.setattr(
+            compose_editorial, "git",
+            lambda *a: subprocess.CompletedProcess(a, 128, "", "fatal") if a[0] == "diff" and a[-1] == "HEAD" else real(*a),
+        )
+        assert refusal(good) == "EDITORIAL-COMPOSE refused pr=10 reason=path"
     sha = git(prs.work, "rev-parse", "main")
     git(prs.work, "push", "-q", "origin", "main:refs/pull/9/head")
     assert refusal(f"9:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=9 reason=path"
