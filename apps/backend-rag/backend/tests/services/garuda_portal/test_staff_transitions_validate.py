@@ -18,9 +18,13 @@ helper it calls -- sees the real assertion, not a false RH005.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi import HTTPException
 
+from backend.services.garuda_portal import staff_transitions
 from backend.services.garuda_portal.staff_transitions import validate_transition_body
 
 _VALID_REASON = "garuda_voa.practice.missing_document"
@@ -157,3 +161,74 @@ class TestArtifactDigestIsLowercaseHex:
             "PR-11", {"artifact_id": "valid_artifact-id00001", "artifact_digest": digest}
         )
         assert fields["artifact_digest"] == digest
+
+
+_VALID_ACTION = "garuda_voa.action.upload_document"
+_BAD_REASONS = [
+    "garuda_voa.practice.",
+    "garuda_voa.practice.Bad-Key",
+    "garuda_voa.practice.missing docs",
+    "garuda_voa.practice.missing_document\n",
+    "garuda_voa.action.upload_document",
+    "other.practice.missing_document",
+]
+_BAD_ACTIONS = [
+    "garuda_voa.action.",
+    "garuda_voa.action.Upload Now",
+    "garuda_voa.action.upload-now",
+    "garuda_voa.practice.upload_document",
+]
+
+
+class TestReasonAndActionKeysMatchTheDbCheck:
+    """`customer_reason_key` / `required_action_key` are anchored closed
+    vocabularies in the DB CHECK (287); a prefix-only check let a value the
+    CHECK rejects reach the UPDATE (HTTP 500 instead of 422)."""
+
+    @pytest.mark.parametrize("reason", _BAD_REASONS)
+    def test_block_rejects_a_bad_reason_key(self, reason: str) -> None:
+        with pytest.raises(HTTPException) as exc_info:
+            validate_transition_body(
+                "PR-03", {"customer_reason_key": reason, "required_action_key": _VALID_ACTION}
+            )
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "INVALID_REQUEST"
+
+    @pytest.mark.parametrize("action", _BAD_ACTIONS)
+    def test_block_rejects_a_bad_action_key(self, action: str) -> None:
+        with pytest.raises(HTTPException) as exc_info:
+            validate_transition_body(
+                "PR-03", {"customer_reason_key": _VALID_REASON, "required_action_key": action}
+            )
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "INVALID_REQUEST"
+
+    @pytest.mark.parametrize("reason", _BAD_REASONS)
+    def test_reject_rejects_a_bad_reason_key(self, reason: str) -> None:
+        with pytest.raises(HTTPException) as exc_info:
+            validate_transition_body(
+                "PR-07", {"evidence_id": "valid_evidence-id0001", "customer_reason_key": reason}
+            )
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "INVALID_REQUEST"
+
+    def test_valid_keys_are_accepted(self) -> None:
+        block = validate_transition_body(
+            "PR-03", {"customer_reason_key": _VALID_REASON, "required_action_key": _VALID_ACTION}
+        )
+        assert block["customer_reason_key"] == _VALID_REASON
+        assert block["required_action_key"] == _VALID_ACTION
+        reject = validate_transition_body(
+            "PR-07", {"evidence_id": "valid_evidence-id0001", "customer_reason_key": _VALID_REASON}
+        )
+        assert reject["customer_reason_key"] == _VALID_REASON
+
+    def test_python_patterns_equal_the_migration_check_patterns(self) -> None:
+        migrations = Path(__file__).resolve().parents[3] / "db" / "migrations_v2"
+        sql = (migrations / "287_garuda_practices.sql").read_text(encoding="utf-8")
+        reason_sql = re.search(r"customer_reason_key ~ '(\^[^']+\$)'", sql)
+        action_sql = re.search(r"required_action_key ~ '(\^[^']+\$)'", sql)
+        assert reason_sql is not None
+        assert action_sql is not None
+        assert reason_sql.group(1) == "^" + staff_transitions._REASON_PATTERN.pattern + "$"
+        assert action_sql.group(1) == "^" + staff_transitions._ACTION_PATTERN.pattern + "$"
