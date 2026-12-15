@@ -1,0 +1,151 @@
+name: Editorial verdict
+
+# On demand: the judge jobs of tests.yml (the ones an editorial PR can change the result of) plus the perimeter and
+# secrets checks, run ONCE on main plus the heads of up to 12 editorial PRs. `heads` is empty (main alone) or
+# `<pr>:<12 hex>` items separated by one space. Every job composes the same tree with scripts/ci/compose_editorial.py;
+# a refusal prints `EDITORIAL-COMPOSE refused pr=<n> reason=<bad-head|path|conflict>`. No secrets are passed, no cache is
+# saved, nothing is published. The last job is green only if every judge succeeded and the jobs that did not run are
+# exactly the blind ones plus Test Summary.
+run-name: ${{ format('editorial verdict [{0}]', inputs.heads) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      heads:
+        description: "empty, or up to 12 items <pr>:<12 hex> separated by one space"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  compose:
+    name: compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Compose the editorial verdict tree
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
+
+  verdict:
+    needs: compose
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/tests.yml
+    with:
+      verdict: true
+      heads: ${{ inputs.heads }}
+
+  perimeter:
+    name: perimeter
+    needs: compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Compose the editorial verdict tree
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
+
+      - name: Check the perimeter against the tree
+        run: python3 scripts/ci/perimeter_check.py
+
+  secrets-scan:
+    name: secrets-scan
+    needs: compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Compose the editorial verdict tree
+        env:
+          HEADS: ${{ inputs.heads }}
+        run: python3 -I scripts/ci/compose_editorial.py
+
+      - name: Install detect-secrets
+        run: python3 -m pip install detect-secrets==1.5.0
+
+      - name: Scan the files the PRs changed
+        run: |
+          set -euo pipefail
+          git diff --no-renames --name-only --diff-filter=d "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/changed.txt"
+          if [ -s "$RUNNER_TEMP/changed.txt" ]; then
+            mapfile -t FILES < "$RUNNER_TEMP/changed.txt"
+            detect-secrets scan --baseline .secrets.baseline "${FILES[@]}"
+          fi
+          python3 scripts/detect_secrets_check_unaudited.py
+
+  result:
+    name: result
+    needs: [compose, verdict, perimeter, secrets-scan]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Every judge succeeded and only the blind jobs were skipped
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS_FILE: ${{ runner.temp }}/jobs.jsonl
+          NEEDS_RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | {name, conclusion}' > "$JOBS_FILE"
+          python3 -I - <<'PY'
+          import json, os, sys
+          PREFIX = "verdict / "
+          BLIND = ("Backend Static (Python)", "Backend Shard ", "Backend Tests (Python)", "npm audit (advisory)",
+                   "Shared Core Package Tests", "Test Summary")
+          JUDGES = {"Frontend Tests (Next.js)": 4, "E2E Tests (Playwright)": 2, "Visa Oracle fullstack smoke": 1,
+                    "Repo-wide scanners": 1}
+          bad = [f"needs: {r}" for r in os.environ["NEEDS_RESULTS"].split() if r != "success"]
+          if len(os.environ["NEEDS_RESULTS"].split()) != 4:
+              bad.append("needs: a result is missing")
+          seen = {}
+          for line in open(os.environ["JOBS_FILE"]):
+              if not line.strip():
+                  continue
+              row = json.loads(line)
+              if not row["name"].startswith(PREFIX):
+                  continue
+              name, done = row["name"][len(PREFIX):], row["conclusion"]
+              judge = next((j for j in JUDGES if name.startswith(j)), None)
+              if judge:
+                  seen[judge] = seen.get(judge, 0) + (done == "success")
+                  if done != "success":
+                      bad.append(f"judge {name}: {done}")
+              elif name.startswith(BLIND):
+                  if done != "skipped":
+                      bad.append(f"blind job {name}: {done}")
+              else:
+                  bad.append(f"unexpected job {name}: {done}")
+          bad += [f"judge {j}: {seen.get(j, 0)} of {n} succeeded" for j, n in JUDGES.items() if seen.get(j, 0) != n]
+          print("\n".join(bad) or "every judge succeeded; only the blind jobs were skipped")
+          sys.exit(1 if bad else 0)
+          PY

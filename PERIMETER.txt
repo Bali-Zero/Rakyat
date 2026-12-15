@@ -64,6 +64,9 @@ scripts/ci/shard_tests.py
 scripts/ci/test_npm_audit_gate.py
 scripts/ci/test_shard_tests.py
 # tests.yml reports an editorial cohort alongside the full suite and verifies summary behavior.
+# editorial-verdict.yml judges main plus the heads of editorial PRs once, composing them with compose_editorial.py.
+scripts/ci/compose_editorial.py
+.github/workflows/editorial-verdict.yml
 scripts/ci/editorial_shadow.py
 scripts/ci/test_editorial_shadow.py
 # backend-static (tests.yml) runs the LLM cost-tracking check.

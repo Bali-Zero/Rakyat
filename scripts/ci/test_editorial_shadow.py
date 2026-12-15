@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+import compose_editorial
 from editorial_shadow import classify
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -335,6 +336,12 @@ def test_summary_rejects_every_unapproved_skip_and_missing_input():
 
 
 BLIND = "Remove the editorial files"
+COMPOSE_STEP = {
+    "name": "Compose the editorial verdict tree",
+    "if": "${{ inputs.verdict }}",
+    "env": {"HEADS": "${{ inputs.heads }}"},
+    "run": "python3 -I scripts/ci/compose_editorial.py",
+}
 # Jobs of tests.yml that check out the tree and that no editorial PR can change the
 # result of: each has the removal step as the step right after its checkout.
 BLIND_JOBS = {"backend-static", "backend-tests", "npm-audit", "packages-core-tests"}
@@ -363,13 +370,13 @@ def checkout_jobs(jobs):
     return {
         name: job
         for name, job in jobs.items()
-        if any(is_checkout(s) for s in job["steps"])
+        if any(is_checkout(s) for s in job.get("steps", []))
     }
 
 
 def after_checkout(job):
     """The step right after the job's checkout, or None."""
-    flags = [is_checkout(s) for s in job["steps"]]
+    flags = [is_checkout(s) for s in job.get("steps", [])]
     assert flags.count(True) == 1
     i = flags.index(True)
     return job["steps"][i + 1] if i + 1 < len(job["steps"]) else None
@@ -383,7 +390,9 @@ def editorial_removal_problems(jobs):
     want = commands(step(jobs["backend-shard"], REMOVE)["run"])
     paths = [w for line in want for w in line.split() if w.startswith("apps/")]
     assert len(paths) == 7
-    problems = []
+    problems = [
+        f"{name}: a called workflow hides its checkouts" for name, job in jobs.items() if "uses" in job
+    ]
     seen = checkout_jobs(jobs)
     for name in sorted(seen):
         job = seen[name]
@@ -392,6 +401,10 @@ def editorial_removal_problems(jobs):
         if name in READER_JOBS:
             if any(removes_editorial(s, paths) for s in job["steps"]):
                 problems.append(f"{name}: reads articles and must keep them")
+            if after_checkout(job) != COMPOSE_STEP:
+                problems.append(f"{name}: a judge needs the exact compose step right after checkout")
+            if sum("compose_editorial" in str(s.get("run", "")) for s in job["steps"]) != 1:
+                problems.append(f"{name}: the compose script must run exactly once")
         elif name in BLIND_JOBS:
             following = after_checkout(job)
             if (
@@ -473,3 +486,364 @@ def test_a_reader_job_that_removes_the_files_is_red(name):
         jobs["frontend-tests"]["steps"].insert(1, {"name": name, "run": run})
 
     assert any("frontend-tests" in p for p in mutated(edit))
+
+
+def test_a_judge_without_the_compose_step_is_red():
+    # (case, name, position, a second copy, and a job that is only `uses:`: every one is red)
+    def edit(jobs):
+        jobs["e2e-tests"]["steps"] = [
+            s for s in jobs["e2e-tests"]["steps"] if s.get("name") != COMPOSE_STEP["name"]
+        ]
+
+    assert any("e2e-tests" in p for p in mutated(edit))
+
+    def reworded(jobs):
+        for s in jobs["frontend-tests"]["steps"]:
+            if s.get("name") == COMPOSE_STEP["name"]:
+                s["env"]["HEADS"] = "${{ github.event.inputs.heads }}"
+
+    assert any("frontend-tests" in p for p in mutated(reworded))
+
+
+# ---- the verdict: what it changes in tests.yml, and what it must leave as it is ----
+OLD_IF = {
+    "backend-static": "${{ !cancelled() }}",
+    "backend-shard": "${{ !cancelled() }}",
+    "packages-core-tests": "${{ !cancelled() }}",
+    "npm-audit": "${{ !cancelled() && github.event_name != 'merge_group' }}",
+    "test-summary": "always()",
+}
+SKIPPED_IN_VERDICT = {
+    "Backend Static (Python)",
+    "Backend Shard ",
+    "Backend Tests (Python)",
+    "npm audit (advisory)",
+    "Shared Core Package Tests",
+    "Test Summary",
+}
+
+
+def pr_condition(job):
+    """The job's `if` as a pull request sees it: `inputs.verdict` is empty, so `!inputs.verdict` is true."""
+    return re.sub(r" ?&& ?!inputs\.verdict", "", str(job["if"]).replace("!inputs.verdict &&", "")).strip()
+
+
+def test_outside_a_verdict_every_blind_condition_is_what_it_was():
+    jobs = workflow("tests.yml")
+    for name, was in OLD_IF.items():
+        assert pr_condition(jobs[name]) == was, name
+        assert "!inputs.verdict" in str(jobs[name]["if"]), name
+    assert "!inputs.verdict" in str(jobs["backend-tests"]["if"])
+    assert " ".join(pr_condition(jobs["backend-tests"]).split()) == (
+        "!cancelled() && ( needs.backend-shard.result != 'skipped' || needs.backend-static.result != 'skipped' )"
+    )
+    # Judges keep their condition untouched: a verdict must run them.
+    for name in READER_JOBS:
+        assert jobs[name]["if"] == "${{ !cancelled() }}"
+    skipped = {j["name"].split("${{")[0] for j in jobs.values() if "!inputs.verdict" in str(j.get("if"))}
+    assert skipped == SKIPPED_IN_VERDICT
+
+
+def legs(job, verdict):
+    """The matrix legs (fromJSON of the verdict or the pull request branch of the expression)."""
+    raw = job["strategy"]["matrix"]
+    first, second = re.findall(r"'(\{.*?\})'", raw)
+    return json.loads(first if verdict else second)["include"]
+
+
+def test_the_required_names_are_unchanged_and_a_verdict_has_its_shards():
+    jobs = workflow("tests.yml")
+    front, e2e = jobs["frontend-tests"], jobs["e2e-tests"]
+    assert legs(front, False) == [{"app": "mouth", "coverage": True}]
+    assert [f"{front['name']} ({', '.join(str(v).lower() for v in leg.values())})" for leg in legs(front, False)] == [
+        "Frontend Tests (Next.js) (mouth, true)"
+    ]
+    (leg,) = legs(e2e, False)
+    assert e2e["name"].replace("${{ matrix.label }}", leg["label"]) == "E2E Tests (Playwright)"
+    assert jobs["test-summary"]["name"] == "Test Summary"
+    wanted = yaml.safe_load((ROOT / ".github/required-checks.yml").read_text())["contexts"]
+    for need in ("Frontend Tests (Next.js) (mouth, true)", "E2E Tests (Playwright)"):
+        assert need in [c["name"] for c in wanted]
+    assert [(l["shard"], l["coverage"]) for l in legs(front, True)] == [(i, False) for i in (1, 2, 3, 4)]
+    assert [l["shard"] for l in legs(e2e, True)] == [1, 2]
+    # The spec selection stays whole: only an extra argument that is empty outside a verdict.
+    run = step(e2e, "Run E2E tests")
+    assert '--grep "page Page|@offline"' in run["run"] and "E2E_SHARD" in run["env"]
+    # No cache is saved in a verdict: each saving step is off, and has a restore twin.
+    for job in (e2e, jobs["visa-oracle-fullstack-smoke"], front):
+        for s in job["steps"]:
+            saves = str(s.get("uses", "")).startswith(("actions/cache@", "actions/cache/save@"))
+            assert not saves or "!inputs.verdict" in str(s.get("if")), s.get("name")
+
+
+def test_every_pull_request_workflow_is_decided():
+    decided = {
+        "tests.yml": "judged: called by editorial-verdict.yml",
+        "perimeter-check.yml": "judged: perimeter_check.py",
+        "detect-secrets.yml": "judged: detect-secrets scan",
+        "actionlint.yml": "reads workflow files only",
+        "catE-sovereignty-lint.yml": "reads code and workflow files",
+        "lint-garuda-environment-values.yml": "reads environment values",
+        "lint-migration-numbers.yml": "reads migrations",
+        "merah-putih-day-contrast.yml": "reads components",
+        "security.yml": "reads code and lockfiles",
+    }
+    triggered = {
+        p.name
+        for p in WORKFLOWS.glob("*.yml")
+        if "pull_request" in (yaml.safe_load(p.read_text()).get("on") or yaml.safe_load(p.read_text()).get(True) or {})
+    }
+    assert triggered - {"editorial-verdict.yml"} == set(decided)
+    verdict = (WORKFLOWS / "editorial-verdict.yml").read_text()
+    for token in ("./.github/workflows/tests.yml", "perimeter_check.py", "detect-secrets scan"):
+        assert token in verdict
+
+
+def verdict_workflow():
+    return yaml.safe_load((WORKFLOWS / "editorial-verdict.yml").read_text())
+
+
+def test_the_verdict_workflow_is_shaped_as_specified():
+    wf = verdict_workflow()
+    assert set(wf.get("on", wf.get(True))) == {"workflow_dispatch"}
+    assert wf["permissions"] == {"contents": "read", "packages": "read"}
+    call = wf["jobs"]["verdict"]
+    assert call["uses"] == "./.github/workflows/tests.yml" and "secrets" not in call
+    assert call["with"] == {"verdict": True, "heads": "${{ inputs.heads }}"}
+    assert call["needs"] == "compose" and "concurrency" not in wf
+    last = wf["jobs"]["result"]
+    assert set(last["needs"]) == set(wf["jobs"]) - {"result"} and last["if"] == "${{ always() }}"
+    for name, job in wf["jobs"].items():
+        for s in job.get("steps", []):
+            assert "cache" not in str(s.get("uses", "")), name
+        if name != "result" and "uses" not in job:
+            compose = after_checkout(job)
+            # Here every job is a verdict job: the same step, run unconditionally.
+            assert (compose["name"], compose["run"]) == (COMPOSE_STEP["name"], COMPOSE_STEP["run"])
+            assert "if" not in compose and compose["env"] == COMPOSE_STEP["env"]
+
+
+def result_script():
+    run = verdict_workflow()["jobs"]["result"]["steps"][0]["run"]
+    return run.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+
+
+GOOD_JOBS = (
+    [(f"verdict / Frontend Tests (Next.js) (mouth, false, {i})", "success") for i in (1, 2, 3, 4)]
+    + [(f"verdict / E2E Tests (Playwright) {i}/2", "success") for i in (1, 2)]
+    + [("verdict / Visa Oracle fullstack smoke", "success"), ("verdict / Repo-wide scanners", "success")]
+    + [(f"verdict / {n}", "skipped") for n in ("Backend Static (Python)", "Backend Shard ${{ matrix.shard }}", "Backend Tests (Python)", "npm audit (advisory)", "Shared Core Package Tests", "Test Summary")]
+    + [("compose", "success"), ("result", None)]
+)
+
+
+def verdict_rc(tmp_path, jobs, needs="success success success success"):
+    path = tmp_path / "jobs.jsonl"
+    path.write_text("".join(json.dumps({"name": n, "conclusion": c}) + "\n" for n, c in jobs))
+    env = {"PATH": os.environ["PATH"], "JOBS_FILE": str(path), "NEEDS_RESULTS": needs}
+    return subprocess.run([sys.executable, "-I", "-"], input=result_script(), env=env, text=True, capture_output=True).returncode
+
+
+def test_the_last_job_is_green_only_for_every_judge_and_the_exact_skips(tmp_path):
+    assert verdict_rc(tmp_path, GOOD_JOBS) == 0
+    assert verdict_rc(tmp_path, GOOD_JOBS, "success failure success success") == 1
+    assert verdict_rc(tmp_path, GOOD_JOBS, "success success success") == 1
+    for i, (name, _) in enumerate(GOOD_JOBS):
+        if not name.startswith("verdict / "):
+            continue
+        judge = not any(b in name for b in ("Backend", "npm audit", "Shared Core", "Test Summary"))
+        for bad in ("skipped", "cancelled", "failure", None, "success"):
+            jobs = list(GOOD_JOBS)
+            jobs[i] = (name, bad)
+            changed = bad != GOOD_JOBS[i][1]
+            assert (verdict_rc(tmp_path, jobs) == 1) == changed, (name, bad)
+        gone = GOOD_JOBS[:i] + GOOD_JOBS[i + 1 :]
+        assert verdict_rc(tmp_path, gone) == (1 if judge else 0), name
+    assert verdict_rc(tmp_path, GOOD_JOBS + [("verdict / Surprise", "success")]) == 1
+    assert verdict_rc(tmp_path, GOOD_JOBS + [("verdict / Frontend Tests (Next.js) (mouth, false, 5)", "success")]) == 1
+
+
+# ---- scripts/ci/compose_editorial.py on synthetic repositories ----
+LIST = compose_editorial.removal_list(WORKFLOWS / "tests.yml")
+OTHER = ARTICLE.replace("guide", "other")
+
+
+@pytest.fixture
+def prs(tmp_path, monkeypatch):
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", str(origin))
+    git(origin, "config", "uploadpack.allowFilter", "true")
+    work = tmp_path / "work"
+    work.mkdir()
+    git(work, "init", "-q", "-b", "main")
+    git(work, "remote", "add", "origin", str(origin))
+    base = commit(work, {"service.py": "one\n", ARTICLE: "a\nb\nc\n", OTHER: "x\n"})
+    monkeypatch.chdir(work)
+
+    def make(number, files):
+        git(work, "checkout", "-q", "-b", f"pr{number}", base)
+        sha = commit(work, files)
+        git(work, "push", "-q", "origin", f"HEAD:refs/pull/{number}/head")
+        git(work, "checkout", "-q", "main")
+        return f"{number}:{sha[:12]}"
+
+    make.work = work
+    return make
+
+
+def refusal(heads):
+    with pytest.raises(compose_editorial.Refused) as caught:
+        compose_editorial.compose(heads, LIST)
+    return str(caught.value)
+
+
+def test_compose_a_single_head_and_a_pair(prs, capsys):
+    one = prs(1, {ARTICLE: "a\nb\nc\nd\n"})
+    two = prs(2, {COVER: "cover", OTHER: "y\n", "apps/mouth/src/data/prime-zones.json": "{}"})
+    assert compose_editorial.compose(one, LIST) == 0
+    assert (prs.work / ARTICLE).read_text().endswith("d\n")
+    assert compose_editorial.compose(two, LIST) == 0
+    assert (prs.work / COVER).read_text() == "cover" and (prs.work / OTHER).read_text() == "y\n"
+    assert "EDITORIAL-COMPOSE ok merged=1" in capsys.readouterr().out
+
+
+def test_compose_a_pair_in_the_given_order_and_an_empty_list(prs):
+    one = prs(1, {ARTICLE: "a\nb\nc\nd\n"})
+    two = prs(2, {COVER: "cover"})
+    assert compose_editorial.compose(f"{one} {two}", LIST) == 0
+    assert git(prs.work, "log", "--format=%s", "-2") == "verdict: PR 2\nverdict: PR 1"
+    assert compose_editorial.compose("", LIST) == 0
+
+
+def test_compose_a_conflict_is_named_and_leaves_no_half_merge(prs):
+    one = prs(1, {ARTICLE: "a\nONE\nc\n"})
+    two = prs(2, {ARTICLE: "a\nTWO\nc\n"})
+    assert refusal(f"{one} {two}") == "EDITORIAL-COMPOSE refused pr=2 reason=conflict"
+    assert git(prs.work, "status", "--porcelain") == ""
+    assert (prs.work / ARTICLE).read_text() == "a\nONE\nc\n"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"service.py": "two\n"},
+        {ARTICLE: "a\n", "service.py": "two\n"},
+        {"apps/mouth/src/content/articles-extra/x.mdx": "x"},
+        {"apps/mouth/src/data/other.json": "{}"},
+    ],
+)
+def test_compose_a_path_outside_the_list_is_refused(prs, files):
+    assert refusal(prs(7, files)) == "EDITORIAL-COMPOSE refused pr=7 reason=path"
+
+
+def test_compose_a_rename_is_judged_by_its_old_path_too(prs):
+    git(prs.work, "checkout", "-q", "-b", "mv", "main")
+    git(prs.work, "mv", "service.py", "apps/mouth/src/content/articles/moved.mdx")
+    git(prs.work, "-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-qm", "mv")
+    sha = git(prs.work, "rev-parse", "HEAD")
+    git(prs.work, "push", "-q", "origin", "HEAD:refs/pull/3/head")
+    git(prs.work, "checkout", "-q", "main")
+    assert refusal(f"3:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=3 reason=path"
+
+
+def test_compose_a_diff_that_fails_or_is_empty_is_refused(prs, monkeypatch):
+    real = compose_editorial.git
+    item = prs(8, {"service.py": "two\n"})
+    with monkeypatch.context() as m:
+        m.setattr(
+            compose_editorial, "git",
+            lambda *a: subprocess.CompletedProcess(a, 128, "", "fatal") if a[0] == "diff" else real(*a),
+        )
+        assert refusal(item) == "EDITORIAL-COMPOSE refused pr=8 reason=path"
+    sha = git(prs.work, "rev-parse", "main")
+    git(prs.work, "push", "-q", "origin", "main:refs/pull/9/head")
+    assert refusal(f"9:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=9 reason=path"
+
+
+def test_compose_a_head_that_does_not_match_is_refused(prs):
+    good = prs(4, {ARTICLE: "a\nb\nc\nd\n"})
+    assert refusal(good[:-1] + ("0" if good[-1] != "0" else "1")) == "EDITORIAL-COMPOSE refused pr=4 reason=bad-head"
+    assert refusal("99:" + good.split(":")[1]) == "EDITORIAL-COMPOSE refused pr=99 reason=bad-head"
+
+
+@pytest.mark.parametrize(
+    "heads",
+    ["12:abc", "12:ABCDEF012345", "12:abcdef01234g", "x:abcdef012345", "12:abcdef0123456", " 12:abcdef012345",
+     "12:abcdef012345 ", "12:abcdef012345  13:abcdef012345", "12:abcdef012345\n", "12:abcdef012345,13:abcdef012345",
+     "12:abcdef012345 12:abcdef012345", " ".join(f"{i}:abcdef012345" for i in range(1, 14)), "$(id):abcdef012345"],
+)
+def test_compose_a_malformed_list_is_refused_before_any_use(prs, heads):
+    out = refusal(heads)
+    assert re.fullmatch(r"EDITORIAL-COMPOSE refused pr=\d+ reason=bad-head", out), out
+
+
+def test_compose_twelve_items_are_well_formed():
+    assert compose_editorial.HEADS.fullmatch(" ".join(f"{i}:abcdef012345" for i in range(1, 13)))
+    assert not compose_editorial.HEADS.fullmatch(" ".join(f"{i}:abcdef012345" for i in range(1, 14)))
+
+
+def test_compose_script_prints_one_line_and_fails(prs):
+    out = subprocess.run(
+        [sys.executable, "-I", str(Path(compose_editorial.__file__)), ],
+        env={"PATH": os.environ["PATH"], "HEADS": "5:abcdef012345"},
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 1 and out.stdout == "EDITORIAL-COMPOSE refused pr=5 reason=bad-head\n"
+
+
+def test_the_removal_list_is_the_one_every_removal_step_repeats():
+    jobs = workflow("tests.yml")
+    for name in BLIND_JOBS:
+        (line,) = commands(step(jobs[name], BLIND)["run"])
+        assert shlex.split(line)[3:] == LIST, name
+    assert "apps/mouth/src/data/prime-zones.json" in LIST and len(LIST) == 7
+
+
+def _judge_edit(edit):
+    return lambda jobs: edit(jobs["e2e-tests"]["steps"])
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda st: st.remove(next(s for s in st if s.get("name") == COMPOSE_STEP["name"])),
+        lambda st: next(s for s in st if s.get("name") == COMPOSE_STEP["name"]).update(name="Prepare source"),
+        lambda st: next(s for s in st if s.get("name") == COMPOSE_STEP["name"]).update(
+            run="python3 -I scripts/ci/compose_editorial.py || true"
+        ),
+        lambda st: next(s for s in st if s.get("name") == COMPOSE_STEP["name"]).update(
+            env={"HEADS": "${{ github.event.inputs.heads }}"}
+        ),
+        lambda st: next(s for s in st if s.get("name") == COMPOSE_STEP["name"]).update(**{"if": "${{ always() }}"}),
+        lambda st: st.insert(
+            [is_checkout(s) for s in st].index(True) + 1, {"name": "Cache", "uses": "actions/cache@v6"}
+        ),
+        lambda st: st.append(dict(COMPOSE_STEP, name="Compose again")),
+        lambda st: st.insert(0, st.pop([is_checkout(s) for s in st].index(True))),
+    ],
+)
+def test_a_compose_step_that_is_not_exact_or_not_right_after_checkout_is_red(edit):
+    assert any("e2e-tests" in p for p in mutated(_judge_edit(edit)))
+
+
+def test_the_checkout_in_another_case_still_needs_the_compose_step():
+    def edit(jobs):
+        for s in jobs["repo-scanners"]["steps"]:
+            if is_checkout(s):
+                s["uses"] = "Actions/Checkout@v7"
+        jobs["repo-scanners"]["steps"].pop(1)
+
+    assert any("repo-scanners" in p for p in mutated(edit))
+
+
+def test_a_job_that_is_only_a_call_is_red():
+    def edit(jobs):
+        jobs["hidden"] = {"uses": "./.github/workflows/other.yml"}
+
+    assert any(p.startswith("hidden:") for p in mutated(edit))
+
+
+def test_compose_the_same_pr_twice_is_refused(prs):
+    one = prs(1, {ARTICLE: "a\nb\nc\nd\n"})
+    assert refusal(f"{one} {one}") == "EDITORIAL-COMPOSE refused pr=1 reason=bad-head"
