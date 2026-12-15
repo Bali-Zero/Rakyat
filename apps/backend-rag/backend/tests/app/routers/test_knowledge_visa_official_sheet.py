@@ -78,7 +78,7 @@ def _row(code: str, law: bool = True, **over) -> dict:
 
 
 def test_c1_serves_the_sheet_not_the_stale_legacy_text() -> None:
-    out = knowledge_visa._to_response(_row("C1")).model_dump(mode="json")
+    out = knowledge_visa._to_response(_row("C1"), project_law=True).model_dump(mode="json")
     blob = json.dumps(out, ensure_ascii=False)
     for stale in _STALE:
         assert stale not in blob
@@ -91,8 +91,9 @@ def test_c1_serves_the_sheet_not_the_stale_legacy_text() -> None:
     assert len(out["requirements"]) == 3 and "6 bulan" in out["requirements"][0]
     assert not any("PNBP" in s for s in out["process_steps"])
     assert out["process_steps"][0].startswith("Orang asing harus memiliki akun di evisa")
-    assert "negosiasi" in out["allowed_activities"][0]
-    assert out["metadata"]["sponsor_required"] == "CONDITIONAL"
+    assert out["allowed_activities"] == ["Tourism"]  # served as stored
+    assert out["metadata"]["sponsor_required"] is False  # boolean, the sheet's stated value
+    assert out["metadata"]["sponsor"] == "CONDITIONAL"
     assert out["metadata"]["initial_stay"] == "60 days"
     assert out["metadata"]["max_stay"] == "180 days"
     assert out["metadata"]["series"] == "C"  # legacy keys the sheet does not govern survive
@@ -110,7 +111,7 @@ def test_the_legacy_text_is_what_the_row_would_have_served_without_the_projectio
 
 def test_c22a_first_stay_is_180_days_not_the_legacy_60() -> None:
     row = _row("C22A", duration="60 days (extendable to 180)")
-    out = knowledge_visa._to_response(row).model_dump(mode="json")
+    out = knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
     assert out["duration"].startswith("180 days, extendable")
     assert "60 days" not in out["duration"]
     assert out["total_stay"] == "12 months"
@@ -118,9 +119,17 @@ def test_c22a_first_stay_is_180_days_not_the_legacy_60() -> None:
     assert out["metadata"]["sponsor_required"] is True
 
 
+def test_a_card_without_a_stated_sponsor_boolean_keeps_the_legacy_value() -> None:
+    card = dict(_row("C1")["law_card"])
+    card.pop("sponsor_required")
+    out = knowledge_visa._to_response(_row("C1", law_card=card), project_law=True)
+    assert out.metadata["sponsor_required"] is False  # legacy value
+    assert out.metadata["sponsor"] == "CONDITIONAL"
+
+
 def test_a_row_without_law_columns_is_served_unchanged() -> None:
     row = _row("C1", law=False)
-    out = knowledge_visa._to_response(row).model_dump(mode="json")
+    out = knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
     assert out["duration"] == row["duration"]
     assert out["restrictions"] == row["restrictions"]
     assert out["requirements"] == row["requirements"]
@@ -131,7 +140,9 @@ def test_a_row_without_law_columns_is_served_unchanged() -> None:
 @pytest.mark.parametrize("status", ["NOT_FOUND", "TO_VERIFY", None])
 def test_a_card_that_is_not_verified_does_not_project(status) -> None:
     card = {**_row("C1")["law_card"], "status": status}
-    out = knowledge_visa._to_response(_row("C1", law_card=card)).model_dump(mode="json")
+    out = knowledge_visa._to_response(_row("C1", law_card=card), project_law=True).model_dump(
+        mode="json"
+    )
     assert out["restrictions"] == _LEGACY_C1["restrictions"]
     assert out["duration"] == _LEGACY_C1["duration"]
 
@@ -141,9 +152,10 @@ def test_the_card_and_metadata_may_arrive_as_json_strings() -> None:
     row = _row(
         "C1", law_card=json.dumps(base["law_card"]), metadata=json.dumps(_LEGACY_C1["metadata"])
     )
-    out = knowledge_visa._to_response(row).model_dump(mode="json")
-    assert out["metadata"]["sponsor_required"] == "CONDITIONAL"
-    assert out["restrictions"] == knowledge_visa._to_response(base).restrictions
+    out = knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
+    assert out["metadata"]["sponsor_required"] is False
+    assert out["metadata"]["sponsor"] == "CONDITIONAL"
+    assert out["restrictions"] == knowledge_visa._to_response(base, project_law=True).restrictions
 
 
 def _app(rows: list[dict]) -> FastAPI:
@@ -151,6 +163,7 @@ def _app(rows: list[dict]) -> FastAPI:
     app.include_router(knowledge_visa.router)
     conn = AsyncMock()
     conn.fetchrow = AsyncMock(return_value=rows[0])
+    conn.fetchval = AsyncMock(return_value=None)
     conn.fetch = AsyncMock(
         side_effect=lambda q, *a: [{"category": "Tourist"}] if "DISTINCT" in q else rows
     )
@@ -183,3 +196,21 @@ async def test_by_code_by_id_and_list_all_serve_the_sheet() -> None:
     listing = await _get(app, "/api/knowledge/visa/")
     assert listing["items"][0]["restrictions"][0].startswith("Orang Asing")
     assert "Return ticket" not in json.dumps(listing)
+
+
+async def test_put_and_post_return_what_was_stored_not_the_projection(monkeypatch) -> None:
+    stored = _row("C1")
+    app = _app([stored])
+    app.dependency_overrides[knowledge_visa.get_admin_user] = lambda: {"role": "admin"}
+    monkeypatch.setattr(knowledge_visa, "invalidate_cache", AsyncMock())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        put = await c.put("/api/knowledge/visa/1", json={"duration": "x"})
+        post = await c.post(
+            "/api/knowledge/visa/", json={"code": "C1", "name": "C1", "category": "Tourist"}
+        )
+    for r in (put, post):
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["restrictions"] == _LEGACY_C1["restrictions"]
+        assert body["duration"] == _LEGACY_C1["duration"]
+        assert body["metadata"] == _LEGACY_C1["metadata"]

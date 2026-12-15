@@ -176,7 +176,7 @@ def _requirement_texts(card: dict) -> list[str]:
     return texts
 
 
-def _law_metadata(row, metadata: object) -> dict | None:
+def _law_metadata(row, card: dict, metadata: object) -> dict | None:
     """Legacy metadata with the keys the sheet governs overridden by the Law columns."""
     merged = dict(_as_dict(metadata) or {})
     initial = _row_get(row, "initial_stay_days")
@@ -192,12 +192,15 @@ def _law_metadata(row, metadata: object) -> dict | None:
         merged["max_stay"] = f"{total_months} months"
     if extendable is not None:
         merged["extendable"] = bool(extendable)
-    if sponsor == "REQUIRED":
-        merged["sponsor_required"] = True
-    elif sponsor == "NOT_REQUIRED":
-        merged["sponsor_required"] = False
-    elif sponsor == "CONDITIONAL":
-        merged["sponsor_required"] = "CONDITIONAL"
+    # `sponsor_required` is a boolean in the public contract: the sheet's own stated boolean, or
+    # the legacy value when the card lacks one. The law column goes in the additive `sponsor` key
+    # so the exceptions (CONDITIONAL) are not lost.
+    stated = (card.get("sponsor_required") or {}) if isinstance(card, dict) else {}
+    stated = stated.get("as_stated_boolean") if isinstance(stated, dict) else None
+    if isinstance(stated, bool):
+        merged["sponsor_required"] = stated
+    if sponsor:
+        merged["sponsor"] = sponsor
     entry = _row_get(row, "entry_type")
     if entry:
         merged["entry_type"] = str(entry).capitalize()
@@ -217,15 +220,13 @@ def _law_overrides(row) -> dict:
     # Legacy process_steps carry fees and lead times the sheet contradicts or does not state.
     intro = card.get("pengajuan_intro_verbatim")
     out["process_steps"] = [intro.strip()] if isinstance(intro, str) and intro.strip() else []
-    definition = card.get("definition_verbatim")
-    if isinstance(definition, str) and definition.strip():
-        out["allowed_activities"] = [definition.strip()]
-    out["metadata"] = _law_metadata(row, _row_get(row, "metadata"))
+    out["metadata"] = _law_metadata(row, card, _row_get(row, "metadata"))
     return out
 
 
-def _to_response(row) -> VisaTypeResponse:
-    """The one place a visa_types row becomes the public response (every route uses it)."""
+def _to_response(row, project_law: bool = False) -> VisaTypeResponse:
+    """The one place a visa_types row becomes a response. Read routes pass project_law=True; PUT and
+    POST return what was stored, so an admin sees what was written."""
     fields = {
         "id": row["id"],
         "code": row["code"],
@@ -254,7 +255,8 @@ def _to_response(row) -> VisaTypeResponse:
         "last_updated": row["last_updated"],
         "created_at": row["created_at"],
     }
-    fields.update(_law_overrides(row))
+    if project_law:
+        fields.update(_law_overrides(row))
     return VisaTypeResponse(**fields)
 
 
@@ -309,7 +311,7 @@ async def list_visa_types(
         cat_rows = await conn.fetch(categories_query)
         categories = [r["category"] for r in cat_rows if r["category"]]
 
-        items = [_to_response(row) for row in rows]
+        items = [_to_response(row, project_law=True) for row in rows]
 
         return VisaTypeListResponse(items=items, total=len(items), categories=categories)
 
@@ -323,7 +325,7 @@ async def get_visa_type(visa_id: int, pool=Depends(get_db_pool)) -> VisaTypeResp
         if not row:
             raise HTTPException(status_code=404, detail="Visa type not found")
 
-        return _to_response(row)
+        return _to_response(row, project_law=True)
 
 
 @router.get("/code/{code}", response_model=VisaTypeResponse)
@@ -335,7 +337,7 @@ async def get_visa_by_code(code: str, pool=Depends(get_db_pool)) -> VisaTypeResp
         if not row:
             raise HTTPException(status_code=404, detail=f"Visa type with code '{code}' not found")
 
-        return _to_response(row)
+        return _to_response(row, project_law=True)
 
 
 class VisaTypeUpdate(BaseModel):
