@@ -370,11 +370,12 @@ class PredictiveComplianceEngine:
         )
 
         # KITAS → KITAP upgrade detection:
-        # If client has had KITAS for 4+ years and matches investor/spouse pattern
-        # and rule suggests investor, flag upgrade as possible
+        # an investor KITAS close to its end is the moment to check the KITAP conditions.
         suggested_renewal: str | None = None
         if rule.rule_id == "kitas_investor_extend" and days_until_expiry < 90:
-            suggested_renewal = "Consider KITAP upgrade if client has 5+ years continuous KITAS"
+            suggested_renewal = (
+                "Consider KITAP upgrade if client has 3+ years continuous KITAS and own shares of at least Rp 15 billion"
+            )
 
         return ComplianceForecast(
             client_id=client_id,
