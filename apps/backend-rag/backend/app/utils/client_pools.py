@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from backend.app.utils.service_accounts import is_human_team_member
@@ -108,6 +109,31 @@ def can_write_client(
     owners = {(assigned_to or "").strip().lower(), (created_by or "").strip().lower()}
     owners.discard("")
     return bool(owners & caller_pool_peers(current_user))
+
+
+def redact_interaction_details(
+    interactions: Iterable[Mapping[str, Any]],
+    current_user: dict[str, Any],
+    assigned_to: str | None,
+    created_by: str | None,
+) -> list[dict[str, Any]]:
+    """Null full_content, extracted_entities and action_items outside the Q15 rule.
+
+    Everyone who can open the client keeps the interaction metadata. The three detail
+    fields stay only for the client's owner (``can_write_client``) or the row's author /
+    a pool peer of the author (``team_member in caller_pool_peers``).
+    """
+    can_read_full_client = can_write_client(current_user, assigned_to, created_by)
+    peers = caller_pool_peers(current_user)
+    redacted = []
+    for row in interactions:
+        item = dict(row)
+        if not can_read_full_client and (item["team_member"] or "").lower() not in peers:
+            item["full_content"] = None
+            item["extracted_entities"] = None
+            item["action_items"] = None
+        redacted.append(item)
+    return redacted
 
 
 def caller_in_client_pool(current_user: dict[str, Any] | None) -> bool:

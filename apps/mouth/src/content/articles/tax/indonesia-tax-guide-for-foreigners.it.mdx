@@ -60,7 +60,7 @@ faq:
     answer: "Si applicano aliquote progressive: 5% sul reddito fino a 60 milioni di IDR, 15% su 60-250 milioni di IDR, 25% su 250-500 milioni di IDR, 30% su 500 milioni - 5 miliardi di IDR e 35% oltre i 5 miliardi di IDR. I non residenti pagano una ritenuta d'acconto fissa del 20% sui redditi di fonte indonesiana."
   - question: "Gli espatriati in Indonesia pagano le tasse sul reddito estero?"
     answer: "Secondo la PMK 18/2021, il reddito di fonte estera è tassato allo 0% se non rimesso in Indonesia, a condizione che si soddisfino specifiche condizioni. Ciò crea un sistema fiscale territoriale a beneficio degli espatriati che guadagnano da clienti o datori di lavoro all'estero."
-source_sha256: "e0ec29b1720cf71df8154a94d79ba705dba978648d202a4870e5e825c224f4e4"
+source_sha256: "ba2033e133dec057de7d0443c700818f7074e81d0c4433895ed161bbecf91723"
 ---
 
 import {
@@ -399,7 +399,7 @@ Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 sett
         "Deadline: March 31 for individuals",
         "Reports all income sources",
         "Can claim deductions and credits",
-        "Filed online via DJP Online",
+        "Filed online through Coretax",
       ],
       impact:
         "Late filing = penalties. Even if you owe no additional tax, you must file.",
@@ -838,7 +838,7 @@ Presentali al soggetto pagatore indonesiano prima del pagamento per assicurare l
       documents: ["NPWP card (physical)", "SKT (registration certificate)"],
       tips: [
         "Save your NPWP number immediately",
-        "Register for DJP Online",
+        "Activate your Coretax account",
         "Update bank accounts with NPWP",
       ],
     },
@@ -891,23 +891,23 @@ Presentali al soggetto pagatore indonesiano prima del pagamento per assicurare l
       category: "documents",
     },
     {
-      id: "efin",
-      label: "Get EFIN (Electronic Filing ID)",
-      description: "Required for DJP Online access - one-time registration",
+      id: "coretax",
+      label: "Activate your Coretax account",
+      description: "With an authorization code or electronic certificate; no EFIN needed",
       required: true,
       category: "registration",
     },
     {
       id: "djp-login",
-      label: "Access DJP Online",
-      description: "Login at djponline.pajak.go.id",
+      label: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       required: true,
       category: "registration",
     },
     {
       id: "form-type",
-      label: "Select correct form",
-      description: "1770SS (&lt;60M), 1770S (employee), or 1770 (business/mixed)",
+      label: "Choose PPh Orang Pribadi, then SPT Tahunan",
+      description: "One SPT Tahunan form for every individual; attachments depend on your answers",
       required: true,
       category: "filing",
     },
@@ -935,7 +935,7 @@ Presentali al soggetto pagatore indonesiano prima del pagamento per assicurare l
     {
       id: "submit",
       label: "Submit SPT electronically",
-      description: "E-filing through DJP Online",
+      description: "Filed through Coretax (Bayar dan Lapor)",
       required: true,
       category: "filing",
     },
@@ -1020,8 +1020,8 @@ SPT scade il 31 marzo. Ritardo = sanzioni. Imposta un promemoria.
 **3. Ignorare il reddito estero**
 I residenti devono dichiarare il reddito mondiale. Conti bancari esteri, investimenti, reddito da locazione: tutto è imponibile.
 
-**4. Usare il tipo di modulo sbagliato**
-Usare 1770SS quando hai più fonti di reddito. Usa il modulo corretto per la tua situazione.
+**4. Allegati incompleti**
+Omettere un allegato richiesto dalle tue risposte nel modulo principale. Compila tutti gli allegati obbligatori.
 
 **5. Non richiedere i benefici convenzionali**
 Se vieni tassato al 20% ma il tuo paese ha una convenzione al 10%, stai pagando troppo.

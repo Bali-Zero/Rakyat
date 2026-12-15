@@ -40,7 +40,11 @@ from backend.app.deps.process_access import (
 )
 from backend.app.services.crm.audit_logger import audit_change, audit_logger
 from backend.app.services.crm.metrics import metrics_collector, track_client_creation
-from backend.app.utils.client_pools import caller_pool_peers, can_manage_client_tax_documents
+from backend.app.utils.client_pools import (
+    caller_pool_peers,
+    can_manage_client_tax_documents,
+    redact_interaction_details,
+)
 from backend.app.utils.crm_utils import (
     AvatarUrl,
     is_crm_admin,
@@ -2244,6 +2248,9 @@ async def get_client_summary(
     Access Control:
     - Admin users: Can view any client summary
     - Team members: Can only view summary of clients assigned to them
+    - Recent interactions: full_content, extracted_entities and action_items follow Q15
+      (client owner / pool group, row author / author pool peers, and CRM admins only;
+      null for everyone else)
     """
     try:
         async with db_pool.acquire() as conn:
@@ -2259,6 +2266,12 @@ async def get_client_summary(
 
             if not client_row:
                 raise HTTPException(status_code=404, detail="Client not found")
+
+            # Read separately: client_row is returned verbatim and must not gain created_by.
+            creator_row = await conn.fetchrow(
+                "SELECT created_by FROM clients WHERE id = $1",
+                client_id,
+            )
 
             owners = await process_assignees(conn, current_user)
             practice_params = [client_id]
@@ -2307,7 +2320,12 @@ async def get_client_summary(
             )
 
             practices = [dict(row) for row in practices_rows]
-            interactions = [dict(row) for row in interactions_rows]
+            interactions = redact_interaction_details(
+                interactions_rows,
+                current_user,
+                _row_str(client_row, "assigned_to"),
+                _row_str(creator_row, "created_by"),
+            )
             renewals = [dict(row) for row in renewals_rows]
 
             return {
