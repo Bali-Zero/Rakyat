@@ -11,15 +11,21 @@ const articlesDir =
   path.join(process.cwd(), "src/content/articles");
 
 const day10 =
-  /\b10th\b|tanggal 10\b|tgl 10\b|entro il 10\b|\b10°|10 del mese|le 10 du mois|avant le 10\b|\b10\/(?:20)\b|10-(?:е|го)(?![\p{L}\p{N}])|10 (?:febbraio|Februari)|February 10|\|\s*10\s*\|/iu;
+  /\b10th\b|tanggal 10\b|tgl 10\b|entro il 10\b|giorno 10\b|\b10°|10 del mese|le 10 du mois|avant le 10\b|\b10\/(?:20)\b|10-(?:е|го)(?![\p{L}\p{N}])|10 (?:febbraio|Februari)|February 10|\|\s*10\s*\|/iu;
 const incomeTaxPayment =
   /PPh|withhold|ritenut|remit|e-Billing|payment|\bpay\b|pembayaran|pagamento|menyetor|versare|verser|перечисл|уплат/iu;
+// A heading, bold label or sentence that names a payment obligation without
+// "PPh"/"payment" on the same line is still a payment claim.
+const paymentLabel =
+  /paling lambat|membayar|\bbayar\b|pagare|entro il|following month|next month|bulan berikutnya|mese successivo/iu;
 const exempt = /BPJS|LKPM|ASEAN|owner|pemilik|proprietario/iu;
 const day15 =
   /15th|tanggal 15|tgl 15|entro il 15|il 15 del|15 del mese|15°|15-(?:е|го)(?![\p{L}\p{N}])|avant le 15|15\/20|15 (?:febbraio|Februari)|February 15/iu;
 
 const wrong10 = (line: string) =>
-  day10.test(line) && incomeTaxPayment.test(line) && !exempt.test(line);
+  day10.test(line) &&
+  (incomeTaxPayment.test(line) || paymentLabel.test(line)) &&
+  !exempt.test(line);
 const right15 = (line: string) =>
   day15.test(line) && incomeTaxPayment.test(line) && !exempt.test(line);
 
@@ -47,6 +53,14 @@ describe("PMK 81 monthly income-tax payment deadline", () => {
     "| Mensuel | Paiement et dépôt PPh 21 | DJP | 10/20 du mois suivant |",
     "| Ежемесячно | Уплата и подача PPh 21 | DJP | 10-е/20-е число следующего месяца |",
     "Pay IDR 1,360,000 by February 10",
+    "**By 10th of Following Month:**",
+    "**Paling Lambat Tanggal 10 Bulan Berikutnya:**",
+    "**Deadline:** 10th of following month",
+    "**Scadenza:** 10 del mese successivo",
+    "Membayar IDR 10,250,000 tanggal 10 bulan berikutnya",
+    "Pagare IDR 1,360,000 entro il 10 febbraio",
+    "### Entro il 10 di ogni mese",
+    "Versamento al giorno 10 del mese successivo",
   ])("rejects a day-10 payment claim: %s", (sample) => {
     expect(wrong10(sample)).toBe(true);
   });
@@ -60,6 +74,12 @@ describe("PMK 81 monthly income-tax payment deadline", () => {
     "File SPT Masa PPh 21 by the 20th",
     "Payment schedule to owner (typically by the 10th)",
     "Calculate overtime 2x for 10th+ hours",
+    "File SPT Masa PPh 21 by the 20th of the following month",
+    "**Deadline:** 15th of following month",
+    "Scadenza: 15 del mese successivo",
+    "Presentazione entro il 20 di ogni mese",
+    "Pagare i contributi BPJS entro il 10 del mese successivo",
+    "Tanggal 10 bulan berikutnya untuk LKPM",
   ])("spares an unrelated or correct claim: %s", (sample) => {
     expect(wrong10(sample)).toBe(false);
   });
