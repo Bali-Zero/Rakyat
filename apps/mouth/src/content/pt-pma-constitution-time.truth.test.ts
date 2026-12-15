@@ -792,7 +792,7 @@ const guilt: Array<[string, string?]> = [
   ["PT PMA открывается за 2-3 недели."],
 ];
 
-const guiltOnMain = [
+const guiltOnMain: Array<[string, string?]> = [
   [
     "Company setup takes 2-3 weeks (Bali Zero estimate, excluding bank account and KITAS).",
   ],
