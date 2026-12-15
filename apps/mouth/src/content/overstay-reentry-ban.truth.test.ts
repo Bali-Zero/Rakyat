@@ -515,7 +515,7 @@ describe("the blacklist guide states the art. 102 rule in every language", () =>
 const crimeRow =
   /^(?:\||- \*\*)\s*[^|:]*(?:drug|narkoba|narkotika|droga|drogue|наркот|violent crimes|kejahatan dengan kekerasan|crimini violenti|crimes violents|насильствен|theft, fraud|pencurian|furto|\bvol,|кража|sexual offenses|pelanggaran seksual|reati sessuali|infractions sexuelles|сексуальные|criminal deportation|deportasi karena pidana|deportazione per motivi penali|expulsion pour motif pénal|депортация по уголовному)/iu;
 const tenYearCap =
-  /(?:max|maks|up to|fino a|jusqu|paling lama|макс|до)[^|]{0,12}\b10\s*(?:years?|yrs|tahun|anni|ans|лет)/iu;
+  /(?:max|maks|massimo|up to|fino a|jusqu|paling lama|макс|до)[^|]{0,12}\b10\s*(?:years?|yrs|tahun|anni|ans|лет)/iu;
 const cappedCrime = (line: string) =>
   crimeRow.test(line) && tenYearCap.test(line);
 
