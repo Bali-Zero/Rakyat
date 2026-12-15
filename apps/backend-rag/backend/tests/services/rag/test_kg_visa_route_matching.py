@@ -6,6 +6,7 @@ The route goes whole into the model's context, so a wrong pick tells the client 
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 
@@ -75,6 +76,15 @@ def test_an_official_code_picks_the_route_that_names_it(code, route_id, question
         ("visa E33G or E31A?", NOMAD),
         ("E33_G", NOMAD),
         ("VISTO E33 E COSTI", SECOND_HOME),  # in capitals "E" is the Italian "and"
+        ("KITAS E33 E", RETIREMENT),
+        ("KITAS E33 G BERAPA", NOMAD),
+        ("E33 F", INVESTOR),
+        ("With an E33 I can stay how long?", SECOND_HOME),
+        ("visto E33 a Bali", SECOND_HOME),
+        ("E33G for a villa owner", NOMAD),
+        ("E33 retirement visa", RETIREMENT),  # E33 alone is a family too
+        ("E33 digital nomad", NOMAD),
+        ("visto turistico C1, posso prorogare?", TOURISM),
         ("visto C7 all'aperto", EVENTS),
         ("visa C1 dalam bahasa Inggris", TOURISM),  # the language of the answer, not a level
         ("C1 visa in English please", TOURISM),
@@ -95,11 +105,27 @@ def test_the_code_wins_over_every_keyword(question, route_id):
         "C8A visa for an athlete at an event",
         "visa E33 B",
         "E33 A visa for talents",
-        "From B1 to spouse visa",
+        "VISA E33 B",
+        "My B1 visa expired, can I get a tourist visa?",
     ],
 )
 def test_a_code_with_no_route_never_gets_the_facts_of_another_visa(question):
     assert _route(question) not in VISA_ROUTES
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Posso pagare con carta?",  # "posso" holds "oss"
+        "Is it possible to pay by card?",
+        "Ada barang kiriman untuk saya?",  # "barang" holds "bar"
+        "What is the most important document?",
+        "Qual è l'importo del deposito in Indonesia?",
+        "Affitto a lungo termine, importo mensile",
+    ],
+)
+def test_a_word_inside_another_word_is_not_a_keyword(question):
+    assert _route(question) is None
 
 
 def test_a_code_with_no_route_still_leaves_the_business_route():
@@ -127,17 +153,19 @@ def test_a_code_with_no_route_still_leaves_the_business_route():
         ("Sono un musicista, quale visto?", EVENTS),
         ("Do I need a hotel booking for the tourist visa?", TOURISM),
         ("visa 10 tahun", GOLDEN),
+        ("explore business visa", PRE_INVESTMENT),  # the longest name wins over "business visa"
+        ("tourist visa as a digital nomad", NOMAD),
         ("work visa Indonesia", WORK),
         ("My IELTS is C1 and I want a work visa", WORK),
         ("golden visa 5 tahun", GOLDEN),
         ("visa kunjungan usaha", BUSINESS),
         ("digital nomad visa for a software developer", NOMAD),  # "digital" is not a business here
         ("musician visa for a concert", EVENTS),
-        (
-            "Can I open a restaurant on a tourist visa?",
-            TOURISM,
-        ),  # a tie: the client asks about a visa
+        ("Do I need a business visa to set up a PT PMA?", BUSINESS),  # a tie: the visa is asked
+        ("My B1 expired, can I get a tourist visa?", TOURISM),
         ("Can you quote PT PMA setup plus investor KITAS?", INVESTOR),
+        ("From B1 to spouse visa", FAMILY),  # one starts from a visa on arrival
+        ("Do I print the A4 documents for the tourist visa?", TOURISM),
     ],
 )
 def test_the_name_of_a_visa_picks_its_route(question, route_id):
@@ -161,6 +189,15 @@ def test_the_name_of_a_visa_picks_its_route(question, route_id):
         "Ho visto il lotto C7 in vendita",  # "I have seen"
         "Visto che ho il livello C1",  # "since"
         "Unit D2 for sale",
+        "My flat is C1, I need a visa",
+        "My unit is E31, where do I park?",
+        "Ho visto C7 in vendita",
+        "Can I get a visa with C1 English?",
+        "perpanjang sewa kos C1",
+        "extend my lease for the shop C2",
+        "perpanjang kontrak rumah D1",
+        "counter C2 immigration",
+        "section C1 of the visa application form",
         "Where can I buy vitamin D2?",
         "gate E31",
         "Flight E23 from Doha",
@@ -202,6 +239,25 @@ def test_a_question_that_names_no_visa_gets_no_visa_route(question):
         ("software company with remote work staff", "tech_company_digital"),
         ("villa for a family reunion in Ubud", "villa_rental_business"),
         ("hotel in pensione completa a Sanur", "hotel_business"),
+        ("Orang asing mau beli rumah kedua di Bali", "buy_property_foreigner"),
+        ("Visto che lavoro da remoto, apro un bar", "restaurant_foreigner"),
+        ("sewa ruko E23 untuk restoran", "restaurant_foreigner"),
+        ("import a car, model E31 BMW", "import_export_business"),
+        ("importo vino dall'Italia, serve una licenza?", "import_export_business"),
+        ("importo mobili in Indonesia", "import_export_business"),
+        # The visa one already has is not what the question is about.
+        ("Can I open a restaurant on a tourist visa?", "restaurant_foreigner"),
+        ("saya punya E33G mau buka restoran", "restaurant_foreigner"),
+        ("E33G holder wants to import coffee", "import_export_business"),
+        ("Can I buy property with an E33G visa?", "buy_property_foreigner"),
+        ("beli tanah dengan visa E33", "buy_property_foreigner"),
+        ("Apakah E33E bisa beli properti?", "buy_property_foreigner"),
+        ("Ho un E33E e vorrei una villa", "villa_rental_business"),
+        # The RPTKA is the procedure of the employer.
+        ("biaya DKPTKA", "hire_foreign_worker"),
+        ("How do I get an RPTKA to employ foreigners?", "hire_foreign_worker"),
+        ("RPTKA untuk tenaga kerja asing", "hire_foreign_worker"),
+        ("RPTKA for the staff of my restaurant", "hire_foreign_worker"),
     ],
 )
 def test_the_business_routes_keep_their_questions(question, route_id):
@@ -211,3 +267,39 @@ def test_the_business_routes_keep_their_questions(question, route_id):
 def test_every_keyword_list_and_code_points_to_a_real_route():
     assert set(KG.ROUTE_KEYWORDS) == set(KG.GOLDEN_ROUTES)
     assert set(KG.VISA_CODE_ROUTES.values()) == VISA_ROUTES
+
+
+def test_every_code_in_every_way_of_writing_it():
+    for code, route_id in KG.VISA_CODE_ROUTES.items():
+        base, letter = re.fullmatch(r"([A-Z]\d+)([A-Z]?)", code).groups()
+        ways = {code, code.lower()}
+        if letter:
+            ways |= {f"{base}-{letter}", f"{base} {letter}", f"{base} {letter}".lower()}
+        for way in ways:
+            for question in (f"visa {way}", f"KITAS {way}?", f"VISTO {way} 2026".upper()):
+                assert _route(question) == route_id, question
+
+
+BUSINESS_KEYWORDS = sorted(
+    {kw for route, kws in KG.ROUTE_KEYWORDS.items() if route not in VISA_ROUTES for kw in kws}
+)
+
+
+@pytest.mark.parametrize("keyword", BUSINESS_KEYWORDS)
+def test_the_words_of_a_visa_never_take_a_business_question(keyword):
+    route = _route(keyword)
+    assert route and route not in VISA_ROUTES
+    for question in (
+        f"{keyword} for digital nomads",
+        f"{keyword} with remote work staff",
+        f"{keyword} for a family reunion, with musicians",
+        f"{keyword} E23",
+    ):
+        assert _route(question) == route, question
+
+
+def test_a_very_long_message_does_not_block_the_server():
+    for piece in ("E33 ", "unit E33 ", "E33 E ", "E33-", "visa C1 ", "importo ", "ho visto "):
+        started = time.perf_counter()
+        _route("visa " + piece * (20_000 // len(piece)))
+        assert time.perf_counter() - started < 2, piece

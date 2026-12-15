@@ -167,12 +167,12 @@ class TestRouteCollections:
         result = orchestrator._route_collections(intent, kg_ctx)
         assert result == []
 
-    @pytest.mark.parametrize("route_id", sorted(KGEnhancedRetrieval.VISA_ROUTES))
-    def test_every_visa_route_searches_the_visa_collection(self, orchestrator, route_id):
-        kg_ctx = MagicMock(entities_found=[])
-        kg_ctx.golden_route.route_id = route_id
-        result = orchestrator._route_collections({"category": "business_simple"}, kg_ctx)
-        assert "visa_oracle" in result
+    def test_every_visa_route_searches_the_visa_collection(self, orchestrator):
+        for route_id in KGEnhancedRetrieval.VISA_ROUTES:
+            kg_ctx = MagicMock(entities_found=[])
+            kg_ctx.golden_route.route_id = route_id
+            result = orchestrator._route_collections({"category": "business_simple"}, kg_ctx)
+            assert "visa_oracle" in result, route_id
 
     @pytest.mark.parametrize(
         ("question", "searched"),
@@ -181,6 +181,8 @@ class TestRouteCollections:
             ("visa B1 perpanjangan", True),
             ("berapa lama izin tinggal saya?", True),
             ("Ho visto un ristorante in vendita", False),
+            ("Can I extend the lease of my villa?", False),
+            ("perpanjangan HGB berapa biaya?", False),
             ("cara daftar OSS", False),
         ],
     )

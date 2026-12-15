@@ -962,7 +962,6 @@ class KGEnhancedRetrieval:
             "visto di lavoro",
             "permesso di lavoro",
             "imta",
-            "rptka",
         ],
         "nib_oss": ["nib", "oss", "nomor induk berusaha", "business number", "izin usaha"],
         "restaurant_foreigner": [
@@ -1221,17 +1220,25 @@ class KGEnhancedRetrieval:
         ),
     }
     VISA_ROUTES = frozenset(VISA_CODE_ROUTES.values())
+    KITAS_ROUTES = VISA_ROUTES - {
+        "visa_tourism_c1_d1",
+        "visa_business_c2_d2",
+        "visa_pre_investment_d12",
+        "visa_performing_event_c7_c10_c11",
+    }
 
     # "E31J", "E31-J", "E33 G". Never "e 31": in Italian that is "and 31".
     _CODE = re.compile(
-        r"(?<![A-Za-z0-9])([A-Fa-f]\d{1,2})(?:[-_]?([A-Za-z])|\s([A-Z]|[bcdfghj])(?!['’]))?(?![A-Za-z0-9])"
+        r"(?<![A-Za-z0-9])([B-Eb-e]\d{1,2})(?:[-_]?([A-Za-z])|\s([A-HJa-hj])(?!['’]))?(?![A-Za-z0-9])"
     )
-    # C1 is also a level of English and D1 a block of flats: these need a word of immigration.
+    # Only these codes are visas by themselves. C1 is also a level of English and D1 a block of flats:
+    # the others need a visa word beside them.
     _CODE_ALONE = re.compile(r"E[23]\d|D12")
+    _VISA_WORD = r"(?:visas?|vist[oi]|voa|kunjungan|kitas|itas|(?:single|multiple) entry)"
+    _BETWEEN = r"\W+(?:(?:or|and|vs|e|o|dan|atau|[B-E]\d{1,2}[A-Z]?)\W+)*"
     _IMMIGRATION = re.compile(
-        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|perpanjang\w*|extend|extension|prorog\w*"
-        r"|overstay|(?:single|multiple) entry|(?:work|stay|residence) permit|izin (?:tinggal|kerja)"
-        r"|permesso di (?:lavoro|soggiorno)|rptka|imta)\b",
+        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|overstay|(?:single|multiple) entry"
+        r"|(?:work|stay|residence) permit|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
         re.IGNORECASE,
     )
     # "ho visto" is "I have seen", "visto che" is "since".
@@ -1241,18 +1248,29 @@ class KGEnhancedRetrieval:
     )
     # A gate, a flat, a car, an error: the code after one of these words is not a visa.
     _PLACE = re.compile(
-        r"\b(?:unit|apartment|appartamento|apartemen|flat|block|blok|blocco|lot|lotto|gate|seat|flight|volo|room|kamar"
-        r"|parking|parcheggio|villa|error(?: code)?|errore|bmw|kbli)\s+$",
+        r"\b(?:unit|apartment|appartamento|apartemen|flat|block|blok|blocco|lot|lotto|gate|exit|seat|flight|volo|room"
+        r"|kamar|parking|parcheggio|villa|ruko|toko|kavling|tanah|size|model|error(?: code)?|errore|bmw|kbli)"
+        r"\s+(?:is\s+|no\.?\s+)?$",
         re.IGNORECASE,
     )
     _LANGUAGE = re.compile(
         r"\b(?:english|ielts|toefl|cefr|inggris|inglese|italian[oa]?|level|livello|language|lingua)\b",
         re.IGNORECASE,
     )
-    _LANGUAGE_LEVELS = frozenset(("A1", "A2", "B1", "B2", "C1", "C2"))
-    # "important" is not "import", "importo" is an amount. A working holiday is E35, which has no route.
+    # "open a bar with an E33G", "E33G holder": the visa one already has is not what the question is about.
+    _HAS = re.compile(
+        r"\b(?:with|on|con|dengan|pakai|punya|have|has|hold(?:s|ing)?|got|ho|pemegang|titolare di)\s+"
+        r"(?:(?:an?|the|my|un|una|il|la|visa|visto|kitas|izin|valid)\s+|(?:l|un)['’])*$",
+        re.IGNORECASE,
+    )
+    _HOLDER = re.compile(
+        r"\s+(?:visa\s+|kitas\s+)?(?:holders?|can|bisa|boleh|pu[oò]|wants?|mau)\b", re.IGNORECASE
+    )
+    # "important" is not "import". "importo" is an amount, unless the goods and their way in are named.
+    # A working holiday is E35, which has no route.
     _FALSE_FRIENDS = re.compile(
-        r"\bimport(?:an\w+|[oi])\b|\bwork(?:ing)?(?: and)? holiday(?: visas?)?\b"
+        r"\bimport(?:an\w+|i)\b|['’]importo\b|\bwork(?:ing)?(?: and)? holiday(?: visas?)?\b"
+        r"|\bimporto\b(?!.{0,80}\b(?:licenz[ae]|dogana|dall?|dalla|container|merc[ei]|in indonesia)\b)"
     )
 
     @classmethod
@@ -1261,33 +1279,55 @@ class KGEnhancedRetrieval:
         return bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)) or cls._visa_codes(query))
 
     @classmethod
-    def _visa_codes(cls, query: str) -> list[str]:
-        """The official visa codes the question names, in order."""
-        in_context = bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)))
-        about_language = bool(cls._LANGUAGE.search(query))
+    def _has_it(cls, text: str, start: int, end: int) -> bool:
+        """The visa named at text[start:end] is one the person already holds."""
+        return bool(
+            cls._HAS.search(text[max(0, start - 40) : start])
+            or cls._HOLDER.match(text[end : end + 30])
+        )
+
+    @classmethod
+    def _visa_codes(cls, query: str) -> list[tuple[str, bool]]:
+        """(official visa code, the person already holds it), in the order of the question."""
+        seen = cls._SEEN.sub(" ", query)
+        capitals = query.isupper()
+        words_between = 0 if cls._LANGUAGE.search(query) else 1  # "visa with C1 English" is a level
+        shop_number = not cls._IMMIGRATION.search(seen) and bool(
+            cls._best_business(query.lower())[0]
+        )
         codes = []
         for found in cls._CODE.finditer(query):
-            base, joined, spaced = (part or "" for part in found.groups())
-            code = (base + joined).upper()
-            if not (in_context or cls._CODE_ALONE.fullmatch(base.upper())) or cls._PLACE.search(
-                query[: found.start()]
-            ):
+            before, after = (
+                query[max(0, found.start() - 40) : found.start()],
+                query[found.end() : found.end() + 40],
+            )
+            if cls._PLACE.search(before):
                 continue
-            if about_language and code in cls._LANGUAGE_LEVELS:
-                near = re.search(
-                    rf"\b(?:visas?|visto|voa|kunjungan)\s+{code}\b|\b{code}\s+(?:visas?|visto|voa)\b",
-                    query,
-                    re.IGNORECASE,
-                )
-                if not near:
+            base, joined, spaced = (part or "" for part in found.groups())
+            # "E33 e costi" is "E33 and costs", "E33 a Bali" is "E33 in Bali"; "KITAS E33 E" is E33E.
+            small_word = spaced in ("a", "e") or (spaced in ("A", "E") and capitals)
+            if small_word and re.match(r"\s+[A-Za-z]", after):
+                spaced = ""
+            base, joined, spaced = base.upper(), joined.upper(), spaced.upper()
+            code = base + joined
+            # "E33 G" is E33G and "E33 B" is E33B, which has no route; "C1 A" is C1 and a word.
+            if spaced and (base + spaced in cls.VISA_CODE_ROUTES or re.fullmatch(r"E\d\d", base)):
+                code = base + spaced
+            if cls._CODE_ALONE.fullmatch(base):
+                # "E23" in a question on a shop can be its number; E33G can not.
+                if code == base and shop_number:
                     continue
-            if spaced and not query.isupper():
-                # "E33 G" is E33G and "E33 B" is E33B, which has no route; "C1 A" is C1 and a word.
-                full = (base + spaced).upper()
-                if full in cls.VISA_CODE_ROUTES or re.fullmatch(r"E\d\d[A-Z]", full):
-                    code = full
+            else:
+                gap = rf"(?:\w+\W+){{0,{words_between}}}"
+                visa_before = rf"\b{cls._VISA_WORD}{cls._BETWEEN}{gap}$"
+                visa_after = rf"{cls._BETWEEN}{gap}{cls._VISA_WORD}\b"
+                if not (
+                    re.search(visa_before, cls._SEEN.sub(" ", before), re.IGNORECASE)
+                    or re.match(visa_after, after, re.IGNORECASE)
+                ):
+                    continue
             if code != "E28":  # a family, not a visa: E28A and E28B have different routes
-                codes.append(code)
+                codes.append((code, cls._has_it(query, found.start(), found.end())))
         return codes
 
     @staticmethod
@@ -1295,48 +1335,76 @@ class KGEnhancedRetrieval:
         return re.compile(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|nya)?(?![a-z0-9])")
 
     @classmethod
-    def _best(cls, text: str, routes: list[str], whole_words: bool) -> tuple[str, int, str]:
-        """(route, number of keywords, text without them). On a tie the longest keyword for visas, else the first route."""
-        best, best_score, rest = "", (0, 0), text
-        for route_id in routes:
-            found = [
-                kw
-                for kw in cls.ROUTE_KEYWORDS[route_id]
-                # Visa keywords and those of 4 letters or less ("oss", "bar") match whole words only.
-                if (cls._keyword_re(kw).search(text) if whole_words or len(kw) <= 4 else kw in text)
-            ]
-            for kw in found:
-                rest = cls._keyword_re(kw).sub(" ", rest)
-            score = (len(found), max(map(len, found), default=0) if whole_words else 0)
-            if found and score > best_score:
-                best, best_score = route_id, score
-        return best, best_score[0], rest
+    def _best_visa(cls, text: str) -> tuple[str, int, bool]:
+        """(visa route, number of its keywords, the person already holds it). Whole words; the longest wins a tie."""
+        best, best_score, has_it = "", (0, 0), False
+        for route_id in cls.ROUTE_KEYWORDS:
+            if route_id in cls.VISA_ROUTES:
+                found = [
+                    m
+                    for kw in cls.ROUTE_KEYWORDS[route_id]
+                    if (m := cls._keyword_re(kw).search(text))
+                ]
+                score = (len(found), max((len(m.group()) for m in found), default=0))
+                if score > best_score:
+                    best, best_score = route_id, score
+                    has_it = any(cls._has_it(text, m.start(), m.end()) for m in found)
+        return best, best_score[0], has_it
+
+    @classmethod
+    def _best_business(cls, text: str) -> tuple[str, int]:
+        """(business route, number of its keywords). The first route wins a tie."""
+        best, best_count = "", 0
+        # RPTKA and DKPTKA are also TKA matters; the "digital" of a digital nomad is not a digital business.
+        text = text.replace("ptka", "ptka tka")
+        text = re.sub(
+            r"digital nomad|nomad[ei]? digital[ei]?", " ", cls._FALSE_FRIENDS.sub(" ", text)
+        )
+        for route_id, keywords in cls.ROUTE_KEYWORDS.items():
+            if route_id not in cls.VISA_ROUTES:
+                # "posso" holds "oss" and "barang" holds "bar": the shortest keywords match whole words only.
+                count = sum(
+                    bool(cls._keyword_re(kw).search(text)) if len(kw) <= 3 else kw in text
+                    for kw in keywords
+                )
+                if count > best_count:
+                    best, best_count = route_id, count
+        return best, best_count
 
     def match_golden_route(self, query: str) -> GoldenRoute | None:
         """
         Match user query to a predefined golden route.
 
-        An official visa code wins over any keyword. A code with no route of its own
-        rules out every visa route: no route is better than the facts of another visa.
-        Otherwise the route with most keywords wins. A question that never speaks of a
-        visa keeps its business route ("a cafe for digital nomads"); when it does, the
-        visa wins a tie, and the words of the visa do not count for a business.
+        An official visa code wins over the words. A code with no route of its own rules
+        out every visa route: no route is better than the facts of another visa. Only a
+        visa on arrival (B1) leaves a KITAS asked by name: it is where one starts from.
+
+        Between a visa and a business, the route with most keywords wins and the visa wins
+        a tie. The business keeps its question when no visa is spoken of ("a cafe for
+        digital nomads") and when the visa is only the one the person already holds
+        ("open a bar with an E33G").
         """
         codes = self._visa_codes(query)
-        route_id = next((self.VISA_CODE_ROUTES[c] for c in codes if c in self.VISA_CODE_ROUTES), "")
+        text = query.lower()
+        visa, visa_count, has_it = self._best_visa(self._FALSE_FRIENDS.sub(" ", text))
+        coded = next(
+            ((self.VISA_CODE_ROUTES[c], h) for c, h in codes if c in self.VISA_CODE_ROUTES), None
+        )
+        if coded:
+            visa, visa_count, has_it = coded[0], max(visa_count, 1), coded[1]
+            # E33 alone is a family too: "E33 retirement visa" is E33E.
+            if visa == "visa_second_home" and re.search(r"retire|pension|pensiun|lansia", text):
+                visa = "visa_retirement_e33e"
+            elif visa == "visa_second_home" and re.search(r"nomad|remote work", text):
+                visa = "visa_digital_nomad_e33g"
+        elif codes and not (visa in self.KITAS_ROUTES and all(code[0] == "B" for code, _ in codes)):
+            visa = ""
 
-        if not route_id:
-            text = self._FALSE_FRIENDS.sub(" ", query.lower())
-            visa, visa_count, rest = "", 0, text
-            if not codes:
-                visa, visa_count, rest = self._best(
-                    text, [r for r in self.ROUTE_KEYWORDS if r in self.VISA_ROUTES], True
-                )
-            business, business_count, _ = self._best(
-                rest, [r for r in self.ROUTE_KEYWORDS if r not in self.VISA_ROUTES], False
-            )
-            visa_wins = visa_count >= business_count if self.names_a_visa(query) else not business
-            route_id = visa if visa and visa_wins else business
+        business, business_count = self._best_business(text)
+        about_visa = (
+            visa and self.names_a_visa(query) and not has_it and visa_count >= business_count
+        )
+        route_id = visa if about_visa or not business else business
 
         if not route_id:
             return None
