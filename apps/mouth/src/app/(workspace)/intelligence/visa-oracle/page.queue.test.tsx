@@ -74,7 +74,7 @@ describe("Visa Oracle queue", () => {
     expect(await screen.findByText(WAITING.title)).toBeInTheDocument();
     expect(screen.queryByText(PUBLISHED.title)).not.toBeInTheDocument();
     expect(
-      screen.getAllByRole("button", { name: /Approve for Vote/ }),
+      screen.getAllByRole("button", { name: /Approve & Ingest/ }),
     ).toHaveLength(1);
     expect(screen.getByText(/1 of 1 pending/)).toBeInTheDocument();
   });
