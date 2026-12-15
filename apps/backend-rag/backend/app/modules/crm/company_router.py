@@ -27,6 +27,7 @@ from backend.app.utils.crm_utils import can_create_company, is_crm_admin, verify
 from backend.services.common.background import spawn
 from backend.services.crm.company_duplicates import (
     find_nib_owner,
+    find_npwp_owner,
     find_same_name,
     same_name_message,
 )
@@ -261,6 +262,10 @@ async def create_company(
         nib_owner = await find_nib_owner(conn, data.nib)
         if nib_owner is not None:
             raise _identifier_in_use("create_company", "nib", "NIB", nib_owner)
+        # The unique key on npwp_company only catches an identical spelling; same cure.
+        npwp_owner = await find_npwp_owner(conn, data.npwp_company)
+        if npwp_owner is not None:
+            raise _identifier_in_use("create_company", "npwp_company", "NPWP", npwp_owner)
         # Same name: a warning the caller can answer, before a row exists. Staff cannot
         # delete a company from the UI, so a warning after the insert would come too late.
         if not data.confirm_duplicate_name:
@@ -559,6 +564,9 @@ async def update_company(
         nib_owner = await find_nib_owner(conn, payload.get("nib"), exclude_id=company_id)
         if nib_owner is not None:
             raise _identifier_in_use("update_company", "nib", "NIB", nib_owner)
+        npwp_owner = await find_npwp_owner(conn, payload.get("npwp_company"), exclude_id=company_id)
+        if npwp_owner is not None:
+            raise _identifier_in_use("update_company", "npwp_company", "NPWP", npwp_owner)
 
         try:
             row = await conn.fetchrow(query, *params)
