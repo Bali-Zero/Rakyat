@@ -71,6 +71,9 @@ def invoice_automation_double(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     records whether the automation was triggered at all."""
     service = MagicMock()
     service.trigger_on_sending_invoice = AsyncMock(return_value={"success": True})
+    # the router spawns run_automatic_invoice (crm_practices.py): a plain MagicMock result would
+    # make spawn() raise TypeError and the PATCH answer 500
+    service.run_automatic_invoice = AsyncMock(return_value={"success": True})
     monkeypatch.setattr(crm_practices, "InvoiceAutomationService", lambda _pool: service)
     return service
 
@@ -112,6 +115,7 @@ async def test_patch_without_a_price_is_refused_and_status_unchanged(
     assert caught.value.detail == QUOTED_PRICE_REQUIRED_DETAIL
     assert await status_of(pool, practice) == "waiting_documents"
     assert await pool.fetchval("SELECT notes FROM practices WHERE id=$1", practice) is None
+    invoice_automation_double.run_automatic_invoice.assert_not_called()
     invoice_automation_double.trigger_on_sending_invoice.assert_not_called()
 
 
@@ -264,6 +268,7 @@ async def test_a_concurrent_zero_price_write_cannot_slip_the_move_through(
         await mover
     assert (caught.value.status_code, caught.value.detail) == (422, QUOTED_PRICE_REQUIRED_DETAIL)
     assert await status_of(pool, created.id) == "waiting_documents"
+    invoice_automation_double.run_automatic_invoice.assert_not_called()
     invoice_automation_double.trigger_on_sending_invoice.assert_not_called()
 
 
@@ -288,6 +293,7 @@ async def test_a_concurrent_move_out_with_a_zero_price_cannot_be_undone_by_a_sta
         await mover
     assert (caught.value.status_code, caught.value.detail) == (422, QUOTED_PRICE_REQUIRED_DETAIL)
     assert await status_of(pool, created.id) == "waiting_documents"
+    invoice_automation_double.run_automatic_invoice.assert_not_called()
     invoice_automation_double.trigger_on_sending_invoice.assert_not_called()
 
 
@@ -348,6 +354,7 @@ async def test_a_concurrent_zero_price_beats_a_stale_service_backfill(
     assert (caught.value.status_code, caught.value.detail) == (422, QUOTED_PRICE_REQUIRED_DETAIL)
     assert await pool.fetchval("SELECT quoted_price FROM practices WHERE id=$1", practice) == 0
     assert await status_of(pool, practice) == "waiting_documents"
+    invoice_automation_double.run_automatic_invoice.assert_not_called()
     invoice_automation_double.trigger_on_sending_invoice.assert_not_called()
 
 
