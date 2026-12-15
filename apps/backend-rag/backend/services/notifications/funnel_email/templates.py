@@ -160,6 +160,30 @@ def render_clock(
 
 
 # ----------------------------------------------------------------------
+# Visa Clock double opt-in confirmation (neutral: no promotional content)
+# ----------------------------------------------------------------------
+
+
+def render_clock_confirmation(*, confirm_url: str, unsubscribe_url: str) -> RenderedEmail:
+    subject = "Please confirm your Visa Clock reminders"
+    body = (
+        "This address was entered on Bali Zero's Visa Clock page to receive "
+        "reminder e-mails about a visa expiry date. Nothing will be sent until you "
+        "confirm. If it was not you, ignore this message and nothing will be sent. "
+        "The link is valid for 7 days."
+    )
+    html = _wrap_html(
+        title=subject,
+        body=body,
+        primary_cta=("Confirm reminders", confirm_url),
+        unsubscribe_url=unsubscribe_url,
+    )
+    return RenderedEmail(
+        subject=subject, html=html, preheader="Confirm to start your Visa Clock reminders."
+    )
+
+
+# ----------------------------------------------------------------------
 # Visa Match pre-arrival (D-7 before expected_arrival_date)
 # ----------------------------------------------------------------------
 

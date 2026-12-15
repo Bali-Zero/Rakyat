@@ -11,7 +11,20 @@ import json
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 
+import pytest
+
+from backend.services.notifications.funnel_email import scheduler
 from backend.services.notifications.funnel_email.scheduler import subscribe_visa_clock
+
+
+@pytest.fixture(autouse=True)
+def _no_confirmation_mail(monkeypatch):
+    """These tests pin storage dedup only; the confirmation e-mail has its own file."""
+
+    async def _skip(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(scheduler, "_send_confirmation_once", _skip)
 
 
 class FakeConn:

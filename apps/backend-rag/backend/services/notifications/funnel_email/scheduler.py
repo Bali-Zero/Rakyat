@@ -13,12 +13,19 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from backend.app.services.internal_email import send_internal_email
+from backend.services.notifications.funnel_email.confirmation import (
+    CONFIRM_TOKEN_TTL,
+    confirmation_url,
+    issue_confirmation_token,
+)
 from backend.services.notifications.funnel_email.repository import (
+    PENDING_KEY,
     EmailSubscription,
     EmailSubscriptionRepository,
 )
 from backend.services.notifications.funnel_email.templates import (
     render_clock,
+    render_clock_confirmation,
     render_match_prearrival,
 )
 
@@ -42,11 +49,13 @@ async def subscribe_visa_clock(
     whatsapp_url: str,
     pool: Any,
 ) -> list[EmailSubscription]:
-    """Schedule all 5 Clock reminders at once (D-60/30/14/7/1).
+    """Hold all 5 Clock reminders (D-60/30/14/7/1) until the address confirms.
 
-    Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of.
-    Ones already in the past are skipped, and an opted-out email+app
-    yields no subscriptions (nothing is scheduled, so none is counted).
+    Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of, but only
+    after the owner of the address uses the signed link in the single
+    confirmation e-mail sent here (double opt-in). Ones already in the past
+    are skipped, and an opted-out email+app yields no subscriptions. A repeat
+    subscribe sends no second confirmation within the token lifetime.
     """
     repo = EmailSubscriptionRepository(pool)
     now = datetime.now(timezone.utc)
@@ -79,11 +88,35 @@ async def subscribe_visa_clock(
             app="visa_clock",
             trigger_type=trigger,
             payload=payload_common,
-            next_fire_at=fire_at,
+            next_fire_at=None,
+            pending_fire_at=fire_at,
         )
         if not sub.unsubscribed:
             out.append(sub)
+
+    anchor = next((s for s in out if PENDING_KEY in (s.payload or {})), None)
+    if anchor is not None:
+        await _send_confirmation_once(repo, anchor, now=now)
     return out
+
+
+async def _send_confirmation_once(
+    repo: EmailSubscriptionRepository, anchor: EmailSubscription, *, now: datetime
+) -> None:
+    if not await repo.claim_confirmation(anchor.id, now=now, not_before=now - CONFIRM_TOKEN_TTL):
+        return  # one already went out inside the token lifetime
+    rendered = render_clock_confirmation(
+        confirm_url=confirmation_url(issue_confirmation_token(anchor)),
+        unsubscribe_url=f"{_PUBLIC_HOST}/api/funnel_email/unsubscribe/{anchor.unsubscribe_token}",
+    )
+    sent = await send_internal_email(
+        to=anchor.email,
+        subject=rendered.subject,
+        body=rendered.html,
+        log_context=f"funnel=visa_clock trigger=confirmation sub_id={anchor.id}",
+    )
+    if not sent:
+        await repo.release_confirmation(anchor.id)
 
 
 async def subscribe_visa_match_prearrival(

@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 _TOKEN_ALPHABET = string.ascii_letters + string.digits
 
+PENDING_KEY = "pending_fire_at"
+CONFIRMATION_SENT_KEY = "confirmation_sent_at"
+
 
 def new_unsubscribe_token(length: int = 28) -> str:
     return "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(length))
@@ -54,6 +57,7 @@ class EmailSubscriptionRepository:
         trigger_type: str,
         payload: dict[str, Any],
         next_fire_at: datetime | None,
+        pending_fire_at: datetime | None = None,
     ) -> EmailSubscription:
         """Insert a subscription once per (email, app, context_hash, trigger_type).
 
@@ -67,8 +71,17 @@ class EmailSubscriptionRepository:
            recent one is returned unchanged and nothing is inserted (the
            one-click opt-out holds across new result hashes);
         3. otherwise the row is inserted and returned.
+
+        ``pending_fire_at`` holds a row back until the address confirms it
+        (double opt-in): the row is stored with ``next_fire_at`` NULL, which
+        ``fetch_due`` never returns, and the intended time rides in the
+        payload until ``confirm_pending`` moves it into ``next_fire_at``. The
+        dedup hash is taken before that marker is added.
         """
         ch = context_hash(payload)
+        if pending_fire_at is not None:
+            next_fire_at = None
+            payload = {**payload, PENDING_KEY: pending_fire_at.isoformat()}
         token = new_unsubscribe_token()
         norm_email = email.lower().strip()
         cols = """id, email, app, context_hash, trigger_type,
@@ -126,6 +139,88 @@ class EmailSubscriptionRepository:
                     )
 
         return self._row_to_sub(row)
+
+    async def get_by_id(self, subscription_id: int) -> EmailSubscription | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, email, app, context_hash, trigger_type,
+                       next_fire_at, fired_count, unsubscribed,
+                       unsubscribe_token, payload,
+                       created_at, updated_at
+                  FROM email_subscriptions
+                 WHERE id = $1
+                """,
+                subscription_id,
+            )
+        return self._row_to_sub(row) if row else None
+
+    async def claim_confirmation(
+        self, subscription_id: int, *, now: datetime, not_before: datetime
+    ) -> bool:
+        """Atomically take the right to send ONE confirmation e-mail.
+
+        True only when the row is still pending and no confirmation went out
+        since ``not_before``; concurrent callers cannot both win.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE email_subscriptions
+                   SET payload = payload || jsonb_build_object($2::text, $3::text)
+                 WHERE id = $1
+                   AND unsubscribed = FALSE
+                   AND payload ? $2
+                   AND (NOT (payload ? $4)
+                        OR (payload->>$4)::timestamptz < $5)
+                RETURNING id
+                """,
+                subscription_id,
+                CONFIRMATION_SENT_KEY,
+                now.isoformat(),
+                CONFIRMATION_SENT_KEY,
+                not_before,
+            )
+        return row is not None
+
+    async def release_confirmation(self, subscription_id: int) -> None:
+        """Give the claim back after a failed send so a retry may send again."""
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE email_subscriptions SET payload = payload - $2::text WHERE id = $1",
+                subscription_id,
+                CONFIRMATION_SENT_KEY,
+            )
+
+    async def confirm_pending(self, subscription_id: int) -> int:
+        """Release every held row of the same email+app+context as this one.
+
+        A row whose time has already passed stays held (it would fire a stale
+        reminder at once). Returns the number of rows released.
+        """
+        async with self._pool.acquire() as conn:
+            result = await conn.execute(
+                """
+                UPDATE email_subscriptions t
+                   SET next_fire_at = (t.payload->>$2)::timestamptz,
+                       payload = (t.payload - $2::text) - $3::text
+                  FROM email_subscriptions a
+                 WHERE a.id = $1
+                   AND t.email = a.email AND t.app = a.app
+                   AND t.context_hash = a.context_hash
+                   AND t.unsubscribed = FALSE
+                   AND t.next_fire_at IS NULL
+                   AND t.payload ? $2
+                   AND (t.payload->>$2)::timestamptz > NOW()
+                """,
+                subscription_id,
+                PENDING_KEY,
+                CONFIRMATION_SENT_KEY,
+            )
+        try:
+            return int(result.split()[-1])
+        except (ValueError, IndexError):
+            return 0
 
     async def fetch_due(self, limit: int = 100) -> list[EmailSubscription]:
         async with self._pool.acquire() as conn:

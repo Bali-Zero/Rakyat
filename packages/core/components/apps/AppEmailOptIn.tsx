@@ -79,8 +79,8 @@ export const AppEmailOptIn: FC<AppEmailOptInProps> = ({
           color: "var(--color-text-muted)",
         }}
       >
-        Check your inbox — first note comes soon. Unsubscribe link in every
-        email.
+        Check your inbox — we sent you a confirmation email. Reminders start
+        only after you confirm. Unsubscribe link in every email.
       </p>
     );
   }
