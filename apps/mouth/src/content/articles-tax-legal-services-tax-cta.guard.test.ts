@@ -171,6 +171,28 @@ const ARTICLES: [file: string, topic: string][] = [
     "tax-legal/indonesia-tax-holiday-application-production-date-review.mdx",
     "CITA",
   ],
+  // Five more tax-legal guides with no service link (15 Dec 2026): bank data
+  // reporting, the penalty waiver, anti-treaty-shopping, digital VAT
+  // collection and the PMK 71 dispute file. Same rule: a topic word the card
+  // itself does not contain. No test names these files, and none opens with a
+  // self-closing InfoCard.
+  [
+    "tax-legal/indonesias-2027-tax-reporting-overhaul-richer-data-wider-net-for-expat-accounts.mdx",
+    "e-wallet",
+  ],
+  [
+    "tax-legal/indonesia-opens-tax-penalty-waiver-window-up-to-100-relief-on-offer.mdx",
+    "SKP",
+  ],
+  [
+    "tax-legal/indonesias-new-anti-treaty-shopping-rules-tighten-the-grip-on-tax-benefits.mdx",
+    "PPT",
+  ],
+  [
+    "tax-legal/indonesia-spp-tdln-digital-vat-scope-collectors-payment-flow.mdx",
+    "SPP-TDLN",
+  ],
+  ["tax-legal/pmk-71-tax-dispute-document-checklist-pt-pma.mdx", "Coretax"],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;
 const LINK = "](/services/tax)";
