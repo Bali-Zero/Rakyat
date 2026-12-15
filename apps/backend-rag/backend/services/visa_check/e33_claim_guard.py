@@ -125,6 +125,9 @@ def _p(
     )
 
 
+# The site's test suite (apps/mouth/src/i18n/secondhome-backend-patterns.ts) parses
+# the literals below as text: keep each entry a plain `_p(...)` call and put verdict
+# logic in the functions after the tuple, never in the entries.
 E33_FORBIDDEN_PATTERNS: tuple[ForbiddenPattern, ...] = (
     _p(
         "e33f_superseded_income_usd1500",
@@ -277,7 +280,7 @@ _NEGATOR_RE = re.compile(
 _CONTRAST_RE = re.compile(
     r"\b(?:but|rather|instead"
     r"|ma|bensì|bensi|invece|anzi|piuttosto"
-    r"|melainkan|tetapi|namun|justru)\b",
+    r"|melainkan|tetapi|tapi|namun|justru)\b",
     re.IGNORECASE,
 )
 
@@ -305,20 +308,172 @@ _PARENTHETICAL_OPEN_RE = re.compile(r",\s*$")
 _NEGATION_WINDOW = 40
 
 
-def _is_negated(text: str, match_start: int, match_end: int) -> bool:
+#: A subordinate clause is a clause of its own: "not expensive BECAUSE it allows
+#: you to work" asserts the second half. "so"/"as" only count before a pronoun
+#: ("so it allows"): "as many agents do" is not one. "jadi" is "become" before
+#: KITAP ("tidak bisa jadi KITAP"). "quindi" is absent on purpose: "non permette
+#: quindi di lavorare" is a true denial.
+_SUBORDINATOR_RE = re.compile(
+    r"\b(?:because|while|(?:so|as)\s+(?:it|approval)|dato\s+che|in\s+quanto|mentre|perch[eé]"
+    r"|karena|sehingga|jadi(?!\s+(?:KITAP|ITAP|bank)))(?!\w)",
+    re.IGNORECASE,
+)
+
+#: The negator negates a worry, not the claim: "it does not matter if you split it".
+_IDIOM_RE = re.compile(
+    r"\bwhy\s+not\b|\b(?:if|kalau)\s+(?:not|tidak)(?=,)"
+    r"|\b(?:not|don['’]t|doesn['’]t)\s+(?:a\s+problem|matter|hesitate|forget)\b"
+    r"|\bnon\s+(?:è\s+un\s+problema|importa|esitare|c['’]è\s+(?:nessun\s+)?problema\s+(?:a|se))\b|\bnessun\s+problema\b"
+    r"|\btidak\s+(?:masalah|ada\s+masalah)\b|\bjangan\s+ragu\b",
+    re.IGNORECASE,
+)
+
+#: ONE negated modal governs a list of bare verbs: "you cannot split it AND place it".
+#: "do not" and "jangan" are absent: they would silence "do not need X and split".
+_MODAL_NEGATION_RE = re.compile(
+    r"\b(?:cannot|can['’]t|(?:may|does)\s+(?:not|never)|(?:is|are)\s+not\s+(?:allowed|possible)\s+to"
+    r"|non\s+(?:è\s+(?:possibile|consentito)|puoi|si\s+può|possono)"
+    r"|(?:tidak|belum)\s+(?:bisa|boleh|diizinkan|diperbolehkan))\b",
+    re.IGNORECASE,
+)
+
+#: Words that join list items, never ending a negation: "not automatic or guaranteed".
+_ALT = r"(?:and/or|e/o|dan/atau|or|nor|né|o|atau)(?![\w'’])"
+#: A spaced dash, but not the range in "5 - 10 years".
+_DASH = r"(?<!\d)\s[—–-]\s(?!\d)|—"
+_DASH_RE = re.compile(_DASH)
+_ALT_RE = re.compile(r"\s?" + _ALT, re.IGNORECASE)  # "never automatic — or guaranteed"
+
+#: What may separate two clauses. None starts with an unbounded `\s*` (linear time).
+_SEPARATOR_RE = re.compile(
+    rf"(?P<alt>,?\s?\b{_ALT})"
+    r"|(?P<and>,?\s?\b(?:and|ed?|dan)(?![\w'’]))"
+    r"|(?P<comma>,(?!\d))"
+    rf"|(?P<dash>{_DASH})"
+    r"|(?P<open>\()|(?P<close>\))",
+    re.IGNORECASE,
+)
+
+#: "does not, under any circumstance, allow": an aside right after the negator is skipped.
+_ASIDE_RE = re.compile(
+    r"\s*(?:(?P<comma>,)|(?P<open>\())",
+)
+_CLOSER = {"comma": re.compile(","), "open": re.compile(r"\)"), "dash": _DASH_RE}
+#: "assume, as many agents do, that approval is guaranteed": a "that" clause stays denied.
+_THAT_RE = re.compile(r"(?:,|\b(?:and|e|dan))\s*(?:that|che|bahwa)(?![\w'’])", re.IGNORECASE)
+
+#: A segment carrying one of these is a clause, not a list item. A participle counts
+#: only after another word: "not immediate, automatic, guaranteed" is a list.
+_CLAUSE_RE = re.compile(
+    r"^\s*(?:it|you)(?!\w)"
+    r"|(?<!\w)(?:is|can|allows|authori[sz]es|counts|qualifies|covers|works"
+    r"|è|e['’]|può|permette|autorizza|abilita|conta|vale|copre|va"
+    r"|adalah|bisa|memungkinkan|membolehkan|memenuhi|menjamin)(?!\w)"
+    r"|(?<=\w\s)(?:guaranteed|garantit[oaie]|dijamin|diterima|setara)(?!\w)",
+    re.IGNORECASE,
+)
+_LEAD_RE = re.compile(r"\s*(?:(?:just|only|now|ora)\s+)*", re.IGNORECASE)
+_INFINITIVE_RE = re.compile(r"\s*\w+(?:[aei]re|rl[oaie])\b", re.IGNORECASE)
+_MARKS = str.maketrans("*_", "  ")  # "**not**": markdown marks never count
+#: The last permission verb in a work match is its predicate.
+_PERMISSION_VERB_RE = re.compile(
+    r"\b(?:allows?|permits?|authoriz\w*|entitle\w*|permett\w+|consent\w+|autorizz\w+|abilit\w+"
+    r"|memungkinkan|mengizinkan|membolehkan|memperbolehkan)\b",
+    re.IGNORECASE,
+)
+_WORK_ID = "e33_permits_local_work"
+#: How far past the claim a clause is read: every scan is bounded.
+_CLAUSE_SPAN = 200
+
+
+def _covers(regex, text, at, end):
+    """True if a match of ``regex`` spans the negator at ``at``."""
+    return any(m.start() <= at < m.end() for m in regex.finditer(text, max(0, at - 16), end))
+
+
+def _opens_clause(text, sep, start, end, modal, sentence_end):
+    """True if the text after ``sep`` is a clause of its own, not a list item."""
+    first = sep.end()
+    limit = min(sentence_end, first + _CLAUSE_SPAN)
+    nxt = _SEPARATOR_RE.search(text, first, limit)
+    segment = text[first : nxt.start() if nxt else limit]
+    if _CLAUSE_RE.search(segment):
+        return True
+    if sep.lastgroup == "comma":
+        # "not USD 3,000, just USD 1,500", unless more items follow: "not USD 1,000, USD 1,500 or ..."
+        listed = nxt and nxt.lastgroup == "alt" and nxt.start() >= end
+        return (
+            not modal
+            and not listed
+            and start >= first
+            and bool(_LEAD_RE.fullmatch(text, first, start))
+        )
+    # "cannot split AND place it": one modal over bare verbs (IT: infinitives)
+    return sep.lastgroup == "and" and not (modal or _INFINITIVE_RE.match(segment))
+
+
+def _clause_ends_before(text, negator, start, end, by_verb):
+    """True if a clause of its own starts between ``negator`` and its claim.
+
+    ``text`` has its markdown marks blanked.
+    """
+    at, pos = negator.start(), negator.end()
+    if _covers(_IDIOM_RE, text, at, end):
+        return True
+    modal = _covers(_MODAL_NEGATION_RE, text, at, end)
+    limit = min(len(text), end + _CLAUSE_SPAN)
+    after = _SENTENCE_BOUNDARY_RE.search(text, end, limit)
+    sentence_end = after.start() if after else limit
+    verbs = list(_PERMISSION_VERB_RE.finditer(text, start, end)) if by_verb else []
+    target = verbs[-1].end() if verbs and at < verbs[-1].end() else end
+    aside = _ASIDE_RE.match(text, pos, target)
+    closer = _CLOSER[aside.lastgroup].search(text, aside.end(), target) if aside else None
+    pos = closer.end() if closer else pos
+    if _SUBORDINATOR_RE.search(text, pos, target):
+        return True
+    that = _THAT_RE.search(text, pos, target)
+    if that and (
+        that.group()[0] != ","
+        or not any(map(_CLAUSE_RE.search, text[pos : that.start()].split(",")))
+    ):
+        pos = that.end()  # the denial goes on, unless a clause of its own came first
+    while sep := _SEPARATOR_RE.search(text, pos, target):
+        kind, pos = sep.lastgroup, sep.end()
+        if kind == "alt":
+            continue
+        if kind == "close":
+            return True  # the negator sits inside a parenthesis that ends here
+        if kind in ("dash", "open"):
+            closer = _CLOSER[kind].search(text, pos, target)
+            if closer:
+                pos = closer.end()
+                continue
+            if kind == "dash":
+                if _ALT_RE.match(text, pos):
+                    continue
+                return True
+        if _opens_clause(text, sep, start, end, modal, sentence_end):
+            return True
+    return False
+
+
+def _is_negated(
+    text: str, match_start: int, match_end: int, plain: str | None = None, by_verb: bool = False
+) -> bool:
     """True if a negator GOVERNS the claim spanning ``match_start:match_end``.
 
     Presence is not government. The previous version answered "is there a
     negator nearby", which a contrast clause turns into a silencer: an
     adversarial matrix of 29 sentences that each state a forbidden claim after
-    negating something else was suppressed 27 times. Three tests now stand
+    negating something else was suppressed 27 times. Four tests now stand
     between a negator and a suppression:
 
     1. it must lie in the same sentence (``_SENTENCE_BOUNDARY_RE``, which knows
        a thousands separator from a full stop) and within ``_NEGATION_WINDOW``;
     2. no contrast marker may sit between it and the claim — "not X **but** Y"
        asserts Y;
-    3. it must not be a scope limiter — "not **only** X" asserts X.
+    3. it must not be a scope limiter — "not **only** X" asserts X;
+    4. no clause of its own may open before the claim (``_clause_ends_before``).
 
     The span searched runs to ``match_end``, not ``match_start``: several
     patterns swallow the negator themselves ("KITAP is not automatic after 3
@@ -327,6 +482,15 @@ def _is_negated(text: str, match_start: int, match_end: int) -> bool:
     applied to the text between the negator and the end of the claim, so a
     contrast inside the match disqualifies the negator exactly as one before it
     does.
+
+    Rule 4 only ever ADDS flags to those rules 1-3 give: a true sentence they flag stays
+    flagged ("approval is not, however, guaranteed"; "USD 3,000, not USD 1,500"). It reads
+    the work claim up to its permission verb, the others to the end of the match.
+    Accepted false positives (the guard flags when in doubt): a match that runs into a
+    second, true clause ("BSI has not been confirmed, so you should use a state-owned
+    bank"); "not confirmed by X and Y as equivalent"; a last list item after "do not"; a
+    "because" clause that reports a claim; a denial farther than ``_NEGATION_WINDOW``.
+    Accepted misses: a comma splice whose verb is outside ``_CLAUSE_RE`` or absent.
     """
     window_start = max(0, match_start - _NEGATION_WINDOW)
     sentence_start = window_start
@@ -349,8 +513,16 @@ def _is_negated(text: str, match_start: int, match_end: int) -> bool:
             # "LPS does not cover a fraction; it fully covers the deposit."
             # Government stops at the break, so it does not reach the claim.
             continue
+        if _clause_ends_before(plain or text, negator, match_start, match_end, by_verb):
+            continue  # a clause of its own opens between the negator and the claim
         return True
     return False
+
+
+#: The money patterns match a figure's prefix: "USD 1,500,000" is not "USD 1,500".
+_FIGURE_IDS = frozenset({"e33f_superseded_income_usd1500", "idr_2m_fee_error"})
+#: The number goes on: a digit, or a separator and a digit; ".00" ends it ("USD 1,500.00").
+_FIGURE_GOES_ON_RE = re.compile(r"(?![.,]0{1,2}(?![.,]?\d))[.,]?\d")
 
 
 def check_e33_claims(text: str) -> list[ClaimViolation]:
@@ -362,12 +534,15 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
     if not text:
         return []
     has_context = bool(_E33_CONTEXT_RE.search(text))
+    plain = text.translate(_MARKS)
     violations: list[ClaimViolation] = []
     for pattern in E33_FORBIDDEN_PATTERNS:
         if pattern.requires_e33_context and not has_context:
             continue
         for match in pattern.regex.finditer(text):
-            if _is_negated(text, match.start(), match.end()):
+            if pattern.pattern_id in _FIGURE_IDS and _FIGURE_GOES_ON_RE.match(text, match.end()):
+                continue
+            if _is_negated(text, match.start(), match.end(), plain, pattern.pattern_id == _WORK_ID):
                 continue
             violations.append(
                 ClaimViolation(
