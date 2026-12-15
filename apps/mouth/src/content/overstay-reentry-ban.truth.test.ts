@@ -412,7 +412,6 @@ describe("a short overstay is not assigned a re-entry ban", () => {
   it.each([
     "IDR 12 million fine",
     "| Any overstay | IDR 1,000,000 per day |",
-    "| Day 60+ (at discretion) | Deportation proceedings initiated |",
     "Minor overstay fines are paid before departure",
   ])("spares: %s", (s) => expect(shortOverstayBan(s)).toBe(false));
 
@@ -511,33 +510,97 @@ describe("the blacklist guide states the art. 102 rule in every language", () =>
 });
 
 // The official elucidation of art. 102(3), the life ban, names counterfeit money, terrorism and
-// narcotics as examples of the crimes it covers, so a row about a crime carries no ten-year maximum.
-const crimeRow =
-  /^(?:\||- \*\*)\s*[^|:]*(?:drug|narkoba|narkotika|droga|drogue|наркот|violent crimes|kejahatan dengan kekerasan|crimini violenti|crimes violents|насильствен|theft, fraud|pencurian|furto|\bvol,|кража|sexual offenses|pelanggaran seksual|reati sessuali|infractions sexuelles|сексуальные|criminal deportation|deportasi karena pidana|deportazione per motivi penali|expulsion pour motif pénal|депортация по уголовному)/iu;
+// narcotics as examples of the crimes it covers, so a line about a crime carries no ten-year maximum.
+const crimeWord =
+  /(?:drug|narko|droga|drogue|stupéfiant|наркот|violent|kekerasan|violenti|насильств|theft|pencurian|furto|\bvol,|краж|sexual|seksual|sessual|sexuelle|сексуал|fraud|penipuan|frode|fraude|мошенн|brib|suap|corruzione|corruption|взяточ|terroris|террор|trafficking|convicted|yang dihukum|condannati|criminal deportation|karena pidana|motivi penali|motif pénal|уголовному делу|\+ (?:prison|penjara|carcere|тюрьм))/iu;
+const blacklistStep =
+  /^\d+\.\s+(?:blacklist entry|entri daftar hitam|pencatatan daftar hitam|iscrizione nella (?:lista nera|blacklist)|inscription sur (?:la )?liste noire|внесение в ч[её]рный список)/iu;
 const tenYearCap =
-  /(?:max|maks|massimo|up to|fino a|jusqu|paling lama|макс|до)[^|]{0,12}\b10\s*(?:years?|yrs|tahun|anni|ans|лет)/iu;
+  /(?:(?:max|maks|massimo|up to|hingga|fino a|jusqu|paling lama|макс|до)[^|\n]{0,12}\b10\s*(?:years?|yrs|tahun|anni|ans|лет)|\b10\s*(?:years?|yrs|tahun|anni|ans|лет)\s*(?:max|maks|massimo|au plus|максимум))/iu;
+const banContext = new RegExp(
+  banEntity +
+    "|case by case|kasus per kasus|caso per caso|cas par cas|в каждом случае",
+  "iu",
+);
 const cappedCrime = (line: string) =>
-  crimeRow.test(line) && tenYearCap.test(line);
+  !art1023.test(line) &&
+  (crimeWord.test(line) || blacklistStep.test(line)) &&
+  banContext.test(line) &&
+  tenYearCap.test(banLine(line));
 
-describe("a crime row carries no ten-year maximum: art. 102(3) allows a life ban", () => {
+// Art. 78(3): beyond 60 days the law provides deportation and a ban, not a daily fine and not a choice.
+const fineAfter60 =
+  /^\|\s*(?:6[1-9]|[7-9]\d|\d{3})\D[^|]*\|[^\n]*\b1[.,\s]000[.,\s]000/u;
+const discretionAfter60 =
+  /60\+\s*\((?:at discretion|diskresi|a discrezione|à discrétion|по усмотрению)\)/iu;
+
+describe("a crime carries no ten-year maximum: art. 102(3) allows a life ban", () => {
   it.each([
     "- **Drug offenses:** Re-entry ban (max 10 years, extendable) (Indonesia has death penalty for drug trafficking)",
     "- **Pelanggaran narkoba:** Penangkalan (maks. 10 tahun, dapat diperpanjang)",
     "- **Reati di droga:** divieto di reingresso (massimo 10 anni, prorogabile)",
     "- **Infractions liées à la drogue :** Interdiction de retour (maximum 10 ans, prorogeable)",
+    "| Infractions liées aux stupéfiants                | Au cas par cas, max 10 ans (prorogeable) |",
     "- **Преступления, связанные с наркотиками:** Запрет на повторный въезд (максимум 10 лет, с возможностью продления)",
     "| Drug-related offenses                       | Set case by case, max 10 yrs (extendable)      |",
     "| Deportasi karena pidana | Kasus per kasus, maks 10 tahun (dapat diperpanjang) |",
+    "5. Blacklist entry: re-entry ban, up to 10 years and extendable (Law 6/2011 art. 102 as amended by Law 63/2024)",
+    "7. Pencatatan daftar hitam (penangkalan hingga 10 tahun)",
+    "- If caught, re-entry ban (max 10 years, extendable) + prison",
   ])("rejects: %s", (s) => expect(cappedCrime(s)).toBe(true));
   it.each([
     "- **Drug offenses:** Re-entry ban (Indonesia has death penalty for drug trafficking)",
     "| Drug-related offenses                       | Set case by case      |",
+    "| Drug possession | Up to 10 years prison |",
     "| Overstay 61-90 days (deportation) | Set case by case, max 10 yrs (extendable) |",
+    "Set case by case: up to 10 years, or for life under art. 102(3), for drug crimes",
   ])("spares: %s", (s) => expect(cappedCrime(s)).toBe(false));
+  it.each([
+    "| 61+ days | IDR 1,000,000/day | - | Deportation |",
+    "| 90 giorni | IDR 1.000.000 al giorno | Espulsione |",
+  ])("rejects a daily fine beyond 60 days: %s", (s) =>
+    expect(fineAfter60.test(s)).toBe(true),
+  );
+  it.each([
+    "| 1-60 days | IDR 1,000,000/day | Fine |",
+    "| 61+ days | - | Deportation and re-entry ban |",
+  ])("spares: %s", (s) => expect(fineAfter60.test(s)).toBe(false));
 
   it.each(cases)("%s%s caps no crime at ten years", (slug, locale) => {
     const raw = read(slug, locale);
     if (raw === null) return;
     expect(lines(raw).filter(cappedCrime)).toEqual([]);
+    expect(lines(raw).filter((l) => fineAfter60.test(l))).toEqual([]);
+    expect(lines(raw).filter((l) => discretionAfter60.test(l))).toEqual([]);
   });
+
+  // Fraud and sham marriage name their crime in the heading, so the line alone does not show it.
+  it.each(["", ".id", ".it", ".fr", ".ru"])(
+    "the fraud penalty and the sham-marriage list carry no ten-year maximum%s",
+    (locale) => {
+      const guide = read(
+        "immigration/indonesia-immigration-blacklist-guide",
+        locale,
+      )!;
+      const penalties = lines(guide).filter(
+        (l) =>
+          /^\*\*(?:Penalty|Sanksi|Sanzione|Pénalité\s?|Наказание):\*\*/u.test(
+            l,
+          ) && /500/u.test(l),
+      );
+      expect(penalties.length).toBeGreaterThan(0);
+      expect(penalties.filter((l) => tenYearCap.test(l))).toEqual([]);
+      const e31b = read(
+        "immigration/e31b-spouse-dependent-kitas-guide",
+        locale,
+      )!;
+      const step = lines(e31b).filter((l) =>
+        /^- (?:Blacklist|Daftar hitam|Lista nera|Liste noire|Черный список) \(/u.test(
+          l,
+        ),
+      );
+      expect(step.length).toBeGreaterThan(0);
+      expect(step.filter((l) => tenYearCap.test(l))).toEqual([]);
+    },
+  );
 });
