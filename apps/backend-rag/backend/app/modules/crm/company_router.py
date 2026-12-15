@@ -1121,44 +1121,51 @@ async def sync_company_drive_folder(
             company_id,
         )
 
-        for f in files:
-            file_id = f["id"]
-            filename = f["name"]
-            web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
-
-            # Check if already tracked
-            existing = await conn.fetchval(
-                "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
-                company_id,
-                file_id,
+        # Serialises syncs of one company: a second concurrent sync waits for this
+        # transaction, then finds every file tracked and skips it.
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"company-drive-sync:{company_id}",
             )
-            if existing:
-                skipped.append(filename)
-                continue
+            for f in files:
+                file_id = f["id"]
+                filename = f["name"]
+                web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
 
-            doc_type = _infer_doc_type(filename)
+                # Check if already tracked
+                existing = await conn.fetchval(
+                    "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
+                    company_id,
+                    file_id,
+                )
+                if existing:
+                    skipped.append(filename)
+                    continue
 
-            doc_id = await conn.fetchval(
-                """
-                INSERT INTO company_documents
-                  (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
-                VALUES ($1, $2, $3, $4, $5, 'active', false)
-                RETURNING id
-                """,
-                company_id,
-                doc_type,
-                filename,
-                file_id,
-                web_url,
-            )
-            added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
-            logger.info(
-                "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
-            )
+                doc_type = _infer_doc_type(filename)
 
-            # Queue for OCR if applicable
-            if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
-                ocr_tasks.append((file_id, filename, doc_type, doc_id))
+                doc_id = await conn.fetchval(
+                    """
+                    INSERT INTO company_documents
+                      (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
+                    VALUES ($1, $2, $3, $4, $5, 'active', false)
+                    RETURNING id
+                    """,
+                    company_id,
+                    doc_type,
+                    filename,
+                    file_id,
+                    web_url,
+                )
+                added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
+                logger.info(
+                    "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
+                )
+
+                # Queue for OCR if applicable
+                if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
+                    ocr_tasks.append((file_id, filename, doc_type, doc_id))
 
     # Trigger OCR in background for newly added docs
     if ocr_tasks and primary_client_id:
