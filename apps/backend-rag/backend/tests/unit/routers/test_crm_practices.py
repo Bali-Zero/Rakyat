@@ -766,6 +766,28 @@ class TestPracticeTypesCatalog:
 
 class TestGetPractice:
     @pytest.mark.asyncio
+    async def test_visible_voa_case_reads_its_stage_without_altering_payment(
+        self, mock_db_pool, mock_db_conn, admin_user, practice_row
+    ):
+        from backend.app.routers.crm_practices import get_practice
+
+        record = dict(practice_row, practice_type_code="visa_b1_voa", payment_status="paid")
+        mock_db_conn.fetchrow = AsyncMock(return_value=record)
+        with (
+            patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
+            patch(
+                "backend.services.garuda_portal.case_progress.stages_for_cases",
+                new=AsyncMock(return_value={1: "refunded"}),
+            ) as stages,
+        ):
+            result = await get_practice(
+                request=MagicMock(), practice_id=1, db_pool=mock_db_pool, current_user=admin_user
+            )
+        stages.assert_awaited_once_with(mock_db_conn, record["client_id"], [1])
+        assert result["voa_stage"] == "refunded"
+        assert result["payment_status"] == "paid" and result["status"] == record["status"]
+
+    @pytest.mark.asyncio
     async def test_get_practice_admin(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, practice_row: dict
     ) -> None:

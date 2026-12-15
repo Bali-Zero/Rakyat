@@ -39,6 +39,7 @@ export interface PracticeStatusChange {
 }
 
 export interface Practice {
+  voa_stage?: import("@/lib/voa-stage").VoaStage;
   id: number;
   uuid?: string;
   client_id: number;

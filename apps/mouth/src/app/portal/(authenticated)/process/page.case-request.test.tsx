@@ -232,3 +232,32 @@ describe("dayMonth", () => {
     expect(dayMonth(null)).toBe("");
   });
 });
+
+describe("Visa on Arrival case progress", () => {
+  it.each([
+    ["delivered", "Document delivered"],
+    ["rejected", "Application declined"],
+    ["refunded", "Payment refunded"],
+  ])(
+    "shows %s without a stale request for another upload",
+    async (voa_stage, label) => {
+      mockGetProfile.mockResolvedValue({ id: 7, fullName: "Example" });
+      mockListMatters.mockResolvedValue({
+        matters: [
+          {
+            id: 603,
+            title: "Visa on Arrival",
+            status: "on_process",
+            voa_stage,
+          },
+        ],
+      });
+      mockGetMyRequiredDocuments.mockResolvedValue([asked]);
+      const { default: PortalProcessPage } = await import("./page");
+      render(<PortalProcessPage />);
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: /^Upload/i })).toBeNull();
+      expect(screen.queryByText("On Process")).toBeNull();
+    },
+  );
+});

@@ -24,7 +24,7 @@ from backend.db.migration_base import split_migration_sql
 
 CLIENT = {"client_id": 31}
 SQL = """
-CREATE TABLE practice_types (id int PRIMARY KEY, name text, category text);
+CREATE TABLE practice_types (id int PRIMARY KEY, name text, category text, code text);
 CREATE TABLE practices (id int PRIMARY KEY, client_id int, client_visible boolean, status text,
     missing_documents text, expiry_date timestamptz, updated_at timestamptz, practice_type_id int);
 INSERT INTO practice_types VALUES (1, 'Zz Visit Visa', 'visa');

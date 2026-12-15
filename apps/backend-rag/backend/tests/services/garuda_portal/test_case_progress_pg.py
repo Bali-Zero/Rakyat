@@ -1,0 +1,99 @@
+"""Exercise paid case progress without advancing CRM work or its bonus ledger."""
+
+import hashlib
+import uuid
+
+import pytest
+
+from backend.app.core.database import init_asyncpg_connection
+from backend.app.routers import portal_matters
+from backend.services.garuda_ops.adapters_pg import PostgresCrmWriter
+from backend.services.garuda_portal.staff_transitions import apply_transition
+from backend.tests.services.garuda_ops.test_adapters_pg import (
+    PRACTICE_TYPE,
+    _seed_full_case,
+    _snapshot,
+    pool,  # noqa: F401
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approved", "refused"])
+async def test_my_and_crm_follow_the_paid_case_through_its_decision(pool, decision):  # noqa: F811
+    practice, event = await _seed_full_case(pool)
+    crm = await PostgresCrmWriter(pool).create_client_and_practice(
+        _snapshot(),
+        source_idempotency_key=hashlib.sha256(event.encode()).hexdigest(),
+        practice_type_code=PRACTICE_TYPE,
+    )
+    client = await pool.fetchval("SELECT client_id FROM practices WHERE id=$1", crm)
+
+    async def check(expected):
+        listed = await portal_matters.list_matters(client={"client_id": client}, pool=pool)
+        matter = next(m for m in listed["matters"] if m["id"] == crm)
+        assert matter.get("voa_stage") == expected
+        detail = (
+            await portal_matters.get_matter_detail(crm, client={"client_id": client}, pool=pool)
+        )["matter"]
+        assert detail["voa_stage"] == expected
+        if expected in {"delivered", "rejected", "refunded"}:
+            assert detail["status_label"] != "In progress"
+            assert detail["progress"] == (100 if expected == "delivered" else 0)
+            assert matter["next_step"] != "Team is processing this matter"
+        assert matter["type"] == "visa"
+        assert "source_idempotency_key" not in matter and "private_staff_note" not in matter
+        assert "order_id" not in matter and "Internal fixture" not in str(matter)
+        from backend.services.garuda_portal.case_progress import stages_for_cases
+
+        async with pool.acquire() as conn:
+            assert await stages_for_cases(conn, client, [crm]) == {crm: expected}
+            assert not await stages_for_cases(conn, client + 1, [crm])
+
+    async def move(step, **fields):
+        async with pool.acquire() as conn, conn.transaction():
+            await init_asyncpg_connection(conn)
+            await apply_transition(
+                conn,
+                practice_id=practice,
+                transition_id=step,
+                fields=fields,
+                actor={"email": "review@example.invalid", "is_admin": True},
+                key_digest=uuid.uuid4().bytes * 2,
+                payload_digest=uuid.uuid4().bytes * 2,
+            )
+
+    await check("received")
+    await move("PR-02")
+    await check("in_review")
+    await move("PR-04", evidence_id="filing_" + uuid.uuid4().hex)
+    await check("submitted")
+    if decision == "approved":
+        await move("PR-06", evidence_id="approval_" + uuid.uuid4().hex)
+        await check("approved")
+        await move("PR-11", artifact_id="fixture_" + uuid.uuid4().hex, artifact_digest="a" * 64)
+        await check("delivered")
+    else:
+        await move(
+            "PR-07",
+            evidence_id="refusal_" + uuid.uuid4().hex,
+            customer_reason_key="garuda_voa.practice.refused",
+            private_staff_note="Internal fixture",
+        )
+        await check("rejected")
+        await pool.execute(
+            "UPDATE garuda_orders SET state='refunded' WHERE order_id = "
+            "(SELECT order_id FROM garuda_practices WHERE practice_id=$1)",
+            practice,
+        )
+        await check("refunded")
+
+    assert tuple(
+        await pool.fetchrow("SELECT status,payment_status FROM practices WHERE id=$1", crm)
+    ) == ("on_process", "paid")
+    await pool.execute("UPDATE clients SET email='changed@example.invalid' WHERE id=$1", client)
+    changed = await portal_matters.list_matters(client={"client_id": client}, pool=pool)
+    assert "voa_stage" not in changed["matters"][0]
+    await pool.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+    assert not (await portal_matters.list_matters(client={"client_id": client}, pool=pool))[
+        "matters"
+    ]
