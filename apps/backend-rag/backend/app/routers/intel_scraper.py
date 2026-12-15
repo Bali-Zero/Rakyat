@@ -67,6 +67,26 @@ def _require_publish_admin(user: dict[str, Any]) -> None:
 # --- CONVERSION FUNCTIONS ---
 
 
+# "Law No. 4 of 2026" is one reference: the full stop after the abbreviation
+# does not end the sentence when a number follows it.
+_NUMBER_ABBREVIATION_END = re.compile(r"\b(?:nos?|nomor|nr|n|arts?|pasal)\.$", re.IGNORECASE)
+_REFERENCE_NUMBER = re.compile(r"\d|[A-Z][A-Z.]*[-/ ]?\d")
+
+
+def _split_sentences(paragraph: str) -> list[str]:
+    sentences: list[str] = []
+    for piece in re.split(r"(?<=[.!?])\s+", paragraph):
+        if (
+            sentences
+            and _NUMBER_ABBREVIATION_END.search(sentences[-1])
+            and _REFERENCE_NUMBER.match(piece)
+        ):
+            sentences[-1] = f"{sentences[-1]} {piece}"
+        else:
+            sentences.append(piece)
+    return sentences
+
+
 def _summary_from_content(content: str, limit: int = 300) -> str:
     """Extract a complete-sentence summary from the first prose paragraph."""
     paragraph_lines: list[str] = []
@@ -86,7 +106,7 @@ def _summary_from_content(content: str, limit: int = 300) -> str:
     if not paragraph:
         return ""
 
-    sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+    sentences = _split_sentences(paragraph)
     summary_sentences: list[str] = []
     summary_length = 0
     for sentence in sentences:
@@ -121,6 +141,7 @@ def _summary_from_content(content: str, limit: int = 300) -> str:
         if amount.start() < len(truncated) < amount.end():
             truncated = truncated[: amount.start()].rstrip()
             break
+    truncated = _NUMBER_ABBREVIATION_END.sub("", truncated)
     return truncated.rstrip(" (—-,;:") + "…"
 
 
