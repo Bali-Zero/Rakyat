@@ -1098,6 +1098,30 @@ describe("LinkedIgnoredSection, Load more past the server limit", () => {
     expect(document.activeElement).toBe(screen.getByTestId("linked-row-7001"));
   });
 
+  it("focus has already moved when the new rows reach the page", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    const focused: (string | null)[] = [];
+    const firstSight = new MutationObserver(() => {
+      if (focused.length || !screen.queryByTestId("linked-row-7001")) return;
+      focused.push(document.activeElement?.getAttribute("data-testid") ?? null);
+    });
+    firstSight.observe(document.body, { childList: true, subtree: true });
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByTestId("linked-row-7001");
+    firstSight.disconnect();
+    expect(focused).toEqual(["linked-row-7001"]);
+  });
+
   it("focus skips a new row the search hides and lands on the first one it shows", async () => {
     api.countBankTransactions.mockImplementation(
       async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,

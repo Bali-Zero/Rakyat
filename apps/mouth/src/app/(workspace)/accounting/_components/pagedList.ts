@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 // The server pages a list by `offset` and counts it apart (`.../count`). These three small
 // pieces are what every screen that loads "more" shares.
@@ -59,8 +59,9 @@ export function useLoadMoreFocus() {
   const button = useRef<HTMLElement | null>(null);
   const fallback = useRef<HTMLElement | null>(null);
 
-  // runs after every commit; the intent is cleared the first time it is seen
-  useEffect(() => {
+  // runs inside every commit, so focus has moved before the new rows are painted or read;
+  // the intent is cleared the first time it is seen
+  useLayoutEffect(() => {
     const ids = intent.current;
     if (ids === null) return;
     intent.current = null;
