@@ -230,31 +230,6 @@ const allArticles = (dir: string): string[] =>
     return entry.isFile() && entry.name.endsWith(".mdx") ? [absolute] : [];
   });
 
-// PRICE-1 owns the overlapping simify lines. Remove this exemption after its
-// sktt-and-e33g branch lands on main.
-const price1Simify = new Map<string, RegExp>([
-  [
-    "tax-legal/bali-digital-nomad-visa-how-to-apply-simify.mdx",
-    /more than 183 days per year/iu,
-  ],
-  [
-    "tax-legal/bali-digital-nomad-visa-how-to-apply-simify.id.mdx",
-    /lebih dari 183 hari per tahun/iu,
-  ],
-  [
-    "tax-legal/bali-digital-nomad-visa-how-to-apply-simify.it.mdx",
-    /più di 183 giorni all'anno/iu,
-  ],
-  [
-    "tax-legal/bali-digital-nomad-visa-how-to-apply-simify.fr.mdx",
-    /plus de 183 jours par an/iu,
-  ],
-  [
-    "tax-legal/bali-digital-nomad-visa-how-to-apply-simify.ru.mdx",
-    /более 183 дней в год/iu,
-  ],
-]);
-
 const detectorCases: [string, RegExp, string, string][] = [
   [
     "threshold/en",
@@ -668,10 +643,9 @@ describe("tax residence starts after more than 183 days in any 12-month period",
   it("finds no wrong framing anywhere in the article corpus", () => {
     const hits = allArticles(articlesDir).flatMap((file) => {
       const relative = path.relative(articlesDir, file);
-      const excluded = price1Simify.get(relative);
-      return wrongClaims(fs.readFileSync(file, "utf8"))
-        .filter((sentence) => !excluded?.test(sentence))
-        .map((sentence) => `${relative}: ${sentence.trim()}`);
+      return wrongClaims(fs.readFileSync(file, "utf8")).map(
+        (sentence) => `${relative}: ${sentence.trim()}`,
+      );
     });
     expect(hits).toEqual([]);
   });
