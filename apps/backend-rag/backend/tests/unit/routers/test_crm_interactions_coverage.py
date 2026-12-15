@@ -277,7 +277,10 @@ def test_get_client_timeline_happy_path(client, mock_db_conn):
     count_row = MagicMock()
     count_row.__getitem__ = lambda self, key: {"total": 3}[key]
 
-    mock_db_conn.fetchrow.return_value = count_row
+    mock_db_conn.fetchrow.side_effect = [
+        {"assigned_to": "zero@balizero.com", "created_by": None},
+        count_row,
+    ]
     mock_db_conn.fetch.return_value = []
 
     with patch("backend.app.routers.crm_interactions.verify_client_access", new=AsyncMock()):
@@ -409,9 +412,7 @@ def test_get_interactions_stats_non_admin_by_team_member_uses_caller_scope(
         response = client.get("/api/crm/interactions/stats/overview")
 
     assert response.status_code == 200
-    assert response.json()["by_team_member"] == [
-        {"team_member": "member@example.test", "count": 2}
-    ]
+    assert response.json()["by_team_member"] == [{"team_member": "member@example.test", "count": 2}]
 
     calls = _stats_fetch_calls(mock_db_conn)
     type_call = calls["by_type"]
