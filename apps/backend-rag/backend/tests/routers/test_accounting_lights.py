@@ -338,9 +338,9 @@ def test_inbox_shows_a_permata_name_in_every_spelling_of_its_channel(mock_db_poo
 
 def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "INCOMING SKN x/y/A" + " " * 16000 + "!")], [], [])
-    started = time.perf_counter()
+    started = time.process_time()
     items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
     assert items[0]["payer_name"] == ""
 
 
