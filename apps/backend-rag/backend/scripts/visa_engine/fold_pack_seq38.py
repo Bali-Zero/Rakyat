@@ -64,7 +64,8 @@ from backend.scripts.visa_engine.fold_pack_seq25 import (
 )
 from backend.scripts.visa_engine.gold_replay_driver import _repository_trust_store
 from backend.scripts.visa_engine.portal_read_receipt import (
-    BODY_MARKER_BY_SOURCE_KEY,
+    body_check,
+    body_markers,
     key_phrase,
 )
 from backend.services.visa_engine.models import RulePackPayload
@@ -242,9 +243,12 @@ def _moved_receipt_text(ledger: Ledger, record: dict[str, Any]) -> tuple[str, st
     phrase = key_phrase(record)
     if phrase not in text:
         _fail(f"{label}: the saved page does not carry its key phrase {phrase!r}")
+    # The reader's own rule, on the saved text: a visa code is also in the menu, the body is not.
+    missing = body_check(text, body_markers(record))
+    if missing is not None:
+        _fail(f"{label}: the saved page lacks its body: {missing}")
     if record["source_key"] == ITK_SOURCE_KEY:
-        wanted = (*ITK_LOCATORS, *BODY_MARKER_BY_SOURCE_KEY[ITK_SOURCE_KEY])
-        absent = [w for w in wanted if " ".join(w.split()) not in " ".join(text.split())]
+        absent = [w for w in ITK_LOCATORS if " ".join(w.split()) not in " ".join(text.split())]
         if absent:
             _fail(
                 f"{label}: the saved page lacks {absent}; the locators and the BRIDGING claim rest on them"

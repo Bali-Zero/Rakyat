@@ -23,6 +23,7 @@ from backend.scripts.visa_engine import fold_pack_seq38 as fold
 from backend.scripts.visa_engine import gold_coverage_eval as replay
 from backend.scripts.visa_engine.baseline_ledger import _rows, is_success
 from backend.scripts.visa_engine.compile_pack import compile_pack_source, wrap_as_unsigned_pack
+from backend.scripts.visa_engine.portal_read_receipt import VISA_BODY_HEADINGS
 from backend.services.visa_engine.compiler import build_compiled_pack
 from backend.tests.services.visa_engine import _pack38_ledger as ledgers
 from backend.tests.services.visa_engine.test_portal_stamp_census import (
@@ -297,6 +298,19 @@ def test_b_guilt_the_change_of_status_page_cut_before_its_last_section_is_refuse
     cut = page[: page.index("Waktu Penyelesaian")]
     with pytest.raises(SystemExit, match="saved page lacks"):
         _build(tmp_path, text_override={fold.ITK_SOURCE_KEY: cut})
+
+
+@pytest.mark.parametrize("heading", VISA_BODY_HEADINGS)
+@pytest.mark.parametrize(
+    "key", sorted(k for k in fold.moved_addresses() if k != fold.ITK_SOURCE_KEY)
+)
+def test_b_guilt_a_visa_page_cut_before_a_heading_of_its_body_is_refused(
+    tmp_path: Path, key: str, heading: str
+) -> None:
+    page = (ledgers.PAGES / ledgers.fixture_name(key)).read_text(encoding="utf-8")
+    cut = page[: page.index(heading)]
+    with pytest.raises(SystemExit, match="saved page lacks its body"):
+        _build(tmp_path, text_override={key: cut})
 
 
 def test_b_guilt_a_page_without_its_key_phrase_is_refused(tmp_path: Path) -> None:

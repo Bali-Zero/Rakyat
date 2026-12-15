@@ -4,7 +4,7 @@ Reader: `session-sonnet-20261216`. Nothing here is signed or active.
 
 ## What was read
 
-- The 16 moved `OFFICIAL_PORTAL` records, each on its **new** address, from 2026-12-15T17:19:57Z to 2026-12-15T17:20:08Z, one plain GET each, with `portal_read_receipt.py` as on `main` after #2563. All 16: HTTP 200, no redirect, key phrase found, whole body, no unreadable piece.
+- The 16 moved `OFFICIAL_PORTAL` records, each on its **new** address, from 2026-12-15T17:19:57Z to 2026-12-15T17:20:08Z, one plain GET each, with the `portal_read_receipt.py` of this change: the reader of `main` after #2563, plus the new heading and body sentences of the change-of-status page (`main` still looks for the old heading there). All 16: HTTP 200, no redirect, key phrase found, whole body, no unreadable piece.
 - The two ministerial decrees that replace the country lists: `decrees.json` (address, sha256 of the PDF, retrieval time, country list, how the list was read).
 
 `verified_at` of every portal record is the earliest read of this ledger, 2026-12-15T17:19:57Z. The first of them expires on 2027-01-16T17:19:57Z.
