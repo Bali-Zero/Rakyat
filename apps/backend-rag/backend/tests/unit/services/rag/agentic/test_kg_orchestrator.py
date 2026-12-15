@@ -8,6 +8,7 @@ from backend.services.rag.agentic.kg_orchestrator import (
     AgenticResponse,
     KGAgenticOrchestrator,
 )
+from backend.services.rag.kg_enhanced_retrieval import KGEnhancedRetrieval
 
 
 @pytest.fixture
@@ -165,6 +166,35 @@ class TestRouteCollections:
         kg_ctx.golden_route = None
         result = orchestrator._route_collections(intent, kg_ctx)
         assert result == []
+
+    @pytest.mark.parametrize("route_id", sorted(KGEnhancedRetrieval.VISA_ROUTES))
+    def test_every_visa_route_searches_the_visa_collection(self, orchestrator, route_id):
+        kg_ctx = MagicMock(entities_found=[])
+        kg_ctx.golden_route.route_id = route_id
+        result = orchestrator._route_collections({"category": "business_simple"}, kg_ctx)
+        assert "visa_oracle" in result
+
+    @pytest.mark.parametrize(
+        ("question", "searched"),
+        [
+            ("How much does a KITAS cost?", True),  # no route: the collection is all it has
+            ("visa B1 perpanjangan", True),
+            ("berapa lama izin tinggal saya?", True),
+            ("Ho visto un ristorante in vendita", False),
+            ("cara daftar OSS", False),
+        ],
+    )
+    def test_a_question_about_a_visa_with_no_route(self, orchestrator, question, searched):
+        kg_ctx = MagicMock(entities_found=[], golden_route=None)
+        result = orchestrator._route_collections({"category": "business_simple"}, kg_ctx, question)
+        assert ("visa_oracle" in result) is searched
+
+    @pytest.mark.asyncio
+    async def test_the_search_passes_the_question(self, orchestrator):
+        kg_ctx = MagicMock(entities_found=[], golden_route=None)
+        with patch.object(orchestrator, "_route_collections", return_value=[]) as route:
+            await orchestrator._execute_vector_search("KITAS", {"category": "x"}, kg_ctx)
+        route.assert_called_once_with({"category": "x"}, kg_ctx, "KITAS")
 
 
 # ── _calculate_confidence ───────────────────────────────────────────────────

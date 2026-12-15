@@ -71,6 +71,13 @@ def test_an_official_code_picks_the_route_that_names_it(code, route_id, question
         ("From a B1 visa to an E33G", NOMAD),
         ("E28 investor KITAS eligibility", INVESTOR),  # E28 alone is a family of codes
         ("Compare D1 and C1 for multiple entry", TOURISM),
+        ("E31A e E33G differenza", FAMILY),  # two codes: the first one named
+        ("visa E33G or E31A?", NOMAD),
+        ("E33_G", NOMAD),
+        ("VISTO E33 E COSTI", SECOND_HOME),  # in capitals "E" is the Italian "and"
+        ("visto C7 all'aperto", EVENTS),
+        ("visa C1 dalam bahasa Inggris", TOURISM),  # the language of the answer, not a level
+        ("C1 visa in English please", TOURISM),
     ],
 )
 def test_the_code_wins_over_every_keyword(question, route_id):
@@ -86,6 +93,9 @@ def test_the_code_wins_over_every_keyword(question, route_id):
         "E33A golden visa for talents",
         "visto E30A per mio figlio",
         "C8A visa for an athlete at an event",
+        "visa E33 B",
+        "E33 A visa for talents",
+        "From B1 to spouse visa",
     ],
 )
 def test_a_code_with_no_route_never_gets_the_facts_of_another_visa(question):
@@ -118,6 +128,16 @@ def test_a_code_with_no_route_still_leaves_the_business_route():
         ("Do I need a hotel booking for the tourist visa?", TOURISM),
         ("visa 10 tahun", GOLDEN),
         ("work visa Indonesia", WORK),
+        ("My IELTS is C1 and I want a work visa", WORK),
+        ("golden visa 5 tahun", GOLDEN),
+        ("visa kunjungan usaha", BUSINESS),
+        ("digital nomad visa for a software developer", NOMAD),  # "digital" is not a business here
+        ("musician visa for a concert", EVENTS),
+        (
+            "Can I open a restaurant on a tourist visa?",
+            TOURISM,
+        ),  # a tie: the client asks about a visa
+        ("Can you quote PT PMA setup plus investor KITAS?", INVESTOR),
     ],
 )
 def test_the_name_of_a_visa_picks_its_route(question, route_id):
@@ -136,6 +156,19 @@ def test_the_name_of_a_visa_picks_its_route(question, route_id):
         "Employer retirement contributions in Indonesia",
         "How do I prevent visa problems?",  # "prevent visa" holds "event visa"
         "Vorrei comprare una seconda casa a Bali",
+        "Can my son with C1 English apply for a student visa?",
+        "I have a C1 English certificate, can I get a KITAS?",
+        "Ho visto il lotto C7 in vendita",  # "I have seen"
+        "Visto che ho il livello C1",  # "since"
+        "Unit D2 for sale",
+        "Where can I buy vitamin D2?",
+        "gate E31",
+        "Flight E23 from Doha",
+        "BMW E31 import",
+        "error code E31",
+        "KBLI C11",
+        "visa kunjungan jurnalistik",
+        "work and holiday visa",
     ],
 )
 def test_a_question_that_names_no_visa_gets_no_visa_route(question):
@@ -158,6 +191,17 @@ def test_a_question_that_names_no_visa_gets_no_visa_route(question):
         ("pengembangan perumahan", "real_estate_developer"),
         ("property management company", "property_management"),
         ("Can a foreigner buy land in Bali?", "buy_property_foreigner"),
+        # The words of a visa, in questions that never speak of a visa.
+        ("I want to open a cafe for digital nomads", "restaurant_foreigner"),
+        ("membuka cafe untuk digital nomad", "restaurant_foreigner"),
+        ("restoran dengan musisi live, izin apa?", "restaurant_foreigner"),
+        ("Do I need a licence for musicians in my bar?", "restaurant_foreigner"),
+        ("I am a musician and want to open a bar", "restaurant_foreigner"),
+        ("speaker at my restaurant", "restaurant_foreigner"),
+        ("remote work policy for my PT PMA employees", "pt_pma_setup"),
+        ("software company with remote work staff", "tech_company_digital"),
+        ("villa for a family reunion in Ubud", "villa_rental_business"),
+        ("hotel in pensione completa a Sanur", "hotel_business"),
     ],
 )
 def test_the_business_routes_keep_their_questions(question, route_id):

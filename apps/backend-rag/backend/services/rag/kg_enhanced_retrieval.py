@@ -1089,7 +1089,7 @@ class KGEnhancedRetrieval:
             "holiday visa",
             "visa wisata",
             "visa turis",
-            "visa kunjungan",
+            "visa kunjungan wisata",
             "visto turistico",
             "conference visa",
         ],
@@ -1099,6 +1099,7 @@ class KGEnhancedRetrieval:
             "meeting visa",
             "visa bisnis",
             "visa kunjungan bisnis",
+            "visa kunjungan usaha",
             "visto business",
             "visto per affari",
             "visto d'affari",
@@ -1174,6 +1175,8 @@ class KGEnhancedRetrieval:
         ],
         "visa_golden": [
             "golden visa",
+            "golden visa 5 tahun",
+            "golden visa 10 tahun",
             "visa emas",
             "investor visa premium",
             "high value investor",
@@ -1221,38 +1224,93 @@ class KGEnhancedRetrieval:
 
     # "E31J", "E31-J", "E33 G". Never "e 31": in Italian that is "and 31".
     _CODE = re.compile(
-        r"(?<![A-Za-z0-9])([A-Fa-f]\d{1,2})(?:-?([A-Za-z])|\s([A-Z]|[bcdfghj])(?!['’]))?(?![A-Za-z0-9])"
+        r"(?<![A-Za-z0-9])([A-Fa-f]\d{1,2})(?:[-_]?([A-Za-z])|\s([A-Z]|[bcdfghj])(?!['’]))?(?![A-Za-z0-9])"
     )
     # C1 is also a level of English and D1 a block of flats: these need a word of immigration.
     _CODE_ALONE = re.compile(r"E[23]\d|D12")
     _IMMIGRATION = re.compile(
-        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|izin tinggal|stay permit"
-        r"|perpanjang\w*|extend|extension|prorog\w*|overstay|(?:single|multiple) entry)\b",
+        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|perpanjang\w*|extend|extension|prorog\w*"
+        r"|overstay|(?:single|multiple) entry|(?:work|stay|residence) permit|izin (?:tinggal|kerja)"
+        r"|permesso di (?:lavoro|soggiorno)|rptka|imta)\b",
         re.IGNORECASE,
     )
-    # "important" is not "import", "importo" is an amount.
-    _FALSE_FRIENDS = re.compile(r"\bimport(?:an\w+|[oi])\b")
+    # "ho visto" is "I have seen", "visto che" is "since".
+    _SEEN = re.compile(
+        r"\b(?:ho|hai|ha|abbiamo|avete|hanno|aver(?:e|lo|la)?)\s+(?:gi[aà]\s+|mai\s+)?vist[oi]\b|\bvisto che\b",
+        re.IGNORECASE,
+    )
+    # A gate, a flat, a car, an error: the code after one of these words is not a visa.
+    _PLACE = re.compile(
+        r"\b(?:unit|apartment|appartamento|apartemen|flat|block|blok|blocco|lot|lotto|gate|seat|flight|volo|room|kamar"
+        r"|parking|parcheggio|villa|error(?: code)?|errore|bmw|kbli)\s+$",
+        re.IGNORECASE,
+    )
+    _LANGUAGE = re.compile(
+        r"\b(?:english|ielts|toefl|cefr|inggris|inglese|italian[oa]?|level|livello|language|lingua)\b",
+        re.IGNORECASE,
+    )
+    _LANGUAGE_LEVELS = frozenset(("A1", "A2", "B1", "B2", "C1", "C2"))
+    # "important" is not "import", "importo" is an amount. A working holiday is E35, which has no route.
+    _FALSE_FRIENDS = re.compile(
+        r"\bimport(?:an\w+|[oi])\b|\bwork(?:ing)?(?: and)? holiday(?: visas?)?\b"
+    )
 
-    def _visa_codes(self, query: str) -> list[str]:
+    @classmethod
+    def names_a_visa(cls, query: str) -> bool:
+        """The question has a word of immigration or a code that is only a visa."""
+        return bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)) or cls._visa_codes(query))
+
+    @classmethod
+    def _visa_codes(cls, query: str) -> list[str]:
         """The official visa codes the question names, in order."""
-        in_context = bool(self._IMMIGRATION.search(query))
+        in_context = bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)))
+        about_language = bool(cls._LANGUAGE.search(query))
         codes = []
-        for base, joined, spaced in self._CODE.findall(query):
-            if not (in_context or self._CODE_ALONE.fullmatch(base.upper())):
-                continue
+        for found in cls._CODE.finditer(query):
+            base, joined, spaced = (part or "" for part in found.groups())
             code = (base + joined).upper()
-            if spaced and (base + spaced).upper() in self.VISA_CODE_ROUTES:
-                code = (base + spaced).upper()
+            if not (in_context or cls._CODE_ALONE.fullmatch(base.upper())) or cls._PLACE.search(
+                query[: found.start()]
+            ):
+                continue
+            if about_language and code in cls._LANGUAGE_LEVELS:
+                near = re.search(
+                    rf"\b(?:visas?|visto|voa|kunjungan)\s+{code}\b|\b{code}\s+(?:visas?|visto|voa)\b",
+                    query,
+                    re.IGNORECASE,
+                )
+                if not near:
+                    continue
+            if spaced and not query.isupper():
+                # "E33 G" is E33G and "E33 B" is E33B, which has no route; "C1 A" is C1 and a word.
+                full = (base + spaced).upper()
+                if full in cls.VISA_CODE_ROUTES or re.fullmatch(r"E\d\d[A-Z]", full):
+                    code = full
             if code != "E28":  # a family, not a visa: E28A and E28B have different routes
                 codes.append(code)
         return codes
 
     @staticmethod
-    def _has_keyword(text: str, keyword: str, is_visa: bool) -> bool:
-        """Visa keywords and those of 4 letters or less ("oss", "bar") match whole words only."""
-        if not is_visa and len(keyword) > 4:
-            return keyword in text
-        return bool(re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|nya)?(?![a-z0-9])", text))
+    def _keyword_re(keyword: str) -> re.Pattern[str]:
+        return re.compile(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|nya)?(?![a-z0-9])")
+
+    @classmethod
+    def _best(cls, text: str, routes: list[str], whole_words: bool) -> tuple[str, int, str]:
+        """(route, number of keywords, text without them). On a tie the longest keyword for visas, else the first route."""
+        best, best_score, rest = "", (0, 0), text
+        for route_id in routes:
+            found = [
+                kw
+                for kw in cls.ROUTE_KEYWORDS[route_id]
+                # Visa keywords and those of 4 letters or less ("oss", "bar") match whole words only.
+                if (cls._keyword_re(kw).search(text) if whole_words or len(kw) <= 4 else kw in text)
+            ]
+            for kw in found:
+                rest = cls._keyword_re(kw).sub(" ", rest)
+            score = (len(found), max(map(len, found), default=0) if whole_words else 0)
+            if found and score > best_score:
+                best, best_score = route_id, score
+        return best, best_score[0], rest
 
     def match_golden_route(self, query: str) -> GoldenRoute | None:
         """
@@ -1260,23 +1318,25 @@ class KGEnhancedRetrieval:
 
         An official visa code wins over any keyword. A code with no route of its own
         rules out every visa route: no route is better than the facts of another visa.
-        Otherwise the route with most keywords wins; on a tie the visa route with the
-        longest keyword, and a business route only if no visa route ties with it.
+        Otherwise the route with most keywords wins. A question that never speaks of a
+        visa keeps its business route ("a cafe for digital nomads"); when it does, the
+        visa wins a tie, and the words of the visa do not count for a business.
         """
         codes = self._visa_codes(query)
         route_id = next((self.VISA_CODE_ROUTES[c] for c in codes if c in self.VISA_CODE_ROUTES), "")
 
         if not route_id:
             text = self._FALSE_FRIENDS.sub(" ", query.lower())
-            best = (0, 0)
-            for candidate, keywords in self.ROUTE_KEYWORDS.items():
-                is_visa = candidate in self.VISA_ROUTES
-                if is_visa and codes:
-                    continue
-                found = [kw for kw in keywords if self._has_keyword(text, kw, is_visa)]
-                score = (len(found), max(map(len, found), default=0) if is_visa else 0)
-                if found and score > best:
-                    route_id, best = candidate, score
+            visa, visa_count, rest = "", 0, text
+            if not codes:
+                visa, visa_count, rest = self._best(
+                    text, [r for r in self.ROUTE_KEYWORDS if r in self.VISA_ROUTES], True
+                )
+            business, business_count, _ = self._best(
+                rest, [r for r in self.ROUTE_KEYWORDS if r not in self.VISA_ROUTES], False
+            )
+            visa_wins = visa_count >= business_count if self.names_a_visa(query) else not business
+            route_id = visa if visa and visa_wins else business
 
         if not route_id:
             return None
