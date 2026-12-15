@@ -600,7 +600,7 @@ def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
     md = src.build_metadata({"stay_max_extensions": 0, "stay_max_total_days": 0}, rule)
     assert "stay_max_extensions" not in md
     assert md["stay_max_extensions_desc"] == rule.max_extensions
-    assert md["stay_extension_days"] == rule.extension_days
+    assert md.get("stay_extension_days") == rule.extension_days
     if rule.max_total_days is None:
         assert "stay_max_total_days" not in md
         assert "Max total stay" not in src.build_stay_section(rule)

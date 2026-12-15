@@ -23,6 +23,8 @@ A = "creator.person@example.test"
 B = "pool.peer@example.test"
 OTHER = "other.owner@example.test"
 THIRD = "third.colleague@example.test"
+IMPORT_LABEL = "company_extract_import"
+DOORS = ["company_link_route", "practice_invoice_company"]
 ADMIN = {"email": "director@example.test", "role": "admin"}
 COMPANY_NAME = "PT Synthetic Secret"
 CLIENT_ID = 987654321
@@ -88,6 +90,39 @@ async def test_free_company_passes_for_a_non_admin_human(created_by):
     assert len(conn.queries) == 3
 
 
+@pytest.mark.parametrize("door", DOORS)
+@pytest.mark.parametrize("label", [IMPORT_LABEL, f" {IMPORT_LABEL} ", "manual_creation"])
+async def test_import_label_without_clients_is_free_through_both_doors(caplog, label, door):
+    conn = _Conn(created_by=label, owners=[])
+    with caplog.at_level(logging.INFO, logger="backend.services.crm.company_link_access"):
+        await require_company_link_right(conn, 55, CLIENT_ID, _user(), door=door)
+    assert [r for r in caplog.records if r.msg == "company_link_refused"] == []
+
+
+@pytest.mark.parametrize("door", DOORS)
+@pytest.mark.parametrize(
+    "owners",
+    [
+        [_owner(assigned=OTHER)],
+        [_owner()],
+        [_owner(created=IMPORT_LABEL)],
+    ],
+    ids=["followed_by_another", "followed_by_nobody", "client_imported_too"],
+)
+async def test_import_label_with_an_active_client_is_refused(owners, door):
+    conn = _Conn(created_by=IMPORT_LABEL, owners=owners)
+    with pytest.raises(CompanyLinkRefused) as caught:
+        await require_company_link_right(conn, 55, CLIENT_ID, _user(), door=door)
+    assert caught.value.detail == LINK_REFUSAL[door]
+
+
+@pytest.mark.parametrize("created_by", [OTHER, f"  {OTHER.upper()} "], ids=["plain", "spaces"])
+async def test_a_person_as_creator_still_owns_a_company_without_clients(created_by):
+    conn = _Conn(created_by=created_by, owners=[])
+    with pytest.raises(CompanyLinkRefused):
+        await require_company_link_right(conn, 55, CLIENT_ID, _user(), door="company_link_route")
+
+
 async def test_creator_equal_to_caller_up_to_case_and_spaces_passes():
     conn = _Conn(created_by=f"  {A.upper()} ", owners=[])
     await require_company_link_right(conn, 55, CLIENT_ID, _user(), door="company_link_route")
@@ -120,12 +155,6 @@ async def test_owned_company_without_any_tie_is_refused(door):
         await require_company_link_right(conn, 55, CLIENT_ID, _user(), door=door)
     assert caught.value.detail == LINK_REFUSAL[door]
     assert isinstance(caught.value.detail, str)
-
-
-async def test_creator_elsewhere_and_no_linked_client_is_refused():
-    conn = _Conn(created_by=OTHER, owners=[])
-    with pytest.raises(CompanyLinkRefused):
-        await require_company_link_right(conn, 55, CLIENT_ID, _user(), door="company_link_route")
 
 
 async def test_ended_link_admits_no_one_and_does_not_make_the_company_free():
@@ -209,3 +238,13 @@ async def test_refusal_texts_carry_no_identity(door):
     text = LINK_REFUSAL[door]
     assert "@" not in text
     assert re.search(r"\d{6,}", text) is None
+
+
+@pytest.mark.parametrize("door", DOORS)
+async def test_refusal_texts_state_the_rule_and_not_who_follows_the_company(door):
+    # One text serves a company with a creator and no client, with clients of a colleague
+    # and with clients nobody follows: a claim about who follows it would be false in some.
+    text = LINK_REFUSAL[door].lower()
+    assert "followed" not in text
+    assert "only an admin, or a colleague who already manages" in text
+    assert "ask an admin" in text

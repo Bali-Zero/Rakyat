@@ -169,7 +169,11 @@ OLD_CLAIMS = {
         _THREE_YEAR_WAIT,
         r"KITAP requires 3y",
         r"3y KITAS",
+        r"no penjamin",
     ),
+    "E31D": (_THREE_YEAR_WAIT, r"(?:limited by|expires at) age 18"),
+    "E32A": (_THREE_YEAR_WAIT, r"spouse KITAS", r"KITAS pasangan", r"dependent visa"),
+    "E32B": (_THREE_YEAR_WAIT, r"US\$ ?2[.,]500[.,]000"),
     "E33F": (
         r"1 year renewable up to 5 years cumulative",
         r"up to 5 years total",
@@ -213,6 +217,33 @@ OLD_CLAIMS = {
         r"Australia E35A",
     ),
 }
+
+
+# Lines of the live cards outside the stay block that are false for that visa. The write takes each one out whole;
+# the same claim in any other shape is in OLD_CLAIMS and stops the run.
+WRONG_LINES = {
+    # Names of the spouse visas (E31A, E31B) on the visa of a former Indonesian citizen.
+    "E32A": ("Alternative names: spouse KITAS, KITAS pasangan, dependent visa",),
+    # A company of US$2,500,000: the official page read on 2026-12-16 asks US$30,000 or US$60,000 and no company.
+    "E32B": (
+        "- Pernyataan komitmen bahwa Pemohon akan mendirikan perusahaan di Indonesia dengan modal ditempatkan (saham) "
+        "atau nilai investasi paling sedikit US$2.500.000 (dua juta lima ratus ribu dolar Amerika) untuk jangka waktu "
+        "tinggal sampai dengan 5 tahun yang harus dipenuhi dalam waktu 90 hari terhitung sejak tanggal masuk ke Indonesia.",
+    ),
+}
+
+
+def drop_wrong_lines(code: str, text: str) -> str:
+    """``text`` without the WRONG_LINES of ``code``; a removed line between two blank ones takes one with it."""
+    kept: list[str] = []
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.strip() in WRONG_LINES.get(code, ()):
+            if kept and not kept[-1].strip() and i + 1 < len(lines) and not lines[i + 1].strip():
+                kept.pop()
+            continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def _squash(text: str) -> str:
@@ -297,7 +328,7 @@ def plan_changes(
         _expect_code(pid, payload, code)
         rule = src.RULES[code]
         meta = payload["metadata"]
-        new_text = src.replace_stay_block(payload["text"], rule)
+        new_text = src.replace_stay_block(drop_wrong_lines(code, payload["text"]), rule)
         for claim in surviving_claims(code, new_text):
             kind = "cap" if claim == OLD_CAPS.get(code) else "claim"
             raise RefusedError(

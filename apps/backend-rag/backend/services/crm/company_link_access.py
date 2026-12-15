@@ -4,8 +4,10 @@ The link route and the practice form's invoice company resolve to an existing
 company, and an active link hands the caller edit rights on the company and
 write access to its Drive folders. So writing a NEW link to a company that is
 already followed requires the same right as editing it (``can_edit_company``),
-unless the company is free: no creator and no ACTIVE-linked client. An existing
-link row (any status) means nothing new is written and nothing is checked.
+unless the company is free: nobody created it and no client is ACTIVE-linked to
+it. An import label (``company_extract_import``) in ``created_by`` is not somebody:
+only an e-mail address counts as a creator here. An existing link row (any status)
+means nothing new is written and nothing is checked.
 
 Every refusal leaves exactly one countable log line (``company_link_refused``)
 with the door, the company id and a hashed actor: no e-mail, no name, no
@@ -22,6 +24,7 @@ import asyncpg
 from backend.app.utils.client_pools import can_edit_company, ensure_client_pools_validated
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+from backend.services.notifications.practice_contact import is_email_address
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +38,17 @@ COMPANY_OWNERS_SQL = (
 )
 
 # Fixed refusal texts, one per door: a role to turn to, never a name or an address.
+# They state the rule and not why THIS company is closed: it may have a creator and no
+# client, or clients nobody follows, so "followed by other colleagues" could be false.
 LINK_REFUSAL = {
     "company_link_route": (
-        "This company is already followed by other colleagues. "
-        "Ask an admin, or whoever follows the company, to link this client."
+        "Only an admin, or a colleague who already manages this company, "
+        "can link a new client to it. Ask an admin to link this client."
     ),
     "practice_invoice_company": (
-        "This company is already followed by other colleagues, so it cannot be set "
-        "as the invoice company yet. Ask an admin, or whoever follows the company, "
-        "to link it to this client, or choose another company."
+        "This company is not linked to this client yet, and only an admin, or a "
+        "colleague who already manages the company, can link it. Ask an admin to "
+        "link it to this client, or choose another company."
     ),
 }
 
@@ -91,8 +96,8 @@ async def require_company_link_right(
         return
     created_by = company["created_by"]
     owners = await conn.fetch(COMPANY_OWNERS_SQL, company_id)
-    if not (created_by or "").strip() and not owners:
-        return  # free: no creator and no ACTIVE-linked client
+    if not is_email_address((created_by or "").strip()) and not owners:
+        return  # free: nobody created it (an import label is not a person), no ACTIVE-linked client
     if can_edit_company(current_user, created_by, owners):
         return
     logger.info(

@@ -282,6 +282,30 @@ async def test_pg_route_first_link_on_free_company_then_second_caller_refused(
 
 
 @pytest.mark.asyncio
+async def test_pg_import_label_is_no_creator_until_a_client_is_linked(pool: asyncpg.Pool) -> None:
+    """Both doors: an imported company without clients is free, then its first client owns it."""
+    mine = await make_client(pool, STAFF["email"], "Synthetic Person A")
+    theirs = await make_client(pool, STAFF_B["email"], "Synthetic Person B")
+    by_route = await make_company(pool, "PT Synthetic Import A", created_by="synthetic_import")
+    by_form = await make_company(pool, "PT Synthetic Import B", created_by="synthetic_import")
+    async with _route_client(pool, STAFF) as tc:
+        first = await post_link(tc, by_route, mine)
+    assert first.status_code == 200, first.text
+    created = await create_practice(pool, mine, STAFF, invoice_company_id=by_form)
+    assert created.invoice_company_id == by_form
+    assert await link_count(pool) == 2
+
+    async with _route_client(pool, STAFF_B) as tc:
+        second = await post_link(tc, by_route, theirs)
+    assert second.status_code == 403
+    assert second.json()["detail"] == LINK_REFUSAL["company_link_route"]
+    with pytest.raises(HTTPException) as caught:
+        await create_practice(pool, theirs, STAFF_B, invoice_company_id=by_form)
+    assert caught.value.status_code == 403
+    assert await link_count(pool) == 2
+
+
+@pytest.mark.asyncio
 async def test_pg_route_pool_peer_linking_gains_no_right_on_a_third_company(
     pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
