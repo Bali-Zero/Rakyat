@@ -604,7 +604,7 @@ def test_the_verdict_workflow_is_shaped_as_specified():
     call = wf["jobs"]["verdict"]
     assert call["uses"] == "./.github/workflows/tests.yml" and "secrets" not in call
     assert call["with"] == {"verdict": True, "heads": "${{ inputs.heads }}"}
-    assert call["needs"] == "compose" and "concurrency" not in wf
+    assert all("needs" not in job for name, job in wf["jobs"].items() if name != "result") and "concurrency" not in wf
     last = wf["jobs"]["result"]
     assert set(last["needs"]) == set(wf["jobs"]) - {"result"} and last["if"] == "${{ always() }}"
     for name, job in wf["jobs"].items():

@@ -4,8 +4,9 @@ name: Editorial verdict
 # secrets checks, run ONCE on main plus the heads of up to 12 editorial PRs. `heads` is empty (main alone) or
 # `<pr>:<12 hex>` items separated by one space. Every job composes the same tree with scripts/ci/compose_editorial.py;
 # a refusal prints `EDITORIAL-COMPOSE refused pr=<n> reason=<bad-head|path|conflict>`. No secrets are passed, no cache is
-# saved, nothing is published. The last job is green only if every judge succeeded and the jobs that did not run are
-# exactly the blind ones plus Test Summary.
+# saved, nothing is published. The jobs start together: `compose` names a refusal, it does not hold the others back.
+# The last job is green only if every judge succeeded and the jobs that did not run are exactly the blind ones plus
+# Test Summary.
 run-name: ${{ format('editorial verdict [{0}]', inputs.heads) }}
 
 on:
@@ -39,7 +40,6 @@ jobs:
         run: python3 -I scripts/ci/compose_editorial.py
 
   verdict:
-    needs: compose
     permissions:
       contents: read
       packages: read
@@ -50,7 +50,6 @@ jobs:
 
   perimeter:
     name: perimeter
-    needs: compose
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,7 +69,6 @@ jobs:
 
   secrets-scan:
     name: secrets-scan
-    needs: compose
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
