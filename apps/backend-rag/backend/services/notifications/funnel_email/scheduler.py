@@ -197,12 +197,12 @@ async def subscribe_visa_match_prearrival(
 async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
     """Send all due rows, returning counts for observability.
 
-    Claims each row before sending it (at most once): an overlapping run, or
-    an opt-out between the read and the send, takes/renounces the claim and
-    the row is skipped. Fire-and-forget send (internal_email swallows its
-    own failures), but we mark the row fired regardless to avoid infinite
-    retries. If a pre-fire template renders fail, we log and skip that row —
-    no DB write happens so the cron will pick it up again next tick.
+    Claims each row before sending it (at most once): a row that another run
+    has claimed, or whose owner opted out since the read, is not sent. The
+    claim marks the row fired, so a send that fails is not retried
+    (internal_email swallows its own failures). If a template fails to
+    render, we log and skip that row — no DB write happens so the cron will
+    pick it up again next tick.
     """
     repo = EmailSubscriptionRepository(pool)
     due = await repo.fetch_due(limit=limit)
