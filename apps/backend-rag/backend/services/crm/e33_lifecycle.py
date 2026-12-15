@@ -562,7 +562,8 @@ class E33Case:
 
         Emits at most:
         - one Day-90 guarantee-proof forecast, once the first alert milestone
-          (Day 30 after anchor) is reached, while the proof is unfiled;
+          (Day 30 after anchor) is reached, while the guarantee evidence (basis
+          proof and filing) is incomplete;
         - one annual-maintenance forecast when inside the pre-anniversary
           alert window, once the gate is cleared.
 
@@ -587,7 +588,7 @@ class E33Case:
 
     def _build_guarantee_forecast(self, *, today: date) -> ComplianceForecast | None:
         anchor = self.guarantee_anchor
-        if anchor is None or self.guarantee_proof_filed:
+        if anchor is None or self.guarantee_evidence_complete:
             return None
         if self.stage not in ACTIVE_PERMIT_STAGES:
             return None
@@ -603,16 +604,14 @@ class E33Case:
             estimated_revenue_idr=None,
             complexity=2.0,
         )
-        if self.basis == GuaranteeBasis.DEPOSIT:
-            required_docs = [
-                "bank_confirmation_letter_bumn",
-                "immigration_filing_receipt",
-            ]
-        else:
-            required_docs = [
-                "property_title_proof",
-                "immigration_filing_receipt",
-            ]
+        required_docs: list[str] = []
+        if not self.guarantee_basis_evidence_complete:
+            if self.basis == GuaranteeBasis.DEPOSIT:
+                required_docs.append("bank_confirmation_letter_bumn")
+            else:
+                required_docs.append("property_title_proof")
+        if not self.guarantee_proof_filed:
+            required_docs.append("immigration_filing_receipt")
         return ComplianceForecast(
             client_id=self.client_id,
             client_name="",  # PII-minimal: name resolved downstream from CRM
