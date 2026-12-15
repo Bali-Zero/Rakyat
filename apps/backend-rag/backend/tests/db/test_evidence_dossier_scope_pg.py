@@ -1,7 +1,8 @@
 """The company dossier scope, body and edit rule count only ACTIVE client-company links (synthetic data only).
 
-Q28 (be-crm-h55 F2, 2026-12-15): ended links must not open a company's dossier, must not list
-its people, and must not admit an editor. ``ACTIVE_LINK_SQL`` from
+Q28 (be-crm-h55 F2, 2026-12-15): for a scoped collaborator, ended links must not open a
+company's dossier, must not list its people, and must not admit an editor; admins and active
+tax-department members keep full dossier access with every link. ``ACTIVE_LINK_SQL`` from
 ``services/crm/practice_subject_company.py`` is the one definition of an active link; every
 assertion here exercises the real SQL against a disposable local schema.
 
@@ -240,15 +241,49 @@ async def test_dossier_body_lists_only_people_with_an_active_link(
     company = await _company(pool, "PT BODY SYNTHETIC")
     active = await _client(pool, "Active Person", "active@example.test")
     await _link(pool, active, company, status=None)
+    other_active = await _client(pool, "Other Active Person", "other@example.test")
+    await _link(pool, other_active, company, status="active")
     ended = await _client(pool, "Ended Person", "ended@example.test")
     await _link(pool, ended, company, status="inactive")
 
-    rows = await _scope(pool, True, [])
-    assert [r["company_id"] for r in rows] == [company]
-    assert [r["client_name"] for r in rows] == ["Active Person"]
-    dossiers = await build_evidence_dossiers(pool, current_user=_ADMIN, limit=5)
+    rows = await _scope(pool, False, ["active@example.test"])
+    assert [r["company_id"] for r in rows] == [company, company]
+    assert [r["client_name"] for r in rows] == ["Active Person", "Other Active Person"]
+    dossiers = await build_evidence_dossiers(
+        pool, current_user={"email": "active@example.test", "role": "team"}, limit=5
+    )
     assert [d.company.name for d in dossiers] == ["PT BODY SYNTHETIC"]
-    assert [person.name for person in dossiers[0].persons] == ["Active Person"]
+    assert [person.name for person in dossiers[0].persons] == [
+        "Active Person",
+        "Other Active Person",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_full_access_still_sees_a_company_whose_links_have_all_ended(
+    pool: asyncpg.Pool,
+) -> None:
+    await pool.execute(
+        "INSERT INTO team_members (email, department, active, role)"
+        " VALUES ('tax@example.test', 'tax', true, 'Tax Manager')"
+    )
+    company = await _company(pool, "PT ENDED ONLY SYNTHETIC")
+    inactive = await _client(pool, "Inactive Person", "inactive@example.test")
+    await _link(pool, inactive, company, status="inactive")
+    dated = await _client(pool, "Dated Person", "dated@example.test")
+    await _link(pool, dated, company, status="active", end_date="2026-01-01")
+
+    rows = await _scope(pool, True, [])
+    assert [r["company_id"] for r in rows] == [company, company]
+    assert [r["client_name"] for r in rows] == ["Dated Person", "Inactive Person"]
+
+    for caller in (_ADMIN, {"email": "tax@example.test", "role": "team"}):
+        dossiers = await build_evidence_dossiers(pool, current_user=caller, limit=5)
+        assert [d.company.name for d in dossiers] == ["PT ENDED ONLY SYNTHETIC"]
+        assert [person.name for person in dossiers[0].persons] == [
+            "Dated Person",
+            "Inactive Person",
+        ]
 
 
 async def _editor_check(

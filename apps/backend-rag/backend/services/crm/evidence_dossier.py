@@ -39,14 +39,16 @@ async def build_evidence_dossiers(
     """Build CRM evidence dossiers from DB/KG rows, scoped to ``current_user``.
 
     CRM admins (``is_crm_admin``) and active tax-department members
-    (``is_active_tax_department_member``) read every dossier. Any other team
-    member reads only dossiers of companies with at least one non-deleted,
+    (``is_active_tax_department_member``) read every dossier with every
+    non-deleted linked person, ended links included. Any other team member
+    reads only dossiers of companies with at least one non-deleted,
     ACTIVE-linked client whose ``assigned_to`` matches the caller's CRM peer
-    set (``caller_pool_peers``); an ended link (a status other than 'active'
-    or an end date) counts on no surface. A visible dossier is kept whole:
-    its other ACTIVE-linked persons are never trimmed to the caller's own
-    clients. ``limit`` applies
-    after the scope filter. Returns an empty list when no company row matches.
+    set (``caller_pool_peers``), and only that company's ACTIVE-linked
+    persons: an ended link (a status other than 'active' or an end date)
+    counts on no surface for them. A visible dossier is kept whole: its
+    other ACTIVE-linked persons are never trimmed to the caller's own
+    clients. ``limit`` applies after the scope filter. Returns an empty list
+    when no company row matches.
     """
     requested = _normalize_terms(companies)
     safe_limit = max(1, min(limit, 25))
@@ -582,7 +584,7 @@ FROM client_company_links l
 JOIN clients cl ON cl.id = l.client_id
 JOIN companies co ON co.id = l.company_id
 WHERE cl.deleted_at IS NULL
-  AND {ACTIVE_LINK_SQL}
+  AND ($3::boolean OR {ACTIVE_LINK_SQL})
   AND (
     cardinality($1::text[]) = 0
     OR EXISTS (
@@ -595,6 +597,7 @@ WHERE cl.deleted_at IS NULL
   AND (
     $3::boolean
     OR EXISTS (
+        -- Inner l shadows the outer link alias on purpose (ACTIVE_LINK_SQL is written for l).
         SELECT 1
         FROM client_company_links l
         JOIN clients scoped_cl ON scoped_cl.id = l.client_id
