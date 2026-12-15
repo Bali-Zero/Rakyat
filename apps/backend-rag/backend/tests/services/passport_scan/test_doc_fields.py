@@ -493,10 +493,6 @@ menerbitkan Nomor Induk Berusaha (NIB) kepada:
 2. Alamat Kantor : JALAN CONTOH NO. 1"""
 
 
-def _keys(reading):
-    return {doc_fields.name_key(n) for n in reading["printed_names"]}
-
-
 @pytest.mark.parametrize(
     ("text", "number", "name"),
     [
@@ -508,7 +504,31 @@ def _keys(reading):
 def test_the_tax_cards_in_use(text, number, name):
     reading = doc_fields.parse_npwp(text)
     assert reading["npwp_number"] == number
-    assert doc_fields.name_key(name) in _keys(reading)
+    assert (reading["printed_name"] or "").upper().replace(".", "") == name.upper()
+
+
+@pytest.mark.parametrize(
+    ("under", "name"),
+    [
+        (
+            ["PT SYNTHETIC MAJU ABADI", "SEJAHTERA", "JALAN CONTOH NO. 1"],
+            "PT SYNTHETIC MAJU ABADI SEJAHTERA",
+        ),
+        (["SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], "SYNTHETIC MAJU"),  # no "JALAN"
+        (
+            ["SYNTHETIC MAJU", "JALAN TOL", "NPWP16 : 0000 0000 0123 4000"],
+            "SYNTHETIC MAJU JALAN TOL",
+        ),
+        (["SYNTHETIC MAJU", "RAYA CONTOH", "MENGWI"], None),  # an address, or more of the name?
+        (["SYNTHETIC MAJU"], None),
+        (["A", "B", "C", "D", "JALAN CONTOH NO. 1"], None),  # too long to be a name
+        ([], None),
+    ],
+)
+def test_the_name_on_a_card_is_whole_or_none(under, name):
+    head = "KANTOR PELAYANAN PAJAK PRATAMA CONTOH\n1000 0000 0000 1234"
+    reading = doc_fields.parse_npwp("\n".join([head, *under]))
+    assert reading == {"npwp_number": "1000 0000 0000 1234", "printed_name": name}
 
 
 @pytest.mark.parametrize(
@@ -536,9 +556,9 @@ def test_what_only_quotes_a_tax_number_is_not_a_card(text):
 def test_a_nib_gives_its_number_and_the_name_of_field_one():
     for under in ("2. Alamat Kantor :", "2. Nomor Pokok Wajib Pajak :"):
         reading = doc_fields.parse_nib(NIB.replace("2. Alamat Kantor :", under))
-        assert reading == {"nib_number": "0000000001234", "printed_names": ["PT SYNTHETIC NAME"]}
+        assert reading == {"nib_number": "0000000001234", "printed_name": "PT SYNTHETIC NAME"}
     wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
-    assert wrapped == {"nib_number": "0000000001234", "printed_names": []}
+    assert wrapped == {"nib_number": "0000000001234", "printed_name": None}
     for other in (
         NIB.replace("NOMOR INDUK BERUSAHA:", "SERTIFIKAT STANDAR :"),
         NIB.replace("0000000001234", "000000001234"),
@@ -547,7 +567,7 @@ def test_a_nib_gives_its_number_and_the_name_of_field_one():
         assert doc_fields.parse_nib(other) is None
 
 
-def test_a_tax_number_needs_two_readings_and_keeps_only_the_names_of_both():
+def test_a_tax_number_needs_two_readings_and_the_name_too():
     for text, parse, digit in (
         (CARD_16, doc_fields.parse_npwp, "1234"),
         (NIB, doc_fields.parse_nib, "1234"),
@@ -559,12 +579,40 @@ def test_a_tax_number_needs_two_readings_and_keeps_only_the_names_of_both():
         assert misread and doc_fields.agree_named(right, misread) is None
         assert doc_fields.agree_named(misread, right) is None
         other_name = parse(text.replace("SYNTHETIC", "SYNTHETlC X"))
-        assert doc_fields.agree_named(right, other_name)["printed_names"] == []
+        assert doc_fields.agree_named(right, other_name)["printed_name"] is None
 
 
-def test_a_name_is_compared_by_its_words():
-    key = doc_fields.name_key
-    assert key("PT. Synthétic Name") == key("SYNTHETIC NAME PT") == key("name, synthetic")
-    assert key("PT Synthetic Name Two") != key("PT Synthetic Name")
-    assert key("PT.SYNTHETIC") == key("Synthetic")
-    assert key(None) == key("") == key("PT") == key("\u0418\u0432\u0430\u043d") == ()
+def test_a_company_is_matched_by_its_whole_name_and_legal_form():
+    same = doc_fields.names_company
+    for printed in (
+        "PT. Synthétic Maju",
+        "SYNTHETIC MAJU, PT",
+        "P.T. SYNTHETIC MAJU",
+        "PT.SYNTHETIC MAJU",
+    ):
+        assert same(printed, "PT Synthetic Maju")
+    assert same("SYNTHETIC MAJU", "PT Synthetic Maju")  # the current card leaves the form out
+    for printed, company in (
+        ("PT SYNTHETIC MAJU", "CV Synthetic Maju"),
+        ("PT SYNTHETIC MAJU", "PT Maju Synthetic"),
+        ("PT SYNTHETIC MAJU", "PT Synthetic Maju Abadi"),
+        ("PT SYNTHETIC MAJU", "Synthetic Maju"),
+        ("PT SYNTHETIC MAJU \u0411\u0430\u043b\u0438", "PT Synthetic Maju"),
+        ("PT", "PT"),
+        (None, None),
+    ):
+        assert not same(printed, company), (printed, company)
+
+
+def test_a_person_is_matched_by_all_the_words_in_any_order_and_never_as_a_company():
+    same = doc_fields.names_person
+    assert same("HOLDER SYNTHETIC JANE", "Jane Synthétic Holder")
+    for printed, person in (
+        ("PT SYNTHETIC HOLDER", "Synthetic Holder"),
+        ("PT SYNTHETIC HOLDER", "PT Synthetic Holder"),
+        ("SYNTHETIC HOLDER", "Synthetic Holder Jane"),
+        ("SYNTHETIC HOLDER", "Synthetic Holder \u0418\u0432\u0430\u043d"),
+        ("\u0418\u0432\u0430\u043d", "\u0418\u0432\u0430\u043d"),
+        (None, ""),
+    ):
+        assert not same(printed, person), (printed, person)

@@ -1299,6 +1299,14 @@ async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan
         assert (await pro_ocr._pdf_child(pdf, mode, "1200") is None) is refused, mode
 
 
+async def test_a_sharp_logo_does_not_hide_a_coarse_scan():
+    import pymupdf
+
+    doc = pymupdf.open(stream=_scan_pdf(90))
+    doc[0].insert_image(pymupdf.Rect(0, 0, 90, 90), stream=_photo(1000, 1000))
+    assert await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None
+
+
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     """A real permit prints "Passport Number" over "Nomor Paspor", half a line apart, with the
     value between the two: taken word by word they read "Nomor Passport Paspor Number"."""
@@ -1338,14 +1346,14 @@ def _card_pdf(*, text_layer=True, side=1000):
     page = doc.new_page(width=149, height=244)
     page.insert_image(page.rect, stream=out.getvalue())
     if text_layer:
-        rows = ("KPP PRATAMA CONTOH", "00.000.000.1-234.000", "SYNTHETIC HOLDER", "JALAN CONTOH")
+        rows = ("KPP PRATAMA CONTOH", "00.000.000.1-234.000", "SYNTHETIC HOLDER", "JALAN CONTOH 1")
         for i, text in enumerate(rows):
             page.insert_text((30 + 14 * i, 230), text, fontsize=8, rotate=90)
     page.set_rotation(90)
     return doc.tobytes()
 
 
-_CARD = "KPP PRATAMA CONTOH\n00.000.000.1-234.000\nSYNTHETIC HOLDER\nJALAN CONTOH"
+_CARD = "KPP PRATAMA CONTOH\n00.000.000.1-234.000\nSYNTHETIC HOLDER\nJALAN CONTOH 1"
 
 
 def _rows_seen(text):
@@ -1366,7 +1374,7 @@ async def test_a_turned_tax_card_is_read_by_vision_and_by_its_text(monkeypatch, 
     fields = await pro_ocr.read_document(_card_pdf(), "application/pdf", "npwp")
     assert (fields or {}).get("npwp_number") == expected
     if expected:
-        assert fields["printed_names"][0] == "SYNTHETIC HOLDER"
+        assert fields["printed_name"] == "SYNTHETIC HOLDER"
         assert recognize.await_count == 1  # the second reading was the text layer
 
 

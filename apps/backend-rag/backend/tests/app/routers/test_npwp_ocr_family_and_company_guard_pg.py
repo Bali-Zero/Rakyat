@@ -120,13 +120,13 @@ async def _run_ocr(
     client_id: int,
     doc_id: int | None,
     npwp: str = OCR_NPWP,
-    names: tuple[str, ...] | None = None,
+    name: str | None = "",
 ) -> dict[str, Any]:
-    if names is None:  # the card of the company the client has, else the client's own
-        names = {
-            _WITH_COMPANY: ("PT. SYNTHETIC", "PT. SYNTHETIC EMPTY"),  # the name wraps
-            _WITH_FILLED_COMPANY: ("PT. SYNTHETIC FILLED",),
-            _NO_COMPANY: ("HOLDER SYNTHETIC",),
+    if name == "":  # the card of the company the client has, else the client's own
+        name = {
+            _WITH_COMPANY: "PT. SYNTHETIC EMPTY",
+            _WITH_FILLED_COMPANY: "SYNTHETIC FILLED",  # the current card leaves "PT" out
+            _NO_COMPANY: "HOLDER SYNTHETIC",
         }[client_id]
     with (
         patch(
@@ -135,7 +135,7 @@ async def _run_ocr(
         ),
         patch(
             "backend.app.routers.crm_enhanced.read_document",
-            new=AsyncMock(return_value={"npwp_number": npwp, "printed_names": list(names)}),
+            new=AsyncMock(return_value={"npwp_number": npwp, "printed_name": name}),
         ),
     ):
         return await _auto_ocr_npwp(pool, client_id, "synthetic-file", doc_id)
@@ -254,9 +254,7 @@ async def test_a_client_with_two_companies_gets_neither_a_company_nor_a_personal
 async def test_a_personal_card_goes_to_the_client_even_when_there_is_a_company(
     pool: asyncpg.Pool,
 ) -> None:
-    result = await _run_ocr(
-        pool, _WITH_COMPANY, 11, names=("SYNTHETIC HOLDER", "SYNTHETIC HOLDER JL X")
-    )
+    result = await _run_ocr(pool, _WITH_COMPANY, 11, name="SYNTHETIC HOLDER")
 
     assert result["card_updated"] is True
     assert await _custom_fields(pool, _WITH_COMPANY) == {"npwp": OCR_NPWP}
@@ -277,12 +275,12 @@ async def test_the_number_shown_on_the_client_card_is_filled_and_never_replaced(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_id, doc_id", [(_WITH_COMPANY, 11), (_NO_COMPANY, 31)])
-@pytest.mark.parametrize("names", [("SOMEONE ELSE",), ("SYNTHETIC",), ()])
+@pytest.mark.parametrize("name", ["SOMEONE ELSE", "PT SYNTHETIC HOLDER", "PT SYNTHETIC", None])
 async def test_a_card_that_names_another_one_stays_on_the_document(
-    pool: asyncpg.Pool, client_id: int, doc_id: int, names: tuple[str, ...]
+    pool: asyncpg.Pool, client_id: int, doc_id: int, name: str | None
 ) -> None:
     before = await _custom_fields(pool, client_id)
-    result = await _run_ocr(pool, client_id, doc_id, names=names)
+    result = await _run_ocr(pool, client_id, doc_id, name=name)
 
     assert result == {
         "success": True,
@@ -292,3 +290,30 @@ async def test_a_card_that_names_another_one_stays_on_the_document(
     assert await _company_npwp(pool, 1) is None
     assert await _custom_fields(pool, client_id) == before
     assert await _doc_ocr_status(pool, doc_id) == "completed"
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_fits_both_the_client_and_the_company_is_written_to_neither(
+    pool: asyncpg.Pool,
+) -> None:
+    await pool.execute("UPDATE companies SET company_name = 'PT Synthetic Holder' WHERE id = 1")
+    result = await _run_ocr(pool, _WITH_COMPANY, 11, name="SYNTHETIC HOLDER")
+
+    assert result["success"] is True and result["card_updated"] is False
+    assert await _company_npwp(pool, 1) is None
+    assert await _custom_fields(pool, _WITH_COMPANY) is None
+    await _run_ocr(pool, _WITH_COMPANY, 11, name="PT SYNTHETIC HOLDER")
+    assert await _company_npwp(pool, 1) == OCR_NPWP
+    assert await _custom_fields(pool, _WITH_COMPANY) is None
+
+
+@pytest.mark.asyncio
+async def test_a_personal_number_already_stored_is_kept(pool: asyncpg.Pool) -> None:
+    stored = {"npwp": "00.000.000.9-000.000"}
+    await pool.execute(
+        "UPDATE clients SET custom_fields = $1::text::jsonb WHERE id = $2",
+        json.dumps(stored),
+        _NO_COMPANY,
+    )
+    await _run_ocr(pool, _NO_COMPANY, 31)
+    assert await _custom_fields(pool, _NO_COMPANY) == stored

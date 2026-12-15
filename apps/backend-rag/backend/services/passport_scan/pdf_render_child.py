@@ -51,9 +51,15 @@ def _coarse_scan(page, floor: int) -> bool:
     area = sum((box[2] - box[0]) * (box[3] - box[1]) for _, box in pictures)
     if area < abs(page.rect) / 20:
         return False  # a logo at most: the document itself is drawn
+    sizes = [(pixels, (box[2] - box[0]) * (box[3] - box[1])) for pixels, box in pictures]
+    density = 0.0
+    for pixels, size in sorted(sizes, key=lambda s: s[0] / s[1]):
+        density, area = (pixels / size) ** 0.5, area - 2 * size
+        if area <= 0:
+            break  # the median over the area: a sharp logo beside the scan does not count
     lows, highs = zip(*((box[:2], box[2:]) for _, box in pictures), strict=True)
     long_side = max(max(h[n] for h in highs) - min(low[n] for low in lows) for n in (0, 1))
-    return long_side * (sum(pixels for pixels, _ in pictures) / area) ** 0.5 < floor
+    return long_side * density < floor
 
 
 def main(mode: str = "", floor: str = "0") -> int:

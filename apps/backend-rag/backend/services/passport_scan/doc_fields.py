@@ -18,6 +18,8 @@ from datetime import date, timedelta
 from itertools import pairwise
 from typing import Any
 
+from backend.company_names import fold_dotted_pt
+
 _MAX_TEXT = 20_000
 _MAX_ROW = 400
 
@@ -360,17 +362,48 @@ _NIB_NAME = re.compile(r"1 ?\. ?Nama Pelaku Usaha ?: ?(.+)", re.I)
 _NIB_NEXT = re.compile(r"2 ?\. ?(?:Nomor Pokok Wajib Pajak|Alamat Kantor)\b", re.I)
 
 
-def name_key(value: Any) -> tuple[str, ...]:
-    """The words of a name for an equality test: accents, case, order, punctuation and the legal
-    form do not count. Empty when nothing is left, and an empty key equals no name."""
-    folded = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
-    words = re.findall(r"[A-Z0-9]+", folded.upper().replace(".", " "))
-    return tuple(sorted(w for w in words if w not in {"PT", "CV"}))
+# What ends the holder's name on a tax card: the next caption, or an address with its number. A
+# bare "JALAN ..." may still be the name (a toll road company), so it ends nothing.
+_NAME_END = re.compile(
+    r"(?:NPWP16|NIK) ?:|(?:JALAN|JLN?|GG|GANG|DESA|DUSUN|BANJAR|BR|PERUM)\b.*[0-9]|.*\bNO\b\.? ?[0-9]",
+    re.I,
+)
+_LEGAL_FORMS = {"PT", "CV", "UD", "FIRMA", "YAYASAN", "KOPERASI", "PERKUMPULAN"}
+
+
+def _name_parts(value: Any) -> tuple[str, list[str]]:
+    """The legal form ("" when there is none) and the words of a name; accents, case and
+    punctuation do not count. No words when it has letters of another script: dropping them would
+    leave a different, shorter name."""
+    folded = unicodedata.normalize("NFKD", fold_dotted_pt(str(value or "")))
+    plain = "".join(c for c in folded if not unicodedata.combining(c)).upper()
+    words = re.findall(r"[A-Z0-9]+", plain)
+    if any(c.isalpha() and not c.isascii() for c in plain):
+        return "", []
+    for n in (0, -1):  # "PT. NAME" or "NAME, PT"
+        if words and words[n] in _LEGAL_FORMS:
+            return words.pop(n), words
+    return "", words
+
+
+def names_company(printed: Any, company: Any) -> bool:
+    """The printed name is this company's: the same words in the same order and the same legal
+    form. The current tax card often leaves the form out, so a name without one may match."""
+    (form, words), (its_form, its_words) = _name_parts(printed), _name_parts(company)
+    return bool(words) and words == its_words and form in ("", its_form)
+
+
+def names_person(printed: Any, person: Any) -> bool:
+    """The printed name is this person's: the same words, in any order (one document prints the
+    surname first and another one last), and no legal form on either side."""
+    (form, words), (its_form, its_words) = _name_parts(printed), _name_parts(person)
+    return bool(words) and sorted(words) == sorted(its_words) and not form and not its_form
 
 
 def parse_npwp(text: str) -> dict[str, Any] | None:
-    """The number as printed under the tax office, and what may be the name under it: the next
-    row, and the next two joined (a long name wraps, and nothing printed says where it ends)."""
+    """The number as printed under the tax office, and the whole name under it: up to three rows
+    (a long name wraps), None when what ends it is not recognised, since its beginning alone can
+    be the name of another company."""
     rows = _rows(text) if len(text) <= _MAX_TEXT else []
     hits = [
         (i, m[1])
@@ -381,11 +414,9 @@ def parse_npwp(text: str) -> dict[str, Any] | None:
     if len(hits) != 1:
         return None
     i, number = hits[0]
-    under = rows[i + 1 : i + 3]
-    return {
-        "npwp_number": number,
-        "printed_names": [" ".join(under[:n]) for n in range(1, len(under) + 1)],
-    }
+    under = rows[i + 1 : i + 5]
+    ends = [n for n, row in enumerate(under) if n and _NAME_END.match(row)]
+    return {"npwp_number": number, "printed_name": " ".join(under[: ends[0]]) if ends else None}
 
 
 def parse_nib(text: str) -> dict[str, Any] | None:
@@ -399,13 +430,14 @@ def parse_nib(text: str) -> dict[str, Any] | None:
         for r, under in pairwise(rows)
         if (m := _NIB_NAME.fullmatch(r)) and _NIB_NEXT.match(under)
     ]
-    return {"nib_number": numbers[0], "printed_names": names if len(names) == 1 else []}
+    return {"nib_number": numbers[0], "printed_name": names[0] if len(names) == 1 else None}
 
 
 def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The number when two readings give the same one, with the names both of them read."""
-    number = next(k for k in first if k != "printed_names")
+    """The number when two readings give the same one, with the name when they agree on it too."""
+    number = next(k for k in first if k != "printed_name")
     if not second or first[number] != second[number]:
         return None
-    seen = {name_key(n) for n in second["printed_names"]} - {()}
-    return {**first, "printed_names": [n for n in first["printed_names"] if name_key(n) in seen]}
+    name = _name_parts(first["printed_name"])
+    same = name[1] and name == _name_parts(second["printed_name"])
+    return {**first, "printed_name": first["printed_name"] if same else None}

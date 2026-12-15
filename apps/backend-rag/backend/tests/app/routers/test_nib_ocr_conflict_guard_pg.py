@@ -95,7 +95,7 @@ async def _company(pool: asyncpg.Pool) -> tuple[str | None, str | None]:
     return row["nib"], row["company_name"]
 
 
-OCR = {"nib_number": OCR_NIB, "printed_names": ["PT. SYNTHETIC NAME"]}
+OCR = {"nib_number": OCR_NIB, "printed_name": "PT. SYNTHETIC NAME"}
 
 
 @pytest.mark.asyncio
@@ -147,11 +147,14 @@ async def test_the_same_nib_is_no_conflict_and_keeps_its_stored_text(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("names", [["PT SYNTHETIC OTHER"], ["SYNTHETIC"], ["SYNTHETIC HOLDER"], []])
+@pytest.mark.parametrize(
+    "name",
+    ["PT SYNTHETIC NAME TWO", "CV SYNTHETIC NAME", "PT NAME SYNTHETIC", "SYNTHETIC HOLDER", None],
+)
 async def test_a_page_that_names_another_one_stays_on_the_document(
-    pool: asyncpg.Pool, names: list[str]
+    pool: asyncpg.Pool, name: str | None
 ) -> None:
-    result = await _run(pool, None, {"nib_number": OCR_NIB, "printed_names": names})
+    result = await _run(pool, None, {"nib_number": OCR_NIB, "printed_name": name})
     assert result == {"success": True, "extracted": {"nib_number": OCR_NIB}, "card_updated": False}
     assert await _company(pool) == (None, "PT Synthetic Name")
     raw = await pool.fetchval("SELECT ocr_extracted_data::text FROM documents WHERE id = $1", DOC)

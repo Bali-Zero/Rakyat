@@ -94,11 +94,11 @@ OCR_CASES = [
     ),
     (
         "_auto_ocr_nib",
-        {**_sentinel_fields("nib_number"), "printed_names": [f"{SENTINEL} company", "X"]},
+        {**_sentinel_fields("nib_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_npwp",
-        {**_sentinel_fields("npwp_number"), "printed_names": [f"{SENTINEL} holder", "X"]},
+        {**_sentinel_fields("npwp_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_company_profile",
@@ -217,7 +217,9 @@ async def test_extracted_fields_and_response_never_reach_a_log(
     # and its completion log: the client row (passport), the linked company
     # row by "id" (NIB, NPWP), and for the company profile the company id
     # followed by the UPDATE's RETURNING jsonb_typeof(custom_fields).
-    mock_db_conn.fetchrow = AsyncMock(return_value={"full_name": "X", "id": 7, "company_name": "X"})
+    mock_db_conn.fetchrow = AsyncMock(
+        return_value={"full_name": "X", "id": 7, "company_name": f"PT {SENTINEL}"}
+    )
     mock_db_conn.fetchval = AsyncMock(side_effect=[7, "object"])
     caplog.set_level(logging.DEBUG)
 

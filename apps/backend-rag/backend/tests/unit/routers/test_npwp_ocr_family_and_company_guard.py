@@ -19,7 +19,7 @@ import pytest
 
 ROUTER = "backend.app.routers.crm_enhanced"
 NPWP = "00.000.000.0-000.000"
-_OCR = {"npwp_number": NPWP, "printed_names": ["PT. SYNTHETIC", "PT. SYNTHETIC HOLDER"]}
+_OCR = {"npwp_number": NPWP, "printed_name": "PT. SYNTHETIC"}
 
 
 def _pool(conn: MagicMock) -> MagicMock:
@@ -66,10 +66,11 @@ async def test_company_write_fills_only_an_empty_npwp_and_skips_family_documents
 
 
 @pytest.mark.asyncio
-async def test_client_write_skips_family_documents() -> None:
+async def test_client_write_skips_family_documents(monkeypatch: pytest.MonkeyPatch) -> None:
     conn = MagicMock()
     conn.fetchval = AsyncMock(return_value="Holder Synthetic")
     conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Another"})
+    monkeypatch.setitem(_OCR, "printed_name", "SYNTHETIC HOLDER")
     conn.execute = AsyncMock(return_value="UPDATE 1")
 
     result = await _run(conn, doc_id=5)

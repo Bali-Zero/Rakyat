@@ -35,7 +35,7 @@ from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
-from backend.services.passport_scan.doc_fields import name_key
+from backend.services.passport_scan.doc_fields import names_company, names_person
 from backend.services.passport_scan.pro_client import (
     ProOcrUnavailable,
     ProOcrUnreadable,
@@ -460,11 +460,12 @@ async def _auto_ocr_tax_document(
     """
     Read the number of an NPWP card or of a NIB on the Pro and store it on the document.
 
-    The name printed on the page says whose number it is: the client's own NPWP goes to the
-    client (custom_fields for the search, the npwp column shown on the card only when empty), the
-    linked company's number fills that company's empty one, any other stays on the document. The
-    name is only compared: it is never stored, shown or logged. A family member's document updates
-    no card, and a client linked to more than one company gets no company write (DAI-236).
+    The name printed on the page says whose number it is: a person's NPWP goes to the client of
+    that name (custom_fields for the search, the npwp column for the card), a company's number to
+    the linked company of that name, any other stays on the document, and so does one that both
+    names fit. Only an empty field is filled. The name is only compared: it is never stored, shown or logged. A family
+    member's document updates no card, and a client linked to more than one company gets no
+    company write (DAI-236).
     """
     label, field = kind.upper(), _TAX_DOCUMENTS[kind][0]
     try:
@@ -476,7 +477,7 @@ async def _auto_ocr_tax_document(
                 "Auto OCR %s not read for client %s: %s", label, client_id, type(exc).__name__
             )
             return {"success": False, "error": _ocr_failure(exc)}
-        printed = {name_key(name) for name in extracted.pop("printed_names", [])} - {()}
+        printed = extracted.pop("printed_name", None)
         number = extracted[field]
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
@@ -501,10 +502,21 @@ async def _auto_ocr_tax_document(
                 "SELECT full_name FROM clients WHERE id = $1", client_id
             )
             company = await _linked_company_for_ocr(conn, client_id)
-            if kind == "npwp" and name_key(full_name) in printed:
+            person = kind == "npwp" and names_person(printed, full_name)
+            own = bool(company) and names_company(printed, company["company_name"])
+            if person and own:
+                logger.warning(
+                    "%s OCR not written to any card: client %s and company %s have the printed "
+                    "name (document %s)",
+                    label,
+                    client_id,
+                    company["id"],
+                    doc_id,
+                )
+            elif person:
                 result = await conn.execute(
                     f"""UPDATE clients
-                    SET custom_fields = COALESCE(custom_fields, '{{}}'::jsonb) || $1::text::jsonb,
+                    SET custom_fields = $1::text::jsonb || COALESCE(custom_fields, '{{}}'::jsonb),
                         npwp = COALESCE(NULLIF(btrim(npwp), ''), $4), updated_at = NOW()
                     WHERE id = $2 AND {_NOT_FAMILY}""",
                     to_jsonb({"npwp": number}),
@@ -522,7 +534,7 @@ async def _auto_ocr_tax_document(
                     company["linked"],
                     doc_id,
                 )
-            elif company and name_key(company["company_name"]) in printed:
+            elif own:
                 card_updated = await _fill_company_number(conn, kind, number, company["id"], doc_id)
 
         logger.info(
