@@ -268,6 +268,8 @@ def test_a_multiple_entry_row_differs_from_stored_only_in_the_sponsor_metadata(c
     row = _row(code)
     out, stored = _served(row), _stored(row)
     out_meta, stored_meta = out.pop("metadata"), stored.pop("metadata")
+    for field in knowledge_visa._SHEET_LIST_FIELDS.get(code, ()):  # K1 lists: pinned in k1 tests
+        out.pop(field), stored.pop(field)
     assert out == stored
     assert {k: v for k, v in out_meta.items() if k not in ("sponsor", "sponsor_required")} == {
         k: v for k, v in stored_meta.items() if k != "sponsor_required"
@@ -277,11 +279,16 @@ def test_a_multiple_entry_row_differs_from_stored_only_in_the_sponsor_metadata(c
 # --- list fields: only the allowlist ----------------------------------------------------------
 
 
-def test_the_allowlist_is_exactly_c1_and_c22a() -> None:
-    assert knowledge_visa._SHEET_LIST_CODES == {"C1", "C22A"}
+def test_the_allowlist_starts_with_c1_and_c22a_and_serves_all_their_lists() -> None:
+    # K1 added more codes: test_knowledge_visa_official_lists_k1.py pins them.
+    assert {"C1", "C22A"} <= knowledge_visa._SHEET_LIST_CODES
+    assert knowledge_visa._SHEET_LIST_FIELDS["C1"] == set(_LISTS)
+    assert knowledge_visa._SHEET_LIST_FIELDS["C22A"] == set(_LISTS)
 
 
-@pytest.mark.parametrize("code", [c for c in _verified_codes() if c not in ("C1", "C22A")])
+@pytest.mark.parametrize(
+    "code", [c for c in _verified_codes() if c not in knowledge_visa._SHEET_LIST_CODES]
+)
 def test_the_list_fields_of_every_other_verified_code_are_the_stored_ones(code) -> None:
     row = _row(code)
     out, stored = _served(row), _stored(row)
