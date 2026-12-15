@@ -258,7 +258,7 @@ def attestation_instant(
                 _fail(
                     f"{label}: judgement verdict {verdict!r} is not one of {sorted(JUDGEMENT_VERDICTS)}"
                 )
-            if verdict == "unsure":
+            if verdict == "unsure" and record_id not in ledger.resolved_unsure:
                 _fail(f"{label}: a reader is unsure — resolve before stamping")
             held = (baseline or {}).get(record_id)
             if judgement.get("judge") == "fingerprint":

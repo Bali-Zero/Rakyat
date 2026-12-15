@@ -67,8 +67,14 @@ HEAD_PACK_PORTAL_DEBT = {
     "38242587-f4da-5c31-b0ea-662f7fdc475c": RENEWAL_DEBT,
     "cb1b7182-1e29-58df-9aec-4e9bf66e10de": RENEWAL_DEBT,
     "38a6cb08-041f-51e4-86e4-9e73243acd3a": RENEWAL_DEBT,
-    C12_ID: "portal stamp typed by fold_pack_seq37, not folded from any read ledger; no tracked read of it",
+    C12_ID: (
+        "portal stamp typed by fold_pack_seq37, not folded from any read ledger; no tracked read "
+        "of it on the address pack 37 names"
+    ),
 }
+# The debt belongs to a pack, not to whichever pack is the head: 38 re-read every portal record
+# on its new address from one tracked ledger and owes nothing.
+PORTAL_DEBT_BY_SEQUENCE: dict[int, dict[str, str]] = {37: HEAD_PACK_PORTAL_DEBT, 38: {}}
 
 
 def _aware(value: Any) -> datetime | None:
@@ -171,20 +177,31 @@ def test_seq29_coverage_agrees_with_the_baseline_organ() -> None:
 
 def test_head_pack_portal_stamps_are_covered_or_declared_debt() -> None:
     _, envelope = select_highest_repository_pack()
-    _assert_census(envelope["payload"], _tracked_ledgers(), HEAD_PACK_PORTAL_DEBT)
-
-
-def test_head_pack_debt_reasons_are_true() -> None:
-    _, envelope = select_highest_repository_pack()
     pack = envelope["payload"]
+    _assert_census(pack, _tracked_ledgers(), PORTAL_DEBT_BY_SEQUENCE[pack["sequence"]])
+
+
+def test_the_seq38_source_owes_no_portal_read() -> None:
+    """Every portal stamp of 38 is the earliest read of one tracked ledger, with its judgement."""
+    pack = json.loads((PACKS_DIR / "rulepack-prod-038.source.json").read_text(encoding="utf-8"))
+    assert len(_portals(pack)) == 16
+    _assert_census(pack, _tracked_ledgers(), PORTAL_DEBT_BY_SEQUENCE[38])
+
+
+def test_seq37_debt_reasons_are_true() -> None:
+    pack = _signed_pack(37)
     portals = {p["source_record_id"]: p for p in _portals(pack)}
     assert len(portals) == 19
     assert set(HEAD_PACK_PORTAL_DEBT) == set(portals)
     for rid, reason in HEAD_PACK_PORTAL_DEBT.items():
         if reason == RENEWAL_DEBT:
             assert portals[rid]["verified_at"] == RENEWAL_STAMP
-    tracked = {r.get("source_record_id") for receipts, _ in _tracked_ledgers() for r in receipts}
-    assert C12_ID not in tracked
+    tracked = {
+        (r.get("source_record_id"), r.get("canonical_url"))
+        for receipts, _ in _tracked_ledgers()
+        for r in receipts
+    }
+    assert (C12_ID, portals[C12_ID]["canonical_url"]) not in tracked
     assert portals[C12_ID]["verified_at"] != RENEWAL_STAMP
 
 
@@ -323,4 +340,4 @@ def test_a_fabricated_head_portal_record_fails_the_census() -> None:
     extra["source_record_id"] = "00000000-0000-5000-8000-000000000000"
     pack["source_records"].append(extra)
     with pytest.raises(AssertionError, match="00000000-0000-5000-8000-000000000000"):
-        _assert_census(pack, _tracked_ledgers(), HEAD_PACK_PORTAL_DEBT)
+        _assert_census(pack, _tracked_ledgers(), PORTAL_DEBT_BY_SEQUENCE[pack["sequence"]])

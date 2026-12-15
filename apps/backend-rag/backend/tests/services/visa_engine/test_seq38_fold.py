@@ -310,6 +310,57 @@ def test_b_guilt_a_rehearsal_reader_cannot_stamp_the_pack(tmp_path: Path) -> Non
         _build(tmp_path, reader="fake-reader")
 
 
+def _doubted_ledger(tmp_path: Path, disposition: dict[str, Any] | None) -> tuple[Path, str]:
+    """A whole ledger in which the judge of the E31B page is unsure, with the given disposition."""
+    ledger = ledgers.make_ledger(tmp_path)
+    key = fold.visa_page_key("E31B")
+    victim = next(
+        r["source_record_id"] for r in ledgers.PARENT["source_records"] if r["source_key"] == key
+    )
+    path = ledger / f"{ledgers.READER}-judgements.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    for row in rows:
+        if row["source_record_id"] == victim:
+            row["semantic_change"] = "unsure"
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    if disposition is not None:
+        named = {k: {victim: v} if isinstance(v, str) else v for k, v in disposition.items()}
+        (ledger / "disposition.json").write_text(json.dumps(named), encoding="utf-8")
+    return ledger, victim
+
+
+@pytest.mark.parametrize(
+    "disposition",
+    [
+        None,
+        {"accepted_changed": "a doubt is not a change"},
+        {"resolved_unsure": {"another-record": "resolved for another page"}},
+    ],
+    ids=["no disposition", "only accepted as changed", "resolved for another record"],
+)
+def test_b_guilt_a_doubt_not_resolved_by_id_stops_the_fold(
+    tmp_path: Path, disposition: dict[str, Any] | None
+) -> None:
+    ledger, _ = _doubted_ledger(tmp_path, disposition)
+    with pytest.raises(SystemExit, match="a reader is unsure"):
+        fold.build_source(ledger, now=ledgers.NOW)
+
+
+def test_b_guilt_a_doubt_resolved_without_a_reason_is_refused(tmp_path: Path) -> None:
+    ledger, _ = _doubted_ledger(tmp_path, {"resolved_unsure": "  "})
+    with pytest.raises(SystemExit, match="resolved_unsure must map"):
+        fold.build_source(ledger, now=ledgers.NOW)
+
+
+def test_b_innocence_a_doubt_resolved_by_id_with_its_source_folds(tmp_path: Path) -> None:
+    ledger, victim = _doubted_ledger(
+        tmp_path, {"resolved_unsure": "the classification decree names the sponsor"}
+    )
+    pack = fold.build_source(ledger, now=ledgers.NOW)
+    moved = next(r for r in pack["source_records"] if r["source_record_id"] == victim)
+    assert moved["canonical_url"] == fold.moved_addresses()[fold.visa_page_key("E31B")][1]
+
+
 def test_b_guilt_a_ledger_dated_after_now_is_refused(tmp_path: Path) -> None:
     folder = ledgers.make_ledger(tmp_path)
     early = datetime(2026, 12, 16, 0, 30, tzinfo=UTC)
