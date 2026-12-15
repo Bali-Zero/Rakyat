@@ -43,6 +43,7 @@ from backend.app.services.crm.metrics import metrics_collector, track_client_cre
 from backend.app.utils.client_pools import (
     caller_pool_peers,
     can_manage_client_tax_documents,
+    neutral_last_summary,
     redact_interaction_details,
 )
 from backend.app.utils.crm_utils import (
@@ -920,6 +921,9 @@ async def list_clients(
                     c.tags, c.created_at, c.updated_at,
                     i.sentiment as last_sentiment,
                     i.summary as last_interaction_summary,
+                    i.interaction_type as last_i_type,
+                    i.team_member as last_i_team_member,
+                    c.created_by as last_i_client_created_by,
                     CASE
                         WHEN c.ai_summary IS NOT NULL THEN 'available'
                         WHEN gq.status IS NOT NULL THEN 'pending'
@@ -945,7 +949,7 @@ async def list_clients(
                     END AS ai_extraction_confidence
                 FROM clients c
                 LEFT JOIN LATERAL (
-                    SELECT sentiment, summary
+                    SELECT sentiment, summary, interaction_type, team_member
                     FROM interactions
                     WHERE client_id = c.id
                     ORDER BY interaction_date DESC
@@ -1067,7 +1071,20 @@ async def list_clients(
             query = " ".join(query_parts)
             rows = await conn.fetch(query, *params)
 
-            clients = [ClientResponse(**dict(row)) for row in rows]
+            # Q35: helper keys feed neutral_last_summary only; pop them so the
+            # response keeps its shape (the list never exposes created_by).
+            clients = []
+            for row in rows:
+                item = dict(row)
+                item["last_interaction_summary"] = neutral_last_summary(
+                    current_user,
+                    _row_str(item, "assigned_to"),
+                    item.pop("last_i_client_created_by", None),
+                    item.pop("last_i_type", None),
+                    item.pop("last_i_team_member", None),
+                    item.get("last_interaction_summary"),
+                )
+                clients.append(ClientResponse(**item))
             logger.info("📋 [CRM Clients] Returning %d clients", len(clients))
             return clients
 
@@ -1105,10 +1122,12 @@ async def get_client(
                    c.npwp, c.nib,
                    c.created_at, c.updated_at, c.created_by,
                    i.sentiment as last_sentiment,
-                   i.summary as last_interaction_summary
+                   i.summary as last_interaction_summary,
+                   i.interaction_type as last_i_type,
+                   i.team_member as last_i_team_member
                    FROM clients c
                    LEFT JOIN LATERAL (
-                       SELECT sentiment, summary
+                       SELECT sentiment, summary, interaction_type, team_member
                        FROM interactions
                        WHERE client_id = c.id
                        ORDER BY interaction_date DESC
@@ -1121,7 +1140,16 @@ async def get_client(
             if not row:
                 raise HTTPException(status_code=404, detail="Client not found")
 
-            return ClientResponse(**dict(row))
+            item = dict(row)
+            item["last_interaction_summary"] = neutral_last_summary(
+                current_user,
+                _row_str(item, "assigned_to"),
+                _row_str(item, "created_by"),
+                item.pop("last_i_type", None),
+                item.pop("last_i_team_member", None),
+                item.get("last_interaction_summary"),
+            )
+            return ClientResponse(**item)
 
     except HTTPException:
         raise
@@ -1292,10 +1320,12 @@ async def get_client_by_email(
                    c.npwp, c.nib,
                    c.created_at, c.updated_at, c.created_by,
                    i.sentiment as last_sentiment,
-                   i.summary as last_interaction_summary
+                   i.summary as last_interaction_summary,
+                   i.interaction_type as last_i_type,
+                   i.team_member as last_i_team_member
                    FROM clients c
                    LEFT JOIN LATERAL (
-                       SELECT sentiment, summary
+                       SELECT sentiment, summary, interaction_type, team_member
                        FROM interactions
                        WHERE client_id = c.id
                        ORDER BY interaction_date DESC
@@ -1311,7 +1341,16 @@ async def get_client_by_email(
             # RBAC: verify user has access to this specific client
             await verify_client_access(row["id"], current_user, conn, allow_assigned=True)
 
-            return ClientResponse(**dict(row))
+            item = dict(row)
+            item["last_interaction_summary"] = neutral_last_summary(
+                current_user,
+                _row_str(item, "assigned_to"),
+                _row_str(item, "created_by"),
+                item.pop("last_i_type", None),
+                item.pop("last_i_team_member", None),
+                item.get("last_interaction_summary"),
+            )
+            return ClientResponse(**item)
 
     except HTTPException:
         raise

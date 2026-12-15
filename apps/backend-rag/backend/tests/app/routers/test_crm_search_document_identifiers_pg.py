@@ -55,7 +55,7 @@ CREATE TABLE clients (
     id SERIAL PRIMARY KEY, uuid UUID NOT NULL DEFAULT gen_random_uuid(),
     full_name TEXT NOT NULL, email TEXT, phone TEXT, phone_normalized TEXT, whatsapp TEXT,
     nationality TEXT, status TEXT NOT NULL DEFAULT 'active',
-    client_type TEXT NOT NULL DEFAULT 'individual', assigned_to TEXT, tax_consultant TEXT,
+    client_type TEXT NOT NULL DEFAULT 'individual', assigned_to TEXT, created_by TEXT, tax_consultant TEXT,
     avatar_url TEXT, first_contact_date TIMESTAMPTZ, last_interaction_date TIMESTAMPTZ,
     passport_number TEXT, passport_expiry DATE, date_of_birth DATE, gender TEXT,
     birthplace TEXT, company_name TEXT, custom_fields JSONB, address TEXT, notes TEXT,
@@ -65,7 +65,7 @@ CREATE TABLE clients (
 );
 CREATE TABLE interactions (
     id SERIAL PRIMARY KEY, client_id INTEGER, sentiment TEXT, summary TEXT,
-    interaction_date TIMESTAMPTZ
+    interaction_type TEXT, team_member TEXT, interaction_date TIMESTAMPTZ
 );
 CREATE TABLE crm_guardian_summary_queue (
     id SERIAL PRIMARY KEY, client_id INTEGER, status TEXT, enqueued_at TIMESTAMPTZ
