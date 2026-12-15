@@ -44,6 +44,14 @@ const INVESTMENT_VEHICLES = group("golden-visa-investment-vehicles");
 const LMI = group(
   "indonesia-golden-visa-for-foreign-investments-global-talents-lmi-consultancy",
 );
+const KITAP_GUIDE = group("kitap-permanent-residence-guide");
+const PROPERTY_DOOR = group(
+  "indonesias-golden-visa-opens-property-investment-door-for-foreigners",
+  ["en", "id", "it"],
+);
+const LABUAN_BAJO = group(
+  "menparekraf-golden-visa-tingkatkan-investasi-di-labuan-bajo-ntt-antara-news-yogyakarta-berita-terkini-yogyakarta",
+);
 const GCI: Article[] = (["en", "id", "it"] as Locale[]).map((locale) => ({
   locale,
   file: path.join(
@@ -63,7 +71,7 @@ const ALL_TARGETS = [
 ];
 
 const GV = String.raw`(?:golden visa|visa emas|visa d['’]or|золот\S+ виз\S*)`;
-const CITE = String.raw`(?:PP|GR|Peraturan Pemerintah(?:\s*\(PP\))?|Government Regulation|Regolamento (?:del Governo|Governativo)|R[eè]glement (?:du Gouvernement|gouvernemental)|Правительственного регламента|Постановлени[ея] Правительства)\s*(?:No\.?|Nomor|n\.|№)?\s*(?:42\s*(?:\/|Tahun\s*|of\s*|del\s*)2024|(?:39|37)\s*(?:\/|Tahun\s*|of\s*|del\s*)2021)`;
+const CITE = String.raw`(?:PP|GR|Peraturan Pemerintah(?:\s*\(PP\))?|Government Regulation|Regolamento (?:del Governo|Governativo)|R[eè]glement (?:du Gouvernement|gouvernemental)|Правительственного регламента|Постановлени[ея] Правительства)\s*(?:No\.?|Nomor|n\.|№)?\s*(?:42\s*(?:\/|Tahun\s*|of\s*|del\s*)2024|(?:39|37|59)\s*(?:\/|Tahun\s*|of\s*|del\s*)2021)`;
 const WRONG_BASIS = new RegExp(
   `${CITE}[^|]{0,60}${GV}|${GV}[^|]{0,200}${CITE}`,
   "i",
@@ -87,6 +95,14 @@ const TOTAL_TIMELINE =
 const MONTH_COLUMN = /^\|\s*(?:Month|Bulan|Mese|Mois|Месяц)(?=[\s|])/im;
 const LAUNCH_YEAR =
   /(?:launch|diluncurkan|meluncurkan|lanciat|lanc[ée]|запу[сщ])[^.|]{0,80}\b20(?:21|22|23|24)\b/i;
+const LAUNCH_SPAN =
+  /golden visa[^.|\n]{0,60}(?:\(?2023\s*[-–]\s*(?:present|sekarang|oggi|à aujourd)|\bdal 2023\b|\sс 2023 года)/i;
+const SINCE_LAUNCH =
+  /one year (?:later|review|verdict)|after (?:12 months|one year)|setahun kemudian|setelah (?:12 bulan|setahun)|dopo (?:12 mesi|un anno)|un anno dopo|anno dal lancio|après (?:12 mois|un an)\b|un an plus tard|год спустя|спустя 12 месяцев/i;
+const WRONG_PRESIDENTIAL_BASIS =
+  /(?:Perpres|Peraturan Presiden|Presidential Regulation|Regolamento Presidenziale|règlement présidentiel|Постановлени\S+ Президента)\s*(?:No\.?|Nomor|n\.|n°|№)?\s*(?:62\/2023|63\/2024)/i;
+const FAST_TRACK =
+  /fast-track processing|pemrosesan jalur cepat|elaborazione accelerata|traitement accéléré|ускоренное рассмотрение/i;
 const WRONG_PASSPORT =
   /(?:passport|paspor|passaporto|passeport|паспорт)[^|\n]{0,80}?\b(?:18|24|36|60|120)\+?\s?(?:months?|bulan|mesi|mois|мес)|(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)[^.|;]{0,40}(passport|paspor|passaporto|passeport|паспорт)|\b6\+ (months?|bulan|mois|мес\.?) min[^|]{0,40}\b(24|60)/i;
 const WRONG_GOLDEN_LINE =
@@ -337,6 +353,45 @@ describe("Golden Visa passport requirement is six months", () => {
   );
 });
 
+function kitapGoldenSection(file: string): string {
+  const raw = withoutStamp(read(file)).replace(/\*/g, "");
+  const start = raw.search(/^## .*Golden Visa/m);
+  expect(start, "Golden Visa section missing in " + file).toBeGreaterThan(0);
+  const tail = raw.slice(start + 3);
+  const next = tail.search(/^### .*KITAP.*Golden Visa/m);
+  expect(next, "comparison heading missing in " + file).toBeGreaterThan(0);
+  return tail.slice(0, next);
+}
+
+describe("other articles that describe the Golden Visa", () => {
+  it.each(KITAP_GUIDE)(
+    "$locale: the KITAP guide gives no total time or launch year",
+    ({ file }) => {
+      const section = kitapGoldenSection(file);
+      expect(section).not.toMatch(UNSOURCED_TIME);
+      expect(section).not.toMatch(FAST_TRACK);
+      expect(section).not.toMatch(LAUNCH_SPAN);
+    },
+  );
+
+  it.each([...KITAP_GUIDE, ...PROPERTY_DOOR, ...LABUAN_BAJO])(
+    "$locale: $file cites Permenkumham 22/2023",
+    ({ file }) => {
+      const text = flat(file);
+      expect(text).not.toMatch(WRONG_BASIS);
+      expect(text).not.toMatch(WRONG_PRESIDENTIAL_BASIS);
+      expect(text).toMatch(/Permenkumham (?:No\. )?22(?:\/| Tahun )2023/i);
+    },
+  );
+
+  it.each(UPDATES)(
+    "$locale: the updates article counts no time since a launch",
+    ({ file }) => {
+      expect(flat(file)).not.toMatch(SINCE_LAUNCH);
+    },
+  );
+});
+
 describe("Golden Visa launch year is not stated", () => {
   it.each([
     ...UPDATES,
@@ -408,9 +463,63 @@ describe("reviewed guilt is caught and innocence spared", () => {
       ["Indonesia's Golden Visa program grants long-term residence"],
     ],
     [
+      "launch span",
+      LAUNCH_SPAN,
+      [
+        "Indonesia's new Golden Visa (2023-present) offers an alternative path",
+        "Golden Visa Indonesia yang baru (2023-sekarang) menawarkan",
+        "Il nuovo Golden Visa indonesiano (dal 2023) offre",
+        "Le nouveau Golden Visa d’Indonésie (2023-à aujourd’hui) offre",
+        "Новая Golden Visa Индонезии, действующая с 2023 года, предлагает",
+      ],
+      ["Golden Visa rests on Permenkumham 22/2023"],
+    ],
+    [
+      "since launch",
+      SINCE_LAUNCH,
+      [
+        "Golden Visa 2026: One Year Later",
+        "Setelah 12 bulan, kita memiliki cukup data",
+        "Golden Visa 2026: Un anno dopo",
+        "Après 12 mois, nous disposons de données",
+        "Золотая виза 2026: год спустя",
+      ],
+      [
+        "Total first year cost can reach $380,000-$420,000",
+        "Il costo totale del primo anno",
+        "Le coût total de la première année",
+      ],
+    ],
+    [
+      "presidential basis",
+      WRONG_PRESIDENTIAL_BASIS,
+      [
+        "Perpres 63/2024 (Golden Visa)",
+        "under Presidential Regulation No. 62/2023",
+        "berdasarkan Peraturan Presiden No. 62/2023",
+        "ai sensi del Regolamento Presidenziale n. 62/2023",
+        "par le règlement présidentiel n° 62/2023",
+        "с Постановлением Президента № 62/2023",
+      ],
+      ["UU No. 63 Tahun 2024", "Law 63/2024"],
+    ],
+    [
+      "fast track",
+      FAST_TRACK,
+      [
+        "Fast-track processing (3-6 months)",
+        "Pemrosesan jalur cepat (3-6 bulan)",
+        "elaborazione accelerata (3-6 mesi)",
+        "Traitement accéléré (3-6 mois)",
+        "ускоренное рассмотрение — 3–6 месяцев",
+      ],
+      ["Work authorization, family inclusion"],
+    ],
+    [
       "basis",
       WRONG_BASIS,
       [
+        "Golden Visa program, formally established under Government Regulation No. 59 of 2021",
         "Golden Visa Règlement gouvernemental 39/2021",
         "Золотая виза Постановление Правительства 39/2021",
         "Golden Visa under GR 39/2021",
