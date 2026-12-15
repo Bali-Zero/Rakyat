@@ -80,6 +80,10 @@ async def test_the_sender_still_raises_on_an_error_status(endpoint) -> None:
 
 async def _queued_welcome(db_conn, partner_factory) -> uuid.UUID:
     partner_id = uuid.UUID(int=(await partner_factory()).int)
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'active' WHERE id = $1",
+        partner_id,
+    )
     with patch.object(emails_mod, "_build_pricing_services", return_value=[]):
         await enqueue_welcome(db_conn, partner_id)
     return partner_id
