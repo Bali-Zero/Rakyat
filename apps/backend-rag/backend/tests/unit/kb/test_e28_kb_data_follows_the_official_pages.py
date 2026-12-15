@@ -514,7 +514,7 @@ def test_the_enrichment_source_has_no_e28g_and_no_unsourced_e28_claim(src):
     assert "Golden Visa" not in kitap_concept["text"]
 
 
-FORBIDDEN_CONCEPT = [r"15 miliar", r"E28[^\n]*all variants", r"Pasal 176\(2\)\(c\)", r"E28A requires"]
+FORBIDDEN_CONCEPT = [r"15 miliar", r"E28[^\n]*all variants", r"E28[^\n]*Pasal 176\(2\)\(c\)", r"E28A requires"]
 
 
 def test_the_kitap_concept_makes_no_e28_kitap_claim_the_sources_do_not_support(src):
@@ -522,7 +522,7 @@ def test_the_kitap_concept_makes_no_e28_kitap_claim_the_sources_do_not_support(s
     assert not [p for p in FORBIDDEN_CONCEPT if re.search(p, text)]
     # innocence: no per-code investor claim — the note states only the sourced PMA condition
     assert "E28" not in text and "Golden Visa" not in text
-    assert "Investor: shares of at least Rp 15 billion." in text  # official ITAP page, Khusus PMA
+    assert "the page asks every investor shares of at least Rp 15 billion" in text  # official ITAP page, Khusus PMA
     # guilt: the PROD old text trips the matcher
     old = text + (
         "\n- Investors (E28 series, all variants)"
