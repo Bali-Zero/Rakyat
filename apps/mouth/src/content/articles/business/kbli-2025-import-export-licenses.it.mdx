@@ -151,8 +151,6 @@ L'Indonesia dispone di due principali licenze di importazione e **non sono inter
 | **Allineamento KBLI**    | Deve essere un codice commercio/dettaglio (46xxx/47xxx) | Deve essere un codice manifatturiero (10xxx-33xxx) |
 | **Integrazione OSS**     | Approvazione diretta se il KBLI corrisponde | Richiede documenti di verifica della struttura |
 
-**Caso reale:** Un negozio di surf con sede a Bali (KBLI 47640 – Vendita al dettaglio di articoli sportivi) si è registrato con API-U per importare tavole da surf. **Nessun problema.** Un anno dopo, ha voluto importare fibra di vetro e resina grezze per produrre tavole personalizzate. La dogana ha respinto la richiesta: API-U non copre le materie prime. **Soluzione:** Ha dovuto registrare una seconda società con KBLI 30992 (Produzione di articoli sportivi) e ottenere API-P.
-
 ## Permessi di esportazione e KBLI 2025
 
 Non tutte le esportazioni richiedono permessi, ma alcuni beni e settori sì. Ecco una panoramica:
@@ -283,16 +281,6 @@ L'Indonesia offriva **tax holiday** e offre **super deduzioni** alle imprese ori
 
 **L'errore più costoso:** Registrare la società con un codice KBLI che non corrisponde alle effettive attività di importazione/esportazione.
 
-### Casi di studio reali
-
-**Caso 1: Il produttore classificato erroneamente**
-
-Una società di mobili si è registrata come KBLI 47591 (Vendita al dettaglio di mobili). Presumeva che ciò coprisse l'importazione di legno grezzo per fabbricare mobili. **Risultato:** La dogana ha respinto le importazioni di legno perché i codici al dettaglio richiedono API-U, che copre solo i prodotti finiti. **Correzione:** Ha dovuto registrare una nuova società con KBLI 31001 (Produzione di mobili) e API-P. Costo: IDR 150 milioni in merci trattenute + ritardo di 6 mesi.
-
-**Caso 2: La trappola dell'e-commerce**
-
-Un negozio di moda online (KBLI 47911 – vendita al dettaglio tramite e-commerce) importava capi dalla Cina. La prima spedizione è stata sdoganata senza problemi. La seconda è stata segnalata perché il suo profilo OSS non mostrava alcuna registrazione di struttura per l'importazione. **Risultato:** Permendag ha richiesto di ottenere formalmente API-U, presentare prova del magazzino e pagare sanzioni retroattive. Costo: IDR 45 milioni + ritardo di 2 mesi nella spedizione.
-
 ### Come evitare la mancata corrispondenza KBLI-importazione
 
 **Passaggio 1: Definisci a ritroso le tue esigenze di licenza**
@@ -421,37 +409,33 @@ Supponendo che la tua PT PMA sia già registrata con i codici KBLI corretti:
 
 ### Errore 1: utilizzare beni API-P per la rivendita
 
-**Scenario:** Un produttore di mobili (KBLI 31001, API-P) importa legno di teak. Realizza 100 tavoli, ma vende 50 assi di legno grezzo a un altro falegname.
+**Esempio ipotetico:** Un produttore di mobili (KBLI 31001, API-P) importa legno di teak. Realizza 100 tavoli, ma vende 50 assi di legno grezzo a un altro falegname.
 
-**Problema:** API-P vieta la rivendita di materie prime importate. Le verifiche doganali hanno rilevato il fatto confrontando i registri di importazione con le fatture di vendita.
-
-**Sanzione:** Multa di IDR 200 milioni + sospensione di API-P per 6 mesi.
+**Problema:** API-P vieta la rivendita di materie prime importate.
 
 ### Errore 2: importare beni Lartas senza pre-approvazione
 
-**Scenario:** Un'attività e-commerce (KBLI 47911, API-U) importa prodotti coreani per la skincare. Nessuna registrazione BPOM.
+**Esempio ipotetico:** Un'attività e-commerce (KBLI 47911, API-U) importa prodotti coreani per la skincare. Nessuna registrazione BPOM.
 
 **Problema:** Tutti i cosmetici richiedono il permesso BPOM ML **prima** dell'importazione. La dogana non rilascerà le merci senza tale permesso.
 
-**Sanzione:** Merci trattenute a tempo indeterminato o distrutte. Nessun rimborso delle spese di spedizione/doganali.
+**Sanzione:** Merci trattenute in dogana.
 
 ### Errore 3: codice KBLI troppo generico
 
-**Scenario:** Una società registrata come KBLI 46900 (Commercio all'ingrosso di beni non specializzati) importa elettronica, tessili e alimenti.
+**Esempio ipotetico:** Una società registrata come KBLI 46900 (Commercio all'ingrosso di beni non specializzati) importa elettronica, tessili e alimenti.
 
-**Problema:** La dogana ha segnalato l'importazione come sospetta: come può una singola società gestire categorie Lartas così diverse? Ciò ha attivato un audit approfondito.
-
-**Risultato:** Ritardo di 4 mesi nello sdoganamento, durante il quale è stato necessario fornire permessi Lartas individuali per ogni categoria di prodotto.
+**Problema:** La dogana può chiedere come una singola società possa gestire categorie Lartas così diverse.
 
 **Correzione:** Utilizza codici KBLI specifici per ogni linea di prodotto (46510 per elettronica, 46410 per tessili, 46311 per alimenti).
 
 ### Errore 4: nessuna pre-registrazione dello spedizioniere doganale
 
-**Scenario:** Una startup importa il suo primo container. Cerca di sdoganarlo senza uno spedizioniere registrato.
+**Esempio ipotetico:** Una startup importa il suo primo container. Cerca di sdoganarlo senza uno spedizioniere registrato.
 
 **Problema:** L'Indonesia richiede un PPJK (Pengusaha Pengurusan Jasa Kepabeanan), ossia uno spedizioniere doganale autorizzato, per le importazioni commerciali. Lo sdoganamento fai-da-te è consentito soltanto per importazioni di piccolo valore (&lt;USD 1.500).
 
-**Sanzione:** Spedizione trattenuta al porto. Si accumulano costi giornalieri di stoccaggio, pari a IDR 500k-2 milioni/giorno.
+**Sanzione:** Spedizione trattenuta al porto. Si accumulano costi giornalieri di stoccaggio.
 
 ## Modifiche KBLI 2025 che interessano importazione/esportazione
 
