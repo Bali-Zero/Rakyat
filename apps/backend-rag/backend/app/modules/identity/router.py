@@ -198,7 +198,9 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
             csrfToken=csrf_token,  # For frontend CSRF protection
         )
 
-        logger.info("Team login successful: team_member_id=%s role=%s", user.id, user.role)
+        logger.info(
+            "Team login successful: member_hash=%s role=%s", hash_subject(user.id), user.role
+        )
 
         return login_response
 

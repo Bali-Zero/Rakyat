@@ -14,6 +14,7 @@ import jwt
 from backend.app.core.config import settings
 from backend.app.modules.identity.models import User
 from backend.app.utils.service_accounts import is_group_staff
+from backend.services.pii.violation_store import hash_subject
 
 logger = logging.getLogger(__name__)
 
@@ -131,14 +132,16 @@ class IdentityService:
                 return None
 
             if is_group_staff(row["role"]):
-                logger.warning("Team login refused: group_staff team_member_id=%s", row["id"])
+                logger.warning(
+                    "Team login refused: group_staff member_hash=%s", hash_subject(str(row["id"]))
+                )
                 return None
 
             # Check if account is locked
             if row["locked_until"] and row["locked_until"] > datetime.now(timezone.utc):
                 logger.warning(
-                    "Team login refused: locked team_member_id=%s locked_until=%s",
-                    row["id"],
+                    "Team login refused: locked member_hash=%s locked_until=%s",
+                    hash_subject(str(row["id"])),
                     row["locked_until"],
                 )
                 return None
@@ -157,7 +160,9 @@ class IdentityService:
                     """,
                     row["id"],
                 )
-                logger.warning("Team login refused: bad_pin team_member_id=%s", row["id"])
+                logger.warning(
+                    "Team login refused: bad_pin member_hash=%s", hash_subject(str(row["id"]))
+                )
                 return None
 
             # Reset failed attempts on successful login
@@ -192,7 +197,9 @@ class IdentityService:
                 updated_at=row["updated_at"],
             )
 
-            logger.info("Team login: authenticated team_member_id=%s role=%s", user.id, user.role)
+            logger.info(
+                "Team login: authenticated member_hash=%s role=%s", hash_subject(user.id), user.role
+            )
             return user
 
         except Exception as e:

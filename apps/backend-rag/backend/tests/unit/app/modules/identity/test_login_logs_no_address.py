@@ -27,9 +27,10 @@ team_login = identity_module.team_login
 LoginRequest = identity_module.LoginRequest
 
 TEAM_EMAIL = "jane.synthetic@example.test"
+# The worst case: some accounts have their own address as their id.
+TEAM_ID = TEAM_EMAIL
 TEAM_NAME = "Jane Synthetic"
 TEAM_PIN = "2468"
-TEAM_ID = "tm-synthetic-1"
 
 # One real bcrypt hash for the PIN: it must never surface in a log record.
 PIN_HASH = IdentityService().get_password_hash(TEAM_PIN)
@@ -179,7 +180,7 @@ async def test_right_pin_logs_only_closed_facts(caplog):
     detector.clear_on_success.assert_awaited_once()
     messages = [record.getMessage() for record in caplog.records]
     assert any(m.startswith("Team login: authenticated") for m in messages)
-    assert any(m.startswith("Team login successful: team_member_id=") for m in messages)
+    assert any(m.startswith("Team login successful: member_hash=") for m in messages)
     assert not any(result.sessionId in m for m in messages)
     _assert_closed_logs(caplog, session_id=result.sessionId)
 
@@ -242,7 +243,7 @@ async def test_group_staff_is_a_closed_refusal(caplog):
     detector.record_failure.assert_awaited_once()
     assert not any("UPDATE team_members" in sql for sql in conn.sql)
     assert any(
-        record.getMessage().startswith("Team login refused: group_staff team_member_id=")
+        record.getMessage().startswith("Team login refused: group_staff member_hash=")
         for record in caplog.records
     )
     _assert_closed_logs(caplog)
@@ -258,7 +259,7 @@ async def test_locked_account_is_a_closed_refusal(caplog):
     assert status == 401
     detector.record_failure.assert_awaited_once()
     assert any(
-        record.getMessage().startswith("Team login refused: locked team_member_id=")
+        record.getMessage().startswith("Team login refused: locked member_hash=")
         for record in caplog.records
     )
     _assert_closed_logs(caplog)
