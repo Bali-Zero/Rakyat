@@ -1,0 +1,94 @@
+"""be-visa-18: the retention fixtures must not silently burn ``garuda_voa_checks``
+columns.
+
+``unwind_garuda_voa_retention_fk`` / ``restore_garuda_voa_retention_fk`` (conftest.py)
+roll migration 281 back and forward, and PostgreSQL never reuses the attnum of a
+dropped column (hard cap: 1600). On main every ``evaluate_schema`` / ``shadow_schema`` /
+``shadow_evidence_schema`` lifecycle adds five columns twice (setup + teardown): +10
+attnums, so a persistent test database dies after ~157 setups. CI never notices (fresh
+database per worker). The guard below turns that into a clear failure well before the cap.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from _pytest.outcomes import Failed
+
+from backend.tests.services.visa_engine.conftest import (
+    _GARUDA_VOA_281_CHECK_COLUMNS,
+    _garuda_voa_281_check_state,
+    require_garuda_voa_checks_attnum_budget,
+    restore_garuda_voa_retention_fk,
+)
+
+
+class _FakeConn:
+    """Answers the single ``pg_attribute`` probe the guard issues."""
+
+    def __init__(self, max_attnum: int, dropped: int) -> None:
+        self._row = {"max_attnum": max_attnum, "dropped": dropped}
+        self.queries: list[str] = []
+
+    async def fetchrow(self, query: str, *args):
+        self.queries.append(query)
+        return self._row
+
+
+def test_guard_fails_loudly_above_the_budget() -> None:
+    conn = _FakeConn(max_attnum=1550, dropped=1530)
+    with pytest.raises(Failed) as excinfo:
+        asyncio.run(require_garuda_voa_checks_attnum_budget(conn))
+    message = str(excinfo.value)
+    assert "garuda_voa_checks" in message
+    assert "1550" in message
+    assert "Recreate the TEST database" in message
+    assert "do not drop the shared table" in message
+    assert len(conn.queries) == 1
+    assert "pg_attribute" in conn.queries[0]
+
+
+def test_guard_passes_a_healthy_table() -> None:
+    asyncio.run(require_garuda_voa_checks_attnum_budget(_FakeConn(max_attnum=100, dropped=0)))
+
+
+def test_guard_boundary_is_exclusive_and_absent_table_passes() -> None:
+    asyncio.run(require_garuda_voa_checks_attnum_budget(_FakeConn(max_attnum=1500, dropped=0)))
+    with pytest.raises(Failed):
+        asyncio.run(require_garuda_voa_checks_attnum_budget(_FakeConn(max_attnum=1501, dropped=0)))
+
+    class _NoRow(_FakeConn):
+        async def fetchrow(self, query: str, *args):
+            return None
+
+    asyncio.run(require_garuda_voa_checks_attnum_budget(_NoRow(0, 0)))
+
+
+async def _max_attnum(conn) -> int:
+    return int(
+        await conn.fetchval(
+            "SELECT COALESCE(max(attnum), 0) FROM pg_attribute "
+            "WHERE attrelid = to_regclass('public.garuda_voa_checks') AND attnum > 0"
+        )
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_restore_is_a_no_op_that_burns_no_attnum_when_281_is_complete(db_pool) -> None:
+    """Rule 3: with the five columns and the FK already in place, restore replays
+    nothing, so the attnum high-water mark does not move. (On main the restore
+    keyed on the ``retention_policy_id`` marker alone; the replay path is the
+    only one that burns.)"""
+    async with db_pool.acquire() as conn:
+        state = await _garuda_voa_281_check_state(conn)
+        if state == "absent":
+            pytest.skip("migration 281 is not applied on this test database")
+        assert state == "complete", (
+            f"migration 281 is only partly applied on the test database; "
+            f"expected {_GARUDA_VOA_281_CHECK_COLUMNS} plus the retention_policy_id FK"
+        )
+        before = await _max_attnum(conn)
+        await restore_garuda_voa_retention_fk(conn)
+        assert await _max_attnum(conn) - before == 0
