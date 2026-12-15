@@ -2698,15 +2698,32 @@ async def update_practice(
 
             # 🚀 Invoice Automation: Trigger when status changes to 'sending_invoice'
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
-                invoice_service = InvoiceAutomationService(db_pool)
-                # Run in background to not block the response
-                spawn(
-                    invoice_service.run_automatic_invoice(
-                        practice_id=practice_id,
-                        triggered_by=user_email,
-                    ),
+                # Owner decision Q21 (be-crm-6, 2026-12-15): a move back to invoice
+                # sending does not send the invoice again when the practice is
+                # already paid (payment_status = 'paid') or the invoice already
+                # exists (any invoices row for the practice). The transition still
+                # succeeds; re-issuing stays the explicit regenerate-invoice action.
+                payment_status = updated_practice.get("payment_status")
+                if payment_status is None:
+                    payment_status = await conn.fetchval(
+                        "SELECT payment_status FROM practices WHERE id = $1", practice_id
+                    )
+                invoice_already_exists = bool(
+                    await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
                 )
-                logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
+                if payment_status != "paid" and not invoice_already_exists:
+                    invoice_service = InvoiceAutomationService(db_pool)
+                    # Run in background to not block the response
+                    spawn(
+                        invoice_service.run_automatic_invoice(
+                            practice_id=practice_id,
+                            triggered_by=user_email,
+                        ),
+                    )
+                    logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
 
             # NOTE: on_process automation handled by PracticeStatusListener (M5)
             # via PG NOTIFY trigger — no need to duplicate here.
