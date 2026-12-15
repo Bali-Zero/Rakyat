@@ -45,6 +45,7 @@ function qs(
 
 // Capabilities — the server's own answer; no allowlist lives in the browser.
 export interface HrCapabilities {
+  impact_view?: boolean;
   hr_admin: boolean;
   accounting_admin: boolean;
   has_employee_record: boolean;
@@ -309,7 +310,8 @@ export const approveBonus = (id: number) =>
     `${BASE}/bonuses/${id}/approve`,
     {},
   );
-/** HR-admin only. Starts pending; 409 when that payroll month is already locked. */
+/** HR-admin only. Starts pending; 409 when that payroll month is already locked.
+ * A resent client_request_id returns the first bonus instead of duplicating it. */
 export const createManualBonus = (data: ManualBonusPayload) =>
   api.post<{ success: boolean; bonus: Bonus }>(`${BASE}/bonuses`, data);
 export const rejectBonus = (id: number, note?: string) =>

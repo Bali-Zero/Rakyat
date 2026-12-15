@@ -1,0 +1,111 @@
+.triggerButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default, var(--r19-line, #e3e1da));
+  background: var(--rp-card-bg, var(--r19-surface, #ffffff));
+  color: var(--r19-copper, #a44b36);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.triggerButton:hover {
+  border-color: var(--r19-copper, #a44b36);
+  color: var(--text-primary, var(--r19-ink, #16213a));
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(12, 14, 18, 0.72);
+}
+
+.dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 61;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px));
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 18px;
+  background: var(--rp-card-bg, var(--r19-surface, #ffffff));
+  color: var(--text-primary, var(--r19-ink, #16213a));
+  border: 1px solid var(--border-subtle, var(--r19-line, #e3e1da));
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.meta {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary, var(--r19-ink, #16213a));
+}
+
+.role {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-tertiary, var(--r19-muted, #475372));
+}
+
+.closeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border-default, var(--r19-line, #e3e1da));
+  background: transparent;
+  color: var(--text-primary, var(--r19-ink, #16213a));
+  cursor: pointer;
+}
+
+.closeButton:hover {
+  border-color: var(--r19-copper, #a44b36);
+  color: var(--r19-copper, #a44b36);
+}
+
+.videoFrame {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: min(68vh, 600px);
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle, var(--r19-line, #e3e1da));
+  background: var(--text-primary, var(--r19-ink, #16213a));
+}
+
+.video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.caption {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary, var(--r19-muted, #475372));
+}

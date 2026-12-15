@@ -95,12 +95,95 @@ async def test_email_collision_with_internal_user_is_rejected(repo, db_conn):
         internal_email,
         "test-pin-hash",
     )
-    with pytest.raises(ValueError, match="email is already a team/admin user"):
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
         await repo.insert_partner(
             full_name="Zero Partner",
             email=internal_email,
             entity_type="individual",
         )
+
+
+async def _add_staff(db_conn, email: str, role: str, *, active: bool = True) -> None:
+    # @test.invalid rows are removed by the db_conn teardown.
+    await db_conn.execute(
+        "INSERT INTO team_members (id, name, email, pin_hash, role, active)"
+        " VALUES ($1, $2, $3, $4, $5, $6)",
+        f"st-{uuid4().hex[:20]}",
+        "Staff Test",
+        email,
+        "test-pin-hash",
+        role,
+        active,
+    )
+
+
+@pytest.mark.asyncio
+async def test_job_title_staff_email_blocks_insert(repo, db_conn):
+    await _add_staff(db_conn, "tax.lead@test.invalid", "Tax Lead")
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.insert_partner(
+            full_name="P", email="tax.lead@test.invalid", entity_type="individual"
+        )
+
+
+@pytest.mark.asyncio
+async def test_mixed_case_and_padded_email_blocks_insert(repo, db_conn):
+    await _add_staff(db_conn, "  Mixed.Case@Test.Invalid ", "Founder")
+    for attempt in (
+        "mixed.case@test.invalid",
+        "MIXED.CASE@TEST.INVALID",
+        " mixed.case@test.invalid ",
+    ):
+        with pytest.raises(ValueError, match="email belongs to an active staff member"):
+            await repo.insert_partner(full_name="P", email=attempt, entity_type="individual")
+
+
+@pytest.mark.asyncio
+async def test_inactive_staff_email_does_not_block(repo, db_conn):
+    await _add_staff(db_conn, "gone@test.invalid", "Consultant", active=False)
+    pid = await repo.insert_partner(
+        full_name="P", email="gone@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+
+
+@pytest.mark.asyncio
+async def test_partner_portal_account_does_not_block(repo, db_conn):
+    await _add_staff(db_conn, "portal@test.invalid", " Partner ")
+    pid = await repo.insert_partner(
+        full_name="P", email="portal@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["client", " Client ", "monitoring"])
+async def test_client_and_service_accounts_do_not_block(repo, db_conn, partner_factory, role):
+    await _add_staff(db_conn, "  Shared.Addr@Test.Invalid ", role)
+    pid = await repo.insert_partner(
+        full_name="P", email="shared.addr@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+    other = await partner_factory()
+    await repo.update_partner(other, email="SHARED.ADDR@test.invalid ")
+
+
+@pytest.mark.asyncio
+async def test_active_group_staff_email_blocks(repo, db_conn):
+    await _add_staff(db_conn, "grp@test.invalid", "group_staff")
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.insert_partner(full_name="P", email="grp@test.invalid", entity_type="individual")
+
+
+@pytest.mark.asyncio
+async def test_job_title_staff_email_blocks_update(repo, db_conn, partner_factory):
+    await _add_staff(db_conn, "ceo@test.invalid", "CEO")
+    pid = await partner_factory()
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.update_partner(pid, email="CEO@test.invalid")
+    # a portal account's address is still fine on update
+    await _add_staff(db_conn, "pp@test.invalid", "partner")
+    await repo.update_partner(pid, email="pp@test.invalid")
 
 
 # --------------------------------------------------------------------------

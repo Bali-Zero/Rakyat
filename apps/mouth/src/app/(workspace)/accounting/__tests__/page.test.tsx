@@ -589,3 +589,40 @@ describe("AccountingPage", () => {
     expect(screen.queryByTestId("outgoings")).toBeNull();
   });
 });
+
+describe("Cash book, a table cut at the row limit", () => {
+  const openBook = async (count: number) => {
+    api.getCashout.mockResolvedValue(
+      Array.from({ length: count }, (_, i) => cashoutRow(i + 1, {})),
+    );
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+  };
+
+  it("a full answer says so under the table", async () => {
+    await openBook(200);
+    expect(screen.getByTestId("cashout-cut")).toHaveTextContent(
+      "Showing the newest 200 rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.",
+    );
+  });
+
+  it("an answer one row short of full says nothing", async () => {
+    await openBook(199);
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("a short answer after a period change clears the notice", async () => {
+    await openBook(200);
+    expect(screen.getByTestId("cashout-cut")).toBeInTheDocument();
+    api.getCashout.mockResolvedValue([
+      cashoutRow(900, { client_name: "CONTOH KLIEN BARU" }),
+    ]);
+    fireEvent.change(screen.getByLabelText("Period"), {
+      target: { value: "october" },
+    });
+    await screen.findByText("CONTOH KLIEN BARU");
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+});

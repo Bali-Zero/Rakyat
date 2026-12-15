@@ -1285,10 +1285,14 @@ class TestCensusReplay:
         Seq-32 corpus growth adds the undergraduate study walk, SUPPORTED_CANDIDATES
         here: 136 / 26 / 9 / 6. The volunteer interview now collects an
         institutional sponsor in place of the unrelated family-sponsor answer.
-        The old rules ask for family sponsorship, giving 135 / 26 / 10 / 6."""
+        The old rules ask for family sponsorship, giving 135 / 26 / 10 / 6.
+
+        The unsponsored 60-day family visit adds one C1 result. All 177
+        previous replay outcomes are unchanged, giving 136 / 26 / 10 / 6."""
         replayed = _replay(seq21_compiled, unasked_walks)
         census = Counter(actual["state"] for actual in replayed.values())
-        assert census["SUPPORTED_CANDIDATES"] == 135
+        assert replayed["offshore/family/visit_without_sponsor"]["candidates"] == ["C1"]
+        assert census["SUPPORTED_CANDIDATES"] == 136
         assert census["NO_SUPPORTED_PATH"] == 26
         assert census["NEEDS_INPUT"] == 10
         assert census["HUMAN_REVIEW_REQUIRED"] == 6

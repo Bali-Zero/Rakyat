@@ -49,6 +49,7 @@ from backend.services.crm.drive_taxonomy import (
     folder_for_category,
     physical_root_layout,
 )
+from backend.services.crm.welcome.log_facts import error_word, id_fact
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.documents.ocr_dispatcher_service import is_passport_document_type
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -96,7 +97,6 @@ def _row_get(row: Any, key: str) -> Any:
         return None
 
 
-
 async def _assert_document_drive_files(
     file_id: str | None,
     addresses: tuple[str | None, ...],
@@ -121,6 +121,32 @@ router.include_router(tax_drive_documents_router)
 # ============================================
 # DOCUMENTS ENDPOINTS
 # ============================================
+
+
+async def _assert_document_scope(
+    conn: Any,
+    client_id: int,
+    practice_id: int | None,
+    family_member_id: int | None,
+) -> None:
+    """A document may only point at a practice or family member of its own client.
+
+    The same rule the base64 upload applies to ``practice_id`` in
+    ``_resolve_upload_practice`` (409, no client data in the detail); ``None``
+    skips the check.
+    """
+    if practice_id is not None and not await conn.fetchval(
+        "SELECT 1 FROM practices WHERE id = $1 AND client_id = $2",
+        practice_id,
+        client_id,
+    ):
+        raise HTTPException(status_code=409, detail="practice_identity_unresolved")
+    if family_member_id is not None and not await conn.fetchval(
+        "SELECT 1 FROM client_family_members WHERE id = $1 AND client_id = $2",
+        family_member_id,
+        client_id,
+    ):
+        raise HTTPException(status_code=409, detail="family_member_identity_unresolved")
 
 
 @router.get("/clients/{client_id}/documents")
@@ -156,7 +182,8 @@ async def get_client_documents(
                     ELSE 'green'
                 END as alert_color
             FROM documents d
-            LEFT JOIN client_family_members fm ON d.family_member_id = fm.id
+            LEFT JOIN client_family_members fm
+                ON fm.id = d.family_member_id AND fm.client_id = d.client_id
             WHERE d.client_id = $1
         """
         # Deleted by the team (status) or by the client in the portal
@@ -193,8 +220,14 @@ def _schedule_upload_ocr(
     # Their provider work runs on the Drive machine.
     if not is_passport_document_type(document_type):
         tasks.add_task(
-            _dispatch_ocr_by_folder, pool, client_id, file_id, folder, name,
-            document_id, document_type,
+            _dispatch_ocr_by_folder,
+            pool,
+            client_id,
+            file_id,
+            folder,
+            name,
+            document_id,
+            document_type,
         )
 
 
@@ -214,6 +247,7 @@ async def create_document(
         await _assert_document_drive_files(
             data.file_id, (data.file_url, data.google_drive_file_url), client_id, conn
         )
+        await _assert_document_scope(conn, client_id, data.practice_id, data.family_member_id)
         # Sanitize date field - convert string to date object for asyncpg
         expiry_date = None
         if data.expiry_date:
@@ -389,8 +423,9 @@ async def create_documents_bulk(
     """
     Bulk insert documents for a client - optimized for migration.
 
-    This endpoint allows inserting multiple documents in a single transaction,
-    significantly improving performance during large data migrations.
+    Each item commits in its own savepoint inside one outer transaction, so one
+    bad item cannot roll back the rest, significantly improving performance
+    during large data migrations.
 
     Args:
         client_id: Client database ID
@@ -405,7 +440,8 @@ async def create_documents_bulk(
             "inserted": 50,
             "document_ids": [123, 124, ...],
             "ocr_triggered": 2,
-            "failed": 0
+            "failed": 0,
+            "failures": [{"index": 12, "error_type": "ValueError"}]
         }
 
     Raises:
@@ -428,85 +464,117 @@ async def create_documents_bulk(
         await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
 
         inserted_ids = []
+        ocr_jobs = []
         ocr_count = 0
         failed_count = 0
+        failures = []
 
-        # Use transaction for atomic bulk insert
+        # One outer transaction; each item commits in its own savepoint inside it.
         async with conn.transaction():
-            for doc in documents:
+            for index, doc in enumerate(documents):
+                # Each item gets its own savepoint: PostgreSQL aborts the whole
+                # transaction on the first failed statement, so without this one
+                # bad item would roll back every earlier insert as well.
                 try:
-                    await _assert_document_drive_files(
-                        doc.file_id, (doc.file_url, doc.google_drive_file_url), client_id, conn
-                    )
-                    # Sanitize expiry_date: convert string to date object
-                    expiry_date = None
-                    if doc.expiry_date:
-                        try:
-                            expiry_date = datetime.strptime(doc.expiry_date, "%Y-%m-%d").date()
-                            validate_client_document_date(expiry_date)
-                        except ValueError:
-                            logger.warning(
-                                f"Invalid expiry_date format for {doc.file_name}: {doc.expiry_date}",
-                            )
-                            expiry_date = None
+                    queued_ocr = None
+                    async with conn.transaction():
+                        await _assert_document_drive_files(
+                            doc.file_id, (doc.file_url, doc.google_drive_file_url), client_id, conn
+                        )
+                        await _assert_document_scope(
+                            conn, client_id, doc.practice_id, doc.family_member_id
+                        )
+                        # Sanitize expiry_date: convert string to date object
+                        expiry_date = None
+                        if doc.expiry_date:
+                            try:
+                                expiry_date = datetime.strptime(doc.expiry_date, "%Y-%m-%d").date()
+                                validate_client_document_date(expiry_date)
+                            except ValueError:
+                                logger.warning(
+                                    "Bulk item %s for client %s: expiry_date is not a valid date",
+                                    index,
+                                    id_fact(client_id),
+                                )
+                                expiry_date = None
 
-                    # Insert document
-                    doc_id = await conn.fetchval(
-                        """
-                        INSERT INTO documents (
-                            client_id, document_type, document_category,
-                            file_name, file_id, file_url, google_drive_file_url,
-                            expiry_date, notes, family_member_id, practice_id,
-                            status, storage_type, uploaded_by
-                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', 'google_drive', $12)
-                        RETURNING id
-                        """,
-                        client_id,
-                        doc.document_type,
-                        doc.document_category,
-                        doc.file_name,
-                        doc.file_id,
-                        doc.file_url,
-                        doc.google_drive_file_url,
-                        expiry_date,
-                        doc.notes,
-                        doc.family_member_id,
-                        doc.practice_id,
-                        user_email,  # Track who uploaded
-                    )
-
-                    inserted_ids.append(doc_id)
-
-                    # Queue OCR for passport documents
-                    if doc.file_id and doc.document_type:
-                        folder_hint = ""
-                        cat = (doc.document_category or "").lower()
-                        if cat == "immigration":
-                            folder_hint = "01_Immigration"
-                        elif cat == "tax":
-                            folder_hint = "03_Tax"
-                        elif cat == "company":
-                            folder_hint = "02_Company"
-                        _schedule_upload_ocr(
-                            background_tasks,
-                            pool,
+                        # Insert document
+                        doc_id = await conn.fetchval(
+                            """
+                            INSERT INTO documents (
+                                client_id, document_type, document_category,
+                                file_name, file_id, file_url, google_drive_file_url,
+                                expiry_date, notes, family_member_id, practice_id,
+                                status, storage_type, uploaded_by
+                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', 'google_drive', $12)
+                            RETURNING id
+                            """,
                             client_id,
-                            doc.file_id,
-                            folder_hint,
-                            doc.file_name or doc.document_type,
-                            doc_id,
                             doc.document_type,
+                            doc.document_category,
+                            doc.file_name,
+                            doc.file_id,
+                            doc.file_url,
+                            doc.google_drive_file_url,
+                            expiry_date,
+                            doc.notes,
+                            doc.family_member_id,
+                            doc.practice_id,
+                            user_email,  # Track who uploaded
                         )
-                        await conn.execute(
-                            "UPDATE documents SET ocr_status = 'pending' WHERE id = $1",
-                            doc_id,
-                        )
-                        ocr_count += 1
+
+                        # Queue OCR for passport documents
+                        if doc.file_id and doc.document_type:
+                            folder_hint = ""
+                            cat = (doc.document_category or "").lower()
+                            if cat == "immigration":
+                                folder_hint = "01_Immigration"
+                            elif cat == "tax":
+                                folder_hint = "03_Tax"
+                            elif cat == "company":
+                                folder_hint = "02_Company"
+                            queued_ocr = (
+                                doc.file_id,
+                                folder_hint,
+                                doc.file_name or doc.document_type,
+                                doc_id,
+                                doc.document_type,
+                            )
+                            await conn.execute(
+                                "UPDATE documents SET ocr_status = 'pending' WHERE id = $1",
+                                doc_id,
+                            )
+
+                    # The savepoint committed: only now does the id really exist.
+                    inserted_ids.append(doc_id)
+                    if queued_ocr is not None:
+                        ocr_jobs.append(queued_ocr)
 
                 except Exception as e:
-                    logger.error(f"Failed to insert document {doc.file_name}: {e}")
+                    logger.error(
+                        "Failed to insert bulk item %s for client %s: %s",
+                        index,
+                        id_fact(client_id),
+                        error_word(e),
+                    )
                     failed_count += 1
+                    failures.append({"index": index, "error_type": type(e).__name__})
                     # Continue with other documents
+
+        # Schedule OCR only after the transaction committed, and only for the
+        # ids that really committed.
+        for file_id, folder_hint, name, doc_id, document_type in ocr_jobs:
+            _schedule_upload_ocr(
+                background_tasks,
+                pool,
+                client_id,
+                file_id,
+                folder_hint,
+                name,
+                doc_id,
+                document_type,
+            )
+            ocr_count += 1
 
         logger.info(
             f"Bulk inserted {len(inserted_ids)} documents for client {client_id}. "
@@ -520,6 +588,7 @@ async def create_documents_bulk(
             "document_ids": inserted_ids,
             "ocr_triggered": ocr_count,
             "failed": failed_count,
+            "failures": failures,
             "client_id": client_id,
         }
 
@@ -549,10 +618,12 @@ async def update_document(
     new_visible = payload.get("client_visible")
 
     for field, value in payload.items():
-        # Convert date fields: empty string → None, valid string → date object
+        # Convert date fields: explicit empty clears to NULL, valid string → date object
+        clear_date = False
         if field in date_fields:
             if value == "" or value is None:
                 value = None
+                clear_date = True
             elif isinstance(value, str):
                 try:
                     value = datetime.strptime(value, "%Y-%m-%d").date()
@@ -560,7 +631,7 @@ async def update_document(
                 except ValueError:
                     value = None
 
-        if value is not None:
+        if value is not None or clear_date:
             update_fields.append(f"{field} = ${param_num}")
             values.append(value)
             param_num += 1
@@ -1179,6 +1250,7 @@ async def upload_document_base64(
             practice_id = await _resolve_upload_practice(
                 conn, client_id, data.practice_id, data.expected_phone_core
             )
+            await _assert_document_scope(conn, client_id, None, data.family_member_id)
 
             def _owns_expected_core(row: Any) -> bool:
                 # Column CONSISTENCY, not membership (Codex round 13, F12g3):
@@ -1349,10 +1421,14 @@ async def upload_document_base64(
                         )
                         root_folder_id = ensure_result["root_folder_id"]
                     except Exception as e:
-                        logger.error("Failed to create root folder: %s", e)
+                        logger.error(
+                            "Failed to create root folder for client %s: %s",
+                            id_fact(client_id),
+                            error_word(e),
+                        )
                         raise HTTPException(
                             status_code=500,
-                            detail=f"Failed to create root folder: {e}",
+                            detail="Failed to create root folder",
                         ) from e
 
                 try:
@@ -1408,9 +1484,12 @@ async def upload_document_base64(
                         mime_type=data.mime_type,
                     )
                 except Exception as e:
-                    raise HTTPException(
-                        status_code=500, detail=f"Failed to upload to drive: {e}"
-                    ) from e
+                    logger.error(
+                        "Failed to upload to drive for client %s: %s",
+                        id_fact(client_id),
+                        error_word(e),
+                    )
+                    raise HTTPException(status_code=500, detail="Failed to upload to drive") from e
 
             # Create Document + optional Company Document atomically in ONE TX.
             subfolder_value_final = None
@@ -1810,8 +1889,8 @@ async def upload_document_base64(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Upload failed: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error("Upload failed for client %s: %s", id_fact(client_id), error_word(e))
+        raise HTTPException(status_code=500, detail="Upload failed") from e
 
 
 @router.post("/internal/clients/{client_id}/documents/upload", responses=_UPLOAD_CONFLICT)

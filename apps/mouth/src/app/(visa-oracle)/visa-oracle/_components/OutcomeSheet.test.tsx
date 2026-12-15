@@ -221,6 +221,134 @@ function renderSheet(
 
 describe("OutcomeSheet — honest five-state rendering", () => {
   it.each<Language>(["en", "id"])(
+    "counts only documents for the selected B1 application method in %s",
+    (language) => {
+      const catalog = JSON.parse(
+        fs.readFileSync(
+          path.resolve(
+            M7_HERE,
+            "../../../../../../../apps/backend-rag/backend/data/bali_zero_documentation_catalog_2026.json",
+          ),
+          "utf8",
+        ),
+      );
+      const labels: { en: string; id: string }[] =
+        catalog.products.B1.requirements;
+      const documents = labels.map((label, i) => ({
+        ...CANDIDATE.documents[0],
+        id: String(i),
+        label,
+      }));
+      const b1 = { ...CANDIDATE, id: "b1", code: "B1", documents };
+      const c1 = { ...CANDIDATE, id: "c1", code: "C1" };
+      renderSheet("SUPPORTED_CANDIDATES", language, {
+        facts: {
+          category: "tourism",
+          in_indonesia: "no",
+          trip_scope: "single",
+          entry_pattern: "SINGLE",
+          stay_days: "21",
+        },
+        outcome: {
+          ...common(),
+          state: "SUPPORTED_CANDIDATES",
+          candidates: [b1, c1],
+        },
+      });
+      expect(
+        screen.getByText(
+          language === "en"
+            ? "You chose a 21-day stay."
+            : "Anda berencana tinggal 21 hari.",
+        ),
+      ).toBeVisible();
+      const [first, second] = screen
+        .getAllByRole("article")
+        .map((el) => within(el));
+      const online = first.getByRole("button", {
+        name: language === "en" ? /Online/ : /Daring/,
+      });
+      const arrival = first.getByRole("button", {
+        name: language === "en" ? /On arrival/ : /Saat kedatangan/,
+      });
+      const checks = () => first.getAllByRole("checkbox");
+      expect(checks()).toHaveLength(4);
+      expect(
+        first
+          .getByRole("group", { name: /B1/ })
+          .querySelectorAll('[aria-live="polite"]'),
+      ).toHaveLength(0);
+      fireEvent.click(online);
+      expect(online).toHaveAttribute("aria-pressed", "true");
+      expect(checks()).toHaveLength(3);
+      expect(first.queryByText(labels[3][language])).toBeNull();
+      fireEvent.click(checks()[0]);
+      fireEvent.click(checks()[1]);
+      expect(online).toHaveTextContent("2 / 3");
+      fireEvent.click(arrival);
+      expect(checks()).toHaveLength(2);
+      expect(checks()[0]).toBeChecked();
+      expect(first.getByText(labels[3][language])).toBeVisible();
+      expect(arrival).toHaveTextContent("1 / 2");
+      fireEvent.click(checks()[0]);
+      expect(arrival).toHaveTextContent("0 / 2");
+      fireEvent.click(online);
+      expect(checks()[1]).toBeChecked();
+      expect(online).toHaveTextContent("1 / 3");
+      expect(second.getByRole("checkbox")).not.toBeChecked();
+      fireEvent.click(online);
+      expect(checks()).toHaveLength(4);
+    },
+  );
+
+  it.each<Language>(["en", "id"])(
+    "summarizes a simple visit without changing the engine's order in %s",
+    (language) => {
+      const b1 = { ...CANDIDATE, id: "b1", code: "B1" };
+      const c1 = { ...CANDIDATE, id: "c1", code: "C1" };
+      for (const [days, pattern, simple, condition] of [
+        ["30", "SINGLE", true],
+        ["31", "SINGLE", true],
+        ["45", "SINGLE", true],
+        ["60", "SINGLE", true],
+        ["61", "SINGLE", false],
+        ["unsure", "SINGLE", false],
+        ["21", "MULTIPLE", false],
+        ["21", "SINGLE", false, reason],
+      ] as const) {
+        const view = renderSheet("SUPPORTED_CANDIDATES", language, {
+          facts: {
+            category: "tourism",
+            in_indonesia: "no",
+            trip_scope: "single",
+            entry_pattern: pattern,
+            stay_days: days,
+          },
+          outcome: {
+            ...common(),
+            state: "SUPPORTED_CANDIDATES",
+            candidates: [c1, b1],
+            conditions: condition ? [condition] : [],
+          },
+        });
+        const summary = screen.queryByText(
+          /^(You chose a \d+-day stay|Anda berencana tinggal \d+ hari)\.$/,
+        );
+        if (simple) expect(summary).toHaveTextContent(days);
+        else expect(summary).toBeNull();
+        expect(
+          screen.queryByText(/Start with [BC]1|Mulai dengan [BC]1/),
+        ).toBeNull();
+        const cards = screen.getAllByRole("article");
+        expect(cards).toHaveLength(2);
+        expect(within(cards[0]).getByText("C1")).toBeVisible();
+        expect(within(cards[1]).getByText("B1")).toBeVisible();
+        view.unmount();
+      }
+    },
+  );
+
+  it.each<Language>(["en", "id"])(
     "compares the two tourist candidates only when both were returned in %s",
     (language) => {
       const c1 = { ...CANDIDATE, code: "C1", id: "c1" };

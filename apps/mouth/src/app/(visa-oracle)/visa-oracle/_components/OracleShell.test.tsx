@@ -1184,4 +1184,9 @@ describe("OracleShell persistent consultant contact", () => {
     ).toBeVisible();
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  it("renders an SSR <h1> heading before client hydration", () => {
+    const html = renderToString(<OracleShell />);
+    expect(html).toMatch(/<h1\b[^>]*>[\s\S]*Visa[\s\S]*Oracle[\s\S]*<\/h1>/i);
+  });
 });

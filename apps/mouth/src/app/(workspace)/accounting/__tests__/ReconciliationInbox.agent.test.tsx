@@ -407,12 +407,12 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(SINCE_NOVEMBER));
     fireEvent.click(await screen.findByTestId("cc-tab-agent"));
     await waitFor(() =>
-      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: SINCE_NOVEMBER }),
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: SINCE_NOVEMBER, limit: 1000 }),
     );
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(OCTOBER_PERIOD));
     await waitFor(() =>
-      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: OCTOBER_PERIOD }),
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: OCTOBER_PERIOD, limit: 1000 }),
     );
     again(undefined);
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenLastCalledWith(undefined));

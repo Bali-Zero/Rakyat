@@ -16,7 +16,7 @@ from pathlib import Path as PathLib
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
@@ -70,6 +70,14 @@ staging_service = IntelStagingService()
 # Cover uploads write `f"{item_id}{ext}"`. BOTH halves are caller-supplied, so both are
 # constrained: the id by the shared validator, the extension by this list.
 _ALLOWED_COVER_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
+# Served back with the type its extension declares; never svg or anything active.
+_COVER_MEDIA_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
 approval_service = IntelApprovalService()
 analytics_service = IntelAnalyticsService(staging_service)
 
@@ -1297,8 +1305,48 @@ async def upload_cover_image(
         "message": "Cover image uploaded successfully",
         "id": item_id,
         "cover_image_path": str(cover_path),
-        "cover_image_url": f"/api/intel/staging/{type}/{item_id}/cover/preview",
+        "cover_image_url": f"/api/intel/staging/{type}/{item_id}/cover",
     }
+
+
+@router.get("/api/intel/staging/{type}/{item_id}/cover")
+async def get_staging_cover_image(
+    type: str,
+    item_id: str,
+    user: dict = Depends(get_current_user),
+) -> Response:
+    """Serve the uploaded cover of a staging item to a signed-in staff session.
+
+    The file is the one `upload_cover_image` wrote to `<staging>/covers/<item_id><ext>`;
+    the item's own `cover_image` field says which extension is current, so a re-upload
+    under another extension never serves the stale file.
+    """
+    if type not in ("news", "visa"):
+        raise HTTPException(status_code=400, detail="Unsupported staging type")
+    try:
+        assert_valid_item_id(item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    data = staging_service.load_staging_item(type, item_id)
+    reference = data.get("cover_image") if data else None
+    if not isinstance(reference, str) or not reference:
+        raise HTTPException(status_code=404, detail="Cover not found")
+
+    ext = PathLib(reference).suffix.lower()
+    if ext not in _ALLOWED_COVER_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"Unsupported cover image extension: {ext}")
+
+    covers_dir = (staging_service.get_staging_dir(type) / "covers").resolve()
+    cover_path = (covers_dir / f"{item_id}{ext}").resolve()
+    if cover_path.parent != covers_dir or not cover_path.is_file():
+        raise HTTPException(status_code=404, detail="Cover not found")
+
+    return Response(
+        content=cover_path.read_bytes(),
+        media_type=_COVER_MEDIA_TYPES[ext],
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private"},
+    )
 
 
 @router.post("/api/intel/staging/reject/{type}/{item_id}")

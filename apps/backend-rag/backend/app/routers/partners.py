@@ -40,6 +40,7 @@ from pydantic import BaseModel, EmailStr, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.services.crm.partners.commission_engine import CommissionEngine
+from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.partners.service import (
     INTERNAL_ROLES_ALWAYS_ALLOWED as _SERVICE_INTERNAL_ROLES,
 )
@@ -1150,13 +1151,45 @@ async def flush_email_outbox(
     _require_finance(user)
     try:
         async with pool.acquire() as conn:
-            from backend.services.crm.partners.emails import flush_outbox
+            from backend.services.crm.partners.emails import (
+                MailNotConfiguredError,
+                flush_outbox,
+            )
 
-            return await flush_outbox(conn, limit=limit)
+            try:
+                return await flush_outbox(conn, limit=limit)
+            except MailNotConfiguredError:
+                logger.error("flush_email_outbox: mail endpoint is not configured")
+                raise HTTPException(status_code=503, detail="mail sending is not configured")
     except HTTPException:
         raise
     except Exception:
         logger.exception("flush_email_outbox failed")
+        raise HTTPException(status_code=500, detail="internal error")
+
+
+@router.post("/outbox/{outbox_id}/requeue")
+async def requeue_email_outbox(
+    outbox_id: UUID,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """Put one dead-lettered (failed_dlq) outbox row back in the queue. Admin + finance only.
+
+    Returns {'requeued': True}; 404 when no such failed_dlq row exists.
+    """
+    _require_admin(user)
+    _require_finance(user)
+    try:
+        async with pool.acquire() as conn:
+            if not await PartnersRepository(conn).requeue_failed_outbox(outbox_id):
+                raise HTTPException(status_code=404, detail="no dead-lettered outbox row")
+        logger.info("requeue_email_outbox: requeued outbox %s", outbox_id)
+        return {"requeued": True}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("requeue_email_outbox failed")
         raise HTTPException(status_code=500, detail="internal error")
 
 

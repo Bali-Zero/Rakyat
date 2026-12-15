@@ -28,6 +28,10 @@ type Phase = "idle" | "previewing" | "ready" | "importing" | "done";
 
 export const BANK_FILE_INPUT_ID = "bank-statement-file";
 
+/** Every statement the importer reads; the day-one card says the same line. */
+export const BANK_STATEMENT_FORMATS =
+  "Reads CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri, BNI and Bank Permata PDF statements (IDR).";
+
 const baliDate = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", ...options });
 const calendar = baliDate({
@@ -255,8 +259,7 @@ export function BankStatementUpload({
           data-testid="cc-bank-formats"
           className="mt-2 text-xs text-[var(--bz-text-2)] max-md:hidden"
         >
-          Reads CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri,
-          BNI and Bank Permata PDF statements (IDR).
+          {BANK_STATEMENT_FORMATS}
         </p>
       )}
 

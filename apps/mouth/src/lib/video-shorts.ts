@@ -95,7 +95,7 @@ function decodeSegmentStrict(segment: string): string | null {
   return /[\x00-\x1f\x7f]/.test(current) ? null : current;
 }
 
-function isSafePublicPath(rawPath: string): boolean {
+export function isSafePublicPath(rawPath: string): boolean {
   if (!rawPath || /[\x00-\x1f\x7f\s\\?#]/.test(rawPath)) return false;
   for (const segment of rawPath.split("/")) {
     if (!segment) continue;
@@ -385,49 +385,122 @@ function resolveAbsoluteUrl(url: string, origin: string): string {
   return url;
 }
 
+export interface VideoSitemapVideo {
+  title: string;
+  description: string;
+  videoUrl: string | null;
+  posterUrl: string | null;
+  durationSec: number;
+  uploadDate: string | null;
+  tags?: readonly string[];
+}
+
+export interface VideoSitemapPage {
+  pagePath: string;
+  videos: readonly VideoSitemapVideo[];
+}
+
+function isValidSitemapPagePath(pagePath: string): boolean {
+  if (typeof pagePath !== "string") return false;
+  if (!pagePath.startsWith("/") || pagePath.startsWith("//")) return false;
+  return isSafePublicPath(pagePath);
+}
+
+function isValidSitemapVideo(video: VideoSitemapVideo): boolean {
+  if (!video.uploadDate?.trim()) return false;
+  if (!Number.isFinite(video.durationSec) || video.durationSec <= 0) return false;
+  if (!isAllowedPublicMediaUrl(video.videoUrl)) return false;
+  if (!isAllowedPublicMediaUrl(video.posterUrl, { allowStaticPath: true })) {
+    return false;
+  }
+  return true;
+}
+
+function renderVideoSitemapElement(
+  video: VideoSitemapVideo,
+  cleanOrigin: string,
+): string {
+  const thumbUrl = resolveAbsoluteUrl(video.posterUrl!, cleanOrigin);
+  const title =
+    video.title.length > 100 ? `${video.title.slice(0, 97)}...` : video.title;
+  const description =
+    video.description.length > 2048
+      ? video.description.slice(0, 2048)
+      : video.description;
+  const duration = Math.max(1, Math.round(video.durationSec));
+  const tags = (video.tags ?? []).slice(0, 3);
+
+  return [
+    "    <video:video>",
+    `      <video:thumbnail_loc>${escapeXml(thumbUrl)}</video:thumbnail_loc>`,
+    `      <video:title>${escapeXml(title)}</video:title>`,
+    `      <video:description>${escapeXml(description)}</video:description>`,
+    `      <video:content_loc>${escapeXml(video.videoUrl!)}</video:content_loc>`,
+    `      <video:duration>${duration}</video:duration>`,
+    `      <video:publication_date>${escapeXml(video.uploadDate!)}</video:publication_date>`,
+    "      <video:family_friendly>yes</video:family_friendly>",
+    "      <video:live>no</video:live>",
+    ...tags.map((tag) => `      <video:tag>${escapeXml(tag)}</video:tag>`),
+    "    </video:video>",
+  ].join("\n");
+}
+
 /** Build a Google Video Sitemap XML feed containing only public HTTPS videos with poster & uploadDate. */
 export function buildVideoSitemapXml(
   shorts: readonly ResolvedVideoShort[],
   origin = "https://balizero.com",
+  extraPages: readonly VideoSitemapPage[] = [],
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, "");
-  const entries = shorts.filter((short) => {
-    if (!short.uploadDate) return false;
-    if (!isAllowedPublicMediaUrl(short.videoUrl)) return false;
-    if (!isAllowedPublicMediaUrl(short.posterUrl, { allowStaticPath: true })) {
-      return false;
-    }
-    return true;
-  });
 
-  const urlNodes = entries
+  const shortNodes = shorts
+    .filter((short) =>
+      isValidSitemapVideo({
+        title: short.title,
+        description: short.description,
+        videoUrl: short.videoUrl,
+        posterUrl: short.posterUrl,
+        durationSec: short.durationSec,
+        uploadDate: short.uploadDate,
+      }),
+    )
     .map((short) => {
       const pageUrl = `${cleanOrigin}/v/${short.slug}`;
-      const thumbUrl = resolveAbsoluteUrl(short.posterUrl!, cleanOrigin);
-      const title = short.title.length > 100 ? `${short.title.slice(0, 97)}...` : short.title;
-      const description =
-        short.description.length > 2048 ? short.description.slice(0, 2048) : short.description;
-      const duration = Math.max(1, Math.round(short.durationSec));
-      const tags = [short.funnel, short.inLanguage, short.series ?? "briefing"].slice(0, 3);
-
       return [
         "  <url>",
         `    <loc>${escapeXml(pageUrl)}</loc>`,
-        "    <video:video>",
-        `      <video:thumbnail_loc>${escapeXml(thumbUrl)}</video:thumbnail_loc>`,
-        `      <video:title>${escapeXml(title)}</video:title>`,
-        `      <video:description>${escapeXml(description)}</video:description>`,
-        `      <video:content_loc>${escapeXml(short.videoUrl!)}</video:content_loc>`,
-        `      <video:duration>${duration}</video:duration>`,
-        `      <video:publication_date>${escapeXml(short.uploadDate!)}</video:publication_date>`,
-        "      <video:family_friendly>yes</video:family_friendly>",
-        "      <video:live>no</video:live>",
-        ...tags.map((tag) => `      <video:tag>${escapeXml(tag)}</video:tag>`),
-        "    </video:video>",
+        renderVideoSitemapElement(
+          {
+            title: short.title,
+            description: short.description,
+            videoUrl: short.videoUrl,
+            posterUrl: short.posterUrl,
+            durationSec: short.durationSec,
+            uploadDate: short.uploadDate,
+            tags: [short.funnel, short.inLanguage, short.series ?? "briefing"],
+          },
+          cleanOrigin,
+        ),
         "  </url>",
       ].join("\n");
-    })
-    .join("\n");
+    });
+
+  const extraNodes = extraPages.flatMap((page) => {
+    if (!isValidSitemapPagePath(page.pagePath)) return [];
+    const validVideos = page.videos.filter(isValidSitemapVideo);
+    if (validVideos.length === 0) return [];
+    const pageUrl = `${cleanOrigin}${page.pagePath}`;
+    return [
+      [
+        "  <url>",
+        `    <loc>${escapeXml(pageUrl)}</loc>`,
+        ...validVideos.map((v) => renderVideoSitemapElement(v, cleanOrigin)),
+        "  </url>",
+      ].join("\n"),
+    ];
+  });
+
+  const urlNodes = [...shortNodes, ...extraNodes].join("\n");
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',

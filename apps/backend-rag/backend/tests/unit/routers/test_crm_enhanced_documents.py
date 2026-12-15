@@ -471,6 +471,179 @@ async def test_create_documents_bulk_too_many(mock_db_pool, mock_current_user):
 
 
 # ============================================================
+# create_documents_bulk under PostgreSQL transaction semantics
+# ============================================================
+
+
+class _AbortedTransaction(Exception):
+    """What PostgreSQL answers to any statement once the transaction aborted."""
+
+
+class _PgFakeTx:
+    """One (sub)transaction/savepoint of the fake connection."""
+
+    def __init__(self, conn):
+        self._conn = conn
+        self.staged = []
+        self.aborted = False
+
+    async def __aenter__(self):
+        self._conn._stack.append(self)
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        stack = self._conn._stack
+        assert stack[-1] is self
+        stack.pop()
+        if exc_type is not None:
+            # ROLLBACK TO SAVEPOINT: this tx's staged inserts die, and the
+            # aborted state of the enclosing transaction clears.
+            for tx in stack:
+                tx.aborted = False
+            return False
+        if self.aborted:
+            # COMMIT of an aborted transaction: PostgreSQL rolls it all back.
+            self.staged.clear()
+            if not stack:
+                self._conn.events.append("rollback")
+            return False
+        if stack:
+            stack[-1].staged.extend(self.staged)
+        else:
+            self._conn.committed.extend(self.staged)
+            self._conn.events.append("commit")
+        return False
+
+
+class _PgFakeConn:
+    """A connection whose transaction() models PostgreSQL: a failing statement
+    aborts the whole transaction, later statements raise, a savepoint that
+    exits with an exception rolls back only its own inserts, and the outer
+    transaction commits what survived when it exits normally."""
+
+    def __init__(self, *, failing_document_type):
+        self._stack = []
+        self.committed = []
+        self.events = []
+        self._next_id = 100
+        self.failing_document_type = failing_document_type
+
+    def transaction(self):
+        return _PgFakeTx(self)
+
+    def _check(self):
+        if any(tx.aborted for tx in self._stack):
+            raise _AbortedTransaction(
+                "current transaction is aborted, commands ignored until end of transaction block"
+            )
+
+    def _statement_fails(self, error):
+        for tx in self._stack:
+            tx.aborted = True
+        raise error
+
+    async def fetchval(self, sql, *args):
+        self._check()
+        if "INSERT INTO documents" in sql:
+            if args[1] == self.failing_document_type:
+                self._statement_fails(ValueError("value too long for type character varying(100)"))
+            doc_id = self._next_id
+            self._next_id += 1
+            self._stack[-1].staged.append(doc_id)
+            return doc_id
+        return None
+
+    async def execute(self, sql, *args):
+        self._check()
+        return None
+
+
+class _PgFakePool:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def acquire(self):
+        conn = self._conn
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=conn)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        return cm
+
+
+def _bulk_doc(document_type, file_id):
+    doc = MagicMock()
+    doc.document_type = document_type
+    doc.document_category = "immigration"
+    doc.file_name = f"{file_id}.pdf"
+    doc.file_id = file_id
+    doc.file_url = None
+    doc.google_drive_file_url = None
+    doc.expiry_date = None
+    doc.notes = None
+    doc.family_member_id = None
+    doc.practice_id = None
+    return doc
+
+
+@pytest.mark.asyncio
+async def test_create_documents_bulk_reports_only_the_documents_it_committed(mock_current_user):
+    """The middle item violates a column limit: with real PostgreSQL semantics
+    the items before and after it must still commit, the response must report
+    exactly the committed ids, and OCR must be queued only for those ids and
+    only after the commit."""
+    too_long = "x" * 101  # documents.document_type is varchar(100)
+    from backend.app.routers.crm_enhanced_documents import create_documents_bulk
+
+    conn = _PgFakeConn(failing_document_type=too_long)
+    pool = _PgFakePool(conn)
+    documents = [
+        _bulk_doc("passport", "file-a"),
+        _bulk_doc(too_long, "file-b"),
+        _bulk_doc("passport", "file-c"),
+    ]
+
+    ocr_for = []
+
+    def _record_ocr(tasks, pool_, client_id, file_id, folder, name, document_id, document_type):
+        conn.events.append(("ocr", document_id))
+        ocr_for.append(document_id)
+
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch(
+            "backend.app.routers.crm_enhanced_documents.assert_drive_file_belongs_to_client",
+            new=AsyncMock(),
+        ),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+        patch(
+            "backend.app.routers.crm_enhanced_documents._schedule_upload_ocr",
+            side_effect=_record_ocr,
+        ),
+    ):
+        result = await create_documents_bulk(
+            client_id=1,
+            documents=documents,
+            background_tasks=MagicMock(),
+            pool=pool,
+            current_user=mock_current_user,
+        )
+
+    assert result["success"] is True
+    assert result["inserted"] == 2
+    assert result["document_ids"] == [100, 101]
+    assert result["failed"] == 1
+    assert result.get("failures") == [{"index": 1, "error_type": "ValueError"}]
+    assert sorted(ocr_for) == [100, 101]
+    assert conn.committed == [100, 101]
+    # OCR was scheduled only after the outer transaction committed.
+    kinds = [e[0] if isinstance(e, tuple) else e for e in conn.events]
+    assert "commit" in kinds
+    commit_at = kinds.index("commit")
+    ocr_events = [i for i, e in enumerate(conn.events) if isinstance(e, tuple)]
+    assert ocr_events and all(commit_at < i for i in ocr_events)
+
+
+# ============================================================
 # update_document
 # ============================================================
 
@@ -2569,3 +2742,183 @@ def test_http_header_alias_gates_the_ik_upload(
     assert valid.status_code != 403
     assert valid.status_code == 400
     assert valid.json()["detail"] == "Invalid base64 file content"
+
+
+# ---------------------------------------------------------------------------
+# be-crm-h18 / be-crm-h53 -- a document may only point at the practice or the
+# family member of its own client (synthetic ids: client 1 owns practice 10 and
+# family member 20, client 2 owns practice 11 and family member 21).
+# ---------------------------------------------------------------------------
+
+_OWNED = {("practices", 10, 1), ("client_family_members", 20, 1)}
+
+
+def _scoped_conn(conn):
+    async def fetchval(sql, *args):
+        if sql.lstrip().startswith("SELECT 1 FROM"):
+            table = sql.split("FROM", 1)[1].split()[0]
+            return 1 if (table, args[0], args[1]) in _OWNED else None
+        if "INSERT INTO documents" in sql:
+            return 42
+        return None
+
+    conn.fetchval.side_effect = fetchval
+    return conn
+
+
+def _doc(practice_id=None, family_member_id=None):
+    doc = MagicMock()
+    doc.document_type = "passport"
+    doc.document_category = "immigration"
+    doc.file_name = "pass.pdf"
+    doc.file_id = None
+    doc.file_url = None
+    doc.google_drive_file_url = None
+    doc.expiry_date = None
+    doc.notes = None
+    doc.practice_id = practice_id
+    doc.family_member_id = family_member_id
+    return doc
+
+
+def _inserts(conn):
+    return [c for c in conn.fetchval.await_args_list if "INSERT INTO documents" in c.args[0]]
+
+
+@pytest.mark.parametrize(
+    ("practice_id", "family_member_id", "detail"),
+    [
+        (11, None, "practice_identity_unresolved"),
+        (None, 21, "family_member_identity_unresolved"),
+        (10, 21, "family_member_identity_unresolved"),
+    ],
+)
+async def test_create_document_refuses_another_clients_scope(
+    mock_db_pool, mock_current_user, practice_id, family_member_id, detail
+):
+    from backend.app.routers.crm_enhanced_documents import create_document
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await create_document(
+                client_id=1,
+                data=_doc(practice_id, family_member_id),
+                background_tasks=MagicMock(),
+                pool=mock_db_pool,
+                current_user=mock_current_user,
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == detail
+    assert _inserts(conn) == []
+
+
+async def test_create_document_accepts_own_practice_and_family_member(
+    mock_db_pool, mock_current_user
+):
+    from backend.app.routers.crm_enhanced_documents import create_document
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        result = await create_document(
+            client_id=1,
+            data=_doc(10, 20),
+            background_tasks=MagicMock(),
+            pool=mock_db_pool,
+            current_user=mock_current_user,
+        )
+    assert result["id"] == 42
+    assert len(_inserts(conn)) == 1
+
+
+async def test_create_documents_bulk_fails_only_the_item_with_foreign_scope(
+    mock_db_pool, mock_current_user
+):
+    """Same per-item semantics as a foreign file_id: the bad item counts as
+    failed, the others in the batch are still inserted."""
+    from backend.app.routers.crm_enhanced_documents import create_documents_bulk
+
+    conn = _scoped_conn(mock_db_pool._mock_conn)
+    with (
+        patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()),
+        patch("backend.app.routers.crm_enhanced_documents.invalidate_cache", new=AsyncMock()),
+    ):
+        result = await create_documents_bulk(
+            client_id=1,
+            documents=[_doc(11, None), _doc(None, 21), _doc(10, 20)],
+            background_tasks=MagicMock(),
+            pool=mock_db_pool,
+            current_user=mock_current_user,
+        )
+    assert result["inserted"] == 1
+    assert result["failed"] == 2
+    assert len(_inserts(conn)) == 1
+
+
+async def test_base64_upload_refuses_another_clients_family_member_before_drive():
+    from backend.app.routers.crm_enhanced_documents import (
+        DocumentUploadBase64,
+        upload_document_base64,
+    )
+
+    conn = _scoped_conn(AsyncMock())
+    conn.fetchrow.side_effect = [
+        {
+            "id": 1,
+            "full_name": "Client One",
+            "google_drive_folder_id": "root",
+            "client_type": "individual",
+            "phone": None,
+            "phone_normalized": None,
+        }
+    ]
+    acquire_cm = MagicMock()
+    acquire_cm.__aenter__ = AsyncMock(return_value=conn)
+    acquire_cm.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire = MagicMock(return_value=acquire_cm)
+    drive = AsyncMock()
+    with patch(
+        "backend.app.routers.crm_enhanced_documents.ServiceAccountDriveService",
+        return_value=drive,
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await upload_document_base64(
+                client_id=1,
+                data=DocumentUploadBase64(
+                    file="ZmlsZQ==",
+                    file_name="scan.pdf",
+                    document_type="passport",
+                    document_category="personal",
+                    family_member_id=21,
+                ),
+                pool=pool,
+                current_user={"email": "staff@example.test", "role": "admin"},
+                background_tasks=MagicMock(),
+                access_already_verified=True,
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "family_member_identity_unresolved"
+    drive.upload_file_to_folder.assert_not_called()
+    assert _inserts(conn) == []
+
+
+async def test_document_list_joins_family_member_inside_the_clients_scope(
+    mock_db_pool, mock_current_user
+):
+    from backend.app.routers.crm_enhanced_documents import get_client_documents
+
+    mock_db_pool._mock_conn.fetch.return_value = []
+    with patch("backend.app.routers.crm_enhanced_documents.verify_client_access", new=AsyncMock()):
+        await get_client_documents(client_id=1, pool=mock_db_pool, current_user=mock_current_user)
+    sql = " ".join(mock_db_pool._mock_conn.fetch.await_args.args[0].split())
+    assert (
+        "LEFT JOIN client_family_members fm ON fm.id = d.family_member_id"
+        " AND fm.client_id = d.client_id" in sql
+    )

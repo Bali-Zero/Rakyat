@@ -57,7 +57,7 @@ describe("links inside translated articles", () => {
     "keeps %s on the related PT PMA guide",
     async (lang) => {
       const links = await bodyLinks(lang);
-      expect(links).toContain(target + "?lang=" + lang);
+      expect(links).toContain(`/${lang}${target}`);
     },
   );
 
@@ -112,10 +112,10 @@ describe("links inside translated articles", () => {
           new Error("MDX failure"),
         );
       const links = await bodyLinks("it", mode);
-      expect(links).toContain(target + "?lang=it");
-      expect(links).toContain(target + "?ref=a%20b&lang=it#cost");
-      expect(links).toContain("https://balizero.com" + target + "?lang=it");
-      expect(links).toContain("/visas/airport-procedures?lang=it#entry");
+      expect(links).toContain(`/it${target}`);
+      expect(links).toContain(`/it${target}?ref=a%20b#cost`);
+      expect(links).toContain(`https://balizero.com/it${target}`);
+      expect(links).toContain("/it/visas/airport-procedures#entry");
       expect(links).toEqual(expect.arrayContaining(untouched));
     },
   );
@@ -182,12 +182,12 @@ describe("section and guide navigation", () => {
       );
       expect(
         links.some((x) =>
-          x?.startsWith("/visas/from-visitor-to-resident-bali-visas-vskitas"),
+          x?.startsWith("/ru/visas/from-visitor-to-resident-bali-visas-vskitas"),
         ),
       ).toBe(true);
       expect(
         links.some((x) =>
-          x?.startsWith("/visas/kitap-permanent-residence-guide"),
+          x?.startsWith("/ru/visas/kitap-permanent-residence-guide"),
         ),
       ).toBe(true);
     },

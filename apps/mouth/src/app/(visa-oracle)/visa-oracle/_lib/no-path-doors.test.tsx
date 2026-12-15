@@ -523,6 +523,7 @@ describe("no-path doors — what the visitor actually reads", () => {
             language={language}
             outcome={outcome}
             facts={factsFor(walk)}
+            onSelectCategory={() => {}}
           />,
         );
         const html = container.innerHTML;
@@ -541,8 +542,29 @@ describe("no-path doors — what the visitor actually reads", () => {
             ).length,
           ).toBeGreaterThan(0);
         }
-        for (const door of outcome.alternatives) {
-          expect(html).toContain(door.productCode);
+        if (
+          walk.no_path_reason_codes.some(
+            (code) => code === "BUSINESS_LOCAL_COMPENSATION_NOT_ALLOWED",
+          )
+        ) {
+          expect(
+            screen.getByRole("button", {
+              name:
+                language === "en"
+                  ? "Work & employment"
+                  : "Kerja & ketenagakerjaan",
+            }),
+          ).toBeVisible();
+          expect(container.textContent).not.toContain("(C1)");
+          expect(container.textContent).not.toContain(
+            language === "en"
+              ? "Look at the open door"
+              : "Lihat alternatif di atas",
+          );
+        } else {
+          for (const door of outcome.alternatives) {
+            expect(html).toContain(door.productCode);
+          }
         }
         unmount();
       });

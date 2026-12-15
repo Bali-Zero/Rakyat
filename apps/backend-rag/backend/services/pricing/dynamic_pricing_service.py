@@ -22,6 +22,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from backend.services.price_amounts import SCALE_WORD, price_amount
+
 logger = logging.getLogger(__name__)
 
 # Rough USD -> IDR estimate used when a USD figure is read out of text. Its value
@@ -31,6 +33,7 @@ IDR_PER_USD_ROUGH = 15_000
 # The figure keeps the old capture ([0-9.,]+, marks glued on either side as written, e.g.
 # "Rp.7.000.000,-", "USD.1.000"); its outer marks are dropped before it is read by locale.
 _FIGURE = r"([0-9.,]+)"
+_SCALED_FIGURE = _FIGURE + rf"(?:[^\S\r\n]*({SCALE_WORD})\b)?"
 
 
 def _inside_a_word(text: str, start: int) -> bool:
@@ -40,36 +43,9 @@ def _inside_a_word(text: str, start: int) -> bool:
     return start > 0 and unicodedata.category(text[start - 1])[0] in "LM"
 
 
-def _read_figure(raw: str) -> float:
-    """The captured figure without its outer marks, read by locale (ValueError if no digit)."""
-    figure = raw.strip(".,")
-    if not figure:
-        raise ValueError("no digit")
-    return parse_localized_number(figure)
-
-
 def parse_localized_number(raw: str) -> float:
-    """Read a figure by locale. A mark followed by exactly 3 digits at the end groups thousands
-    ("Rp 1,500.000" is 1,500,000; "Rp 1.500" is 1,500). Otherwise the last of "." and "," is
-    the decimal mark when both occur, several of one kind are thousands marks, and a single
-    one is a decimal mark. A shape this rule cannot read ("1.234,567.89") raises ValueError,
-    and the caller skips that figure."""
-    dots, commas = raw.count("."), raw.count(",")
-    if dots and commas:
-        decimal = "." if raw.rfind(".") > raw.rfind(",") else ","
-        if len(raw.rsplit(decimal, 1)[1]) == 3:
-            decimal = None
-    elif dots + commas == 1:
-        mark = "." if dots else ","
-        decimal = mark if len(raw.split(mark)[1]) != 3 else None
-    else:
-        decimal = None
-    for mark in ".,":
-        if mark != decimal:
-            raw = raw.replace(mark, "")
-    if decimal:
-        raw = raw.replace(decimal, ".")
-    return float(raw)
+    """Read a localized figure using the same rules as the price grader."""
+    return float(price_amount(raw))
 
 
 NO_PRICE_DATA_ASSUMPTION = "No price data found for this scenario: this is not a quote"
@@ -80,6 +56,15 @@ class PricingDataUnavailable(RuntimeError):
 
     Raised instead of answering a quote of zero: the caller must treat it as
     a temporary outage, never as a price.
+    """
+
+
+class ScenarioNotPriceable(RuntimeError):
+    """Figures were found in the scenario's sources but none is an official price-list entry.
+
+    Only the pricing collection is the price list; a figure read from another Oracle
+    collection (a visa investment threshold, a capital requirement) is not a fee and is never
+    summed. Raised instead of answering a total: the route answers a 422.
     """
 
 
@@ -118,18 +103,16 @@ class DynamicPricingService:
     Works with CrossOracleSynthesisService to extract cost information.
     """
 
-    # Cost extraction patterns (regex)
-    # (regex, is_usd), most specific first: a figure matched by an earlier pattern is
-    # not counted again by a later one.
+    # Each pattern captures the figure, then an optional scale. Prefer a
+    # prefix when the same amount also includes a currency suffix.
     COST_PATTERNS = [
-        # (regex, is_usd, starts_a_word): the old patterns, so every match keeps its old span and
-        # context; most specific first, a figure matched by an earlier pattern is not counted again.
-        (r"Rp\s*" + _FIGURE + r"\s*(juta|million|ribu|thousand)?", False, True),
-        (r"\$\s*" + _FIGURE, True, False),
-        (r"USD\s*" + _FIGURE, True, True),
-        (_FIGURE + r"\s*IDR", False, False),
-        (_FIGURE + r"\s*(rupiah)", False, False),
-        (_FIGURE + r"\s*(dollar)", True, False),
+        # Keep the Rp span and allow local suffixes such as "jutanya".
+        (r"Rp\s*" + _FIGURE + rf"\s*({SCALE_WORD})?", False, True),
+        (r"\$\s*" + _SCALED_FIGURE, True, False),
+        (r"USD\s*" + _SCALED_FIGURE, True, True),
+        (_SCALED_FIGURE + r"\s*IDR", False, False),
+        (_SCALED_FIGURE + r"\s*rupiah", False, False),
+        (_SCALED_FIGURE + r"\s*(?:dollar|USD\b)", True, False),
     ]
 
     # Known cost categories
@@ -183,7 +166,7 @@ class DynamicPricingService:
                 if any(match.start() < e and s < match.end() for s, e, *_ in accepted):
                     continue
                 try:
-                    figure = _read_figure(match.group(1))
+                    figure = float(price_amount(match.group(1).strip(".,"), match.group(2)))
                 except ValueError as e:
                     logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
                     continue
@@ -192,19 +175,7 @@ class DynamicPricingService:
 
         for _, _, match, is_usd, figure in accepted:
             try:
-                amount = figure
-
-                # Handle multipliers (juta, ribu, etc.)
-                if match.lastindex and match.lastindex > 1 and match.group(2):
-                    multiplier_text = match.group(2).lower()
-                    if "juta" in multiplier_text or "million" in multiplier_text:
-                        amount *= 1_000_000
-                    elif "ribu" in multiplier_text or "thousand" in multiplier_text:
-                        amount *= 1_000
-
-                # Currency is decided by the pattern that matched
-                if is_usd:
-                    amount *= IDR_PER_USD_ROUGH
+                amount = figure * IDR_PER_USD_ROUGH if is_usd else figure
 
                 # Extract context (description)
                 # Get ~50 chars before and after match
@@ -314,13 +285,16 @@ class DynamicPricingService:
             user_level: User access level
 
         Returns:
-            PricingResult with detailed cost breakdown. When no cost item at
+            PricingResult with detailed cost breakdown. Only figures read from the
+            pricing collection (``PRICING_COLLECTION``) enter the items and totals. When no cost item at
             all was extracted but every search worked, the result is a
             confidence 0.0 answer whose first key assumption says it is not a
             quote. When items were extracted, the result is the same as
             before, even if one source failed.
 
         Raises:
+            ScenarioNotPriceable: the pricing collection was read but holds no figure for
+                the scenario while other collections did: nothing official to total.
             PricingDataUnavailable: no cost item was extracted AND the pricing
                 collection was not read. A read counts only when it is
                 verified: not substituted by another collection, no truthy
@@ -347,6 +321,9 @@ class DynamicPricingService:
 
         # Step 2: Extract costs from all Oracle results
         tagged_costs: list[tuple[str, int, CostItem]] = []
+        # Figures read from a collection that is not the price list: counted, never summed.
+        excluded_unofficial = 0
+        excluded_sources: set[str] = set()
 
         pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
         pricing_verified = self._is_verified_read(pricing_source)
@@ -360,7 +337,16 @@ class DynamicPricingService:
             for result in oracle_data.get("results", []):
                 text = result.get("text", "")
                 chunk_key = self._chunk_key(result)
-                for position, cost in enumerate(self.extract_costs_from_text(text, oracle_name)):
+                found = self.extract_costs_from_text(text, oracle_name)
+                if oracle_name != self.PRICING_COLLECTION:
+                    # Official = the pricing collection (PRICING_COLLECTION), the one the
+                    # direct search below also reads. Every other Oracle holds rules and
+                    # thresholds, not the price list.
+                    excluded_unofficial += len(found)
+                    if found:
+                        excluded_sources.add(oracle_name)
+                    continue
+                for position, cost in enumerate(found):
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
@@ -399,6 +385,20 @@ class DynamicPricingService:
                 "Pricing data unavailable for scenario: the pricing collection was not read"
             )
             raise PricingDataUnavailable("Pricing data could not be read")
+
+        if not all_costs and excluded_unofficial:
+            logger.warning(
+                "Scenario not priceable: %d figures came only from non-official collections",
+                excluded_unofficial,
+            )
+            raise ScenarioNotPriceable("No official price-list entry covers this scenario.")
+
+        if excluded_unofficial:
+            logger.info(
+                "Quote excludes %d figures read from non-official collections: %s",
+                excluded_unofficial,
+                ", ".join(sorted(excluded_sources)),
+            )
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]

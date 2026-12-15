@@ -24,9 +24,13 @@ from fastapi import HTTPException
 
 from backend.app.utils.service_accounts import TEAM_ROLES
 from backend.services.crm.partners.models import Partner, PartnerAuditLogEntry
-from backend.services.crm.partners.repository import PartnersRepository
+from backend.services.crm.partners.repository import AUDIT_SENSITIVE_FIELDS, PartnersRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _audit_text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
 
 
 # CATA-6: the staff roles that may work with partners. It is the team roster of
@@ -158,12 +162,18 @@ class PartnersService:
             await self.repo.update_partner(partner_id, **fields)
         except ValueError as e:
             raise ConflictError(str(e))
+        # A sensitive field is audited only when its value really changed (None and "" are
+        # both empty), so the masked entry in the trail is always a true statement.
+        after = dict(fields)
+        for name in AUDIT_SENSITIVE_FIELDS & before.keys() & after.keys():
+            if _audit_text(before[name]) == _audit_text(after[name]):
+                del before[name], after[name]
         await self.repo.insert_audit(
             partner_id=partner_id,
             action="updated",
             actor_user_id=actor_user,
             before=before,
-            after=fields,
+            after=after,
         )
 
     async def activate_partner(self, partner_id: UUID, *, actor_user: str) -> None:

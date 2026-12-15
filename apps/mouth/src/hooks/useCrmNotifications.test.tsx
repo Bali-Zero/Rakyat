@@ -225,6 +225,23 @@ describe("useCrmNotifications read state across polls", () => {
   });
 });
 
+describe("useCrmNotifications fetch limit", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedExpiry.mockResolvedValue([] as never);
+    mockedRequest.mockResolvedValue([] as never);
+  });
+
+  it("requests notifications up to the server maximum of 200", async () => {
+    const { hook } = setup();
+    await waitFor(() => expect(mockedRequest).toHaveBeenCalled());
+    expect(mockedRequest).toHaveBeenCalledWith(
+      "/api/crm/notifications?limit=200",
+    );
+    expect(hook.result.current.notifications).toEqual([]);
+  });
+});
+
 describe("useCrmNotifications bell row titles", () => {
   beforeEach(() => {
     vi.clearAllMocks();

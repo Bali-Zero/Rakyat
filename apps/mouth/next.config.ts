@@ -301,7 +301,7 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' https://storage.googleapis.com https://media.balizero.com; connect-src 'self' https://nuzantara-rag.fly.dev wss://nuzantara-rag.fly.dev https://*.sentry.io https://www.google-analytics.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+              "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' https://storage.googleapis.com https://media.balizero.com https://*.r2.cloudflarestorage.com; connect-src 'self' https://nuzantara-rag.fly.dev wss://nuzantara-rag.fly.dev https://*.sentry.io https://www.google-analytics.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
           },
         ],
       },
@@ -520,6 +520,22 @@ const nextConfig: NextConfig = {
           "/business/starting-a-business-in-indonesia-complete-guide",
         permanent: true,
       }, // 4 refs
+      {
+        source: "/business/kbli-2025-migration-guide",
+        destination: "/business/kbli-2025-oss-licence-update",
+        statusCode: 301,
+      },
+      {
+        source: "/immigration/indonesian-visa-types-2025",
+        destination:
+          "/visas/indonesia-visa-requirements-2026-complete-guide-for-foreigners",
+        statusCode: 301,
+      },
+      {
+        source: "/lifestyle/cost-of-living-bali",
+        destination: "/living/cost-of-living-bali",
+        statusCode: 301,
+      },
       {
         source: "/tax-legal/freelancer-taxes-indonesia",
         destination: "/taxes/freelancer-tax-guide",

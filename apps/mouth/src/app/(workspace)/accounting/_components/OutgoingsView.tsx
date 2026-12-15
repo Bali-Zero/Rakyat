@@ -287,18 +287,33 @@ export function OutgoingsView() {
       selectCompany(companies.rows[0].key);
   }, [companies, company, selectCompany]);
 
+  // A reload can empty the selected kind (its last row was justified): the kind then leaves
+  // the buttons, and a filter that names it would show an empty grid under no pressed button.
+  // The filter falls back to All.
+  const effectiveKind =
+    tab === "to_justify" &&
+    kind !== ALL &&
+    data !== null &&
+    !data.by_kind.some((k) => k.kind === kind)
+      ? ALL
+      : kind;
+
   const rows = useMemo(
     () =>
       (data?.items ?? []).filter(
-        (i) => tab === "justified" || kind === ALL || i.kind === kind,
+        (i) =>
+          tab === "justified" ||
+          effectiveKind === ALL ||
+          i.kind === effectiveKind,
       ),
-    [data, kind, tab],
+    [data, effectiveKind, tab],
   );
 
   // «Justify all PNBP»: the PNBP still to justify whose code no other debit carries, newest first.
   // Offered only where those rows are on screen: the All and PNBP filters (gate r1 on #616).
   const pnbpShown =
-    tab === "to_justify" && (kind === ALL || kind === "government_fee");
+    tab === "to_justify" &&
+    (effectiveKind === ALL || effectiveKind === "government_fee");
   // The Undo of the set just justified: any day, the server has no day limit.
   const undoable = lastBatch && lastBatch.company === company ? lastBatch : null;
   const pnbp = useMemo(() => {
@@ -609,7 +624,7 @@ export function OutgoingsView() {
                 label="All"
                 n={data.n}
                 total={data.total_idr}
-                active={kind === ALL}
+                active={effectiveKind === ALL}
                 onClick={() => setKind(ALL)}
               />
               {data.by_kind.map((k) => (
@@ -618,7 +633,7 @@ export function OutgoingsView() {
                   label={k.label}
                   n={k.n}
                   total={k.total_idr}
-                  active={kind === k.kind}
+                  active={effectiveKind === k.kind}
                   onClick={() => setKind(k.kind)}
                 />
               ))}

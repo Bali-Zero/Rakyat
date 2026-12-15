@@ -64,3 +64,28 @@ export interface WaMirrorMessagesResponse {
   limit: number;
   offset: number;
 }
+
+export interface WaVideoClip {
+  video_id: string;
+  series: string;
+  language: "en" | "id";
+  title: string;
+  caption: string;
+  duration_sec: number;
+  size_bytes: number;
+  video_url: string;
+  poster_url: string;
+}
+
+export interface WaVideoClipSearchResponse {
+  items: WaVideoClip[];
+  total: number;
+  catalog_size: number;
+  series: Array<{ series: string; count: number }>;
+}
+
+export interface SendWaVideoResponse {
+  success: boolean;
+  video_id: string;
+  message_id?: string | null;
+}

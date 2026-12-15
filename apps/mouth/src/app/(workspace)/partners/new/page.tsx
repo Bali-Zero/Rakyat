@@ -17,6 +17,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
+import { ApiError } from "@/lib/api/error-handler";
 import * as partnersApi from "@/lib/api/partners/partners";
 import { commissionValueError } from "@/lib/api/partners/commission-value";
 import type {
@@ -274,14 +275,14 @@ export default function NewPartnerPage() {
         { component: "NewPartnerPage" },
         err as Error,
       );
-      const msg = err instanceof Error ? err.message : String(err);
-      if (
-        msg.includes("409") ||
-        msg.toLowerCase().includes("conflict") ||
-        msg.toLowerCase().includes("already exists")
-      ) {
+      // The create route answers a duplicate email with HTTP 409 (detail
+      // "email already in use" / "email is already a team/admin user"); the
+      // status is on the error, never in the message — branch on it.
+      if (err instanceof ApiError && err.status === 409) {
         toastError("A partner with this email already exists");
-        setFieldErrors({ email: "Email already registered" });
+        setFieldErrors({
+          email: "A partner with this email already exists.",
+        });
         setActiveSection("profile");
       } else {
         toastError("Failed to create partner. Please try again.");

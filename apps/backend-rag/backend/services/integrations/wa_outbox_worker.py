@@ -127,6 +127,10 @@ from backend.services.integrations.wa_bot_outcomes import (
     BotStandingCondition,
     SilentStandingCondition,
 )
+from backend.services.integrations.wa_video_catalog import (
+    match_wa_video_for_turn,
+    validate_wa_clip_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -954,6 +958,9 @@ async def _process_claimed_row(
     # 4. Bot replies: re-check human_handling (takeover may have flipped it
     #    since the webhook enqueued this row).
     body_text: str
+    media_type: str | None = None
+    media_url: str | None = None
+    sender_role: str | None = None
     # B2.3b carrier (research/operations/2026-09-11-bot-staff-room/
     # B2-engine.md §4 PR B2.3b): D6's frozen-evidence values for the
     # terminal write below. Declared here, above the needs_generation
@@ -1310,12 +1317,25 @@ async def _process_claimed_row(
             body_text,
         )
     else:
-        # Human send: the body is already on the ledger row.
+        # Human (or pre-built media) send: the body and optional media metadata are on the ledger row.
         ledger = await conn.fetchrow(
-            "SELECT body FROM meta_inbox_messages WHERE id = $1",
+            "SELECT body, media_type, media_url, sender_role FROM meta_inbox_messages WHERE id = $1",
             message_id,
         )
         body_text = (ledger["body"] if ledger else None) or ""
+        if ledger is not None:
+            try:
+                media_type = ledger["media_type"]
+            except (KeyError, IndexError, TypeError):
+                media_type = None
+            try:
+                media_url = ledger["media_url"]
+            except (KeyError, IndexError, TypeError):
+                media_url = None
+            try:
+                sender_role = ledger["sender_role"]
+            except (KeyError, IndexError, TypeError):
+                sender_role = None
 
     # 5. Pre-send fence (P4): re-confirm this worker still owns the lease
     #    RIGHT before the irreversible Graph send, in the same transaction as
@@ -1337,7 +1357,8 @@ async def _process_claimed_row(
             CLAIM_LEASE_SECONDS,
         )
         human_handling_now = False
-        if fence_row is not None and needs_generation:
+        check_human_takeover = needs_generation or sender_role == "bot"
+        if fence_row is not None and check_human_takeover:
             human_handling_now = bool(
                 await conn.fetchval(
                     "SELECT human_handling FROM meta_inbox_threads WHERE thread_id = $1",
@@ -1349,7 +1370,7 @@ async def _process_claimed_row(
         logger.warning("wa_outbox: pre-send fence lost (outbox=%s status=%s)", outbox_id, expected_status)
         return "fenced"
 
-    if needs_generation and human_handling_now:
+    if check_human_takeover and human_handling_now:
         # Operator took over WHILE we were generating — the reply we just
         # produced must NEVER be sent. Fenced like every other
         # state-changing UPDATE after the claim (RETURNING id + a matched-
@@ -1446,11 +1467,20 @@ async def _process_claimed_row(
         message_id,
     )
     try:
-        send_result = await whatsapp_service.send_message(
-            phone=thread["counterpart_phone"],
-            text=body_text,
-            reply_to_message_id=None,
-        )
+        if media_type == "video" and media_url:
+            safe_video_url = validate_wa_clip_url(str(media_url))
+            send_result = await whatsapp_service.send_video(
+                phone=thread["counterpart_phone"],
+                video_url=safe_video_url,
+                caption=body_text or None,
+                reply_to_message_id=None,
+            )
+        else:
+            send_result = await whatsapp_service.send_message(
+                phone=thread["counterpart_phone"],
+                text=body_text,
+                reply_to_message_id=None,
+            )
     except Exception as exc:
         attempts += 1
         if attempts >= MAX_ATTEMPTS:
@@ -1617,4 +1647,120 @@ async def _process_claimed_row(
         persist_served_by,
         package_ref,  # opaque hash — never the query/wire/text it covers
     )
+    if commit_fenced is not None:
+        await _maybe_enqueue_bot_video_followup(
+            conn,
+            outbox_id=outbox_id,
+            message_id=message_id,
+            thread_id=thread_id,
+            needs_generation=needs_generation,
+            human_handling=bool(thread["human_handling"]),
+            persist_abstained=persist_abstained,
+            persist_served_by=persist_served_by,
+        )
     return "sent"
+
+
+async def _maybe_enqueue_bot_video_followup(
+    conn: Any,
+    *,
+    outbox_id: int,
+    message_id: int,
+    thread_id: int,
+    needs_generation: bool,
+    human_handling: bool,
+    persist_abstained: bool,
+    persist_served_by: str | None,
+) -> None:
+    """Best-effort enqueue of a grounded WA video clip bound to this reply's inbound anchor."""
+    if os.getenv("WA_VIDEO_FOLLOWUP_ENABLED", "false").strip().lower() != "true":
+        return
+    if not needs_generation or human_handling or persist_abstained:
+        return
+    if (
+        not persist_served_by
+        or persist_served_by == "support_abstain"
+        or persist_served_by.startswith("scripted_")
+    ):
+        return
+
+    try:
+        already_sent = await conn.fetchval(
+            """
+            SELECT EXISTS(
+                SELECT 1 FROM meta_inbox_messages
+                WHERE thread_id = $1
+                  AND direction = 'outbound'
+                  AND media_type = 'video'
+                  AND created_at > NOW() - INTERVAL '24 hours'
+            )
+            """,
+            thread_id,
+        )
+        if already_sent:
+            return
+
+        inbound_text = await conn.fetchval(
+            """
+            SELECT m.body
+            FROM meta_inbox_messages AS m
+            JOIN wa_outbox AS wo ON wo.id = $1
+            WHERE m.thread_id = $2
+              AND m.direction = 'inbound'
+              AND m.body IS NOT NULL
+              AND (
+                (wo.inbound_message_id IS NOT NULL AND m.id = wo.inbound_message_id)
+                OR (wo.inbound_message_id IS NULL AND m.id < $3)
+              )
+            ORDER BY m.id DESC
+            LIMIT 1
+            """,
+            outbox_id,
+            thread_id,
+            message_id,
+        )
+        if not inbound_text or not str(inbound_text).strip():
+            return
+
+        from backend.services.communication import detect_language
+
+        lang = (detect_language(str(inbound_text)) or "").strip().lower()
+        clip = match_wa_video_for_turn(str(inbound_text), language=lang)
+        if clip is None:
+            return
+
+        idem_key = f"bot-video-{outbox_id}"
+        async with conn.transaction():
+            msg_row = await conn.fetchrow(
+                """
+                INSERT INTO meta_inbox_messages (
+                    thread_id, direction, sender_role, body, media_type, media_url,
+                    status, idempotency_key
+                )
+                VALUES ($1, 'outbound', 'bot', $2, 'video', $3, 'queued', $4)
+                ON CONFLICT (thread_id, idempotency_key)
+                    WHERE idempotency_key IS NOT NULL DO NOTHING
+                RETURNING id
+                """,
+                thread_id,
+                clip["caption"],
+                clip["video_url"],
+                idem_key,
+            )
+            if msg_row is not None:
+                await conn.execute(
+                    """
+                    INSERT INTO wa_outbox (thread_id, message_id, needs_generation, status)
+                    VALUES ($1, $2, false, 'pending')
+                    ON CONFLICT (message_id) DO NOTHING
+                    """,
+                    thread_id,
+                    msg_row["id"],
+                )
+    except Exception as exc:
+        logger.warning(
+            "wa_outbox: best-effort bot video follow-up skipped (outbox=%s thread=%s): %s",
+            outbox_id,
+            thread_id,
+            exc,
+        )

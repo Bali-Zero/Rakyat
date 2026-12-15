@@ -320,6 +320,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── HR ──
     RouterEntry(name="hr", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_editorial", process_groups=_API, tags=("hr-editorial",)),
+    RouterEntry(name="hr_impact", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_late_reply", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_my_late_incident", process_groups=_API, tags=("hr", "gate")),
     RouterEntry(name="hr_owner_cashout", process_groups=_API, tags=("hr",)),
@@ -411,6 +412,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="portal_drive", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_family", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_matters", process_groups=_API, tags=("portal",)),
+    RouterEntry(name="portal_media", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_invite", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notifications", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notification_prefs", process_groups=_API, tags=("portal",)),
@@ -564,9 +566,10 @@ crm_enhanced_alerts crm_intelligence accounting accounting_proofs crm_interactio
 crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
 crm_shared_memory crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
 workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
-portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters
+portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
 portal_notifications portal_notification_prefs portal_process_timeline compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control legal_ingest naga
@@ -597,9 +600,10 @@ crm_related_subjects crm_related_registry_read crm_related_link_reviews crm_shar
 crm_duties crm_analytics
 team_invites_messaging partners channel_health channels omnichannel workspace_inbox
 observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial hr_people intake_gate
 notifications notifications_admin cron_notifiers portal portal_admin portal_billing
-portal_dashboard portal_drive portal_family portal_invite portal_matters
+portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
 portal_notifications portal_notification_prefs portal_process_timeline crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control websocket twitter

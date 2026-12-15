@@ -24,7 +24,7 @@ from backend.services.crm.duty_reads import (
     routed_consultant,
 )
 from backend.services.crm.practice_cases import Viewer, _state, _visible_ids
-from backend.services.crm.practice_periods import PeriodRefused, claim_period, unit_of
+from backend.services.crm.practice_periods import PeriodRefused, claim_period, write_unit_of
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 
 
@@ -59,7 +59,7 @@ async def _check_duty(conn: asyncpg.Connection, duty_key: str, period_key: str) 
     duty = await conn.fetchrow("SELECT key, unit FROM duty_kinds WHERE key = $1", duty_key)
     if duty is None:
         raise DutyRefused("duty_not_found", "Duty not found")
-    if unit_of(period_key) != duty["unit"]:
+    if write_unit_of(period_key) != duty["unit"]:
         raise DutyRefused(
             "period_unit_mismatch",
             f"This duty is kept by the {duty['unit']}: {period_key!r} is not one.",

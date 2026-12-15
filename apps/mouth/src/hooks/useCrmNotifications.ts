@@ -62,6 +62,9 @@ const NOTIFICATION_COLORS = {
   critical: "red",
 } as const;
 
+// 200 is the server maximum accepted by the backend (le=200).
+const NOTIFICATIONS_LIMIT = 200;
+
 // Bell row titles by alert_type: who did it, then what. A profile row is either
 // a saved update or a contact change request, so its title claims neither.
 const BELL_TITLES: Record<string, string> = {
@@ -99,7 +102,9 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
       const [alerts, portalAlerts] = await Promise.all([
         api.crm.getExpiryAlerts({ limit: 50 }),
         api.crm
-          .request<CrmAlert[]>("/api/crm/notifications?limit=20")
+          .request<CrmAlert[]>(
+            `/api/crm/notifications?limit=${NOTIFICATIONS_LIMIT}`,
+          )
           .catch(() => {
             clientAlertsFailed = true;
             return [] as CrmAlert[];

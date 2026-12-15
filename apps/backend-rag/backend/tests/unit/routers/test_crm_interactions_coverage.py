@@ -330,6 +330,25 @@ def test_get_practice_history_not_found(client, mock_db_conn):
 # ============================================================
 
 
+def _stats_fetch_calls(mock_db_conn):
+    calls = {}
+    for call in mock_db_conn.fetch.call_args_list:
+        sql = call.args[0]
+        if "SELECT interaction_type, COUNT(*)" in sql:
+            calls["by_type"] = call
+        elif "SELECT sentiment, COUNT(*)" in sql:
+            calls["by_sentiment"] = call
+        elif "SELECT team_member, COUNT(*)" in sql:
+            calls["by_team_member"] = call
+    return calls
+
+
+def _where_before_group_by(sql: str) -> str:
+    assert "WHERE" in sql, f"Query has no WHERE clause: {sql}"
+    where_part = sql.split("WHERE", 1)[1].split("GROUP BY", 1)[0]
+    return " ".join(where_part.split())
+
+
 def test_get_interactions_stats_happy_path(client, mock_db_conn):
     """Should return stats dict."""
     type_row = MagicMock()
@@ -360,6 +379,93 @@ def test_get_interactions_stats_db_error(client, mock_db_conn):
     # The @cached decorator may swallow errors and return 200 from cache,
     # or propagate as 500. Both are acceptable outcomes.
     assert response.status_code in (200, 500, 503)
+
+
+def test_get_interactions_stats_non_admin_by_team_member_uses_caller_scope(
+    app, client, mock_db_conn
+):
+    """Non-admin by_team_member must apply the same RBAC WHERE clause and params as by_type."""
+    from backend.app.dependencies import get_current_user
+
+    non_admin_user = {
+        "id": "user-456",
+        "email": "member@example.test",
+        "role": "member",
+        "full_name": "Team Member",
+    }
+    app.dependency_overrides[get_current_user] = lambda: non_admin_user
+
+    mock_db_conn.fetch.side_effect = [
+        [{"interaction_type": "chat", "count": 2}],
+        [{"sentiment": "positive", "count": 1}],
+        [{"team_member": "member@example.test", "count": 2}],
+    ]
+    mock_db_conn.fetchrow.return_value = {"count": 1}
+
+    with patch(
+        "backend.app.routers.crm_interactions.caller_pool_peers",
+        return_value=frozenset({"peer@example.test", "member@example.test"}),
+    ):
+        response = client.get("/api/crm/interactions/stats/overview")
+
+    assert response.status_code == 200
+    assert response.json()["by_team_member"] == [
+        {"team_member": "member@example.test", "count": 2}
+    ]
+
+    calls = _stats_fetch_calls(mock_db_conn)
+    type_call = calls["by_type"]
+    team_member_call = calls["by_team_member"]
+
+    type_where = _where_before_group_by(type_call.args[0])
+    team_member_where = _where_before_group_by(team_member_call.args[0])
+
+    assert "LOWER(team_member) = ANY($1::text[])" in type_where
+    assert team_member_where == type_where
+    assert team_member_call.args[1:] == type_call.args[1:]
+    assert team_member_call.args[1:] == (["member@example.test", "peer@example.test"],)
+
+
+def test_get_interactions_stats_admin_by_team_member_unscoped(app, client, mock_db_conn):
+    """Admin by_team_member stays unscoped across all team members and passes no params."""
+    from backend.app.dependencies import get_current_user
+
+    admin_user = {
+        "id": "user-admin-456",
+        "email": "admin@example.test",
+        "role": "admin",
+        "full_name": "Synthetic Admin",
+    }
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+
+    mock_db_conn.fetch.side_effect = [
+        [{"interaction_type": "chat", "count": 5}],
+        [{"sentiment": "positive", "count": 3}],
+        [
+            {"team_member": "member@example.test", "count": 3},
+            {"team_member": "other@example.test", "count": 2},
+        ],
+    ]
+    mock_db_conn.fetchrow.return_value = {"count": 2}
+
+    response = client.get("/api/crm/interactions/stats/overview")
+
+    assert response.status_code == 200
+    assert response.json()["by_team_member"] == [
+        {"team_member": "member@example.test", "count": 3},
+        {"team_member": "other@example.test", "count": 2},
+    ]
+
+    calls = _stats_fetch_calls(mock_db_conn)
+    type_call = calls["by_type"]
+    team_member_call = calls["by_team_member"]
+
+    assert _where_before_group_by(type_call.args[0]) == "1=1"
+    assert type_call.args[1:] == ()
+    assert team_member_call.args[1:] == ()
+    team_member_sql = " ".join(team_member_call.args[0].split())
+    assert "LOWER(team_member)" not in team_member_sql
+    assert "client_id IN" not in team_member_sql
 
 
 # ============================================================

@@ -18,6 +18,11 @@ import {
   normalizeCategory,
 } from "./categories";
 import { isPublishedFrontmatter } from "./publication";
+import {
+  sanitizeArticleAuthor,
+  sanitizeArticleMarkdown,
+  sanitizeArticleSummary,
+} from "./sanitize-article";
 import { stripImports } from "./strip-imports";
 
 // gray-matter caches by content string when called without options, so a file with broken YAML
@@ -428,7 +433,7 @@ function backendToArticleListItem(item: BackendNewsItem): ArticleListItem {
     id: item.id,
     slug: item.slug,
     title: item.title,
-    excerpt: cleanExcerpt(item.summary || item.ai_summary),
+    excerpt: sanitizeArticleSummary(cleanExcerpt(item.summary || item.ai_summary)),
     coverImage: resolveCoverImage(
       item.image_url,
       normalizeCategory(item.category),
@@ -456,12 +461,13 @@ function backendToArticleListItem(item: BackendNewsItem): ArticleListItem {
 }
 
 function backendToArticle(item: BackendNewsItem): Article {
+  const sanitizedContent = sanitizeArticleMarkdown(item.content || "");
   return {
     id: item.id,
     slug: item.slug,
     title: item.title,
-    excerpt: cleanExcerpt(item.summary || item.ai_summary),
-    content: item.content || "",
+    excerpt: sanitizeArticleSummary(cleanExcerpt(item.summary || item.ai_summary)),
+    content: sanitizedContent,
     coverImage: resolveCoverImage(
       item.image_url,
       normalizeCategory(item.category),
@@ -761,28 +767,20 @@ async function getMdxArticleBySlug(
   const parsed = readMdxFile(filePath);
   if (!parsed || !isPublishedFrontmatter(parsed.data)) return null;
   const frontmatter = parsed.data;
-  const content = parsed.content;
-
-  const author =
-    typeof frontmatter.author === "object"
-      ? frontmatter.author
-      : {
-          id: "zantara-ai",
-          name: "Zantara AI",
-          avatar: "/static/zantara-avatar.png",
-          role: "AI Research Assistant",
-          isAI: true,
-        };
+  const content = sanitizeArticleMarkdown(parsed.content);
+  const author = sanitizeArticleAuthor(frontmatter.author);
 
   return {
     id: frontmatter.id || slug,
     slug,
     title: frontmatter.title || "Untitled",
     subtitle: frontmatter.subtitle,
-    excerpt: frontmatter.excerpt
-      ? cleanExcerpt(frontmatter.excerpt)
-      : extractBodyExcerpt(content),
-    content: content,
+    excerpt: sanitizeArticleSummary(
+      frontmatter.excerpt
+        ? cleanExcerpt(frontmatter.excerpt)
+        : extractBodyExcerpt(content),
+    ),
+    content,
     coverImage: resolveCoverImage(
       frontmatter.coverImage || frontmatter.image?.src,
       normalizeCategory(category),
@@ -806,7 +804,9 @@ async function getMdxArticleBySlug(
     featured: frontmatter.featured || false,
     trending: frontmatter.trending || false,
     seoTitle: frontmatter.seoTitle,
-    seoDescription: frontmatter.seoDescription,
+    seoDescription: frontmatter.seoDescription
+      ? sanitizeArticleSummary(frontmatter.seoDescription)
+      : frontmatter.seoDescription,
     readingTime:
       frontmatter.readingTime || Math.ceil(content.split(/\s+/).length / 200),
     viewCount: frontmatter.viewCount || 0,
@@ -815,7 +815,14 @@ async function getMdxArticleBySlug(
     commentCount: frontmatter.commentCount || 0,
     aiGenerated: frontmatter.aiGenerated || false,
     aiConfidenceScore: frontmatter.aiConfidenceScore,
-    aiOptimization: frontmatter.aiOptimization || undefined,
+    aiOptimization: frontmatter.aiOptimization
+      ? {
+          ...frontmatter.aiOptimization,
+          answerSnippet: frontmatter.aiOptimization.answerSnippet
+            ? sanitizeArticleSummary(frontmatter.aiOptimization.answerSnippet)
+            : frontmatter.aiOptimization.answerSnippet,
+        }
+      : undefined,
     faq: frontmatter.faq || undefined,
     contentStructure: frontmatter.contentStructure || undefined,
     relatedArticleIds: frontmatter.relatedArticles || [],
@@ -908,7 +915,8 @@ export async function getArticleByLocale(
     }
   }
   if (!translation) return getArticleBySlug(category, slug);
-  const { data: frontmatter, content, folder } = translation;
+  const { data: frontmatter, content: rawContent, folder } = translation;
+  const content = sanitizeArticleMarkdown(rawContent);
   const canonicalCategory = normalizeCategory(folder);
   const baseHeadlines = new Set(
     [
@@ -932,16 +940,7 @@ export async function getArticleByLocale(
   const title = localizedTitle ?? base?.data.title ?? "Untitled";
   const seoTitle = localizedSeoTitle ?? localizedTitle ?? base?.data.seoTitle;
 
-  const author =
-    typeof frontmatter.author === "object"
-      ? frontmatter.author
-      : {
-          id: "zantara-ai",
-          name: "Zantara AI",
-          avatar: "/static/zantara-avatar.png",
-          role: "AI Research Assistant",
-          isAI: true,
-        };
+  const author = sanitizeArticleAuthor(frontmatter.author);
 
   return {
     id: frontmatter.id || slug,
@@ -949,9 +948,11 @@ export async function getArticleByLocale(
     title,
     ...(!localizedTitle && base && { titleLocale: base.data.locale || "en" }),
     subtitle: frontmatter.subtitle,
-    excerpt: frontmatter.excerpt
-      ? cleanExcerpt(frontmatter.excerpt)
-      : extractBodyExcerpt(content),
+    excerpt: sanitizeArticleSummary(
+      frontmatter.excerpt
+        ? cleanExcerpt(frontmatter.excerpt)
+        : extractBodyExcerpt(content),
+    ),
     content,
     coverImage: resolveCoverImage(
       frontmatter.coverImage || frontmatter.image?.src,
@@ -976,7 +977,9 @@ export async function getArticleByLocale(
     featured: frontmatter.featured || false,
     trending: frontmatter.trending || false,
     seoTitle,
-    seoDescription: frontmatter.seoDescription,
+    seoDescription: frontmatter.seoDescription
+      ? sanitizeArticleSummary(frontmatter.seoDescription)
+      : frontmatter.seoDescription,
     readingTime:
       frontmatter.readingTime || Math.ceil(content.split(/\s+/).length / 200),
     viewCount: frontmatter.viewCount || 0,
@@ -985,7 +988,14 @@ export async function getArticleByLocale(
     commentCount: frontmatter.commentCount || 0,
     aiGenerated: frontmatter.aiGenerated || false,
     aiConfidenceScore: frontmatter.aiConfidenceScore,
-    aiOptimization: frontmatter.aiOptimization || undefined,
+    aiOptimization: frontmatter.aiOptimization
+      ? {
+          ...frontmatter.aiOptimization,
+          answerSnippet: frontmatter.aiOptimization.answerSnippet
+            ? sanitizeArticleSummary(frontmatter.aiOptimization.answerSnippet)
+            : frontmatter.aiOptimization.answerSnippet,
+        }
+      : undefined,
     faq: frontmatter.faq || undefined,
     contentStructure: frontmatter.contentStructure || undefined,
     relatedArticleIds: frontmatter.relatedArticles || [],

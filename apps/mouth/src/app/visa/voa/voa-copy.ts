@@ -333,6 +333,11 @@ const en = {
     "Our records for this check aren't fresh enough for us to promise a price or a date.",
   "decline.ELIGIBILITY_UNCONFIRMED.alternative":
     "A consultant can confirm your case by hand right away.",
+  "decline.generic.mirror": "We looked at the answers you just gave us.",
+  "decline.generic.forbids":
+    "We can't confirm a Visa on Arrival for this check right now.",
+  "decline.generic.alternative":
+    "A consultant can look at your case by hand right away.",
   /**
    * Lead context, not customer copy: these two travel to the CRM with a
    * WhatsApp lead (`WhatsAppLeadButton`), where a Bahasa label would split
@@ -679,6 +684,12 @@ const id: Record<VoaCopyKey, string> = {
     "Catatan kami untuk pengecekan ini belum cukup mutakhir untuk menjanjikan harga atau tanggal.",
   "decline.ELIGIBILITY_UNCONFIRMED.alternative":
     "Konsultan dapat memastikan kasus Anda secara manual segera.",
+  "decline.generic.mirror":
+    "Kami telah melihat jawaban yang baru Anda berikan.",
+  "decline.generic.forbids":
+    "Saat ini kami belum dapat memastikan Visa on Arrival untuk pengecekan ini.",
+  "decline.generic.alternative":
+    "Konsultan dapat memeriksa kasus Anda secara manual segera.",
   "lead.context.pageLabel": "Page",
   "lead.context.pageValue": "Visa on Arrival — eligibility wizard",
   "order.closed.failed.heading": "Pembayaran ini tidak dapat diselesaikan.",

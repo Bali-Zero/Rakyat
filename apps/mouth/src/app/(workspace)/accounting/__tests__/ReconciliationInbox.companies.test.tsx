@@ -226,13 +226,46 @@ describe("the companies strip", () => {
   });
 
   it("a company with no statement shows nothing to work on and says so", async () => {
+    api.getDoneToday.mockResolvedValue({
+      day: "2026-01-17",
+      timezone: "Asia/Makassar",
+      counts: { confirmed: 4, linked: 3, ignored: 2, total: 9 },
+      items: [],
+      truncated: false,
+    });
     renderInbox();
     await screen.findAllByText("SATU A");
     fireEvent.click(card("co_tiga"));
+    // 3 transfers wait in the other companies: the page says so, and never "all done"
+    const empty = await screen.findByTestId("cc-company-empty");
+    expect(empty).toHaveTextContent("Nothing waiting for CV CONTOH TIGA");
+    expect(empty).toHaveTextContent("3 transfers wait in other companies.");
+    expect(empty).not.toHaveTextContent("All done for today");
+    // the day's handled count (9 here) is not this company's: it is not shown
+    expect(empty).not.toHaveTextContent("handled");
+    expect(empty).not.toHaveTextContent("9");
+    expect(screen.queryByTestId("cc-calm")).not.toBeInTheDocument();
     expect(screen.queryByTestId("cc-work")).not.toBeInTheDocument();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "CV CONTOH TIGA: no statement yet",
     );
+  });
+
+  it("says all done for today only when nothing waits for any company", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    api.getBankTransactions.mockResolvedValue([
+      { txn_date: "2026-01-17" } as never,
+    ]);
+    renderInbox();
+    expect(await screen.findByTestId("cc-calm")).toHaveTextContent(
+      "All done for today",
+    );
+    expect(screen.queryByTestId("cc-company-empty")).toBeNull();
+    fireEvent.click(card("co_tiga"));
+    expect(screen.getByTestId("cc-calm")).toHaveTextContent(
+      "All done for today",
+    );
+    expect(screen.queryByTestId("cc-company-empty")).toBeNull();
   });
 
   it("reloads the companies after an action, so their counts follow", async () => {

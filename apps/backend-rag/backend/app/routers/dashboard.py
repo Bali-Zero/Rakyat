@@ -1114,7 +1114,8 @@ async def analyze_investment(req: AnalyzeInvestmentRequest) -> dict[str, Any]:
                 gistaru_result.get("desa"),
             )
         else:
-            result["zone"] = {"source": "unavailable", "code": "NO_DATA"}
+            zone_data = {"source": "unavailable", "code": "NO_DATA"}
+            result["zone"] = zone_data
             logger.warning(
                 "Investment analysis: no zone data from BATARA or GISTARU for %s,%s",
                 req.lat,

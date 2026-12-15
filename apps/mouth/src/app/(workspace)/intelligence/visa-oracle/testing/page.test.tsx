@@ -180,6 +180,62 @@ describe("Server-controlled test workflow", () => {
       screen.queryByRole("link", { name: "Buka Visa Oracle" }),
     ).not.toBeInTheDocument();
   });
+  it("keeps the form and the saved message when the write succeeds and only the reload fails", async () => {
+    const user = userEvent.setup();
+    mocks.request
+      .mockResolvedValueOnce(fixture())
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValueOnce(new Error("Blip"));
+    render(<Page />);
+    await user.click(
+      await screen.findByRole("button", { name: /Kasus 1 · case-0/ }),
+    );
+    await user.type(
+      screen.getByLabelText("Hasil yang Anda harapkan dan alasannya"),
+      "Needs review",
+    );
+    await user.type(screen.getByLabelText("Browser dan versi"), "Test browser");
+    await user.type(screen.getByLabelText("Perangkat / OS"), "Test device");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Kunci ekspektasi" }));
+    expect(
+      await screen.findByText("Perubahan tersimpan di server."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Data di layar belum dapat disegarkan/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Penugasan Anda")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Hasil yang Anda harapkan dan alasannya"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Data pengujian belum dapat dimuat/)).toBeNull();
+    expect(mocks.request).toHaveBeenCalledTimes(3);
+  });
+  it("does not show the refresh-failed line when the reload works", async () => {
+    const user = userEvent.setup();
+    mocks.request
+      .mockResolvedValueOnce(fixture())
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce(fixture());
+    render(<Page />);
+    await user.click(
+      await screen.findByRole("button", { name: /Kasus 1 · case-0/ }),
+    );
+    await user.type(
+      screen.getByLabelText("Hasil yang Anda harapkan dan alasannya"),
+      "Needs review",
+    );
+    await user.type(screen.getByLabelText("Browser dan versi"), "Test browser");
+    await user.type(screen.getByLabelText("Perangkat / OS"), "Test device");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Kunci ekspektasi" }));
+    expect(
+      await screen.findByText("Perubahan tersimpan di server."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Data di layar belum dapat disegarkan/),
+    ).toBeNull();
+  });
   it("never assumes a tester slot for an unassigned account", async () => {
     const data = fixture();
     mocks.request.mockResolvedValue({

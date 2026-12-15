@@ -61,6 +61,7 @@ import type {
 } from "@/lib/api/portal/portal.types";
 import { DeadlineBadge } from "@balizero/core";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 import {
   collectOverdue,
   lkpmReadState,
@@ -347,6 +348,8 @@ export default function PortalHomePage() {
     <div className="space-y-9 animate-in fade-in duration-500">
       {/* 1 · masthead — copper rule + serif headline + the existing subtitle */}
       <Masthead />
+
+      <DailyEditorialBox surface="portal" />
 
       {/* 2 · matters: one next move + the numbered index of the others */}
       <HeroCards
