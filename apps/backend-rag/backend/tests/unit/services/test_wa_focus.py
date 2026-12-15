@@ -66,6 +66,7 @@ async def test_immediate_total_spends_no_model_call(monkeypatch, receipt):
     ok = receipt in ("investor_documents", "investor_timing")
     assert result.text == (d._FOCUS_PROMPTS if ok else d._QUOTE_PROMPTS)["it"]
     assert result.focus_kind == ("investor_menu" if ok else None)
+    assert (result.receipt.kind if result.receipt else None) == (receipt if ok else None)
     spies.rag_client.post.assert_not_awaited()
     spies.offer_job.assert_not_awaited()
 
@@ -116,6 +117,7 @@ async def test_verified_choice_reaches_only_the_matching_official_rows(
     )
     result = await leg._run(pool=pool("investor_menu"))
     assert result.reason == "completed" and result.focus_kind is None
+    assert result.receipt.kind == "investor_menu" and result.receipt.inbound_id == 830
     sent = spies.rag_client.post.await_args.kwargs["json"]
     assert sent["query"] == question and sent["confirmed_choice"] == pick
     assert sent["history"] == history[-2:]

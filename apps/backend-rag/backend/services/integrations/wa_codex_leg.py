@@ -518,6 +518,7 @@ class CodexLegResult:
     evidence_score: float | None = None
     package_ref: str | None = None
     focus_kind: str | None = None
+    receipt: wa_focus.Receipt | None = None
 
 
 # Deterministic scripted reply for a caption-less non-text attachment
@@ -675,6 +676,7 @@ async def _stub_unsupported(
     package_hash: str,
     reason: str,
     carry_evidence: bool = True,
+    receipt: wa_focus.Receipt | None = None,
 ) -> CodexLegResult:
     """The shared terminal-abstention stub (B2.4 PR-2): generates NOTHING
     and hands an empty answer straight to the UNCHANGED finalizer's safe-
@@ -720,6 +722,7 @@ async def _stub_unsupported(
     )
     return CodexLegResult(
         text=stub_result.text,
+        receipt=receipt,
         reason=reason,
         served_by="support_abstain",
         evidence_abstain_label=(
@@ -1006,7 +1009,10 @@ async def _attempt(
     )
     if turn.clarification:
         return CodexLegResult(
-            text=turn.clarification, served_by="scripted_clarification", focus_kind=turn.focus
+            text=turn.clarification,
+            served_by="scripted_clarification",
+            focus_kind=turn.focus,
+            receipt=turn.receipt,
         )
     question = turn.question
     if turn.choice:
@@ -1078,7 +1084,9 @@ async def _attempt(
             or prices_for_stage(question, history, prices, confirmed_choice=turn.choice) != prices
         ):
             return CodexLegResult(
-                text=wa_focus.unavailable(history), served_by="scripted_clarification"
+                text=wa_focus.unavailable(history),
+                served_by="scripted_clarification",
+                receipt=turn.receipt,
             )
 
     phone = str(thread["counterpart_phone"])
@@ -1116,6 +1124,7 @@ async def _attempt(
             tell_a_human=_tell,
             package_hash=package_hash,
             reason="support_no_visible_query",
+            receipt=turn.receipt,
         )
 
     # The offer boundary is FAIL-CLOSED only where the outcome is
@@ -1468,6 +1477,7 @@ async def _attempt(
             tell_a_human=_tell,
             package_hash=package_hash,
             reason="support_unsupported",
+            receipt=turn.receipt,
             carry_evidence=offer.outcome is wa_broker.OfferOutcome.OFFERED,
         )
 
@@ -1568,6 +1578,7 @@ async def _attempt(
         return CodexLegResult(
             text=result.text,
             reason="completed",
+            receipt=turn.receipt,
             focus_kind=(
                 turn.focus
                 if evidence_inputs.get("abstain") is False and result.human_reason is None
@@ -1580,4 +1591,5 @@ async def _attempt(
     return CodexLegResult(
         text=result.text,
         reason="completed",
+        receipt=turn.receipt,
     )

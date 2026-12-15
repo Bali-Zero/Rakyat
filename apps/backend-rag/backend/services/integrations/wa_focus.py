@@ -51,11 +51,71 @@ WHERE cur.message_id = ids[1] AND anchor.id = ids[2] AND cause.id = ids[4]
 
 
 @dataclass(frozen=True)
+class Receipt:
+    inbound_id: int
+    kind: str
+
+    async def prepare_send(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        thread_id: int,
+        outbox_id: int,
+        message_id: int,
+        claim_token: UUID,
+        epoch: int,
+        body: str,
+    ) -> str | None:
+        """Last local step before transport. Never hold a lock across Graph."""
+        async with conn.transaction():
+            # Wait for any webhook holding the thread row to append its pair.
+            # The next statement sees a fresh snapshot, including that pair.
+            held = await conn.fetchval(
+                """SELECT 1 FROM wa_outbox w JOIN meta_inbox_threads t USING (thread_id)
+                   WHERE w.id = $1 AND w.claim_token = $2 AND w.status = 'generating'
+                     AND w.thread_id = $3 AND w.message_id = $4 FOR UPDATE OF w, t""",
+                outbox_id,
+                claim_token,
+                thread_id,
+                message_id,
+            )
+            if not held:
+                return "fenced"
+            current = await conn.fetchval(
+                _RECEIPT, thread_id, outbox_id, self.inbound_id, claim_token, epoch
+            )
+            if current != self.kind:
+                await conn.execute(
+                    """UPDATE wa_outbox SET status = 'failed',
+                              generation_fall_off_reason = 'stand_down_drift',
+                              generation_fall_off_at = NOW()
+                       WHERE id = $1 AND claim_token = $2 AND status = 'generating'""",
+                    outbox_id,
+                    claim_token,
+                )
+                # An unsent draft must not enter the successor's history.
+                await conn.execute(
+                    """UPDATE meta_inbox_messages SET status = 'failed', body = NULL,
+                              error = 'aborted_focus_drift'
+                       WHERE id = $1 AND sender_role = 'bot'""",
+                    message_id,
+                )
+                return "failed"
+            await conn.execute(
+                "UPDATE meta_inbox_messages SET status = 'sending', body = $2 WHERE id = $1",
+                message_id,
+                body,
+            )
+        return None
+
+
+@dataclass(frozen=True)
 class Turn:
     question: str
     clarification: str | None = None
     focus: str | None = None
     choice: str | None = None
+    receipt: Receipt | None = None
 
 
 def unavailable(history: list[dict[str, str]]) -> str:
@@ -100,10 +160,19 @@ async def resolve(
         receipt = None
 
     if total and receipt in ("investor_documents", "investor_timing"):
-        return Turn(query, dialogue._FOCUS_PROMPTS[total], focus="investor_menu")
+        return Turn(
+            query,
+            dialogue._FOCUS_PROMPTS[total],
+            focus="investor_menu",
+            receipt=Receipt(bound.inbound_message_id, receipt),
+        )
     if menu and selection:
         if receipt == "investor_menu":
-            return Turn(dialogue._STAGE_QUESTIONS[menu, selection], choice=selection)
+            return Turn(
+                dialogue._STAGE_QUESTIONS[menu, selection],
+                choice=selection,
+                receipt=Receipt(bound.inbound_message_id, receipt),
+            )
         # A fragment after an unverified menu must not reach an unconstrained lookup.
         return Turn(query, dialogue._QUOTE_PROMPTS[menu])
     return ordinary

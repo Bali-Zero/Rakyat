@@ -293,8 +293,11 @@ async def _fetch_evidence_score_text(pool: asyncpg.Pool, outbox_id: int) -> str 
 @pytest.mark.parametrize(
     "kind,route", [("investor_timing", "codex"), ("investor_menu", "scripted_clarification")]
 )
-async def test_focus_only_for_the_immediately_delivered_pair(db_pool, monkeypatch, kind, route):
-    from backend.services.integrations.wa_focus import _RECEIPT
+@pytest.mark.parametrize("change", [None, "new_question", "media", "handover", "lost_claim"])
+async def test_focus_only_for_the_immediately_delivered_pair(
+    db_pool, monkeypatch, kind, route, change
+):
+    from backend.services.integrations.wa_focus import _RECEIPT, Receipt
 
     monkeypatch.setenv("WA_OUTBOX_MANNERS_ENABLED", "false")
     row = await _seed_row(db_pool)
@@ -332,11 +335,37 @@ async def test_focus_only_for_the_immediately_delivered_pair(db_pool, monkeypatc
     assert await db_pool.fetchval(*args) == kind
     assert await db_pool.fetchval(*args[:-1], 1) is None
     assert await db_pool.fetchval(*args[:-2], uuid.uuid4(), 0) is None
-    await db_pool.execute(
-        "UPDATE meta_inbox_threads SET handling_version=1 WHERE thread_id=$1", thread
-    )
-    assert await db_pool.fetchval(*args) is None
-    assert await db_pool.fetchval(*args[:-1], 1) is None
+
+    # Let the worker take a new claim. Interrupt AFTER resolution, during generation.
+    await db_pool.execute("UPDATE wa_outbox SET status='pending' WHERE id=$1", current)
+
+    async def generate(pool, *, claim_token, **kwargs):
+        assert await pool.fetchval(*args[:-2], claim_token, 0) == kind
+        if change == "new_question":
+            await pool.fetch(new_pair.replace("Question", "NPWP"), thread)
+        elif change == "media":
+            await pool.execute(
+                """INSERT INTO meta_inbox_messages(thread_id,direction,sender_role,media_type)
+                   VALUES ($1,'inbound','customer','image')""",
+                thread,
+            )
+        elif change == "handover":
+            await pool.execute(
+                "UPDATE meta_inbox_threads SET handling_version=2 WHERE thread_id=$1", thread
+            )
+        elif change == "lost_claim":
+            await pool.execute(
+                "UPDATE wa_outbox SET claim_token=$1 WHERE id=$2", uuid.uuid4(), current
+            )
+        return wa_codex_leg.CodexLegResult(text="Draft", receipt=Receipt(inbound["id"], kind))
+
+    monkeypatch.setattr(wa_codex_leg, "attempt", generate)
+    service = _StubWhatsApp()
+    outcome = await process_outbox_once(db_pool, service, _never_bot_gen)
+    assert outcome == ("fenced" if change == "lost_claim" else "failed" if change else "sent")
+    assert len(service.calls) == int(not change)
+    body = await db_pool.fetchval("SELECT body FROM meta_inbox_messages WHERE id=$1", stub["id"])
+    assert body == (None if change else "Draft")
 
 
 # ── 1. generated-supported ──────────────────────────────────────────────────
