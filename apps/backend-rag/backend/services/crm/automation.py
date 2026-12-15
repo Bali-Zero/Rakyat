@@ -48,6 +48,11 @@ logger = get_logger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def hidden_from_client(practice_data: dict | None) -> bool:
+    """True only for client_visible = false; NULL or an absent key counts as visible."""
+    return bool(practice_data) and practice_data.get("client_visible") is False
+
+
 async def _fetch_practice_data(db_pool: asyncpg.Pool, practice_id: int) -> dict | None:
     """Fetch practice data (with practice_type join) from database."""
     async with db_pool.acquire() as conn:
@@ -356,7 +361,12 @@ class ProcessAutomationService:
                 "team_leader_notified": False,
             }
 
-            if client_data.get("email"):
+            if hidden_from_client(practice_data):
+                logger.info(
+                    "Process start client email skipped for practice %s: hidden from the client",
+                    practice_id,
+                )
+            elif client_data.get("email"):
                 try:
                     await self._send_client_process_start_email(
                         client_email=client_data["email"],

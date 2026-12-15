@@ -37,7 +37,11 @@ from backend.services.accounting.reconcile_service import (
     linked_with_emails,
     recorded_without_notifications,
 )
-from backend.services.crm.automation import ProcessAutomationService, _fetch_practice_with_client
+from backend.services.crm.automation import (
+    ProcessAutomationService,
+    _fetch_practice_with_client,
+    hidden_from_client,
+)
 from backend.services.crm.delivery_progress import (
     LEGACY,
     NEUTRAL,
@@ -695,7 +699,11 @@ class PracticeStatusListener:
         team_member_email = practice_data.get("assigned_to") or practice_data.get("created_by")
 
         # ── Email 1: Client — payment received ──────────────────────────
-        if client_email:
+        if client_email and hidden_from_client(practice_data):
+            # Hidden from the client (client_visible = false): nothing is sent or logged
+            # as sent, and nothing is retried; the team mail below still goes.
+            logger.info("M4: client payment email skipped for practice %s: hidden", practice_id)
+        elif client_email:
             subject = f"[CLIENT] ✅ Payment Received — Your {practice_type} is Now in Motion!"
             body = f"""Hi {client_name},
 
@@ -857,6 +865,11 @@ Zantara — Bali Zero Team
         """Send client-facing milestone update for submitted/approved/completed."""
         practice_data, client_data = await self._case(practice_id)
         if not practice_data or not client_data or not client_data.get("email"):
+            return
+        if hidden_from_client(practice_data):
+            logger.info(
+                "M5: milestone '%s' email skipped for practice %s: hidden", status, practice_id
+            )
             return
 
         client_name = client_data["full_name"]

@@ -1269,10 +1269,11 @@ async def test_a_failing_proof_lookup_keeps_the_practice_and_skips_the_step(
     assert all(email not in w and "SPECIMEN" not in w for w in warnings)
 
 
-async def test_a_missing_proof_table_keeps_the_paid_practice_hidden(pool):
-    """42P01 on the proof table inside the order's own transaction: the
-    savepoint isolates it, the practice (and the client row) survive the
-    COMMIT, and the practice is hidden with its note."""
+async def test_a_missing_proof_table_keeps_the_paid_practice_hidden(pool, monkeypatch):
+    """A REAL 42P01 inside the order's own transaction (a statement on a table
+    that does not exist, so Postgres aborts the transaction): the savepoint
+    isolates it, the practice survives the COMMIT, hidden with its note. No
+    shared table is touched."""
 
     email = "no.proof.table@example.invalid"
     async with pool.acquire() as conn:
@@ -1281,22 +1282,23 @@ async def test_a_missing_proof_table_keeps_the_paid_practice_hidden(pool):
             "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
             email,
         )
-        await conn.execute(
-            "ALTER TABLE garuda_account_sessions RENAME TO garuda_account_sessions_off"
-        )
-    try:
-        writer = PostgresCrmWriter(pool)
-        key = f"evt_{uuid.uuid4().hex}"
-        practice_id = await writer.create_client_and_practice(
-            _snapshot(customer_email=email, result_id_ref=f"chk_{uuid.uuid4().hex}"),
-            source_idempotency_key=key,
-            practice_type_code=PRACTICE_TYPE,
-        )
-    finally:
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "ALTER TABLE garuda_account_sessions_off RENAME TO garuda_account_sessions"
-            )
+
+    async def lookup_on_a_missing_table(conn, snapshot):
+        return await conn.fetchval("SELECT 1 FROM garuda_account_sessions_does_not_exist")
+
+    monkeypatch.setattr(
+        PostgresCrmWriter,
+        "_magic_link_proves_mailbox",
+        staticmethod(lookup_on_a_missing_table),
+    )
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email=email, result_id_ref=f"chk_{uuid.uuid4().hex}"),
+        source_idempotency_key=key,
+        practice_type_code=PRACTICE_TYPE,
+    )
+    monkeypatch.undo()
 
     assert await writer.find_practice_by_source_idempotency_key(key) == practice_id
     async with pool.acquire() as conn:

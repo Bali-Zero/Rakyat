@@ -15,6 +15,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.automation import hidden_from_client
 from backend.services.crm.welcome.welcome_templates import PRACTICE_DOCUMENT_CHECKLISTS
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
@@ -104,8 +105,13 @@ class WaitingDocumentsService:
             else:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
-            # Send email to client
-            if client_data.get("email"):
+            # Send email to client (not when the practice is hidden from the client)
+            if hidden_from_client(practice_data):
+                logger.info(
+                    "Document request email skipped for practice %s: hidden from the client",
+                    practice_id,
+                )
+            elif client_data.get("email"):
                 try:
                     await self._send_client_documents_request(
                         client_email=client_data["email"],
@@ -129,7 +135,12 @@ class WaitingDocumentsService:
             await self._log_activity(
                 practice_id=practice_id,
                 triggered_by=triggered_by,
-                description="Waiting documents - notifications sent to team leader and client",
+                description=(
+                    "Waiting documents - notification sent to team leader (client not "
+                    "notified: practice hidden from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Waiting documents - notifications sent to team leader and client"
+                ),
             )
 
             logger.info("Waiting documents automation completed for practice %s", practice_id)
