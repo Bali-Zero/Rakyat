@@ -438,14 +438,16 @@ it("the freshness block honors updatedAt when an older published article is upda
     mkdirSync(dir, { recursive: true });
 
     const fixtures = [
-      ["updated-pillar.mdx", "Updated Pillar", "2026-03-14", "2026-12-15"],
-      ["recent-news.mdx", "Recent News", "2026-12-14", null],
-      ["stale-update.mdx", "Stale Update", "2026-12-13", "2026-11-01"],
-      ["bad-update.mdx", "Bad Update", "2026-12-12", "not-a-date"],
+      ["updated-pillar.mdx", "Updated Pillar", "2026-03-14", "'2026-12-15'"],
+      // Unquoted YAML date: gray-matter parses this as a Date instance rather than string.
+      ["unquoted-date.mdx", "Unquoted Date", "2026-03-10", "2026-12-14"],
+      ["stale-update.mdx", "Stale Update", "2026-12-13", "'2026-11-01'"],
+      ["bad-update.mdx", "Bad Update", "2026-12-12", "'not-a-date'"],
+      ["future-update.mdx", "Future Update", "2026-12-11", "'2999-01-01'"],
     ] as const;
 
     for (const [file, title, pub, upd] of fixtures) {
-      const updLine = upd ? `updatedAt: '${upd}'\n` : "";
+      const updLine = upd ? `updatedAt: ${upd}\n` : "";
       writeFileSync(
         join(dir, file),
         `---\ntitle: ${title}\npublishedAt: '${pub}'\n${updLine}---\nBody for ${title}\n`,
@@ -473,9 +475,10 @@ it("the freshness block honors updatedAt when an older published article is upda
         "## Recently Published & Updated (Freshness Signal)",
         "",
         "- [Updated Pillar](https://balizero.com/business/updated-pillar) (2026-12-15)",
-        "- [Recent News](https://balizero.com/business/recent-news) (2026-12-14)",
+        "- [Unquoted Date](https://balizero.com/business/unquoted-date) (2026-12-14)",
         "- [Stale Update](https://balizero.com/business/stale-update) (2026-12-13)",
         "- [Bad Update](https://balizero.com/business/bad-update) (2026-12-12)",
+        "- [Future Update](https://balizero.com/business/future-update) (2026-12-11)",
         "",
       ].join("\n"),
     );

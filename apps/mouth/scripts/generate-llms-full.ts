@@ -32,16 +32,35 @@ const ARTICLES_ONLY = process.env.LLMS_GENERATE_ARTICLES_ONLY === "1";
 const FULL_ONLY = process.env.LLMS_GENERATE_FULL_ONLY === "1" && !ARTICLES_ONLY;
 const LOCALE_FILE = /\.(id|it|ru|fr)\.mdx$/;
 
-function parseValidTime(value: unknown): number | null {
+function endOfBaliDayMs(nowMs: number = Date.now()): number {
+  const baliCalendar = new Date(nowMs + 8 * 60 * 60 * 1000);
+  return Date.UTC(
+    baliCalendar.getUTCFullYear(),
+    baliCalendar.getUTCMonth(),
+    baliCalendar.getUTCDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+}
+
+function parseValidTime(
+  value: unknown,
+  maxValidMs: number = endOfBaliDayMs(),
+): number | null {
+  let t: number;
   if (value instanceof Date) {
-    const t = value.getTime();
-    return Number.isNaN(t) ? null : t;
+    t = value.getTime();
+  } else if (typeof value === "string" || typeof value === "number") {
+    t = new Date(value).getTime();
+  } else {
+    return null;
   }
-  if (typeof value === "string" || typeof value === "number") {
-    const t = new Date(value).getTime();
-    return Number.isNaN(t) ? null : t;
-  }
-  return null;
+  // Ignore future placeholder timestamps (e.g. "2026-12-31") so they cannot
+  // hijack the top slots of the llms.txt freshness block ahead of real updates.
+  if (Number.isNaN(t) || t > maxValidMs) return null;
+  return t;
 }
 
 /**
