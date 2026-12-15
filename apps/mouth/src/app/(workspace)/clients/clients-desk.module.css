@@ -216,8 +216,12 @@
 /* ── Overrides ── */
 
 @media (min-width: 1101px) {
+  /* One row whatever the count: "Collected on cancelled" is a sixth tile that
+     exists only when there is an amount. */
   .kpiBand {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
   }
   .kpiBand > *:nth-child(2n) {
     border-right: 1px solid var(--bz-border);

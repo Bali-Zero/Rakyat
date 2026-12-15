@@ -604,6 +604,59 @@ describe("/clients desk", () => {
     }
   });
 
+  it("shows 'Collected on cancelled' only when the amount is positive", async () => {
+    mockUseCrmStats.mockReturnValue({
+      data: {
+        totalClients: 4,
+        activePractices: 1,
+        revenue: {
+          total: 10_000_000,
+          paid: 6_000_000,
+          outstanding: 4_000_000,
+          collectedOnCancelled: 2_500_000,
+        },
+        byStatus: {},
+        interactions: null,
+        passportExpired: 0,
+        passportExpiringSoon: 0,
+        silent30d: 0,
+      },
+      isError: false,
+    });
+
+    renderPage();
+    await waitFor(() => screen.getByText("Client 0401"));
+
+    // The label is a plain <p>, not a labelled control.
+    expect(screen.getByText("Collected on cancelled")).toBeInTheDocument();
+  });
+
+  it("hides 'Collected on cancelled' when the amount is 0", async () => {
+    mockUseCrmStats.mockReturnValue({
+      data: {
+        totalClients: 4,
+        activePractices: 1,
+        revenue: {
+          total: 10_000_000,
+          paid: 6_000_000,
+          outstanding: 4_000_000,
+          collectedOnCancelled: 0,
+        },
+        byStatus: {},
+        interactions: null,
+        passportExpired: 0,
+        passportExpiringSoon: 0,
+        silent30d: 0,
+      },
+      isError: false,
+    });
+
+    renderPage();
+    await waitFor(() => screen.getByText("Client 0401"));
+
+    expect(screen.queryByText("Collected on cancelled")).toBeNull();
+  });
+
   it("offers no 'completed' write, which the backend rejects", async () => {
     renderPage();
     await waitFor(() => screen.getByText("Client 0401"));
