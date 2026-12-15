@@ -17,7 +17,9 @@ import pytest
 from _pytest.outcomes import Failed
 
 from backend.tests.services.visa_engine.conftest import (
+    _GARUDA_281_POLICY_FKS,
     _GARUDA_VOA_281_CHECK_COLUMNS,
+    _garuda_281_policy_fk_present,
     _garuda_voa_281_check_state,
     require_garuda_voa_checks_attnum_budget,
     restore_garuda_voa_retention_fk,
@@ -92,3 +94,26 @@ async def test_restore_is_a_no_op_that_burns_no_attnum_when_281_is_complete(db_p
         before = await _max_attnum(conn)
         await restore_garuda_voa_retention_fk(conn)
         assert await _max_attnum(conn) - before == 0
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_one_evaluate_schema_lifecycle_burns_no_garuda_voa_checks_attnum(db_pool) -> None:
+    """be-visa-18: setup + teardown of ``evaluate_schema`` used to roll 281 back and
+    forward twice (+10 attnums on garuda_voa_checks, never reclaimed). The fixture now
+    detaches only 281's FKs, so the high-water mark must not move."""
+    from backend.tests.services.visa_engine import test_evaluate_endpoint as module
+
+    async with db_pool.acquire() as conn:
+        if await _garuda_voa_281_check_state(conn) == "absent":
+            pytest.skip("migration 281 is not applied on this test database")
+        before = await _max_attnum(conn)
+    fixture = getattr(module.evaluate_schema, "__wrapped__", module.evaluate_schema)
+    gen = fixture(db_pool, None)
+    await gen.__anext__()
+    with pytest.raises(StopAsyncIteration):
+        await gen.__anext__()
+    async with db_pool.acquire() as conn:
+        assert await _max_attnum(conn) - before == 0
+        for table, _name in _GARUDA_281_POLICY_FKS:
+            assert await _garuda_281_policy_fk_present(conn, table)

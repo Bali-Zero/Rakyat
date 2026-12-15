@@ -275,7 +275,9 @@ async def shadow_evidence_schema(db_pool: asyncpg.Pool, visa_schema: None) -> As
             # visa_decision_retention_policies (264) — see
             # unwind_garuda_voa_retention_fk's docstring (conftest.py) for the
             # DependentObjectsStillExistError this avoids.
-            unwound_281 = await unwind_garuda_voa_retention_fk(conn)
+            unwound_281 = await unwind_garuda_voa_retention_fk(
+                conn, keep_garuda_checks_columns=True
+            )
             await conn.execute(rollback_264)
         await conn.execute(rollback_256)
         await conn.execute(rollback_255)
