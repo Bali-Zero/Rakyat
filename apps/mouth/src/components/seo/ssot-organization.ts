@@ -30,3 +30,13 @@ export const SSOT_CONTACT_POINTS = [
     email: "info@balizero.com",
   },
 ] as const;
+
+export const SSOT_SAME_AS = [
+  "https://www.instagram.com/balizero0",
+  "https://www.facebook.com/balizero",
+  "https://github.com/Bali-Zero",
+  "https://www.youtube.com/channel/UC4AAN4OAj2miO7rjmH3y4xg",
+] as const;
+
+export const SSOT_HAS_MAP =
+  "https://www.google.com/maps/place/?q=place_id:ChIJaetBt7dH0i0Ru4-Pa4lw7LM";

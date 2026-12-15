@@ -105,7 +105,7 @@
       "label": "Contact",
       "title": "Commencez votre",
       "titleAccent": "aventure indonésienne",
-      "subtitle": "Des questions sur les visas, la création d'entreprise ou les impôts ? Nous sommes là pour vous aider. Contactez-nous — réponse sous 24 heures."
+      "subtitle": "Des questions sur les visas, la création d'entreprise ou les impôts ? Nous sommes là pour vous aider. Contactez-nous — nous vous répondrons avec un avis honnête sur votre situation."
     },
     "info": {
       "getInTouch": "Contactez-nous",
@@ -145,7 +145,7 @@
       "serviceOther": "Autre",
       "message": "Message",
       "messagePlaceholder": "Décrivez vos besoins...",
-      "responseTime": "Nous répondons sous 24 heures"
+      "responseTime": "Nous vous répondons avec un avis honnête sur votre situation"
     },
     "success": {
       "title": "Message envoyé !",
@@ -231,7 +231,7 @@
       "hours": "Horaires",
       "hoursValue": "Lun-Ven 9h-18h",
       "response": "Réponse",
-      "responseValue": "Sous 24 heures",
+      "responseValue": "Un avis honnête sur votre situation",
       "languages": "Langues",
       "languagesValue": "EN, ID, IT, RU, FR"
     },

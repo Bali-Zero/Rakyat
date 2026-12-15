@@ -19,6 +19,7 @@ import {
   SSOT_DESCRIPTION,
   SSOT_FOUNDING_DATE,
   SSOT_LEGAL_NAME,
+  SSOT_SAME_AS,
 } from "./ssot-organization";
 
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
@@ -51,7 +52,7 @@ const BALI_ZERO_ORG = {
     "Indonesian tax compliance",
     "Property ownership for foreigners in Indonesia",
   ],
-  sameAs: ["https://www.instagram.com/balizero0"],
+  sameAs: [...SSOT_SAME_AS],
 };
 
 // WebSite schema for sitelinks search
