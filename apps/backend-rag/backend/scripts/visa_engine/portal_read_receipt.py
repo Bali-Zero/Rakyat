@@ -62,8 +62,6 @@ TIMEOUT_SECONDS = 45
 MAX_BODY_BYTES = 4 * 1024 * 1024
 
 _SCRIPT_STYLE = re.compile(r"<(script|style|noscript)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"[ \t\r\f\v]+")
 _BLANK_LINES = re.compile(r"\n\s*\n+")
 # A bare 40-char Laravel CSRF token can survive outside a tag in odd markup;
@@ -198,17 +196,21 @@ def flight_unreadable(raw_html: str) -> int:
     """How many pieces of flight data of the page could not be read (0 for a plain page).
 
     A push that is not a chunk, a text row the flow ends inside, a ``contentBlocks`` value or
-    reference that cannot be placed, and a JSON row that cannot be parsed and may hold body.
+    reference that cannot be placed, a JSON row that cannot be parsed and may hold body, a row
+    with no valid id that may hold body, a flow whose last row has no final newline, and a page
+    that does not end with ``</html>`` (a page cut short: every page of the site carries it).
     """
     if not _is_flight_page(raw_html):
         return 0
     try:
         chunks = _flight_chunks(raw_html)
-        return chunks.count(None) + _flight_texts(chunks)[1]
+        cut = 0 if _CLOSED_DOCUMENT.search(raw_html) else 1
+        return chunks.count(None) + _flight_texts(chunks)[1] + cut
     except Exception:  # a page that breaks the reader is not proven whole
         return 1
 
 
+_CLOSED_DOCUMENT = re.compile(r"</html\s*>\s*\Z", re.IGNORECASE)
 _BODY_TAG = re.compile(r"<(?ai:p|h[1-6]|ul|ol|li|table|div)(?=[\s/>])")
 _BLOCKS_KEY = "contentBlocks"
 _REF = re.compile(r"\$([0-9a-f]{1,8})\Z")
@@ -216,6 +218,7 @@ _NOT_TEXT_ELEMENTS = frozenset({"script", "style", "noscript"})
 _NOT_TEXT = None  # a row id that names a row which is not a text row
 _AMBIGUOUS = object()  # a row id that two different rows carry
 _MISSING = object()
+_UNDEFINED = "$undefined"
 
 
 def _is_css(row: str) -> bool:
@@ -232,7 +235,13 @@ def _is_css(row: str) -> bool:
 
 
 def _block_events(blocks: Any) -> tuple[list[tuple[str, str]], int]:
-    """What the ``contentBlocks`` map of a JSON row contributes, in the order of the map."""
+    """What the ``contentBlocks`` map of a JSON row contributes, in the order of the map.
+
+    ``null`` and ``"$undefined"`` (React's spelling of an absent prop) mean there is no map:
+    nothing is missing, so no hole. Any other value that is not a map is a hole.
+    """
+    if blocks is None or blocks == _UNDEFINED:
+        return [], 0
     if not isinstance(blocks, dict):
         return [], 1
     events: list[tuple[str, str]] = []
@@ -258,7 +267,9 @@ def _json_events(payload: str) -> tuple[list[tuple[str, str]], int]:
 
     Every ``contentBlocks`` value counts, and so does any other string that holds a tag of
     body text (``p``, ``h1``-``h6``, ``ul``, ``ol``, ``li``, ``table``, ``div``), except the
-    strings of a ``script``, ``style`` or ``noscript`` element. A row that does not parse
+    strings of a ``script``, ``style`` or ``noscript`` element. A text row that only such an
+    element names (``("sref", id)``, as children or as ``__html``) is not page text, while a
+    row any other element names (``("eref", id)``) stays text. A row that does not parse
     but names ``contentBlocks`` or holds such a tag is a hole, and so is a row too deep to
     parse. The plain ``children`` strings of the row are not read (a declared limit: today
     the only one that is not already in the text is a script).
@@ -271,22 +282,38 @@ def _json_events(payload: str) -> tuple[list[tuple[str, str]], int]:
         return [], int(_BLOCKS_KEY in payload or _BODY_TAG.search(payload) is not None)
     events: list[tuple[str, str]] = []
     holes = 0
-    stack: list[tuple[bool, Any]] = [(False, value)]
+    stack: list[tuple[str, Any]] = [("page", value)]
     while stack:
-        is_blocks, node = stack.pop()
-        if is_blocks:
+        mode, node = stack.pop()
+        if mode == "blocks":
             found, lost = _block_events(node)
             events.extend(found)
             holes += lost
         elif isinstance(node, str):
-            if _BODY_TAG.search(node):
-                events.append(("text", node))
+            ref = _REF.match(node)
+            if mode == "script":
+                if ref is not None:
+                    events.append(("sref", ref.group(1)))
+            else:
+                if ref is not None:
+                    events.append(("eref", ref.group(1)))
+                if _BODY_TAG.search(node):
+                    events.append(("text", node))
         elif isinstance(node, list):
-            if len(node) > 1 and node[0] == "$" and node[1] in _NOT_TEXT_ELEMENTS:
-                continue
-            stack.extend((False, child) for child in reversed(node))
+            if (
+                mode == "page"
+                and len(node) > 1
+                and node[0] == "$"
+                and isinstance(node[1], str)
+                and node[1] in _NOT_TEXT_ELEMENTS
+            ):
+                mode = "script"
+            stack.extend((mode, child) for child in reversed(node))
         elif isinstance(node, dict):
-            stack.extend((key == _BLOCKS_KEY, child) for key, child in reversed(list(node.items())))
+            stack.extend(
+                ("blocks" if mode == "page" and key == _BLOCKS_KEY else mode, child)
+                for key, child in reversed(list(node.items()))
+            )
     return events, holes
 
 
@@ -304,7 +331,9 @@ def _read_segment(
     ``<id>:T<hex byte length>,<payload>``, whose payload is exactly that many UTF-8 bytes and
     may itself contain newlines. Anything that does not parse is skipped to the next newline.
     A text row the segment ends inside is dropped; at the end of the whole flow it is a hole
-    (half a body is not a body), and before a hole it is one already.
+    (half a body is not a body), and before a hole it is one already. So is a last row of
+    the flow that has no final newline. A line that starts with no valid row id is skipped,
+    except that it is a hole when it names ``contentBlocks`` or holds a body tag.
     """
     holes = 0
     i, n = 0, len(data)
@@ -312,6 +341,9 @@ def _read_segment(
         head = _ROW_ID.match(data, i)
         if head is None:
             newline = data.find(b"\n", i)
+            line = data[i : n if newline < 0 else newline].decode("utf-8", errors="replace")
+            if _BLOCKS_KEY in line or _BODY_TAG.search(line):
+                holes += 1  # a row with no valid id that may carry body: it cannot be placed
             if newline < 0:
                 break
             i = newline + 1
@@ -331,6 +363,8 @@ def _read_segment(
             continue
         newline = data.find(b"\n", i)
         end = n if newline < 0 else newline
+        if newline < 0 and ends_flow:
+            holes += 1  # the last row of the flow has no final newline: the flow may be cut
         payload = data[i:end].decode("utf-8", errors="replace")
         i = end + 1
         _register(table, row_id, _NOT_TEXT)
@@ -352,6 +386,7 @@ def _flight_texts(chunks: list[str | None]) -> tuple[list[str], int]:
     (``_json_events``), where a ``contentBlocks`` reference ``$<id>`` takes the text row of
     that id at the place of the reference (a CSS row too). A reference to a row that is
     missing, ambiguous or not a text row is a hole, as is a flow that ends inside a text row.
+    A text row only a ``script``, ``style`` or ``noscript`` element names is not text.
     ``flight_unreadable`` adds the holes of ``chunks`` itself.
     """
     holes = 0
@@ -366,13 +401,18 @@ def _flight_texts(chunks: list[str | None]) -> tuple[list[str], int]:
         data = "".join(segment).encode("utf-8", errors="replace")
         holes += _read_segment(data, index == len(pieces) - 1, table, items)
         segment = []
-    referenced = {e[1] for item in items if item[0] == "json" for e in item[1] if e[0] == "ref"}
+    events = [e for item in items if item[0] == "json" for e in item[1]]
+    referenced = {e[1] for e in events if e[0] == "ref"}
+    named_by_element = {e[1] for e in events if e[0] == "eref"} | referenced
+    script_only = {e[1] for e in events if e[0] == "sref"} - named_by_element
     out: list[str] = []
     emitted: set[str] = set()
     for item in items:
         if item[0] == "text":
             _, row_id, text = item
-            if row_id not in referenced and (_MARKUP_ROW.match(text) or not _is_css(text)):
+            if row_id in referenced or row_id in script_only:
+                continue
+            if _MARKUP_ROW.match(text) or not _is_css(text):
                 out.append(text)
         elif item[0] == "markup":
             out.append(item[1])
@@ -380,6 +420,8 @@ def _flight_texts(chunks: list[str | None]) -> tuple[list[str], int]:
             for kind, value in item[1]:
                 if kind == "text":
                     out.append(value)
+                    continue
+                if kind != "ref":
                     continue
                 text = table.get(value, _MISSING)
                 if not isinstance(text, str):
@@ -459,11 +501,54 @@ def _strip_blocks(raw_html: str, *, drop_unclosed_script: bool = False) -> str:
     return "".join(out)
 
 
+def _strip_comments(text: str) -> str:
+    """``re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)``, in linear time.
+
+    The regex rescans to the end of the text from every ``<!--`` that never closes. When the
+    first opener has no closer none after it has either, so the scan stops there.
+    """
+    out: list[str] = []
+    pos = 0
+    while True:
+        opener = text.find("<!--", pos)
+        if opener < 0:
+            break
+        closer = text.find("-->", opener + 4)
+        if closer < 0:
+            break
+        out.append(text[pos:opener])
+        out.append(" ")
+        pos = closer + 3
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _strip_tags(text: str) -> str:
+    """``re.sub(r"<[^>]+>", " ", text)``, in linear time (a ``<`` never closed costs one scan)."""
+    out: list[str] = []
+    pos = start = 0
+    while True:
+        opener = text.find("<", start)
+        if opener < 0:
+            break
+        closer = text.find(">", opener + 1)
+        if closer < 0:
+            break
+        if closer == opener + 1:  # "<>" is not a tag: the regex needs one character inside
+            start = opener + 1
+            continue
+        out.append(text[pos:opener])
+        out.append(" ")
+        pos = start = closer + 1
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def _plain_text(raw_html: str, *, flight: bool = False) -> str:
     text = _strip_blocks(raw_html, drop_unclosed_script=flight)
-    text = _COMMENT.sub(" ", text)
+    text = _strip_comments(text)
     text = re.sub(r"<br\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>", "\n", text, flags=re.IGNORECASE)
-    text = _TAG.sub(" ", text)
+    text = _strip_tags(text)
     text = html.unescape(text)
     text = _WS.sub(" ", text)
     lines = [line.strip() for line in text.split("\n")]

@@ -8,6 +8,8 @@ fingerprint), each with a guilt twin.
 from __future__ import annotations
 
 import json
+import random
+import re
 import time
 from pathlib import Path
 
@@ -227,6 +229,15 @@ HEADINGS = ("Jenis visa", "Masa tinggal", "Ketentuan lain")
 CSS_ROW = (
     "@font-face{font-family:Hanken Grotesk;src:url(/_next/static/media/x.woff2)}\n.btn{color:red}"
 )
+
+
+def _holes(page: str) -> int:
+    """``flight_unreadable`` of a page that is closed: a snippet gets its ``</html>``.
+
+    A page of flight data without its closing tag is a hole by itself (TestCutPages); the
+    other tests are about the pushes and rows, so their small pages are closed first.
+    """
+    return prr.flight_unreadable(page + "</html>")
 
 
 def _text_row(row_id: str, payload: str) -> str:
@@ -607,7 +618,9 @@ class TestHolesInTheFlightData:
     TAIL = "\n".join(f'{0x100 + i:x}:["$","$L{i}",null,{{"k":"{"v" * 90}"}}]' for i in range(40))
 
     def _stream_pieces(self) -> list[str]:
-        stream = "\n".join([_text_row("2", CSS_ROW), _body_row("e29_body_row.html"), self.TAIL])
+        stream = (
+            "\n".join([_text_row("2", CSS_ROW), _body_row("e29_body_row.html"), self.TAIL]) + "\n"
+        )
         assert len(self.TAIL) >= 3000
         return [stream[i : i + 800] for i in range(0, len(stream), 800)]
 
@@ -627,7 +640,7 @@ class TestHolesInTheFlightData:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         page = self._page()
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
         assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is True
 
     @pytest.mark.parametrize("variant", sorted(HOLE_VARIANTS))
@@ -667,7 +680,7 @@ class TestHolesInTheFlightData:
     )
     def test_innocence_pushes_that_carry_no_page_text_are_not_holes(self, body: str) -> None:
         page = _push_scripts(["1:<p>a</p>\n"]) + f"<script>self.__next_f.push({body})</script>"
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     @pytest.mark.parametrize(
         "body",
@@ -686,7 +699,7 @@ class TestHolesInTheFlightData:
         ],
     )
     def test_guilt_a_push_of_another_type_or_shape_is_a_hole(self, body: str) -> None:
-        assert prr.flight_unreadable(f"<script>self.__next_f.push({body})</script>") == 1
+        assert _holes(f"<script>self.__next_f.push({body})</script>") == 1
 
     @pytest.mark.parametrize(
         "script",
@@ -703,7 +716,7 @@ class TestHolesInTheFlightData:
     def test_innocence_recognised_scripts_and_scripts_without_the_name_are_not_holes(
         self, script: str
     ) -> None:
-        assert prr.flight_unreadable("<p>m</p>" + script) == 0
+        assert _holes("<p>m</p>" + script) == 0
 
     def test_two_pushes_in_one_script_are_both_read(self) -> None:
         page = '<script>self.__next_f.push([1,"1:<p>a</p>\\n"]);self.__next_f.push([1,"2:<p>b</p>\\n"])</script>'
@@ -722,7 +735,7 @@ class TestHolesInTheFlightData:
     def test_guilt_a_script_that_mentions_the_name_and_is_not_a_push_is_a_hole(
         self, script: str
     ) -> None:
-        assert prr.flight_unreadable("<p>m</p>" + script) == 1
+        assert _holes("<p>m</p>" + script) == 1
 
     def test_guilt_a_push_without_its_closing_parenthesis_is_a_hole(self) -> None:
         page = '<script>self.__next_f.push([1,"a"] oops</script>'
@@ -732,7 +745,7 @@ class TestHolesInTheFlightData:
         assert prr._flight_chunks("<script>self.__next_f.push(5)</script>") == [None]
 
     def test_guilt_a_cut_off_script_that_mentions_the_name_is_a_hole(self) -> None:
-        assert prr.flight_unreadable('<p>m</p><script>window.__next_f.push([1,"a') == 1
+        assert _holes('<p>m</p><script>window.__next_f.push([1,"a') == 1
 
     def test_guilt_a_push_cut_off_before_its_closer_is_a_hole(self) -> None:
         page = (
@@ -740,14 +753,14 @@ class TestHolesInTheFlightData:
             + _push_scripts(["1:<p>a</p>\n"])
             + '<script>self.__next_f.push([1,"2:<p>b'
         )
-        assert prr.flight_unreadable(page) == 1
+        assert _holes(page) == 1
 
     def test_a_look_alike_script_opener_is_not_a_flight_push(self) -> None:
         page = (
             "<p>m</p><script>self.__next_f.push([0])</script>"
             "<\u017fcript>self.__next_f.push([1;</script>"
         )
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     def test_a_row_never_takes_bytes_from_beyond_a_hole(self) -> None:
         rows = prr._flight_texts(
@@ -904,7 +917,7 @@ class TestShortBlocks:
             assert lines and all(line in text for line in lines), key
             assert text.index(lines[0]) > at, "map order"
             at = text.index(lines[0])
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     def test_guilt_a_second_block_in_the_map_of_the_real_e29_reaches_text_and_fingerprint(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -944,7 +957,6 @@ class TestShortBlocks:
             {"a": "<p>fine</p>", "b": "$99"},
             [],
             "<p>a string, not a map</p>",
-            None,
         ],
         ids=lambda b: json.dumps(b)[:30],
     )
@@ -952,7 +964,7 @@ class TestShortBlocks:
         self, blocks: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         page = _e29_with(_blocks_row(blocks))
-        assert prr.flight_unreadable(page) >= 1
+        assert _holes(page) >= 1
         receipt = _read(monkeypatch, tmp_path, E29, page)
         assert receipt["key_phrase_found"] is False
         assert "unreadable flight data" in str(receipt["body_missing"])
@@ -961,12 +973,12 @@ class TestShortBlocks:
         page = _e29_with(
             _text_row("41", "<p>one</p>"), _text_row("41", "<p>two</p>"), _blocks_row({"a": "$41"})
         )
-        assert prr.flight_unreadable(page) == 1
+        assert _holes(page) == 1
 
     def test_innocence_a_row_two_segments_carry_identically_is_not_ambiguous(self) -> None:
         row = _text_row("41", "<p>same</p>")
         page = _e29_with(row, row, _blocks_row({"a": "$41"}))
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
         assert prr.visible_text(page).count("same") == 1
 
     def test_a_reference_may_point_at_a_css_row_and_then_it_is_read(self) -> None:
@@ -992,13 +1004,13 @@ class TestShortBlocks:
     def test_guilt_a_json_row_that_does_not_parse_and_may_hold_body_is_a_hole(
         self, row: str
     ) -> None:
-        assert prr.flight_unreadable(_e29_with(row)) == 1
+        assert _holes(_e29_with(row)) == 1
 
     @pytest.mark.parametrize("row", ["27:X", "27:[1;2]", '27:I[98215,["$11"],"default",1]'])
     def test_innocence_a_row_that_does_not_parse_and_holds_no_body_is_not_a_hole(
         self, row: str
     ) -> None:
-        assert prr.flight_unreadable(_e29_with(row)) == 0
+        assert _holes(_e29_with(row)) == 0
 
     def test_a_tag_of_body_text_in_another_json_string_is_added_once(self) -> None:
         row = _json_row(
@@ -1015,7 +1027,7 @@ class TestShortBlocks:
         )
         page = _e29_with(row)
         assert "Not shown" not in prr.visible_text(page)
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     def test_plain_children_strings_are_a_declared_limit_not_a_hole(self) -> None:
         row = _json_row(
@@ -1023,7 +1035,7 @@ class TestShortBlocks:
         )
         page = _e29_with(row)
         assert "stays out" not in prr.visible_text(page)
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     def test_innocence_no_other_tag_than_those_of_body_text_is_read(self) -> None:
         row = _json_row("27", {"a": "<span>one</span>", "b": "<pre>two</pre>", "c": "<param x>"})
@@ -1086,7 +1098,7 @@ class TestTextRowsThatAreNotMarkup:
     def test_an_empty_text_row_adds_nothing(self) -> None:
         page = _next_page("e29_menu_only.html", "41:T0,")
         assert prr.visible_text(page) == prr.visible_text(_next_page("e29_menu_only.html"))
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
 
 class TestTheFlowEndsInsideATextRow:
@@ -1103,14 +1115,14 @@ class TestTheFlowEndsInsideATextRow:
         cut = page.replace(
             "</body>", _flight_scripts([marker_row, "51:T400,<p>half a row"]) + "</body>"
         )
-        assert prr.flight_unreadable(cut) == 1
+        assert _holes(cut) == 1
         receipt = _read(monkeypatch, tmp_path, E29, cut)
         assert receipt["key_phrase_found"] is False
         assert "unreadable flight data" in str(receipt["body_missing"])
 
     def test_innocence_the_same_flow_whole_has_no_hole(self) -> None:
         row = _text_row("51", "<p>whole row</p>")
-        assert prr.flight_unreadable(_next_page("e29_menu_only.html", row)) == 0
+        assert _holes(_next_page("e29_menu_only.html", row)) == 0
 
     def test_a_cut_row_before_a_hole_is_not_counted_again(self) -> None:
         assert prr._flight_texts(["3f:T20,<h2>x</h2>", None, "4:[1]\n"]) == ([], 0)
@@ -1132,11 +1144,11 @@ class TestFlightPageDecision:
         )
         text = prr.visible_text(page)
         assert all(h in text for h in HEADINGS)
-        assert prr.flight_unreadable(page) == 0
+        assert _holes(page) == 0
 
     def test_guilt_a_start_form_push_the_reader_cannot_place_is_refused(self) -> None:
         page = self._start_form("x").replace('[1,"x"]', '[3,"QUJD"]')
-        assert prr.flight_unreadable(page) == 1
+        assert _holes(page) == 1
 
     def test_text_and_holes_agree_on_what_a_flight_page_is(self) -> None:
         for page in (PAGE, "<p>x</p>", self._start_form("1:[1]\n")):
@@ -1148,7 +1160,7 @@ class TestShortBlocksInnocence:
         for name, sha in (("e29", E29_SHA), ("d12", D12_SHA)):
             page = _next_page(f"{name}_menu_only.html", _body_row(f"{name}_body_row.html"))
             assert prr.fingerprint(prr.visible_text(page)) == sha, name
-            assert prr.flight_unreadable(page) == 0
+            assert _holes(page) == 0
 
     def test_an_empty_map_and_a_page_without_flight_data_change_nothing(self) -> None:
         assert prr.visible_text(_e29_with(_blocks_row({}))) == prr.visible_text(_e29_with())
@@ -1164,7 +1176,7 @@ class TestHostilePages:
         page = _next_page("e29_menu_only.html", *rows)
         started = time.monotonic()
         text = prr.visible_text(page)
-        holes = prr.flight_unreadable(page)
+        holes = _holes(page)
         assert time.monotonic() - started < self.LIMIT
         return text, holes
 
@@ -1208,3 +1220,244 @@ class TestHostilePages:
     def test_a_million_tiny_rows(self) -> None:
         _, holes = self._timed(["41:T1,a"] * 300_000)
         assert holes == 0
+
+
+# --------------------------------------------------------------------------------------
+# x-portal-script-row: a script row is not page text, a cut page is never complete.
+# --------------------------------------------------------------------------------------
+
+JS = "(function(w,d){w.dataLayer=w.dataLayer||[];w.dataLayer.push({event:'gtm.js'})})(window,document)"
+OLD_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+OLD_TAG = re.compile(r"<[^>]+>")
+
+
+def _element(tag: str, props: dict[str, object]) -> list[object]:
+    return ["$", tag, None, props]
+
+
+class TestAScriptRowIsNotPageText:
+    @pytest.mark.parametrize("tag", ["script", "style", "noscript"])
+    @pytest.mark.parametrize(
+        "props",
+        [
+            {"children": "$41"},
+            {"children": ["$41"]},
+            {"dangerouslySetInnerHTML": {"__html": "$41"}},
+            {"id": "x", "children": [["$41"]]},
+        ],
+        ids=["child", "children", "inner-html", "nested"],
+    )
+    def test_guilt_a_row_only_a_script_names_is_not_text_and_not_a_hole(
+        self, tag: str, props: dict[str, object]
+    ) -> None:
+        plain = _e29_with()
+        page = _e29_with(_text_row("41", JS), _json_row("27", _element(tag, props)))
+        assert JS not in prr.visible_text(page)
+        assert prr.visible_text(page) == prr.visible_text(plain)
+        assert prr.fingerprint(prr.visible_text(page)) == prr.fingerprint(prr.visible_text(plain))
+        assert _holes(page) == 0
+
+    def test_innocence_a_row_nobody_names_stays_as_it_was(self) -> None:
+        assert JS in prr.visible_text(_e29_with(_text_row("41", JS)))
+
+    @pytest.mark.parametrize(
+        "named_by",
+        [
+            _blocks_row({"a": "$41"}, "28"),
+            _json_row("28", _element("div", {"children": "$41"})),
+            _json_row("28", _element("p", {"children": ["x", "$41"]})),
+        ],
+        ids=["content-blocks", "div", "p"],
+    )
+    def test_innocence_a_row_a_script_and_another_element_both_name_is_text(
+        self, named_by: str
+    ) -> None:
+        page = _e29_with(
+            _text_row("41", JS), _json_row("27", _element("script", {"children": "$41"})), named_by
+        )
+        assert JS in prr.visible_text(page)
+        assert _holes(page) == 0
+
+    def test_a_script_row_that_is_not_a_reference_does_not_hide_another_row(self) -> None:
+        page = _e29_with(
+            _text_row("41", JS),
+            _text_row("42", "<p>Pengumuman 42</p>"),
+            _json_row("27", _element("script", {"children": "$41", "x": "$42x"})),
+        )
+        text = prr.visible_text(page)
+        assert JS not in text and "Pengumuman 42" in text
+
+    def test_an_element_name_that_is_not_a_string_raises_nothing(self) -> None:
+        events, holes = prr._json_events(json.dumps(["$", ["x"], None, {"children": "<p>a1</p>"}]))
+        assert holes == 0 and ("text", "<p>a1</p>") in events
+
+
+class TestLinearTagStripping:
+    ALPHABET = ["<", ">", "!", "-", "a", " ", "\n", "<!--", "-->", "<>", "<!", "--", "x>", "<a"]
+
+    def test_the_new_functions_equal_the_old_regexes_on_a_fuzz(self) -> None:
+        rng = random.Random(20261216)
+        for _ in range(20_000):
+            text = "".join(rng.choice(self.ALPHABET) for _ in range(rng.randint(0, 40)))
+            assert prr._strip_comments(text) == OLD_COMMENT.sub(" ", text), repr(text)
+            assert prr._strip_tags(text) == OLD_TAG.sub(" ", text), repr(text)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "<!---->",
+            "<!-->",
+            "<!--->x-->",
+            "a<!--b-->c<!--d",
+            "<>",
+            "<><a>",
+            "a<b",
+            "<<>>",
+            "<a\n>",
+        ],
+    )
+    def test_the_edges_equal_the_old_regexes(self, text: str) -> None:
+        assert prr._strip_comments(text) == OLD_COMMENT.sub(" ", text)
+        assert prr._strip_tags(text) == OLD_TAG.sub(" ", text)
+
+    @pytest.mark.parametrize("piece", ["<!--", "<", "<!-- <", "<a "])
+    def test_guilt_200_kb_of_an_opener_never_closed_costs_under_two_seconds(
+        self, piece: str
+    ) -> None:
+        block = piece * (200_000 // len(piece))
+        page = _next_page(
+            "e29_menu_only.html",
+            _text_row("41", f"<p>{block}</p>"),
+            _blocks_row({"a": f"<p>{block}</p>", "b": block}),
+        )
+        started = time.monotonic()
+        text = prr.visible_text(page)
+        assert time.monotonic() - started < 2
+        assert isinstance(text, str)
+
+    def test_innocence_the_text_of_a_page_with_comments_and_tags_is_unchanged(self) -> None:
+        assert "comment" not in prr.visible_text(PAGE)
+        assert prr.fingerprint(prr.visible_text(PAGE)) == MAIN_SSR_SHA
+
+
+class TestARowWithoutAValidId:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            '{"contentBlocks":{"a":"<p>x1</p>"}}',  # no id at all
+            "zz:<p>Pengumuman</p>",  # not a hex id
+            "123456789:<div>nine digits</div>",  # id too long
+            'contentBlocks:{"a":1}',
+            ":<ul><li>x</li></ul>",
+        ],
+        ids=["no-id", "not-hex", "too-long", "name", "empty-id"],
+    )
+    def test_guilt_a_line_with_no_valid_id_that_may_carry_body_is_a_hole(self, line: str) -> None:
+        assert _holes(_e29_with(line)) == 1
+
+    def test_guilt_a_text_row_of_the_wrong_length_leaves_a_line_that_is_a_hole(self) -> None:
+        body = "<p>First paragraph</p><p>Second paragraph</p>"
+        short = f"41:T{len('<p>First paragraph</p>'):x},{body}"
+        page = _e29_with(short)
+        assert _holes(page) == 1
+
+    @pytest.mark.parametrize(
+        "line", ["zz:plain words", "just words", "123456789:[1,2]", "X", '{"a":"<span>x</span>"}']
+    )
+    def test_innocence_other_lines_with_no_valid_id_stay_as_they_were(self, line: str) -> None:
+        assert _holes(_e29_with(line)) == 0
+
+    def test_a_last_line_with_no_id_and_no_newline_is_read_too(self) -> None:
+        stream = "0:[1]\n<p>cut tail</p>"
+        page = f"<html><script>self.__next_f.push([1,{json.dumps(stream)}])</script></html>"
+        assert prr.flight_unreadable(page) == 1
+
+
+class TestACutPageIsNeverComplete:
+    def _flow_page(self, stream: str) -> str:
+        return f"<html><script>self.__next_f.push([1,{json.dumps(stream)}])</script></html>"
+
+    @pytest.mark.parametrize(
+        "last", ['9:["$","x",null,{}]', '9:{"a":1}', "9:<h2>Masa tinggal</h2>"], ids=["a", "b", "c"]
+    )
+    def test_guilt_a_last_row_without_its_final_newline_is_a_hole(self, last: str) -> None:
+        page = self._flow_page("0:[1]\n" + last)
+        assert prr.flight_unreadable(page) == 1
+        assert prr.flight_unreadable(self._flow_page("0:[1]\n" + last + "\n")) == 0
+
+    def test_innocence_a_text_row_that_ends_the_flow_exactly_needs_no_newline(self) -> None:
+        assert prr.flight_unreadable(self._flow_page("0:[1]\n" + _text_row("41", "<p>x</p>"))) == 0
+
+    def test_a_row_without_a_newline_before_a_hole_is_counted_once(self) -> None:
+        pieces = ["0:[1]\n9:[2]", None, "1:[3]\n"]
+        assert prr._flight_texts(pieces) == ([], 0)
+
+    def test_guilt_a_page_with_flight_data_that_does_not_end_with_html_is_a_hole(self) -> None:
+        page = _e29_with(_text_row("41", "<p>x</p>"))
+        assert prr.flight_unreadable(page) == 0
+        cut = page[: page.rindex("</html>")]
+        assert prr.flight_unreadable(cut) == 1
+        assert prr.flight_unreadable(page[: len(page) - 20]) >= 1
+
+    def test_guilt_the_cut_page_is_refused_by_the_receipt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _e29_with()
+        assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is True
+        cut = _read(monkeypatch, tmp_path, E29, page[: page.rindex("</html>")])
+        assert cut["key_phrase_found"] is False
+        assert "unreadable flight data" in str(cut["body_missing"])
+
+    @pytest.mark.parametrize("tail", ["</html>", "</html>\n", "</HTML>  \n\n", "</html >"])
+    def test_innocence_the_closing_tag_in_any_case_with_whitespace_after_it(
+        self, tail: str
+    ) -> None:
+        page = self._flow_page("0:[1]\n")[: -len("</html>")] + tail
+        assert prr.flight_unreadable(page) == 0
+
+    def test_innocence_a_page_without_flight_data_needs_no_closing_tag(self) -> None:
+        assert prr.flight_unreadable("<p>plain page, no tag") == 0
+
+
+class TestNoMapIsNotAHole:
+    @pytest.mark.parametrize("blocks", [None, "$undefined"], ids=["null", "undefined"])
+    def test_innocence_a_map_that_is_null_or_undefined_is_no_map(self, blocks: object) -> None:
+        page = _e29_with(_blocks_row(blocks))
+        assert prr.flight_unreadable(page) == 0
+        assert prr.visible_text(page) == prr.visible_text(_e29_with())
+
+    @pytest.mark.parametrize("blocks", ["$undefine", "undefined", "$u", 0, False, "$$undefined"])
+    def test_guilt_any_other_value_that_is_not_a_map_is_still_a_hole(self, blocks: object) -> None:
+        assert prr.flight_unreadable(_e29_with(_blocks_row(blocks))) >= 1
+
+
+class TestTheGuards:
+    def test_a_page_that_breaks_the_reader_is_not_proven_whole(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _e29_with()
+        assert prr.flight_unreadable(page) == 0
+
+        def boom(*args: object) -> None:
+            raise RuntimeError("reader bug")
+
+        monkeypatch.setattr(prr, "_flight_texts", boom)
+        assert prr.flight_unreadable(page) == 1
+
+    def test_a_chunk_reader_that_breaks_is_one_hole_too(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*args: object) -> None:
+            raise RuntimeError("reader bug")
+
+        monkeypatch.setattr(prr, "_flight_chunks", boom)
+        assert prr.flight_unreadable(_e29_with()) == 1
+
+    def test_a_text_reader_that_breaks_leaves_the_server_text_and_raises_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*args: object) -> None:
+            raise RuntimeError("reader bug")
+
+        monkeypatch.setattr(prr, "_flight_texts", boom)
+        assert "Jenis visa" not in prr.visible_text(_e29_with())
