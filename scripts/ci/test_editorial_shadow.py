@@ -348,30 +348,41 @@ READER_JOBS = {
 }
 
 
+def is_checkout(s):
+    # GitHub resolves an action's owner and name without regard to case.
+    return str(s.get("uses", "")).lower().startswith("actions/checkout@")
+
+
+def removes_editorial(s, paths):
+    """The step removes one of the listed paths, whatever the step is called."""
+    words = str(s.get("run", "")).split()
+    return "rm" in words and any(p in words for p in paths)
+
+
 def checkout_jobs(jobs):
     return {
         name: job
         for name, job in jobs.items()
-        if any(
-            str(s.get("uses", "")).startswith("actions/checkout@")
-            for s in job["steps"]
-        )
+        if any(is_checkout(s) for s in job["steps"])
     }
 
 
 def after_checkout(job):
     """The step right after the job's checkout, or None."""
-    flags = [
-        str(s.get("uses", "")).startswith("actions/checkout@") for s in job["steps"]
-    ]
+    flags = [is_checkout(s) for s in job["steps"]]
     assert flags.count(True) == 1
     i = flags.index(True)
     return job["steps"][i + 1] if i + 1 < len(job["steps"]) else None
 
 
 def editorial_removal_problems(jobs):
-    """Every way a job that checks out the tree breaks the removal contract."""
+    """Every way a job that checks out the tree breaks the removal contract.
+
+    It reads where the files are removed, not whether a later step brings them back:
+    no step does today, and one that did would be visible in review."""
     want = commands(step(jobs["backend-shard"], REMOVE)["run"])
+    paths = [w for line in want for w in line.split() if w.startswith("apps/")]
+    assert len(paths) == 7
     problems = []
     seen = checkout_jobs(jobs)
     for name in sorted(seen):
@@ -379,7 +390,7 @@ def editorial_removal_problems(jobs):
         if name == "backend-shard":
             continue
         if name in READER_JOBS:
-            if any(s.get("name") in (BLIND, REMOVE) for s in job["steps"]):
+            if any(removes_editorial(s, paths) for s in job["steps"]):
                 problems.append(f"{name}: reads articles and must keep them")
         elif name in BLIND_JOBS:
             following = after_checkout(job)
@@ -448,8 +459,17 @@ def test_a_new_job_with_a_checkout_is_red():
     assert any(p.startswith("fifth:") for p in mutated(edit))
 
 
-def test_a_reader_job_that_removes_the_files_is_red():
+def test_a_checkout_in_another_case_is_still_a_checkout():
     def edit(jobs):
-        jobs["repo-scanners"]["steps"].insert(1, {"name": BLIND, "run": "true"})
+        jobs["fifth"] = {"steps": [{"uses": "actions/Checkout@v7"}]}
 
-    assert any("repo-scanners" in p for p in mutated(edit))
+    assert any(p.startswith("fifth:") for p in mutated(edit))
+
+
+@pytest.mark.parametrize("name", [BLIND, "Prepare source"])
+def test_a_reader_job_that_removes_the_files_is_red(name):
+    def edit(jobs):
+        run = step(jobs["npm-audit"], BLIND)["run"]
+        jobs["frontend-tests"]["steps"].insert(1, {"name": name, "run": run})
+
+    assert any("frontend-tests" in p for p in mutated(edit))
