@@ -66,6 +66,11 @@ class Viewer:
 
     cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
     view_only: bool = False
+    observer: str | None = None
+
+    @property
+    def can_write(self) -> bool:
+        return not self.view_only and self.observer is None
 
     @property
     def stop(self) -> date:
@@ -73,7 +78,7 @@ class Viewer:
 
     @property
     def actor(self) -> str:
-        return self.owner if self.is_owner else self.member
+        return self.observer or (self.owner if self.is_owner else self.member)
 
     def months(self, now: date) -> list[str]:
         d = self.launch
@@ -147,11 +152,19 @@ async def viewer(
     ids = os.getenv(pair, "").split(",")
     rate = os.getenv("KITA_IMPACT_UNIT_IDR", "")
     uid = user.get("user_id")
+    # A separate grant is valid for this exact active pair only. Never disable the
+    # pair if an old grant is malformed, revoked or the observer has left.
+    observer = None
+    if uid not in ids:
+        grant = os.getenv("KITA_IMPACT_OBSERVER", "").split(",")
+        if view_only or len(grant) != 3 or grant[:2] != ids or grant[2] != uid or lock_accounts:
+            return None
+        observer = grant[2]
+    participants = [*ids, observer] if observer is not None else ids
     if (
         len(ids) != 2
         or ids[0] == ids[1]
-        or uid not in ids
-        or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,36}", i) for i in ids)
+        or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,36}", i) for i in participants)
         or not re.fullmatch(r"[1-9][0-9]{0,6}", rate)
         or user.get("auth_method") not in ("jwt_header", "jwt_cookie")
         or not is_human_team_member(user.get("role"))
@@ -176,22 +189,32 @@ async def viewer(
         rows = await db.fetch(
             "SELECT id,lower(btrim(email)) AS email,role FROM team_members "
             "WHERE id=ANY($1::varchar[]) AND active" + (" FOR SHARE" if lock_accounts else ""),
-            ids,
+            participants,
             timeout=3,
         )
     except (asyncpg.PostgresError, TimeoutError):
         return None
     accounts = {row["id"]: row for row in rows}
     if (
-        set(accounts) != set(ids)
+        set(accounts) != set(participants)
         or any(not r["email"] or not is_human_team_member(r["role"]) for r in rows)
         or accounts[ids[0]]["email"] not in OWNER_EMAILS
         or accounts[ids[1]]["email"] in OWNER_EMAILS
+        or (observer is not None and accounts[observer]["email"] in OWNER_EMAILS)
+        or (observer is not None and accounts[observer]["email"] == accounts[ids[1]]["email"])
         or str(user.get("email") or "").strip().lower() != accounts[uid]["email"]
     ):
         return None
     return Viewer(
-        ids[0], ids[1], uid == ids[0], int(rate), launch, targets, cohorts, view_only=view_only
+        ids[0],
+        ids[1],
+        uid == ids[0],
+        int(rate),
+        launch,
+        targets,
+        cohorts,
+        view_only=view_only,
+        observer=observer,
     )
 
 

@@ -23,7 +23,7 @@ async def audience(
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> impact.Viewer:
     who = await impact.viewer(user, pool)
-    if not who or (who.view_only and request.method != "GET"):
+    if not who or (not who.can_write and request.method != "GET"):
         raise impact.fail()
     if request.method != "GET":
         if request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or (
@@ -74,15 +74,16 @@ async def statement(
                 readings = {} if signed else await impact_live.measure(conn, who, month, checked)
                 related = (
                     {}
-                    if signed
+                    if signed or who.observer
                     else await impact_live.availability(
                         conn, begin, end, checked, set(impact_live.SOURCES) - set(readings)
                     )
                 )
         data = impact_statement.statement(who, month, now, rows, readings)
-        for group in data["groups"]:
-            for item in group["items"]:
-                item["related"] = related.get(item["key"])
+        if not who.observer:
+            for group in data["groups"]:
+                for item in group["items"]:
+                    item["related"] = related.get(item["key"])
         data["checked_at"] = checked.isoformat()
         if who.is_owner and not signed:
             data["context"] = await impact.context(pool, begin, end, now)
