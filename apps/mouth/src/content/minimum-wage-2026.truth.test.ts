@@ -6,29 +6,48 @@ const articlesDir = process.env.ARTICLES_TEST_DIR
   ? path.resolve(process.env.ARTICLES_TEST_DIR)
   : path.join(process.cwd(), "src/content/articles");
 
-const wageContext =
-  /(?:UMK|UMP|minimum|upah|salar\p{L}*|stipend\p{L}*|зарплат\p{L}*|заработн\p{L}*|Denpasar|Badung)/iu;
+const unit = "(?:M\\b|juta|million|milion|млн|миллион)";
+const join = "(?:[-–—]|to|and|through|sampai|hingga|dan|a|e|à|et|до|и)";
+const re = (source: string) => new RegExp(source, "iu");
 
-const staleBaliTableValue = (line: string) =>
-  /^\s*\|\s*Bali\s*\|[^|\n]*~?(?:(?:IDR|Rp)\s*)?2[.,]9\s*(?:M|juta|million|milioni|millions|млн)?\b/iu.test(
-    line,
-  );
+const minimumWage =
+  /\bUM(?:P|K|R|SP|SK)\b|minimum (?:wage|salary|pay)\b|(?:upah|gaji) minimum|(?:salari[oa]|stipendi[oa]) minim|salaires? minimum|минимальн\p{L}* (?:заработн\p{L}* плат|зарплат|оклад)/iu;
+// UMK also means "Usaha Mikro dan Kecil": a micro-enterprise line is no wage line.
+const microEnterprise = /micro|mikro|микро/iu;
+const baliAmount = re("(?<![\\d.,])2[.,]9\\s*" + unit);
+const baliTableAmount = re(
+  "^\\s*\\|\\s*Bali\\b[^|]*\\|[^|]*\\b(?:IDR|Rp)\\s*2[.,]9\\s*" + unit,
+);
+const denpasarBadungRange = re(
+  "(?<![\\d.,])3[.,]2\\s*" +
+    unit +
+    "?\\s*" +
+    join +
+    "\\s*(?:(?:IDR|Rp)\\s*)?3[.,]5(?![\\d%])",
+);
+const nationalRange = re(
+  "(?<![\\d.,])2\\s*" +
+    unit +
+    "?\\s*" +
+    join +
+    "\\s*(?:(?:IDR|Rp)\\s*)?5\\s*" +
+    unit,
+);
+const provincialUmk =
+  /(?:provincial|provinsi|provinciale|провинциальн\p{L}*)\s*(?:minimum(?: wage)?|минимум)?\s*\(UMK\)/iu;
 
-const staleDenpasarBadungRange = (line: string) =>
-  /3[.,]2\s*[-–]\s*3[.,]5/iu.test(line) && wageContext.test(line);
+const isWageLine = (line: string) =>
+  minimumWage.test(line) && !microEnterprise.test(line);
 
-const staleNationalRange = (line: string) => {
-  const range =
-    /2\s*(?:[-–]|to|through|sampai|hingga|a|à|до)\s*5\s*(?:M(?=\s|\/|\b)|juta|million\p{L}*|milion\p{L}*|млн)/iu;
-  const provincialUmk =
-    /(?:Provincial|Provinsi|Provinciale?|Провинциальная)\s*\(UMK\)/iu;
-  return (
-    (range.test(line) && wageContext.test(line)) || provincialUmk.test(line)
-  );
-};
+const staleNumericClaim = (line: string) =>
+  baliTableAmount.test(line) ||
+  (isWageLine(line) &&
+    [baliAmount, denpasarBadungRange, nationalRange, provincialUmk].some(
+      (pattern) => pattern.test(line),
+    ));
 
 const staleWrittenNumberClaim = (line: string) => {
-  if (!wageContext.test(line)) return false;
+  if (!isWageLine(line)) return false;
   return [
     /(?:two point nine million|dua koma sembilan juta|due virgola nove milioni|deux virgule neuf millions|два (?:целых|запятая) девять миллион\p{L}*)/iu,
     /(?:three point two[^\n]{0,30}three point five million|tiga koma dua[^\n]{0,30}tiga koma lima juta|tre virgola due[^\n]{0,30}tre virgola cinque milioni|trois virgule deux[^\n]{0,30}trois virgule cinq millions|три (?:целых|запятая) две[^\n]{0,30}три (?:целых|запятая) пять миллион\p{L}*)/iu,
@@ -37,10 +56,7 @@ const staleWrittenNumberClaim = (line: string) => {
 };
 
 const staleMinimumWageClaim = (line: string) =>
-  staleBaliTableValue(line) ||
-  staleDenpasarBadungRange(line) ||
-  staleNationalRange(line) ||
-  staleWrittenNumberClaim(line);
+  staleNumericClaim(line) || staleWrittenNumberClaim(line);
 
 const numberedHits = (file: string) =>
   fs
@@ -66,6 +82,8 @@ const localeCases = [
     ump: "3,207,459",
     badung: "3,791,002.57",
     denpasar: "3,499,878.78",
+    gianyar: "3,316,798.48",
+    tabanan: "3,287,678.87",
   },
   {
     suffix: ".id",
@@ -73,6 +91,8 @@ const localeCases = [
     ump: "3.207.459",
     badung: "3.791.002,57",
     denpasar: "3.499.878,78",
+    gianyar: "3.316.798,48",
+    tabanan: "3.287.678,87",
   },
   {
     suffix: ".it",
@@ -80,6 +100,8 @@ const localeCases = [
     ump: "3.207.459",
     badung: "3.791.002,57",
     denpasar: "3.499.878,78",
+    gianyar: "3.316.798,48",
+    tabanan: "3.287.678,87",
   },
   {
     suffix: ".fr",
@@ -87,6 +109,8 @@ const localeCases = [
     ump: "3 207 459",
     badung: "3 791 002,57",
     denpasar: "3 499 878,78",
+    gianyar: "3 316 798,48",
+    tabanan: "3 287 678,87",
   },
   {
     suffix: ".ru",
@@ -94,6 +118,8 @@ const localeCases = [
     ump: "3 207 459",
     badung: "3 791 002,57",
     denpasar: "3 499 878,78",
+    gianyar: "3 316 798,48",
+    tabanan: "3 287 678,87",
   },
 ] as const;
 
@@ -103,19 +129,19 @@ const collapsed = (raw: string) => raw.replace(/\s+/g, " ");
 
 describe("minimum-wage stale-claim detector", () => {
   it.each([
-    ["en", "| Bali | ~IDR 2.9M |"],
-    ["id", "Upah minimum Bali dua koma sembilan juta rupiah"],
+    ["en", "The minimum wage in Bali is around IDR 2.9 million per month"],
+    ["id", "UMP Bali sekitar Rp2,9 juta per bulan"],
     ["it", "Salario minimo tra tre virgola due e tre virgola cinque milioni"],
     ["fr", "Salaire minimum provincial (UMK) : deux à cinq millions IDR"],
-    ["ru", "Минимальная заработная плата: от двух до пяти миллионов IDR"],
+    ["ru", "Минимальная зарплата на Бали около 2,9 млн IDR"],
   ])("rejects the %s culprit: %s", (_language, sample) => {
     expect(staleMinimumWageClaim(sample)).toBe(true);
   });
 
   it.each([
-    ["en", "| Bali (UMP) | IDR 3,207,459 |"],
-    ["id", "UMP Bali 2026 sebesar Rp3.207.459 per bulan"],
-    ["it", "Servizio visti: IDR 2-5M"],
+    ["en", "Villa cleaning in Badung: IDR 2-5M per month"],
+    ["id", "Biaya notaris di Denpasar Rp2-5 juta"],
+    ["it", "Affitto minimo a Badung: 2-5 milioni al mese"],
     ["fr", "Soins dentaires : 2-5M IDR"],
     ["ru", "UMP Бали на 2026 год: 3 207 459 IDR в месяц"],
   ])("spares the %s innocent: %s", (_language, sample) => {
@@ -126,7 +152,7 @@ describe("minimum-wage stale-claim detector", () => {
 describe("the 2026 Bali wage corrections stay present in every locale", () => {
   it.each(localeCases)(
     "labor-law-guide$language has the sourced Bali row and explanation",
-    ({ suffix, ump, badung, denpasar }) => {
+    ({ suffix, ump, badung, denpasar, gianyar, tabanan }) => {
       const file = targetFile("labor-law-guide", suffix);
       const raw = fs.readFileSync(file, "utf8");
       expect(numberedHits(file)).toEqual([]);
@@ -144,6 +170,9 @@ describe("the 2026 Bali wage corrections stay present in every locale", () => {
       expect(raw).toContain("1021/03-M/HK/2025");
       expect(raw).toContain(badung);
       expect(raw).toContain(denpasar);
+      expect(raw).toContain(gianyar);
+      expect(raw).toContain(tabanan);
+      expect(raw).not.toMatch(/\bUMR\b/u);
     },
   );
 
@@ -153,14 +182,29 @@ describe("the 2026 Bali wage corrections stay present in every locale", () => {
       const file = targetFile("hiring-indonesian-employees", suffix);
       const raw = fs.readFileSync(file, "utf8");
       const prose = collapsed(raw);
-      const [ump, badung, denpasar] =
+      const [ump, badung, denpasar, gianyar, tabanan] =
         suffix === ".it"
-          ? ["3.207.459", "3.791.002,57", "3.499.878,78"]
-          : ["3,207,459", "3,791,002.57", "3,499,878.78"];
+          ? [
+              "3.207.459",
+              "3.791.002,57",
+              "3.499.878,78",
+              "3.316.798,48",
+              "3.287.678,87",
+            ]
+          : [
+              "3,207,459",
+              "3,791,002.57",
+              "3,499,878.78",
+              "3,316,798.48",
+              "3,287,678.87",
+            ];
       expect(numberedHits(file)).toEqual([]);
       expect(prose).toContain(ump);
       expect(prose).toContain(badung);
       expect(prose).toContain(denpasar);
+      expect(prose).toContain(gianyar);
+      expect(prose).toContain(tabanan);
+      expect(prose).not.toMatch(/\bUMR\b/u);
       expect(prose).toContain("1011/03-M/HK/2025");
       expect(prose).toContain("1021/03-M/HK/2025");
       expect(prose).not.toContain(
@@ -193,3 +237,14 @@ it("finds no stale 2026 minimum-wage claim anywhere in the article corpus", () =
   const hits = allArticleFiles(articlesDir).flatMap(numberedHits);
   expect(hits).toEqual([]);
 });
+
+it.each(["", ".id", ".it", ".fr", ".ru"])(
+  "tech-startup-guide%s gives no unsourced minimum wage for Jakarta",
+  (locale) => {
+    const raw = fs.readFileSync(
+      path.join(articlesDir, "business/tech-startup-guide" + locale + ".mdx"),
+      "utf8",
+    );
+    expect(raw).not.toMatch(/Jakarta ~/u);
+  },
+);
