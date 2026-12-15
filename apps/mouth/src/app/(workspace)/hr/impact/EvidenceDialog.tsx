@@ -62,6 +62,8 @@ export function EvidenceDialog({
   const measured =
     !item?.reading && (action === "submit" || action === "verify");
   const dispute = action === "dispute" && !!item?.reading;
+  const booking =
+    action === "sign" && data.bonus?.status === "ready" ? data.bonus : null;
   const latest =
     item &&
     [...data.groups.flatMap((g) => g.items), data.award].find(
@@ -94,6 +96,8 @@ export function EvidenceDialog({
       revision: data.revision,
       attested: form.get("attested") === "on",
     };
+    if (booking)
+      decision.bonus = { month: booking.month, amount_idr: booking.amount_idr };
     if (item?.reading) decision.reading = item.reading.token;
     if (measured && item) {
       const refs = String(form.get("benefits") ?? "")
@@ -146,7 +150,12 @@ export function EvidenceDialog({
       <form onSubmit={send} autoComplete="off">
         <div className={s.between}>
           <span className={s.kicker}>
-            {monthLabel(data.month)} · Simulation
+            {monthLabel(data.month)} ·{" "}
+            {booking
+              ? "Bonus approval"
+              : data.bonus_enabled
+                ? "Private pilot"
+                : "Simulation"}
           </span>
           <button
             type="button"
@@ -293,9 +302,15 @@ export function EvidenceDialog({
         {action === "sign" && (
           <div className={s.tip}>
             <b>
-              Monthly estimate ·{" "}
+              {booking ? "Verified monthly bonus" : "Monthly estimate"} ·{" "}
               {data.amount === null ? "No verified amount" : money(data.amount)}
             </b>
+            {booking && booking.month !== data.month && (
+              <p>
+                The {monthLabel(data.month)} bonus run is closed. This bonus
+                will go into the next open run, {monthLabel(booking.month)}.
+              </p>
+            )}
             <p>
               Separate award ·{" "}
               {data.award.amount === null
@@ -305,7 +320,10 @@ export function EvidenceDialog({
             <p>
               Only verified evidence counts. This closes reviews and corrections
               for the month. Any unused permission to correct the month will
-              expire. No payment will be made.
+              expire.{" "}
+              {booking
+                ? "The bonus run handles payment separately."
+                : "No payment will be made."}
             </p>
           </div>
         )}
@@ -323,7 +341,13 @@ export function EvidenceDialog({
                 name="attested"
                 disabled={saving}
               />
-              <span>{checks[action]}</span>
+              <span>
+                {booking
+                  ? `I approve ${money(booking.amount_idr)} for the ${monthLabel(booking.month)} bonus run. I checked that this benefit has not been paid or recorded elsewhere. The separate award is excluded.`
+                  : action === "sign" && data.bonus_enabled
+                    ? "I reviewed the evidence. Lock this month without adding a bonus."
+                    : checks[action]}
+              </span>
             </label>
           )
         )}
@@ -338,7 +362,11 @@ export function EvidenceDialog({
             className={s.primary}
             disabled={saving || changed}
           >
-            {saving ? "Saving…" : confirms[action]}
+            {saving
+              ? "Saving…"
+              : booking
+                ? "Sign and add bonus"
+                : confirms[action]}
           </button>
           <button type="button" disabled={saving} onClick={dismiss}>
             Cancel

@@ -856,6 +856,154 @@ describe("Private simulation", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it("requires a fresh owner approval for the amount and actual bonus month", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+      bonus: { month: "2027-03", amount_idr: 20, status: "ready" as const },
+    };
+    await show(data);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review and add bonus" }),
+    );
+    const box = within(screen.getByRole("dialog"));
+    const check = box.getByRole("checkbox", {
+      name: /I approve Rp 20 for the March 2027 bonus run/,
+    });
+    expect(box.getByText(/Bonus approval/)).toBeInTheDocument();
+    expect(box.getByText(/Verified monthly bonus/)).toBeInTheDocument();
+    expect(
+      box.getByText(/February 2027 bonus run is closed.*March 2027/),
+    ).toBeInTheDocument();
+    expect(box.queryByText(/Simulation/)).not.toBeInTheDocument();
+    const sign = box.getByRole("button", { name: "Sign and add bonus" });
+    fireEvent.click(sign);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    get.mockResolvedValueOnce({
+      ...data,
+      can_sign: false,
+      signed_at: "2027-03-02T05:00:00Z",
+      bonus: { ...data.bonus, status: "approved" },
+    });
+    fireEvent.click(sign);
+    expect(
+      await screen.findByText(/Approved, awaiting payment/),
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        action: "sign",
+        attested: true,
+        bonus: { month: "2027-03", amount_idr: 20 },
+      }),
+    );
+  });
+
+  it("locks an award-only month without proposing a bonus", async () => {
+    const data = {
+      ...fixture({ ...draft, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+    };
+    await show(data);
+    fireEvent.click(screen.getByRole("button", { name: "Sign off month" }));
+    const box = within(screen.getByRole("dialog"));
+    expect(box.queryByText(/Sign and add bonus|Simulation/)).toBeNull();
+    fireEvent.click(
+      box.getByRole("checkbox", {
+        name: /Lock this month without adding a bonus/,
+      }),
+    );
+    get.mockResolvedValueOnce({
+      ...data,
+      signed_at: "2027-03-01T00:02:00Z",
+      checked_at: "2027-03-01T00:02:01Z",
+      can_sign: false,
+    });
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm and lock month" }),
+    );
+    expect(await screen.findByText("Month signed off")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "No monthly bonus" }),
+    ).toBeInTheDocument();
+    expect(post.mock.calls[0][1]).not.toHaveProperty("bonus");
+  });
+
+  it.each(["amount", "month", "closed", "revoked"])(
+    "cancels an owner sign behind a changed %s",
+    async (kind) => {
+      const data = {
+        ...fixture({ ...verified, actions: [] }, true),
+        can_sign: true,
+        bonus_enabled: true,
+        bonus: { month: "2027-02", amount_idr: 20, status: "ready" as const },
+      };
+      await show(data);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review and add bonus" }),
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByRole("checkbox"));
+      let finish!: (info: unknown) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Sign and add bonus" }),
+      );
+      expect(post).not.toHaveBeenCalled();
+      const fresh = {
+        ...data,
+        can_sign: kind !== "closed",
+        bonus_enabled: kind !== "revoked",
+        bonus:
+          kind === "closed" || kind === "revoked"
+            ? undefined
+            : {
+                ...data.bonus,
+                month: kind === "month" ? "2027-03" : "2027-02",
+                amount_idr: kind === "amount" ? 10 : 20,
+              },
+      };
+      await act(async () => finish(fresh));
+      expect(post).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      if (kind === "month" || kind === "amount") {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Review and add bonus" }),
+        );
+        expect(
+          within(screen.getByRole("dialog")).getByRole("checkbox"),
+        ).not.toBeChecked();
+      }
+    },
+  );
+  it("reports reversal to the member without offering a second signature", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, false),
+      signed_at: "2027-03-01T00:00:00Z",
+      checked_at: "2027-03-02T00:00:00Z",
+      bonus: { month: "2027-02", status: "reversed", amount_idr: 20 },
+    };
+    get.mockResolvedValueOnce(data);
+    render(<Page />);
+    expect(
+      await screen.findByText(/My impact.*February 2027 bonus.*Reversed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Sign off|add bonus/ }),
+    ).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("shows the signature only for a signable month, and locks a signed month", async () => {
     const data = {
       ...fixture({ ...verified, actions: [] }, true),
