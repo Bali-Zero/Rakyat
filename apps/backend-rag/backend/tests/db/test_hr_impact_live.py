@@ -1415,9 +1415,14 @@ async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates
         await upload(db, 1, STAMP)
 
         async def tag(i, flags):
-            await db.execute("UPDATE clients SET tags=$1::text[] WHERE id=$2", flags, i)
+            await db.execute(
+                "UPDATE clients SET tags=$1::text[] WHERE id=$2",
+                [*flags, "private-example-label"],
+                i,
+            )
             report = await read(http)
-            assert all(f not in json.dumps(report) for f in flags if f and len(f) > 7)
+            encoded = json.dumps(report)
+            assert "private-example-label" not in encoded and "latest-campaign" not in encoded
             return report
 
         for client, label in [
@@ -1437,6 +1442,13 @@ async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates
             ["sandbox/qa"],
             ["portal-pilot"],
             ["test_candidate"],
+            ["portal-pilot-2"],
+            ["portal_pilot"],
+            ["testing"],
+            ["InternalAccount"],
+            ["TestUser"],
+            ["sandboxClient"],
+            ["DuPlicates"],
         ):
             data = await tag(3, flags)
             for key in ("usage", "completion"):
@@ -1483,6 +1495,7 @@ async def test_eligibility_cannot_silently_remove_an_opportunity(live_db, monkey
             assert row["reading"]["status"] == "incomplete"
             assert row["observed"] is None and row["values"] is None
         assert held["provisional"] is None
+        assert (await sample("TestAccount"))["provisional"] is None
         assert (await sample("contest-finalist"))["provisional"] == 168
         excluded = await sample("  InTeRnAL ")
         assert item(excluded, "leads")["reading"]["status"] == "attribution"
@@ -1490,6 +1503,10 @@ async def test_eligibility_cannot_silently_remove_an_opportunity(live_db, monkey
             assert item(excluded, "paid")["observed"] == 4
         if person == 15:
             assert item(excluded, "paid")["reading"]["status"] == "baseline"
+        await db.execute("UPDATE clients SET lead_metadata=NULL WHERE id=$1", person)
+        both = await sample("TestUser")
+        assert all(item(both, k)["reading"]["status"] == "handoff" for k in ("paid", "leads"))
+        assert both["provisional"] is None
 
 
 @pytest.mark.asyncio
@@ -2576,8 +2593,12 @@ async def test_cancelling_a_case_does_not_erase_an_unreversed_delay(live_db, mon
         ("latest-campaign", "cause"),
         ("attestation", "cause"),
         ("contest-winner", "cause"),
+        ("internalization", "cause"),
         ("test-2027", "incomplete"),
         ("portal-pilot", "incomplete"),
+        ("TestUser", "incomplete"),
+        ("portal-pilot-2", "incomplete"),
+        ("whitespace_status", "incomplete"),
         ("blank", "incomplete"),
     ],
 )
@@ -2598,6 +2619,8 @@ async def test_paid_case_survives_client_lifecycle(live_db, monkeypatch, change,
                 await db.execute("UPDATE practices SET status='cancelled' WHERE id=2")
         elif change in ("soft_delete", "timely_deleted"):
             await db.execute("UPDATE clients SET deleted_at=$1 WHERE id=2", clock[0])
+        elif change == "whitespace_status":
+            await db.execute("UPDATE clients SET status=$1 WHERE id=2", " \t ")
         elif change in ("blank", "marked_status"):
             await db.execute(
                 "UPDATE clients SET status=$1 WHERE id=2", " " if change == "blank" else "Spam"

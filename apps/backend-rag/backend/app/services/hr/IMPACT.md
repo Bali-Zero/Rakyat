@@ -42,10 +42,13 @@ The first record fixes the pair, start, unit and rules version. The first decisi
 
 ### Which clients count
 
-Eligibility is checked in both windows before a rate or first purchase can be credited. The same marker rule applies to paid service obligations, which survive normal customer inactivity and archival. Exact test, sandbox, internal, spam and duplicate markers exclude a record. Case and surrounding spaces do not matter. An ordinary word such as `latest-campaign` still counts, including when no document or registration follows. A separate marker within a compound label, or a portal pilot without confirmed customer eligibility, leaves the sample incomplete. Resolve classification at the source. No tag text reaches the statement.
+Check customer eligibility in both periods. The same marker rule applies to paid service obligations, which survive inactivity and archival. No tag text reaches the statement.
+
+- Exact test, sandbox, internal, spam and duplicate markers exclude a record. Case and surrounding whitespace do not matter.
+- An ordinary word such as `latest-campaign` still counts, including when no document or registration follows.
+- A separate marker within a label, a portal pilot or a recognised variant such as `TestUser` or `testing` leaves eligibility unresolved. Check the source labels before relying on a cohort. This is a bounded vocabulary and cannot recognise arbitrary new aliases. If the WhatsApp receipt is also unproven, address that gap first.
 
 The current article signal covers a direct handoff from that article with a prior linked session and a matching service case. A prior home session cannot prove search acquisition. A click from a service page cannot identify an earlier article. Do not assign an end-to-end search or article-to-service journey to either measure without independent evidence of those steps.
-
 
 ## Independent instruments
 

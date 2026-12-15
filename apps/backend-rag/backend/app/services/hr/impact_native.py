@@ -17,12 +17,17 @@ ACTIVE_CLIENT = "c.deleted_at IS NULL AND c.status IN ('active','lead','prospect
 # A possible marker is neither a reason to shrink the sample nor proof that
 # a client qualifies. Words like "latest" contain no separate marker.
 _MARKER = "(spam|test|duplicate|sandbox|internal)"
+# Variants are reasons to check, never sufficient to exclude a customer.
+# Keep the account nouns and inflections bounded on both sides.
+_POSSIBLE_MARKER = (
+    f"({_MARKER}|tests|testing|testers?|duplicates|portal[-_[:space:]]*pilot"
+    "|(internal|test|sandbox)(accounts?|users?|clients?|customers?|profiles?))"
+)
 CLIENT_MARKERS = f"""
  CROSS JOIN LATERAL (
    SELECT CASE
      WHEN bool_or(lower(flag) ~ '^[[:space:]]*{_MARKER}[[:space:]]*$') THEN false
-     WHEN bool_or(lower(flag) ~ '(^|[^[:alpha:]]){_MARKER}([^[:alpha:]]|$)'
-                OR lower(flag) ~ '^[[:space:]]*portal-pilot[[:space:]]*$') THEN NULL
+     WHEN bool_or(lower(flag) ~ '(^|[^[:alpha:]]){_POSSIBLE_MARKER}([^[:alpha:]]|$)') THEN NULL
      ELSE true
    END AS eligible
    FROM unnest(array_append(c.tags::text[],c.status::text)) AS flags(flag)

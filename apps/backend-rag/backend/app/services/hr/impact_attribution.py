@@ -77,9 +77,11 @@ async def qualified(
             lo,
             timeout=TIMEOUT,
         )
-        if len(rows) > LIMIT or any(not row["eligible"] for row in rows):
+        if len(rows) > LIMIT:
             return {}, "incomplete"
         if any(not row["confirmed"] for row in rows):
             return {}, "handoff"
+        if any(not row["eligible"] for row in rows):
+            return {}, "incomplete"
         matched.update({row["link"]: row["touched"] for row in rows})
     return matched, ""

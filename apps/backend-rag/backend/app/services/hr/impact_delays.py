@@ -25,7 +25,7 @@ _PROCESSING = (
 _SERVICE_CLIENT = """
  CASE
    WHEN marker.eligible IS NOT TRUE THEN marker.eligible
-   WHEN c.deleted_at IS NOT NULL OR nullif(btrim(c.status),'') IS NOT NULL THEN true
+   WHEN c.deleted_at IS NOT NULL OR c.status::text ~ '[^[:space:]]' THEN true
  END
 """
 
