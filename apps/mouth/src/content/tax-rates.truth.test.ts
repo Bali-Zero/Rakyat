@@ -54,6 +54,11 @@ const residentDividendFamilies: ArticleFamily[] = [
     locales: allLocales,
   },
   {
+    section: "immigration",
+    slug: "golden-visa-investment-vehicles",
+    locales: allLocales,
+  },
+  {
     section: "property",
     slug: "rental-property-investment",
     locales: allLocales,
@@ -112,6 +117,8 @@ const staleResidentDividend = (line: string) => {
     /^(?=.*(?:dividen|дивиденд)).*(?:10 ?% (?:final )?(?:dividend )?withholding(?: tax)?|10 ?% WHT|PPh Pasal 26 10 ?%|pemotongan(?: pajak final sebesar)? 10 ?%|ritenuta (?:finale )?(?:del )?10 ?%|10 ?% (?:de )?retenue|10 ?% налог у источника)/iu,
     /dividendes?[^\n|]{0,80}15 ?%/i,
     /дивиденд[^\n|]{0,80}15 ?%/iu,
+    /(?:Dividend tax|Pajak dividen|Imposta sui dividendi|Impôt sur les dividendes|Налог на дивиденды) \(10 ?%\)/iu,
+    /^(?=.*(?:dividende|дивиденд)).*(?:Retenue à la source de 10 ?%|Удержание 10 ?%)/iu,
     /shareholder[^.\n]{0,80}himself/i,
   ].some((pattern) => pattern.test(line));
 };
@@ -188,6 +195,10 @@ describe("tax-rate claims match the confirmed primary sources", () => {
     ["it", "I dividendi a persone fisiche sono soggetti a PPh 23 al 15%"],
     ["it", "15% su dividendi e interessi"],
     ["fr", "Les dividendes versés aux particuliers sont soumis à 15 %"],
+    ["fr", "| Dividendes d’actions | Retenue à la source de 10 % |"],
+    ["fr", "Impôt sur les dividendes (10 %) et plus-values"],
+    ["ru", "| Дивиденды по акциям | Удержание 10% |"],
+    ["ru", "Налог на дивиденды (10%) и прирост капитала"],
     ["ru", "Дивиденды физлицам облагаются по ставке 15%"],
     ["en", "Dividends taxed at 10% if they are not reinvested"],
     ["en", "Dividends must be reinvested within 3 months"],
@@ -216,6 +227,8 @@ describe("tax-rate claims match the confirmed primary sources", () => {
     ["en", "| Dividends | up to 10% | Final, paid by the shareholder |"],
     ["fr", "Les dividendes réinvestis ne subissent aucune retenue de PPh 23"],
     ["ru", "С дивидендов резидентов налог PPh 23 не удерживается"],
+    ["fr", "| Intérêts | Retenue à la source de 10 % |"],
+    ["ru", "| Проценты | Удержание 10% |"],
   ])("resident-dividend innocent %s: %s", (_language, sample) => {
     expect(staleResidentDividend(sample)).toBe(false);
   });
