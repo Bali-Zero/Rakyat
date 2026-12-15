@@ -25,7 +25,7 @@ MAX_PAGE_PT = 20000
 MAX_RENDER_PX = 2600
 MAX_FINE_PX = 3900
 MAX_LINES = 2000
-PAINTED = 16 | 32  # a span that is filled or stroked
+PAINTED = 16 | 32  # a span that is filled or stroked (it can still be fully transparent)
 
 
 def _lines(page, pymupdf) -> list[dict]:
@@ -37,7 +37,8 @@ def _lines(page, pymupdf) -> list[dict]:
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
-            text = "".join(s["text"] for s in line["spans"] if s["char_flags"] & PAINTED)
+            seen = (s for s in line["spans"] if s["char_flags"] & PAINTED and s["alpha"])
+            text = "".join(s["text"] for s in seen)
             straight = abs(line["dir"][0] * line["dir"][1]) < 0.01
             if straight and text.strip():
                 b = pymupdf.Rect(line["bbox"]) * page.rotation_matrix

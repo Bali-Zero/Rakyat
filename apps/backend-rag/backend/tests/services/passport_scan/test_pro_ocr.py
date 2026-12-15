@@ -1428,15 +1428,26 @@ async def test_a_photo_or_a_scan_gives_the_number_and_never_a_name(monkeypatch, 
 
 @pytest.mark.parametrize(("degrees", "rows"), [(0, 2), (90, 2), (1, 0), (45, 0)])
 async def test_slanted_text_is_not_the_text_of_a_page(degrees, rows):
+    assert await _rows_of(morph=degrees) == rows
+
+
+async def test_transparent_text_is_not_the_text_of_a_page():
+    assert await _rows_of(opacity=0) == 0
+    assert await _rows_of(opacity=0.5) == 2
+
+
+async def _rows_of(*, morph=0, opacity=1):
     import pymupdf
 
     doc = pymupdf.open()
     page = doc.new_page()
     pivot = pymupdf.Point(200, 200)
-    turn = (pivot, pymupdf.Matrix(degrees))
+    turn = (pivot, pymupdf.Matrix(morph))
     for y in (200, 240):
-        page.insert_text((200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn)
-    assert len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines"))) == rows
+        page.insert_text(
+            (200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn, fill_opacity=opacity
+        )
+    return len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines")))
 
 
 async def test_the_size_floor_is_the_one_of_the_kind():
