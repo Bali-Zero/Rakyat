@@ -766,6 +766,29 @@ class TestIngestIntelToQdrant:
         assert result is True
 
     @pytest.mark.asyncio
+    async def test_a_given_item_is_ingested_without_reading_the_file(self) -> None:
+        from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+        mock_embedder = MagicMock()
+        mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 8)
+        mock_qdrant = MagicMock()
+        mock_qdrant.upsert_documents = AsyncMock(return_value={"success": True})
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
+            patch("backend.app.routers.intel_scraper.INTEL_COLLECTIONS", {"news": "intel_news"}),
+            patch("backend.app.routers.intel_scraper.get_embedder", return_value=mock_embedder),
+            patch("backend.app.routers.intel_scraper.QdrantClient", return_value=mock_qdrant),
+        ):
+            mock_svc.load_staging_item.return_value = {"title": "FILE", "content": "FILE"}
+            result = await ingest_intel_to_qdrant(
+                "item-1", "news", item={"title": "SNAPSHOT", "content": "SNAP"}
+            )
+        assert result is True
+        mock_svc.load_staging_item.assert_not_called()
+        assert mock_qdrant.upsert_documents.await_args.kwargs["chunks"] == ["SNAPSHOT\n\nSNAP"]
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "upsert_result",
         [None, {"success": False, "error": "HTTP 400"}, {"documents_added": 1}, "ok"],

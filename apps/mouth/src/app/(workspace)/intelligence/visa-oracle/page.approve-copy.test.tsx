@@ -201,4 +201,67 @@ describe("Visa Oracle approve copy", () => {
       "0 approved and added, 2 failed. Only an admin can approve an item.",
     );
   });
+  const coded = (code: string, message: string) =>
+    Object.assign(new Error(message), { status: 409, code });
+  const ADDED =
+    "The item WAS added to the knowledge base, but its approval could not be recorded (it is now rejected). An operator must check it.";
+  const OLD_FLOW =
+    "This item was approved by the old flow and was never added to the knowledge base. Nothing was ingested now.";
+
+  it("says the item WAS added when the approval could not be recorded", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      coded("ingested_not_recorded", ADDED),
+    );
+    await open();
+    await approveOne();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith("Added, approval not recorded", ADDED);
+    expect(h.error).not.toHaveBeenCalledWith("Approval failed", NOT_ADDED);
+  });
+
+  it("says an item approved by the old flow is not in the knowledge base", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      coded("approved_without_ingest", OLD_FLOW),
+    );
+    await open();
+    await approveOne();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith("Not in the Knowledge Base", OLD_FLOW);
+  });
+
+  it("keeps Nothing was added for a failure with another 409", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      Object.assign(new Error("state"), { status: 409 }),
+    );
+    await open();
+    await approveOne();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith("Approval failed", NOT_ADDED);
+  });
+
+  it("tells the bulk result which failed items WERE added", async () => {
+    vi.mocked(intelligenceApi.approveItem)
+      .mockRejectedValueOnce(coded("ingested_not_recorded", ADDED))
+      .mockRejectedValueOnce(new Error("boom"));
+    await open();
+    await approveBoth();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk approval failed",
+      "0 approved and added, 2 failed. 1 failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them. The other failed items were not added and are still waiting for approval.",
+    );
+  });
+
+  it("tells the bulk result which failed items were approved by the old flow", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      coded("approved_without_ingest", OLD_FLOW),
+    );
+    await open();
+    await approveBoth();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk approval failed",
+      "0 approved and added, 2 failed. 2 failed item(s) were approved by the old flow and were never added to the Knowledge Base.",
+    );
+  });
 });

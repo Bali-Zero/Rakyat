@@ -680,20 +680,24 @@ def intel_point_id(item_id: str) -> str:
     return str(uuid.uuid5(INTEL_POINT_NAMESPACE, item_id))
 
 
-async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
+async def ingest_intel_to_qdrant(
+    item_id: str, intel_type: str, item: dict[str, Any] | None = None
+) -> bool:
     """
     Ingest a staging item into the appropriate Qdrant collection.
 
     Args:
         item_id: Unique item identifier
         intel_type: "news", "visa", etc.
+        item: the staging item to ingest. When given, the file is not read again, so the
+            caller ingests exactly the snapshot it checked. When None, the file is loaded.
 
     Returns:
         True only when Qdrant reported the write as successful; False for anything else
         (missing item, refused or failed upsert, exception).
     """
     try:
-        data = staging_service.load_staging_item(intel_type, item_id)
+        data = item if item is not None else staging_service.load_staging_item(intel_type, item_id)
         if not data:
             logger.error(
                 "Qdrant ingestion failed - item not found",

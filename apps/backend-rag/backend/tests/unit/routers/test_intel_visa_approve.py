@@ -20,6 +20,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 ITEM_ID = "visa_20261215_120000_1a2b3c4d"
+EVIDENCE = {
+    "approved_by": "admin.one@example.test",
+    "ingested_at": "2026-12-15T10:00:00+00:00",
+    "ingested_collection": "visa_oracle",
+}
 ADMIN = {"email": "Admin.One@example.test", "user_id": "admin-1", "role": "admin"}
 NON_ADMIN = {"email": "staff@example.test", "user_id": "staff-1", "role": "consultant"}
 URL = f"/api/intel/staging/approve/visa/{ITEM_ID}"
@@ -75,7 +80,9 @@ def test_admin_approve_ingests_once_and_records_the_approver(rig) -> None:
     assert body["success"] is True
     assert body["already_approved"] is False
     assert body["approved_by"] == "admin.one@example.test"
-    rig["ingest"].assert_awaited_once_with(ITEM_ID, "visa")
+    rig["ingest"].assert_awaited_once()
+    assert rig["ingest"].await_args.args == (ITEM_ID, "visa")
+    assert rig["ingest"].await_args.kwargs["item"]["content"] == "Contoh body"
     assert not rig["live"].exists()
     record = json.loads(rig["archived"].read_text())
     assert record["status"] == "approved"
@@ -101,7 +108,7 @@ def test_a_second_approve_does_not_ingest_again(rig) -> None:
 
 def test_an_item_left_approved_in_staging_is_archived_without_a_new_ingest(rig) -> None:
     data = json.loads(rig["live"].read_text())
-    data.update({"status": "approved", "approved_by": "admin.one@example.test"})
+    data.update({"status": "approved", **EVIDENCE})
     rig["live"].write_text(json.dumps(data))
 
     response = rig["client"].post(URL)
@@ -317,7 +324,7 @@ def test_a_reject_of_a_pending_item_still_works(rig) -> None:
 
 def test_two_concurrent_approves_of_a_staged_approved_item_do_not_500(rig) -> None:
     data = json.loads(rig["live"].read_text())
-    data.update({"status": "approved", "approved_by": "admin.one@example.test"})
+    data.update({"status": "approved", **EVIDENCE})
     rig["live"].write_text(json.dumps(data))
     staging = rig["staging"]
     original = staging.archive_item
@@ -348,6 +355,8 @@ def test_a_failed_approved_move_answers_409_and_says_so(rig) -> None:
         response = rig["client"].post(URL)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "ingested_not_recorded"
+    assert "WAS added to the knowledge base" in response.json()["detail"]
     assert "could not be recorded" in response.json()["detail"]
     assert not rig["archived"].exists()
 
@@ -384,3 +393,205 @@ def test_publish_answers_500_when_qdrant_refuses_the_write(real) -> None:
     assert caught.value.status_code == 500
     assert caught.value.detail == "Failed to ingest article to knowledge base"
     real["upsert"].assert_awaited_once()
+
+
+# --- round 3: one snapshot, edits refused, honest post-ingest errors, no false "already ingested" ---
+
+
+def _edit(client, content="Edited body"):
+    return client.put(f"/api/intel/staging/visa/{ITEM_ID}", json={"content": content})
+
+
+def test_an_edit_of_a_pending_item_still_works(rig) -> None:
+    response = _edit(rig["client"])
+
+    assert response.status_code == 200
+    assert json.loads(rig["live"].read_text())["content"] == "Edited body"
+
+
+@pytest.mark.parametrize("status", ["approving", "approved"])
+def test_an_edit_is_refused_while_the_item_is_approving_or_approved(rig, status) -> None:
+    data = json.loads(rig["live"].read_text())
+    data["status"] = status
+    rig["live"].write_text(json.dumps(data))
+
+    response = _edit(rig["client"])
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "item_busy"
+    assert json.loads(rig["live"].read_text())["content"] == "Contoh body"
+
+
+def test_an_edit_during_the_upsert_is_refused_and_the_archive_matches_the_point(real) -> None:
+    seen = {}
+
+    async def upsert(**kwargs):
+        seen["edit"] = _edit(real["client"], "Edited during the upsert")
+        seen["chunks"] = kwargs["chunks"]
+        return {"success": True, "documents_added": 1}
+
+    real["upsert"].side_effect = upsert
+
+    response = real["client"].post(URL)
+
+    assert response.status_code == 200
+    assert seen["edit"].status_code == 409
+    archived = json.loads(real["archived"].read_text())
+    assert archived["content"] == "Contoh body"
+    assert seen["chunks"] == [f"{archived['title']}\n\n{archived['content']}"]
+
+
+def test_an_edit_between_the_guard_and_the_ingest_cannot_put_guarded_text_in_the_upsert(
+    real,
+) -> None:
+    from backend.app.routers import intel_scraper as scraper_module
+
+    bad = "The Second Home Visa is valid for 5-10 years."
+    original = scraper_module.enforce_staging_guards
+    seen = {}
+
+    def guard_then_edit(data, item_id):
+        original(data, item_id)
+        seen["edit"] = _edit(real["client"], bad)
+
+    with patch.object(scraper_module, "enforce_staging_guards", guard_then_edit):
+        response = real["client"].post(URL)
+
+    assert response.status_code == 200
+    assert seen["edit"].status_code == 409
+    assert bad not in real["upsert"].await_args.kwargs["chunks"][0]
+    assert bad not in json.loads(real["archived"].read_text())["content"]
+
+
+def test_the_ingest_does_not_read_the_file_again(real) -> None:
+    reads = {}
+
+    async def upsert(**kwargs):
+        reads["at_upsert"] = load.call_count
+        return {"success": True, "documents_added": 1}
+
+    real["upsert"].side_effect = upsert
+    with patch.object(
+        real["staging"], "load_staging_item", wraps=real["staging"].load_staging_item
+    ) as load:
+        response = real["client"].post(URL)
+
+    assert response.status_code == 200
+    # before the upsert: one read to decide the route and one inside the locked move to
+    # approving; the ingest itself reads nothing
+    assert reads["at_upsert"] == 2
+
+
+def test_the_guard_judges_the_locked_snapshot_not_the_earlier_read(rig) -> None:
+    bad = {
+        "title": "T",
+        "content": "The Second Home Visa is valid for 5-10 years.",
+        "status": "pending",
+    }
+    clean = {"title": "T", "content": "Contoh body", "status": "pending"}
+    rig["live"].write_text(json.dumps(bad))
+    original = rig["staging"].load_staging_item
+    calls = {"n": 0}
+
+    def load(intel_type, item_id):
+        calls["n"] += 1
+        # the first read (before the lock) sees the clean text, as if the edit landed after it
+        return dict(clean) if calls["n"] == 1 else original(intel_type, item_id)
+
+    with patch.object(rig["staging"], "load_staging_item", side_effect=load):
+        response = rig["client"].post(URL)
+
+    assert response.status_code == 422
+    rig["ingest"].assert_not_awaited()
+    assert json.loads(rig["live"].read_text())["status"] == "pending"
+
+
+def test_a_guard_hit_on_the_snapshot_puts_the_item_back_to_pending(rig) -> None:
+    rig["live"].write_text(
+        json.dumps(
+            {
+                "title": "T",
+                "content": "The Second Home Visa is valid for 5-10 years.",
+                "status": "pending",
+            }
+        )
+    )
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 422
+    assert json.loads(rig["live"].read_text())["status"] == "pending"
+    rig["ingest"].assert_not_awaited()
+
+
+def test_an_archive_failure_after_the_ingest_says_the_item_was_added(rig) -> None:
+    with patch.object(rig["staging"], "archive_item", side_effect=FileNotFoundError("gone")):
+        response = rig["client"].post(URL)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "ingested_not_recorded"
+    assert "WAS added to the knowledge base" in response.json()["detail"]
+    rig["ingest"].assert_awaited_once()
+
+
+def test_a_failure_before_any_write_keeps_the_plain_502_without_the_added_code(rig) -> None:
+    rig["ingest"].return_value = False
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 502
+    assert "code" not in response.json()
+    assert "WAS added" not in response.json()["detail"]
+
+
+LEGACY = {
+    "title": "Contoh visa update",
+    "status": "pending",
+    "approved_at": "2026-11-01T00:00:00+00:00",
+}
+
+
+def _legacy(rig, record):
+    rig["live"].unlink()
+    rig["archived"].parent.mkdir(parents=True)
+    rig["archived"].write_text(json.dumps(record))
+
+
+def test_a_legacy_approved_archive_is_not_reported_as_ingested(rig) -> None:
+    _legacy(rig, LEGACY)
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "approved_without_ingest"
+    assert "never added to the knowledge base" in response.json()["detail"]
+    rig["ingest"].assert_not_awaited()
+
+
+@pytest.mark.parametrize("missing", ["approved_by", "ingested_at", "ingested_collection"])
+def test_an_archive_missing_any_piece_of_ingest_evidence_is_refused(rig, missing) -> None:
+    _legacy(rig, {**LEGACY, **EVIDENCE, missing: None})
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "approved_without_ingest"
+
+
+def test_an_archive_written_for_another_collection_is_refused(rig) -> None:
+    _legacy(rig, {**LEGACY, **EVIDENCE, "ingested_collection": "other"})
+
+    assert rig["client"].post(URL).json()["code"] == "approved_without_ingest"
+
+
+def test_a_staged_approved_item_without_evidence_is_refused_and_stays_staged(rig) -> None:
+    data = json.loads(rig["live"].read_text())
+    data["status"] = "approved"
+    rig["live"].write_text(json.dumps(data))
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "approved_without_ingest"
+    assert rig["live"].exists()
+    assert not rig["archived"].exists()

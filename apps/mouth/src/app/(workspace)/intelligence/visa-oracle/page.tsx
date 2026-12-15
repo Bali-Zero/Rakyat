@@ -41,8 +41,43 @@ const isInQueue = (item: StagingItem) => item.status !== "published";
 // records who approved (owner decision 2026-12-15). Only an admin can approve.
 const NOT_ADDED = "Nothing was added; the item is still waiting for approval.";
 const ADMIN_ONLY = "Only an admin can approve an item. Nothing was added.";
+// Failures AFTER the write: the backend answers 409 with one of these codes.
+const errorCode = (error: unknown) => (error as { code?: string } | null)?.code;
+const INGESTED_NOT_RECORDED = "ingested_not_recorded";
+const APPROVED_WITHOUT_INGEST = "approved_without_ingest";
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "";
 const isForbidden = (error: unknown) =>
   (error as { status?: number } | null)?.status === 403;
+
+// What the failed items of a bulk approve mean, said for each kind of failure.
+const bulkFailureNotes = (
+  failed: number,
+  unrecorded: number,
+  withoutIngest: number,
+  forbidden: boolean,
+): string[] => {
+  const notes: string[] = [];
+  if (unrecorded > 0)
+    notes.push(
+      `${unrecorded} failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them.`,
+    );
+  if (withoutIngest > 0)
+    notes.push(
+      `${withoutIngest} failed item(s) were approved by the old flow and were never added to the Knowledge Base.`,
+    );
+  const others = failed - unrecorded - withoutIngest;
+  if (others > 0) {
+    const rest =
+      notes.length > 0 ? "The other failed items" : "The failed items";
+    notes.push(
+      forbidden
+        ? "Only an admin can approve an item."
+        : `${rest} were not added and are still waiting for approval.`,
+    );
+  }
+  return notes;
+};
 
 // A source is offered as a link only when it is a web address.
 const webAddress = (value: string | null | undefined): string | null =>
@@ -271,7 +306,11 @@ export default function VisaOraclePage() {
         },
         error as Error,
       );
-      if (isForbidden(error)) toast.error("Admin only", ADMIN_ONLY);
+      if (errorCode(error) === INGESTED_NOT_RECORDED)
+        toast.error("Added, approval not recorded", errorMessage(error));
+      else if (errorCode(error) === APPROVED_WITHOUT_INGEST)
+        toast.error("Not in the Knowledge Base", errorMessage(error));
+      else if (isForbidden(error)) toast.error("Admin only", ADMIN_ONLY);
       else toast.error("Approval failed", NOT_ADDED);
     } finally {
       setProcessing(null);
@@ -334,6 +373,8 @@ export default function VisaOraclePage() {
 
     const results = { success: 0, failed: 0 };
     let forbidden = false;
+    let unrecorded = 0;
+    let withoutIngest = 0;
     const done = new Set<string>();
 
     for (const id of ids) {
@@ -346,6 +387,8 @@ export default function VisaOraclePage() {
       } catch (error) {
         results.failed++;
         if (isForbidden(error)) forbidden = true;
+        if (errorCode(error) === INGESTED_NOT_RECORDED) unrecorded++;
+        if (errorCode(error) === APPROVED_WITHOUT_INGEST) withoutIngest++;
         logger.error(
           "Bulk approval failed for item",
           {
@@ -368,11 +411,15 @@ export default function VisaOraclePage() {
         results.success === 0
           ? "Bulk approval failed"
           : "Bulk approval partly failed",
-        `${summary} ${
-          forbidden
-            ? "Only an admin can approve an item."
-            : "The failed items were not added and are still waiting for approval."
-        }`,
+        [
+          summary,
+          ...bulkFailureNotes(
+            results.failed,
+            unrecorded,
+            withoutIngest,
+            forbidden,
+          ),
+        ].join(" "),
       );
 
     logger.info("Bulk approval completed", {

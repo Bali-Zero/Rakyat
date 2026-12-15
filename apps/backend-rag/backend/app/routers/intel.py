@@ -18,6 +18,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
@@ -1081,6 +1082,29 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
 
 # A reject must not take an item away while an approve is ingesting it.
 _REJECT_REFUSED_STATUSES = frozenset({"approving"})
+# An edit must not change an item while an approve is ingesting it or after it is approved.
+_EDIT_REFUSED_STATUSES = frozenset({"approving", "approved"})
+
+
+class _CodedConflict(Exception):
+    """A 409 that carries a machine-readable ``code`` next to its message."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+    def response(self) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": self.message, "code": self.code})
+
+
+def _has_ingest_evidence(record: dict[str, Any]) -> bool:
+    """True when the record carries what THIS route writes after a real ingest."""
+    return bool(
+        record.get("approved_by")
+        and record.get("ingested_at")
+        and record.get("ingested_collection") == INTEL_COLLECTIONS.get("visa")
+    )
 
 
 def _approved_archive_record(intel_type: str, item_id: str) -> dict[str, Any] | None:
@@ -1099,6 +1123,12 @@ def _approved_archive_record(intel_type: str, item_id: str) -> dict[str, Any] | 
 
 
 def _already_approved_response(item_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    if not _has_ingest_evidence(record):
+        raise _CodedConflict(
+            "approved_without_ingest",
+            "This item was approved by the old flow and was never added to the knowledge base. "
+            "Nothing was ingested now.",
+        )
     return {
         "success": True,
         "message": "Item was already approved and ingested; nothing was ingested again.",
@@ -1113,8 +1143,11 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
     """Admin approve of a visa item: ingest into the knowledge base, then record the approver.
 
     One admin approver is enough. The item moves pending -> approving (under the
-    per-item lock) -> approved. A failed ingest puts it back to pending with nothing
-    recorded as approved. An item that is already approved is never ingested again.
+    per-item lock) -> approved. The snapshot is the item as the lock-held move returned it:
+    the guard checks it, the ingest writes it and the archive keeps it, and an edit is
+    refused while the item is approving or approved. A failed ingest puts the item back to
+    pending with nothing recorded as approved. An item already approved by this route is
+    never ingested again.
     """
     from backend.app.routers.intel_scraper import enforce_staging_guards, ingest_intel_to_qdrant
     from backend.services.content_guards import ArticleGuardViolation
@@ -1130,9 +1163,9 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         raise HTTPException(status_code=404, detail="Item not found")
 
     if data.get("status") == "approved":
-        # Ingest finished earlier but the archive move did not: finish the move only. The
-        # move runs under the per-item lock; a concurrent call that lost the race finds the
-        # archived record instead of a 500.
+        # Approved earlier but the archive move did not finish: finish the move only (no
+        # ingest). Evidence is checked first, so a record without it is never archived here.
+        _already_approved_response(item_id, data)
         try:
             staging_service.archive_item("visa", item_id, "approved")
         except FileNotFoundError:
@@ -1142,16 +1175,7 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
             return _already_approved_response(item_id, record)
         return _already_approved_response(item_id, data)
 
-    try:
-        enforce_staging_guards(data, item_id)
-    except ArticleGuardViolation as exc:
-        logger.warning(
-            "article_guard block on visa approve",
-            extra={"item_id": item_id, **exc.log_extra()},
-        )
-        raise HTTPException(status_code=422, detail=exc.detail()) from exc
-
-    moved, current = staging_service.compare_and_set_status(
+    moved, snapshot = staging_service.compare_and_set_status(
         "visa",
         item_id,
         expected={"pending"},
@@ -1159,19 +1183,31 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         updates={"approval_started_at": datetime.now(timezone.utc).isoformat()},
     )
     if not moved:
-        if current is None:
+        if snapshot is None:
             record = _approved_archive_record("visa", item_id)
             if record is not None:
                 return _already_approved_response(item_id, record)
             raise HTTPException(status_code=404, detail="Item not found")
         raise HTTPException(
             status_code=409,
-            detail=f"Item cannot be approved from state {current.get('status')}",
+            detail=f"Item cannot be approved from state {snapshot.get('status')}",
         )
+
+    try:
+        enforce_staging_guards(snapshot, item_id)
+    except ArticleGuardViolation as exc:
+        staging_service.compare_and_set_status(
+            "visa", item_id, expected={"approving"}, new_status="pending"
+        )
+        logger.warning(
+            "article_guard block on visa approve",
+            extra={"item_id": item_id, **exc.log_extra()},
+        )
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc
 
     ingested = False
     try:
-        ingested = await ingest_intel_to_qdrant(item_id, "visa")
+        ingested = await ingest_intel_to_qdrant(item_id, "visa", item=snapshot)
     except Exception:
         logger.error("Visa approve ingest raised", exc_info=True, extra={"item_id": item_id})
     if not ingested:
@@ -1187,6 +1223,7 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
             detail="Ingest into the knowledge base failed. The item is still unapproved.",
         )
 
+    # From here the point exists in the knowledge base: every failure says so.
     ingested_at = datetime.now(timezone.utc).isoformat()
     recorded, now_state = staging_service.compare_and_set_status(
         "visa",
@@ -1202,18 +1239,19 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         },
     )
     if not recorded:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "The item was ingested but its approval could not be recorded; it is now "
-                f"{(now_state or {}).get('status', 'missing')}. An operator must check it."
-            ),
+        raise _CodedConflict(
+            "ingested_not_recorded",
+            "The item WAS added to the knowledge base, but its approval could not be recorded "
+            f"(it is now {(now_state or {}).get('status', 'missing')}). "
+            "An operator must check it.",
         )
     try:
         staging_service.archive_item("visa", item_id, "approved")
     except FileNotFoundError:
-        raise HTTPException(
-            status_code=409, detail="The item moved while it was being approved"
+        raise _CodedConflict(
+            "ingested_not_recorded",
+            "The item WAS added to the knowledge base and its approval is recorded, but the "
+            "item moved before it could be archived. An operator must check it.",
         ) from None
     intel_items_approved.labels(intel_type="visa").inc()
     intel_user_actions_total.labels(intel_type="visa", action="approve").inc()
@@ -1264,7 +1302,10 @@ async def approve_staging_item(
     )
 
     if type == "visa":
-        return await _approve_visa_item(item_id, user)
+        try:
+            return await _approve_visa_item(item_id, user)
+        except _CodedConflict as conflict:
+            return conflict.response()
 
     data = staging_service.load_staging_item(type, item_id)
     if not data:
@@ -1368,8 +1409,19 @@ async def edit_staging_item(
         data["category"] = request.category
         updated_fields["category"] = request.category
 
-    # Save updated staging item
-    staging_service.save_staging_item(type, item_id, data)
+    # Save under the per-item lock; an item that is being approved, or is approved, is
+    # refused so that what was guarded and ingested cannot change under the approve.
+    try:
+        saved = staging_service.update_item_fields(
+            type, item_id, updated_fields, refuse_statuses=_EDIT_REFUSED_STATUSES
+        )
+    except StagingItemBusy as busy:
+        return _CodedConflict(
+            "item_busy",
+            f"Item is {busy.status}; it cannot be edited until that finishes.",
+        ).response()
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Item not found")
 
     logger.info(
         "Edit completed successfully",
