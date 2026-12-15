@@ -10,9 +10,6 @@ class FakeManager:
     async def get_user_profile(self, user_email: str) -> dict:
         return {"email": user_email}
 
-    async def store_feedback(self, feedback_data: dict) -> None:
-        self.feedback_data = feedback_data
-
     async def store_query_analytics(self, analytics_data: dict) -> None:
         self.analytics_data = analytics_data
 
@@ -86,7 +83,6 @@ async def test_store_methods_degrade_when_engine_is_missing() -> None:
     manager = DatabaseManager("postgresql://user:pass@localhost/db")
 
     assert await manager.store_query_analytics({"query_text": "q"}) is None
-    assert await manager.store_feedback({"query_text": "q"}) is None
 
 
 @pytest.mark.asyncio
@@ -99,8 +95,6 @@ async def test_db_manager_proxy_forwards_to_lazy_manager(
     assert await db_manager.get_user_profile("user@example.com") == {
         "email": "user@example.com",
     }
-    await db_manager.store_feedback({"rating": 5})
     await db_manager.store_query_analytics({"query": "visa"})
 
-    assert fake.feedback_data == {"rating": 5}
     assert fake.analytics_data == {"query": "visa"}

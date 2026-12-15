@@ -30,6 +30,18 @@ from backend.services.garuda_orders.payment_inbox_watch import QuarantineSnapsho
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.fixture(autouse=True)
+def _no_real_freshness_page(monkeypatch):
+    """These tests drive the real periodic tick, which now also evaluates the
+    truth-stamp freshness on the real clock. Once a real stamp enters its
+    14-day window that block would try to send; every sender here is faked."""
+
+    async def _never_delivered(client, text):
+        return False
+
+    monkeypatch.setattr(main_api, "_send_freshness_alarm", _never_delivered)
+
+
 class _FakePool:
     """Enough of an asyncpg pool for the loop: `acquire()` as async context."""
 

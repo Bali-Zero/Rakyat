@@ -195,7 +195,6 @@ Wave 3:
    require a live Postgres pool:
    - `memory_orchestrator` initialisation (lines 275-293, 311-334)
    - `golden_answer_service` caching (238-245)
-   - `submit_feedback` (496-497)
    - `_get_db_pool` and the error-handling branch (184-192, 468-486)
    Wave 4 can either add a docker-compose Postgres fixture or split the
    service so the DB-bound helpers live behind a port that can be

@@ -176,6 +176,76 @@ async def post(http, payload, status=200):
     return response.json()
 
 
+@pytest.mark.asyncio
+async def test_only_the_owner_can_return_unused_evidence_for_another_month(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        clock[0] = STAMP.replace(month=3)
+        target = "2027-02"
+        key = "initiative"
+        proof = {
+            "source": "Source00001",
+            "benefits": ["Result00001", "Result00002"],
+            "values": {"n": 7, "benefited": 1},
+        }
+
+        async def act(month, action, expected=200, **fields):
+            data = await read(http, month)
+            body = decision(
+                data, action, metric=fields.pop("metric", "" if action == "sign" else key), **fields
+            )
+            res = await http.post(month, json=body)
+            assert res.status_code == expected, res.text
+
+        await act(MONTH, "submit", **proof)
+        owner(user)
+        await act(MONTH, "reject", reason="period")
+        rejected = await read(http)
+        member(user)
+        await act(target, "submit", 409, **proof)
+        assert item(rejected, key)["actions"] == ["release"]
+        await act(MONTH, "release", 403)
+        owner(user)
+        await act(MONTH, "release", 422, attested=False)
+        await act(MONTH, "release", 422, **proof)
+        await act(MONTH, "release", 409, revision=1)
+        await act(MONTH, "release")
+        await act(MONTH, "release", 409)
+        returned = await read(http)
+        assert item(returned, key)["state"] == "rejected"
+        assert returned["amount"] is None
+        assert item(returned, key)["history"][-1]["by"] == "Owner"
+        assert "correction" in item(returned, key)["history"][-1]["reason"].lower()
+        member(user)
+        for changed in [
+            {"source": "Source00002"},
+            {"benefits": ["Result00001"]},
+            {"benefits": ["Result00002", "Result00003"]},
+            {"source": "Result00001", "benefits": ["Source00001", "Result00002"]},
+            {"metric": "innovation", "values": {"gross": 2500, "delivery": 10, "upkeep": 2}},
+        ]:
+            await act(target, "submit", 409, **{**proof, **changed})
+        await act(target, "submit", 422, **proof, reason="refiled")
+        await act(target, "submit", **{**proof, "benefits": ["result00002", "result00001"]})
+        pending = await read(http, target)
+        entry = item(pending, key)
+        assert entry["state"] == "pending" and pending["provisional"] is None
+        assert MONTH in entry["history"][0]["reason"] and entry["history"][0]["by"] == "Member"
+        assert target in item(await read(http), key)["correction"]
+        await act(MONTH, "submit", 409, **proof)
+        await act(MONTH, "dispute", 409, reason="correction", attested=True)
+        await act("2027-03", "submit", 409, **proof)
+        owner(user)
+        await act(target, "verify", 409, **{**proof, "values": {"n": 9, "benefited": 0}})
+        await act(target, "verify", **proof)
+        await act(target, "sign")
+        await act(MONTH, "sign")
+        assert (await read(http, target))["amount"] == 70
+        assert (await read(http))["amount"] is None
+        await act(MONTH, "release", 409)
+        assert await live_db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 7
+
+
 async def schemas(db):
     await db.execute("""
       CREATE TEMP TABLE clients(id int PRIMARY KEY,uuid uuid DEFAULT gen_random_uuid(),
@@ -1235,6 +1305,52 @@ async def test_first_manual_reservation_survives_a_late_automatic_duplicate(
         assert data["can_sign"] and data["amount"] > 0
         await post(http, decision(data, "sign"))
         assert (await read(http))["amount"] == data["amount"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [MONTH, "2027-02"])
+async def test_month_correction_rechecks_live_competition(live_db, monkeypatch, when):
+    target = "2027-02"
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({when: {"initiative": study()}}))
+        who = await impact.viewer(user, live_db)
+        proof = {
+            "metric": "reporting",
+            "action": "submit",
+            "attested": True,
+            "revision": 0,
+            "source": "MANUALSOURCE",
+            "benefits": ["MEASURE000071"],
+            "values": {"n": 1, "passed": 1},
+        }
+        await post(http, {**proof, "plan": who.plan(MONTH)})
+        owner(user)
+        await post(http, decision(await read(http), "reject", metric="reporting", reason="period"))
+        await post(http, decision(await read(http), "release", metric="reporting"))
+        clock[0] = CLOSE + timedelta(hours=2)
+        await feeds.publish(
+            live_db,
+            who,
+            when,
+            "initiative",
+            clock[0],
+            1,
+            [
+                observation(
+                    71,
+                    STAMP if when == MONTH else CLOSE,
+                    self_initiated=True,
+                    used=True,
+                    benefited=True,
+                )
+            ],
+        )
+        member(user)
+        assert item(await read(http, when), "initiative")["reading"]["status"] == "overlap"
+        response = await http.post(target, json={**proof, "plan": who.plan(target)})
+        assert response.status_code == 409
+        assert (await read(http, target))["revision"] == 0
+        assert (await read(http))["revision"] == 3
 
 
 @pytest.mark.asyncio

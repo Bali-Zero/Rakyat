@@ -5,12 +5,12 @@ import { BusinessStoryPanel } from "./BusinessStoryPanel";
 import type { TaxCompanyPilotMap } from "@/lib/api/crm/crm.types";
 
 const giuliaMap: TaxCompanyPilotMap = {
-  key: "bimala",
+  key: "zz-test-company",
   primary_entry: "person",
   workspace_mode: "team_read_only",
   company: {
-    name: "BIMALA / Bimala Investments Bali PT",
-    aliases: ["Bimala Investments Bali PT"],
+    name: "ZZ TEST COMPANY / zz-test-company",
+    aliases: ["zz-test-company"],
   },
   tax_member: {
     name: "Dewa Ayu",
@@ -18,7 +18,7 @@ const giuliaMap: TaxCompanyPilotMap = {
     source_folder_url: "https://drive.google.com/drive/folders/dewa",
   },
   drive_folders: {
-    operational: "https://drive.google.com/drive/folders/bimala",
+    operational: "https://drive.google.com/drive/folders/zz-test-company",
   },
   persons: [
     {
@@ -50,9 +50,9 @@ const giuliaMap: TaxCompanyPilotMap = {
   person_dossiers: [
     {
       person_name: "Wefize Cej Cejuliv",
-      company_name: "BIMALA / Bimala Investments Bali PT",
+      company_name: "ZZ TEST COMPANY / zz-test-company",
       headline:
-        "Wefize Cej Cejuliv is the person entry point for Bimala Investments Bali PT.",
+        "Wefize Cej Cejuliv is the person entry point for zz-test-company.",
       tax_owner: "Dewa Ayu",
       drive_folder_url: "https://drive.google.com/drive/folders/wefize",
       document_groups: ["Investment reports", "Company registry"],
@@ -65,13 +65,13 @@ const giuliaMap: TaxCompanyPilotMap = {
   evidence_stories: [
     {
       person_name: "Wefize Cej Cejuliv",
-      company_name: "BIMALA / Bimala Investments Bali PT",
+      company_name: "ZZ TEST COMPANY / zz-test-company",
       tax_owner: "Dewa Ayu",
       recap:
-        "Start from Wefize, then follow the Bimala company record, LKPM evidence, and tax owner.",
+        "Start from Wefize, then follow the ZZ Test Company company record, LKPM evidence, and tax owner.",
       relationship_path: [
         "Wefize Cej Cejuliv",
-        "BIMALA / Bimala Investments Bali PT",
+        "ZZ TEST COMPANY / zz-test-company",
         "Tax: Dewa Ayu",
       ],
       evidence_items: [
@@ -109,22 +109,22 @@ const giuliaMap: TaxCompanyPilotMap = {
     ],
   },
   business_story: [
-    "Bimala is visible through a person-first path, not a company-only archive.",
+    "ZZ Test Company is visible through a person-first path, not a company-only archive.",
   ],
   duplicate_candidates: [],
   gaps: [],
   evidence_links: [
     {
-      label: "Bimala working folder",
-      url: "https://drive.google.com/drive/folders/bimala",
+      label: "ZZ Test Company working folder",
+      url: "https://drive.google.com/drive/folders/zz-test-company",
       kind: "folder",
     },
   ],
-  ai_recap: ["Bimala has LKPM and company evidence."],
+  ai_recap: ["ZZ Test Company has LKPM and company evidence."],
   workspace_ai: {
     provider: "notebooklm",
-    notebook_id: "notebook_bimala",
-    note_id: "note_bimala",
+    notebook_id: "notebook_zz_test",
+    note_id: "note_zz_test",
     source_file_ids: ["drive_profile"],
     facts: [
       {
@@ -152,10 +152,10 @@ const giuliaMap: TaxCompanyPilotMap = {
 
 const unrelatedMap: TaxCompanyPilotMap = {
   ...giuliaMap,
-  key: "ocean",
+  key: "zz-test-other-company",
   company: {
-    name: "OCEAN CLOTHES AND SHOES PT",
-    aliases: ["PT Ocean"],
+    name: "zz-test-other-company",
+    aliases: ["PT zz-test-other-company"],
   },
   persons: [
     {
@@ -242,7 +242,7 @@ describe("BusinessStoryPanel", () => {
     render(
       <BusinessStoryPanel
         clientName="Wefize Cej Cejuliv"
-        companyNames={["Bimala Investments Bali PT"]}
+        companyNames={["zz-test-company"]}
         maps={[giuliaMap, unrelatedMap]}
         isLoading={false}
         error={null}
@@ -257,13 +257,13 @@ describe("BusinessStoryPanel", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.getByText(
-        "Start from Wefize, then follow the Bimala company record, LKPM documents, and tax owner.",
+        "Start from Wefize, then follow the ZZ Test Company company record, LKPM documents, and tax owner.",
       ),
     ).toBeInTheDocument();
     // Closed state shows only the summary paragraph — the fuller per-company
     // detail (and its evidence links) is not in the DOM yet.
     expect(
-      screen.queryByText("BIMALA / Bimala Investments Bali PT"),
+      screen.queryByText("ZZ TEST COMPANY / zz-test-company"),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("%", { exact: false })).not.toBeInTheDocument();
   });
@@ -273,7 +273,7 @@ describe("BusinessStoryPanel", () => {
     render(
       <BusinessStoryPanel
         clientName="Wefize Cej Cejuliv"
-        companyNames={["Bimala Investments Bali PT"]}
+        companyNames={["zz-test-company"]}
         maps={[giuliaMap, unrelatedMap]}
         isLoading={false}
         error={null}
@@ -283,10 +283,10 @@ describe("BusinessStoryPanel", () => {
     await user.click(screen.getByRole("button", { name: "Open" }));
 
     expect(
-      screen.getByText("BIMALA / Bimala Investments Bali PT"),
+      screen.getByText("ZZ TEST COMPANY / zz-test-company"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText("OCEAN CLOTHES AND SHOES PT"),
+      screen.queryByText("zz-test-other-company"),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Wefize Cej Cejuliv")).toBeInTheDocument();
     expect(screen.getByText("Tax owner: Dewa Ayu")).toBeInTheDocument();
@@ -567,7 +567,7 @@ describe("BusinessStoryPanel", () => {
     render(
       <BusinessStoryPanel
         clientName="Wefize Cej Cejuliv"
-        companyNames={["Bimala Investments Bali PT"]}
+        companyNames={["zz-test-company"]}
         maps={[giuliaMap]}
         isLoading={false}
         error={null}

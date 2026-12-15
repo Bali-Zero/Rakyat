@@ -156,48 +156,6 @@ class DatabaseManager:
         except Exception as e:
             logger.error("❌ Error storing query analytics: %s", e)
 
-    @db_retry(max_retries=3, delay=0.5)
-    async def store_feedback(self, feedback_data: dict[str, Any]) -> None:
-        """Store user feedback for continuous learning"""
-        try:
-            with self._engine.begin() as conn:  # Transaction
-                query = text(
-                    """
-                INSERT INTO knowledge_feedback (
-                    user_id, query_text, original_answer, user_correction,
-                    feedback_type, model_used, response_time_ms,
-                    user_rating, session_id, metadata
-                ) VALUES (
-                    :user_id, :query_text, :original_answer, :user_correction,
-                    :feedback_type, :model_used, :response_time_ms,
-                    :user_rating, :session_id, :metadata
-                )
-                """,
-                )
-
-                params = {
-                    "user_id": feedback_data.get("user_id"),
-                    "query_text": feedback_data.get("query_text"),
-                    "original_answer": feedback_data.get("original_answer"),
-                    "user_correction": feedback_data.get("user_correction"),
-                    "feedback_type": feedback_data.get("feedback_type"),
-                    "model_used": feedback_data.get("model_used"),
-                    "response_time_ms": feedback_data.get("response_time_ms"),
-                    "user_rating": feedback_data.get("user_rating"),
-                    "session_id": feedback_data.get("session_id"),
-                    # SQLAlchemy engine pool (self._engine) — NO asyncpg jsonb
-                    # codec is registered here, so json.dumps() is REQUIRED.
-                    "metadata": json.dumps(feedback_data.get("metadata", {})),
-                }
-
-                conn.execute(query, params)
-
-        except SQLAlchemyError as e:
-            logger.error("❌ DB Error storing feedback: %s", e)
-            raise
-        except Exception as e:
-            logger.error("❌ Error storing feedback: %s", e)
-
 
 # Lazy initialization of database manager singleton
 _db_manager_instance: DatabaseManager | None = None
@@ -230,9 +188,6 @@ def get_db_manager() -> DatabaseManager:
             class DummyDatabaseManager:
                 async def get_user_profile(self, *args, **kwargs) -> None:
                     return None
-
-                async def store_feedback(self, *args, **kwargs) -> None:
-                    pass
 
                 async def store_query_analytics(self, *args, **kwargs) -> None:
                     pass

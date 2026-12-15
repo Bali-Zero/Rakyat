@@ -3,7 +3,7 @@ Tests for apps/backend-rag/backend/app/routers/oracle_universal.py
 
 Strategy: mount the router in an isolated FastAPI app, override
 `get_current_user` + `get_search_service` with no-op fakes, and patch
-`oracle_service.process_query` / `oracle_service.submit_feedback` with
+`oracle_service.process_query` with
 AsyncMocks that return the dict shape the router expects.
 
 Keeping the router's own model validation in the loop — we send the real
@@ -207,27 +207,6 @@ async def test_query_property_happy_path_with_sources_off() -> None:
     assert body["sources"] == []
     # citations still come through since the router doesn't gate them
     assert body["citations"] != []
-
-
-@pytest.mark.asyncio
-async def test_feedback_endpoint_returns_success_from_service() -> None:
-    app = _build_app()
-    submit = AsyncMock(return_value=True)
-    with patch(f"{_ORACLE_ROUTER_SERVICE}.submit_feedback", submit):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post(
-                "/api/oracle/feedback",
-                json={
-                    "user_email": "user@example.com",
-                    "query_text": "anything",
-                    "original_answer": "answer",
-                    "feedback_type": "correction",
-                    "rating": 5,
-                },
-            )
-    assert r.status_code == 200
-    assert r.json() == {"success": True}
-    submit.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -500,69 +479,6 @@ async def test_query_service_returns_malformed_dict_is_swallowed() -> None:
     assert body["success"] is False
     assert body["query"] == "malformed service result"
     assert body["error"]  # non-empty error string
-
-
-@pytest.mark.asyncio
-async def test_feedback_rejects_rating_out_of_range() -> None:
-    """FeedbackRequest.rating bounded 1..5 — outside is 422 without hitting
-    the service."""
-    app = _build_app()
-    submit = AsyncMock(return_value=True)
-    with patch(f"{_ORACLE_ROUTER_SERVICE}.submit_feedback", submit):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post(
-                "/api/oracle/feedback",
-                json={
-                    "user_email": "user@example.com",
-                    "query_text": "q",
-                    "original_answer": "a",
-                    "feedback_type": "correction",
-                    "rating": 6,
-                },
-            )
-    assert r.status_code == 422
-    submit.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_feedback_service_raises_returns_200_with_error() -> None:
-    app = _build_app()
-    submit = AsyncMock(side_effect=RuntimeError("postgres refused"))
-    with patch(f"{_ORACLE_ROUTER_SERVICE}.submit_feedback", submit):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post(
-                "/api/oracle/feedback",
-                json={
-                    "user_email": "user@example.com",
-                    "query_text": "q",
-                    "original_answer": "a",
-                    "feedback_type": "correction",
-                    "rating": 4,
-                },
-            )
-    assert r.status_code == 200
-    body = r.json()
-    assert body == {"success": False, "error": "feedback_error"}
-
-
-@pytest.mark.asyncio
-async def test_feedback_service_returns_false_surfaces_false() -> None:
-    app = _build_app()
-    submit = AsyncMock(return_value=False)
-    with patch(f"{_ORACLE_ROUTER_SERVICE}.submit_feedback", submit):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post(
-                "/api/oracle/feedback",
-                json={
-                    "user_email": "user@example.com",
-                    "query_text": "q",
-                    "original_answer": "a",
-                    "feedback_type": "correction",
-                    "rating": 3,
-                },
-            )
-    assert r.status_code == 200
-    assert r.json() == {"success": False}
 
 
 # ---------------------------------------------------------------------------
@@ -1245,7 +1161,7 @@ async def test_dropped_fields_no_sentry_tag_when_empty(monkeypatch) -> None:
 
 # ---------------------------------------------------------------------------
 # Wave 3 — Q3 stub removal: endpoints gone, surface contract is now:
-#   POST /api/oracle/query, POST /api/oracle/feedback, GET /api/oracle/health.
+#   POST /api/oracle/query, GET /api/oracle/health.
 # ---------------------------------------------------------------------------
 
 
@@ -1281,7 +1197,29 @@ async def test_removed_stubs_absent_from_openapi() -> None:
 
     # Core surface must still be present and NOT flagged deprecated.
     assert "/api/oracle/query" in paths
-    assert "/api/oracle/feedback" in paths
+    assert "/api/oracle/feedback" not in paths
     assert "/api/oracle/health" in paths
     assert paths["/api/oracle/health"]["get"].get("deprecated") is not True
     assert paths["/api/oracle/query"]["post"].get("deprecated") is not True
+
+
+@pytest.mark.asyncio
+async def test_feedback_endpoint_is_retired() -> None:
+    """The feedback route stored neither rating, notes nor caller and answered
+    success null; it was retired, not repaired. Any caller must see a real
+    404/405 instead of a success-shaped answer."""
+    app = _build_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r = await client.post(
+            "/api/oracle/feedback",
+            json={
+                "user_email": "user@example.com",
+                "query_text": "q",
+                "original_answer": "a",
+                "feedback_type": "correction",
+                "rating": 4,
+            },
+        )
+
+    assert r.status_code in (404, 405)
+    assert "/api/oracle/feedback" not in app.openapi()["paths"]

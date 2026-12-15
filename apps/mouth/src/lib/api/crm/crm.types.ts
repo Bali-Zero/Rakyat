@@ -130,7 +130,6 @@ export type InvoiceCompanyParams = {
   invoice_company_npwp?: string;
 };
 
-export type TaxCompanyPilotKey = "ocean" | "bimala";
 export type TaxCompanyPilotConfidence =
   "confirmed" | "high" | "medium" | "low" | "unconfirmed";
 
