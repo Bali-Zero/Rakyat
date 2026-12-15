@@ -50,7 +50,7 @@ def _extension(**overrides: object) -> VoaIntakeRequest:
     base: dict[str, object] = {
         "case_type": CaseType.EXTENSION,
         "nationality": "USA",
-        "entry_date": today - timedelta(days=20),
+        "entry_date": today - timedelta(days=12),
         "passport_expiry_date": today + timedelta(days=400),
         "voa_expiry_date": today + timedelta(days=18),
         "extension_already_used": False,
@@ -196,13 +196,17 @@ class TestB1MaxTotalStayBoundary:
         assert verdict.decision is Decision.DECLINE
         assert "EXTENSION_EXCEEDS_MAX_STAY" in verdict.decline_codes
 
-    def test_printed_expiry_one_day_inside_max_total_stay_accepts(self) -> None:
-        # INNOCENCE: entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of
-        # stay — the legal maximum itself, still valid. Must remain ACCEPT.
+    def test_printed_expiry_one_day_inside_max_total_stay_declines_as_extension_used(
+        self,
+    ) -> None:
+        # entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of stay: not past
+        # the legal max (no max-stay code), but more than the 30-day base stay
+        # after entry, so an extension is already on it (owner decision Q3).
         req = _extension(entry_date=date(2026, 7, 1), voa_expiry_date=date(2026, 8, 29))
         verdict = build_verdict(req, today=_TODAY)
-        assert verdict.accepted is True
+        assert verdict.decision is Decision.DECLINE
         assert "EXTENSION_EXCEEDS_MAX_STAY" not in verdict.decline_codes
+        assert verdict.decline_codes == ["EXTENSION_ALREADY_USED"]
 
     def test_issuance_ignores_this_gate_even_with_a_stray_voa_expiry_date(self) -> None:
         # The gate is structurally extension-only; an issuance case must
@@ -376,15 +380,16 @@ class TestIssuanceSubmissionWindowGate:
         # sits outside the calendar's coverage window must not trip the
         # issuance-only fail-closed path.
         #
-        # entry_date is 2026-06-20 (before COVERAGE_START 2026-07-28, so
+        # entry_date is 2026-07-15 (before COVERAGE_START 2026-07-28, so
         # still "outside coverage" for this test's purpose) rather than the
         # original 2020-01-01: the max-total-stay guard (added 2026-08-23,
         # TestB1MaxTotalStayBoundary) correctly declines a printed expiry
         # implying a multi-thousand-day stay from a 2020 entry, which would
-        # mask what THIS test checks. 55 days of runway keeps the
-        # day-difference at 55 (< the 60-day max) and stays clear of it.
+        # mask what THIS test checks. Entry 2026-07-15 -> expiry 2026-08-14 is
+        # exactly the 30-day base stay, so the extension-already-used rule
+        # (printed expiry > 30 days after entry) stays clear too.
         today = date(2026, 7, 27)
-        req = _extension(entry_date=date(2026, 6, 20), voa_expiry_date=today + timedelta(days=18))
+        req = _extension(entry_date=date(2026, 7, 15), voa_expiry_date=today + timedelta(days=18))
         verdict = build_verdict(req, today=today)
         assert verdict.accepted is True
         assert verdict.submit_by_date is None
@@ -679,3 +684,40 @@ class TestTruthFreshnessGate:
         verdict = build_verdict(_extension(), today=_TODAY)
         assert verdict.decision is Decision.DECLINE
         assert "ELIGIBILITY_UNCONFIRMED" in verdict.decline_codes
+
+
+class TestPrintedExpiryBeyondBaseStayMeansExtensionAlreadyUsed:
+    """Owner decision Q3: a printed expiry more than the base B1 stay (30 days,
+    `VISA_META[VisaType.B1].duration_days`) after entry declines as
+    EXTENSION_ALREADY_USED even with the checkbox unticked. Strict: == 30 accepts."""
+
+    _ENTRY = date(2026, 7, 10)  # today (2026-07-27) is day 18: runway stays open
+
+    def _verdict(self, days: int):
+        req = _extension(entry_date=self._ENTRY, voa_expiry_date=self._ENTRY + timedelta(days=days))
+        return build_verdict(req, today=_TODAY)
+
+    def test_30_days_accepts(self) -> None:
+        assert self._verdict(30).decision is Decision.ACCEPT
+
+    @pytest.mark.parametrize("days", [31, 45, 59])
+    def test_31_to_59_days_declines_as_extension_already_used(self, days: int) -> None:
+        verdict = self._verdict(days)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_ALREADY_USED"]
+
+    def test_60_days_keeps_the_max_stay_code_only(self) -> None:
+        verdict = self._verdict(60)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_EXCEEDS_MAX_STAY"]
+
+    def test_checkbox_and_long_expiry_do_not_double_the_code(self) -> None:
+        req = _extension(
+            entry_date=self._ENTRY,
+            voa_expiry_date=self._ENTRY + timedelta(days=45),
+            extension_already_used=True,
+        )
+        assert build_verdict(req, today=_TODAY).decline_codes == ["EXTENSION_ALREADY_USED"]
+
+    def test_issuance_has_no_printed_expiry_and_is_unchanged(self) -> None:
+        assert build_verdict(_issuance(), today=_TODAY).decision is Decision.ACCEPT

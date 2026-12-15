@@ -1092,6 +1092,7 @@ describe("Set period: keys, focus and lifetime", () => {
     // Outside act the commit and its passive effects are separate tasks; a
     // mutation observer runs between them, which is where the person's click lands.
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -1106,7 +1107,7 @@ describe("Set period: keys, focus and lifetime", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(screen.queryByRole("form")).toBeNull();
     expect(document.activeElement).toBe(
@@ -1239,6 +1240,37 @@ describe("Set period: keys, focus and lifetime", () => {
     expect(deskGets()).toBe(1);
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it("does not hold the target of an accepted Save when the focus rests outside the form", async () => {
+    serve();
+    let release: (v: unknown) => void = () => {};
+    mocks.put.mockReturnValue(new Promise((r) => (release = r)));
+    ui(false);
+    await openSet();
+    await company();
+    await settle();
+    fireEvent.click(save());
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+    // The person goes to a control outside the form while the write runs.
+    const outside = document.createElement("input");
+    document.body.appendChild(outside);
+    outside.focus();
+    await act(async () => release(OK));
+    await settle();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    act(() => outside.blur());
+    outside.remove();
+    world.desk = desk({
+      practices_without_period: [without(), without({ practice_id: 15 })],
+      to_review: [review()],
+    });
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

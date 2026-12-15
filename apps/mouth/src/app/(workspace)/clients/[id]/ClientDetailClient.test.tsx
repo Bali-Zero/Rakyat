@@ -580,6 +580,46 @@ describe("ClientDetailClient", () => {
     },
   );
 
+  it("keeps the suggestion rows drawn when a refetch fails after a successful read", async () => {
+    const profile = makeProfile("in_progress");
+    profile.practices[0] = {
+      ...profile.practices[0],
+      practice_category: "company",
+      subject_company_id: 7001,
+      subject_company_name: "Synthetic PT Sejahtera",
+    };
+    mockUseClientDetail.mockReturnValue({
+      data: profile,
+      isLoading: false,
+      error: null,
+    });
+    const linked = {
+      company: { id: 7001, name: "Synthetic PT Sejahtera" },
+      to: { key: "zz-linked", label: "Zz Linked Suggestion" },
+      reason: null,
+      earliest: null,
+      one_per: "case",
+      period: null,
+      state: "missing",
+      from: [],
+      has: [],
+      covered_periods: [],
+    } as const;
+    // The query keeps `data` and sets `error` when a refetch fails after a success.
+    mockUseClientLeadsTo.mockReturnValue({
+      data: { practices: [], rows: [linked] },
+      error: new Error("Zz refetch failure"),
+      isLoading: false,
+    });
+
+    const { ClientDetailClient } = await import("./ClientDetailClient");
+    render(<ClientDetailClient taxConsultants={CONSULTANTS} />);
+
+    expect(
+      overviewProps[overviewProps.length - 1]?.companySuggestionRows,
+    ).toEqual([linked]);
+  });
+
   it("GUILT: removes the lower service section and its ordinal when every suggestion moves", async () => {
     const profile = makeProfile("in_progress");
     profile.practices[0] = {

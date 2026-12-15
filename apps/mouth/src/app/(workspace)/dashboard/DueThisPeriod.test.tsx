@@ -1540,6 +1540,7 @@ describe("Stop from here", () => {
     // Outside act the commit and its passive effects are separate tasks; a
     // mutation observer runs between them, which is where the person's click lands.
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -1554,7 +1555,7 @@ describe("Stop from here", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(screen.queryByRole("form")).toBeNull();
     expect(stopButton()).toHaveFocus();
@@ -1583,6 +1584,33 @@ describe("Stop from here", () => {
     await waitFor(() => expect(stopButton()).toHaveFocus());
     act(() => stopButton().blur());
     mocks.get.mockResolvedValue(body([DEC]));
+    await act(async () => {
+      await lastClient.invalidateQueries();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(document.body).toHaveFocus();
+  });
+
+  it("does not hold the target of an accepted Stop when the focus rests outside the form", async () => {
+    await drawn(body([DEC]), false);
+    serve(body([DEC]));
+    let release: (v: unknown) => void = () => {};
+    mocks.post.mockReturnValue(new Promise((r) => (release = r)));
+    form();
+    type("r");
+    confirm();
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    // The person goes to a control outside the form while the write runs.
+    const outside = document.createElement("input");
+    document.body.appendChild(outside);
+    outside.focus();
+    await act(async () => release(recorded));
+    await waitFor(() => expect(mocks.success).toHaveBeenCalled());
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(outside).toHaveFocus();
+    act(() => outside.blur());
+    outside.remove();
+    mocks.get.mockResolvedValue(body([{ ...DEC, overdue: true }]));
     await act(async () => {
       await lastClient.invalidateQueries();
       await new Promise((r) => setTimeout(r, 20));
@@ -1646,6 +1674,49 @@ describe("Stop from here", () => {
     await waitFor(() => expect(stopButton()).toBeInTheDocument());
     expect(screen.queryByRole("form")).toBeNull();
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("says a stop that was in flight when a read emptied the row's clients, and the desk stays", async () => {
+    await drawn(body([DEC]), false);
+    serve(body([DEC]));
+    let release: (v: unknown) => void = () => {};
+    mocks.post.mockReturnValue(new Promise((r) => (release = r)));
+    form();
+    type("r");
+    confirm();
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    serve(
+      body([
+        proposal({ earlier_without_practice: 2, clients: [], client_id: null }),
+      ]),
+      body([DEC]),
+    );
+    await act(async () => {
+      await lastClient.invalidateQueries();
+    });
+    await waitFor(() =>
+      expect(row(0)).toHaveTextContent(
+        "Link a client to this company to stop this duty.",
+      ),
+    );
+    expect(screen.queryByRole("form")).toBeNull();
+    await act(async () => release(recorded));
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1));
+    expect(mocks.success).toHaveBeenCalledWith(
+      "Stopped from December 2026: Monthly tax",
+      { description: "Example One Ltd" },
+    );
+    expect(screen.getAllByTestId("due-proposal")).toHaveLength(1);
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent(
+      "Stopped: Monthly tax of Example One Ltd from December 2026.",
+    );
+    await waitFor(() =>
+      expect(
+        within(status).getByRole("link", { name: "Tax tab of Example Client" }),
+      ).toHaveFocus(),
+    );
+    expect(mocks.post).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a Stop editor open when a read finds another company's row with no client", async () => {
