@@ -28,7 +28,7 @@ const toldAsReal = new RegExp(
     "^#+ .*real-world consequences",
     "names (?:have been )?changed|names and (?:specific )?details have been changed",
     "(?<!\\p{L})(?:kasus|kisah|cerita|skenario|contoh) (?:overstay )?nyata(?!\\p{L})|nama (?:telah )?(?:diubah|disamarkan)",
-    "(?<!\\p{L})(?:cas[oi]|stori[ae]|esemp[io]+|scenari?o?) (?:real[ei]|ver[ioae])(?!\\p{L})|nomi (?:sono stati )?(?:cambiati|modificati)",
+    "(?<!\\p{L})(?:cas[oi]|stori[ae]|esemp[io]+|scenari?o?) (?:real[ei]|ver[ioae])(?!\\p{L})(?! di emergenza)|nomi (?:sono stati )?(?:cambiati|modificati)",
     "(?<!\\p{L})(?:cas|histoires?|exemples?|scénarios?) (?:réels?|réelles?|vrais?|vécus?)(?!\\p{L})|noms? ont été (?:modifiés|changés)",
     "реальн\\p{L}+ (?:случа|истори|пример|сценари|кейс)\\p{L}*|имена (?:были )?изменены",
     "^#+ .*(?:konsekuensi (?:di )?dunia nyata|conseguenze (?:reali|nel mondo reale)|conséquences (?:réelles|dans le monde réel)|последствия в реальном мире)",
@@ -36,13 +36,26 @@ const toldAsReal = new RegExp(
     // A numbered case with its year: «Case 1: English teacher deported (2024)».
     "^\\W*(?:case|kasus|caso|cas|случай|кейс) ?\\d+ ?:.*(?<!\\d)20[12]\\d(?!\\d)",
     "(?:case study|studi kasus|caso di studio|étude de cas) ?: (?:an?|sebuah|seorang|une?|uno) ",
+    "(?:case study|studi kasus|caso di studio|étude de cas|кейс|тематическое исследование) ?: [^.\\n]{0,40}(?:investor|investitore|investisseur|инвестор|expat|entrepreneur|imprenditore|pengusaha|предпринимател)",
+    // A numbered example, scenario or case with the year of a real event.
+    "^\\W*(?:example|contoh|esempio|exemple|пример|scenari?o|skenario|scénario|сценарий|case|kasus|caso|cas|случай|кейс) ?\\d+ ?(?:\\(20[12]\\d\\) ?:|:.*(?<!\\d)20[12]\\d(?!\\d))",
+    // The sentence that denies the example: it names the word «hypothetical».
+    // «The risk is not hypothetical» is plain speech.
+    "(?<!(?:risk|rischio|controllo|risque|risiko\\p{L}*|penegakan|риск) )(?:(?:is(?:n['’]t| not)|are(?:n['’]t| not)) (?:an? )?hypothetical|bukan(?:lah| sekadar)? (?:hal |skenario |sebuah )?hipote[st]\\p{L}*|non (?:è|sono) (?:un['’]?\\s?)?(?:ipotesi|ipotetic\\p{L}|scenari ipotetic\\p{L})|n['’]est pas (?:une? )?hypoth\\p{L}*|ne sont pas (?:des )?(?:scénarios )?hypoth\\p{L}*|не гипоте\\p{L}*)",
   ].join("|"),
   "iu",
 );
 const saysItIsNot =
   /hypothetical|hipotetis|ipotetic|hypothétique|гипотетич|composite|komposit|composit|собирательн|\bnot real\b|(?:data|dati) OSS/iu;
+const denied =
+  /(?:is(?:n['’]t| not)|are(?:n['’]t| not)) (?:an? )?hypothetical|bukan(?:lah| sekadar)? (?:hal |skenario |sebuah )?hipote[st]|non (?:è|sono) (?:un['’]?\s?)?(?:ipote|scenari ipote)|n['’]est pas (?:une? )?hypoth|ne sont pas (?:des )?(?:scénarios )?hypoth|не гипоте/iu;
 const claimsRealCase = (line: string) =>
-  toldAsReal.test(line) && !saysItIsNot.test(line);
+  toldAsReal.test(line) && (denied.test(line) || !saysItIsNot.test(line));
+// The site counted clients nobody can check, and sent readers to firms by name.
+const countsClients =
+  /(?:helped|guided|assisted|served|manage[sd]?) (?:over |more than )?(?:hundreds|thousands|dozens|\d+\+?) (?:of )?(?:expats?|clients?|investors?|foreigners|families|KITAS)|(?:membantu|menangani|memandu) (?:ratusan|ribuan|puluhan|lebih dari \d+|\d+\+?) (?:ekspatriat|klien|investor|orang asing|perpanjangan)|(?:aiutato|assistito|guidato|gestiamo) (?:centinaia|migliaia|decine|oltre \d+|più di \d+|\d+\+?) (?:di )?(?:espatriati|clienti|investitori|stranieri|estensioni|rinnovi)|(?:aidé|accompagné|guidé|gérons) (?:des centaines|des milliers|des dizaines|plus de \d+|\d+\+?) (?:de |d['’])?(?:expatri|clients|investisseurs|étrangers|prolongations)|(?:помогли|провели|сопровождаем|оформляем) (?:сотн|тысяч|десятк|более \d+|\d+\+?)\p{L}* (?:экспат|клиент|инвестор|иностран|продлени)/iu;
+const namesOurFirms =
+  /^(?=.*:\W*$)\W*(?:recommended|rekomendasi|consigliat\p{L}|recommandés?|рекоменд\p{L}*)[^.\n]{0,25}(?:law firms?|lawyers?|firma hukum|pengacara|studi legali|avvocati|cabinets?|avocats|юридическ\p{L}* (?:фирм|компан)|юрист)|^\W*(?:law firms?|firma hukum|studi legali|cabinets d['’]avocats|юридические (?:фирмы|компании)) (?:recommended|yang direkomendasikan|consigliati|recommandés)/iu;
 
 describe("no invented case is told as true", () => {
   it.each([
@@ -62,6 +75,18 @@ describe("no invented case is told as true", () => {
     "### Последствия в реальном мире",
     "**Famous Case (2019):** a villa lost to the nominee.",
     "**Case Study: A Jakarta agency fined for its trainees**",
+    "This isn't a hypothetical. It happens to dozens of foreign businesses every month.",
+    "Ini bukan hipotesis. Ini terjadi setiap bulan.",
+    "Non è un'ipotesi. Succede ogni mese a decine di imprese.",
+    "Ce n'est pas une hypothèse. Cela arrive chaque mois.",
+    "Это не гипотетическая ситуация.",
+    "Boundary conflicts are not hypothetical scenarios. They happen regularly.",
+    "**Case 1 (2024):** a surfer detained at departure.",
+    "**Example 1: a restaurant closed in Canggu (2022)**",
+    "**Scenario 3: the villa sealed in March 2024**",
+    "**Case study: German investor, 12 villas**",
+    "**Кейс: инвестор из Германии**",
+    "**Тематическое исследование: инвестор из Германии**",
   ])("catches: %s", (line) => {
     expect(claimsRealCase(line)).toBe(true);
   });
@@ -76,8 +101,54 @@ describe("no invented case is told as true", () => {
     "It is a compliance decision with real consequences.",
     "**Case Study: Data Centers (63112 vs. 63102)**",
     "**Case 1: hypothetical, a KITAS that ends in 2026**",
+    "In un caso reale di emergenza chiama il 112.",
+    "The enforcement risk is not hypothetical: deportation is a documented outcome.",
+    "Il rischio non è ipotetico.",
+    "## Example 1 (Hypothetical): The Tech Entrepreneur",
+    "This is a hypothetical walk-through, not a record of a real case.",
+    "**Example 2:** an annual income of IDR 300,000,000",
   ])("spares: %s", (line) => {
     expect(claimsRealCase(line)).toBe(false);
+  });
+
+  it.each([
+    "We've helped 200+ expats get out of border run traps",
+    "At Bali Zero, we manage hundreds of KITAS extensions annually.",
+    "Kami telah membantu ratusan ekspatriat.",
+    "Abbiamo aiutato centinaia di espatriati con il KITAS.",
+    "Nous avons aidé des centaines d'expatriés.",
+    "Мы помогли сотням экспатов.",
+  ])("catches a count of clients: %s", (line) => {
+    expect(countsClients.test(line)).toBe(true);
+  });
+  it.each([
+    "We guide expats through the KITAS extension process.",
+    "The program has helped hundreds of villages.",
+    "Bali hosts thousands of expats.",
+  ])("spares: %s", (line) => {
+    expect(countsClients.test(line)).toBe(false);
+  });
+  it.each([
+    "**Recommended law firms:**",
+    "**Firma hukum yang direkomendasikan:**",
+    "**Studi legali consigliati:**",
+    "**Cabinets d'avocats recommandés :**",
+    "**Рекомендуемые юридические фирмы:**",
+  ])("catches a list of firms: %s", (line) => {
+    expect(namesOurFirms.test(line)).toBe(true);
+  });
+  it("no article counts our clients or sends the reader to a firm by name", () => {
+    const offenders = files.flatMap((rel) =>
+      fs
+        .readFileSync(path.join(articlesDir, rel), "utf8")
+        .split("\n")
+        .flatMap((line, i) =>
+          countsClients.test(line) || namesOurFirms.test(line)
+            ? [`${rel}:${i + 1}: ${line.trim().slice(0, 140)}`]
+            : [],
+        ),
+    );
+    expect(offenders).toEqual([]);
   });
 
   it("no article promises a real case", () => {
