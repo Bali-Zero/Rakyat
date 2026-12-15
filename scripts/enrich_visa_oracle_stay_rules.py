@@ -140,7 +140,9 @@ _KITAP_BAR = "; not possible if the relative joined holds a family reunification
 _KITAP_FAMILY_BAR = _KITAP_BAR + "; the law names a relative with KITAS or KITAP, the official KITAP page a relative with KITAP: confirm with the immigration office"
 _KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not: confirm with the immigration office"
 # Permenkumham 22/2023 Pasal 178 (official KITAP page, "Pemenuhan Komitmen"): a KITAS given on a commitment
-# cannot convert before the commitment is fulfilled. The repatriation pages ask one within 90 days.
+# cannot convert before the commitment is fulfilled. The pages of E32A, E32B and E32D ask one within 90 days;
+# for E31B, E31E, E31H and E31J the relative's immigration guarantee can stand in for a sponsor
+# (Pasal 44, 47, 50 and 50A (1)(b)), and Pasal 196(5)(a) checks the commitments of family reunification.
 _KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
 
 # NB-2 validated 2026-04-16. All 86 visa codes.
@@ -472,7 +474,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit residual",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(b)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_FAMILY_BAR,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
         notes="Spouse of KITAS/KITAP holder. Duration cannot exceed sponsor's permit residual.",
     ),
     "E31C": StayRule(
@@ -499,7 +501,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="tied to parent permit + age 18 max",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(e)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_FAMILY_BAR,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
         notes="Biological child <18 unmarried joining KITAS/KITAP parent. Duration ≤ parent permit AND ≤ age 18.",
     ),
     "E31F": StayRule(
@@ -526,7 +528,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(h)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_FAMILY_BAR,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
         notes="Parent joining KITAS/KITAP holder child.",
     ),
     "E31J": StayRule(
@@ -535,45 +537,47 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(i) — NEW in Permen 11/2024",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_SIBLING_BAR,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_SIBLING_BAR,
         notes="Sibling reunification. Sibling must be <18 unmarried. NEW category added in Permen 11/2024.",
     ),
     # E32 — Ex-WNI and descendants
     "E32A": StayRule(
         code="E32A", visa_family="kitas",
-        visa_validity="1 or 2 years (with penjamin)",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=None,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Ex-Indonesian citizen (self) with penjamin. Proof required: old Indonesian passport/KTP/birth cert.",
+        notes="Former Indonesian citizen, first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, shares of a listed company, mutual funds or a deposit at a state-owned bank), met and reported within 90 days of entry. Proof of former citizenship. Not for citizens of a country that was once part of Indonesia (official page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=None,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650],
+        max_extensions="renewable",
+        max_total_days=3650,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="2nd-degree descendants of ex-WNI (children, grandchildren).",
+        initial_stay_text="5 years or 10 years from the date of entry, as you choose",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, shares of a listed company, mutual funds or a deposit at a state-owned bank, met and reported within 90 days of entry. Not for citizens of a country that was once part of Indonesia (official page E32B).",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
-        visa_validity="1 or 5 years (no penjamin)",
-        initial_days=365, extension_days=365, max_extensions="renewable",
+        visa_validity="90 days from issuance",
+        initial_days=730, extension_days=None, max_extensions="renewable",
         max_total_days=None,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Ex-WNI without penjamin — longer duration option (5 years).",
+        notes="Former Indonesian citizen, stay up to 2 years, sponsor needed. Bank statements of the last 3 months with at least USD 2,000, in the applicant's or the sponsor's name. Proof of former citizenship (official page E32C).",
     ),
     "E32D": StayRule(
         code="E32D", visa_family="kitas",
         visa_validity="90 days from issuance",
         initial_days=365, extension_days=None, max_extensions="renewable",
         max_total_days=None,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Repatriation visa (ex-WNI), stay up to 1 year; extendable and convertible to another stay permit (official page E32D, Visa Repatriasi 1 Tahun).",
+        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Commitment of at least USD 10,000, fulfilled within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(

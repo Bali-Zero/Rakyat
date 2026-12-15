@@ -64,8 +64,12 @@ E33_INITIAL_STAY = (
     "diperpanjang dengan ketentuan keseluruhan Izin Tinggal di Wilayah Indonesia tidak lebih "
     "dari 10 (sepuluh) tahun."
 )
-E33_TIERED_STAY = "Anda dapat tinggal di Indonesia selama 5 atau 10 tahun, sesuai dengan pilihan Anda."
-EXPECTED_TIERED_INITIAL_STAY = "5 or 10 years from Tanda Masuk (date of entry), as chosen at application"
+E33_TIERED_STAY = (
+    "Anda dapat tinggal di Indonesia selama 5 atau 10 tahun, sesuai dengan pilihan Anda."
+)
+EXPECTED_TIERED_INITIAL_STAY = (
+    "5 or 10 years from Tanda Masuk (date of entry), as chosen at application"
+)
 E33_GUARANTEE_WINDOW = (
     "Memenuhi Bukti Jaminan Keimigrasian dalam jangka waktu paling lama 90 hari terhitung "
     "sejak tanggal diberikannya Izin Tinggal Terbatas, berupa:"
@@ -149,9 +153,7 @@ def test_e33_and_e33e_operational_notes_follow_the_official_pages(
 @pytest.mark.parametrize("code", E33_PAGES)
 def test_e33_rows_have_a_ten_year_total_and_no_zero_extension_length(code):
     rule = ENRICH.RULES[code]
-    metadata = ENRICH.build_metadata(
-        {"stay_extension_days": 0, "stay_max_total_days": 1825}, rule
-    )
+    metadata = ENRICH.build_metadata({"stay_extension_days": 0, "stay_max_total_days": 1825}, rule)
     stay_section = ENRICH.build_stay_section(rule)
 
     assert rule.max_total_days == 3650
@@ -191,9 +193,7 @@ def test_e32d_is_a_one_year_repatriation_stay_without_an_invented_total_cap():
     # Official E32D page, retrieved 2026-12-14:
     # https://www.imigrasi.go.id/wna/daftar-visa-indonesia/E32D
     rule = ENRICH.RULES["E32D"]
-    metadata = ENRICH.build_metadata(
-        {"stay_extension_days": 0, "stay_max_total_days": 1825}, rule
-    )
+    metadata = ENRICH.build_metadata({"stay_extension_days": 0, "stay_max_total_days": 1825}, rule)
     stay_section = ENRICH.build_stay_section(rule)
 
     assert rule.initial_days == 365
@@ -456,10 +456,7 @@ def test_e30_cards_put_the_stay_length_in_the_stay_and_the_ninety_days_in_the_en
     block = ENRICH.build_stay_section(rule)
     assert rule.visa_validity == "90 days from issuance" and rule.tier_days == tiers
     assert f"- **Initial stay**: {text} from arrival" in block
-    assert (
-        rule.initial_stay_text
-        == f"{text} from arrival (official page {code})"
-    )
+    assert rule.initial_stay_text == f"{text} from arrival (official page {code})"
     # sheet extendable[0]/[1]: "dapat diperpanjang", online extension; no number of extensions on the sheet
     assert "dapat diperpanjang" in sheet["extendable"][0]
     assert rule.max_extensions == "can be extended; the official page gives no number of extensions"
@@ -499,7 +496,9 @@ def test_the_concept_note_needs_no_three_years_of_kitas_from_a_spouse_or_a_famil
     # repatriasi "tanpa syarat ITAS 3 tahun"; the 2-year condition is on the marriage (Pasal 179(2) to (4)).
     text = _concept()
     assert "Family reunification and repatriation do not need the 3 years" in text
-    assert "Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents" in text
+    assert (
+        "Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents" in text
+    )
     for line in text.splitlines():
         if "3 years" in line and "not need" not in line:  # the two exemption lines say "not need"
             low = line.lower()
@@ -518,7 +517,9 @@ def test_the_concept_note_bars_only_the_relatives_of_pasal_120_6():
 def test_the_concept_note_counts_the_three_special_cases_as_second_home():
     # official ITAP page: "rumah kedua (rumah kedua, keahlian khusus, tokoh dunia, dan lanjut usia 55 tahun ke
     # atas)": the 3 years apply to them too.
-    line = next(x for x in _concept().splitlines() if x.startswith("A KITAS converts to a KITAP only"))
+    line = next(
+        x for x in _concept().splitlines() if x.startswith("A KITAS converts to a KITAP only")
+    )
     assert "second home (also special skills, world figure, age 55 or older)" in line
 
 
@@ -546,7 +547,9 @@ def test_the_concept_note_keeps_the_direct_kitap_of_the_law():
     line = next(x for x in _concept().splitlines() if x.startswith("A KITAP can be given directly"))
     for who in ("former dual-citizenship child", "born in Indonesia", "lost citizenship"):
         assert who in line
-    assert "The filing deadlines are short: see the page." in line  # 14 working days, 14 days, 90 days
+    assert (
+        "The filing deadlines are short: see the page." in line
+    )  # 14 working days, 14 days, 90 days
 
 
 def test_the_concept_note_names_no_language_test_and_no_fourteen_working_days():
@@ -652,9 +655,7 @@ def test_the_concept_note_names_no_per_code_denial_and_defers_every_other_activi
     text = _concept()
     for code in ("E23", "E28", "E29", "E30", "E31", "E32", "E33", "E35"):
         assert code not in text
-    assert (
-        "Any other KITAS activity is not in this list; confirm with the office." in text
-    )
+    assert "Any other KITAS activity is not in this list; confirm with the office." in text
 
 
 def test_e33f_extension_text_is_the_sheets_extension_rule_without_an_invented_count():
@@ -722,7 +723,10 @@ def test_the_stamp_of_the_four_rows_names_the_page_and_the_date_it_was_read(code
 
 @pytest.mark.parametrize(
     ("code", "tiers", "years"),
-    (("E30A", [365, 730], "1 atau 2 tahun"), ("E30B", [365, 730, 1460], "1 tahun 2 tahun, atau 4 tahun")),
+    (
+        ("E30A", [365, 730], "1 atau 2 tahun"),
+        ("E30B", [365, 730, 1460], "1 tahun 2 tahun, atau 4 tahun"),
+    ),
 )
 def test_the_e30_cards_keep_no_single_stay_or_extension_length_because_the_sheet_gives_a_choice(
     code, tiers, years
@@ -796,8 +800,9 @@ def test_the_bar_of_pasal_120_6_is_on_exactly_the_four_codes_that_join_a_permit_
     barred = [c for c, r in ENRICH.RULES.items() if r.kitap_note and "Pasal 120(6)" in r.kitap_note]
     assert sorted(barred) == sorted(BARRED_CODES)
     for code in BARRED_CODES:
-        assert "not possible if the relative joined holds a family reunification permit" in _kitap_line(
-            code
+        assert (
+            "not possible if the relative joined holds a family reunification permit"
+            in _kitap_line(code)
         )
         assert "confirm with the immigration office" in _kitap_line(code)
 
@@ -811,13 +816,52 @@ def test_the_four_barred_cards_say_that_the_visa_itself_is_barred_too():
         assert "Pasal 120(6) and 33(7)" in line
 
 
-def test_the_repatriation_cards_ask_the_commitment_first_and_the_family_cards_do_not():
+def test_the_cards_given_on_a_commitment_ask_to_fulfil_it_first():
     # Permenkumham 22/2023 Pasal 178 and the official KITAP page ("Pemenuhan Komitmen"): no conversion before the
-    # commitment of the KITAS is fulfilled. The E32 pages ask a commitment within 90 days.
+    # commitment of the KITAS is fulfilled. Pasal 196(4)(b) and (5)(a) check it for repatriation and for family;
+    # the relative's guarantee is accepted for E31B, E31E, E31H and E31J (Pasal 44, 47, 50, 50A (1)(b)).
     asked = [c for c, r in ENRICH.RULES.items() if r.kitap_note and "Pasal 178" in r.kitap_note]
-    assert sorted(asked) == ["E32A", "E32B", "E32C", "E32D"]
+    assert sorted(asked) == ["E31B", "E31E", "E31H", "E31J", "E32A", "E32B", "E32C", "E32D"]
     for code in asked:
-        assert "that commitment must be fulfilled first (Pasal 178)" in _kitap_line(code)
+        assert (
+            "if the KITAS was given on a commitment (investment or immigration guarantee), "
+            "that commitment must be fulfilled first (Pasal 178)" in _kitap_line(code)
+        )
+
+
+@pytest.mark.parametrize(
+    "code,initial,tiers,cap,letter,facts",
+    [
+        # Official pages read 2026-12-16, https://www.imigrasi.go.id/id/detail-visa/<slug>; stay lengths also in
+        # Permenkumham 11/2024 Pasal 105(9): (a) with a sponsor 1 or 2 years, (b) without 1 or 5, (c) descendants 5 or 10.
+        ("E32A", 1825, None, 3650, "b", ("up to 5 years", "no sponsor needed", "USD 25,000")),
+        ("E32B", None, [1825, 3650], 3650, "c", ("no sponsor needed", "USD 30,000", "USD 60,000")),
+        ("E32C", 730, None, None, "a", ("up to 2 years", "sponsor needed", "USD 2,000")),
+        ("E32D", 365, None, None, "b", ("up to 1 year", "no sponsor needed", "USD 10,000")),
+    ],
+)
+def test_each_repatriation_card_gives_the_stay_and_the_sponsor_of_its_own_page(
+    code, initial, tiers, cap, letter, facts
+):
+    rule = ENRICH.RULES[code]
+    assert (rule.initial_days, rule.tier_days, rule.max_total_days) == (initial, tiers, cap)
+    assert rule.extension_days is None  # no page gives the length of one extension
+    assert rule.visa_validity == "90 days from issuance"
+    assert rule.legal_basis == f"Permenkumham 11/2024 Pasal 105(9)({letter})"
+    for fact in facts:
+        assert fact in rule.notes
+    assert ("no sponsor" in rule.notes) is (code != "E32C")
+    assert len(rule.notes) <= 500  # the metadata copy is cut there
+    block = ENRICH.build_stay_section(rule)
+    assert "penjamin" not in block and "1 or 2 years" not in block
+    metadata = ENRICH.build_metadata({"stay_extension_days": 365}, rule)
+    assert metadata.get("stay_extension_days") is None
+    assert metadata.get("stay_tier_days") == tiers
+
+
+def test_the_e32b_card_says_the_client_chooses_five_or_ten_years():
+    block = ENRICH.build_stay_section(ENRICH.RULES["E32B"])
+    assert "5 years or 10 years from the date of entry, as you choose" in block
 
 
 def test_the_e33g_card_keeps_what_its_own_page_says_about_conversion():
@@ -834,7 +878,10 @@ def test_the_four_barred_cards_say_what_the_law_names_and_what_the_page_names():
             in _kitap_line(code)
         )
     line = _kitap_line("E31J")
-    assert "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not" in line
+    assert (
+        "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not"
+        in line
+    )
     assert "page a relative" not in line
 
 
