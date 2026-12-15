@@ -351,6 +351,26 @@ async def test_owner_confirmation_books_the_month_in_the_normal_ledger_once(bonu
         assert (await read(http))["bonus"] == {**quote, "status": "approved", "run": None}
         await db.execute("UPDATE hr_bonus_ledger SET status='paid',bonus_run_id='2027-02-01'")
         assert (await read(http))["bonus"] == {**quote, "status": "paid", "run": "2027-02"}
+        await db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','admin',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="admin")
+        summary = await read(http)
+        assert summary["observer"] and summary["amount"] == 70 and summary["bonus_enabled"]
+        assert "bonus" not in summary and "bonus_id" not in json.dumps(summary)
+        await post(http, sign, 404)
+
+
+@pytest.mark.asyncio
+async def test_stale_grant_does_not_substitute_a_simulation_for_an_approval(bonus_db, monkeypatch):
+    async with monthly_result(bonus_db, monkeypatch) as (http, user, verified):
+        monkeypatch.setenv("KITA_IMPACT_BONUS_PILOT", "different-pilot")
+        quote = {"month": MONTH, "amount_idr": 70}
+        await post(http, decision(verified, "sign", bonus=quote), 409)
+        statement = await read(http)
+        assert "bonus" not in statement and statement["can_sign"]
+        assert await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 0
 
 
 @pytest.mark.asyncio
