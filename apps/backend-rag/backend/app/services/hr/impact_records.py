@@ -88,6 +88,10 @@ def pilot(who: Viewer) -> str:
 
 
 async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dict[str, Any]]:
+    if who.view_only:
+        if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM hr_impact_proofs)"):
+            raise fail(409, "Restore the original pilot settings.")
+        return []
     # Do not silently switch the pair, enrollment dates or unit, including between months.
     if await conn.fetchval(
         "SELECT EXISTS(SELECT 1 FROM hr_impact_proofs WHERE pilot<>$1)", pilot(who)
@@ -311,6 +315,8 @@ async def append(
     conn: asyncpg.Connection, who: Viewer, month: str, now: date, body: Submission
 ) -> int:
     """One transaction orders all changes, including competing claims in different months."""
+    if who.view_only:
+        raise fail()
     _, stop = who.interval(month, now)
     period = bounds(month)[1]
     async with conn.transaction():

@@ -23,7 +23,7 @@ async def audience(
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> impact.Viewer:
     who = await impact.viewer(user, pool)
-    if not who:
+    if not who or (who.view_only and request.method != "GET"):
         raise impact.fail()
     if request.method != "GET":
         if request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or (
@@ -64,6 +64,8 @@ async def statement(
                 await conn.fetchval("SELECT 1", timeout=1)
                 checked = impact.now_bali()
                 now = checked.date()
+                if who.view_only and who.launch != now.replace(day=1):
+                    raise impact.fail(409, "The month changed. Reload the page.")
                 if month == "current":
                     month = who.months(now)[-1]
                 begin, end = who.interval(month, now)

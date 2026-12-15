@@ -82,6 +82,7 @@ export type Context = {
 };
 
 export type Statement = {
+  view_only?: boolean;
   checked_at?: string;
   automatic?: number;
   provisional?: number | null;

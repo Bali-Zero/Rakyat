@@ -6,7 +6,17 @@ Kita shows an estimate for one member. The simulation cannot grant entitlement, 
 
 Apply migrations 479, 481 and 482 with the feature disabled. The server checks both active human accounts on each request and again inside the write transaction. The first account must also be an existing owner. A different administrator, an assistant or a service account cannot participate.
 
-Keep all settings private. Leave them unset unless the owner authorises a pilot.
+Keep all settings private. Leave them unset by default.
+
+### View access before a pilot
+
+With owner approval, set only `KITA_IMPACT_VIEW_PAIR` (two distinct active team IDs, owner first, comma-separated) and `KITA_IMPACT_UNIT_IDR`. Use a release containing the view-only checks on both services. The existing two-person identity checks apply. A mixed configuration denies access, even when an extra setting is empty.
+
+This opens the current Bali calendar month. The statement reads the actual limits and team activity indicators. Only the owner sees the comparison totals. No start date, individual result, assignment or proof is created. Writes are rejected before parsing the request. Prior proof history blocks this view. Remove the view settings to turn it off. Older servers ignore the view pair.
+
+### Active simulation
+
+This requires separate authorisation, agreed scope and preflight checks. Leave `KITA_IMPACT_VIEW_PAIR` unset.
 
 - `KITA_IMPACT_PAIR` contains two distinct immutable team IDs separated by a comma, owner first.
 - `KITA_IMPACT_UNIT_IDR` is the positive integer conversion for one unit, up to seven digits.

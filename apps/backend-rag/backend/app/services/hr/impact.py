@@ -65,6 +65,7 @@ class Viewer:
     targets: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
 
     cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
+    view_only: bool = False
 
     @property
     def stop(self) -> date:
@@ -93,6 +94,7 @@ class Viewer:
         return digest(
             [
                 VERSION,
+                *(["view-only"] if self.view_only else []),
                 self.owner,
                 self.member,
                 self.unit,
@@ -134,7 +136,15 @@ def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
 async def viewer(
     user: dict[str, Any], db: asyncpg.Pool | asyncpg.Connection, *, lock_accounts: bool = False
 ) -> Viewer | None:
-    ids = os.getenv("KITA_IMPACT_PAIR", "").split(",")
+    # A separate opt-in lets the pair inspect this month's sources and rules.
+    # Older releases cannot interpret this setting as permission to write.
+    view_only = "KITA_IMPACT_VIEW_PAIR" in os.environ
+    if view_only and any(
+        f"KITA_IMPACT_{key}" in os.environ for key in ("PAIR", "START", "TARGETS", "COHORTS")
+    ):
+        return None
+    pair = "KITA_IMPACT_VIEW_PAIR" if view_only else "KITA_IMPACT_PAIR"
+    ids = os.getenv(pair, "").split(",")
     rate = os.getenv("KITA_IMPACT_UNIT_IDR", "")
     uid = user.get("user_id")
     if (
@@ -150,7 +160,11 @@ async def viewer(
     ):
         return None
     try:
-        launch = date.fromisoformat(os.getenv("KITA_IMPACT_START", ""))
+        launch = (
+            today().replace(day=1)
+            if view_only
+            else date.fromisoformat(os.getenv("KITA_IMPACT_START", ""))
+        )
         if launch > today() or not 2000 <= launch.year <= 2098:
             return None
         targets = agreements(os.getenv("KITA_IMPACT_TARGETS", "{}"))
@@ -176,7 +190,9 @@ async def viewer(
         or str(user.get("email") or "").strip().lower() != accounts[uid]["email"]
     ):
         return None
-    return Viewer(ids[0], ids[1], uid == ids[0], int(rate), launch, targets, cohorts)
+    return Viewer(
+        ids[0], ids[1], uid == ids[0], int(rate), launch, targets, cohorts, view_only=view_only
+    )
 
 
 def windows(start: date, end: date, now: date) -> tuple[list[datetime], list[datetime]]:
