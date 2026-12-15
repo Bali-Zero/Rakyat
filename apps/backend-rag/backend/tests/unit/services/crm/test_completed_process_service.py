@@ -189,6 +189,14 @@ def test_team_recipient_program_name_creator_is_no_recipient() -> None:
     )
 
 
+def test_team_recipient_assignee_is_the_client_and_the_creator_a_program() -> None:
+    """The creator is the next candidate here too, so the same rule holds for it."""
+    own = _practice(assigned_to=CLIENT_EMAIL)
+    assert team_recipient(own, CLIENT_EMAIL) == (CREATOR, "no_assignee")
+    own = _practice(assigned_to=CLIENT_EMAIL, created_by=PROGRAM_CREATOR)
+    assert team_recipient(own, CLIENT_EMAIL) == (None, "no_assignee")
+
+
 @pytest.mark.asyncio
 async def test_program_name_creator_sends_no_team_mail_and_logs_the_skip(caplog) -> None:
     """assigned_to=None and created_by=system_auto_practice_creator: no team mail,

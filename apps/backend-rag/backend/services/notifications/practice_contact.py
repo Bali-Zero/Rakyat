@@ -13,7 +13,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-_ADDRESS_RE = re.compile(r"[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"']+")
+# Local part: dot-separated pieces, an apostrophe included. Domain: two labels or more,
+# each starting and ending with a letter or a digit.
+_PIECE = r"[^@\s,;:<>()\[\]\\\".]+"
+_LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
+_ADDRESS_RE = re.compile(rf"{_PIECE}(?:\.{_PIECE})*@{_LABEL}(?:\.{_LABEL})+")
 
 
 def is_email_address(value: object) -> bool:

@@ -567,6 +567,11 @@ class InvoiceAutomationService:
                     client_id=client_data["id"],
                 )
                 progress["mail_requested"] = True
+                team_member_email = team_contact(practice_data)
+                if not team_member_email:
+                    logger.warning(
+                        "Invoice email: no team address for practice %s: no team copy", practice_id
+                    )
                 try:
                     await self._send_invoice_email_to_client(
                         client_email=client_data["email"],
@@ -576,7 +581,7 @@ class InvoiceAutomationService:
                         filename=filename,
                         amount=final_amount_float,
                         triggered_by=triggered_by,
-                        team_member_email=team_contact(practice_data),
+                        team_member_email=team_member_email,
                     )
                     email_sent = True
                     await record_email_result(

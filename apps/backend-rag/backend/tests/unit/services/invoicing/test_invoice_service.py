@@ -591,7 +591,7 @@ class TestTriggerOnSendingInvoice:
 
     @pytest.mark.asyncio
     async def test_program_name_creator_is_neither_copy_nor_payload_assignee(
-        self, service, mock_db_pool
+        self, service, mock_db_pool, caplog
     ):
         """be-crm-h75e: a creator that is not an address never reaches the client
         invoice mail — not in the cc list, not as the payload's assigned_to."""
@@ -634,6 +634,10 @@ class TestTriggerOnSendingInvoice:
         for other in payloads:
             if other is not payload:
                 assert program not in other["to"]
+        notes = [r for r in caplog.records if "no team address" in r.getMessage()]
+        assert len(notes) == 1
+        assert notes[0].args == (1,)
+        assert program not in notes[0].getMessage()
 
     @pytest.mark.asyncio
     async def test_practice_not_found(self, service, mock_db_pool):

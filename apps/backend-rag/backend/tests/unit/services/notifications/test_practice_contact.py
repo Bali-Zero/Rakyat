@@ -26,7 +26,14 @@ PROGRAM = "system_auto_practice_creator"
 
 @pytest.mark.parametrize(
     "value",
-    [ASSIGNEE, "a@b.test", "first.last+tag@sub.example.test"],
+    [
+        ASSIGNEE,
+        "a@b.test",
+        "first.last+tag@sub.example.test",
+        "o'connor@example.test",
+        "Synthetic.Person@EXAMPLE.test",
+        "josé_1@my-example.co.test",
+    ],
 )
 def test_is_email_address_accepts_plain_addresses(value: str) -> None:
     assert is_email_address(value) is True
@@ -47,6 +54,13 @@ def test_is_email_address_accepts_plain_addresses(value: str) -> None:
         "a@b.test\n",
         "a@b.test\nBcc: c@d.test",
         'say "hi"@b.test',
+        "a..b@example.test",
+        ".a@example.test",
+        "a.@example.test",
+        "a@b..test",
+        "a@.test",
+        "a@-example.test",
+        "a@example-.test",
     ],
 )
 def test_is_email_address_rejects_everything_else(value: object) -> None:
