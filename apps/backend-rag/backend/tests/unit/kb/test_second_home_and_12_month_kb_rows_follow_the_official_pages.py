@@ -321,14 +321,18 @@ def test_a_kitas_row_is_false_only_if_its_sheet_says_false_and_the_change_senten
         assert "(no remote worker)" in json.dumps(sheet["itap_verbatim"])
 
 
-def test_e33g_says_no_direct_conversion_and_that_the_permit_can_be_changed():
+def test_e33g_says_remote_worker_cannot_convert_and_defers_to_the_office():
     block = ENRICH.build_stay_section(ENRICH.RULES["E33G"])
 
     assert (
-        "no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173"
-        in block
+        "remote worker is not in the list of activities that can convert to KITAP "
+        "(Permenkumham 22/2023 Pasal 173, as amended by 11/2024)" in block
     )
-    assert "The stay permit can be changed to another stay permit" in block
+    assert "confirm with the immigration office" in block
+    # the list is a fact, the denial was our inference: no field of the card may repeat it.
+    rule = ENRICH.RULES["E33G"]
+    for text in (block, rule.notes, rule.legal_basis, json.dumps(ENRICH.build_metadata({}, rule))):
+        assert "no direct" not in text.lower()
 
 
 @pytest.mark.parametrize("code", ("E30A", "E30B"))
@@ -511,14 +515,21 @@ def test_the_concept_note_bars_only_the_relatives_of_pasal_120_6():
     assert "the child of a foreigner married to an Indonesian are not barred" in line
 
 
+def test_the_concept_note_counts_the_three_special_cases_as_second_home():
+    # official ITAP page: "rumah kedua (rumah kedua, keahlian khusus, tokoh dunia, dan lanjut usia 55 tahun ke
+    # atas)": the 3 years apply to them too.
+    line = next(x for x in _concept().splitlines() if x.startswith("A KITAS converts to a KITAP only"))
+    assert "second home (also special skills, world figure, age 55 or older)" in line
+
+
 def test_the_concept_note_fits_the_whatsapp_packet():
-    assert len(_concept()) < 4000  # a longer text is cut, and the cut part is never read
+    assert len(_concept()) < 3960  # a longer text is cut, and the cut part is never read
 
 
 def test_the_concept_note_gives_both_filing_rules_the_page_and_the_law():
     line = next(x for x in _concept().splitlines() if "Pasal 174(2)" in x)
     assert "until the KITAS ends" in line and "at most 30 days before it ends" in line
-    assert "Confirm the date with the immigration office." in line
+    assert "Confirm the date with the office." in line
 
 
 def test_the_concept_note_ties_the_three_years_to_work_religion_investment_and_second_home():
@@ -550,9 +561,12 @@ def test_the_concept_note_names_no_language_test_and_no_fourteen_working_days():
 
 def test_the_concept_note_states_the_senior_income_the_investment_floor_and_the_three_fees():
     # official ITAP page: lanjut usia 55+ "US$3.000 per bulan", PMA "Rp15.000.000.000"; PP 45/2024.
+    # Permenkumham 22/2023 Pasal 176(2)(c) as amended by 11/2024 scopes the Rp 15 billion to
+    # investors with a stay of up to 2 years (Pasal 120(1)(c) angka 1).
     text = _concept()
     assert "Age 55 or older: income or allowance of at least US$3,000 a month." in text
-    assert "Investor: shares of at least Rp 15 billion." in text
+    assert "the page asks every investor shares of at least Rp 15 billion" in text
+    assert "Pasal 176(2)(c) as amended asks them of investors with a stay of up to 2 years" in text
     for fee in (
         "KITAP 5 years: Rp 7,000,000.",
         "KITAP 10 years: Rp 12,000,000.",
@@ -622,9 +636,9 @@ def test_the_generic_kitap_line_cites_the_amendment_and_does_not_promise_a_kitap
     assert CHANGE_SENTENCE in sheet["itap_verbatim"][0]["text"]
     assert "No per-code conversion eligibility is inferred" in _sheet("E30/ITAP.json")["notes"][0]
     line = (
-        "- **KITAP conversion**: no direct conversion: this activity is not in the list of "
-        "Permenkumham 22/2023 Pasal 173 (as amended by 11/2024). The stay permit can be changed to "
-        "another stay permit; a KITAP then follows the rules of that category"
+        "- **KITAP conversion**: remote worker is not in the list of activities that can convert "
+        "to KITAP (Permenkumham 22/2023 Pasal 173, as amended by 11/2024); confirm with the "
+        "immigration office"
     )
     block = ENRICH.build_stay_section(ENRICH.RULES["E33G"])
     assert line in block
@@ -639,7 +653,7 @@ def test_the_concept_note_names_no_per_code_denial_and_defers_every_other_activi
     for code in ("E23", "E28", "E29", "E30", "E31", "E32", "E33", "E35"):
         assert code not in text
     assert (
-        "Any other KITAS activity is not in this list; confirm with the immigration office." in text
+        "Any other KITAS activity is not in this list; confirm with the office." in text
     )
 
 
@@ -725,3 +739,126 @@ def test_the_e30_cards_keep_no_single_stay_or_extension_length_because_the_sheet
     assert meta["stay_tier_days"] == tiers
     assert "as chosen" not in rule.initial_stay_text and "sheet" not in rule.initial_stay_text
     assert rule.initial_stay_text.endswith(f"(official page {code})")
+
+
+# ---- the family KITAP rule (Permenkumham 22/2023 Pasal 179, 11/2024 Pasal 120) ------------------
+
+NO_WAIT_CODES = ("E31C", "E31D", "E31F", "E31G", "E32A", "E32B", "E32C", "E32D")
+BARRED_CODES = ("E31B", "E31E", "E31H", "E31J")
+THIRTEEN = (
+    "E31A",
+    "E31B",
+    "E31C",
+    "E31D",
+    "E31E",
+    "E31F",
+    "E31G",
+    "E31H",
+    "E31J",
+    "E32A",
+    "E32B",
+    "E32C",
+    "E32D",
+)
+SECOND_HOME_CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E33F")
+NO_WAIT = "no 3-year wait: the request can be made as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2))"
+
+
+def _kitap_line(code: str) -> str:
+    block = ENRICH.build_stay_section(ENRICH.RULES[code])
+    return next(x for x in block.splitlines() if "KITAP conversion" in x)
+
+
+@pytest.mark.parametrize("code", THIRTEEN)
+def test_the_thirteen_family_and_repatriation_cards_never_say_three_years(code):
+    # Permenkumham 22/2023 Pasal 179(2): penyatuan keluarga and repatriasi convert from the day
+    # the KITAS is given; the old "eligible after 3 consecutive years" was wrong for all thirteen.
+    block = ENRICH.build_stay_section(ENRICH.RULES[code])
+    assert "3 consecutive years" not in block
+    assert "3y KITAS" not in block and "3y" not in (ENRICH.RULES[code].notes or "")
+    assert ENRICH.RULES[code].kitap_eligible is True
+    assert ENRICH.RULES[code].kitap_years_required is None
+    assert NO_WAIT in _kitap_line(code)
+    metadata = ENRICH.build_metadata({"kitap_years_required": 3}, ENRICH.RULES[code])
+    assert "kitap_years_required" not in metadata
+
+
+def test_e31a_says_two_years_of_marriage_not_three_of_kitas():
+    # Pasal 179(3): the condition is on the marriage, not on a 3-year KITAS wait.
+    line = _kitap_line("E31A")
+    assert "the marriage to the Indonesian must be at least 2 years old (Pasal 179(3))" in line
+    notes = ENRICH.RULES["E31A"].notes
+    assert "requires 3y" not in notes and "at least 2 years old" in notes
+
+
+def test_the_bar_of_pasal_120_6_is_on_exactly_the_four_codes_that_join_a_permit_holder():
+    # Permenkumham 11/2024 Pasal 120(6): only numbers 2, 5, 8 and 9 of Pasal 120(1)(d).
+    barred = [c for c, r in ENRICH.RULES.items() if r.kitap_note and "Pasal 120(6)" in r.kitap_note]
+    assert sorted(barred) == sorted(BARRED_CODES)
+    for code in BARRED_CODES:
+        assert "not possible if the relative joined holds a family reunification permit" in _kitap_line(
+            code
+        )
+        assert "confirm with the immigration office" in _kitap_line(code)
+
+
+def test_the_four_barred_cards_say_what_the_law_names_and_what_the_page_names():
+    # official ITAP page, line 148: husband, wife, father, mother, child of an ITAP holder; no brother or
+    # sister anywhere. Permenkumham 11/2024 Pasal 120(1)(d): a relative with ITAS or ITAP, siblings at number 9.
+    for code in ("E31B", "E31E", "E31H"):
+        assert (
+            "the law names a relative with KITAS or KITAP, the official page a relative with KITAP"
+            in _kitap_line(code)
+        )
+    line = _kitap_line("E31J")
+    assert "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official page does not" in line
+    assert "the official page a relative" not in line
+
+
+@pytest.mark.parametrize(
+    "fact",
+    (
+        "at least US$130,000 in an own-name state-bank account",
+        "an apartment worth at least US$1,000,000",
+        "unless the marriage is 10 years old or more",
+        "leaves Indonesia for over 1 year",
+        "follows the relative's KITAP when the relative holds one, at most 5 years",
+        "Repatriation and other family cases: own proofs, see the page.",
+        "Pasal 174(2) says at most 30 days before it ends",
+    ),
+)
+def test_the_concept_note_keeps_the_figures_of_the_page_and_the_law(fact):
+    assert fact in _concept()
+
+
+@pytest.mark.parametrize("code", SECOND_HOME_CODES)
+def test_the_second_home_rows_keep_their_three_years_and_their_text(code):
+    # Pasal 179(1): worker, religious figure, investor and second home keep the 3-year wait.
+    rule = ENRICH.RULES[code]
+    assert rule.kitap_years_required == 3
+    assert "eligible after 3 consecutive years on this KITAS" in ENRICH.build_stay_section(rule)
+    assert ENRICH.build_metadata({}, rule)["kitap_years_required"] == 3
+
+
+def test_the_concept_note_bar_says_cannot_ask_and_names_the_four_relatives():
+    # Permenkumham 11/2024 Pasal 120(6): numbers 2, 5, 8 and 9 are spouse, child, parent, sibling.
+    line = next(x for x in _concept().splitlines() if "Pasal 120(6)" in x)
+    assert "cannot ask" in line  # a mutant "can ask" must fail here
+    for who in ("spouse", "parent", "child", "sibling"):
+        assert who in line
+
+
+def test_the_former_dual_citizenship_child_must_be_in_indonesia():
+    # Permenkumham 11/2024 Pasal 120(2)(a): "...sampai dengan umur 21 tahun di Wilayah Indonesia";
+    # official page line 276. All three direct cases are in Indonesia.
+    line = next(x for x in _concept().splitlines() if x.startswith("A KITAP can be given directly"))
+    assert "made no choice by 21 in Indonesia" in line
+    assert "born in Indonesia" in line and "lost citizenship in Indonesia" in line
+
+
+def test_who_joins_a_kitap_holder_attaches_the_relatives_kitap():
+    # Official page line 148 and Permenkumham 22/2023 Pasal 175(f); for the minor child of a
+    # foreigner the page (line 170) names a parent with KITAP.
+    text = _concept()
+    assert "Who joins a KITAP holder attaches the relative's KITAP (Pasal 175(f))" in text
+    assert "for the minor child of a foreigner the page names a parent with KITAP" in text

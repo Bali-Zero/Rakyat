@@ -58,6 +58,18 @@ def test_a_second_pass_keeps_the_footer_and_changes_nothing(src):
 # ---- the payload-only fixer against a fake Qdrant ----------------------------------
 
 CODES = (
+    "E31A",
+    "E31B",
+    "E31C",
+    "E31D",
+    "E31E",
+    "E31F",
+    "E31G",
+    "E31H",
+    "E31J",
+    "E32A",
+    "E32B",
+    "E32C",
     "E33",
     "E33A",
     "E33B",
@@ -568,6 +580,23 @@ def test_a_plan_without_the_concept_point_refuses(fx, src):
 # ---- the whole list of clauses the enrich script dropped, outside the stay block ------------
 
 OLD_CLAUSES = (
+    ("E31A", "eligible after 3 consecutive years on this KITAS"),
+    ("E31A", "KITAP requires 3y KITAS + marriage min 2 years registered"),
+    ("E31B", "eligible after 3 consecutive years on this KITAS"),
+    ("E31C", "eligible after 3 consecutive years on this KITAS"),
+    ("E31D", "eligible after 3 consecutive years on this KITAS"),
+    ("E31E", "eligible after 3 consecutive years on this KITAS"),
+    ("E31F", "eligible after 3 consecutive years on this KITAS"),
+    ("E31G", "eligible after 3 consecutive years on this KITAS"),
+    ("E31H", "eligible after 3 consecutive years on this KITAS"),
+    ("E31J", "eligible after 3 consecutive years on this KITAS"),
+    ("E32A", "eligible after 3 consecutive years on this KITAS"),
+    ("E32B", "eligible after 3 consecutive years on this KITAS"),
+    ("E32C", "eligible after 3 consecutive years on this KITAS"),
+    ("E32D", "eligible after 3 consecutive years on this KITAS"),
+    ("E33G", "no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173"),
+    ("E33G", "Pasal 173 as amended by Permenkumham 11/2024 (no direct ITAP)"),
+    ("E33G", "No direct KITAP: remote worker is not listed in Pasal 173"),
     ("E33F", "1 year renewable up to 5 years cumulative"),
     ("E33F", "up to 5 years total"),
     ("E33F", "Permenkumham 11/2024 Pasal 33"),
@@ -667,10 +696,11 @@ def test_a_claim_that_is_in_the_read_back_after_the_write_fails_the_verify(fx, c
 
     def handler(request):
         resp = real(request)
+        e29 = next(p for p in fake.points if p["payload"]["metadata"]["code"] == "E29")
         if request.url.path.endswith("/payload") and json.loads(request.content)["points"] == [
-            fake.points[7]["id"]
+            e29["id"]
         ]:
-            fake.points[7]["payload"]["text"] += (
+            e29["payload"]["text"] += (
                 "\n- NOT eligible for KITAP\n"  # a stale copy comes back
             )
         return resp
@@ -975,3 +1005,76 @@ def test_a_point_written_by_the_2524_version_is_upgraded_in_the_four_stamps_and_
     for code in ("E30A", "E30B"):
         assert "as chosen" not in found[code]["payload"]["text"]
         assert "official sheet" not in found[code]["payload"]["text"]
+
+
+# ---- the family rows: the 3-year wait is dropped from the live payloads -------------------------
+
+FAMILY_CODES = (
+    "E31A",
+    "E31B",
+    "E31C",
+    "E31D",
+    "E31E",
+    "E31F",
+    "E31G",
+    "E31H",
+    "E31J",
+    "E32A",
+    "E32B",
+    "E32C",
+    "E32D",
+)
+
+
+def _old_family_point(code, n):
+    point = _old_point(code, n)
+    point["payload"]["metadata"]["kitap_years_required"] = 3
+    return point
+
+
+def _family_found(src):
+    found = _found(FakeQdrant())
+    for i, code in enumerate(FAMILY_CODES):
+        found[code] = {
+            "id": f"00000000-0000-0000-0000-{100 + i:012d}",
+            "payload": _old_family_point(code, 100 + i)["payload"],
+        }
+    return found
+
+
+def test_the_thirteen_family_cards_plan_the_new_kitap_line_and_drop_the_three_years(fx, src):
+    changes = fx.plan_changes(src, _family_found(src))
+    by = {c.label: c for c in changes}
+    assert set(by) >= set(FAMILY_CODES)
+    for code in FAMILY_CODES:
+        change = by[code]
+        line = next(x for x in change.payload["text"].splitlines() if "KITAP conversion" in x)
+        assert "3 consecutive years" not in change.payload["text"], code
+        assert "eligible after" not in line, code
+        assert change.payload["metadata"]["kitap_eligible"] is True, code
+        assert "kitap_years_required" not in change.payload["metadata"], code
+        assert change.before["metadata"]["kitap_years_required"] == 3, code
+    e31a = next(x for x in by["E31A"].payload["text"].splitlines() if "KITAP conversion" in x)
+    assert "the marriage to the Indonesian must be at least 2 years old (Pasal 179(3))" in e31a
+    for code in ("E31B", "E31E", "E31H", "E31J"):
+        line = next(x for x in by[code].payload["text"].splitlines() if "KITAP conversion" in x)
+        assert "Pasal 120(6)" in line, code
+    for code in ("E31A", "E31C", "E31D", "E31F", "E31G", "E32A", "E32B", "E32C", "E32D"):
+        line = next(x for x in by[code].payload["text"].splitlines() if "KITAP conversion" in x)
+        assert "Pasal 120(6)" not in line, code
+
+
+def test_a_second_plan_on_the_new_family_payloads_plans_nothing(fx, src):
+    found = _family_found(src)
+    for c in fx.plan_changes(src, found):
+        target = found[c.label] if c.label in found else found[CONCEPT_CODE]
+        target["payload"] = {**target["payload"], **c.payload}
+    assert fx.plan_changes(src, found) == []
+
+
+@pytest.mark.parametrize("code", FAMILY_CODES)
+def test_an_old_three_year_wait_surviving_outside_the_block_refuses(fx, src, code):
+    found = _family_found(src)
+    found[code]["payload"]["text"] += "\n- eligible after 3 consecutive years on this KITAS\n"
+    with pytest.raises(fx.RefusedError, match=rf"{code}.*old claim.*survives"):
+        fx.plan_changes(src, found)

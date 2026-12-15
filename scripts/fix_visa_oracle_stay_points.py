@@ -2,7 +2,9 @@
 """Payload-only cure of the stay-rule points in the Qdrant ``visa_oracle`` collection.
 
 Why: the rows E33, E33A, E33B, E33C, E33E, E33F, E33G, E29, E30A, E30B, E35, E32D, D12 and C22 of
-``scripts/enrich_visa_oracle_stay_rules.py`` (and the KITAP-conversion concept note) were corrected to follow the official Imigrasi pages, but the corrected values only reach clients
+``scripts/enrich_visa_oracle_stay_rules.py`` (and the KITAP-conversion concept note) were corrected to follow
+the official Imigrasi pages, and the family and repatriation rows (E31A to E31H, E31J, E32A to E32D) to follow
+Permenkumham 22/2023 Pasal 179 (no 3-year wait for a KITAP). The corrected values only reach clients
 through the points the v1 Visa Oracle reads. Every new value is derived from THAT module (RULES via
 ``replace_stay_block`` and ``build_metadata``), so source and fixer cannot diverge.
 
@@ -64,6 +66,18 @@ import httpx
 
 COLLECTION = "visa_oracle"
 CODES = (
+    "E31A",
+    "E31B",
+    "E31C",
+    "E31D",
+    "E31E",
+    "E31F",
+    "E31G",
+    "E31H",
+    "E31J",
+    "E32A",
+    "E32B",
+    "E32C",
     "E33",
     "E33A",
     "E33B",
@@ -120,6 +134,7 @@ def _expect_code(point_id: str, payload: Any, code: str) -> None:
 
 _NO_PERMANENT = r"cannot lead to permanent residence"
 _NOT_ELIGIBLE = r"NOT eligible for KITAP"
+_THREE_YEAR_WAIT = r"eligible after 3 consecutive years"
 # Old claims that must not survive OUTSIDE the stay block this fixer replaces: writing would leave them served.
 OLD_CAPS = {
     **dict.fromkeys(("E33", "E33A", "E33B", "E33C", "E33E", "E32D"), "Max total stay (cumulative)**: 1825 days"),
@@ -131,6 +146,30 @@ OLD_CAPS = {
 # Every clause the enrich script dropped, per code, as a regex in its shortest unmistakable form. Matching is
 # case-insensitive on the text with whitespace collapsed, so a wrapped line does not hide a claim.
 OLD_CLAIMS = {
+    # The 3-year wait of the old cards: Pasal 179(2) lets family and repatriation ask at once.
+    **dict.fromkeys(
+        (
+            "E31A",
+            "E31B",
+            "E31C",
+            "E31D",
+            "E31E",
+            "E31F",
+            "E31G",
+            "E31H",
+            "E31J",
+            "E32A",
+            "E32B",
+            "E32C",
+            "E32D",
+        ),
+        (_THREE_YEAR_WAIT,),
+    ),
+    "E31A": (
+        _THREE_YEAR_WAIT,
+        r"KITAP requires 3y",
+        r"3y KITAS",
+    ),
     "E33F": (
         r"1 year renewable up to 5 years cumulative",
         r"up to 5 years total",
@@ -156,7 +195,14 @@ OLD_CLAIMS = {
         r"until graduation",
     ),
     "E30B": (_NOT_ELIGIBLE, _NO_PERMANENT, r"1, 2, or 4 years", r"until graduation"),
-    "E33G": (_NO_PERMANENT,),
+    "E33G": (
+        _NO_PERMANENT,
+        # The old line's wording: Pasal 173 lists no remote worker, but no source denies a conversion in words.
+        r"no direct conversion: this activity is not in the list",
+        # The same denial in the legal basis and in the notes of the old card.
+        r"no direct ITAP",
+        r"no direct KITAP",
+    ),
     "E35": (
         _NOT_ELIGIBLE,
         _NO_PERMANENT,
@@ -186,7 +232,7 @@ def surviving_claims(code: str, text: str) -> list[str]:
 
 
 # sha256 of the old concept texts a live point may still hold. One is known: the note PROD serves today
-# (the note of Rakyat main before its first correction; the corrected one was never written to PROD).
+# (the note of Rakyat main before its first correction; the corrected ones were never written to PROD).
 OLD_CONCEPT_SHA256 = (
     "aa4bc1600b68153e9367907f744d342787558daa0859ea47323b0f024a822ded",  # pragma: allowlist secret (digest of a public text)
 )
