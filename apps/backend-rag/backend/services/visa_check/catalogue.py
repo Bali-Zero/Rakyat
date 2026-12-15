@@ -102,7 +102,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
     C22A_OFFICIAL = (
         "imigrasi.go.id/wna/daftar-visa-indonesia/C22A, retrieved 2026-10-17 "
         "(law/C/C22A.json, VERIFIED_FROM_SOURCE); activity basis Permenkumham 22/2023 Pasal 13 ayat (1) "
-        "huruf z (law/C/C22.json); the sheet names no article for the stay and extension lengths"
+        "huruf z (law/C/C22.json, which marks the code-to-activity link TO_VERIFY); the sheet names no article for the stay and extension lengths"
     )
 
     return {

@@ -19,7 +19,8 @@ from backend.services.visa_check.catalogue import (
     VISA_META,
     VisaType,
 )
-from backend.services.visa_check.match_tree import BudgetBand, Purpose, recommend_visa
+from backend.services.visa_check.match_tree import BudgetBand, Purpose, _steps_for, recommend_visa
+from backend.services.visa_check.pricing_bridge import _SEARCH_HINTS
 
 SHEET = Path(__file__).resolve().parents[3] / "services/visa_engine/families/law/C/C22A.json"
 MAX_TOTAL_DAYS = 12 * 30  # the sheet caps the whole stay at 12 months; a month counts 30 days here
@@ -101,3 +102,19 @@ def test_signed_head_pack_does_not_contradict_the_catalogue_on_c22a() -> None:
         f"{path.name} now mentions C22A: compare its stay (180), extension (180) and "
         "12-month total with VISA_META[C22A] and replace this tripwire"
     )
+
+
+def test_c22a_checklist_is_the_internship_one_not_the_school_one() -> None:
+    steps = " | ".join(_steps_for(VisaType.C22A, Purpose.STUDENT)).lower()
+    assert "internship agreement" in steps
+    assert "evisa.imigrasi.go.id" in steps
+    assert "6 months" in steps and "3 months" in steps
+    assert "acceptance letter" not in steps and "educational institution" not in steps
+    # E30A keeps the school list.
+    assert "acceptance letter" in " ".join(_steps_for(VisaType.E30A, Purpose.STUDENT)).lower()
+
+
+def test_c22a_price_row_is_the_180_day_one_the_catalogue_presents() -> None:
+    first_hint = _SEARCH_HINTS[VisaType.C22A][0]
+    assert "(180 Days)" in first_hint and "(60 Days)" not in " ".join(_SEARCH_HINTS[VisaType.C22A])
+    assert VISA_META[VisaType.C22A].duration_days == 180

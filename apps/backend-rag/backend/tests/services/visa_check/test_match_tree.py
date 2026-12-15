@@ -220,13 +220,39 @@ class TestSimpleBranches:
         assert VisaType.E33E in visas
 
     def test_student_is_E30A(self):
-        assert _call(purpose=Purpose.STUDENT, duration_months=12).recommended_visa is VisaType.E30A
+        assert _call(purpose=Purpose.STUDENT, duration_months=24).recommended_visa is VisaType.E30A
 
     def test_student_six_month_plan_sees_the_academic_internship_visa_first(self):
         # C22A is 180 + one 180-day extension (official sheet), so a 6-month plan fits it and the
         # rubric's overkill penalty hits E30A (730 days > 4 x 6 months); both stay in the ranking.
         r = _call(purpose=Purpose.STUDENT, duration_months=6)
         assert [rv.visa for rv in r.ranking] == [VisaType.C22A, VisaType.E30A]
+
+    @pytest.mark.parametrize(
+        ("months", "first"),
+        [
+            (1, VisaType.C22A),
+            (2, VisaType.C22A),
+            (6, VisaType.C22A),
+            (12, VisaType.C22A),  # the sheet's own limit: 12 months in all
+            (13, VisaType.E30A),
+            (24, VisaType.E30A),
+        ],
+    )
+    def test_student_c22a_first_up_to_its_twelve_month_limit_then_e30a(self, months, first):
+        r = _call(purpose=Purpose.STUDENT, duration_months=months)
+        assert r.ranking[0].visa is first
+        assert {rv.visa for rv in r.ranking} == {VisaType.C22A, VisaType.E30A}
+
+    def test_two_month_tourist_with_a_voa_passport_keeps_b1_c1_c2(self):
+        # A longer-maximum-stay tie-break once pushed B1 out (C1, C2, C6); pin main's order.
+        r = recommend_visa(
+            nationality="DEU",
+            purpose=Purpose.LONG_TOURISM,
+            duration_months=2,
+            budget_band=BudgetBand.MID_50_500M,
+        )
+        assert [rv.visa for rv in r.ranking] == [VisaType.B1, VisaType.C1, VisaType.C2]
 
 
 class TestLongStayCoverage:
@@ -249,7 +275,7 @@ class TestLongStayCoverage:
         work = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=12)
         assert work.ranking[0].visa is VisaType.E23
         student = _call(purpose=Purpose.STUDENT, duration_months=12)
-        assert student.ranking[0].visa is VisaType.E30A
+        assert student.ranking[0].visa is VisaType.C22A  # fits the sheet's 12-month limit
 
     def test_tied_scores_order_by_covered_days_then_code(self):
         r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=36)
@@ -380,7 +406,8 @@ class TestPreArrivalStepsBelongToTheRecommendedVisa:
             Purpose.FAMILY,
             Purpose.STUDENT,
         ):
-            r = _call(purpose=purpose, duration_months=12)
+            # A 12-month student plan is C22A's, which has its own list; 24 months is E30A's.
+            r = _call(purpose=purpose, duration_months=24 if purpose is Purpose.STUDENT else 12)
             if r.recommended_visa is not None:
                 assert r.pre_arrival_steps == match_tree._STEPS_BY_PURPOSE.get(purpose, []), (
                     f"{purpose} steps changed"
