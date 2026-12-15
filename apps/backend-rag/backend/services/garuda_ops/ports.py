@@ -122,6 +122,17 @@ class OrderSnapshot:
     # default so every existing fake and caller keeps working unchanged; a
     # writer that receives None must refuse rather than substitute a placeholder.
     customer_full_name: str | None = None
+    # The eligibility check the order was paid from (`garuda_orders.
+    # result_id_ref`, a soft cross-lane reference — no FK, migration 284).
+    # The CRM writer needs it to decide whether a client-visible timeline
+    # milestone is justified when the client ALREADY existed: only a
+    # `garuda_account_sessions` row bound to THIS check proves the payer
+    # controlled the mailbox they typed (a session row is minted solely by
+    # consuming a magic link — magic_link_store.py::exchange). Optional with
+    # a default so every existing fake keeps working; a writer that receives
+    # None must fail CLOSED (no milestone on an existing client), never treat
+    # absence as proof.
+    result_id_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
