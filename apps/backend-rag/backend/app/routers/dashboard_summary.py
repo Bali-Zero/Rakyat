@@ -145,12 +145,13 @@ def _is_admin(current_user: dict) -> bool:
 
 
 def _may_read_company_finance(current_user: dict[str, Any]) -> bool:
-    """Return True when `is_crm_admin` or `can_view_all_practices` allows the user.
+    """Return True when `is_crm_admin` allows the user.
 
     The accounting seat reaches `is_crm_admin` through the CRM extra-admin
-    environment list (`CRM_EXTRA_ADMIN_EMAILS_JSON`).
+    environment list (`CRM_EXTRA_ADMIN_EMAILS_JSON`). Seeing every practice
+    (`can_view_all_practices`) does not open the company's money figures.
     """
-    return is_crm_admin(current_user) or can_view_all_practices(current_user)
+    return is_crm_admin(current_user)
 
 
 async def _get_email_stats(db_pool: asyncpg.Pool, user_id: str) -> dict:
@@ -764,8 +765,11 @@ async def get_role_metrics(
                 "agenti_count": int(agenti_count),
             }
         elif role == "team":
+            may_read_colleagues = may_read_finance or can_view_all_practices(_current_user)
             assignee = (
-                user_id if may_read_finance else (_current_user.get("email") or "").strip().lower()
+                user_id
+                if may_read_colleagues
+                else (_current_user.get("email") or "").strip().lower()
             )
             async with db_pool.acquire() as conn:
                 user_practices = (
