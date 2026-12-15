@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.0",
+  "name": "balizero-open-data",
+  "display_name": "Bali Zero — Indonesian KBLI 2025 & Visa Open Data",
+  "description": "Public read-only regulatory and pricing open data for Indonesia (KBLI 2025 foreign ownership, Bali PMA closures, PP 28/2025 risk tiers, and Bali Zero IDR service pricing). No authentication required.",
+  "provider": "PT BAYU BALI NOL (trading as Bali Zero)",
+  "heritage": "CV BAYU SANTERO (founded 2006)",
+  "website": "https://balizero.com",
+  "contact_email": "zantara@balizero.com",
+  "license": "CC-BY-4.0",
+  "auth": {
+    "type": "none"
+  },
+  "capabilities": {
+    "read_only": true,
+    "authentication_required": false
+  },
+  "resources": [
+    {
+      "id": "llms-txt",
+      "name": "Official AI & LLM Reference",
+      "url": "https://balizero.com/llms.txt",
+      "path": "/llms.txt",
+      "media_type": "text/plain"
+    },
+    {
+      "id": "llms-kbli-txt",
+      "name": "KBLI 2025 Master Corpus",
+      "url": "https://balizero.com/llms-kbli.txt",
+      "path": "/llms-kbli.txt",
+      "media_type": "text/plain"
+    },
+    {
+      "id": "kbli-2025-json",
+      "name": "KBLI 2025 Open Data (JSON)",
+      "url": "https://balizero.com/open-data/kbli-2025.json",
+      "path": "/open-data/kbli-2025.json",
+      "media_type": "application/json",
+      "query_params": ["code", "q", "bali_restricted", "limit"]
+    },
+    {
+      "id": "kbli-2025-csv",
+      "name": "KBLI 2025 Open Data (CSV)",
+      "url": "https://balizero.com/open-data/kbli-2025.csv",
+      "path": "/open-data/kbli-2025.csv",
+      "media_type": "text/csv",
+      "query_params": ["bali_restricted"]
+    },
+    {
+      "id": "pricing-json",
+      "name": "Bali Zero Official Service Pricing (IDR)",
+      "url": "https://balizero.com/open-data/pricing.json",
+      "path": "/open-data/pricing.json",
+      "media_type": "application/json"
+    }
+  ]
+}

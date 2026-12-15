@@ -17,6 +17,7 @@ the column's maximum, and its own test pins that.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -78,8 +79,12 @@ class _Store:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
+        # Like the real store: a factory is evaluated for a new key before anything
+        # is stored, so whatever it raises leaves nothing behind.
+        if callable(outcome):
+            outcome = outcome()
         self.stored.append(canonical_request)
         return StoredCheck(
             result_id="r" * 22,
