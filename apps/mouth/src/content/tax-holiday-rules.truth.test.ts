@@ -550,3 +550,58 @@ describe("a passing mention of the tax holiday says that it is closed", () => {
     expect(mentions.filter((line) => !closedOnTheLine.test(line))).toEqual([]);
   });
 });
+
+const offeredInAList =
+  /planning to apply for (?:BKPM incentives|investment incentives)[^.]{0,60}tax holidays|berencana mengajukan insentif investasi[^.]{0,30}tax holiday|intendono richiedere incentivi agli investimenti[^.]{0,30}esenzioni fiscali|demander des incitations à l[’']investissement[^.]{0,30}exonérations fiscales|подать заявку на инвестиционные стимулы[^.]{0,30}налоговые каникулы|(?:may apply|mungkin berlaku|ulteriori incentivi fiscali) \(tax holidays?|\|\s*(?:Tax holiday up to|Congedo fiscale fino a) 20|(?:tetap berlaku|restano) (?:secara formal|formalmente in vigore), (?:tetapi|ma) |\b(?:can|dapat|possono) (?:reduce|menurunkan|ridurre) [^.]{0,60}(?:near zero|mendekati nol|quasi a zero)|(?:focuses on|Insentif pajak seperti|Sector-specific incentives\*\*:|Insentif khusus sektor\*\*:|Incentivi settoriali\*\*:) \*?(?:tax holidays?|esenzioni fiscali)/iu;
+
+const listMentions = [
+  ...withLocales(
+    "business_regulations/indonesia-ties-investment-incentives-to-mandatory-msme-partnerships",
+    ["", "id", "it", "fr", "ru"],
+  ),
+  ...withLocales("tax/corporate-income-tax", ["", "id", "it"]),
+  ...withLocales("tax/tax-loss-carryforward-indonesia", ["", "id", "it"]),
+  ...withLocales(
+    "tax-legal/indonesias-15-global-minimum-tax-the-end-of-the-tax-holiday-era",
+    ["", "id", "it"],
+  ),
+  ...withLocales(
+    "tax-legal/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
+    ["id", "it"],
+  ),
+  ...withLocales("tax/tax-amnesty-indonesia-history", ["", "id", "it"]),
+  ...withLocales(
+    "immigration/leasehold-or-freehold-in-bali-what-foreign-buyers-must-know-in-2026",
+    ["id"],
+  ),
+];
+
+describe("other articles do not list the tax holiday among open incentives", () => {
+  it.each(listMentions)("$relativePath", ({ relativePath }) => {
+    const raw = fs.readFileSync(path.join(articlesRoot, relativePath), "utf8");
+    expect(raw).not.toMatch(offeredInAList);
+  });
+
+  it.each([
+    "Clients planning to apply for investment incentives — particularly tax holidays or import duty exemptions",
+    "Investors planning to apply for BKPM incentives \\u2014 including tax holidays, import duty exemptions",
+    "Klien yang berencana mengajukan insentif investasi — terutama tax holiday atau pembebasan bea masuk",
+    "I clienti che intendono richiedere incentivi agli investimenti — in particolare esenzioni fiscali",
+    "Les clients prévoyant de demander des incitations à l’investissement — notamment des exonérations fiscales",
+    "Клиентам, планирующим подать заявку на инвестиционные стимулы — особенно налоговые каникулы",
+    "Additional tax incentives may apply (tax holidays, investment allowances)",
+    "| Pioneer Industry | Tax holiday up to 20 years | Large investments |",
+    "can reduce effective tax rates to near zero for qualifying pioneer industries",
+  ])("catches: %s", (guilty) => {
+    expect(guilty).toMatch(offeredInAList);
+  });
+
+  it.each([
+    "Investors planning to apply for BKPM incentives, including import duty exemptions or investment allowances",
+    "| Pioneer Industry | Tax holiday, closed to new applications since 31 December 2025 | Holidays already granted |",
+    "Companies that receive tax holiday incentives also receive extended loss carryforward periods",
+    "could reduce effective tax rates to near zero for qualifying pioneer industries",
+  ])("spares: %s", (innocent) => {
+    expect(innocent).not.toMatch(offeredInAList);
+  });
+});
