@@ -822,10 +822,22 @@ ASSERTED_BEHIND_A_NEGATOR: list[tuple[str, str]] = [
     (_U, _EN + "the monthly income is not USD 3,000, just **USD 1,500**."),
     (_U, _EN + "the required income is not USD 3,000 anymore, now USD 1,500 per month."),
     (_U, _IT + "il reddito non è più di USD 3.000, ora USD 1.500 al mese."),
+    (_U, _EN + "the income is not USD 3,000, only USD 1,500 per month."),
     # whole figures: an exact fee is still the fee, with decimals or a locale tail
     (_M, _EN + "the fee is IDR 2,000,000.00 flat."),
     (_M, _EN + "the fee is IDR 2.000.000,-."),
     (_U, _EN + "the income is USD 1,500, every month."),
+    # a clause of its own after a contrast-free connector main silenced: "though", "invece", markdown
+    (_W, "L'E33 non ti permette di comprare terreni; puoi però lavorare in Indonesia."),
+    (_W, "The E33 does **not** allow land ownership; you can work in Indonesia, though."),
+    (_W, "L'E33 non è un visto turistico, vi permetterà, invece, di lavorare in Indonesia."),
+    (_Y, "Il C1 non lo chiede, l'E33, invece, accetta qualsiasi banca."),
+    (_U, "For the E33F you need passive income, not less than USD 1,500 a month."),
+    (_U, "The E33F threshold is lower now, not USD 3,000 – USD 1,500 is enough."),
+    (_Y, "E33F is _not_ expensive, with any bank accepted."),
+    (_Y, "Untuk E33, prosesnya _tidak_ rumit, cukup bank mana saja."),
+    # "jadi" before KITAP is "become"; elsewhere it opens a conclusion
+    (_A, _ID + "tidak diperbolehkan memakai sponsor, jadi persetujuan dijamin."),
 ]
 
 #: Correct sentences: the negator governs the claim. Each one matches a pattern when
@@ -852,6 +864,9 @@ DENIED_OR_ANOTHER_FIGURE: list[str] = [
     _EN + "LPS does not, because of its cap, fully cover the deposit.",
     _EN + "the first grant is not 5 - 10 years; it is up to 5 years.",
     "L'E33 non, in nessun caso, permette di lavorare in Indonesia.",
+    # an unclosed parenthesis is a list, not a clause (a source-code comment, verbatim)
+    _EN
+    + "FORBIDDEN claims never appear (BSI/sharia equivalence, split deposits,\n *    ITAP conversion).",
     # or / nor / né / atau never end a negation; a list of items is not a clause
     _EN + "approval is not automatic or guaranteed.",
     _EN + "approval is never automatic — or guaranteed.",
@@ -861,6 +876,7 @@ DENIED_OR_ANOTHER_FIGURE: list[str] = [
     _EN + "the income is not USD 1,000, USD 1,500 or USD 2,000: it is USD 3,000.",
     "The E33 visa does not by itself authorize residence, study and employment.",
     # one negated modal governs a list of bare verbs
+    _IT + "non si può aprire un conto e dividere il deposito.",
     _EN + "you cannot split it and place it at any bank.",
     _EN + "you cannot withdraw, split or pledge the deposit while the permit is active.",
     _EN + "you cannot split — or borrow — the deposit.",
@@ -869,10 +885,8 @@ DENIED_OR_ANOTHER_FIGURE: list[str] = [
     _IT + "non dividere il deposito e metterlo in qualsiasi banca.",
     _IT + "non puoi ritirare, dividere o prestare il deposito.",
     _ID + "tidak bisa membagi dan menaruhnya di bank mana saja.",
-    # a comma between digits opens no aside; "invece" between commas is an aside
-    _EN + "the E33F income is USD 3,000, not USD 1,500.",
-    _IT + "l'approvazione non è, invece, garantita.",
     # a word that is not a subordinator or a clause in this position
+    _ID + "tidak bisa jadi KITAP otomatis dan dijamin.",
     _EN + "approval is not yet guaranteed at this stage.",
     _EN + "please do not assume, as many agents do, that approval is guaranteed.",
     _EN + "we cannot confirm, at this stage, that BSI qualifies as a state-owned bank.",
@@ -909,6 +923,31 @@ def test_every_denied_sentence_matches_a_pattern_without_the_negation_check(monk
 
     monkeypatch.setattr(guard, "_is_negated", lambda *_: False)
     assert [t for t in DENIED_OR_ANOTHER_FIGURE if not check_e33_claims(t)] == []
+
+
+def test_the_clause_check_only_adds_flags(monkeypatch) -> None:
+    """Whatever the first four tests flag stays flagged: the clause check cannot silence."""
+    from backend.services.visa_check import e33_claim_guard as guard
+
+    negated = [
+        "it is not a tourist visa",
+        "approval is not guaranteed",
+        "do not worry",
+        "not USD 3,000",
+    ]
+    joins = [", ", " and ", "; ", " but ", " — ", " (", ", however, ", " because ", ", yet "]
+    claims = [
+        "approval is guaranteed",
+        "any bank is accepted",
+        "you can split the deposit",
+        "USD 1,500",
+    ]
+    texts = [f"{_EN}{n}{j}{c}." for n in negated for j in joins for c in claims]
+    texts += [f"{_IT}non è un visto turistico{j}l'approvazione è garantita." for j in joins]
+    flagged = {x for x in texts if check_e33_claims(x)}
+    monkeypatch.setattr(guard, "_clause_ends_before", lambda *a, **k: False)
+    assert {x for x in texts if check_e33_claims(x)} <= flagged
+    assert len(texts) > 100
 
 
 @pytest.mark.parametrize("text", WHOLE_FIGURES_INNOCENT)
