@@ -2500,15 +2500,15 @@ async def get_clients_stats(
             )
 
             # Passport health counts
+            # Passport predicate stays in the FILTERs so silent_30d counts clients with no passport.
             passport_health_row = await conn.fetchrow(
                 f"""
                 SELECT
-                    COUNT(*) FILTER (WHERE passport_expiry < CURRENT_DATE) as expired,
-                    COUNT(*) FILTER (WHERE passport_expiry >= CURRENT_DATE AND passport_expiry <= CURRENT_DATE + INTERVAL '90 days') as expiring_soon,
+                    COUNT(*) FILTER (WHERE passport_expiry IS NOT NULL AND passport_expiry < CURRENT_DATE) as expired,
+                    COUNT(*) FILTER (WHERE passport_expiry IS NOT NULL AND passport_expiry >= CURRENT_DATE AND passport_expiry <= CURRENT_DATE + INTERVAL '90 days') as expiring_soon,
                     COUNT(*) FILTER (WHERE last_interaction_date < NOW() - INTERVAL '30 days' OR last_interaction_date IS NULL) as silent_30d
                 FROM clients
-                WHERE deleted_at IS NULL AND status != 'inactive'
-                    AND passport_expiry IS NOT NULL{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
+                WHERE deleted_at IS NULL AND status != 'inactive'{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
                 """,
                 *([peers] if scoped else []),
             )
