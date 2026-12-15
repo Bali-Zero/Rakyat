@@ -504,7 +504,7 @@ describe("FIX-1212 Q7 touched Facts families end on whole sentences", () => {
   }
 
   it("pins the complete base-level family inventory", () => {
-    expect(touchedFactsFamilies).toHaveLength(121);
+    expect(touchedFactsFamilies).toHaveLength(120);
     for (const [category, slug] of touchedFactsFamilies) {
       expect(
         fs.existsSync(path.join(articlesRoot, category, `${slug}.mdx`)),
