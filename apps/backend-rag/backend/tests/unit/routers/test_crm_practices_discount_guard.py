@@ -111,21 +111,26 @@ def test_create_refuses_a_discount_equal_to_the_price(mock_db_pool, mock_db_conn
 
 def test_patch_refuses_a_price_lowered_below_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 1000000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    # Q22: from "sending invoice" onward prices move only under the accounting seat
+    # (is_crm_admin); the sanity checks below run under that seat.
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_accepts_a_price_above_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 2000000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 200, response.text
     assert _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_refuses_a_discount_on_a_practice_without_a_price(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"discount_amount": 100000}, quoted_price=None)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Fill Quoted Price before adding a discount"
     assert not _ran(mock_db_conn, "UPDATE practices")
@@ -135,7 +140,8 @@ def test_patch_can_zero_a_discount_on_a_practice_without_a_price(mock_db_pool, m
     body = _patch_row(
         mock_db_conn, {"discount_amount": 0}, quoted_price=None, discount_amount=DISCOUNT
     )
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 200, response.text
 
 
@@ -145,14 +151,16 @@ def test_patch_refuses_a_discount_equal_to_the_price(mock_db_pool, mock_db_conn)
         {"quoted_price": 1470000, "discount_amount": 1470000},
         quoted_price=None,
     )
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_refuses_a_price_lowered_onto_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 1470000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
