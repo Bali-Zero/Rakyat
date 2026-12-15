@@ -1,5 +1,6 @@
 """Exercise the hosted summary and the proposed editorial scope without contacting GitHub."""
 
+import configparser
 import json
 import os
 import re
@@ -159,6 +160,31 @@ def test_only_one_required_secrets_name_and_one_core_run():
         assert "detect-secrets scan" in str(job["steps"])
 
 
+REMOVE = "Remove the editorial files from the backend shard"
+# Everything that decides which backend tests a shard runs, besides --deselect. The list
+# is closed: a new option, array value, variable or pytest.ini line fails here until it
+# is added on purpose, because it could leave out a test that no other job runs.
+SHARD_PYTEST = """"${CHUNK[@]}" -n auto --dist loadfile -ra --no-header --durations=50
+    --ignore=backend/tests/e2e "${COV_ARGS[@]}"
+    "--junit-xml=$RUNNER_TEMP/shard-receipts/test-results-unit-${SHARD_INDEX}.xml"
+    --tb=short -x 2>&1 | tee pytest-output.log || PYTEST_RC=$?"""
+SHARD_ARRAYS = {
+    "COV_ARGS=()",
+    "COV_ARGS=(--cov=backend --cov-branch --cov-report=)",
+    "CHUNK=()",
+    '[ -n "$test_module" ] && CHUNK+=("$test_module")',
+}
+PYTEST_INI = """--strict-markers --strict-config --import-mode=importlib -q -ra --no-header
+    --tb=short --color=yes --continue-on-collection-errors -W ignore::UserWarning
+    -W ignore::DeprecationWarning --durations=10 -p no:xonsh"""
+COLLECTED = {
+    "norecursedirs": "_obsolete obsolete node_modules __pycache__ .git",
+    "python_files": "test_*.py *_test.py",
+    "python_classes": "Test*",
+    "python_functions": "test_*",
+}
+
+
 def step(job, name):
     found = [s for s in job["steps"] if s.get("name") == name]
     assert len(found) == 1, name
@@ -167,49 +193,36 @@ def step(job, name):
 
 def commands(run):
     """The lines of a script, with the continued ones joined (shlex keeps the newline)."""
-    return run.replace("\\\n", " ").splitlines()
+    return [line.strip() for line in run.replace("\\\n", " ").splitlines()]
 
 
 def pytest_args(run):
-    """The arguments of the one pytest command of a step, as the shell reads them."""
+    """(nodes left out, other arguments) of the one pytest command of a step."""
     lines = [
-        line
-        for line in commands(run)
-        if re.match(r"\s*([A-Z]+=\S+ +)*(python -m +)?pytest ", line)
+        c for c in commands(run) if re.match(r"(\S+=\S* +|python -m +)*pytest ", c)
     ]
     assert len(lines) == 1
-    args = shlex.split(lines[0])
-    return args[args.index("pytest") + 1 :]
-
-
-def left_out(args):
-    """Every node a pytest command leaves out; a selector not known here fails."""
-    nodes = []
-    for i, arg in enumerate(args):
-        flag, _, value = arg.partition("=")
+    words = shlex.split(lines[0])
+    rest, nodes, other = iter(words[words.index("pytest") + 1 :]), [], []
+    for word in rest:
+        flag, equals, value = word.partition("=")
         if flag == "--deselect":
-            nodes.append(value or args[i + 1])
-        elif flag.startswith("--ignore"):
-            assert arg == "--ignore=backend/tests/e2e"
+            nodes.append(value if equals else next(rest))
         else:
-            assert not re.match(r"-[km]|--(desel|ign|last|lf|ff|sw|step)", arg), arg
-    return nodes
+            other.append(word)
+    return nodes, other
 
 
 def test_backend_shards_run_without_the_editorial_files():
     tests = yaml.safe_load((WORKFLOWS / "tests.yml").read_text())
-    jobs = tests["jobs"]
-    shard, scanners = jobs["backend-shard"], jobs["repo-scanners"]
-    name = "Remove the editorial files from the backend shard"
-    assert [s.get("name") for s in shard["steps"]][:2] == ["Checkout code", name]
-    assert name not in [s.get("name") for s in scanners["steps"]]
+    shard = tests["jobs"]["backend-shard"]
+    assert [s.get("name") for s in shard["steps"]][:2] == ["Checkout code", REMOVE]
     # The paths start at the repository root: nothing may move the directory.
-    assert set(step(shard, name)) == {"name", "run"}
+    assert set(step(shard, REMOVE)) == {"name", "run"}
     assert "defaults" not in tests and "defaults" not in shard
-    (line,) = commands(step(shard, name)["run"])
-    command = shlex.split(line)
-    assert command[:3] == ["rm", "-r", "--"]
-    removed = command[3:]
+    (line,) = commands(step(shard, REMOVE)["run"])
+    assert line.split()[:3] == ["rm", "-r", "--"]
+    removed = shlex.split(line)[3:]
     for path in (
         ARTICLE,
         COVER,
@@ -221,11 +234,37 @@ def test_backend_shards_run_without_the_editorial_files():
     ):
         assert any(path == r or path.startswith(r + "/") for r in removed), path
     assert all((ROOT / r).exists() for r in removed)
-    # What the shards leave out for lack of articles runs on the full tree.
-    missing = left_out(pytest_args(step(shard, "Run unit tests (sharded)")["run"]))
-    scan = pytest_args(step(scanners, "Run the repo-wide scanner tests")["run"])
-    assert missing and set(missing) <= set(scan)
-    assert not left_out(scan)
+    # Nothing brings them back: one checkout, and no git command after it.
+    actions = [s["uses"].split("@")[0] for s in shard["steps"] if "uses" in s]
+    assert actions == [
+        "actions/checkout",
+        "actions/setup-python",
+        "actions/cache",
+        "actions/upload-artifact",
+    ]
+    assert not any(re.search(r"\bgit\b", s.get("run", "")) for s in shard["steps"])
+
+
+def test_the_scanners_run_every_test_the_shards_leave_out():
+    text = (WORKFLOWS / "tests.yml").read_text()
+    jobs = yaml.safe_load(text)["jobs"]
+    run = step(jobs["backend-shard"], "Run unit tests (sharded)")["run"]
+    left_out, other = pytest_args(run)
+    assert other == shlex.split(SHARD_PYTEST)
+    arrays = {c for c in commands(run) if re.search(r"\b(COV_ARGS|CHUNK)\+?=", c)}
+    assert arrays == SHARD_ARRAYS
+    assert "PYTEST_ADDOPTS" not in text and "PYTEST_PLUGINS" not in text
+    ini = configparser.ConfigParser(interpolation=None)
+    ini.read(ROOT / "apps/backend-rag/pytest.ini")
+    assert shlex.split(ini["pytest"]["addopts"]) == shlex.split(PYTEST_INI)
+    assert {key: ini["pytest"][key] for key in COLLECTED} == COLLECTED
+    scanners = jobs["repo-scanners"]
+    assert REMOVE not in [s.get("name") for s in scanners["steps"]]
+    scan = step(scanners, "Run the repo-wide scanner tests")
+    skipped, scanned = pytest_args(scan["run"])
+    assert not skipped and scanned[:3] == ["--noconftest", "-p", "no:cacheprovider"]
+    assert all("::" in node for node in scanned[3:])
+    assert left_out and set(left_out) <= set(scanned)
     assert "repo-scanners" in jobs["test-summary"]["needs"]
 
 
@@ -240,17 +279,8 @@ def test_backend_shards_run_without_the_editorial_files():
     ],
 )
 def test_a_deselected_node_is_read_in_every_spelling(option):
-    run = f"PYTHONPATH=. pytest \\\n  x.py \\\n  {option} \\\n  -ra 2>&1 | tee out"
-    assert left_out(pytest_args(run)) == ["a.py::T"]
-
-
-@pytest.mark.parametrize(
-    "option",
-    ["-k 'not T'", "-knot", "-m fast", "--ignore=b", "--ignore-glob=*", "--lf"],
-)
-def test_any_other_way_to_leave_a_test_out_fails(option):
-    with pytest.raises(AssertionError):
-        left_out(pytest_args(f"pytest x.py {option}"))
+    run = f"PYTHONPATH=. pytest \\\n  x.py \\\n  {option} \\\n  -ra"
+    assert pytest_args(run) == (["a.py::T"], ["x.py", "-ra"])
 
 
 def test_summary_rejects_every_unapproved_skip_and_missing_input():
