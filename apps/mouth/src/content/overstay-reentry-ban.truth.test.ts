@@ -15,6 +15,9 @@ import { describe, expect, it } from "vitest";
 //   foreigner considered capable of disturbing security and public order (art. 102(3)). The old
 //   "6 months renewable" is the 2011 text, and "1-5 years" or fixed tables of years by
 //   offence are not in any text.
+// - State fee to lift a ban: PP 45/2024 annex, VI.E, sets Rp 90,000,000 per application.
+//   PP 30/2026 partially revokes PP 45/2024 only for specified non-immigration services;
+//   the immigration section remains in force.
 // ARTICLES_TEST_DIR lets a run point at a copy of the content (the RED check on the
 // pre-fix files); by default the real articles are scanned.
 const articles =
@@ -28,6 +31,7 @@ const slugs = [
   "immigration/border-runs-indonesia-reality-check-2026",
   "immigration/business-visit-vs-work-visa-indonesia-guide",
   "immigration/e31b-spouse-dependent-kitas-guide",
+  "immigration/foreign-dj-and-dancers-arrested-in-indonesia-for-working-without-proper-permits",
   "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation",
   "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park",
   "immigration/immigration-checks-documents-carry-indonesia",
@@ -35,6 +39,7 @@ const slugs = [
   "immigration/indonesia-cracks-down-on-tourist-visa-workers-bali-in-the-crosshairs",
   "immigration/indonesia-deports-three-chinese-nationals-for-visa-fraud",
   "immigration/indonesia-immigration-blacklist-guide",
+  "immigration/indonesia-tightens-grip-on-influencers-working-on-tourist-visas",
   "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats",
   "immigration/indonesias-dependent-kitas-overhauled-what-spouses-and-families-must-know-in-2025",
   "immigration/indonesias-football-league-tops-se-asia-but-foreign-players-face-strict-visa-rules",
@@ -81,6 +86,27 @@ const banWrong = new RegExp(
   `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-9] ${yearsW}`,
   "iu",
 );
+const permW =
+  /(?:permanent(?:ly|e|es)?|permanen|permanente|постоянн\p{L}*|навсегда|indefinite(?:ly)?|tidak terbatas|indefinit[oa]|indéfinie?|неопредел[её]нн\p{L}*)/iu;
+const permBanE = new RegExp(
+  banEntity + "|divieti|larangan masuk|чёрн\\p{L}* спис|черн\\p{L}* спис",
+  "iu",
+);
+const permSpare =
+  /permanent(?:e|es)?\s+(?:residen|stay)|struct|struttur|struktur|izin tinggal (?:tetap|permanen)|soggiorno permanente|KITAP|resident[ei] permanent|(?:overstay|immigration) record|catatan|registr|запис|102\s*\(3\)/iu;
+const permBan = (line: string) =>
+  line
+    .split(/(?<=[.!?;])\s+|\n/u)
+    .some((s) => permW.test(s) && permBanE.test(s) && !permSpare.test(s));
+const wordRange = new RegExp(
+  "(?:\\bone|\\bsatu|\\buno|\\bune?|одного)\\s+(?:to|hingga|sampai|a|à|до)\\s+(?:five|lima|cinque|cinq|пяти)\\s+" +
+    yearsW,
+  "iu",
+);
+const wordRangeBan = (line: string) =>
+  line
+    .split(/(?<=[.!?;])\s+/u)
+    .some((s) => wordRange.test(s) && permBanE.test(s));
 const sponsorLine = /(?:sponsor|parrain|sponsoriz|mensponsori|спонсир)/iu;
 const banLine = (line: string) =>
   sponsorLine.test(line)
@@ -151,6 +177,61 @@ const read = (slug: string, locale: string) => {
 };
 const lines = (raw: string) => raw.split("\n");
 
+const permanentBanSamples = [
+  [
+    "en",
+    "Deportees are permanently blacklisted.",
+    "A permanent resident may have an immigration record without an entry ban.",
+  ],
+  [
+    "id",
+    "Deportasi disertai larangan masuk permanen.",
+    "Izin tinggal permanen tidak sama dengan larangan masuk.",
+  ],
+  [
+    "it",
+    "L'espulsione comporta un divieto permanente.",
+    "Il soggiorno permanente non è un divieto d'ingresso.",
+  ],
+  [
+    "fr",
+    "L'expulsion entraîne une interdiction indéfinie.",
+    "Le KITAP permanent n'est pas une interdiction d'entrée.",
+  ],
+  [
+    "ru",
+    "Депортация влечёт постоянный запрет на въезд.",
+    "Постоянный KITAP не является запретом на въезд.",
+  ],
+] as const;
+const wordRangeBanSamples = [
+  [
+    "en",
+    "Entry bans of one to five years are common.",
+    "The course lasts one to five years.",
+  ],
+  [
+    "id",
+    "Larangan masuk satu hingga lima tahun sering diterapkan.",
+    "Program berlangsung satu hingga lima tahun.",
+  ],
+  [
+    "it",
+    "Il divieto d'ingresso dura da uno a cinque anni.",
+    "Il corso dura da uno a cinque anni.",
+  ],
+  [
+    "fr",
+    "L'interdiction d'entrée dure d'une à cinq ans.",
+    "Le programme dure d'une à cinq ans.",
+  ],
+  [
+    "ru",
+    "Запрет на въезд действует от одного до пяти лет.",
+    "Программа длится от одного до пяти лет.",
+  ],
+] as const;
+
 describe("a re-entry ban is described by the art. 102 rule, not by fixed years", () => {
   it.each([
     "Deportation carries an automatic re-entry ban of six months to five years.",
@@ -176,11 +257,36 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
     "Appeal timeline: 6-12 months; the ban stays in force meanwhile.",
   ])("spares: %s", (s) => expect(banWrong.test(banLine(s))).toBe(false));
 
+  it.each(permanentBanSamples)(
+    "rejects the %s permanent-ban claim and spares its control",
+    (_locale, guilty, innocent) => {
+      expect(permBan(guilty)).toBe(true);
+      expect(permBan(innocent)).toBe(false);
+    },
+  );
+  it.each(wordRangeBanSamples)(
+    "rejects the %s written range and spares its control",
+    (_locale, guilty, innocent) => {
+      expect(wordRangeBan(guilty)).toBe(true);
+      expect(wordRangeBan(innocent)).toBe(false);
+    },
+  );
+
   it.each(cases)("%s%s carries no fixed ban duration", (slug, locale) => {
     const raw = read(slug, locale);
     if (raw === null) return;
     const hits = lines(raw).filter((l) => banWrong.test(banLine(l)));
     expect(hits).toEqual([]);
+  });
+  it.each(cases)("%s%s carries no permanent ban", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(permBan)).toEqual([]);
+  });
+  it.each(cases)("%s%s carries no written 1-5 year ban", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(wordRangeBan)).toEqual([]);
   });
 });
 
@@ -548,6 +654,16 @@ const oldRemovalCost = new RegExp(
   "iu",
 );
 const stateFee90 = /(?:IDR\s*90(?:[., ]000){2}|90(?:[., ]000){2}\s*IDR)/u;
+const oldTotals =
+  /(?:15\s*[-–]\s*100\+?|15 et 100|total cost|costo totale|total biaya:|coût total|общая стоимость|(?:simple|moderate|complex) case:?\*\*:?\s*IDR)[^\n]{0,40}(?:IDR|million|juta|milioni|millions|миллион)/iu;
+
+const oldTotalSamples = [
+  ["en", "Total cost: IDR 52 million", "Lawyer fee: IDR 20-35 million"],
+  ["id", "Total biaya: IDR 52 juta", "Biaya pengacara: IDR 20-35 juta"],
+  ["it", "Costo totale: IDR 52 milioni", "Onorari: IDR 20-35 milioni"],
+  ["fr", "Coût total : 52 millions IDR", "Honoraires : 20-35 millions IDR"],
+  ["ru", "Общая стоимость: 52 миллиона IDR", "Гонорар: 20-35 миллионов IDR"],
+] as const;
 
 const stateFeeSamples = [
   ["en", "Government fees: IDR 1-3 million"],
@@ -589,6 +705,13 @@ const lawyerFeeSamples = [
 ] as const;
 
 describe("the state fee for lifting a ban follows PP 45/2024 point VI.E", () => {
+  it.each(oldTotalSamples)(
+    "rejects the old %s total and spares its control",
+    (_locale, guilty, innocent) => {
+      expect(oldTotals.test(guilty)).toBe(true);
+      expect(oldTotals.test(innocent)).toBe(false);
+    },
+  );
   it.each(stateFeeSamples)("rejects the old %s state fee: %s", (_locale, s) => {
     expect(oldStateFee.test(s)).toBe(true);
   });
@@ -619,6 +742,7 @@ describe("the state fee for lifting a ban follows PP 45/2024 point VI.E", () => 
       expect(lines(raw).filter((line) => oldRemovalCost.test(line))).toEqual(
         [],
       );
+      expect(lines(raw).filter((line) => oldTotals.test(line))).toEqual([]);
       expect(raw).toMatch(stateFee90);
       expect(raw).toMatch(/PP 45\/2024/u);
       expect(raw).toMatch(/VI\.E/u);
