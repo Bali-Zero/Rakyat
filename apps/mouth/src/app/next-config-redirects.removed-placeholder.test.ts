@@ -1,0 +1,43 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import nextConfig from "../../next.config";
+
+type Redirect = {
+  source: string;
+  destination: string;
+  permanent?: boolean;
+  statusCode?: number;
+};
+
+const ROOT = process.cwd();
+const SLUG = "living-in-bali-as-a-digital-nomad";
+const TARGET = "/living/bali-digital-nomad-complete-guide";
+
+describe("the removed digital nomad placeholder sends readers to the complete guide", () => {
+  it.each([`/taxes/${SLUG}`, `/tax-legal/${SLUG}`])(
+    "%s answers 301 to the guide",
+    async (source) => {
+      const redirects = (await nextConfig.redirects!()) as Redirect[];
+      const hits = redirects.filter((r) => r.source === source);
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ destination: TARGET, statusCode: 301 });
+    },
+  );
+
+  it("keeps no file of the placeholder, and the target article exists", () => {
+    const articles = join(ROOT, "src/content/articles");
+    for (const ext of [".mdx", ".id.mdx", ".it.mdx", ".fr.mdx", ".ru.mdx"]) {
+      expect(existsSync(join(articles, "tax-legal", SLUG + ext))).toBe(false);
+    }
+    expect(existsSync(join(ROOT, "public/static/news", `${SLUG}.jpg`))).toBe(
+      false,
+    );
+    expect(
+      existsSync(
+        join(articles, "digital-nomad/bali-digital-nomad-complete-guide.mdx"),
+      ),
+    ).toBe(true);
+  });
+});
