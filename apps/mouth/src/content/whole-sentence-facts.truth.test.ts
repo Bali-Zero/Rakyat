@@ -379,20 +379,6 @@ const touchedFactsFamilies: readonly [string, string][] = [
   ["tax-legal", "worldwide-personal-tax-and-immigration-guide"],
 ];
 
-// These two existing twins belong to touched base families but have no facts
-// entry in the fresh plan. Pin them visibly instead of editing an unplanned
-// line or silently pretending that the legacy ending is a whole sentence.
-const outOfPlanLegacyEndings = new Map<string, string>([
-  [
-    "immigration/ditjen-imigrasi-dan-kemenlu-inisiasi-penerbitan-paspor-dinas-dan-diplomatik-di-kantor-imigrasi-direktorat-jenderal-imigr.ru.mdx",
-    "выдаваемым...",
-  ],
-  [
-    "tax-legal/investment-climate-statements-custom-report-excerpts.fr.mdx",
-    "spécifique n'",
-  ],
-]);
-
 // Same terminal rule used by news-bases-complete-sentence.truth.test.ts.
 const END_BODY = /[.!?…»”"]\s*(\*\*)?\s*$/;
 
@@ -486,14 +472,6 @@ describe("FIX-1212 Q7 touched Facts families end on whole sentences", () => {
       const file = path.join(articlesRoot, category, `${slug}${locale}.mdx`);
       if (!fs.existsSync(file)) continue;
       const relative = path.relative(articlesRoot, file);
-      const legacyEnding = outOfPlanLegacyEndings.get(relative);
-      if (legacyEnding) {
-        it(`${slug}${locale} keeps its explicit out-of-plan legacy ending`, () => {
-          const prose = factsProseLines(fs.readFileSync(file, "utf8"));
-          expect(prose[prose.length - 1]?.endsWith(legacyEnding)).toBe(true);
-        });
-        continue;
-      }
       it(`${slug}${locale} ends with sentence punctuation`, () => {
         const prose = factsProseLines(fs.readFileSync(file, "utf8"));
         const last = prose[prose.length - 1] ?? "";
