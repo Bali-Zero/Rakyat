@@ -72,8 +72,13 @@ function resolvePmaDisplay(pma: KBLICode["pma"]): {
     return { pmaDisplayStatus, pmaMaxForeignDisplay: "Special conditions" };
   }
   if (typeof pma.maxForeign === "number" && Number.isFinite(pma.maxForeign)) {
-    const cap = pma.status === "closed" || pma.maxForeign === 0 ? "0% (Closed to PMA)" : `${pma.maxForeign}%`;
-    return { pmaDisplayStatus, pmaMaxForeignDisplay: cap };
+    if (pma.status === "closed" || pma.maxForeign === 0) {
+      return { pmaDisplayStatus, pmaMaxForeignDisplay: "0% (Closed to PMA)" };
+    }
+    if (pma.status === "restricted" && pma.maxForeign === 100) {
+      return { pmaDisplayStatus, pmaMaxForeignDisplay: "Conditions apply" };
+    }
+    return { pmaDisplayStatus, pmaMaxForeignDisplay: `${pma.maxForeign}%` };
   }
   return { pmaDisplayStatus, pmaMaxForeignDisplay: pma.status === "closed" ? "0% (Closed to PMA)" : "Not verified" };
 }
@@ -97,7 +102,11 @@ function resolveBaliPosture(record: KBLICode): { baliPosture: string; baliTone: 
     return { baliPosture: "Conservative Bali posture: Closed to PT PMA (0% foreign cap)", baliTone: "closed" };
   }
   const mapped = BALI_POSTURE_MAP[l4.status];
-  if (mapped) return { baliPosture: mapped[0], baliTone: mapped[1] };
+  if (mapped) {
+    const qualifier = l4.closure?.scopeQualifier?.trim();
+    const label = qualifier ? `${mapped[0]} — ${qualifier}` : mapped[0];
+    return { baliPosture: label, baliTone: mapped[1] };
+  }
   return {
     baliPosture: l4.blocked ? "Conservative Bali posture: Closed to PT PMA" : "Conservative Bali posture: Verify Bali OSS & zoning",
     baliTone: l4.blocked ? "closed" : "caution",

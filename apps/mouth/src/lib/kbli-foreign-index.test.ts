@@ -85,7 +85,7 @@ describe("kbli-foreign-index (canonical dataset, zero mocks)", () => {
     );
   });
 
-  it("frames l4_bali.status as conservative Bali posture without leaking raw internal enums", () => {
+  it("frames l4_bali.status as conservative Bali posture with hotel 6,000 m2 qualifier and zero raw enums", () => {
     for (const entry of index.entries) {
       expect(entry.baliPosture).not.toMatch(
         /OK_or_HIGHER_RISK|CHIUSO_|ATTENZIONE_|BLOCCATO_|NON_CLASSIFICABILE/,
@@ -94,5 +94,16 @@ describe("kbli-foreign-index (canonical dataset, zero mocks)", () => {
         expect(entry.baliPosture.toLowerCase()).toContain("conservative bali posture");
       }
     }
+    for (const hotelCode of ["55101", "55102", "55103"]) {
+      const hotel = index.entries.find((e) => e.code === hotelCode);
+      expect(hotel?.baliPosture).toContain("6,000 m");
+    }
+
+    const sample = getCode("56101")!;
+    const restricted100 = deriveForeignOwnershipEntry({
+      ...sample,
+      pma: { ...sample.pma, status: "restricted", maxForeign: 100, capVerified: true, verificationStatus: "located" },
+    });
+    expect(restricted100.pmaMaxForeignDisplay).toBe("Conditions apply");
   });
 });

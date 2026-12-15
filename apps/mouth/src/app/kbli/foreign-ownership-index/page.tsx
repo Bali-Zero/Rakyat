@@ -13,39 +13,45 @@ const PAGE_URL = "https://balizero.com/kbli/foreign-ownership-index";
 export const metadata: Metadata = {
   title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
   description:
-    "Verified PT PMA foreign ownership caps, PP 28/2025 risk tiers, and conservative Bali registration posture across Indonesia's 1,559 KBLI 2025 codes.",
+    "KBLI 2025 PT PMA foreign-ownership basis (722 verified, 837 marked NOT_VERIFIED), PP 28/2025 risk tiers, and conservative Bali posture across 1,559 codes.",
   alternates: { canonical: PAGE_URL },
   openGraph: {
     title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
     description:
-      "50 top foreign-investor KBLI 2025 codes with verified PMA caps, PP 28/2025 risk tiers, and conservative Bali posture.",
+      "Top 50 foreign-investor KBLI 2025 codes with official PMA status (NOT_VERIFIED where unverified), PP 28/2025 risk tiers, and conservative Bali posture.",
     url: PAGE_URL,
     type: "website",
   },
 };
 
-const FAQS = [
-  {
-    question: "How do BKPM 5/2025 and 7/2026 treat Rp 2.5B paid-up capital vs >Rp 10B investment?",
-    answer:
-      "Under Permeninvest/BKPM 5/2025 and 7/2026, a PT PMA generally requires at least Rp 2.5 billion in paid-up capital at formation, while the >Rp 10 billion total investment commitment (excluding land and buildings unless sector rules specify otherwise) applies per 5-digit KBLI code per project location.",
-  },
-  {
-    question: "Why does the Bali column show conservative Bali posture alongside national PMA status?",
-    answer:
-      "National PMA openness does not guarantee Bali OSS registrability. Bali enforces an applied 18-sector provincial PMA closure plus Koperasi/UMKM reservations (such as 55203 Villa Rental at 0% for PT PMA) and KKPR land-zoning checks, so this index frames Bali status conservatively as posture pending address-level OSS verification.",
-  },
-  {
-    question: "How do PP 28/2025 risk tiers determine OSS licensing requirements?",
-    answer:
-      "PP 28/2025 assigns risk tiers per KBLI code and business scale (PT PMA operates at Usaha Besar scale): Rendah requires NIB, Menengah Rendah and Menengah Tinggi require NIB plus Sertifikat Standar, and Tinggi requires NIB plus full Izin. Multi-scale codes list every distinct tier rather than guessing one.",
-  },
-  {
-    question: "Why are 837 of 1,559 KBLI 2025 codes marked NOT_VERIFIED?",
-    answer:
-      "KBLI 2025 was issued after Perpres 10/2021 jo. 49/2021 (which used KBLI 2020 codes). Only 722 codes currently carry a per-code official legal basis and source vintage; the remaining 837 codes await official crosswalk adjudication and are marked NOT_VERIFIED instead of fabricating a 100% open status.",
-  },
-] as const;
+function buildFaqs(summary: {
+  totalCodes: number;
+  pmaVerifiedCount: number;
+  pmaUnverifiedCount: number;
+}) {
+  return [
+    {
+      question: "How do BKPM 5/2025 and 7/2026 treat Rp 2.5B paid-up capital vs >Rp 10B investment?",
+      answer:
+        "Under Permeninvest/BKPM 5/2025 and 7/2026, a PT PMA generally requires at least Rp 2.5 billion in paid-up capital at formation, while the >Rp 10 billion total investment commitment (excluding land and buildings unless sector rules specify otherwise) applies per 5-digit KBLI code per project location.",
+    },
+    {
+      question: "Why does the Bali column show conservative Bali posture alongside national PMA status?",
+      answer:
+        "National PMA openness does not guarantee Bali OSS registrability. Alongside national Koperasi/UMKM reservations under Perpres 49/2021 Lampiran II (such as 55203 Villa Rental at 0% for PT PMA nationwide), Bali enforces an applied 18-sector provincial closure posture (with scope qualifiers such as building area under 6,000 m² on hotels) and KKPR land-zoning checks pending address-level OSS verification.",
+    },
+    {
+      question: "How do PP 28/2025 risk tiers determine OSS licensing requirements?",
+      answer:
+        "PP 28/2025 assigns risk tiers per KBLI code and business scale (PT PMA operates at Usaha Besar scale): Rendah requires NIB, Menengah Rendah and Menengah Tinggi require NIB plus Sertifikat Standar, and Tinggi requires NIB plus full Izin. Multi-scale codes list every distinct tier rather than guessing one.",
+    },
+    {
+      question: `Why are ${summary.pmaUnverifiedCount.toLocaleString("en-US")} of ${summary.totalCodes.toLocaleString("en-US")} KBLI 2025 codes marked NOT_VERIFIED?`,
+      answer:
+        `KBLI 2025 was issued after Perpres 10/2021 jo. 49/2021 (which used KBLI 2020 codes). Only ${summary.pmaVerifiedCount.toLocaleString("en-US")} of ${summary.totalCodes.toLocaleString("en-US")} codes currently carry a per-code official legal basis and source vintage; the remaining ${summary.pmaUnverifiedCount.toLocaleString("en-US")} codes await official crosswalk adjudication and are marked NOT_VERIFIED instead of fabricating a 100% open status.`,
+    },
+  ];
+}
 
 const PMA_BADGE_STYLE: Record<PmaDisplayStatus, string> = {
   TERBUKA: "border-[var(--kbli-pma-open)] text-[var(--kbli-pma-open)]",
@@ -63,13 +69,15 @@ const BALI_TONE_STYLE: Record<BaliPostureTone, string> = {
 
 export default function ForeignOwnershipIndexPage() {
   const { summary, entries } = buildForeignOwnershipIndex();
+  const topVerifiedCount = entries.filter((e) => e.pmaDisplayStatus !== "NOT_VERIFIED").length;
+  const faqs = buildFaqs(summary);
 
   const jsonLdBlocks = [
     {
       "@context": "https://schema.org",
       "@type": "Dataset",
       name: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
-      description: "Audited KBLI 2025 PT PMA foreign-ownership limits, PP 28/2025 risk tiers, and conservative Bali posture across 1,559 official Indonesian business classifications.",
+      description: `KBLI 2025 PT PMA foreign-ownership basis (${summary.pmaVerifiedCount.toLocaleString("en-US")} verified, ${summary.pmaUnverifiedCount.toLocaleString("en-US")} marked NOT_VERIFIED), PP 28/2025 risk tiers, and conservative Bali posture across ${summary.totalCodes.toLocaleString("en-US")} official Indonesian business classifications.`,
       url: PAGE_URL,
       license: "https://creativecommons.org/licenses/by/4.0/",
       dateModified: summary.datasetLastModified,
@@ -91,7 +99,7 @@ export default function ForeignOwnershipIndexPage() {
     {
       "@context": "https://schema.org",
       "@type": "FAQPage",
-      mainEntity: FAQS.map((item) => ({
+      mainEntity: faqs.map((item) => ({
         "@type": "Question",
         name: item.question,
         acceptedAnswer: { "@type": "Answer", text: item.answer },
@@ -120,8 +128,7 @@ export default function ForeignOwnershipIndexPage() {
           Indonesia KBLI 2025 &amp; Bali Foreign Ownership Index (2026–2027)
         </h1>
         <p className="mt-3 max-w-3xl text-sm sm:text-base text-[#eae3d8]">
-          Verified PT PMA foreign-ownership limits, PP 28/2025 risk tiers, and conservative Bali registration posture.
-          Dataset vintage: {summary.datasetLastModified}. Licensed under CC-BY 4.0 by PT BAYU BALI NOL (Bali Zero).
+          KBLI 2025 PT PMA basis ({summary.pmaVerifiedCount.toLocaleString("en-US")} verified with official legal basis and {summary.pmaUnverifiedCount.toLocaleString("en-US")} marked NOT_VERIFIED across {summary.totalCodes.toLocaleString("en-US")} codes; {topVerifiedCount} of {entries.length} featured codes verified), PP 28/2025 risk tiers, and conservative Bali posture. Dataset vintage: {summary.datasetLastModified}. Licensed under CC-BY 4.0 by PT BAYU BALI NOL (Bali Zero).
         </p>
         <div className="mt-5 flex flex-wrap gap-3 text-xs font-medium">
           <a href="/open-data/kbli-2025.json" className="rounded-lg border border-[#fffcf7]/30 px-3 py-2 hover:bg-[#fffcf7]/10">Download JSON (CC-BY 4.0)</a>
@@ -143,12 +150,12 @@ export default function ForeignOwnershipIndexPage() {
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-[var(--kbli-border)] bg-[var(--kbli-bg-secondary)] text-xs uppercase tracking-wide text-[var(--kbli-text-muted)]">
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Business Activity</th>
-                <th className="px-4 py-3">PMA Status</th>
-                <th className="px-4 py-3">Max Foreign</th>
-                <th className="px-4 py-3">PP 28/2025 Risk Tiers</th>
-                <th className="px-4 py-3">Bali Conservative Posture</th>
+                <th scope="col" className="px-4 py-3">Code</th>
+                <th scope="col" className="px-4 py-3">Business Activity</th>
+                <th scope="col" className="px-4 py-3">PMA Status</th>
+                <th scope="col" className="px-4 py-3">Max Foreign</th>
+                <th scope="col" className="px-4 py-3">PP 28/2025 Risk Tiers</th>
+                <th scope="col" className="px-4 py-3">Bali Conservative Posture</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--kbli-border)]">
@@ -176,7 +183,7 @@ export default function ForeignOwnershipIndexPage() {
       <section aria-labelledby="faq-heading" className="space-y-4">
         <h2 id="faq-heading" className="text-2xl font-bold text-[var(--kbli-text-primary)]">Frequently Asked Questions</h2>
         <div className="grid gap-4 md:grid-cols-2">
-          {FAQS.map((item) => (
+          {faqs.map((item) => (
             <article key={item.question} className="rounded-xl border border-[var(--kbli-border)] bg-[var(--kbli-bg-card)] p-5">
               <h3 className="text-base font-semibold text-[var(--kbli-text-primary)]">{item.question}</h3>
               <p className="mt-2 text-sm leading-relaxed text-[var(--kbli-text-muted)]">{item.answer}</p>
