@@ -309,10 +309,12 @@ async def test_the_staff_view_of_the_thread_keeps_every_message_and_the_name(
     assert thread["total"] == len(ids) and thread["unread_count"] == len(ids)
     names = {m["id"]: m["practice_name"] for m in thread["messages"]}
     assert names[ids[(HIDDEN, "person")]] == "Zz Visa"
+    linked = {m["id"]: m["practice_id"] for m in thread["messages"]}
+    assert linked[ids[(HIDDEN, "person")]] == HIDDEN
 
 
 @pytest.mark.asyncio
-async def test_a_message_a_person_wrote_on_a_hidden_practice_stays_without_the_service_name(
+async def test_a_message_a_person_wrote_on_a_hidden_practice_stays_without_its_name_and_id(
     service, db_tx
 ) -> None:
     await _seed(db_tx)
@@ -320,12 +322,14 @@ async def test_a_message_a_person_wrote_on_a_hidden_practice_stays_without_the_s
 
     thread = await service.get_messages(CLIENT, current_user=USER)
     names = {m["id"]: m["practice_name"] for m in thread["messages"]}
+    linked = {m["id"]: m["practice_id"] for m in thread["messages"]}
 
     for kind in ("person", "unmarked"):
-        assert names[ids[(HIDDEN, kind)]] is None
+        assert names[ids[(HIDDEN, kind)]] is None and linked[ids[(HIDDEN, kind)]] is None
     for practice in (VISIBLE, UNSET):
         for kind in KINDS:
             assert names[ids[(practice, kind)]] == "Zz Visa"
+            assert linked[ids[(practice, kind)]] == practice
     for kind in KINDS:
         assert names[ids[(None, kind)]] is None and names[ids[(ORPHAN, kind)]] is None
 
@@ -411,7 +415,8 @@ async def test_a_sent_message_keeps_the_practice_only_when_it_is_the_clients_own
     row = await db_tx.fetchrow("SELECT * FROM portal_messages WHERE id = $1", sent["id"])
     assert row["practice_id"] == stored
     assert row["content"] == "Zz hello" and row["direction"] == "client_to_team"
-    # the thread never names another client's service nor a hidden practice's
+    # the thread never names another client's practice nor a hidden one
     thread = await service.get_messages(CLIENT, current_user=USER)
     [shown] = [m for m in thread["messages"] if m["id"] == sent["id"]]
     assert shown["practice_name"] == ("Zz Visa" if stored in (VISIBLE, UNSET) else None)
+    assert shown["practice_id"] == (stored if stored in (VISIBLE, UNSET) else None)

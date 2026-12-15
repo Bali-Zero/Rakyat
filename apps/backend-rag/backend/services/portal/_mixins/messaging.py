@@ -73,14 +73,16 @@ class PortalMessagingMixin:
         `get_dashboard` does.
         """
         # The client's own view leaves out an automatic message about a practice hidden from the
-        # client and does not name that practice on a message a person wrote; the staff view
+        # client. A message a person wrote stays, without the practice's name and id (the chat
+        # page titles a thread "Practice #<id>" when the name is missing). The staff view
         # (``team_view``) reads everything as before.
         shown = "" if team_view else f"\n                AND {message_visible_clause('m')}"
         shown_bare = "" if team_view else f"\n                AND {message_visible_clause()}"
-        practice_name = (
-            "pt.name"
+        practice = (
+            "p.id AS practice_id, pt.name AS practice_name"
             if team_view
-            else "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE pt.name END"
+            else "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE p.id END AS practice_id, "
+            "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE pt.name END AS practice_name"
         )
         async with self.pool.acquire() as conn:
             client = await conn.fetchrow(
@@ -93,9 +95,9 @@ class PortalMessagingMixin:
             messages = await conn.fetch(
                 f"""
                 SELECT m.id, m.subject, m.content, m.direction, m.sent_by,
-                       m.read_at, m.created_at, m.practice_id,
+                       m.read_at, m.created_at,
                        m.is_system_generated,
-                       p.id as practice_id, {practice_name} as practice_name,
+                       {practice},
                        tm.sender_name
                 FROM portal_messages m
                 LEFT JOIN practices p ON p.id = m.practice_id

@@ -84,8 +84,8 @@ def message_visible_clause(alias: str = "") -> str:
     An automatic message (``is_system_generated`` true) about a practice hidden from the client
     is not shown: it would name a practice the client must not see. A message a person wrote
     stays visible whatever its practice; NULL in ``is_system_generated`` counts as a person's.
-    The name of the service such a message carries is dealt with where it is selected
-    (``practice_name_for_client_sql``).
+    What such a message says of its practice is withheld where it is selected, in
+    ``_mixins/messaging.py``.
 
     Args:
         alias: the alias of ``portal_messages`` in the query, or "" when it is unaliased.
