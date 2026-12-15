@@ -91,6 +91,28 @@ const implicitPassportValidity = new RegExp(
   `(?:ensure|pastikan|assicurati|assurez-vous|убедитесь)[^\\n]{0,60}(?:${tooLong}[^\\n]{0,40}(?:valid|berlaku|срок)|(?:valid|berlaku|срок)[^\\n]{0,40}${tooLong})`,
   "iu",
 );
+// A minimum stated without a figure next to the passport: the passport must
+// outlive the permit, or the permit's name stands between passport and figure.
+const outlivesPermit = new RegExp(
+  [
+    `${passport}[^.\\n|]{0,50}(?:must|has to|needs to|should)[^.\\n|]{0,25}(?:extend|last|run|be valid)[^.\\n|]{0,12}(?:beyond|past|longer than)`,
+    `${passport}[^.\\n|]{0,50}(?:harus|perlu|wajib)[^.\\n|]{0,40}(?:melampaui|melebihi)`,
+    `${passport}[^.\\n|]{0,50}(?:deve|dovrà|devono)[^.\\n|]{0,40}oltre`,
+    `${passport}[^.\\n|]{0,50}(?:doit|doivent)[^.\\n|]{0,40}au-delà`,
+    `${passport}[^.\\n|]{0,50}долж(?:ен|ны)[^.\\n|]{0,40}(?:на (?:весь|новый|следующий) |дольше|превыша)`,
+    "(?:validity|masa berlaku|validità|validité)[^.\\n|]{0,30}(?:beyond|setelah|oltre|dopo|au-delà|après)[^.\\n|]{0,25}(?:KITAS|KITAP)",
+    "превыша\\p{L}*[^.\\n|]{0,25}(?:KITAS|KITAP)",
+  ].join("|"),
+  "iu",
+);
+const extensionMinimum = new RegExp(
+  [
+    `${passport}[^\\n|]*(?:needs|requires?|membutuhkan|servono|occorrono|il faut|нужно|требуется)\\s+${longMonths}`,
+    `(?:validitas|validità di|validité de)\\s+${longMonths}`,
+    `${longMonths}\\s+validity`,
+  ].join("|"),
+  "iu",
+);
 const passportField = new RegExp(
   `^\\s*(?:name|label|title):\\s*["'].*${passport}`,
   "iu",
@@ -123,6 +145,7 @@ const guilty = (lines: readonly string[], index: number, file = "") => {
   if (spared.test(line)) return false;
   if (wrongPassportValidity.test(line) || unsupportedScanValidity.test(line))
     return true;
+  if (outlivesPermit.test(line) || extensionMinimum.test(line)) return true;
   if (
     baseName(file) === "immigration/e31e-child-dependent-kitas-guide" &&
     implicitPassportValidity.test(line)
@@ -158,12 +181,16 @@ describe("passport validity: six months for a visa application, no invented long
         "| **Passport** | Valid min 6 years |",
         "18+ months passport validity",
         "A KITAS extension requires a passport valid for 18 months",
+        "Valid passport (must extend beyond the new permit period)",
+        "This passport is not enough for KITAS renewal (needs 18 months from renewal date)",
+        "Immigration requires 6+ months validity beyond KITAS expiry",
       ],
       innocence: [
         "Valid passport (at least 6 months validity)",
         "Passport copy, health insurance valid for 12 months",
         "The KITAS is valid for 12 months; bring your passport",
         "There is no 18-month passport rule",
+        "Renew early (ideally a passport that covers the whole duration of the permit)",
         "A valid passport is required for a KITAS extension; no minimum validity applies",
       ],
     },
@@ -172,6 +199,8 @@ describe("passport validity: six months for a visa application, no invented long
         "Paspor harus memiliki masa berlaku delapan belas bulan",
         "| Paspor | Berlaku minimal 2 tahun |",
         "Perpanjangan KITAS memerlukan paspor yang berlaku 18 bulan",
+        "Paspor valid (harus diperpanjang melampaui periode izin baru)",
+        "Paspor tidak cukup untuk perpanjangan KITAS (membutuhkan 18 bulan)",
       ],
       innocence: [
         "Paspor berlaku paling singkat 6 bulan",
@@ -184,6 +213,8 @@ describe("passport validity: six months for a visa application, no invented long
         "Passaporto valido per almeno diciotto mesi",
         "Passaporto con almeno 18 mesi residui",
         "La proroga del KITAS richiede un passaporto valido per 18 mesi",
+        "Passaporto valido (deve estendersi oltre il nuovo periodo del permesso)",
+        "Il passaporto non basta per il rinnovo del KITAS: servono 18 mesi",
       ],
       innocence: [
         "Passaporto valido per almeno 6 mesi",
@@ -196,6 +227,8 @@ describe("passport validity: six months for a visa application, no invented long
         "Passeport valide pendant au moins dix-huit mois",
         "Passeport valable 18 mois",
         "La prolongation du KITAS exige un passeport valable 18 mois",
+        "Passeport valide (doit s'étendre au-delà de la nouvelle période du titre)",
+        "Le passeport ne suffit pas pour le renouvellement du KITAS : il faut 18 mois",
       ],
       innocence: [
         "Passeport valide au moins 6 mois",
@@ -208,6 +241,8 @@ describe("passport validity: six months for a visa application, no invented long
         "Паспорт действителен не менее восемнадцати месяцев",
         "Паспорт со сроком действия 18 месяцев",
         "Для продления KITAS нужен паспорт, действительный 18 месяцев",
+        "Действительный паспорт (должен действовать на новый срок разрешения)",
+        "Паспорта недостаточно для продления KITAS: нужно 18 месяцев",
       ],
       innocence: [
         "Паспорт действителен не менее 6 месяцев",
