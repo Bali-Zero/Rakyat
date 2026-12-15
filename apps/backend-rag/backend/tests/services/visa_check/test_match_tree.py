@@ -361,33 +361,55 @@ class TestPreArrivalSteps:
                     f"{purpose} with {band.value} should produce pre-arrival steps"
                 )
 
+    def test_no_recommendation_asks_what_no_official_page_asks(self):
+        # imigrasi.go.id, read on 2026-12-16: no visa page names accommodation, insurance, a helper, LinkedIn, a
+        # notary, a joint household or an investment plan. Every page but the one of the visa on arrival (B1) asks a
+        # bank statement of the last 3 months; all ask a recent colour photo and a passport.
+        seen = set()
+        for purpose in Purpose:
+            for months in (1, 2, 6, 12, 24, 60):
+                for band in BudgetBand:
+                    r = _call(purpose=purpose, duration_months=months, budget_band=band)
+                    if r.recommended_visa is None:
+                        continue
+                    seen.add(r.recommended_visa)
+                    text = " | ".join(r.pre_arrival_steps).lower()
+                    for word in (
+                        "accommodation", "insurance", "helper", "linkedin", "notari", "household", "investment plan",
+                    ):
+                        assert word not in text, (r.recommended_visa, word)
+                    assert "passport" in text and "photo" in text, (r.recommended_visa, text)
+                    assert ("bank statement" in text) == (r.recommended_visa is not VisaType.B1), text
+        assert len(seen) >= 7, seen
+
     def test_every_passport_step_asks_the_six_months_of_the_official_pages(self):
         # imigrasi.go.id, pages C7A, E23, E30A, E30B, E31A, E33E, E33F, E33G read on 2026-12-16: "a national
         # passport that is valid for at least 6 months before its expiry". No page asks for 18 months, and
         # none ties the passport to the length of the study programme.
-        lists = [*match_tree._STEPS_BY_PURPOSE.values(), *match_tree._STEPS_EXCLUSIVE_BY_VISA.values()]
-        passport = [s for steps in lists for s in steps if s.startswith("Passport valid")]
-        assert len(passport) == 9
+        passport = [s for steps in match_tree._STEPS_BY_VISA.values() for s in steps if s.startswith("Passport valid")]
+        assert len(passport) == len(match_tree._STEPS_BY_VISA)  # one passport line in each list
         for step in passport:
             assert "6 months" in step, step
             assert "18" not in step and "programme" not in step, step
 
     @pytest.mark.parametrize(
-        ("visa", "purpose"),
+        "visa",
         [
-            (VisaType.E33G, Purpose.WORK_REMOTE),
-            (VisaType.E23_FREELANCE, Purpose.WORK_EMPLOYEE),
-            (VisaType.E33E, Purpose.RETIREMENT),
-            (VisaType.E33F, Purpose.RETIREMENT),
-            (VisaType.E28A, Purpose.INVESTOR),
-            (None, Purpose.WORK_EMPLOYEE),
-            (None, Purpose.FAMILY),
-            (None, Purpose.STUDENT),
+            VisaType.E33G,
+            VisaType.E23_FREELANCE,
+            VisaType.E23,
+            VisaType.E31,
+            VisaType.E30A,
+            VisaType.E33E,
+            VisaType.E33F,
+            VisaType.E28A,
+            VisaType.E33,
+            None,
         ],
     )
-    def test_the_checklist_of_one_visa_names_the_passport_once(self, visa, purpose):
-        steps = match_tree._steps_for(visa, purpose)
-        assert [s for s in steps if "assport valid" in s] == ["Passport valid \u2265 6 months"]
+    def test_the_checklist_of_one_visa_names_the_passport_once(self, visa):
+        passport = [s for s in match_tree._steps_for(visa) if "assport valid" in s]
+        assert len(passport) == 1 and passport[0].startswith("Passport valid \u2265 6 months")
 
 
 class TestCoverageSweep:
@@ -484,7 +506,7 @@ class TestPreArrivalStepsBelongToTheRecommendedVisa:
             # A 12-month student plan is C22A's, which has its own list; 24 months is E30A's.
             r = _call(purpose=purpose, duration_months=24 if purpose is Purpose.STUDENT else 12)
             if r.recommended_visa is not None:
-                assert r.pre_arrival_steps == match_tree._STEPS_BY_PURPOSE.get(purpose, []), (
+                assert r.pre_arrival_steps == match_tree._steps_for(r.recommended_visa), (
                     f"{purpose} steps changed"
                 )
 
@@ -666,7 +688,7 @@ class TestNationalitySafetyAndNormativeFixes:
             ranked_visas = {rv.visa for rv in r.ranking}
             assert not (ranked_visas & {VisaType.C7, VisaType.C7A, VisaType.C7B})
 
-    def test_p23_family_steps_include_wni_ktp_kartu_keluarga_option(self):
+    def test_p23_family_steps_ask_the_family_card_and_no_ktp(self):
         r = recommend_visa(
             nationality="AUS",
             purpose=Purpose.FAMILY,
@@ -674,7 +696,5 @@ class TestNationalitySafetyAndNormativeFixes:
             budget_band=BudgetBand.UNDER_50M,
         )
         assert r.recommended_visa is VisaType.E31
-        assert (
-            r.pre_arrival_steps[0]
-            == "Sponsor's KTP & Kartu Keluarga (if Indonesian citizen) or KITAS/KITAP + passport copies"
-        )
+        assert any("family card (Kartu Keluarga) of your Indonesian parent" in s for s in r.pre_arrival_steps)
+        assert not any("KTP" in s or "passport copies" in s for s in r.pre_arrival_steps)

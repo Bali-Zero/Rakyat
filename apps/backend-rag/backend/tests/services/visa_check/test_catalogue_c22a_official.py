@@ -105,13 +105,13 @@ def test_signed_head_pack_does_not_contradict_the_catalogue_on_c22a() -> None:
 
 
 def test_c22a_checklist_is_the_internship_one_not_the_school_one() -> None:
-    steps = " | ".join(_steps_for(VisaType.C22A, Purpose.STUDENT)).lower()
+    steps = " | ".join(_steps_for(VisaType.C22A)).lower()
     assert "internship agreement" in steps
     assert "evisa.imigrasi.go.id" in steps
     assert "6 months" in steps and "3 months" in steps
     assert "acceptance letter" not in steps and "educational institution" not in steps
     # E30A keeps the school list.
-    assert "acceptance letter" in " ".join(_steps_for(VisaType.E30A, Purpose.STUDENT)).lower()
+    assert "acceptance letter" in " ".join(_steps_for(VisaType.E30A)).lower()
 
 
 def test_c22a_price_row_is_the_180_day_one_the_catalogue_presents() -> None:
