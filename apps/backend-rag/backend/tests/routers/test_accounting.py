@@ -225,7 +225,7 @@ class TestConfirm:
             {"direction": "credit", "reconciled_status": "unmatched", "amount_idr": 1000},
             {"payment_status": "partial", "paid_amount": 20, "status": "inquiry"},
             {"practice_id": 1, "amount_idr": 120, "issuer_entity_key": None, "paid_date": None,
-             "paid_amount_idr": None, "paid_idr": 20},
+             "paid_amount_idr": None, "pph_expected_idr": 0, "paid_idr": 20},
         ]
         client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
         resp = client.post("/api/crm/accounting/confirm", json={

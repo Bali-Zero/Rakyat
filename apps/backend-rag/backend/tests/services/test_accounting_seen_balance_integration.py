@@ -115,14 +115,14 @@ async def test_without_an_invoice_the_seen_balance_is_ignored(db):
     "amount,invoice_paid,case_paid,expected",
     [
         ("9000", None, None, 9000),
-        ("9000.90", 3400, None, 5600),
-        ("9000.10", 1000, Decimal("3400.90"), 5600),
-        ("9000.90", 3400, Decimal("1000.10"), 5600),
-        ("9000", None, Decimal("2600.50"), 6400),
+        ("9000.90", 3400, None, 5465),
+        ("9000.10", 1000, Decimal("3400.90"), 5465),
+        ("9000.90", 3400, Decimal("1000.10"), 5465),
+        ("9000", None, Decimal("2600.50"), 6265),
         ("9000", -500, None, 9000),
     ],
 )
-async def test_the_ranked_pool_balance_matches_the_locked_check(
+async def test_the_ranked_pool_balance_matches_the_locked_check(  # the recorded PPh (135) comes off once paid
     db, amount, invoice_paid, case_paid, expected
 ):
     await db.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC")
@@ -147,3 +147,67 @@ async def test_the_ranked_pool_balance_matches_the_locked_check(
     assert (
         await _confirm(db, transfer, pid, iid, expected, seen_balance_idr=candidate.balance_idr)
     ).status_after == "paid"
+
+
+async def _part_paid_with_pph(db, *, paid=5_000_000, pph=200_000):
+    pid, iid = await _case(db, amount=10_000_000)
+    await db.execute(
+        "UPDATE invoices SET paid_amount_idr=$1, pph_expected_idr=$2 WHERE id=$3", paid, pph, iid
+    )
+    await db.execute(
+        "UPDATE practices SET payment_status='partial', paid_amount=$1 WHERE id=$2", paid, pid
+    )
+    return pid, iid
+
+
+async def _page_candidate(db, iid, amount):
+    pool = await _fetch_invoice_pool(db, recorded=False)
+    (candidate,) = rank_candidates(
+        transfer_amount_idr=amount,
+        transfer_date=DAY,
+        payer_memo="",
+        open_invoices=[i for i in pool if i.invoice_id == iid],
+    )
+    return candidate
+
+
+async def test_the_final_instalment_net_of_the_recorded_pph_is_confirmed_and_closes_the_invoice(db):
+    """The page offers 4,800,000 as the exact balance and the confirm step accepts that same figure."""
+    pid, iid = await _part_paid_with_pph(db)
+    candidate = await _page_candidate(db, iid, 4_800_000)
+    assert (candidate.amount_relation, candidate.balance_idr) == ("exact", 4_800_000)
+    transfer = await _transfer(db, 4_800_000)
+    # the gross figure of before is refused, not silently taken
+    await _changed(db, transfer, pid, iid, 4_800_000, seen_balance_idr=5_000_000)
+    result = await _confirm(
+        db, transfer, pid, iid, 4_800_000, seen_balance_idr=candidate.balance_idr
+    )
+    assert result.status_after == "paid"
+    assert await _paid(db, pid, iid) == ("paid", 9_800_000, 1)
+
+
+async def test_a_transfer_of_the_gross_balance_is_an_overpayment_on_the_page(db):
+    _, iid = await _part_paid_with_pph(db)
+    candidate = await _page_candidate(db, iid, 5_000_000)
+    assert (candidate.amount_relation, candidate.amount_delta_idr) == ("over", 200_000)
+
+
+async def test_an_invoice_without_a_pph_is_confirmed_as_before(db):
+    pid, iid = await _part_paid_with_pph(db, pph=0)
+    candidate = await _page_candidate(db, iid, 5_000_000)
+    assert (candidate.amount_relation, candidate.balance_idr) == ("exact", 5_000_000)
+    transfer = await _transfer(db, 5_000_000)
+    await _changed(db, transfer, pid, iid, 5_000_000, seen_balance_idr=4_800_000)
+    result = await _confirm(db, transfer, pid, iid, 5_000_000, seen_balance_idr=5_000_000)
+    assert result.status_after == "paid"
+    assert await _paid(db, pid, iid) == ("paid", 10_000_000, 1)
+
+
+async def test_an_unpaid_invoice_with_a_pph_still_shows_and_confirms_the_whole_amount(db):
+    pid, iid = await _case(db, amount=10_000_000)
+    await db.execute("UPDATE invoices SET pph_expected_idr=200000 WHERE id=$1", iid)
+    candidate = await _page_candidate(db, iid, 9_800_000)
+    assert (candidate.amount_relation, candidate.balance_idr) == ("net", 10_000_000)
+    transfer = await _transfer(db, 9_800_000)
+    result = await _confirm(db, transfer, pid, iid, 9_800_000, seen_balance_idr=10_000_000)
+    assert result.status_after == "paid"

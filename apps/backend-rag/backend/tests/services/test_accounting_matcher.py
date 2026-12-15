@@ -19,6 +19,7 @@ from backend.services.accounting.cashout_service import (
     SYSTEM_NOTES,
     build_export_rows,
 )
+from backend.services.accounting.lights import classify_transfer
 from backend.services.accounting.matcher import (
     OpenInvoice,
     _amount_signals,
@@ -458,6 +459,63 @@ class TestInstalmentAgainstWhatIsStillOwed:
         assert (relation, withheld) == ("over", False)
         _, _, _, withheld, relation = _amount_signals(9_800_000, _paid_inv(10_000_000, 0))
         assert (relation, withheld) == ("net", True)
+
+    def test_a_part_paid_invoice_owes_its_balance_net_of_the_recorded_pph(self) -> None:
+        # 10M, PPh 200k, 5M paid: the final instalment is 4.8M, as the cash list reckons it
+        inv = _paid_inv(10_000_000, 5_000_000, pph=200_000)
+        _, reasons, delta, withheld, relation = _amount_signals(4_800_000, inv)
+        assert (relation, delta, withheld) == ("exact", 0, False)
+        assert reasons == ["exact remaining balance (Rp 5,000,000 already paid, PPh Rp 200,000 withheld)"]
+
+    def test_the_old_gross_balance_is_over_by_the_pph(self) -> None:
+        _, _, delta, _, relation = _amount_signals(5_000_000, _paid_inv(10_000_000, 5_000_000, pph=200_000))
+        assert (relation, delta) == ("over", 200_000)
+
+    def test_the_candidate_and_the_light_read_the_net_balance(self) -> None:
+        inv = _paid_inv(10_000_000, 5_000_000, pph=200_000)
+        out = rank_candidates(
+            transfer_amount_idr=4_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+        )
+        assert (out[0].balance_idr, out[0].amount_relation) == (4_800_000, "exact")
+        result = classify_transfer(
+            transfer_amount_idr=4_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+            recorded_invoices=[],
+        )
+        assert result.light == "green"
+
+    def test_an_unpaid_invoice_with_a_recorded_pph_keeps_the_whole_amount_and_the_net_rule(self) -> None:
+        inv = _paid_inv(10_000_000, 0, pph=200_000)
+        assert _amount_signals(10_000_000, inv)[4] == "exact"
+        _, reasons, _, withheld, relation = _amount_signals(9_800_000, inv)
+        assert (relation, withheld) == ("net", True)
+        out = rank_candidates(
+            transfer_amount_idr=9_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+        )
+        assert out[0].balance_idr == 10_000_000
+
+    @pytest.mark.parametrize("pph", [0, None])
+    def test_part_paid_without_a_pph_is_unchanged(self, pph) -> None:
+        inv = _paid_inv(10_000_000, 6_000_000, pph=pph)
+        _, reasons, delta, _, relation = _amount_signals(4_000_000, inv)
+        assert (relation, delta) == ("exact", 0)
+        assert reasons == ["exact remaining balance (Rp 6,000,000 already paid)"]
+
+    def test_a_pph_that_leaves_nothing_to_pay_never_matches(self) -> None:
+        score, _, _, _, relation = _amount_signals(500_000, _paid_inv(10_000_000, 9_700_000, pph=300_000))
+        assert (score, relation) == (0.0, "none")
+
+    def test_the_overpayment_band_keeps_working_against_the_net_balance(self) -> None:
+        _, _, delta, _, relation = _amount_signals(5_500_000, _paid_inv(10_000_000, 5_000_000, pph=200_000))
+        assert (relation, delta) == ("over", 700_000)
 
     @pytest.mark.parametrize("paid", [10_000_000, 12_000_000])
     def test_nothing_left_to_pay_never_matches(self, paid: int) -> None:
