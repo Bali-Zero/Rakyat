@@ -108,6 +108,12 @@ ITK_OLD_URL = (
 )
 ITK_NEW_URL = "https://www.imigrasi.go.id/id/saat-berada-di-indonesia"
 ITK_LOCATORS = ("Alih Status ITK ke ITAS", "Izin Tinggal Peralihan (Bridging Visa)")
+#: The last sentence of each page's last section; the fifteen visa pages share theirs.
+VISA_PAGE_END = "Waktu proses lima hari kerja setelah pembayaran visa diterima."
+ITK_PAGE_END = (
+    "Kekurangan berkas wajib dilengkapi paling lama 2 (dua) hari sejak pemberitahuan; "
+    "apabila tidak dilengkapi, permohonan ditolak."
+)
 
 VOA_OLD_ID = "38a6cb08-041f-51e4-86e4-9e73243acd3a"
 CALLING_OLD_ID = "bc309fa9-d14e-5625-b914-72fe4a68c19d"
@@ -247,6 +253,11 @@ def _moved_receipt_text(ledger: Ledger, record: dict[str, Any]) -> tuple[str, st
     missing = body_check(text, body_markers(record))
     if missing is not None:
         _fail(f"{label}: the saved page lacks its body: {missing}")
+    # A heading can survive a cut that its section does not: the text must also end where the page
+    # ends. A hole in the middle changes content_sha256, so the pack digest and --check see it.
+    end = ITK_PAGE_END if record["source_key"] == ITK_SOURCE_KEY else VISA_PAGE_END
+    if not " ".join(text.replace("\ufffc", " ").split()).lower().endswith(end.lower()):
+        _fail(f"{label}: the saved page does not end with its last sentence {end!r}")
     if record["source_key"] == ITK_SOURCE_KEY:
         absent = [w for w in ITK_LOCATORS if " ".join(w.split()) not in " ".join(text.split())]
         if absent:

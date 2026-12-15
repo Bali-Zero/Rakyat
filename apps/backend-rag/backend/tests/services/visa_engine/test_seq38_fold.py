@@ -313,6 +313,38 @@ def test_b_guilt_a_visa_page_cut_before_a_heading_of_its_body_is_refused(
         _build(tmp_path, text_override={key: cut})
 
 
+@pytest.mark.parametrize("key", sorted(fold.moved_addresses()))
+def test_b_guilt_a_page_cut_after_its_last_heading_is_refused(tmp_path: Path, key: str) -> None:
+    page = (ledgers.PAGES / ledgers.fixture_name(key)).read_text(encoding="utf-8")
+    itk = key == fold.ITK_SOURCE_KEY
+    heading = "Kekurangan berkas wajib" if itk else "Ketentuan lain"
+    after_heading = page[: page.index(heading) + len(heading)]
+    before_last_words = page[: page.rindex("permohonan ditolak" if itk else "diterima.")]
+    for i, cut in enumerate((after_heading, before_last_words)):
+        with pytest.raises(SystemExit, match="lacks its body|does not end with its last sentence"):
+            _build(tmp_path / str(i), text_override={key: cut})
+
+
+def test_b_every_real_page_ends_with_its_last_sentence_and_the_candidate_pins_its_text() -> None:
+    ledger = fold.load_ledger(ledgers.REAL_LEDGER)
+    candidate = json.loads((PACKS_DIR / "rulepack-prod-038.source.json").read_text("utf-8"))
+    moved = [r for r in candidate["source_records"] if r["source_key"] in fold.moved_addresses()]
+    assert len(moved) == 16
+    for record in moved:
+        _read_at, text = fold._moved_receipt_text(ledger, record)
+        assert record["content_sha256"] == fold._text_hash(text)
+
+
+def test_b_guilt_a_line_lost_in_the_middle_of_a_page_changes_the_pack(
+    tmp_path: Path, built: dict[str, Any]
+) -> None:
+    key = fold.visa_page_key("D1")
+    lines = (ledgers.PAGES / ledgers.fixture_name(key)).read_text(encoding="utf-8").split("\n")
+    ban = next(i for i, line in enumerate(lines) if "dilarang menjual barang atau jasa" in line)
+    holed = _build(tmp_path, text_override={key: "\n".join(lines[:ban] + lines[ban + 1 :])})
+    assert _by_key(holed)[key]["content_sha256"] != _by_key(built)[key]["content_sha256"]
+
+
 def test_b_guilt_a_page_without_its_key_phrase_is_refused(tmp_path: Path) -> None:
     key = fold.visa_page_key("E31B")
     with pytest.raises(SystemExit, match="does not carry its key phrase"):
