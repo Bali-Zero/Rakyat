@@ -34,7 +34,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Quali rapporti fiscali mensili deve presentare una società in Indonesia?"
-  answerSnippet: "Le società indonesiane devono presentare mensilmente le dichiarazioni SPT Masa: PPh 21 (ritenuta dipendenti) entro il 20, PPh 23 (ritenuta servizi) entro il 20, PPh 25 (acconti) entro il 15 e PPN/IVA entro la fine del mese successivo. Tutte le dichiarazioni vengono effettuate elettronicamente tramite Coretax o DJP Online."
+  answerSnippet: "Le società indonesiane devono presentare mensilmente le dichiarazioni SPT Masa: PPh 21 (ritenuta dipendenti) entro il 20, PPh 23 (ritenuta servizi) entro il 20, PPh 25 (acconti) entro il 15 e PPN/IVA entro la fine del mese successivo. Tutte le dichiarazioni per i periodi da gennaio 2025 si presentano elettronicamente tramite Coretax."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -48,7 +48,7 @@ faq:
   - question: "Qual è la sanzione per il ritardo nell'invio dell'SPT Masa?"
     answer: "Sanzioni per ritardato invio: 100.000 IDR per ogni SPT Masa PPh (21, 23, 25, 4(2)) e 500.000 IDR per ogni SPT Masa PPN. Il ritardo nel pagamento comporta interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sull'importo non versato. Queste sanzioni si applicano automaticamente e si accumulano ogni mese."
   - question: "Come si presenta l'SPT Masa tramite Coretax?"
-    answer: "Accedi a Coretax (coretax.pajak.go.id) con il tuo NPWP e la tua password. Naviga su SPT Masa, seleziona il tipo di imposta e il periodo rilevanti, inserisci i dettagli della transazione, carica i documenti di supporto, rivedi il calcolo e invia. Riceverai una ricevuta elettronica (BPE) come prova dell'invio."
+    answer: "La persona incaricata accede a Coretax (coretaxdjp.pajak.go.id) con il proprio account e seleziona l'NPWP della società. Apre Surat Pemberitahuan (SPT) > Buat Konsep SPT, sceglie il tipo di imposta, il periodo e il modello, poi controlla i dati. Fa clic su Bayar dan Lapor e firma con un codice di autorizzazione DJP o un certificato elettronico. La ricevuta elettronica (BPE) arriva per e-mail."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -257,7 +257,7 @@ La società deve:
 
 Ogni transazione PPN richiede una fattura fiscale elettronica (e-Faktur):
 
-- Generata tramite l'applicazione e-Faktur o Coretax
+- Generata in Coretax
 - Deve includere NPWP, dettagli della transazione e importo PPN
 - Emessa nello stesso mese della transazione
 - L'emissione tardiva di e-Faktur comporta una sanzione dell'1% del DPP (base imponibile)
@@ -331,56 +331,57 @@ Una PT PMA omette di presentare SPT Masa PPh 21 e PPN per 3 mesi, con PPh 21 men
 | Pagamento tardivo PPN (3 mesi) | tasso mensile KMK x IDR 30M | interessi al tasso KMK |
 | **Sanzioni totali**                          |                        | **IDR 1,800,000 più gli interessi di mora** |
 
-## Presentazione tramite Coretax e DJP Online
+## Presentazione tramite Coretax
 
-### Coretax: il nuovo sistema
+### Coretax e DJP Online
 
-Coretax (lanciato nel 2025) è il sistema integrato di amministrazione fiscale del governo, che sostituisce il precedente DJP Online per molte funzioni. Consolida:
+Coretax, in uso dal 1° gennaio 2025, è il sistema integrato di amministrazione fiscale del governo. Sostituisce DJP Online, e-Nofa, e-Faktur, e-Filing ed e-Form. In un solo portale gestisci:
 
-- e-Filing (presentazione della dichiarazione fiscale)
-- e-Billing (generazione del pagamento fiscale)
+- Dichiarazioni fiscali (SPT)
+- Pagamenti, dal saldo del deposito o con un codice di fatturazione (billing)
 - e-Faktur (fatture IVA)
-- e-Bupot (certificati di ritenuta)
+- eBupot (certificati di ritenuta)
+
+DJP Online resta solo per l'anno d'imposta 2024 e precedenti, quindi per i periodi mensili fino a dicembre 2024.
 
 ### Guida passo per passo: presentare SPT Masa PPh 21 su Coretax
 
 **Passaggio 1: Accedi**
 
-- Vai su coretax.pajak.go.id
-- Inserisci NPWP/NIK e password
-- Completa l'autenticazione a due fattori
+- Vai su [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
+- La persona incaricata accede con il proprio account e la propria password. L'e-FIN non serve
+- Seleziona l'NPWP della società dal menu a tendina
 
-**Passaggio 2: Vai a SPT Masa**
+**Passaggio 2: Crea la bozza**
 
-- Seleziona "SPT Masa" dal menu principale
-- Scegli "PPh 21" come tipo di imposta
+- Apri **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
+- Scegli "PPh Pasal 21/26" come tipo di imposta
 - Seleziona il periodo di dichiarazione (mese/anno)
+- Scegli il modello: "Normal", oppure "Pembetulan" per una correzione
 
 **Passaggio 3: Inserisci i dati**
 
-- Inserisci il reddito di ciascun dipendente e il calcolo PPh 21
-- Carica i dati Bukti Potong (possono essere caricati in blocco tramite CSV)
-- Il sistema calcola automaticamente i totali
+- Crea i certificati di ritenuta (Bukti Potong) nel menu **eBupot**
+- Nella bozza fai clic su "Posting"
 
-**Passaggio 4: Esamina e convalida**
+**Passaggio 4: Controlla**
 
-- Confronta il PPh 21 totale con l'importo del pagamento
+- Controlla il totale PPh 21
 - Assicurati che siano elencati tutti i dipendenti
 - Verifica NPWP/NIK per ciascun beneficiario
 
-**Passaggio 5: Invia**
+**Passaggio 5: Paga, firma e presenta**
 
-- Fai clic su "Submit" per presentare SPT Masa
-- Il sistema genera un BPE (Bukti Penerimaan Elektronik) -- la ricevuta elettronica di presentazione
-- Salva il BPE come prova di presentazione puntuale
+- Fai clic su "Bayar dan Lapor"
+- Se c'è un'imposta da versare, paga dal saldo del deposito o con il codice di fatturazione a 15 cifre creato dal sistema. Il codice vale 14 giorni
+- Firma con il tuo codice di autorizzazione DJP o certificato elettronico e con la passphrase
+- Il BPE (Bukti Penerimaan Elektronik), la ricevuta elettronica di presentazione, arriva per e-mail
 
 ### Suggerimenti per una presentazione senza problemi
 
 1. **Presenta in anticipo** -- non aspettare il giorno 20; il sovraccarico del sistema è comune nei giorni di scadenza
 2. **Riconcilia prima della presentazione** -- assicurati che i pagamenti fiscali corrispondano agli importi di SPT Masa
-3. **Conserva i BPE** -- scarica e archivia tutte le ricevute elettroniche di presentazione
-4. **Usa il caricamento in blocco** -- per società con molti dipendenti o fornitori, il caricamento CSV è più rapido dell'inserimento manuale
-5. **Monitora gli annunci di Coretax** -- il sistema può avere finestre di manutenzione o aggiornamenti
+3. **Conserva i BPE** -- la ricevuta arriva solo per e-mail. Per riceverla di nuovo, apri **SPT Dilaporkan** e fai clic sull'icona dell'e-mail accanto alla dichiarazione
 
 ## Dichiarazioni a zero: presentare quando non c'è nulla da dichiarare
 
@@ -402,14 +403,14 @@ Usa questa checklist mensile per rimanere in regola:
 
 ### Entro il 15 di ogni mese
 
-- [ ] Paga PPh 21 del mese precedente tramite e-Billing
-- [ ] Paga PPh 23 del mese precedente tramite e-Billing
-- [ ] Paga PPh 4(2) del mese precedente tramite e-Billing
+- [ ] Paga PPh 21 del mese precedente con un codice di fatturazione Coretax o dal deposito
+- [ ] Paga PPh 23 del mese precedente con un codice di fatturazione Coretax o dal deposito
+- [ ] Paga PPh 4(2) del mese precedente con un codice di fatturazione Coretax o dal deposito
 - [ ] Verifica che tutti i pagamenti abbiano ricevuto conferma NTPN
 
 ### Entro il 15 di ogni mese
 
-- [ ] Paga la rata PPh 25 tramite e-Billing
+- [ ] Paga la rata PPh 25 con un codice di fatturazione Coretax o dal deposito
 - [ ] Verifica la conferma NTPN
 
 ### Entro il 20 di ogni mese
@@ -423,8 +424,8 @@ Usa questa checklist mensile per rimanere in regola:
 
 ### Entro la fine di ogni mese
 
-- [ ] Paga PPN del mese precedente tramite e-Billing
-- [ ] Presenta SPT Masa PPN tramite Coretax/e-Faktur
+- [ ] Paga PPN del mese precedente con un codice di fatturazione Coretax o dal deposito
+- [ ] Presenta SPT Masa PPN su Coretax
 - [ ] Riconcilia e-Faktur a debito e a credito
 - [ ] Salva la ricevuta di presentazione BPE
 
@@ -446,7 +447,7 @@ Sanzioni per presentazione tardiva: IDR 100,000 per ogni SPT Masa PPh tardivo (2
 
 ### Come posso presentare SPT Masa tramite Coretax?
 
-Accedi a Coretax (coretax.pajak.go.id) con il tuo NPWP e la password. Vai a SPT Masa, seleziona il tipo di imposta e il periodo pertinente, inserisci i dettagli delle transazioni, carica i documenti giustificativi, esamina il calcolo e invia. Riceverai una ricevuta elettronica (BPE) come prova della presentazione.
+La persona incaricata accede a Coretax (coretaxdjp.pajak.go.id) con il proprio account e seleziona l'NPWP della società. Apre **Surat Pemberitahuan (SPT) > Buat Konsep SPT**, sceglie il tipo di imposta, il periodo e il modello, poi controlla i dati. Fa clic su **Bayar dan Lapor** e firma con un codice di autorizzazione DJP o un certificato elettronico. La ricevuta elettronica (BPE) arriva per e-mail.
 
 ### Una società inattiva deve comunque presentare dichiarazioni fiscali mensili?
 

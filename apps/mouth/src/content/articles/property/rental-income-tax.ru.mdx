@@ -61,7 +61,7 @@ faq:
   - question: "Can I deduct expenses against rental income tax in Indonesia?"
     answer: "No. The 10% PPh Final on rental income is calculated on gross rental payments with no deductions allowed for property management fees, maintenance, depreciation, or other expenses. This simplifies compliance but means the effective tax rate on net income is higher than 10% when expenses are considered."
   - question: "How do I report and pay rental income tax in Indonesia?"
-    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay via e-Billing (generating a billing code on DJP Online), and report in your annual SPT. Payment is due by the 15th of the following month."
+    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay via e-Billing (generating a billing code in Coretax), and report in your annual SPT. Payment is due by the 15th of the following month."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -221,7 +221,7 @@ import {
     {
       id: "payment",
       label: "Уплатите налог до 15 числа следующего месяца",
-      description: "Через банк или электронную подачу",
+      description: "Через банк, с платёжным кодом Coretax",
       required: true,
       category: "payment",
     },

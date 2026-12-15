@@ -44,7 +44,7 @@ faq:
   - question: "Is the old 15-digit NPWP still valid?"
     answer: "The old 15-digit NPWP is no longer accepted for CoreTax login, e-Faktur, or new tax filings. However, your underlying tax registration remains valid. You simply need to use the 16-digit format going forward."
   - question: "Do I need to visit a tax office to migrate my NPWP?"
-    answer: "Not necessarily. The 16-digit format is automatically generated (0 + old number). However, if you experience login issues or NIK mismatch errors in CoreTax, you may need to visit your registered KPP for manual validation."
+    answer: "Not necessarily. The 16-digit format is automatically generated (0 + old number). If you cannot log in to CoreTax, first set a new password or activate your account online: neither needs an e-FIN. If that fails, contact Kring Pajak (1500200) or your registered KPP."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -166,17 +166,18 @@ Take your old 15-digit NPWP and add "0" at the beginning. Remove all dots and da
 ### Step 2: Verify in CoreTax
 
 1. Go to [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
-2. Enter your 16-digit NPWP
-3. If this is your first time, click "Lupa Password" to set a new password
-4. Enter your EFIN (Electronic Filing Identification Number)
-5. Check your registered email for the password reset link
-6. Set your new password and log in
+2. **If you had a DJP Online account:** click **Lupa Kata Sandi?**, choose your registered e-mail address or phone number, enter the captcha, tick the statement and click **Kirim**
+3. **If you have an NPWP but never had a DJP Online account:** open **Aktivasi Akun Wajib Pajak**, tick **Apakah Wajib Pajak sudah terdaftar?**, enter your NPWP, take the selfie, enter your contact details and click **Simpan**
+4. Open the link in the e-mail, and check that it comes from an @pajak.go.id address
+5. Set your password and log in with your 16-digit NPWP
+
+You do not need an e-FIN for any of these steps.
 
 ### Step 3: Verify Your Profile Data
 
 Once logged in to CoreTax:
 
-1. Navigate to "Profil Wajib Pajak" (Taxpayer Profile)
+1. Open **Portal Saya > Profil Saya** (your taxpayer profile)
 2. Verify that your personal data is correct:
    - Full name (as per passport)
    - Passport number
@@ -190,14 +191,8 @@ Once logged in to CoreTax:
 
 If your profile data needs correction:
 
-1. **Minor corrections** (email, phone): Can be updated directly in CoreTax under Profil > Edit
-2. **Major corrections** (name, passport number, address): Must be done at your registered KPP
-3. **Documents needed for KPP visit:**
-   - Passport (original + copy)
-   - KITAS/KITAP (original + copy)
-   - Old NPWP card (if available)
-   - Surat Keterangan Domisili (domicile letter)
-   - Company deed (for PT PMA directors)
+1. **E-mail and phone:** if you can no longer use the registered ones, do the account activation again with the new contact details. The system confirms them with an OTP
+2. **Other data:** start from the menu **Portal Saya > Perubahan Data**. For help, contact Kring Pajak (1500200) or your registered KPP
 
 ### Step 5: Update Your NPWP Everywhere
 
@@ -208,22 +203,20 @@ After verifying your CoreTax profile, update your 16-digit NPWP in:
 | Bank accounts                 | Visit bank branch with new NPWP | High     |
 | Company records (PT PMA)      | Update through AHU/OSS          | High     |
 | Clients/vendors for invoicing | Send notification letter        | High     |
-| e-Faktur application          | Update in settings              | High     |
 | Payroll system (if employer)  | Notify HR department            | Medium   |
 | Insurance policies            | Contact provider                | Low      |
 | Rental agreements             | Amend with landlord             | Low      |
 
 ## Common Problems During Migration
 
-### Problem 1: EFIN Not Available
+### Problem 1: You Have No EFIN
 
-You need your EFIN to reset your CoreTax password, but many taxpayers have lost or never received their EFIN.
+You do not need one. CoreTax does not use the e-FIN: not for access, not for a password reset, not for filing.
 
 **Solution:**
 
-- Call Kring Pajak at 1500-200 with your NPWP ready
-- Visit your registered KPP with identification documents
-- EFIN can be re-issued on the spot at KPP
+- Reset your password or activate your account as in Step 2 above
+- Look for your e-FIN only if you must still file a return on the old DJP Online, for tax year 2024 or before
 
 ### Problem 2: Registered Email Is Outdated
 
@@ -231,10 +224,8 @@ The password reset email goes to your old email address that you no longer have 
 
 **Solution:**
 
-- Visit your KPP with identification documents
-- Request an email update
-- After the email is updated, retry the password reset process
-- Timeline: same-day processing at KPP
+- Open **Aktivasi Akun Wajib Pajak** and do the activation again with your new e-mail address and phone number
+- Confirm the new contact details with the OTP, then open the link you receive by e-mail
 
 ### Problem 3: KPP Registration Mismatch
 
@@ -243,7 +234,7 @@ Your NPWP is registered at a KPP in Jakarta, but you now live in Bali.
 **Solution:**
 
 - You can visit any KPP for NPWP-related inquiries
-- However, official changes (address, email) may require your registered KPP
+- However, an official change of address may require your registered KPP
 - Consider filing for a KPP transfer (mutasi) to your current location
 - The transfer process takes approximately 5-10 working days
 
@@ -255,8 +246,8 @@ If you are a PT PMA director, you have two NPWPs: personal and company. Both nee
 
 - Personal NPWP: "0" + old 15-digit personal NPWP
 - Company NPWP: "0" + old 15-digit company NPWP
-- Both must be activated separately in CoreTax
-- Each has its own EFIN
+- For the company, the person in charge logs in to CoreTax with their own account and selects the company's NPWP from the dropdown
+- The company account gets no signing code of its own: the person in charge signs with their own
 
 ## Impact on PT PMA Operations
 
@@ -326,7 +317,7 @@ The old 15-digit NPWP is no longer accepted for CoreTax login, e-Faktur, or new 
 
 ### Do I need to visit a tax office to migrate my NPWP?
 
-Not necessarily. The 16-digit format is automatically generated (0 + old number). However, if you experience login issues or NIK mismatch errors in CoreTax, you may need to visit your registered KPP for manual validation.
+Not necessarily. The 16-digit format is automatically generated (0 + old number). If you cannot log in to CoreTax, first set a new password or activate your account online: neither needs an e-FIN. If that fails, contact Kring Pajak (1500200) or your registered KPP.
 
 ### Will my old tax records be lost after migration?
 

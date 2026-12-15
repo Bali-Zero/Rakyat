@@ -86,15 +86,15 @@ Ogni mese, una società PT PMA deve gestire fino a 8 obblighi fiscali distinti t
 
 | Giorno del mese             | Obbligo            | Pagamento/Presentazione                  | Sistema             |
 | --------------------------- | ------------------ | ---------------------------------------- | ------------------- |
-| **15°**                     | Pagamento PPh 21   | Pagare la ritenuta fiscale sui dipendenti | e-Billing / Coretax |
-| **15°**                     | Pagamento PPh 23   | Pagare la ritenuta fiscale sui servizi   | e-Billing / Coretax |
-| **15°**                     | Pagamento PPh 26   | Pagare la ritenuta fiscale estera        | e-Billing / Coretax |
-| **15°**                     | Pagamento PPh 4(2) | Pagare l’imposta finale (affitti, costruzioni) | e-Billing / Coretax |
-| **15°**                     | Pagamento PPh 25   | Pagare l’acconto dell’imposta societaria | e-Billing / Coretax |
-| **20°**                     | SPT Masa PPh 21    | Presentare la dichiarazione fiscale dei dipendenti | e-Bupot / Coretax   |
-| **20°**                     | SPT Masa PPh 23/26 | Presentare la dichiarazione delle ritenute fiscali | e-Bupot / Coretax   |
-| **Fine mese**               | Pagamento PPN      | Pagare il PPN dovuto                     | e-Billing / Coretax |
-| **Fine del mese successivo** | SPT Masa PPN      | Presentare la dichiarazione PPN          | e-Faktur / Coretax  |
+| **15°**                     | Pagamento PPh 21   | Pagare la ritenuta fiscale sui dipendenti | Coretax             |
+| **15°**                     | Pagamento PPh 23   | Pagare la ritenuta fiscale sui servizi   | Coretax             |
+| **15°**                     | Pagamento PPh 26   | Pagare la ritenuta fiscale estera        | Coretax             |
+| **15°**                     | Pagamento PPh 4(2) | Pagare l’imposta finale (affitti, costruzioni) | Coretax             |
+| **15°**                     | Pagamento PPh 25   | Pagare l’acconto dell’imposta societaria | Coretax             |
+| **20°**                     | SPT Masa PPh 21    | Presentare la dichiarazione fiscale dei dipendenti | Coretax             |
+| **20°**                     | SPT Masa PPh 23/26 | Presentare la dichiarazione delle ritenute fiscali | Coretax             |
+| **Fine mese**               | Pagamento PPN      | Pagare il PPN dovuto                     | Coretax             |
+| **Fine del mese successivo** | SPT Masa PPN      | Presentare la dichiarazione PPN          | Coretax             |
 
 **Importante:** Se una scadenza cade durante un fine settimana o una festività nazionale, viene spostata al giorno lavorativo successivo. Tuttavia, è fortemente consigliato presentare la dichiarazione 2-3 giorni prima della scadenza, per tenere conto del sovraccarico dei sistemi e dei ritardi di elaborazione.
 
@@ -130,7 +130,7 @@ PPh 21 è l’imposta sul reddito trattenuta da stipendi, bonus e altri redditi 
 4. Trattenere il PPh 21 dalle buste paga dei dipendenti
 5. Creare il codice e-Billing e pagare entro il 15°
 6. Rilasciare il bukti potong (certificato di ritenuta) a ciascun dipendente
-7. Presentare SPT Masa PPh 21 tramite e-Bupot entro il 20°
+7. Presentare SPT Masa PPh 21 tramite Coretax entro il 20°
 
 **Sanzione per pagamento tardivo:** interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sull’importo non pagato  
 **Sanzione per presentazione tardiva:** IDR 100.000 per SPT Masa
@@ -158,7 +158,7 @@ PPh 23 si applica quando la vostra società effettua pagamenti a entità o perso
 3. Detrarre il PPh 23 dal pagamento al beneficiario
 4. Creare il codice e-Billing e pagare entro il 15°
 5. Rilasciare il bukti potong a ciascun beneficiario (ne avrà bisogno per la propria dichiarazione fiscale)
-6. Presentare SPT Masa PPh 23 tramite e-Bupot entro il 20°
+6. Presentare SPT Masa PPh 23 tramite Coretax entro il 20°
 
 ### PPh 25: acconto mensile dell’imposta societaria
 
@@ -191,7 +191,7 @@ PPN si applica se la vostra società è registrata come PKP (Pengusaha Kena Paja
 2. Raccogliere le fatture fiscali a credito da tutti gli acquisti imponibili
 3. Calcolare: PPN a debito (vendite) - PPN a credito (acquisti) = PPN da pagare/rimborsare
 4. Se il PPN è dovuto: creare il codice e-Billing e pagare entro la fine del mese successivo
-5. Presentare SPT Masa PPN tramite l’applicazione e-Faktur o Coretax entro la fine del mese successivo
+5. Presentare SPT Masa PPN tramite Coretax entro la fine del mese successivo
 
 **Esempio di calcolo PPN:**
 
@@ -315,27 +315,28 @@ Sebbene i singoli dipendenti presentino la propria SPT Tahunan, la società deve
 
 ### Settimana 4 (16°-20°)
 
-- **Presentare SPT Masa PPh 21** tramite e-Bupot/Coretax entro il 20°
-- **Presentare SPT Masa PPh 23/26** tramite e-Bupot/Coretax entro il 20°
+- **Presentare SPT Masa PPh 21** tramite Coretax entro il 20°
+- **Presentare SPT Masa PPh 23/26** tramite Coretax entro il 20°
 - Riconciliare le fatture di vendita e-Faktur del mese
 
 ### Fine mese
 
 - **Pagare PPN** se dovuto tramite e-Billing entro la fine del mese
 - Emettere tutte le fatture di vendita e-Faktur per le vendite del mese
-- **Presentare SPT Masa PPN** tramite e-Faktur/Coretax entro la fine del mese successivo
+- **Presentare SPT Masa PPN** tramite Coretax entro la fine del mese successivo
 - Archiviare tutti i documenti giustificativi (fatture, bukti potong, ricevute di pagamento)
 
-## Transizione a Coretax
+## Coretax è la piattaforma per le dichiarazioni
 
-Nel 2026, DJP sta progressivamente migrando tutta l’amministrazione fiscale verso il sistema Coretax, sostituendo DJP Online, e-Filing, e-Bupot ed e-Billing con un’unica piattaforma integrata. Durante la transizione:
+Coretax DJP (coretaxdjp.pajak.go.id) è in uso dal 1° gennaio 2025. Sostituisce DJP Online, e-Nofa, e-Faktur, e-Filing ed e-Form con un’unica piattaforma. In pratica:
 
-- Entrambi i sistemi possono essere operativi contemporaneamente
-- Alcuni tipi di dichiarazione potrebbero essere disponibili solo su una piattaforma
-- Le interruzioni di sistema durante i periodi di transizione sono frequenti
+- La dichiarazione annuale per l’anno d’imposta 2025 e successivi si presenta tramite Coretax
+- DJP Online serve solo per le dichiarazioni, i pagamenti e i codici billing dell’anno d’imposta 2024 e precedenti (periodi mensili fino a dicembre 2024)
+- Anche per quegli anni passano da Coretax l’imposta finale sui trasferimenti di terreni e fabbricati, l’imposta di bollo e i pagamenti di avvisi e accertamenti fiscali (STP, SKP)
+- Coretax non richiede l’e-FIN. Il responsabile accede con il proprio account, seleziona l’NPWP della società e firma con un certificato elettronico (PSrE) o con un codice di autorizzazione DJP
 - Le scadenze per la presentazione rimangono invariate indipendentemente dai problemi di sistema (salvo proroghe ufficiali emesse da DJP)
 
-**Raccomandazione:** Mantenete l’accesso sia a DJP Online sia a Coretax. Se uno dei sistemi non funziona in prossimità di una scadenza, provate l’altro. Documentate eventuali errori di sistema con screenshot, come prova per possibili ricorsi contro le sanzioni.
+**Raccomandazione:** Attivate l’account Coretax e il metodo di firma del responsabile ben prima della prima scadenza. Documentate eventuali errori di sistema con screenshot, come prova per possibili ricorsi contro le sanzioni.
 
 ## Configurare il vostro sistema di conformità
 
@@ -350,9 +351,8 @@ Nel 2026, DJP sta progressivamente migrando tutta l’amministrazione fiscale ve
 
 ### Software e strumenti
 
-- **Coretax / DJP Online** - Piattaforma governativa per le dichiarazioni (obbligatoria)
-- **e-Faktur Desktop o Web** - Emissione di fatture IVA (obbligatoria per PKP)
-- **e-Billing** - Generazione del codice di pagamento fiscale (obbligatoria)
+- **Coretax** - Piattaforma governativa per dichiarazioni, certificati di ritenuta, fatture IVA e codici billing (obbligatoria)
+- **DJP Online** - Solo per l’anno d’imposta 2024 e precedenti
 - **Software di contabilità** - Jurnal, Accurate, SAP, Xero (riconciliazione)
 - **Software per paghe** - Gadjian, Talenta o Excel manuale (calcolo PPh 21)
 

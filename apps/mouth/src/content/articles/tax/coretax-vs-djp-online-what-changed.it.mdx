@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Qual è la differenza tra CoreTax e DJP Online?"
-  answerSnippet: "CoreTax è il nuovo sistema unificato di amministrazione fiscale dell'Indonesia lanciato nel 2025, in sostituzione di DJP Online. Integra e-Filing, e-Billing, e-Faktur ed e-Bupot in un'unica piattaforma con validazione in tempo reale e controlli incrociati più rigorosi. Tutti i contribuenti devono ora utilizzare CoreTax per le dichiarazioni e la conformità."
+  answerSnippet: "CoreTax è il sistema unificato di amministrazione fiscale dell'Indonesia, in uso dal 1° gennaio 2025. Sostituisce DJP Online, e-Nofa, e-Faktur, e-Filing ed e-Form con un solo portale, coretaxdjp.pajak.go.id. Le dichiarazioni per l'anno d'imposta 2025 e successivi si presentano lì, senza e-FIN. DJP Online resta solo per dichiarazioni, pagamenti e codici di fatturazione dell'anno d'imposta 2024 e precedenti."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -40,9 +40,9 @@ aiOptimization:
       name: "CoreTax Administration System"
 faq:
   - question: "DJP Online è ancora disponibile nel 2026?"
-    answer: "DJP Online rimane accessibile per visualizzare lo storico dei record fiscali, ma tutte le nuove dichiarazioni, i pagamenti e l'emissione di documenti devono essere effettuati tramite CoreTax. Il governo non ha annunciato una data di chiusura definitiva per DJP Online, ma le funzionalità vengono progressivamente rimosse."
+    answer: "Solo per un uso limitato. Dichiarazioni, pagamenti e codici di fatturazione per l'anno d'imposta 2024 e precedenti passano ancora da DJP Online. Tutto ciò che riguarda l'anno d'imposta 2025 e successivi passa da CoreTax. Alcuni pagamenti passano da CoreTax anche per gli anni più vecchi: l'imposta finale sui trasferimenti di terreni e fabbricati, l'imposta di bollo e gli avvisi e accertamenti fiscali (STP, SKP)."
   - question: "Devo registrarmi di nuovo a CoreTax se avevo un account DJP Online?"
-    answer: "Non è necessaria alcuna nuova registrazione. I dati dei contribuenti sono stati migrati automaticamente. Tuttavia, è necessario reimpostare la password (le vecchie password di DJP Online non funzionano) e attivare l'account CoreTax utilizzando l'EFIN."
+    answer: "No. Il tuo account è già attivo. Ti serve solo una nuova password per CoreTax: nella pagina di accesso fai clic su Lupa Kata Sandi?, apri il link inviato da un indirizzo @pajak.go.id, poi imposta la password e una passphrase. L'e-FIN non serve. Vale se il tuo NIK è abbinato come NPWP."
   - question: "CoreTax è migliore di DJP Online?"
     answer: "CoreTax è più potente, con validazione in tempo reale, servizi integrati e una migliore reportistica. Tuttavia, presenta una curva di apprendimento più ripida, instabilità occasionale del server e requisiti di dati più rigorosi. Il periodo di adattamento vale i guadagni di efficienza a lungo termine."
 contentStructure:
@@ -73,17 +73,17 @@ Per i proprietari di aziende straniere che operano con società PT PMA, questa t
 
 | Funzionalità                 | DJP Online (Vecchio)                       | CoreTax (Nuovo)                                    |
 | ----------------------- | -------------------------------------- | ------------------------------------------------ |
-| **Login**               | 15 cifre NPWP + password               | 16 cifre NPWP/NIK + password + 2FA               |
+| **Login**               | 15 cifre NPWP + password, serve l'e-FIN | 16 cifre NPWP/NIK + password, senza e-FIN        |
 | **e-Filing**            | Web-based, modulo separato             | Integrato nella piattaforma principale                    |
 | **e-Faktur**            | Applicazione desktop (installazione separata) | Web-based all'interno di CoreTax                         |
 | **e-Bupot**             | Modulo web separato                    | Integrato nella piattaforma principale                    |
 | **e-Billing**           | Modulo separato per i codici di pagamento | Integrato, generato automaticamente                       |
-| **Pagamenti fiscali**        | Trasferimento bancario manuale con codice di pagamento | Integrazione diretta con le banche                    |
+| **Pagamenti fiscali**        | Trasferimento bancario manuale con codice di pagamento | Saldo del deposito o codice di fatturazione a 15 cifre |
 | **Validazione**          | Validazione post-sottoscrizione             | Validazione in tempo reale durante l'inserimento                |
 | **Controllo incrociato dei dati**    | Limitato                                | Controllo automatico incrociato tra i tipi di dichiarazione |
 | **Interfaccia utente**      | Semplice, funzionale                      | Moderna, a dashboard                          |
 | **Accesso mobile**       | Sito mobile limitato                    | Design web responsive                            |
-| **Certificato digitale** | Richiesto solo per l'e-Faktur             | Richiesto per tutte le funzioni principali                 |
+| **Certificato digitale** | Richiesto solo per l'e-Faktur             | Certificato o codice di autorizzazione DJP per firmare |
 | **Multi-sede**        | Login separato per ogni sede             | Visualizzazione unificata di tutte le sedi                     |
 | **Reporting**           | Report di download base                 | Dashboard di analitica avanzata                     |
 | **Accesso API**          | Nessuno                                   | Disponibile per l'integrazione aziendale             |
@@ -135,14 +135,14 @@ CoreTax fornisce una dashboard con:
 
 Questo è un significativo miglioramento rispetto a DJP Online, che offriva solo download PDF di base delle dichiarazioni presentate.
 
-### 5. Gestione del certificato digitale
+### 5. Firma dei documenti
 
-Il sistema dei certificati digitali è stato semplificato:
+I documenti in CoreTax si firmano elettronicamente, in uno di questi due modi:
 
-- Richiedi, rinnova e scarica i certificati direttamente in CoreTax
-- Lo stato del certificato è visibile sulla tua dashboard
-- Vengono inviate notifiche proattive per la scadenza
-- Un solo certificato funziona per tutte le funzioni (prima l'e-Faktur aveva il proprio)
+- Con un certificato elettronico di un fornitore registrato (PSrE)
+- Con un codice di autorizzazione DJP (kode otorisasi DJP). Lo chiedi in **Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik** e lo proteggi con una passphrase
+
+Puoi controllare lo stato in **Portal Saya > Profil Saya > Nomor Identifikasi Eksternal**, scheda **Digital Certificate**: deve essere **Valid**. L'account di una società non riceve un codice proprio: la persona incaricata firma con il suo.
 
 ### 6. Consolidamento multi-sede
 
@@ -150,7 +150,6 @@ Per le aziende con più sedi (ciascuna con un NPWP separato), CoreTax permette:
 
 - Visualizzare tutti i dati delle sedi dal login della sede principale
 - Reporting consolidato tra le sedi
-- Gestione centralizzata dei certificati
 - Dashboard di dichiarazione unificata
 
 ## Cosa è peggiorato (o rotto) in CoreTax
@@ -183,8 +182,7 @@ CoreTax è meno perdonante riguardo alla qualità dei dati:
 
 - I nomi devono corrispondere esattamente tra i sistemi (passaporto, KITAS, NPWP)
 - Gli indirizzi devono seguire il formato Dukcapil
-- I numeri di telefono devono essere indonesiani (+62)
-- Gli indirizzi email devono essere verificati
+- L'e-mail e il telefono registrati devono essere tuoi e ancora in uso: lì arrivano i link e gli OTP
 - Le discrepanze nei dati storici attivano segnalazioni
 
 ### 4. Transizione dall'applicazione desktop e-Faktur
@@ -193,7 +191,6 @@ Il passaggio dall'applicazione desktop e-Faktur alla versione web di CoreTax è 
 
 - Alcune funzionalità avanzate non sono ancora disponibili nella versione web
 - I limiti di caricamento per le fatture in bulk sono inferiori
-- L'applicazione desktop è ancora necessaria per alcune funzioni legacy
 - La migrazione dei dati da desktop a web non è stata sempre pulita
 
 ### 5. D dipendenza da internet
@@ -212,11 +209,11 @@ Per le aziende in aree con internet instabile (compresi alcuni posti a Bali), qu
 
 | Aspetto                         | DJP Online                       | CoreTax                               |
 | ------------------------------ | -------------------------------- | ------------------------------------------- |
-| Dichiarazione annuale (SPT 1771)       | Carica PDF/XML                   | Compila online con calcolo automatico     |
-| Allegato delle dichiarazioni finanziarie | Caricamento manuale PDF                | Inserimento dati strutturato + PDF           |
+| Dichiarazione annuale (PPh Badan)      | Carica PDF/XML                   | Compila online, partendo dal modulo principale |
+| Allegato delle dichiarazioni finanziarie | Caricamento manuale PDF                | Riconciliazione nel Lampiran 1           |
 | Calcolo delle detrazioni fiscali         | Manuale                           | Calcolato automaticamente dai dati e-Bupot     |
 | Codice di pagamento                   | e-Billing separato               | Generato automaticamente all'interno di CoreTax         |
-| Dichiarazione correttiva               | Invia una nuova SPT con "Pembetulan" | Traccia le correzioni con cronologia delle versioni |
+| Dichiarazione correttiva               | Invia una nuova SPT con "Pembetulan" | Nuova bozza con il modello "Pembetulan" |
 
 ### IVA / PPN (SPT Masa PPN)
 
@@ -252,34 +249,34 @@ Per le aziende in aree con internet instabile (compresi alcuni posti a Bali), qu
 
 Se stai passando da DJP Online a CoreTax, segui questi passi:
 
-### Fase 1: Configurazione dell'account (Giorno 1)
+### Fase 1: Configurazione dell'account
 
 1. **Determina il tuo NPWP di 16 cifre:**
    - Per stranieri e entità: "0" + vecchio NPWP di 15 cifre
    - Per individui indonesiani: Il tuo NIK
 2. **Vai a** [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
-3. **Ripristina la tua password** utilizzando il tuo EFIN
-4. **Accedi** con il tuo NPWP di 16 cifre e la nuova password
-5. **Completa la configurazione della 2FA** (verifica via SMS o email)
+3. **Imposta una nuova password:** fai clic su **Lupa Kata Sandi?** e apri il link inviato da un indirizzo @pajak.go.id. L'e-FIN non serve
+4. **Crea una passphrase** quando il sistema la chiede
+5. **Accedi** con il tuo NPWP di 16 cifre e la nuova password
 
-### Fase 2: Verifica del profilo (Giorno 1-3)
+Se hai un NPWP ma non hai mai avuto un account DJP Online, usa invece il menu **Aktivasi Akun Wajib Pajak**.
+
+### Fase 2: Profilo e firma
 
 1. **Rivedi il tuo profilo contribuente** - Controlla nome, indirizzo, dettagli di contatto
-2. **Verifica il tuo certificato digitale** - Controlla la data di scadenza, rinnova se necessario
-3. **Configura gli utenti autorizzati** - Se più persone hanno accesso al tuo conto fiscale
-4. **Esplora la dashboard** - Familiarizza con la struttura del menu
+2. **Ottieni il codice per firmare** - Chiedi un codice di autorizzazione DJP, o registra un certificato elettronico, e controlla che lo stato sia **Valid**
+3. **Per una società** - La persona incaricata accede con il proprio account e seleziona l'NPWP della società dal menu a tendina
+4. **Esplora i menu** - Familiarizza con la struttura
 
-### Fase 3: Transazione di test (Giorno 3-7)
+### Fase 3: Dati storici
 
-1. **Crea una e-Faktur di test** (se PKP) - Verifica che il tuo flusso di lavoro per le fatture funzioni
-2. **Genera un e-Billing di test** - Assicurati che la generazione del codice di pagamento funzioni
-3. **Rivedi i dati storici** - Controlla che le tue dichiarazioni passate siano visibili
-4. **Scarica documenti importanti** - Salva copie delle recenti dichiarazioni SPT
+1. **Rivedi le dichiarazioni passate** - CoreTax mostra le dichiarazioni degli ultimi cinque anni. Per una società le vedono la persona incaricata e i firmatari
+2. **Salva una copia** dei documenti che ti servono
 
-### Fase 4: Transizione completa (Giorno 7+)
+### Fase 4: Transizione completa
 
-1. **Passa a CoreTax per tutte le operazioni fiscali**
-2. **Smetti di utilizzare DJP Online** per nuove dichiarazioni
+1. **Passa a CoreTax per tutte le operazioni fiscali** dall'anno d'imposta 2025
+2. **Usa DJP Online solo** per l'anno d'imposta 2024 e precedenti
 3. **Aggiorna la documentazione del tuo flusso di lavoro**
 4. **Forma il personale** sul nuovo sistema
 5. **Configura promemoria per le scadenze di dichiarazione**
@@ -322,7 +319,7 @@ Prima di ogni sessione su CoreTax, tieni pronti:
 
 ## Calendario di conformità CoreTax
 
-CoreTax non ha cambiato le scadenze di dichiarazione, ma il sistema fornisce un tracciamento delle scadenze migliore:
+Scadenze di dichiarazione e di pagamento da tenere a mente:
 
 | Tipo di tassa                     | Scadenza dichiarazione         | Scadenza pagamento        |
 | ---------------------------- | ----------------------- | ----------------------- |
@@ -343,11 +340,11 @@ Le dichiarazioni mensili e annuali in CoreTax, per persone fisiche e società, f
 
 ### DJP Online è ancora disponibile nel 2026?
 
-DJP Online rimane accessibile per visualizzare i record fiscali storici, ma tutte le nuove dichiarazioni, pagamenti e emissione di documenti devono essere effettuati attraverso CoreTax. Il governo non ha annunciato una data di chiusura definitiva per DJP Online, ma le funzionalità vengono progressivamente rimosse.
+Solo per un uso limitato. Dichiarazioni, pagamenti e codici di fatturazione per l'anno d'imposta 2024 e precedenti passano ancora da DJP Online. Tutto ciò che riguarda l'anno d'imposta 2025 e successivi passa da CoreTax. Alcuni pagamenti passano da CoreTax anche per gli anni più vecchi: l'imposta finale sui trasferimenti di terreni e fabbricati, l'imposta di bollo e gli avvisi e accertamenti fiscali (STP, SKP).
 
 ### Devo registrarmi di nuovo per CoreTax se avevo un account DJP Online?
 
-Non è richiesta una nuova registrazione. I tuoi dati del contribuente sono stati migrati automaticamente. Tuttavia, devi reimpostare la tua password (le vecchie password di DJP Online non funzionano) e attivare il tuo account CoreTax utilizzando il tuo EFIN.
+No. Il tuo account è già attivo. Ti serve solo una nuova password per CoreTax: nella pagina di accesso fai clic su **Lupa Kata Sandi?**, apri il link inviato da un indirizzo @pajak.go.id, poi imposta la password e una passphrase. L'e-FIN non serve. Vale se il tuo NIK è abbinato come NPWP.
 
 ### CoreTax è migliore di DJP Online?
 
@@ -355,7 +352,7 @@ CoreTax è più potente con validazione in tempo reale, servizi integrati e repo
 
 ### Il mio contabile può accedere a CoreTax per conto mio?
 
-Sì. CoreTax supporta l'accesso di rappresentanti autorizzati. Il tuo contabile o consulente fiscale può ottenere l'accesso attraverso la funzione "Kuasa Wajib Pajak" (rappresentante del contribuente). Questo richiede una lettera di mandato e la registrazione presso il KPP.
+Sì, se lo incarichi. La persona incaricata di preparare la dichiarazione (il responsabile, un rappresentante o un procuratore) accede con il proprio account CoreTax e seleziona l'NPWP della società dal menu a tendina. Firma con il proprio codice di autorizzazione o certificato.
 
 ### Cosa fare se ho problemi con CoreTax che il mio contabile non può risolvere?
 

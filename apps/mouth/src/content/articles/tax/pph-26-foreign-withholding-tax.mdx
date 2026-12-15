@@ -527,12 +527,12 @@ Gross-up calculations increase complexity and costs - typically avoided unless n
 - Clearly reference contract, invoice, withholding
 - Maintain payment proof (wire transfer confirmation)
 
-**Step 7: Generate e-Bupot Certificate**
+**Step 7: Make the Withholding Slip in eBupot**
 
-- Login to DJP Online e-Bupot system
-- Create PPh 26 withholding certificate
+- Log in to Coretax and open the "eBupot" menu
+- Create the PPh 26 withholding slip (BPNR for a non-resident, or BP26)
 - Enter recipient details, payment amount, withholding
-- Post and download bukti potong
+- Issue the bukti potong
 - Provide copy to foreign recipient
 
 ### Phase 3: Monthly Reporting (Remittance and Filing)
@@ -543,10 +543,9 @@ Gross-up calculations increase complexity and costs - typically avoided unless n
 
 **Process:**
 
-- Login to DJP Online
-- Generate e-Billing code for PPh 26 payment
-- Specify payment amount (total withholdings for the month)
-- Pay via internet banking using billing code
+- Create the monthly return in Coretax (Step 9) and click "Bayar dan Lapor" (Pay and File)
+- Coretax creates the billing code for the tax due, valid for 336 hours (14 days) from issue
+- Pay via internet banking using billing code, or from your tax deposit
 - Save NTPN (payment confirmation number)
 
 **Step 9: File SPT Masa PPh 26**
@@ -555,19 +554,16 @@ Gross-up calculations increase complexity and costs - typically avoided unless n
 
 **Process:**
 
-- Login to DJP Online e-Bupot system
-- Navigate to SPT Masa PPh 26 reporting
-- Verify all posted bukti potong for the month
-- Complete SPT Masa form
-- Attach NTPN payment proof
+- Log in to Coretax and open "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+- Click "Buat Konsep SPT" and choose the return type, the period, the tax year and the model
+- Click "Posting" and verify all bukti potong for the month
 - Attach DGT forms for any treaty rate applications
-- Sign electronically
-- Submit and download confirmation
+- Click "Bayar dan Lapor" and sign with an electronic certificate (PSrE) or a DJP authorization code
+- Keep the electronic receipt (Bukti Penerimaan Elektronik, BPE) that comes by e-mail
 
 **Required SPT Masa Attachments:**
 
-- List of all withholding certificates (automated from e-Bupot)
-- Payment proof (NTPN)
+- List of all withholding certificates (automated from eBupot)
 - Copy of DGT forms for treaty rate cases
 - Supporting documents for unusual transactions
 
@@ -794,14 +790,13 @@ Even non-deductible interest requires PPh 26 withholding - the withholding oblig
 
 **Step 1: Login**
 
-- Navigate to https://djponline.pajak.go.id or CoreTax portal
-- Login with company NPWP credentials
-- Select e-Bupot 21/26 or e-Bupot 23/26 menu
+- Navigate to https://coretaxdjp.pajak.go.id
+- The person in charge logs in with their own account, then selects the company's NPWP in the dropdown list
+- Open the "eBupot" menu
 
-**Step 2: Navigate to PPh 26 Module**
+**Step 2: Choose the Slip**
 
-- Choose "Bukti Pemotongan PPh 26"
-- System displays current month/year
+- Choose BPNR (non-resident withholding slip) or BP26 (Article 26 withholding slip)
 
 ### Creating PPh 26 Withholding Certificate
 
@@ -842,10 +837,10 @@ Even non-deductible interest requires PPh 26 withholding - the withholding oblig
 
 **For Treaty Rate Applications:**
 
-- Select "Menggunakan Tarif P3B" (Using Treaty Rate)
+- Indicate that the treaty rate applies
 - Select treaty country
 - Enter treaty rate (e.g., 10%)
-- System prompts for DGT form upload
+- Keep the DGT form ready
 
 **Step 5: Upload Supporting Documents**
 
@@ -853,17 +848,14 @@ For treaty cases:
 
 - Upload scanned DGT form (PDF)
 - Upload contract/agreement (if required)
-- File size limits: typically 5MB per document
 
-**Step 6: Review and Post**
+**Step 6: Review and Issue**
 
 - Verify all entered data carefully
-- Click "Simpan" (Save)
-- Review before posting
-- Click "Posting" to finalize certificate
-- Download bukti potong PDF
+- Issue the slip
+- Send the bukti potong to the recipient
 
-Posted certificates cannot be edited. Corrections require "Pembetulan" (correction certificate).
+Issued certificates cannot be edited. Corrections require "Pembetulan" (correction certificate).
 
 ### Monthly Payment and Reporting
 
@@ -872,26 +864,26 @@ Posted certificates cannot be edited. Corrections require "Pembetulan" (correcti
 
 **Payment Process:**
 
-1. Generate e-Billing code
-2. Pay via internet banking
+1. Click "Bayar dan Lapor" on the monthly return: Coretax creates the billing code, with no separate code to make
+2. Pay via internet banking within 336 hours (14 days), or from your tax deposit
 3. Save NTPN receipt
 
 **SPT Masa Filing:**
 
-1. Login to e-Bupot
-2. Select "Pelaporan SPT Masa PPh 26"
-3. Select reporting period
-4. System compiles all posted certificates
+1. Log in to Coretax and open "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+2. Click "Buat Konsep SPT" and choose the return type
+3. Choose the period, the tax year and the model ("Normal" or "Pembetulan")
+4. Click "Posting": the system fills in the draft
 5. Review summary:
    - Number of withholding certificates
    - Total gross payments
    - Total PPh 26 withheld
    - Number of treaty rate cases
-6. Attach NTPN payment proof
-7. Attach copies of DGT forms (for treaty cases)
-8. Sign electronically
-9. Submit
-10. Download confirmation (NTPS number)
+6. Attach copies of DGT forms (for treaty cases)
+7. Click "Bayar dan Lapor"
+8. Choose the signing provider, enter the passphrase, click "Simpan", then "Konfirmasi Tanda Tangan"
+9. Check that the status is "Dilaporkan"; with a billing code it stays "Menunggu Pembayaran" until you pay
+10. Keep the electronic receipt (BPE) that comes by e-mail
 
 ### Special Considerations for Treaty Cases
 
@@ -1001,7 +993,7 @@ Proper withholding and documentation benefits both payer and recipient.
 - [ ] Has DGT form been received?
 - [ ] Has foreign party been informed of net payment?
 - [ ] Is contract pricing at arm's length (if related party)?
-- [ ] Has e-Bupot certificate been created?
+- [ ] Has the eBupot slip been created?
 
 ### 2. Plan Treaty Applications in Advance
 
@@ -1045,15 +1037,16 @@ For all related party payments:
 **By 15th of Month:**
 
 - [ ] Compile all foreign payments from prior month
-- [ ] Verify e-Bupot certificates created and posted
-- [ ] Generate e-Billing and make payment
+- [ ] Verify eBupot slips created and issued
+- [ ] Create the SPT Masa PPh 26 in Coretax, click "Bayar dan Lapor" and sign
+- [ ] Pay with the billing code Coretax creates
 - [ ] Save NTPN receipt
 
 **By 20th of Month:**
 
-- [ ] File SPT Masa PPh 26
-- [ ] Attach payment proof and DGT forms
-- [ ] Download confirmation
+- [ ] Check that the SPT Masa PPh 26 has the status "Dilaporkan"
+- [ ] Check that the DGT forms are attached
+- [ ] Save the electronic receipt (BPE)
 - [ ] Update compliance tracker
 
 ### 6. Professional Tax Support

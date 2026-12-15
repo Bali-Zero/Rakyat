@@ -44,7 +44,7 @@ seoTitle: "Pajak Pemotongan PPh 23 Indonesia 2026: Tarif & Pelaporan | Bali Zero
 seoDescription: "Penjelasan pajak pemotongan PPh 23 di Indonesia. Tarif jasa 2%, tarif bunga 15%, pelaporan e-Bupot, dan batas waktu SPT Masa bulanan."
 aiOptimization:
   primaryQuestion: "Apa itu pajak pemotongan PPh 23 dan kapan berlakunya di Indonesia?"
-  answerSnippet: "PPh 23 adalah pajak penghasilan yang dipotong atas pembayaran antara pihak domestik Indonesia untuk jasa, bunga, royalti, dan penghasilan tertentu lainnya. Pihak pemotong memotong 2% untuk jasa atau 15% untuk bunga dari pembayaran, menyetorkannya ke DJP, dan melapor setiap bulan melalui e-Bupot. Batas waktu pelaporan adalah tanggal 20 bulan berikutnya."
+  answerSnippet: "PPh 23 adalah pajak penghasilan yang dipotong atas pembayaran antara pihak domestik Indonesia untuk jasa, bunga, royalti, dan penghasilan tertentu lainnya. Pihak pemotong memotong 2% untuk jasa atau 15% untuk bunga dari pembayaran, menyetorkannya ke DJP, dan melapor setiap bulan melalui Coretax. Batas waktu pelaporan adalah tanggal 20 bulan berikutnya."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -58,7 +58,7 @@ faq:
   - question: "Siapa yang bertanggung jawab untuk memotong dan menyetorkan PPh 23?"
     answer: "Pihak yang melakukan pembayaran (pembayar) bertanggung jawab untuk memotong PPh 23, menyetorkannya ke DJP, dan menerbitkan bukti pemotongan (bukti potong) kepada penerima. Baik individu maupun perusahaan yang ditunjuk sebagai pemotong pajak harus patuh, namun yang paling umum ini berlaku untuk perusahaan berbentuk PT."
   - question: "Kapan batas waktu pelaporan dan pembayaran PPh 23?"
-    answer: "PPh 23 harus dipotong pada saat pembayaran atau pembukuan faktur. Jumlah yang dipotong harus disetorkan ke DJP paling lambat tanggal 15 bulan berikutnya melalui e-Billing. Laporan SPT Masa PPh 23 bulanan harus disampaikan melalui e-Bupot paling lambat tanggal 20 bulan berikutnya. Keterlambatan pembayaran dikenakan bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan), keterlambatan lapor dikenakan denda Rp 100.000."
+    answer: "PPh 23 harus dipotong pada saat pembayaran atau pembukuan faktur. Jumlah yang dipotong harus disetorkan ke DJP paling lambat tanggal 15 bulan berikutnya dengan kode billing. Laporan SPT Masa PPh 23 bulanan harus disampaikan melalui Coretax paling lambat tanggal 20 bulan berikutnya. Keterlambatan pembayaran dikenakan bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan), keterlambatan lapor dikenakan denda Rp 100.000."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -309,7 +309,7 @@ Untuk referensi cepat saat memproses pembayaran:
 
 ## E-Bupot: Sistem Pemotongan Pajak Elektronik
 
-Sejak 2020, Indonesia mewajibkan pelaporan elektronik atas pajak pemotongan melalui sistem e-Bupot (Bukti Pemotongan elektronik). Sistem ini menggantikan bukti pemotongan berbasis kertas dan pelaporan manual.
+Sejak 2020, Indonesia mewajibkan pelaporan elektronik atas pajak pemotongan melalui sistem e-Bupot (Bukti Pemotongan elektronik). Sistem ini menggantikan bukti pemotongan berbasis kertas dan pelaporan manual. Sejak 1 Januari 2025 Anda bekerja di Coretax, dan bukti potong dibuat di menu **eBupot**. DJP Online hanya digunakan untuk tahun pajak 2024 dan sebelumnya.
 
 ### Fitur dan Manfaat E-Bupot
 
@@ -331,22 +331,13 @@ Sejak 2020, Indonesia mewajibkan pelaporan elektronik atas pajak pemotongan mela
 
 ### Mengakses E-Bupot
 
-**Langkah 1: Masuk ke DJP Online**
-Buka https://djponline.pajak.go.id atau https://coretaxdjp.pajak.go.id (sistem yang lebih baru), lalu masuk menggunakan kredensial NPWP perusahaan Anda.
+**Langkah 1: Masuk ke Coretax**
+Buka https://coretaxdjp.pajak.go.id. Penanggung jawab masuk dengan akunnya sendiri, lalu memilih NPWP perusahaan pada dropdown list.
 
-**Langkah 2: Buka Menu e-Bupot**
+**Langkah 2: Buka Menu eBupot**
 
-- Pilih "e-Bupot 21/26" atau "e-Bupot 23/26" dari menu utama
-- Pilih modul PPh 23/26
-- Sistem menampilkan masa pajak berjalan (bulan)
-
-**Langkah 3: Masukkan Data Wajib Pajak**
-Untuk penggunaan pertama kali, daftarkan penerima:
-
-- Masukkan NPWP penerima
-- Sistem mengisi otomatis nama dan alamat dari basis data DJP
-- Verifikasi keakuratan informasi
-- Simpan ke data master penerima
+- Buka "eBupot" di Coretax
+- Pilih jenis bukti potong
 
 ### Membuat Bukti Potong PPh 23
 
@@ -384,46 +375,12 @@ Withholding Amount: IDR 500,000
 - Sistem menghasilkan nomor bukti potong
 - Bukti potong dicatat dalam sistem
 
-**Langkah 4: Buat Bukti Potong**
+**Langkah 4: Terbitkan Bukti Potong**
 
-- Pilih bukti potong yang telah disimpan
-- Klik "Posting" untuk menyelesaikan
-- Sistem menghasilkan PDF bukti potong
-- Unduh dan kirimkan kepada penerima
+- Terbitkan bukti potong yang telah disimpan di eBupot
+- Kirimkan kepada penerima
 
-Bukti potong yang telah diposting tidak dapat diedit. Apabila terjadi kesalahan, Anda harus membuat bukti potong pembetulan atau "pembetulan."
-
-### Unggah Massal untuk Banyak Transaksi
-
-Untuk perusahaan dengan banyak transaksi, e-Bupot mendukung unggah CSV:
-
-**Langkah 1: Unduh Template**
-
-- Dalam e-Bupot, pilih "Impor Data"
-- Unduh template CSV untuk PPh 23
-- Template mencakup kolom dan format yang diperlukan
-
-**Langkah 2: Siapkan Data**
-Lengkapi CSV dengan data transaksi:
-
-- Satu baris untuk setiap transaksi
-- Format NPWP: XX.XXX.XXX.X-XXX.XXX
-- Jumlah tanpa simbol mata uang atau pemisah ribuan
-- Tanggal dalam format YYYY-MM-DD
-
-**Langkah 3: Unggah dan Validasi**
-
-- Unggah CSV yang telah selesai
-- Sistem memvalidasi setiap baris
-- Laporan kesalahan menampilkan masalah (NPWP tidak valid, format salah, dll.)
-- Perbaiki kesalahan dan unggah kembali
-
-**Langkah 4: Tinjau dan Posting**
-
-- Tinjau transaksi yang diimpor
-- Verifikasi total sesuai dengan yang diharapkan
-- Posting seluruh bukti potong
-- Unduh PDF bukti potong (tersedia unduhan massal)
+Bukti potong yang telah diterbitkan tidak dapat diedit. Apabila terjadi kesalahan, Anda harus membuat bukti potong pembetulan atau "pembetulan."
 
 ## Pelaporan SPT Masa PPh 23 Bulanan
 
@@ -439,14 +396,12 @@ Setelah memotong PPh 23 selama satu bulan, Anda harus menyampaikan laporan pajak
 
 ### Proses Pembayaran
 
-**Langkah 1: Buat Kode e-Billing**
+**Langkah 1: Dapatkan Kode Billing**
 
-- Masuk ke DJP Online
-- Pilih menu "e-Billing"
-- Pilih jenis pembayaran PPh 23
-- Masukkan jumlah pembayaran (total pemotongan selama satu bulan)
-- Sistem menghasilkan kode billing (15 digit)
-- Kode berlaku selama 7 hari
+- Coretax membuat kode billing ketika Anda mengklik "Bayar dan Lapor" pada SPT Masa, seperti dijelaskan di bawah
+- Anda tidak perlu membuat kode terpisah
+- Kode terdiri dari 15 digit
+- Kode berlaku selama 336 jam (14 hari) sejak diterbitkan; setelah itu Anda harus membuat kode baru
 
 **Langkah 2: Lakukan Pembayaran**
 Bayar melalui salah satu saluran berikut:
@@ -463,40 +418,38 @@ Bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas ju
 
 ### Pelaporan SPT Masa
 
-**Langkah 1: Akses Pelaporan e-Bupot**
+**Langkah 1: Buat Konsep SPT**
 
-- Masuk ke DJP Online
-- Buka e-Bupot PPh 23/26
-- Pilih masa pelaporan (bulan dan tahun)
+- Masuk ke Coretax
+- Buka "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)", lalu klik "Buat Konsep SPT"
+- Pilih jenis SPT, masa pajak, dan tahun pajak
+- Pilih model "Normal", atau "Pembetulan" untuk koreksi
 
-**Langkah 2: Verifikasi Bukti Potong yang Telah Diposting**
+**Langkah 2: Posting dan Verifikasi Bukti Potong**
 
-- Sistem menampilkan seluruh bukti potong yang diposting selama masa tersebut
+- Klik "Posting": sistem mengisi konsep SPT
 - Verifikasi kelengkapan - seluruh transaksi pemotongan telah dimasukkan
-- Periksa total sesuai dengan pembayaran yang telah dilakukan
+- Periksa totalnya
 
-**Langkah 3: Lengkapi Formulir SPT Masa**
-Formulir tersebut merangkum:
+**Langkah 3: Periksa SPT**
+SPT tersebut merangkum:
 
 - Jumlah total bukti potong yang diterbitkan
 - Total pembayaran bruto
 - Total PPh 23 yang dipotong
-- NTPN dari pembayaran
 
-**Langkah 4: Lampirkan Bukti Pembayaran**
-Unggah bukti NTPN yang dipindai/diunduh yang menunjukkan:
+**Langkah 4: Bayar dan Tanda Tangani**
 
-- Jumlah pembayaran
-- Tanggal pembayaran
-- Kode billing
-- Bank/saluran yang digunakan
+- Klik "Bayar dan Lapor"
+- Bayar dari deposit pajak atau dengan kode billing yang dibuat sistem
+- Tanda tangani dengan sertifikat elektronik dari penyelenggara terdaftar (PSrE) atau dengan kode otorisasi DJP
+- Masukkan passphrase, klik "Simpan", lalu "Konfirmasi Tanda Tangan"
 
-**Langkah 5: Tanda Tangan dan Kirim**
+**Langkah 5: Simpan Bukti Pelaporan**
 
-- Terapkan e-Signature (sertifikat digital atau OTP sementara)
-- Kirim SPT Masa
-- Terima konfirmasi NTPS (nomor tanda terima SPT)
-- Unduh konfirmasi SPT Masa
+- Jika Anda membayar dengan kode billing, SPT berstatus "Menunggu Pembayaran" sampai dibayar
+- Setelah dilaporkan, statusnya menjadi "Dilaporkan"
+- Bukti Penerimaan Elektronik (BPE) dikirim melalui email
 
 **Sanksi Keterlambatan Pelaporan:**
 IDR 100,000 untuk setiap SPT Masa yang terlambat, dikenakan secara otomatis apabila pelaporan dilakukan setelah batas waktu tanggal 20.
@@ -505,11 +458,11 @@ IDR 100,000 untuk setiap SPT Masa yang terlambat, dikenakan secara otomatis apab
 
 Apabila perusahaan Anda tidak memiliki transaksi pemotongan PPh 23 selama satu bulan, Anda tetap harus menyampaikan SPT Masa "Nihil":
 
-- Masuk ke e-Bupot
+- Masuk ke Coretax dan buat konsep SPT
 - Pilih masa pelaporan
-- Kirim formulir yang menunjukkan nol transaksi
+- Kirim SPT yang menunjukkan nol transaksi
 - Tidak diperlukan pembayaran
-- Terima konfirmasi
+- Terima Bukti Penerimaan Elektronik (BPE) melalui email
 
 Kegagalan menyampaikan laporan Nihil menciptakan celah kepatuhan dan dapat memicu pertanyaan dari DJP.
 
@@ -750,7 +703,7 @@ Apabila pemotong pajak gagal melakukan pemotongan, baik pembayar maupun penerima
 - [ ] Apakah pembayaran ini dikenai PPh 23 atau pajak pemotongan lainnya?
 - [ ] Berapa tarif yang berlaku?
 - [ ] Apakah pemotongan telah dihitung dengan benar?
-- [ ] Apakah bukti potong telah dibuat di e-Bupot?
+- [ ] Apakah bukti potong telah dibuat di eBupot?
 - [ ] Apakah penerima telah diberitahu mengenai pembayaran neto?
 
 ### 2. Prosedur Penutupan Bulanan
@@ -758,20 +711,16 @@ Apabila pemotong pajak gagal melakukan pemotongan, baik pembayar maupun penerima
 **Paling Lambat Tanggal 15 Bulan Berikutnya:**
 
 - [ ] Kumpulkan seluruh transaksi PPh 23 untuk bulan sebelumnya
-- [ ] Verifikasi seluruh bukti potong telah diposting di e-Bupot
+- [ ] Verifikasi seluruh bukti potong telah diterbitkan di eBupot
 - [ ] Hitung total jumlah pemotongan
-- [ ] Buat kode e-Billing
-- [ ] Lakukan pembayaran melalui internet banking
+- [ ] Buat SPT Masa di Coretax, periksa, klik "Bayar dan Lapor", lalu tanda tangani
+- [ ] Bayar dengan kode billing yang dibuat Coretax
 - [ ] Simpan bukti NTPN
 
 **Paling Lambat Tanggal 20 Bulan Berikutnya:**
 
-- [ ] Masuk ke e-Bupot
-- [ ] Verifikasi bukti potong yang telah diposting
-- [ ] Lengkapi formulir SPT Masa
-- [ ] Lampirkan bukti pembayaran NTPN
-- [ ] Tanda tangani dan kirim secara elektronik
-- [ ] Unduh konfirmasi dan arsipkan
+- [ ] Pastikan di Coretax bahwa SPT berstatus "Dilaporkan"
+- [ ] Simpan dan arsipkan Bukti Penerimaan Elektronik (BPE)
 
 ### 3. Komunikasi dengan Penerima
 

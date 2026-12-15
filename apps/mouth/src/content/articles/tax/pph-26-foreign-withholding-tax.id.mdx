@@ -44,7 +44,7 @@ seoTitle: "Pajak Pemotongan Luar Negeri PPh 26 Indonesia 2026"
 seoDescription: "Kuasai pajak pemotongan PPh 26 atas pembayaran luar negeri. Pelajari tarif standar 20%, pengurangan tax treaty, persyaratan formulir DGT, dan kepatuhan untuk transaksi lintas batas."
 aiOptimization:
   primaryQuestion: "Apa itu PPh 26 dan kapan saya perlu memotong pajak atas pembayaran ke pihak asing?"
-  answerSnippet: "PPh 26 adalah pajak pemotongan atas pembayaran dari entitas Indonesia kepada pihak asing non-residen. Tarif standar adalah 20% untuk jasa, dividen, bunga, royalti, dan penghasilan lainnya. Tax treaty dapat mengurangi tarif dengan dokumentasi yang tepat (formulir DGT). Potong saat pembayaran, setor paling lambat tanggal 15 bulan berikutnya, dan lapor setiap bulan melalui e-Bupot."
+  answerSnippet: "PPh 26 adalah pajak pemotongan atas pembayaran dari entitas Indonesia kepada pihak asing non-residen. Tarif standar adalah 20% untuk jasa, dividen, bunga, royalti, dan penghasilan lainnya. Tax treaty dapat mengurangi tarif dengan dokumentasi yang tepat (formulir DGT). Potong saat pembayaran, setor paling lambat tanggal 15 bulan berikutnya, dan lapor setiap bulan melalui Coretax."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -529,12 +529,12 @@ Perhitungan gross-up meningkatkan kompleksitas dan biaya — biasanya dihindari 
 - Cantumkan dengan jelas referensi kontrak, faktur, dan pemotongan
 - Simpan bukti pembayaran (konfirmasi transfer bank)
 
-**Langkah 7: Buat Sertifikat e-Bupot**
+**Langkah 7: Buat Bukti Potong di eBupot**
 
-- Masuk ke sistem e-Bupot DJP Online
-- Buat bukti potong PPh 26
+- Masuk ke Coretax dan buka menu "eBupot"
+- Buat bukti potong PPh 26 (BPNR untuk non-residen, atau BP26)
 - Masukkan rincian penerima, jumlah pembayaran, dan pemotongan
-- Posting dan unduh bukti potong
+- Terbitkan bukti potong
 - Berikan salinan kepada penerima asing
 
 ### Tahap 3: Pelaporan Bulanan (Penyetoran dan Pelaporan)
@@ -545,10 +545,9 @@ Perhitungan gross-up meningkatkan kompleksitas dan biaya — biasanya dihindari 
 
 **Proses:**
 
-- Masuk ke DJP Online
-- Buat kode e-Billing untuk pembayaran PPh 26
-- Tentukan jumlah pembayaran (total pemotongan selama bulan tersebut)
-- Bayar melalui internet banking dengan menggunakan kode billing
+- Buat SPT Masa di Coretax (Langkah 9), lalu klik "Bayar dan Lapor"
+- Coretax membuat kode billing untuk pajak terutang, berlaku selama 336 jam (14 hari) sejak diterbitkan
+- Bayar melalui internet banking dengan menggunakan kode billing, atau dari deposit pajak
 - Simpan NTPN (nomor konfirmasi pembayaran)
 
 **Langkah 9: Sampaikan SPT Masa PPh 26**
@@ -557,19 +556,16 @@ Perhitungan gross-up meningkatkan kompleksitas dan biaya — biasanya dihindari 
 
 **Proses:**
 
-- Masuk ke sistem e-Bupot DJP Online
-- Buka pelaporan SPT Masa PPh 26
-- Verifikasi seluruh bukti potong yang telah diposting untuk bulan tersebut
-- Lengkapi formulir SPT Masa
-- Lampirkan bukti pembayaran NTPN
+- Masuk ke Coretax dan buka "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+- Klik "Buat Konsep SPT", lalu pilih jenis SPT, masa pajak, tahun pajak, dan model
+- Klik "Posting" dan verifikasi seluruh bukti potong untuk bulan tersebut
 - Lampirkan formulir DGT untuk setiap penerapan tarif perjanjian
-- Tanda tangani secara elektronik
-- Kirim dan unduh konfirmasi
+- Klik "Bayar dan Lapor", lalu tanda tangani dengan sertifikat elektronik (PSrE) atau kode otorisasi DJP
+- Simpan Bukti Penerimaan Elektronik (BPE) yang dikirim melalui email
 
 **Lampiran SPT Masa yang Diperlukan:**
 
-- Daftar seluruh bukti potong (otomatis dari e-Bupot)
-- Bukti pembayaran (NTPN)
+- Daftar seluruh bukti potong (otomatis dari eBupot)
 - Salinan formulir DGT untuk kasus tarif perjanjian
 - Dokumen pendukung untuk transaksi yang tidak lazim
 
@@ -796,14 +792,13 @@ Bahkan bunga yang tidak dapat dikurangkan tetap memerlukan pemotongan PPh 26 —
 
 **Langkah 1: Masuk**
 
-- Buka https://djponline.pajak.go.id atau portal CoreTax
-- Masuk menggunakan kredensial NPWP perusahaan
-- Pilih menu e-Bupot 21/26 atau e-Bupot 23/26
+- Buka https://coretaxdjp.pajak.go.id
+- Penanggung jawab masuk dengan akunnya sendiri, lalu memilih NPWP perusahaan pada dropdown list
+- Buka menu "eBupot"
 
-**Langkah 2: Buka Modul PPh 26**
+**Langkah 2: Pilih Jenis Bukti Potong**
 
-- Pilih "Bukti Pemotongan PPh 26"
-- Sistem menampilkan bulan/tahun berjalan
+- Pilih BPNR (Bukti Potong Non Residen) atau BP26 (Bukti Pemotongan PPh Pasal 26)
 
 ### Membuat Bukti Potong PPh 26
 
@@ -844,10 +839,10 @@ Bahkan bunga yang tidak dapat dikurangkan tetap memerlukan pemotongan PPh 26 —
 
 **Untuk Penerapan Tarif Perjanjian:**
 
-- Pilih "Menggunakan Tarif P3B" (Using Treaty Rate)
+- Nyatakan bahwa tarif perjanjian berlaku
 - Pilih negara perjanjian
 - Masukkan tarif perjanjian (misalnya, 10%)
-- Sistem meminta unggahan formulir DGT
+- Siapkan formulir DGT
 
 **Langkah 5: Unggah Dokumen Pendukung**
 
@@ -855,17 +850,14 @@ Untuk kasus perjanjian:
 
 - Unggah formulir DGT hasil pemindaian (PDF)
 - Unggah kontrak/perjanjian (apabila diperlukan)
-- Batas ukuran berkas: biasanya 5MB per dokumen
 
-**Langkah 6: Tinjau dan Posting**
+**Langkah 6: Tinjau dan Terbitkan**
 
 - Verifikasi seluruh data yang dimasukkan dengan cermat
-- Klik "Simpan" (Save)
-- Tinjau sebelum posting
-- Klik "Posting" untuk menyelesaikan sertifikat
-- Unduh PDF bukti potong
+- Terbitkan bukti potong
+- Kirimkan bukti potong kepada penerima
 
-Sertifikat yang telah diposting tidak dapat diedit. Koreksi memerlukan "Pembetulan" (correction certificate).
+Bukti potong yang telah diterbitkan tidak dapat diedit. Koreksi memerlukan "Pembetulan" (correction certificate).
 
 ### Pembayaran dan Pelaporan Bulanan
 
@@ -874,26 +866,26 @@ Sertifikat yang telah diposting tidak dapat diedit. Koreksi memerlukan "Pembetul
 
 **Proses Pembayaran:**
 
-1. Buat kode e-Billing
-2. Bayar melalui internet banking
+1. Klik "Bayar dan Lapor" pada SPT Masa: Coretax membuat kode billing, tanpa perlu membuat kode terpisah
+2. Bayar melalui internet banking dalam 336 jam (14 hari), atau dari deposit pajak
 3. Simpan bukti penerimaan NTPN
 
 **Penyampaian SPT Masa:**
 
-1. Masuk ke e-Bupot
-2. Pilih "Pelaporan SPT Masa PPh 26"
-3. Pilih masa pelaporan
-4. Sistem mengompilasi seluruh sertifikat yang telah diposting
+1. Masuk ke Coretax dan buka "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+2. Klik "Buat Konsep SPT" dan pilih jenis SPT
+3. Pilih masa pajak, tahun pajak, dan model ("Normal" atau "Pembetulan")
+4. Klik "Posting": sistem mengisi konsep SPT
 5. Tinjau ringkasan:
    - Jumlah bukti potong
    - Total pembayaran bruto
    - Total PPh 26 yang dipotong
    - Jumlah kasus tarif perjanjian
-6. Lampirkan bukti pembayaran NTPN
-7. Lampirkan salinan formulir DGT (untuk kasus perjanjian)
-8. Tanda tangani secara elektronik
-9. Kirim
-10. Unduh konfirmasi (nomor NTPS)
+6. Lampirkan salinan formulir DGT (untuk kasus perjanjian)
+7. Klik "Bayar dan Lapor"
+8. Pilih penyedia tanda tangan, masukkan passphrase, klik "Simpan", lalu "Konfirmasi Tanda Tangan"
+9. Pastikan statusnya "Dilaporkan"; dengan kode billing, statusnya "Menunggu Pembayaran" sampai Anda membayar
+10. Simpan Bukti Penerimaan Elektronik (BPE) yang dikirim melalui email
 
 ### Pertimbangan Khusus untuk Kasus Perjanjian
 
@@ -1003,7 +995,7 @@ Pemotongan dan dokumentasi yang benar menguntungkan pembayar maupun penerima.
 - [ ] Apakah formulir DGT telah diterima?
 - [ ] Apakah pihak asing telah diberi tahu mengenai pembayaran neto?
 - [ ] Apakah harga kontrak wajar (apabila pihak berelasi)?
-- [ ] Apakah bukti potong e-Bupot telah dibuat?
+- [ ] Apakah bukti potong di eBupot telah dibuat?
 
 ### 2. Rencanakan Penerapan Perjanjian Sejak Awal
 
@@ -1047,15 +1039,16 @@ Untuk seluruh pembayaran kepada pihak berelasi:
 **Sebelum tanggal 15 setiap bulan:**
 
 - [ ] Kompilasikan seluruh pembayaran kepada pihak asing dari bulan sebelumnya
-- [ ] Verifikasi bukti potong e-Bupot telah dibuat dan diposting
-- [ ] Buat e-Billing dan lakukan pembayaran
+- [ ] Verifikasi bukti potong di eBupot telah dibuat dan diterbitkan
+- [ ] Buat SPT Masa PPh 26 di Coretax, klik "Bayar dan Lapor", lalu tanda tangani
+- [ ] Bayar dengan kode billing yang dibuat Coretax
 - [ ] Simpan bukti penerimaan NTPN
 
 **Sebelum tanggal 20 setiap bulan:**
 
-- [ ] Sampaikan SPT Masa PPh 26
-- [ ] Lampirkan bukti pembayaran dan formulir DGT
-- [ ] Unduh konfirmasi
+- [ ] Pastikan SPT Masa PPh 26 berstatus "Dilaporkan"
+- [ ] Pastikan formulir DGT telah dilampirkan
+- [ ] Simpan Bukti Penerimaan Elektronik (BPE)
 - [ ] Perbarui pelacak kepatuhan
 
 ### 6. Dukungan Pajak Profesional

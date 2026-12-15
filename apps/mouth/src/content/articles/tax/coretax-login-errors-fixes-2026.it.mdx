@@ -1,8 +1,8 @@
 ---
 title: "Errori di Accesso CoreTax 2026: Problemi Comuni e Soluzioni Passo-Passo"
 slug: "coretax-login-errors-fixes-2026"
-description: "Risolvi gli errori di accesso a CoreTax inclusi i fallimenti ETAX, problemi con i certificati digitali, discrepanze NIK e problemi del browser. Soluzioni passo-passo per ogni errore comune nel 2026."
-excerpt: "I fallimenti dell'accesso a CoreTax derivano solitamente da certificati scaduti, discrepanze NIK o problemi del browser. Ecco le soluzioni passo-passo per ogni codice di errore comune."
+description: "Risolvi i problemi di accesso a CoreTax nel 2026: credenziali rifiutate, account non attivati, link o codici che non arrivano, firme che falliscono e vecchi codici ETAX. Soluzioni passo-passo, senza e-FIN."
+excerpt: "Se CoreTax rifiuta il tuo accesso, controlla prima tre cose: una password mai reimpostata dopo DJP Online, un account non ancora attivato o vecchi recapiti. Ecco la soluzione per ciascuna."
 category: "tax-legal"
 tags:
   - "CoreTax"
@@ -26,13 +26,13 @@ trending: false
 coverImage: "/static/news/coretax-login-errors-fixes-2026-v2.jpg"
 coverImageAlt: "Guida alla risoluzione degli errori di accesso CoreTax Indonesia 2026"
 seoTitle: "Errori di Accesso CoreTax 2026: Soluzioni per ogni Problema Comune"
-seoDescription: "Risolvi velocemente gli errori di accesso CoreTax: codici ETAX, scadenza certificati, discrepanze NIK, problemi browser. Soluzioni passo-passo per il sistema fiscale indonesiano 2026."
+seoDescription: "Risolvi gli errori di accesso CoreTax: credenziali non valide, account non attivato, link e codici che non arrivano, problemi di firma, vecchi codici ETAX. Senza e-FIN."
 readingTime: 12
 aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Come risolvo gli errori di accesso a CoreTax?"
-  answerSnippet: "Gli errori di accesso a CoreTax rientrano solitamente in quattro categorie: certificati digitali scaduti, discrepanza NIK-NPWP, problemi di compatibilità del browser e timeout lato server. La maggior parte può essere risolta svuotando la cache del browser, aggiornando il certificato o verificando il NIK tramite l'helpdesk del DJP."
+  answerSnippet: "Se usavi DJP Online, imposta prima una nuova password: nella pagina di accesso di CoreTax fai clic su Lupa Kata Sandi? e apri il link inviato per e-mail. Se hai un NPWP ma non hai mai avuto un account DJP Online, attiva l'account da Aktivasi Akun Wajib Pajak. Se non hai più accesso all'e-mail e al telefono registrati, ripeti l'attivazione con i nuovi recapiti. CoreTax non richiede l'e-FIN."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -40,11 +40,11 @@ aiOptimization:
       name: "CoreTax Administration System"
 faq:
   - question: "Perché CoreTax continua a dire che le mie credenziali di accesso non sono valide?"
-    answer: "Credenziali non valide solitamente significano che il tuo NPWP non è stato migrato al formato NIK a 16 cifre, la tua password è stata resettata durante la migrazione o il tuo certificato digitale è scaduto. Prova a resettare la password su coretaxdjp.pajak.go.id e assicurati di usare il tuo NPWP a 16 cifre (NIK per le persone fisiche)."
+    answer: "Controlla prima la password. Se arrivi da DJP Online te ne serve una nuova per CoreTax: fai clic su Lupa Kata Sandi? nella pagina di accesso di coretaxdjp.pajak.go.id. Se non hai mai avuto un account DJP Online, attiva prima il tuo account da Aktivasi Akun Wajib Pajak. Accedi con il tuo NPWP a 16 cifre (il NIK per i cittadini indonesiani). L'e-FIN non serve."
   - question: "Come risolvo l'errore ETAX-40001 in CoreTax?"
-    answer: "ETAX-40001 indica un errore di connessione tra la tua applicazione e-Faktur e il server DJP. Controlla la tua connessione internet, assicurati che il tuo certificato digitale sia valido, verifica che il server DJP non sia in manutenzione e prova a usare una VPN se il tuo ISP blocca le porte DJP."
+    answer: "ETAX-40001 è un errore della vecchia applicazione desktop e-Faktur: significa che l'applicazione non riesce a raggiungere il server del DJP. Non è un errore di accesso a CoreTax. Le istruzioni attuali del DJP fanno la fattura IVA in CoreTax, nel menu e-Faktur > Pajak Keluaran."
   - question: "Posso ancora usare DJP Online invece di CoreTax?"
-    answer: "DJP Online rimane parzialmente disponibile per alcune funzioni legacy, ma tutti i contribuenti sono tenuti a migrare a CoreTax. Nuove registrazioni, e-Faktur, e-Bupot e la maggior parte delle funzioni di dichiarazione sono ora esclusivamente su CoreTax a partire dal 2025."
+    answer: "Solo per l'anno d'imposta 2024 e precedenti. Dichiarazioni, pagamenti e codici di fatturazione per quegli anni passano ancora da DJP Online, con alcune eccezioni come l'imposta finale sui trasferimenti di terreni e fabbricati. Dall'anno d'imposta 2025 usa CoreTax."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -63,259 +63,163 @@ source_sha256: "0118eabd5282ae2d6681d64748688002703b22f10175437842694d3e5729bb8b
 
 ## Comprensione degli errori di login su CoreTax nel 2026
 
-Il Direktorat Jenderal Pajak (DJP) indonesiano ha lanciato il sistema amministrativo CoreTax nel 2025, sostituendo la piattaforma legacy DJP Online. Sebbene il nuovo sistema prometta una gestione fiscale semplificata, il passaggio ha generato un'ondata di problemi di login che frustrano sia i cittadini indonesiani che i contribuenti stranieri.
+Il Direktorat Jenderal Pajak (DJP) indonesiano ha messo in uso CoreTax il 1° gennaio 2025, al posto della vecchia piattaforma DJP Online. Il passaggio ha cambiato il modo di accedere, di reimpostare la password e di firmare, ed è lì che nascono molti problemi di accesso.
 
-Se sei un imprenditore straniero o un expat che gestisce una PT PMA in Indonesia, i problemi di login su CoreTax possono ritardare la tua dichiarazione dei redditi, bloccare la generazione delle fatture e creare problemi di conformità. Questa guida copre ogni errore comune, spiega perché accade e ti fornisce una soluzione chiara.
+Se sei un imprenditore straniero o un expat che gestisce una PT PMA in Indonesia, un problema di accesso può ritardare le tue dichiarazioni e bloccare le fatture. Questa guida passa in rassegna gli errori comuni, spiega perché accadono e dà una soluzione per ciascuno.
 
-## Gli errori di login su CoreTax più comuni
+## Gli errori di accesso a CoreTax più comuni
 
-Prima di addentrarsi nei codici di errore specifici, ecco una tabella di riferimento rapido degli errori di login su CoreTax più frequentemente segnalati e delle loro cause principali:
+Parti da quello che vedi sullo schermo:
 
-| Errore / Sintomo                   | Causa principale                                | Difficoltà di risoluzione |
-| --------------------------------- | ----------------------------------------- | ----------------- |
-| "Credenziali non valide"             | NPWP non migrato al formato a 16 cifre      | Facile              |
-| ETAX-40001                        | Fallimento della connessione al server DJP          | Media            |
-| ETAX-20001                        | Certificato digitale scaduto o corrotto  | Media            |
-| "NIK non trovato"             | Mismatch NIK-NPWP nel database Dukcapil    | Difficile              |
-| Pagina vuota dopo il login            | Incompatibilità del browser o problema di cache    | Facile              |
-| "Account non attivato"           | Account non attivato dopo la migrazione     | Facile              |
-| Timeout / errore 502               | Sovraccarico del server DJP (periodi di dichiarazione massima) | Aspetta              |
-| Fallimento dell'importazione del certificato         | Formato file errato o restrizioni del browser | Media            |
-| Fallimento dell'autenticazione a due fattori | Numero di telefono non aggiornato nel profilo       | Media            |
-| "Sessione scaduta" loop            | Conflitto cookie/cache                     | Facile              |
+| Errore / Sintomo                        | Cosa controllare                                             | Soluzione |
+| --------------------------------------- | ------------------------------------------------------------ | --------- |
+| "Credenziali non valide"                | Password mai reimpostata dopo DJP Online                     | Errore 1  |
+| "Akun belum diaktivasi"                 | Account non ancora attivato                                  | Errore 2  |
+| Il link o l'OTP non arriva              | Vecchia e-mail o vecchio numero di telefono                  | Errore 3  |
+| "NIK tidak ditemukan"                   | NIK non abbinato come NPWP, oppure non hai un NIK            | Errore 4  |
+| Firma o passphrase rifiutata            | Codice di autorizzazione o certificato non "Valid"           | Errore 5  |
+| ETAX-40001, ETAX-20001                  | Vecchia applicazione desktop e-Faktur                        | Errore 6  |
+| Pagina vuota dopo l'accesso             | Dati o estensioni del browser                                | Errore 7  |
+| Timeout / errore 502                    | Server del DJP                                               | Errore 8  |
 
-## Errore 1: Credenziali non valide dopo la migrazione
+## Errore 1: Credenziali non valide
 
-**Cosa vedi:** Inserisci il tuo NPWP e la password, ma CoreTax restituisce "Login gagal" o "Credenziali non valide."
+**Cosa vedi:** Inserisci il tuo NPWP e la password, ma CoreTax risponde "Login gagal" o "Credenziali non valide."
 
-**Perché accade:** Quando il DJP ha migrato gli account dal vecchio sistema a CoreTax, le password non sono state trasferite automaticamente per tutti gli utenti. Inoltre, se stai ancora cercando di accedere con il tuo vecchio NPWP a 15 cifre, il sistema potrebbe non riconoscerlo.
+**Perché accade:** Se arrivi da DJP Online, ti serve una nuova password per CoreTax. Controlla anche il numero: CoreTax usa l'NPWP a 16 cifre, non quello vecchio a 15.
 
-**Procedura passo per passo per la risoluzione:**
+**Soluzione passo per passo:**
 
 1. Vai su [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
-2. Clicca su "Lupa Password" (Password dimenticata)
-3. Inserisci il tuo NPWP a 16 cifre (per le entità) o il tuo NIK (per i contribuenti individuali indonesiani)
-4. Per gli stranieri: usa il tuo NPWP a 16 cifre che inizia con "0" seguito dal tuo vecchio numero a 15 cifre
-5. Controlla la tua email registrata per il link di reimpostazione
-6. Imposta una nuova password che rispetti i requisiti: almeno 8 caratteri, almeno una lettera maiuscola, un numero e un carattere speciale
-7. Prova a effettuare nuovamente l'accesso con la nuova password
+2. Fai clic su **Lupa Kata Sandi?** e segui i passaggi di "Come reimpostare la password su CoreTax" più sotto
+3. Usa il numero giusto: il NIK per i cittadini indonesiani; per gli stranieri e le società, "0" seguito dal vecchio NPWP a 15 cifre
+4. Accedi con la nuova password
 
-**Se l'email di reimpostazione non arriva:** La tua email registrata potrebbe essere obsoleta. Visita il tuo KPP (Kantor Pelayanan Pajak) locale con il tuo passaporto, KITAS/KITAP e la carta NPWP per aggiornare il tuo indirizzo email.
+**Se l'e-mail non arriva:** vedi l'Errore 3.
 
-## Errore 2: Fallimento della connessione ETAX-40001
+## Errore 2: Account non attivato
 
-**Cosa vedi:** Quando apri e-Faktur o tenti di caricare fatture IVA, ricevi "ETAX-40001: Impossibile connettersi al server E-TaxInvoice."
+**Cosa vedi:** "Akun belum diaktivasi" o "Account not yet activated."
 
-**Perché accade:** Questo errore significa che la tua applicazione desktop e-Faktur non riesce a raggiungere il server DJP. Le cause comuni includono il blocco a livello ISP delle porte DJP, certificati digitali scaduti o manutenzione del server.
+**Perché accade:** Hai un NPWP ma non hai mai avuto un account DJP Online, quindi devi prima attivare il tuo account CoreTax. Se invece avevi un account DJP Online, è già attivo: ti serve solo una nuova password (Errore 1).
 
-**Procedura passo per passo per la risoluzione:**
+**Soluzione passo per passo:**
 
-1. **Controlla lo stato del server DJP** - Visita [pajak.go.id](https://pajak.go.id) per verificare se ci sono annunci di manutenzione
-2. **Testa la tua connessione internet** - Apri altri siti web per confermare che la tua connessione funziona
-3. **Controlla il tuo certificato digitale:**
-   - Apri e-Faktur > Referensi > Sertifikat Digital
-   - Se il certificato mostra come scaduto, scarica uno nuovo da CoreTax
-4. **Pulisci la cache di e-Faktur:**
-   - Chiudi completamente e-Faktur
-   - Naviga nella cartella di installazione di e-Faktur
-   - Elimina la cartella `db` (fai prima una copia di backup)
-   - Riavvia e-Faktur e riimporta il tuo database
-5. **Prova con un VPN** - Alcuni ISP indonesiani (soprattutto Telkomsel e Indihome) hanno occasionalmente problemi di routing verso i server DJP. Un VPN può aggirare questo.
-6. **Controlla il tuo firewall** - Assicurati che le porte 80 e 443 siano aperte per il traffico in uscita verso i domini DJP
+1. Su [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id) apri il menu **Aktivasi Akun Wajib Pajak**
+2. Spunta **Apakah Wajib Pajak sudah terdaftar?**
+3. Inserisci il tuo NPWP e fai clic su **Cari**
+4. Scatta un selfie e fai clic su **Validasi Foto**
+5. Inserisci l'e-mail e il telefono registrati presso il DJP
+6. Spunta la dichiarazione e fai clic su **Simpan**
+7. Apri il link nell'e-mail per attivare l'account
 
-## Errore 3: Problemi con il certificato digitale ETAX-20001
+## Errore 3: Il link o il codice non arriva
 
-**Cosa vedi:** "ETAX-20001: File del certificato digitale non trovato" o "Certificato digitale scaduto."
+**Cosa vedi:** Chiedi una nuova password o l'attivazione, ma non ricevi né il link né l'OTP.
 
-**Perché accade:** I certificati digitali emessi dal DJP hanno un periodo di validità (di solito 2 anni). Quando scadono, tutte le funzioni che richiedono l'autenticazione con certificato smettono di funzionare, inclusa la generazione di e-Faktur e la firma di e-Bupot.
+**Perché accade:** CoreTax scrive all'e-mail e al telefono registrati presso il DJP. Se sono vecchi, il messaggio non ti arriva.
 
-**Procedura passo per passo per la risoluzione:**
+**Soluzione passo per passo:**
 
-1. **Controlla la scadenza del certificato:**
-   - Accedi a CoreTax
-   - Vai su Profil > Sertifikat Digital
-   - Nota la data di scadenza
-2. **Richiedi un nuovo certificato:**
-   - In CoreTax, vai su Layanan > Permintaan Sertifikat Digital
-   - Compila il modulo di richiesta
-   - Per le PT PMA: il direttore o il rappresentante autorizzato deve presentare
-   - Carica i documenti richiesti (NPWP, atto societario, passaporto/KTP del direttore)
-3. **Scarica e installa:**
-   - Una volta approvato (di solito 1-3 giorni lavorativi), scarica il nuovo file .p12
-   - Importalo nella tua applicazione e-Faktur: Referensi > Sertifikat Digital > Browse
-   - Inserisci la passphrase fornita dal DJP
-4. **Aggiorna nel browser:**
-   - Per l'accesso web a CoreTax, importa il certificato nel tuo browser
-   - Chrome: Impostazioni > Privacy e sicurezza > Sicurezza > Gestisci certificati
-   - Firefox: Impostazioni > Privacy & Sicurezza > Certificati > Visualizza certificati
+1. Controlla la cartella spam. L'e-mail autentica arriva da un indirizzo @pajak.go.id
+2. Se non usi più l'e-mail o il telefono registrati, apri **Aktivasi Akun Wajib Pajak** e ripeti l'attivazione con quelli nuovi
+3. Conferma i nuovi recapiti con l'OTP inviato dal sistema
 
-**Importante:** Tieni il tuo file di certificato (.p12) in un backup sicuro. Se lo perdi, dovrai richiederne uno nuovo da zero.
+## Errore 4: NIK Tidak Ditemukan (NIK non trovato)
 
-## Errore 4: NIK Tidak Ditemukan (NIK Non Trovato)
+**Cosa vedi:** "NIK tidak ditemukan" quando provi ad accedere o a confermare la tua identità.
 
-**Cosa vedi:** "NIK non trovato nel database Dukcapil" quando tenti di accedere o di validare la tua identità.
+**Perché accade:** Il passaggio rapido da DJP Online vale per chi ha già il NIK abbinato come NPWP. Gli stranieri non hanno un NIK, quindi devono seguire un'altra strada.
 
-**Perché accade:** Questo è uno degli errori più frustranti per gli stranieri. Il sistema CoreTax valida l'identità del contribuente contro il database Dukcapil (registro civile). Per gli stranieri con KITAS o KITAP, i tuoi dati potrebbero non essere stati sincronizzati correttamente tra i database dell'immigrazione (DGIM), Dukcapil e DJP.
+**Soluzione passo per passo:**
 
-**Procedura passo per passo per la risoluzione:**
+1. **Stranieri con un NPWP:** usa il tuo NPWP a 16 cifre, non il numero di passaporto. Se non hai mai avuto un account DJP Online, attiva l'account con quell'NPWP (Errore 2)
+2. **Stranieri che hanno bisogno dell'accesso con il passaporto:** vedi "Accesso per gli stranieri" più sotto
+3. **Cittadini indonesiani con il NIK non abbinato come NPWP:** chiedi a Kring Pajak (1500200) o al tuo ufficio fiscale (KPP)
 
-1. **Verifica il formato del tuo NPWP:**
-   - Gli stranieri dovrebbero usare il loro NPWP a 16 cifre, non il numero di passaporto
-   - Il formato a 16 cifre è: "0" + il tuo vecchio NPWP a 15 cifre
-2. **Controlla la registrazione su Dukcapil:**
-   - Se detieni un KITAS/KITAP, dovresti essere registrato su Dukcapil
-   - Contatta il tuo agente di immigrazione per verificare lo stato del tuo Dukcapil
-3. **Visita il KPP direttamente:**
-   - Porta il tuo passaporto, KITAS/KITAP, carta NPWP e documenti societari
-   - Richiedi una "validasi NIK-NPWP" al desk di aiuto
-   - L'ufficiale KPP verificherà manualmente e sincronizzerà i tuoi dati
-4. **Presenta una lamentela attraverso Kring Pajak:**
-   - Chiama il 1500-200 (linea di assistenza DJP)
-   - O invia un ticket attraverso [pengaduan.pajak.go.id](https://pengaduan.pajak.go.id)
-   - Fornisci il tuo NPWP e descrivi il mismatch del NIK
+## Errore 5: Firma o passphrase rifiutata
 
-**Tempistica:** I problemi di sincronizzazione NIK-NPWP richiedono in genere 5-14 giorni lavorativi per essere risolti una volta escalati attraverso il KPP.
+**Cosa vedi:** Riesci ad accedere, ma non a firmare una dichiarazione o un altro documento.
 
-## Errore 5: Pagina vuota o caricamento infinito dopo il login
+**Perché accade:** Accedere e firmare sono due cose diverse. Per firmare ti serve un certificato elettronico di un fornitore registrato (PSrE) o un codice di autorizzazione DJP (kode otorisasi DJP), con la sua passphrase.
 
-**Cosa vedi:** Inserisci correttamente le tue credenziali, ma CoreTax mostra una pagina vuota, un indicatore di caricamento infinito o ti disconnette immediatamente.
+**Soluzione passo per passo:**
 
-**Perché accade:** CoreTax ha requisiti specifici per il browser e è sensibile ai dati memorizzati dai vecchi sessioni di DJP Online.
+1. Apri **Portal Saya > Profil Saya > Nomor Identifikasi Eksternal** e fai clic sulla scheda **Digital Certificate**
+2. Lo stato deve essere **Valid**. Se è **Invalid**, fai clic su **Periksa Status** nella colonna delle azioni
+3. Se non hai ancora un codice, apri **Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik**, scegli il codice di autorizzazione DJP, crea una passphrase e fai clic su **Simpan**
+4. Per una PT PMA: l'account della società non riceve un codice proprio. La persona incaricata firma con il suo
 
-**Procedura passo per passo per la risoluzione:**
+## Errore 6: ETAX-40001 ed ETAX-20001
 
-1. **Usa un browser supportato:**
-   - Google Chrome (versione 90+) - consigliato
-   - Mozilla Firefox (versione 95+)
-   - Microsoft Edge (versione 90+)
-   - Safari non è ufficialmente supportato
-2. **Pulisci i dati del browser:**
-   - Cancella i cookie specifici per i domini `*.pajak.go.id`
-   - Cancella le immagini e i file memorizzati
-   - In Chrome: Impostazioni > Privacy > Cancella dati di navigazione > seleziona "Cookie" e "Immagini memorizzate"
-3. **Disabilita le estensioni del browser:**
-   - I blocchi di annunci (uBlock Origin, AdBlock Plus) possono interferire con CoreTax
-   - Disabilita temporaneamente tutte le estensioni e prova di nuovo
-4. **Prova in modalità incognito/privata:**
-   - Questo elimina tutti i problemi di estensione e cache in un colpo solo
-5. **Controlla JavaScript:**
-   - CoreTax richiede JavaScript abilitato
-   - Assicurati che il tuo browser non blocchi gli script da pajak.go.id
+**Cosa vedi:** "ETAX-40001: Tidak dapat menghubungi E-TaxInvoice Server" o "ETAX-20001: File sertifikat digital tidak ditemukan."
 
-## Errore 6: Account non attivato
+**Perché accade:** Questi codici vengono dalla vecchia applicazione desktop e-Faktur, non dalla pagina di accesso di CoreTax. Il primo significa che l'applicazione non raggiunge il server del DJP, il secondo che non trova il file del suo certificato.
 
-**Cosa vedi:** "Account non attivato" o "Account non ancora attivato."
+**Cosa fare:** Le istruzioni attuali del DJP fanno la fattura IVA in CoreTax: accedi e apri **e-Faktur > Pajak Keluaran**. Si firmano con il tuo codice di autorizzazione o il tuo certificato elettronico (Errore 5).
 
-**Perché accade:** Dopo la registrazione o la migrazione del NPWP a CoreTax, devi attivare il tuo account attraverso l'email di verifica inviata dal DJP.
+## Errore 7: Pagina vuota o caricamento infinito dopo l'accesso
 
-**Procedura passo per passo per la risoluzione:**
+**Cosa vedi:** Inserisci le credenziali, ma CoreTax mostra una pagina vuota, continua a caricare o ti disconnette.
 
-1. Controlla la tua email registrata (inclusa la cartella spam) per un'email di attivazione dal DJP
-2. Clicca sul link di attivazione all'interno dell'email
-3. Se il link è scaduto (valido per 24 ore), vai alla pagina di login di CoreTax e clicca su "Kirim Ulang Aktivasi" (Rinvia Attivazione)
-4. Se non hai mai ricevuto l'email, visita il tuo KPP locale con i documenti di identità
-5. Il KPP può attivare manualmente il tuo account sul posto
+**Soluzione passo per passo:**
 
-## Errore 7: Timeout del server e errori 502
+1. Cancella i cookie e i file memorizzati per `pajak.go.id`
+2. Riprova in una finestra privata
+3. Disattiva le estensioni del browser, compresi i blocchi della pubblicità
+4. Controlla che il browser non blocchi JavaScript sul sito
+5. Prova un altro browser
 
-**Cosa vedi:** "502 Bad Gateway," "Errore del server," o la pagina semplicemente scade.
+## Errore 8: Timeout del server ed errori 502
 
-**Perché accade:** I server CoreTax sperimentano un carico pesante durante i periodi di dichiarazione massima, in particolare:
+**Cosa vedi:** "502 Bad Gateway," "Server Error," o la pagina va in timeout.
 
-| Periodo di Picco         | Scadenza                        | Carico Previsto |
-| ------------------- | ------------------------------- | ------------- |
-| 1-31 Gennaio        | Pagamenti fiscali mensili di Dicembre   | Alto          |
-| 1-31 Marzo          | Scadenza dichiarazione annuale individuale | Molto Alto     |
-| 1-30 Aprile          | Scadenza dichiarazione annuale societaria  | Estremo       |
-| 25 di ogni mese | Scadenza dichiarazione mensile SPT       | Moderato-Alto |
+**Perché accade:** Il problema è sul server, non nel tuo account.
 
-**Procedura passo per passo per la risoluzione:**
+**Cosa fare:** Aspetta e riprova. Non lasciare la presentazione all'ultimo giorno:
 
-1. **Prova in ore fuori picco:** Accedi a CoreTax presto la mattina (6-8 AM WIB) o tardi la sera (dopo le 8 PM WIB)
-2. **Non ricaricare ripetutamente:** Questo aggiunge al carico del server e potrebbe attivare il limitatore di velocità
-3. **Salva il tuo lavoro frequentemente:** Le sessioni CoreTax possono interrompersi durante il carico massimo
-4. **Usa l'applicazione desktop e-Faktur** invece della dichiarazione basata su web quando possibile
-5. **Dichiara in anticipo:** Non aspettare l'ultima settimana di un periodo di scadenza
+| Obbligo                                | Scadenza                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| Imposta sul reddito mensile (PPh)      | Pagamento entro il 15, dichiarazione entro il 20 del mese successivo    |
+| IVA (PPN)                              | Pagamento e dichiarazione entro la fine del mese successivo             |
+| Dichiarazione annuale, persone fisiche | 31 marzo                                                                |
+| Dichiarazione annuale, società         | 30 aprile                                                               |
 
-## Errore 8: Fallimenti dell'autenticazione a due fattori
+## Checklist per prevenire gli errori su CoreTax
 
-**Cosa vedi:** CoreTax invia un codice di verifica, ma non lo ricevi mai, o il codice viene rifiutato.
+| Compito                                              | Quando                  | Perché                                                     |
+| ---------------------------------------------------- | ----------------------- | ---------------------------------------------------------- |
+| Prova l'accesso a CoreTax                            | Prima di una scadenza   | Scopri i problemi in tempo                                 |
+| Controlla che il codice o il certificato sia "Valid" | Prima di presentare     | Senza, non puoi firmare                                    |
+| Aggiorna l'e-mail e il telefono registrati           | Quando cambiano         | Lì arrivano i link e la ricevuta di presentazione (BPE)    |
 
-**Perché accade:** CoreTax utilizza l'autenticazione a due fattori basata su SMS o email. Se il tuo numero di telefono o email è obsoleta, non riceverai il codice.
+## L'EFIN serve ancora?
 
-**Procedura passo per passo per la risoluzione:**
+Non per CoreTax. L'e-FIN (Electronic Filing Identification Number) non serve per ottenere l'accesso, per reimpostare la password o per presentare una dichiarazione.
 
-1. **Controlla il tuo numero di telefono registrato:**
-   - Se hai cambiato la tua SIM indonesiana, il tuo vecchio numero potrebbe essere associato al tuo NPWP
-   - Per gli stranieri: assicurati che un numero di telefono indonesiano (+62) sia registrato, non il tuo numero straniero
-2. **Aggiorna i dettagli di contatto:**
-   - Questo deve essere fatto di persona al KPP (per motivi di sicurezza, i dettagli di contatto non possono essere modificati online)
-   - Porta: passaporto, KITAS/KITAP, carta NPWP e la nuova SIM
-3. **Usa la verifica via email invece:**
-   - Se disponibile, seleziona "Kirim ke Email" invece di SMS
-   - Questo è spesso più affidabile per gli stranieri
+Appartiene al vecchio DJP Online. Conta solo per chi deve ancora presentare lì una dichiarazione per l'anno d'imposta 2024 o precedente.
 
-## Checklist per la prevenzione degli errori su CoreTax
+## Accesso per gli stranieri
 
-Per minimizzare i futuri problemi di login, segui questa checklist di manutenzione:
+La strada dipende da quello che hai già:
 
-| Compito                                   | Frequenza                     | Perché                                        |
-| -------------------------------------- | ----------------------------- | ------------------------------------------ |
-| Verifica la data di scadenza del certificato digitale | Ogni 6 mesi                | Evita la perdita improvvisa dell'accesso                   |
-| Aggiorna l'email e il numero di telefono registrati | Quando cambiano                  | Assicurati di ricevere codici e notifiche |
-| Pulisci la cache del browser per pajak.go.id    | Mensile                       | Impedisce conflitti con dati obsoleti               |
-| Fai un backup del certificato digitale (.p12)     | Dopo ogni rinnovo            | Evita ritardi nel richiedere un nuovo certificato                |
-| Testa l'accesso a CoreTax                     | 1 settimana prima della scadenza | Rileva i problemi in anticipo                         |
-| Salva il numero EFIN in modo sicuro              | Una volta                          | Richiesto per la reimpostazione della password               |
+- **Avevi un account DJP Online:** reimposta la password (Errore 1)
+- **Hai un NPWP ma non hai mai avuto un account DJP Online:** attiva l'account con l'NPWP (Errore 2)
+- **Ti serve l'accesso come cittadino straniero o soggetto fiscale estero, con il passaporto:** segui i passaggi qui sotto
 
-## Cos'è un EFIN e perché è importante?
-
-Il tuo EFIN (Electronic Filing Identification Number) è un numero a 10 cifre emesso dal DJP che è richiesto per:
-
-- Reimpostare la password di CoreTax
-- Attivare il tuo account
-- Dichiara l'SPT online
-
-**Come ottenere il tuo EFIN:**
-
-1. **Prima volta:** Visita il tuo KPP registrato con i documenti di identità. L'EFIN viene emesso sul posto.
-2. **Hai dimenticato il tuo EFIN:** Chiama Kring Pajak al 1500-200 con il tuo NPWP pronto. Possono cercarlo dopo la verifica dell'identità.
-3. **Per le PT PMA:** L'EFIN societario è separato dall'EFIN personale del direttore. Entrambi sono necessari.
-
-## Errori su CoreTax comuni per stranieri
-
-I contribuenti stranieri affrontano sfide uniche su CoreTax. Ecco i problemi più comuni specifici per gli stranieri:
-
-### Rifiuto del numero di passaporto
-
-CoreTax può rifiutare i numeri di passaporto che contengono caratteri speciali o superano la lunghezza prevista. Se il tuo numero di passaporto non viene accettato:
-
-- Inserisci solo caratteri alfanumerici (rimuovi gli trattini o gli spazi)
-- Alcuni formati di passaporto più vecchi non vengono riconosciuti; porta il tuo passaporto fisico al KPP per l'ingresso manuale
-- Se hai rinnovato il passaporto, il numero vecchio nei record del DJP deve essere aggiornato
-
-### Numero KITAS/KITAP non riconosciuto
-
-Quando CoreTax richiede il tuo numero di permesso di soggiorno e lo rifiuta:
-
-- Usa il formato mostrato sulla tua carta fisica ITAS/ITAP
-- Non includere il prefisso "2C" o "2D" a meno che non sia specificamente mostrato sulla carta
-- Se appena rilasciato, aspetta 2-4 settimane perché i dati sull'immigrazione si sincronizzino con il DJP
-
-### Problemi con l'indirizzo straniero
-
-CoreTax richiede un indirizzo indonesiano per la corrispondenza fiscale. Se l'indirizzo è stato inserito in modo errato durante la registrazione del NPWP:
-
-- Visita il KPP per aggiornare il tuo indirizzo
-- Fornisci una lettera di residenza (Surat Keterangan Domisili) dal tuo RT/RW locale o dal tuo inquilino ufficio
-- Assicurati che l'indirizzo corrisponda a quello sul tuo KITAS/KITAP
+1. Apri il menu **Aktivasi Akun Wajib Pajak**
+2. Scegli il tipo **Orang Pribadi atau Warisan Belum Terbagi**
+3. Inserisci numero di passaporto, paese d'origine, telefono ed e-mail
+4. Carica le foto richieste, compresa quella del passaporto
+5. Spunta la dichiarazione e fai clic su **Simpan**
+6. Apri il link nell'e-mail per attivare l'account
 
 ## Quando cercare un aiuto professionale
 
 Sebbene molti errori su CoreTax possano essere risolti in modo indipendente, alcune situazioni richiedono un aiuto professionale:
 
-- **Fallimenti nella sincronizzazione del NIK** che persistono dopo 14 giorni lavorativi
-- **Problemi con il certificato digitale** per le aziende con più filiali
+- **Problemi di accesso** che continuano dopo aver seguito i passaggi qui sopra
+- **Problemi di firma** per le società, dove la persona incaricata deve firmare con il proprio codice
 - **Notifiche di penali fiscali** scatenate da ritardi nella dichiarazione causati da errori del sistema
 - **Dichiarazioni societarie complesse** che richiedono e-Faktur, e-Bupot e l'integrazione SPT
 
@@ -323,50 +227,46 @@ Il team di consulenza fiscale di Bali Zero gestisce l'attivazione e la risoluzio
 
 ## Procedura passo per passo: Come reimpostare la password su CoreTax
 
-Questa è la soluzione più comune per i problemi di login. Segui questi passi esatti:
+Segui questi passaggi nella pagina di accesso di CoreTax:
 
 1. Apri [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
-2. Clicca su "Lupa Password" sotto il modulo di login
-3. Inserisci il tuo NPWP a 16 cifre (per le entità) o il tuo NIK (per gli individui indonesiani)
-4. Inserisci il tuo EFIN
-5. Una email di verifica verrà inviata al tuo indirizzo registrato
-6. Apri l'email e clicca sul link di reimpostazione (valido per 24 ore)
-7. Crea una nuova password:
-   - Almeno 8 caratteri
-   - Almeno 1 lettera maiuscola
-   - Almeno 1 numero
-   - Almeno 1 carattere speciale (!@#$%^&\*)
-8. Accedi con la tua nuova password
-9. Se l'autenticazione a due fattori è abilitata, inserisci il codice inviato al tuo telefono/email
+2. Fai clic su **Lupa Kata Sandi?**
+3. Inserisci il tuo numero fiscale (NIK o NPWP)
+4. Scegli l'e-mail o il telefono registrati
+5. Inserisci il captcha, spunta la dichiarazione e fai clic su **Kirim**
+6. Apri il link nell'e-mail e controlla che arrivi da un indirizzo @pajak.go.id
+7. Imposta la nuova password e accedi
+
+L'e-FIN non serve. Se non hai più accesso all'e-mail e al telefono registrati, ripeti l'attivazione dell'account con i nuovi recapiti (Errore 3).
 
 ## Domande Frequenti
 
 ### Perché CoreTax continua a dire che le mie credenziali di login sono non valide?
 
-Le credenziali non valide di solito significano che il tuo NPWP non è stato migrato al formato NIK a 16 cifre, la tua password è stata reimpostata durante la migrazione o il tuo certificato digitale è scaduto. Prova a reimpostare la tua password su coretaxdjp.pajak.go.id e assicurati di usare il tuo NPWP a 16 cifre (NIK per gli individui).
+Controlla prima la password. Se arrivi da DJP Online te ne serve una nuova per CoreTax: fai clic su **Lupa Kata Sandi?** nella pagina di accesso di coretaxdjp.pajak.go.id. Se non hai mai avuto un account DJP Online, attiva prima il tuo account da **Aktivasi Akun Wajib Pajak**. Accedi con il tuo NPWP a 16 cifre (il NIK per i cittadini indonesiani). L'e-FIN non serve.
 
 ### Come risolvere l'errore ETAX-40001 su CoreTax?
 
-L'errore ETAX-40001 indica un fallimento della connessione tra la tua applicazione e-Faktur e il server DJP. Controlla la tua connessione internet, assicurati che il tuo certificato digitale sia valido, verifica che il server DJP non sia in manutenzione e prova a usare un VPN se il tuo ISP blocca le porte DJP.
+ETAX-40001 è un errore della vecchia applicazione desktop e-Faktur: significa che l'applicazione non riesce a raggiungere il server del DJP. Non è un errore di accesso a CoreTax. Le istruzioni attuali del DJP fanno la fattura IVA in CoreTax, nel menu e-Faktur > Pajak Keluaran.
 
 ### Posso ancora usare DJP Online invece di CoreTax?
 
-DJP Online rimane parzialmente disponibile per alcune funzioni legacy, ma tutti i contribuenti sono obbligati a migrare su CoreTax. Le nuove registrazioni, e-Faktur, e-Bupot e la maggior parte delle funzioni di dichiarazione sono ora esclusivamente su CoreTax dal 2025.
+Solo per l'anno d'imposta 2024 e precedenti. Dichiarazioni, pagamenti e codici di fatturazione per quegli anni passano ancora da DJP Online, con alcune eccezioni come l'imposta finale sui trasferimenti di terreni e fabbricati. Dall'anno d'imposta 2025 usa CoreTax.
 
 ### Cosa devo fare se nessuna delle soluzioni funziona?
 
-Se hai esaurito tutti i passi di risoluzione dei problemi, presenta una lamentela formale attraverso Kring Pajak (1500-200) o visita il tuo KPP registrato di persona. Porta tutti i documenti di identità e screenshot dell'errore. Per le aziende PT PMA, considera di ingaggiare un consulente fiscale che ha canali di contatto diretti con il DJP.
+Contatta Kring Pajak (1500200) o vai al KPP presso cui sei registrato. Porta i documenti d'identità e gli screenshot dell'errore. Per le aziende PT PMA, valuta di rivolgerti a un consulente fiscale.
 
 ### C'è una scadenza per migrare su CoreTax?
 
-Tutti i contribuenti erano obbligati a migrare su CoreTax entro la fine del 2025. Se non hai ancora migrato, il tuo vecchio account DJP Online potrebbe avere funzionalità limitate. Contatta il tuo KPP o un consulente fiscale per iniziare la migrazione immediatamente.
+CoreTax è in uso dal 1° gennaio 2025 e la dichiarazione annuale per l'anno d'imposta 2025 e successivi si presenta lì. Se non hai mai effettuato l'accesso, fallo prima della tua prossima scadenza: reimposta la password se avevi un account DJP Online, oppure attiva l'account se non lo avevi.
 
 ## Punti chiave
 
-- La maggior parte degli errori di login su CoreTax può essere risolta reimpostando la password e pulendo la cache del browser
-- Tieni aggiornati il tuo numero EFIN, il certificato digitale e i dettagli di contatto registrati
-- I contribuenti stranieri dovrebbero verificare proattivamente la sincronizzazione NIK-NPWP
-- Dichiara durante le ore fuori picco per evitare il sovraccarico del server
-- Quando gli errori persistono oltre 14 giorni, cerca un supporto professionale per la consulenza fiscale
+- Se arrivi da DJP Online, parti da una nuova password; se non hai mai avuto un account lì, parti dall'attivazione
+- CoreTax non richiede l'e-FIN, nemmeno per reimpostare la password
+- Tieni aggiornati l'e-mail e il telefono registrati
+- Per firmare ti serve un codice di autorizzazione DJP o un certificato elettronico con lo stato "Valid"
+- Non lasciare la presentazione all'ultimo giorno
 
 Per la risoluzione dei problemi su CoreTax e la gestione completa della conformità fiscale, contatta Bali Zero a info@balizero.com o WhatsApp +62 821 3454 721. Il nostro team gestisce i problemi tecnici affinché tu possa concentrarti sull'operare della tua azienda in Indonesia.

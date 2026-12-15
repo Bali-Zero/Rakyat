@@ -44,7 +44,7 @@ seoTitle: "Ritenuta d'Acconto Estera PPh 26 Indonesia 2026"
 seoDescription: "Padroneggia la ritenuta d'acconto PPh 26 sui pagamenti esteri. Scopri l'aliquota standard del 20%, le riduzioni dei trattati fiscali, i requisiti del modulo DGT e la conformità per le transazioni transfrontaliere."
 aiOptimization:
   primaryQuestion: "Cos'è la PPh 26 e quando devo trattenere l'imposta sui pagamenti a soggetti stranieri?"
-  answerSnippet: "La PPh 26 è la ritenuta d'acconto sui pagamenti effettuati da entità indonesiane a soggetti stranieri non residenti. L'aliquota standard è del 20% su servizi, dividendi, interessi, royalty e altri redditi. I trattati fiscali possono ridurre le aliquote con la documentazione corretta (modulo DGT). La ritenuta va effettuata al momento del pagamento, versata entro il 15 del mese successivo e dichiarata mensilmente tramite e-Bupot."
+  answerSnippet: "La PPh 26 è la ritenuta d'acconto sui pagamenti effettuati da entità indonesiane a soggetti stranieri non residenti. L'aliquota standard è del 20% su servizi, dividendi, interessi, royalty e altri redditi. I trattati fiscali possono ridurre le aliquote con la documentazione corretta (modulo DGT). La ritenuta va effettuata al momento del pagamento, versata entro il 15 del mese successivo e dichiarata mensilmente in Coretax."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -529,12 +529,12 @@ I calcoli di gross-up aumentano complessità e costi: in genere sono evitati, sa
 - Fare chiaro riferimento a contratto, fattura e ritenuta
 - Conservare la prova di pagamento (conferma del bonifico)
 
-**Passaggio 7: generare il certificato e-Bupot**
+**Passaggio 7: creare il certificato di ritenuta in eBupot**
 
-- Accedere al sistema e-Bupot DJP Online
-- Creare il certificato di ritenuta PPh 26
+- Accedere a Coretax e aprire il menu "eBupot"
+- Creare il certificato di ritenuta PPh 26 (BPNR per un non residente, oppure BP26)
 - Inserire i dati del beneficiario, l'importo del pagamento e la ritenuta
-- Registrare e scaricare il bukti potong
+- Emettere il bukti potong
 - Fornire una copia al beneficiario estero
 
 ### Fase 3: rendicontazione mensile (versamento e dichiarazione)
@@ -545,10 +545,9 @@ I calcoli di gross-up aumentano complessità e costi: in genere sono evitati, sa
 
 **Procedura:**
 
-- Accedere a DJP Online
-- Generare il codice e-Billing per il pagamento PPh 26
-- Specificare l'importo del pagamento (totale delle ritenute del mese)
-- Pagare tramite internet banking utilizzando il codice di fatturazione
+- Creare la dichiarazione mensile in Coretax (Passaggio 9) e fare clic su "Bayar dan Lapor" (paga e dichiara)
+- Coretax crea il codice di fatturazione per l'imposta dovuta, valido per 336 ore (14 giorni) dall'emissione
+- Pagare tramite internet banking utilizzando il codice di fatturazione, oppure dal deposito fiscale
 - Conservare il NTPN (numero di conferma del pagamento)
 
 **Passaggio 9: presentare SPT Masa PPh 26**
@@ -557,19 +556,16 @@ I calcoli di gross-up aumentano complessità e costi: in genere sono evitati, sa
 
 **Procedura:**
 
-- Accedere al sistema e-Bupot DJP Online
-- Andare alla rendicontazione SPT Masa PPh 26
-- Verificare tutti i bukti potong registrati per il mese
-- Completare il modulo SPT Masa
-- Allegare la prova di pagamento NTPN
+- Accedere a Coretax e aprire "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+- Fare clic su "Buat Konsep SPT" e scegliere il tipo di dichiarazione, il periodo, l'anno d'imposta e il modello
+- Fare clic su "Posting" e verificare tutti i bukti potong del mese
 - Allegare i moduli DGT per tutte le applicazioni di aliquote del trattato
-- Firmare elettronicamente
-- Presentare e scaricare la conferma
+- Fare clic su "Bayar dan Lapor" e firmare con un certificato elettronico (PSrE) o con un codice di autorizzazione DJP
+- Conservare la ricevuta elettronica (Bukti Penerimaan Elektronik, BPE) che arriva per e-mail
 
 **Allegati SPT Masa richiesti:**
 
-- Elenco di tutti i certificati di ritenuta (automatizzato da e-Bupot)
-- Prova di pagamento (NTPN)
+- Elenco di tutti i certificati di ritenuta (automatizzato da eBupot)
 - Copia dei moduli DGT per i casi con aliquota del trattato
 - Documenti di supporto per transazioni insolite
 
@@ -796,14 +792,13 @@ Anche gli interessi non deducibili richiedono la ritenuta PPh 26: l'obbligo di r
 
 **Passaggio 1: accesso**
 
-- Andare su https://djponline.pajak.go.id oppure sul portale CoreTax
-- Accedere con le credenziali NPWP della società
-- Selezionare il menu e-Bupot 21/26 oppure e-Bupot 23/26
+- Andare su https://coretaxdjp.pajak.go.id
+- Il responsabile accede con il proprio account, poi seleziona l'NPWP della società nell'elenco a discesa
+- Aprire il menu "eBupot"
 
-**Passaggio 2: accedere al modulo PPh 26**
+**Passaggio 2: scegliere il certificato**
 
-- Scegliere "Bukti Pemotongan PPh 26"
-- Il sistema visualizza il mese/anno corrente
+- Scegliere BPNR (certificato di ritenuta per non residenti) oppure BP26 (certificato di ritenuta dell'articolo 26)
 
 ### Creazione del certificato di ritenuta PPh 26
 
@@ -844,10 +839,10 @@ Anche gli interessi non deducibili richiedono la ritenuta PPh 26: l'obbligo di r
 
 **Per le applicazioni dell'aliquota del trattato:**
 
-- Selezionare "Menggunakan Tarif P3B" (utilizza l'aliquota del trattato)
+- Indicare che si applica l'aliquota del trattato
 - Selezionare il Paese del trattato
 - Inserire l'aliquota del trattato (ad esempio, 10%)
-- Il sistema richiede il caricamento del modulo DGT
+- Tenere pronto il modulo DGT
 
 **Passaggio 5: caricare i documenti di supporto**
 
@@ -855,17 +850,14 @@ Per i casi coperti dal trattato:
 
 - Caricare il modulo DGT scansionato (PDF)
 - Caricare il contratto/l'accordo (se richiesto)
-- Limiti di dimensione del file: generalmente 5MB per documento
 
-**Passaggio 6: verificare e registrare**
+**Passaggio 6: verificare ed emettere**
 
 - Verificare attentamente tutti i dati inseriti
-- Fare clic su "Simpan" (salva)
-- Esaminare prima della registrazione
-- Fare clic su "Posting" per finalizzare il certificato
-- Scaricare il PDF del bukti potong
+- Emettere il certificato
+- Inviare il bukti potong al beneficiario
 
-I certificati registrati non possono essere modificati. Le correzioni richiedono un "Pembetulan" (certificato correttivo).
+I certificati emessi non possono essere modificati. Le correzioni richiedono un "Pembetulan" (certificato correttivo).
 
 ### Pagamento e rendicontazione mensili
 
@@ -874,26 +866,26 @@ I certificati registrati non possono essere modificati. Le correzioni richiedono
 
 **Procedura di pagamento:**
 
-1. Generare il codice e-Billing
-2. Pagare tramite internet banking
+1. Fare clic su "Bayar dan Lapor" nella dichiarazione mensile: Coretax crea il codice di fatturazione, senza bisogno di un codice a parte
+2. Pagare tramite internet banking entro 336 ore (14 giorni), oppure dal deposito fiscale
 3. Conservare la ricevuta NTPN
 
 **Presentazione SPT Masa:**
 
-1. Accedere a e-Bupot
-2. Selezionare "Pelaporan SPT Masa PPh 26"
-3. Selezionare il periodo di rendicontazione
-4. Il sistema raccoglie tutti i certificati registrati
+1. Accedere a Coretax e aprire "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)"
+2. Fare clic su "Buat Konsep SPT" e scegliere il tipo di dichiarazione
+3. Scegliere il periodo, l'anno d'imposta e il modello ("Normal" o "Pembetulan")
+4. Fare clic su "Posting": il sistema compila la bozza
 5. Esaminare il riepilogo:
    - Numero di certificati di ritenuta
    - Totale dei pagamenti lordi
    - Totale PPh 26 trattenuto
    - Numero di casi con aliquota del trattato
-6. Allegare la prova di pagamento NTPN
-7. Allegare copie dei moduli DGT (per i casi coperti dal trattato)
-8. Firmare elettronicamente
-9. Presentare
-10. Scaricare la conferma (numero NTPS)
+6. Allegare copie dei moduli DGT (per i casi coperti dal trattato)
+7. Fare clic su "Bayar dan Lapor"
+8. Scegliere il fornitore della firma, inserire la passphrase, fare clic su "Simpan", poi su "Konfirmasi Tanda Tangan"
+9. Controllare che lo stato sia "Dilaporkan"; con un codice di fatturazione resta "Menunggu Pembayaran" fino al pagamento
+10. Conservare la ricevuta elettronica (BPE) che arriva per e-mail
 
 ### Considerazioni speciali per i casi coperti dal trattato
 
@@ -1003,7 +995,7 @@ Una corretta ritenuta e documentazione avvantaggia sia il pagatore sia il benefi
 - [ ] È stato ricevuto il modulo DGT?
 - [ ] La parte estera è stata informata del pagamento netto?
 - [ ] Il prezzo contrattuale è a valore di mercato (se parte correlata)?
-- [ ] È stato creato il certificato e-Bupot?
+- [ ] È stato creato il certificato in eBupot?
 
 ### 2. Pianificare in anticipo le applicazioni del trattato
 
@@ -1047,15 +1039,16 @@ Per tutti i pagamenti a parti correlate:
 **Entro il 15 del mese:**
 
 - [ ] Raccogliere tutti i pagamenti esteri del mese precedente
-- [ ] Verificare che i certificati e-Bupot siano stati creati e registrati
-- [ ] Generare e-Billing ed effettuare il pagamento
+- [ ] Verificare che i certificati in eBupot siano stati creati ed emessi
+- [ ] Creare la SPT Masa PPh 26 in Coretax, fare clic su "Bayar dan Lapor" e firmare
+- [ ] Pagare con il codice di fatturazione creato da Coretax
 - [ ] Conservare la ricevuta NTPN
 
 **Entro il 20 del mese:**
 
-- [ ] Presentare SPT Masa PPh 26
-- [ ] Allegare la prova di pagamento e i moduli DGT
-- [ ] Scaricare la conferma
+- [ ] Controllare che la SPT Masa PPh 26 abbia lo stato "Dilaporkan"
+- [ ] Controllare che i moduli DGT siano allegati
+- [ ] Conservare la ricevuta elettronica (BPE)
 - [ ] Aggiornare il registro di conformità
 
 ### 6. Supporto fiscale professionale
