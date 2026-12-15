@@ -139,7 +139,7 @@ _PINS = {
 }
 _NEW = {c: {"requirements", "restrictions"} for c in _PINS}
 _NEW["D12"].add("process_steps")
-for _c in ("C8A", "C8B", "C18"):
+for _c in ("C6", "C8A", "C8B", "C18", "E30A", "E30B", "E31F", "E31G", "E31J"):
     _NEW[_c] = {"requirements"}
 _LEFT_OUT = [
     (c, f)
@@ -197,6 +197,32 @@ def _stored(row: dict) -> dict:
     return knowledge_visa._to_response(row).model_dump(mode="json")
 
 
+_MARKERS = (
+    "dilarang",
+    "tidak diperkenankan",
+    "tidak diizinkan",
+    "tidak diperbolehkan",
+    "tidak boleh",
+)
+
+
+def _expected(card: dict, field: str) -> list[str]:
+    """Every item of the sheet that the route must serve, in order, derived without the router."""
+    if field == "requirements":
+        out = []
+        for item in card["requirements_verbatim"]:
+            text, section = item["text"].strip(), item["section"].strip()
+            generic = section.lower() == "pengajuan visa (berkas elektronik)"
+            out.append(text if generic else f"{section}: {text}")
+        return out
+    copies = {card.get("allowed_activities"), card.get("definition_verbatim")}
+    return [
+        p.strip()
+        for p in card["prohibited_or_conditions_verbatim"]
+        if p not in copies and any(m in " ".join(p.split()).lower() for m in _MARKERS)
+    ]
+
+
 def _sheet_items(card: dict, field: str) -> list[str]:
     if field == "requirements":
         return [i["text"].strip() for i in card["requirements_verbatim"]]
@@ -211,6 +237,7 @@ def test_the_field_is_the_sheets_and_says_nothing_the_sheet_and_the_stored_text_
     if field == "process_steps":
         assert out == [s for s in _D12_STEPS if "PNBP" not in s]
         return
+    assert out == _expected(row["law_card"], field)  # all of them, in order, once
     sheet = _sheet_items(row["law_card"], field)
     for item in out:
         head, _, rest = item.partition(": ")
@@ -261,3 +288,18 @@ def test_c7c_is_not_projected_at_all():
     out, stored = _served(row), _stored(row)
     for field in ("requirements", "restrictions", "process_steps"):
         assert out[field] == stored[field]
+
+
+@pytest.mark.parametrize(
+    ("code", "kept"),
+    [
+        ("E31J", ["No work permitted", "Age restrictions apply"]),
+        ("E31G", ["No work permitted"]),
+        ("E31F", ["No work without separate permit"]),
+        ("E30A", ["Dilarang bekerja kecuali part-time dengan izin"]),
+        ("E30B", ["Dilarang bekerja kecuali part-time dengan izin"]),
+    ],
+)
+def test_the_family_and_student_permits_keep_the_stored_sentence_on_work(code, kept):
+    out = _served(_row(code))["restrictions"]
+    assert out[: len(kept)] == kept

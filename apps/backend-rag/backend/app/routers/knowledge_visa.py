@@ -115,15 +115,16 @@ _ALL_LISTS = frozenset({"requirements", "restrictions", "process_steps"})
 _REQ_RESTR = frozenset({"requirements", "restrictions"})
 # Code -> the list fields served from the sheet. process_steps only where the stored steps were
 # read against the sheet (the others store none). C7C stays out: its sheet carries the music-crew
-# text of C7B under a talent-and-arts visa. C8A, C8B and C18 serve requirements only: the sheet
-# gives no prohibition for C8, and C18's stored restrictions are the only list that says the
-# sponsor is needed.
+# text of C7B under a talent-and-arts visa. Requirements only (restrictions stay stored) for C8A
+# and C8B (the sheet gives no prohibition), C18 (its stored restrictions are the only list that
+# says a sponsor is needed), C6 (stored "non-profit only"), E30A and E30B (stored "Dilarang
+# bekerja", true per rule pack 037), and E31F, E31G and E31J: the stored text is the only served
+# field saying a family permit does not allow work (E31J: the under-18 age limit too).
 _SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
     **dict.fromkeys(("C1", "C22A", "D12"), _ALL_LISTS),
     **dict.fromkeys(
         (
             "C2",
-            "C6",
             "C7A",
             "C7B",
             "C10",
@@ -135,16 +136,14 @@ _SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
             "D7",
             "D14",
             "D17",
-            "E30A",
-            "E30B",
             "E31A",
-            "E31F",
-            "E31G",
-            "E31J",
         ),
         _REQ_RESTR,
     ),
-    **dict.fromkeys(("C8A", "C8B", "C18"), frozenset({"requirements"})),
+    **dict.fromkeys(
+        ("C6", "C8A", "C8B", "C18", "E30A", "E30B", "E31F", "E31G", "E31J"),
+        frozenset({"requirements"}),
+    ),
 }
 _SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
