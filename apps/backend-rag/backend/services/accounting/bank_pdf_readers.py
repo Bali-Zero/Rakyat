@@ -716,6 +716,8 @@ def parse_permata_pages(pages: list[list[Word]]) -> ParsedStatement:
 
 _HISTORY_DATE = r"\d{1,2} [A-Za-z]{3} \d{4}"
 _HISTORY_BAD = "Permata transaction history is incomplete or has an unexpected layout"
+# Printed on a line of its own between the title and the export time since December 2026.
+_HISTORY_SUBTITLE = "Financial"
 
 
 def _history_date(text: str) -> date:
@@ -795,22 +797,23 @@ def _history_rows(lines: list[list[Word]]) -> list[_HistoryRow]:
 def parse_permata_history_pages(pages: list[list[Word]]) -> ParsedStatement:
     """The first page prints the account and four controls; the table is newest first."""
     header = None
-    stamp = None
+    first_chrome = None
     entries: list[_HistoryRow] = []
     for page_number, words in enumerate(pages, 1):
         lines = _lines(words)
         if len(lines) < 7 or _text(lines[0]) != "TRANSACTION HISTORY":
             raise BankParseError(_HISTORY_BAD)
-        export = _text(lines[1])
-        if not re.fullmatch(rf"{_HISTORY_DATE} \| \d{{2}}:\d{{2}}:\d{{2}}", export):
+        body = 3 if _text(lines[1]) == _HISTORY_SUBTITLE else 2  # first line after the export time
+        chrome = [_text(line) for line in lines[1:body]]
+        if not re.fullmatch(rf"{_HISTORY_DATE} \| \d{{2}}:\d{{2}}:\d{{2}}", chrome[-1]):
             raise BankParseError(_HISTORY_BAD)
-        if (stamp is not None and export != stamp) or _text(
+        if (first_chrome is not None and chrome != first_chrome) or _text(
             lines[-1]
         ) != f"Page {page_number} of {len(pages)}":
             raise BankParseError(
                 "Permata transaction history pages do not belong to one complete report"
             )
-        stamp = export
+        first_chrome = chrome
         table = next(
             (
                 i
@@ -830,8 +833,8 @@ def parse_permata_history_pages(pages: list[list[Word]]) -> ParsedStatement:
         if tuple(_text(line) for line in lines[table : table + 3]) != headings:
             raise BankParseError(_HISTORY_BAD)
         if page_number == 1:
-            header = _history_header(lines[2:table])
-        elif table != 2:
+            header = _history_header(lines[body:table])
+        elif table != body:
             raise BankParseError(
                 "Permata transaction history has an unexpected second account header"
             )
