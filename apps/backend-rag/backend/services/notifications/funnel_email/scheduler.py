@@ -100,6 +100,10 @@ async def subscribe_visa_clock(
     return out
 
 
+class ConfirmationNotSent(RuntimeError):
+    """The confirmation e-mail could not be delivered; the claim was given back."""
+
+
 async def _send_confirmation_once(
     repo: EmailSubscriptionRepository, anchor: EmailSubscription, *, now: datetime
 ) -> None:
@@ -107,7 +111,6 @@ async def _send_confirmation_once(
         return  # one already went out inside the token lifetime
     rendered = render_clock_confirmation(
         confirm_url=confirmation_url(issue_confirmation_token(anchor)),
-        unsubscribe_url=f"{_PUBLIC_HOST}/api/funnel_email/unsubscribe/{anchor.unsubscribe_token}",
     )
     sent = await send_internal_email(
         to=anchor.email,
@@ -117,6 +120,7 @@ async def _send_confirmation_once(
     )
     if not sent:
         await repo.release_confirmation(anchor.id)
+        raise ConfirmationNotSent
 
 
 async def subscribe_visa_match_prearrival(

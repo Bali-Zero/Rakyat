@@ -89,11 +89,17 @@ async def confirm_submit(
     """Release the held reminders. A tampered, expired or foreign token gets
     one generic page and changes nothing."""
     try:
-        ok = await confirm_reminders(pool=db_pool, token=token)
+        released = await confirm_reminders(pool=db_pool, token=token)
     except (asyncpg.PostgresError, asyncpg.InterfaceError):
         logger.exception("funnel_email.confirm: DB error")  # no token: it is a capability
-        ok = False
-    if ok:
+        released = None
+    if released == 0:
+        return _page(
+            "No reminders left",
+            "There is nothing left to send for this result: the reminder dates have "
+            "passed or the reminders were already confirmed.",
+        )
+    if released:
         return _page("Reminders confirmed", "You will now receive your Visa Clock reminders.")
     return _page("Link not valid", "This link is invalid or has expired. Please subscribe again.")
 

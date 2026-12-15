@@ -27,7 +27,10 @@ from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger
 from backend.services.lead_capture.source import LeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
-from backend.services.notifications.funnel_email.scheduler import subscribe_visa_clock
+from backend.services.notifications.funnel_email.scheduler import (
+    ConfirmationNotSent,
+    subscribe_visa_clock,
+)
 from backend.services.pricing.pricing_service import PricingService
 from backend.services.visa_check import (
     VisaCheckRepository,
@@ -390,6 +393,9 @@ async def subscribe_clock_email(
             whatsapp_url=whatsapp_url,
             pool=db_pool,
         )
+    except ConfirmationNotSent:
+        # The reminders stay held and the claim is given back, so the form can retry.
+        raise HTTPException(status_code=502, detail="Could not send the confirmation email")
     except (asyncpg.PostgresError, asyncpg.InterfaceError):
         # Law 2: never log email or request payload values.
         logger.exception("visa_clock_email: DB upsert failed")

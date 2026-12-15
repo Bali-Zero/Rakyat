@@ -126,3 +126,31 @@ async def test_a_passed_time_stays_held_on_confirm(pool):
     a = await _hold(repo, "visa_clock_d1", -1)
     assert await repo.confirm_pending(a.id) == 0
     assert (await repo.get_by_id(a.id)).next_fire_at is None
+
+
+async def test_claim_limit_is_per_address_across_hashes_and_checkpoints(pool):
+    repo = EmailSubscriptionRepository(pool)
+    now = datetime.now(timezone.utc)
+    window = now - timedelta(days=7)
+    first = await _hold(repo, "visa_clock_d60", 60)
+    later_row = await _hold(repo, "visa_clock_d30", 30)  # another checkpoint, same address
+    assert await repo.claim_confirmation(first.id, now=now, not_before=window) is True
+    assert await repo.claim_confirmation(later_row.id, now=now, not_before=window) is False
+
+    other_hash = await repo.upsert(
+        email=ADDR,
+        app="visa_clock",
+        trigger_type="visa_clock_d60",
+        payload={"result_hash": "h2"},
+        next_fire_at=None,
+        pending_fire_at=now + timedelta(days=60),
+    )
+    assert await repo.claim_confirmation(other_hash.id, now=now, not_before=window) is False
+
+    other_person = await _hold(repo, "visa_clock_d60", 60, email="other@example.test")
+    assert await repo.claim_confirmation(other_person.id, now=now, not_before=window) is True
+
+    later = now + timedelta(days=8)
+    assert await repo.claim_confirmation(
+        later_row.id, now=later, not_before=later - timedelta(days=7)
+    )

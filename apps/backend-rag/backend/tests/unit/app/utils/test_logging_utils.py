@@ -81,6 +81,19 @@ class TestSanitizeLogPath:
                 assert sanitized == redacted
                 assert token not in sanitized
 
+    def test_redacts_confirm_token_to_one_value(self):
+        redacted = "/api/funnel_email/confirm/[REDACTED]"
+        token = "x" * 120  # a signed token is long; low entropy on purpose, a fake
+        for path in (
+            f"/api/funnel_email/confirm/{token}",
+            f"/API/Funnel_Email/Confirm/{token}",
+            f"//api//funnel_email//confirm//{token}",
+            f"/api/funnel_email/confirm%2F{token}",
+        ):
+            sanitized = sanitize_log_path(path)
+            assert sanitized == redacted
+            assert token not in sanitized
+
     def test_unsubscribe_rule_leaves_other_paths_alone(self):
         for path in ("/api/funnel_email/fire-due", "/api/visa/clock/email"):
             assert sanitize_log_path(path) == path
