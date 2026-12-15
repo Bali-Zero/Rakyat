@@ -77,7 +77,7 @@ _EXPECTED_SOURCES: dict[VisaType, str] = {
     VisaType.C7A: "C7A,B,C Music/Art",
     VisaType.C7B: "C7A,B,C Music/Art",
     VisaType.C18: "C18 Work Trial",
-    VisaType.C22A: "C22A&B Internship (60 Days)",
+    VisaType.C22A: "C22A&B Internship (180 Days)",
     VisaType.D2: "D2 Business (1 Year)",
     VisaType.D12: "D12 Business Investigation (1 Year)",
     VisaType.E23: "Working KITAS (Offshore)",
