@@ -23,12 +23,19 @@ const files = fs
 
 const toldAsReal = new RegExp(
   [
-    "(?<!\\p{L})(?:real|true)(?:-world|-life)? (?:(?:bali|overstay|indonesian?|client|approval|golden visa|impact|cost) )*(?:cases?|stor(?:y|ies)|examples?|scenarios?|disputes?)(?!\\p{L})",
+    "(?<!\\p{L})(?:real|true)(?:-world|-life)? (?:(?:bali|overstay|indonesian?|client|approval|golden visa|impact|cost) )*(?:cases?|stor(?:y|ies)|examples?|scenarios?|disputes?)(?!\\p{L})(?! of your)",
+    // Only as a title: «real consequences» inside a sentence is plain speech.
+    "^#+ .*real-world consequences",
     "names (?:have been )?changed|names and (?:specific )?details have been changed",
     "(?<!\\p{L})(?:kasus|kisah|cerita|skenario|contoh) (?:overstay )?nyata(?!\\p{L})|nama (?:telah )?(?:diubah|disamarkan)",
     "(?<!\\p{L})(?:cas[oi]|stori[ae]|esemp[io]+|scenari?o?) (?:real[ei]|ver[ioae])(?!\\p{L})|nomi (?:sono stati )?(?:cambiati|modificati)",
     "(?<!\\p{L})(?:cas|histoires?|exemples?|scénarios?) (?:réels?|réelles?|vrais?|vécus?)(?!\\p{L})|noms? ont été (?:modifiés|changés)",
     "реальн\\p{L}+ (?:случа|истори|пример|сценари|кейс)\\p{L}*|имена (?:были )?изменены",
+    "^#+ .*(?:konsekuensi (?:di )?dunia nyata|conseguenze (?:reali|nel mondo reale)|conséquences (?:réelles|dans le monde réel)|последствия в реальном мире)",
+    "famous case|kasus terkenal|caso famoso|affaire célèbre|известное дело",
+    // A numbered case with its year: «Case 1: English teacher deported (2024)».
+    "^\\W*(?:case|kasus|caso|cas|случай|кейс) ?\\d+ ?:.*(?<!\\d)20[12]\\d(?!\\d)",
+    "(?:case study|studi kasus|caso di studio|étude de cas) ?: (?:an?|sebuah|seorang|une?|uno) ",
   ].join("|"),
   "iu",
 );
@@ -48,6 +55,13 @@ describe("no invented case is told as true", () => {
     "**Caso reale (2025):** un nomade digitale espulso.",
     "**Cas réel (2023) :** une expatriée refoulée à l'aéroport.",
     "**Реальный случай (2024):** серфер задержан при вылете.",
+    "### Real-World Consequences",
+    "**Case 1: English teacher deported (2024)**",
+    "**Kasus 2: Konsultan restoran masuk blacklist (2023)**",
+    "**Cas 3 : travailleur à distance retenu (2025)**",
+    "### Последствия в реальном мире",
+    "**Famous Case (2019):** a villa lost to the nominee.",
+    "**Case Study: A Jakarta agency fined for its trainees**",
   ])("catches: %s", (line) => {
     expect(claimsRealCase(line)).toBe(true);
   });
@@ -58,6 +72,10 @@ describe("no invented case is told as true", () => {
     "I codici coprono scenari realistici di espansione nei prossimi 3 anni.",
     "- If name changed: legal name change documentation",
     "Check that the payment route matches the actual case.",
+    "Use real examples of your invoices.",
+    "It is a compliance decision with real consequences.",
+    "**Case Study: Data Centers (63112 vs. 63102)**",
+    "**Case 1: hypothetical, a KITAS that ends in 2026**",
   ])("spares: %s", (line) => {
     expect(claimsRealCase(line)).toBe(false);
   });
