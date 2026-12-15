@@ -1,8 +1,9 @@
 """Render page 1 of a PDF (stdin) to PNG (stdout) in its own process.
 
-Argument: none (200 dpi), "fine" (300 dpi) or "lines" (the text layer of page 1 as a JSON list of
-{"text", "x", "y", "w", "h"}, one per printed line, the shape of a Vision observation, instead of
-a picture). Both refuse a page that is only a coarse scan.
+Arguments: none (200 dpi), or a mode and a number of pixels: "fine" (300 dpi) or "lines" (the
+text layer of page 1 as a JSON list of {"text", "x", "y", "w", "h"}, one per printed line, the
+shape of a Vision observation, instead of a picture). Both refuse a page that is only a scan
+smaller than that number on the long side.
 
 Run by pro_ocr under a wall-clock timeout and killed if it overruns: a hostile PDF
 can keep MuPDF decoding for seconds while holding the GIL, so it must not run in the
@@ -25,23 +26,23 @@ MAX_PAGE_PT = 20000
 MAX_RENDER_PX = 2600
 MAX_FINE_PX = 3900
 MAX_LINES = 2000
-MIN_SCAN_PX = 1200  # the same floor as MIN_PICTURE_PX in pro_ocr
 
 
 def _lines(page, pymupdf) -> list[dict]:
-    """Whole printed lines: the words of two stacked captions would interleave by position."""
+    """Whole printed lines: the words of two stacked captions would interleave by position. The
+    boxes are turned as the page is shown (a tax card is a page rotated by 90 degrees)."""
     out = []
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
-            x0, y0, x1, y1 = line["bbox"]
+            box = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
             text = "".join(span["text"] for span in line["spans"])
-            out.append({"text": text, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
+            out.append({"text": text, "x": box.x0, "y": box.y0, "w": box.width, "h": box.height})
     return out[:MAX_LINES]
 
 
-def _coarse_scan(page, pymupdf) -> bool:
-    """A page made of pictures only whose largest scan has few pixels on its long side.
+def _coarse_scan(page, pymupdf, floor: int) -> bool:
+    """A page made of pictures only whose largest scan has fewer pixels than this on its long side.
 
     Pictures that touch are one scan: strips, or a logo laid on it. Its density is the median over
     the area, so a sharp logo does not hide a coarse scan. Text that is drawn (not the invisible
@@ -67,10 +68,10 @@ def _coarse_scan(page, pymupdf) -> bool:
     half = sum(area for _, area in parts) / 2
     reached = accumulate(area for _, area in parts)
     density = next(d for (d, _), area in zip(parts, reached, strict=True) if area >= half)
-    return max(box.width, box.height) * density**0.5 < MIN_SCAN_PX
+    return max(box.width, box.height) * density**0.5 < floor
 
 
-def main(mode: str = "") -> int:
+def main(mode: str = "", floor: str = "0") -> int:
     import pymupdf
 
     data = sys.stdin.buffer.read(MAX_INPUT + 1)
@@ -82,7 +83,7 @@ def main(mode: str = "") -> int:
             longest = max(page.rect.width, page.rect.height)
             if longest <= 0 or longest > MAX_PAGE_PT:
                 return 3
-            if mode and _coarse_scan(page, pymupdf):
+            if mode and _coarse_scan(page, pymupdf, int(floor)):
                 return 3
             if mode == "lines":
                 out = json.dumps(_lines(page, pymupdf)).encode()
@@ -98,4 +99,4 @@ def main(mode: str = "") -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:2]))
+    sys.exit(main(*sys.argv[1:3]))

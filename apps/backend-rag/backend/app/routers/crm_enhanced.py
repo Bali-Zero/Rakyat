@@ -35,6 +35,7 @@ from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
+from backend.services.passport_scan.doc_fields import names_company
 from backend.services.passport_scan.pro_client import (
     ProOcrUnavailable,
     ProOcrUnreadable,
@@ -383,13 +384,14 @@ async def _auto_ocr_visa(
 async def _linked_company_for_ocr(conn: Any, client_id: int) -> Any:
     """The client's linked company for an NIB/NPWP OCR write, with the link count.
 
-    One row (`id` = lowest linked company id, `linked` = distinct companies
-    linked) or None when the client has no company. With more than one linked
-    company the document cannot be tied to one of them, so the callers write to
-    no company (DAI-236, fail-closed).
+    One row (`id` and `company_name` of the lowest linked company id, `linked` = distinct
+    companies linked) or None when the client has no company. With more than one linked
+    company the callers write to no company (DAI-236, fail-closed).
     """
     return await conn.fetchrow(
-        """SELECT min(c.id) AS id, count(DISTINCT c.id) AS linked FROM companies c
+        """SELECT min(c.id) AS id, count(DISTINCT c.id) AS linked,
+               min(c.company_name) AS company_name
+        FROM companies c
         JOIN client_company_links ccl ON ccl.company_id = c.id
         WHERE ccl.client_id = $1
         HAVING count(*) > 0""",
@@ -402,40 +404,91 @@ def _links_more_than_one_company(company: Any) -> bool:
     return company is not None and (company.get("linked") or 1) > 1
 
 
-async def _auto_ocr_nib(
-    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+# kind -> (field of the reading, companies column)
+_TAX_DOCUMENTS = {"nib": ("nib_number", "nib"), "npwp": ("npwp_number", "npwp_company")}
+_NOT_FAMILY = "NOT EXISTS (SELECT 1 FROM documents WHERE id = $3 AND family_member_id IS NOT NULL)"
+
+
+async def _fill_company_number(
+    conn: Any, kind: str, number: str, company_id: int, doc_id: int | None
+) -> bool:
+    """Fill an empty NIB or NPWP of a company; one already set is never replaced.
+
+    The checks are in the statement, so a number set meanwhile is not overwritten either. A
+    number that another company holds (the columns are unique) is skipped, and the savepoint
+    keeps the document's reading. The values stay out of the log.
+    """
+    column = _TAX_DOCUMENTS[kind][1]
+    try:
+        async with conn.transaction():
+            result = await conn.execute(
+                f"""UPDATE companies SET {column} = $1, updated_at = NOW()
+                WHERE id = $2 AND btrim(COALESCE({column}, '')) = '' AND {_NOT_FAMILY}""",
+                number,
+                company_id,
+                doc_id,
+            )
+    except asyncpg.UniqueViolationError:
+        logger.warning(
+            "%s OCR not written to company %s: already used by another company (document %s)",
+            kind.upper(),
+            company_id,
+            doc_id,
+        )
+        return False
+    if result != "UPDATE 0":
+        return True
+    same = await conn.fetchval(
+        f"""SELECT regexp_replace({column}, '[^0-9]', '', 'g') = regexp_replace($1, '[^0-9]', '', 'g')
+        FROM companies WHERE id = $2""",
+        number,
+        company_id,
+    )
+    if same is False:
+        logger.warning(
+            "%s OCR conflict: company %s already has a different one, nothing written (document %s)",
+            kind.upper(),
+            company_id,
+            doc_id,
+        )
+    return False
+
+
+async def _auto_ocr_tax_document(
+    kind: str, db_pool: Any, client_id: int, file_id: str, doc_id: int | None
 ) -> dict:
     """
-    OCR on NIB (Nomor Induk Berusaha) document → extract NIB number, company_name, KBLI codes.
-    Updates companies table if client has a linked company. A NIB already on the company is
-    never replaced: a different NIB is logged as a conflict and nothing is written to the company.
-    A client linked to more than one company gets no company write (DAI-236).
-    Uses the shared app-level pool passed in to avoid connection churn.
+    Read the number of an NPWP card or of a NIB on the Pro and store it on the document.
+
+    The number also fills the linked company's empty NPWP or NIB, only when the page prints that
+    company's whole name with its legal form (PT, CV, ...). A name without a legal form does not
+    say whether it is a person's or a company's, so its number stays on the document, where the
+    search finds it. No number is written on the client's own card. The name is only compared: it
+    is never stored, shown or logged. A family member's document updates no company, nor does one
+    of a client linked to more than one company (DAI-236).
     """
+    label, field = kind.upper(), _TAX_DOCUMENTS[kind][0]
     try:
-        # Download from Drive + OCR (CLI free → API fallback)
         image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this NIB (Nomor Induk Berusaha) document: nib_number, company_name, kbli_codes (array of strings), address, issue_date (YYYY-MM-DD), capital_amount, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR NIB response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR NIB JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
+        try:
+            extracted = await read_document(kind, image_data, mime_type)
+        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
+            logger.info(
+                "Auto OCR %s not read for client %s: %s", label, client_id, type(exc).__name__
+            )
+            return {"success": False, "error": _ocr_failure(exc)}
+        printed = extracted.pop("printed_name", None)
+        number = extracted[field]
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
             "auto_triggered": True,
             "raw_response": extracted,
             "file_id": file_id,
-            "document_type": "nib",
+            "document_type": kind,
         }
 
-        async with db_pool.acquire() as conn:
-            # Update document with OCR data
+        card_updated = False
+        async with db_pool.acquire() as conn, conn.transaction():
             if doc_id:
                 await conn.execute(
                     """UPDATE documents
@@ -445,183 +498,41 @@ async def _auto_ocr_nib(
                     to_jsonb(ocr_data),
                     doc_id,
                 )
-
-            # Try to update linked company
-            if extracted.get("nib_number") or extracted.get("company_name"):
-                company = await _linked_company_for_ocr(conn, client_id)
-                if _links_more_than_one_company(company):
-                    # The NIB cannot be tied to one of the companies: none is written.
-                    # Ids and the count only; the values stay out of the log.
-                    logger.warning(
-                        "NIB OCR not written to any company: client %s is linked to %s "
-                        "companies (document %s)",
-                        client_id,
-                        company["linked"],
-                        doc_id,
-                    )
-                elif company:
-                    nib = str(extracted["nib_number"]) if extracted.get("nib_number") else None
-                    # Fill an empty NIB; never replace one already set. The same NIB in another
-                    # format is no conflict and keeps the stored text. The check is in the
-                    # statement, so a NIB set since the read above is not overwritten either.
-                    result = await conn.execute(
-                        """UPDATE companies
-                        SET nib = CASE WHEN btrim(COALESCE(nib, '')) = ''
-                                       THEN COALESCE($1::text, nib) ELSE nib END,
-                            company_name = COALESCE($2::text, company_name),
-                            updated_at = NOW()
-                        WHERE id = $3
-                          AND ($1::text IS NULL
-                               OR btrim(COALESCE(nib, '')) = ''
-                               OR nib = $1::text
-                               OR (regexp_replace($1::text, '[^0-9]', '', 'g') <> ''
-                                   AND regexp_replace(nib, '[^0-9]', '', 'g')
-                                       = regexp_replace($1::text, '[^0-9]', '', 'g')))""",
-                        nib,
-                        extracted.get("company_name") or None,
-                        company["id"],
-                    )
-                    if result == "UPDATE 0":
-                        # The document may belong to another company, so its name is not
-                        # written either. The values stay out of the log.
-                        logger.warning(
-                            "NIB OCR conflict: company %s already has a different NIB, nothing "
-                            "written (client %s, document %s)",
-                            company["id"],
-                            client_id,
-                            doc_id,
-                        )
+            company = await _linked_company_for_ocr(conn, client_id)
+            if _links_more_than_one_company(company):
+                logger.warning(
+                    "%s OCR not written to any company: client %s is linked to %s "
+                    "companies (document %s)",
+                    label,
+                    client_id,
+                    company["linked"],
+                    doc_id,
+                )
+            elif company and names_company(printed, company["company_name"]):
+                card_updated = await _fill_company_number(conn, kind, number, company["id"], doc_id)
 
         logger.info(
-            "Auto OCR NIB completed for client %s (nib_number extracted: %s)",
-            client_id,
-            bool(extracted.get("nib_number")),
+            "Auto OCR %s completed for client %s: card updated=%s", label, client_id, card_updated
         )
-        return {"success": True, "extracted": extracted}
+        return {"success": True, "extracted": extracted, "card_updated": card_updated}
 
     except Exception as e:
-        logger.error("Auto OCR NIB failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+        logger.error("Auto OCR %s failed for client %s: %s", label, client_id, type(e).__name__)
+        return {"success": False, "error": _OCR_FAILED}
+
+
+async def _auto_ocr_nib(
+    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+) -> dict:
+    """Read a NIB (Nomor Induk Berusaha); see _auto_ocr_tax_document."""
+    return await _auto_ocr_tax_document("nib", db_pool, client_id, file_id, doc_id)
 
 
 async def _auto_ocr_npwp(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
-    """
-    OCR on NPWP (tax ID) document → extract NPWP number, address, KPP.
-    Fills the linked company's empty NPWP, or the client's custom_fields when
-    there is no company; a family member's document updates neither, and a
-    client linked to more than one company gets neither write (DAI-236).
-    Uses the shared app-level pool passed in to avoid connection churn.
-    """
-    try:
-        # Download from Drive + OCR (CLI free → API fallback)
-        image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this NPWP (Indonesian Tax ID) document: npwp_number, full_name, address, kpp_name (Kantor Pelayanan Pajak), registration_date (YYYY-MM-DD), confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR NPWP response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR NPWP JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        ocr_data = {
-            "extracted_at": datetime.now(timezone.utc).isoformat(),
-            "auto_triggered": True,
-            "raw_response": extracted,
-            "file_id": file_id,
-            "document_type": "npwp",
-        }
-
-        async with db_pool.acquire() as conn:
-            # Update document with OCR data
-            if doc_id:
-                await conn.execute(
-                    """UPDATE documents
-                    SET ocr_status = 'completed', ocr_completed_at = NOW(),
-                        ocr_extracted_data = $1::text::jsonb, updated_at = NOW()
-                    WHERE id = $2""",
-                    to_jsonb(ocr_data),
-                    doc_id,
-                )
-
-            # Update client NPWP fields. A family member's document carries the
-            # family member's NPWP, so its OCR stays on the document only: each
-            # write below skips a document with `family_member_id`, in the same
-            # statement, whichever caller ran the OCR. No doc_id (NULL) matches
-            # no document and keeps the write as before.
-            if extracted.get("npwp_number"):
-                # Check if this is a company NPWP (linked company exists)
-                company = await _linked_company_for_ocr(conn, client_id)
-                if _links_more_than_one_company(company):
-                    # A company NPWP that cannot be tied to one of the companies is
-                    # written to none of them, nor to the client as a personal NPWP.
-                    logger.warning(
-                        "NPWP OCR not written to any company: client %s is linked to %s "
-                        "companies (document %s)",
-                        client_id,
-                        company["linked"],
-                        doc_id,
-                    )
-                elif company:
-                    # Fill an empty company NPWP; never replace one already set.
-                    try:
-                        result = await conn.execute(
-                            """UPDATE companies SET npwp_company = $1, updated_at = NOW()
-                            WHERE id = $2
-                              AND (npwp_company IS NULL OR npwp_company = '')
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM documents
-                                  WHERE id = $3 AND family_member_id IS NOT NULL
-                              )""",
-                            extracted["npwp_number"],
-                            company["id"],
-                            doc_id,
-                        )
-                        if result == "UPDATE 0":
-                            logger.info(
-                                "NPWP OCR not written to company %s: family member document "
-                                "or NPWP already set",
-                                company["id"],
-                            )
-                    except asyncpg.UniqueViolationError:
-                        # npwp_company is unique: another company already holds
-                        # this NPWP. The value stays out of the log.
-                        logger.warning(
-                            "NPWP OCR not written to company %s: NPWP already used by another company",
-                            company["id"],
-                        )
-                else:
-                    # Personal NPWP → update clients custom_fields
-                    await conn.execute(
-                        """UPDATE clients
-                        SET custom_fields = COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb,
-                            updated_at = NOW()
-                        WHERE id = $2
-                          AND NOT EXISTS (
-                              SELECT 1 FROM documents
-                              WHERE id = $3 AND family_member_id IS NOT NULL
-                          )""",
-                        to_jsonb(
-                            {"npwp": extracted["npwp_number"], "kpp": extracted.get("kpp_name")},
-                        ),
-                        client_id,
-                        doc_id,
-                    )
-
-        logger.info(
-            "Auto OCR NPWP completed for client %s (npwp_number extracted: %s)",
-            client_id,
-            bool(extracted.get("npwp_number")),
-        )
-        return {"success": True, "extracted": extracted}
-
-    except Exception as e:
-        logger.error("Auto OCR NPWP failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+    """Read an NPWP (tax ID) card; see _auto_ocr_tax_document."""
+    return await _auto_ocr_tax_document("npwp", db_pool, client_id, file_id, doc_id)
 
 
 async def _auto_ocr_company_profile(

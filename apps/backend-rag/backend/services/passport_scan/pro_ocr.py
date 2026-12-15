@@ -410,21 +410,25 @@ class DocumentOcrUnavailable(RuntimeError):
     """Apple Vision is absent, warming, timed out or failed (not 'nothing readable')."""
 
 
-# kind -> (parse one reading, keep what two readings agree on)
-_DOC_PARSERS = {"visa": (doc_fields.parse_visa, doc_fields.agree_visa)}
+# kind -> (parse one reading, keep what two readings agree on, smallest long side in pixels).
+# Under about 100 dpi two readings of a photo or scan can repeat the same mistake, so their
+# agreement proves nothing. A permit and a NIB are A4 pages, a tax card is a quarter as long;
+# WhatsApp sends 1280 or 1600.
+_DOC_PARSERS = {
+    "visa": (doc_fields.parse_visa, doc_fields.agree_visa, 1200),
+    "npwp": (doc_fields.parse_npwp, doc_fields.agree_named, 600),
+    "nib": (doc_fields.parse_nib, doc_fields.agree_named, 1200),
+}
 _VISION_SECONDS = 10.0  # each of the two readings; Fly waits 25 s for both
-# Long side of a photo or scan of a page. Under about 100 dpi two readings can repeat the same
-# wrong date, so their agreement proves nothing. WhatsApp sends 1280 or 1600.
-MIN_PICTURE_PX = 1200
 
 
-def _rescaled_png(data: bytes) -> bytes | None:
+def _rescaled_png(data: bytes, floor: int) -> bytes | None:
     """The picture upright and half as large again (three quarters when it is already big); None
     when it is too small to be read twice."""
     from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(data)) as im:
-        if im.width * im.height > 60_000_000 or max(im.size) < MIN_PICTURE_PX:
+        if im.width * im.height > 60_000_000 or max(im.size) < floor:
             return None
         upright = ImageOps.exif_transpose(im).convert("RGB")
     scale = 1.5 if max(upright.size) * 1.5 <= 4000 else 0.75
@@ -439,18 +443,20 @@ async def _vision_rows(img: bytes) -> str:
     return apple_vision_ocr.group_rows(result["observations"])
 
 
-async def _second_reading(image: bytes, mime_type: str, parse: Any) -> dict[str, Any] | None:
+async def _second_reading(
+    image: bytes, mime_type: str, parse: Any, floor: int
+) -> dict[str, Any] | None:
     """The same page read another way: the text layer of a PDF when it holds the document (the
     printed characters themselves), else Vision at another resolution. None when it cannot be."""
     if mime_type == "application/pdf" or image[:4] == b"%PDF":
-        lines = await _pdf_child(image, "lines")
+        lines = await _pdf_child(image, "lines", str(floor))
         fields = parse(apple_vision_ocr.group_rows(json.loads(lines))) if lines else None
         if fields is not None:
             return fields
-        other = await _pdf_first_page_png(image, "fine")
+        other = await _pdf_first_page_png(image, "fine", str(floor))
     else:
         try:
-            other = await asyncio.to_thread(_rescaled_png, image)
+            other = await asyncio.to_thread(_rescaled_png, image, floor)
         except Exception as exc:  # HEIF: PIL cannot open it
             logger.info("document_ocr no second reading: %s", type(exc).__name__)
             other = None
@@ -458,7 +464,7 @@ async def _second_reading(image: bytes, mime_type: str, parse: Any) -> dict[str,
 
 
 async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, Any] | None:
-    """Fields of a visa or stay permit page on which two readings agree; None when unreadable.
+    """Fields of a permit, tax card or NIB on which two readings agree; None when unreadable.
 
     Raises DocumentOcrUnavailable when Vision could not run. Only kind, counts and timing are
     logged, never a recognised value.
@@ -470,10 +476,10 @@ async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, An
     if img is None:
         return None
     try:
-        parse, agree = _DOC_PARSERS[kind]
+        parse, agree, floor = _DOC_PARSERS[kind]
         fields = parse(await _vision_rows(img))
         if fields is not None:
-            fields = agree(fields, await _second_reading(image, mime_type, parse))
+            fields = agree(fields, await _second_reading(image, mime_type, parse, floor))
     except Exception as exc:  # AppleVisionUnavailable / AppleVisionError / bad output
         logger.warning("document_ocr kind=%s apple_vision failed: %s", kind, type(exc).__name__)
         raise DocumentOcrUnavailable(type(exc).__name__) from exc
@@ -495,7 +501,7 @@ class PassportOcrRequest(BaseModel):
 
 
 class DocumentOcrRequest(PassportOcrRequest):
-    kind: Literal["visa"]
+    kind: Literal["visa", "npwp", "nib"]
 
 
 _MAX_BODY_BYTES = 15_000_000

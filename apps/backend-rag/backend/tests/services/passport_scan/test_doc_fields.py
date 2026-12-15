@@ -463,3 +463,143 @@ def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
         for a, b in ((one, other), (other, one)):
             both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
             assert both == {**page, "visa_type": expected}
+
+
+# ---- Tax card (NPWP) and NIB: the layouts in use, with invented values
+
+CARD_16 = """npwp KANTOR PELAYANAN PAJAK PRATAMA CONTOH UTARA www.pajak.go.id
+1000 0000 0000 1234 npwp.
+SYNTHETIC HOLDER
+JALAN CONTOH NO. 1 RT. 000 RW. 000, CONTOH,
+TANGGAL TERDAFTAR 07/12/2026"""
+CARD_15 = """KPP PRATAMA CONTOH UTARA
+00.000.000.1-234.000
+PT. SYNTHETIC LONG
+NAME
+NPWP16 : 0000 0000 0123 4000
+JALAN CONTOH NO. 1
+Tanggal Terdaftar 18/08/2023"""
+CARD_OLD = """KEMENTERIAN KEUANGAN REPUBLIK INDONESIA
+DIREKTORAT JENDERAL PAJAK
+NPWP : 00.000.000.1-234.000
+SYNTHETIC HOLDER
+NIK : X1234567
+KPP PRATAMA CONTOH"""
+NIB = """PEMERINTAH REPUBLIK INDONESIA
+PERIZINAN BERUSAHA BERBASIS RISIKO
+NOMOR INDUK BERUSAHA: 0000000001234
+menerbitkan Nomor Induk Berusaha (NIB) kepada:
+1. Nama Pelaku Usaha : PT SYNTHETIC NAME
+2. Alamat Kantor : JALAN CONTOH NO. 1"""
+
+
+@pytest.mark.parametrize(
+    ("text", "number", "name"),
+    [
+        (CARD_16, "1000 0000 0000 1234", "Synthetic Holder"),
+        (CARD_15, "00.000.000.1-234.000", "PT Synthetic Long Name"),
+        (CARD_OLD, "00.000.000.1-234.000", "Synthetic Holder"),
+    ],
+)
+def test_the_tax_cards_in_use(text, number, name):
+    reading = doc_fields.parse_npwp(text)
+    assert reading["npwp_number"] == number
+    assert (reading["printed_name"] or "").upper().replace(".", "") == name.upper()
+
+
+@pytest.mark.parametrize(
+    ("under", "name"),
+    [
+        (
+            ["PT SYNTHETIC MAJU ABADI", "SEJAHTERA", "JALAN CONTOH NO. 1"],
+            "PT SYNTHETIC MAJU ABADI SEJAHTERA",
+        ),
+        (["SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], "SYNTHETIC MAJU"),  # no "JALAN"
+        (
+            ["SYNTHETIC MAJU", "JALAN TOL", "NPWP16 : 0000 0000 0123 4000"],
+            "SYNTHETIC MAJU JALAN TOL",
+        ),
+        (["SYNTHETIC MAJU", "RAYA CONTOH", "MENGWI"], None),  # an address, or more of the name?
+        (["SYNTHETIC MAJU"], None),
+        (["A", "B", "C", "D", "JALAN CONTOH NO. 1"], None),  # too long to be a name
+        ([], None),
+    ],
+)
+def test_the_name_on_a_card_is_whole_or_none(under, name):
+    head = "KANTOR PELAYANAN PAJAK PRATAMA CONTOH\n1000 0000 0000 1234"
+    reading = doc_fields.parse_npwp("\n".join([head, *under]))
+    assert reading == {"npwp_number": "1000 0000 0000 1234", "printed_name": name}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # a receipt, a letter that cancels the number, a tax return, a power of attorney
+        "Direktorat Jenderal Pajak\nNomor BPE : BPE-1/CT/KPP.1/2026\nNPWP : 1000000000001234\n"
+        "Nama Wajib Pajak : SYNTHETIC HOLDER",
+        "KANTOR PELAYANAN PAJAK PRATAMA CONTOH\nJALAN CONTOH\nNPWP/NIK : 1000000000001234\n"
+        "Nama : SYNTHETIC HOLDER\nJenis Permohonan/Surat : PENGHAPUSAN NPWP",
+        "SPT TAHUNAN\nA. IDENTITAS WAJIB PAJAK\n1. NPWP 1000000000001234\n2. NAMA SYNTHETIC HOLDER",
+        "1000 0000 0000 1234\nSYNTHETIC HOLDER",
+        CARD_16 + "\n" + CARD_15,  # two cards on one page
+        CARD_16.replace("1234", "123"),
+        CARD_16.replace("1234", "12\uff133"),
+        CARD_15.replace("-234", "234"),
+        "x" * 20_001,
+        "",
+    ],
+)
+def test_what_only_quotes_a_tax_number_is_not_a_card(text):
+    assert doc_fields.parse_npwp(text) is None
+
+
+def test_a_nib_gives_its_number_and_the_name_of_field_one():
+    for under in ("2. Alamat Kantor :", "2. Nomor Pokok Wajib Pajak :"):
+        reading = doc_fields.parse_nib(NIB.replace("2. Alamat Kantor :", under))
+        assert reading == {"nib_number": "0000000001234", "printed_name": "PT SYNTHETIC NAME"}
+    wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
+    assert wrapped == {"nib_number": "0000000001234", "printed_name": None}
+    for other in (
+        NIB.replace("NOMOR INDUK BERUSAHA:", "SERTIFIKAT STANDAR :"),
+        NIB.replace("0000000001234", "000000001234"),
+        NIB + "\nNOMOR INDUK BERUSAHA: 0000000009999",
+    ):
+        assert doc_fields.parse_nib(other) is None
+
+
+def test_a_tax_number_needs_two_readings_and_the_name_too():
+    for text, parse, digit in (
+        (CARD_16, doc_fields.parse_npwp, "1234"),
+        (NIB, doc_fields.parse_nib, "1234"),
+    ):
+        right = parse(text)
+        assert doc_fields.agree_named(right, parse(text)) == right
+        assert doc_fields.agree_named(right, None) is None
+        misread = parse(text.replace(digit, "1284"))
+        assert misread and doc_fields.agree_named(right, misread) is None
+        assert doc_fields.agree_named(misread, right) is None
+        other_name = parse(text.replace("SYNTHETIC", "SYNTHETlC X"))
+        assert doc_fields.agree_named(right, other_name)["printed_name"] is None
+
+
+def test_a_company_is_matched_by_its_whole_name_and_legal_form():
+    same = doc_fields.names_company
+    for printed in (
+        "PT. Synthétic Maju",
+        "SYNTHETIC MAJU, PT",
+        "P.T. SYNTHETIC MAJU",
+        "PT.SYNTHETIC MAJU",
+    ):
+        assert same(printed, "PT Synthetic Maju")
+    for printed, company in (
+        ("SYNTHETIC MAJU", "PT Synthetic Maju"),  # the current tax card may leave the form out
+        ("SYNTHETIC MAJU", "Synthetic Maju"),  # and a person may have the same name
+        ("PT SYNTHETIC MAJU", "CV Synthetic Maju"),
+        ("PT SYNTHETIC MAJU", "PT Maju Synthetic"),
+        ("PT SYNTHETIC MAJU", "PT Synthetic Maju Abadi"),
+        ("PT SYNTHETIC MAJU", "Synthetic Maju"),
+        ("PT SYNTHETIC MAJU \u0411\u0430\u043b\u0438", "PT Synthetic Maju"),
+        ("PT", "PT"),
+        (None, None),
+    ):
+        assert not same(printed, company), (printed, company)

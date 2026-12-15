@@ -1296,7 +1296,7 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, hidden=False, drawn=False):
 async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan, refused):
     pdf = _scan_pdf(**scan)
     for mode in ("lines", "fine"):
-        assert (await pro_ocr._pdf_child(pdf, mode) is None) is refused, mode
+        assert (await pro_ocr._pdf_child(pdf, mode, "1200") is None) is refused, mode
 
 
 @pytest.mark.parametrize("side", [75, 100, 150, 1000])
@@ -1307,7 +1307,7 @@ async def test_a_logo_does_not_hide_a_coarse_scan(side):
         for dpi, refused in ((90, True), (150, False)):
             doc = pymupdf.open(stream=_scan_pdf(dpi, size=size))
             doc[0].insert_image(pymupdf.Rect(logo), stream=_photo(side, side))
-            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None) is refused
 
 
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
@@ -1336,3 +1336,66 @@ async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     monkeypatch.setattr(av, "recognize", AsyncMock(side_effect=_seen("08/06/2027")))
     fields = await pro_ocr.read_document(doc.tobytes(), "application/pdf", "visa")
     assert fields["passport_number"] == "X1234567"
+
+
+def _card_pdf(*, text_layer=True, side=1000):
+    """A tax card as it is issued: a small page turned by 90 degrees, text over a background."""
+    import pymupdf
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (side * 6 // 10, side), "white").save(out, "PNG")
+    doc = pymupdf.open()
+    page = doc.new_page(width=149, height=244)
+    page.insert_image(page.rect, stream=out.getvalue())
+    if text_layer:
+        rows = ("KPP PRATAMA CONTOH", "00.000.000.1-234.000", "SYNTHETIC HOLDER", "JALAN CONTOH 1")
+        for i, text in enumerate(rows):
+            page.insert_text((30 + 14 * i, 230), text, fontsize=8, rotate=90)
+    page.set_rotation(90)
+    return doc.tobytes()
+
+
+_CARD = "KPP PRATAMA CONTOH\n00.000.000.1-234.000\nSYNTHETIC HOLDER\nJALAN CONTOH 1"
+
+
+def _rows_seen(text):
+    rows = enumerate(text.split("\n"))
+    return {"observations": [{"text": t, "x": 10, "y": 20 * i, "w": 90, "h": 10} for i, t in rows]}
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [("00.000.000.1-234.000", "00.000.000.1-234.000"), ("00.000.000.7-234.000", None)],
+)
+async def test_a_turned_tax_card_is_read_by_vision_and_by_its_text(monkeypatch, number, expected):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    seen = _rows_seen(_CARD.replace("00.000.000.1-234.000", number))
+    recognize = AsyncMock(return_value=seen)
+    monkeypatch.setattr(av, "recognize", recognize)
+    fields = await pro_ocr.read_document(_card_pdf(), "application/pdf", "npwp")
+    assert (fields or {}).get("npwp_number") == expected
+    if expected:
+        assert fields["printed_name"] == "SYNTHETIC HOLDER"
+        assert recognize.await_count == 1  # the second reading was the text layer
+
+
+async def test_the_size_floor_is_for_pages_that_are_only_a_picture():
+    for pdf, floor, rendered in (
+        (_card_pdf(), "1200", True),  # text over a background picture of 1000 px
+        (_card_pdf(text_layer=False), "1200", False),
+        (_card_pdf(text_layer=False), "600", True),
+        (_card_pdf(text_layer=False, side=590), "600", False),
+    ):
+        png = await pro_ocr._pdf_first_page_png(pdf, "fine", floor)
+        assert (png is not None) is rendered
+
+
+async def test_a_photo_of_a_tax_card_may_be_smaller_than_a_permit(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    monkeypatch.setattr(av, "recognize", AsyncMock(return_value=_rows_seen(_CARD)))
+    read = pro_ocr.read_document
+    assert await read(_photo(600, 400), "image/png", "npwp")
+    assert await read(_photo(599, 400), "image/png", "npwp") is None
