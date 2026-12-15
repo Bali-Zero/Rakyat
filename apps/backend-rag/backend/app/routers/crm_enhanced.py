@@ -440,7 +440,7 @@ async def _fill_company_number(
         return True
     same = await conn.fetchval(
         f"""SELECT regexp_replace({column}, '[^0-9]', '', 'g') = regexp_replace($1, '[^0-9]', '', 'g')
-        FROM companies WHERE id = $2""",
+        FROM companies WHERE id = $2 AND btrim(COALESCE({column}, '')) <> ''""",
         number,
         company_id,
     )

@@ -575,6 +575,8 @@ def test_a_nib_gives_its_number_and_the_name_of_field_one():
         assert reading == {"nib_number": "0000000001234", "printed_name": "PT SYNTHETIC NAME"}
     wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
     assert wrapped == {"nib_number": "0000000001234", "printed_name": None}
+    accented = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC 88\u00c9"))
+    assert accented["printed_name"].endswith("88\u00c9")  # a letter of the name, not noise
     for joined in ("2. Alamat Kantor NAME :", "2. NAME Alamat Kantor :", "2. Alamat Kantor"):
         page = NIB.replace("SYNTHETIC NAME", "SYNTHETIC").replace("2. Alamat Kantor :", joined)
         assert doc_fields.parse_nib(page)["printed_name"] is None

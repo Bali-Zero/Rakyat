@@ -25,7 +25,7 @@ MAX_PAGE_PT = 20000
 MAX_RENDER_PX = 2600
 MAX_FINE_PX = 3900
 MAX_LINES = 2000
-PAINTED = 16 | 32  # a span that is filled or stroked
+PAINTED = 16 | 32  # a span that is filled or stroked (it can still be fully transparent)
 
 
 def _lines(page, pymupdf) -> list[dict]:
@@ -37,7 +37,8 @@ def _lines(page, pymupdf) -> list[dict]:
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
-            text = "".join(s["text"] for s in line["spans"] if s["char_flags"] & PAINTED)
+            seen = (s for s in line["spans"] if s["char_flags"] & PAINTED and s["alpha"])
+            text = "".join(s["text"] for s in seen)
             straight = abs(line["dir"][0] * line["dir"][1]) < 0.01
             if straight and text.strip():
                 b = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
@@ -48,9 +49,9 @@ def _lines(page, pymupdf) -> list[dict]:
 def _coarse_scan(page, pymupdf, floor: int) -> bool:
     """The largest scan on the page has fewer pixels than this floor on its long side.
 
-    Pictures that touch are one scan. Where some cover half of it or more (layers, or a logo laid
-    on a scan) the pixels of the largest of those count, else (strips) the median over the area. On less than
-    half a page a picture beside printed text is a logo."""
+    Pictures that touch are one scan. Where some cover more than half of it (layers, or a logo laid
+    on a scan) the pixels of the largest of those count, else (strips, two halves) the median over
+    the area. On less than half a page a picture beside printed text is a logo."""
     gap = max(page.rect.width, page.rect.height) / 50
     scans: list = []  # (box, [(pixels per square point, area, long side in pixels)])
     for info in page.get_image_info():
@@ -68,7 +69,7 @@ def _coarse_scan(page, pymupdf, floor: int) -> bool:
     share = abs(box) / abs(page.rect)
     if share < 1 / 20 or (share < 1 / 2 and _lines(page, pymupdf)):
         return False
-    covering = [pixels for _, area, pixels in parts if area >= abs(box) / 2]
+    covering = [pixels for _, area, pixels in parts if area > 0.51 * abs(box)]
     if covering:
         return max(covering) < floor
     parts.sort()
