@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
 from fastapi import HTTPException
 
@@ -46,20 +47,63 @@ def _row(status: str, **overrides: Any) -> dict[str, Any]:
     return {**row, **overrides}
 
 
+def _wire_conn(
+    conn,
+    *,
+    status: str,
+    locked_row: dict[str, Any] | None = None,
+    append_error: Exception | None = None,
+) -> list[dict[str, Any]]:
+    """Simulate the row's metadata across the PATCH: the discount_log overwrite via
+    execute, then the SQL jsonb_set price_log append via fetchrow."""
+    locked = locked_row if locked_row is not None else _row(status)
+    stored_meta: dict[str, Any] = dict(locked.get("metadata") or {})
+    writes: list[dict[str, Any]] = []
+
+    async def fetchrow(sql: str, *args: Any):
+        if "UPDATE practices SET metadata = jsonb_set(" in sql:
+            if append_error is not None:
+                raise append_error
+            entries = args[0]
+            assert isinstance(entries, list), "price_log must bind a Python list, not json.dumps"
+            log = stored_meta.get("price_log")
+            stored_meta["price_log"] = [*(log if isinstance(log, list) else []), *entries]
+            writes.append(dict(stored_meta))
+            return {"metadata": dict(stored_meta)}
+        if "FROM practices WHERE id = $1 FOR UPDATE" in sql and "actual_price" in sql:
+            return locked
+        if "SELECT p.status, p.client_id" in sql:
+            return _row(status)
+        return _row(status)
+
+    async def execute(sql: str, *args: Any):
+        if "UPDATE practices SET metadata = $1" in sql:
+            stored_meta.clear()
+            stored_meta.update(args[0])
+            writes.append(dict(stored_meta))
+        return "OK"
+
+    conn.fetchrow = AsyncMock(side_effect=fetchrow)
+    conn.execute = AsyncMock(side_effect=execute)
+    conn._metadata_writes = writes
+    return writes
+
+
 async def _patch(
     mock_db_pool,
     mock_db_conn,
     *,
     status: str = "on_process",
     admin: bool = False,
+    locked_row: dict[str, Any] | None = None,
+    append_error: Exception | None = None,
     **fields: Any,
 ):
     txn = MagicMock()
     txn.__aenter__ = AsyncMock()
     txn.__aexit__ = AsyncMock(return_value=False)
     mock_db_conn.transaction = MagicMock(return_value=txn)
-    mock_db_conn.fetchrow = AsyncMock(side_effect=[_row(status)] * 3)
-    mock_db_conn.execute = AsyncMock(return_value="OK")
+    _wire_conn(mock_db_conn, status=status, locked_row=locked_row, append_error=append_error)
     user = ADMIN if admin else CREATOR
     with (
         patch.object(router, "process_assignees", AsyncMock(return_value=None)),
@@ -85,12 +129,8 @@ def _wrote(conn) -> list[str]:
 
 
 def _metadata_writes(conn) -> list[dict[str, Any]]:
-    """The metadata dict of every `UPDATE practices SET metadata` the conn executed."""
-    return [
-        c.args[1]
-        for c in conn.execute.await_args_list
-        if "UPDATE practices SET metadata" in str(c.args[0])
-    ]
+    """Every metadata state written by the PATCH, in order (discount_log then price_log)."""
+    return conn._metadata_writes
 
 
 # (1) a non-admin who owns the practice is refused from "sending invoice" onward.
@@ -175,7 +215,7 @@ async def test_an_admin_discount_change_keeps_the_discount_log_and_adds_price_lo
         discount_reason="synthetic reason",
     )
     assert caught is None
-    # two appends: price_log first, then discount_log merged on top of it
+    # two writes: discount_log first, then price_log appended in SQL on top of it
     writes = _metadata_writes(mock_db_conn)
     assert len(writes) == 2
     meta = writes[-1]
@@ -241,3 +281,75 @@ async def test_a_non_price_field_on_process_is_unaffected(mock_db_pool, mock_db_
     assert caught is None
     assert any("UPDATE practices" in sql for sql in _wrote(mock_db_conn))
     assert _metadata_writes(mock_db_conn) == []
+
+
+# (6) the decision is re-taken on the LOCKED row, and the history write is atomic.
+
+
+@pytest.mark.asyncio
+async def test_a_concurrent_move_to_sending_invoice_is_refused_on_the_locked_row(
+    mock_db_pool, mock_db_conn
+):
+    caught = await _patch(
+        mock_db_pool,
+        mock_db_conn,
+        status="waiting_documents",
+        locked_row=_row("sending_invoice"),
+        quoted_price=Decimal("2700000"),
+    )
+    assert caught is not None and caught.status_code == 403
+    assert caught.detail == GUARD_DETAIL
+    assert _wrote(mock_db_conn) == []
+    assert mock_db_conn.fetchrow.await_count == 2  # early read + locked read, no UPDATE
+
+
+@pytest.mark.asyncio
+async def test_a_failing_price_log_append_fails_the_patch_and_rolls_back(
+    mock_db_pool, mock_db_conn
+):
+    caught = await _patch(
+        mock_db_pool,
+        mock_db_conn,
+        admin=True,
+        quoted_price=Decimal("2700000"),
+        append_error=asyncpg.CheckViolationError("synthetic price_log rejected"),
+    )
+    assert caught is not None and caught.status_code == 400
+    txn = mock_db_conn.transaction.return_value
+    exc_type, exc, _ = txn.__aexit__.await_args.args
+    assert exc_type is asyncpg.CheckViolationError
+    assert isinstance(exc, asyncpg.CheckViolationError)
+    assert not any("INSERT INTO activity_log" in sql for sql in _wrote(mock_db_conn))
+
+
+@pytest.mark.asyncio
+async def test_price_log_uses_the_locked_values_and_returns_the_merged_metadata(
+    mock_db_pool, mock_db_conn
+):
+    locked = _row(
+        "on_process",
+        quoted_price=Decimal("2600000"),
+        metadata={"price_log": [{"field": "quoted_price", "value": "2600000"}], "keep": "yes"},
+    )
+    writes = _wire_conn(mock_db_conn, status="on_process", locked_row=locked)
+    txn = MagicMock()
+    txn.__aenter__ = AsyncMock()
+    txn.__aexit__ = AsyncMock(return_value=False)
+    mock_db_conn.transaction = MagicMock(return_value=txn)
+    with (
+        patch.object(router, "process_assignees", AsyncMock(return_value=None)),
+        patch.object(router, "invalidate_cache", new=AsyncMock()),
+        patch.object(router, "spawn"),
+    ):
+        result = await router.update_practice(
+            request=MagicMock(),
+            practice_id=7,
+            updates=router.PracticeUpdate(quoted_price=Decimal("2700000")),
+            db_pool=mock_db_pool,
+            current_user=ADMIN,
+        )
+    (meta,) = writes
+    assert meta["keep"] == "yes"
+    assert [e["value"] for e in meta["price_log"]] == ["2600000", "2700000"]
+    assert meta["price_log"][-1]["previous"] == "2600000"
+    assert result["metadata"] == meta

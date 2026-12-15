@@ -157,3 +157,81 @@ async def test_from_invoice_onward_only_admin_changes_a_price_and_every_change_i
     assert entry["changed_by"] == ADMIN["email"]
     assert entry["changed_at"]
     assert entry["status_at_change"] == "on_process"
+
+
+@pytest.mark.asyncio
+async def test_price_and_discount_together_keep_both_logs_and_a_second_change_appends(
+    pool: asyncpg.Pool,
+) -> None:
+    practice_id = await owned_on_process_practice(pool)
+    await pool.execute(
+        "UPDATE practices SET metadata = $1 WHERE id = $2",
+        {"source": "synthetic", "nested": {"keep": True}},
+        practice_id,
+    )
+
+    out = await patch(
+        pool,
+        practice_id,
+        user=ADMIN,
+        quoted_price=Decimal("1200000"),
+        discount_amount=Decimal("100000"),
+        discount_reason="synthetic discount",
+    )
+    types = await pool.fetchrow(
+        "SELECT jsonb_typeof(metadata) AS meta,"
+        " jsonb_typeof(metadata->'price_log') AS price_log,"
+        " jsonb_typeof(metadata->'discount_log') AS discount_log"
+        " FROM practices WHERE id = $1",
+        practice_id,
+    )
+    assert dict(types) == {"meta": "object", "price_log": "array", "discount_log": "array"}
+
+    meta = await _metadata(pool, practice_id)
+    assert meta["source"] == "synthetic"
+    assert meta["nested"] == {"keep": True}
+    assert isinstance(meta["price_log"], list) and len(meta["price_log"]) == 3
+    assert all(isinstance(e, dict) for e in meta["price_log"])
+    assert [e["field"] for e in meta["price_log"]] == [
+        "quoted_price",
+        "discount_amount",
+        "discount_reason",
+    ]
+    assert isinstance(meta["discount_log"], list) and len(meta["discount_log"]) == 1
+    assert isinstance(meta["discount_log"][0], dict)
+    assert Decimal(meta["discount_log"][0]["amount"]) == Decimal("100000")
+    assert out["metadata"]["price_log"] == meta["price_log"]
+    assert out["metadata"]["discount_log"] == meta["discount_log"]
+
+    await patch(pool, practice_id, user=ADMIN, quoted_price=Decimal("1300000"))
+    again = await _metadata(pool, practice_id)
+    assert again["source"] == "synthetic"
+    assert again["nested"] == {"keep": True}
+    assert isinstance(again["price_log"], list) and len(again["price_log"]) == 4
+    assert again["price_log"][-1]["field"] == "quoted_price"
+    assert Decimal(again["price_log"][-1]["previous"]) == Decimal("1200000")
+    assert Decimal(again["price_log"][-1]["value"]) == Decimal("1300000")
+    assert again["discount_log"] == meta["discount_log"]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_price_log_append_rolls_back_the_price_change(
+    pool: asyncpg.Pool,
+) -> None:
+    practice_id = await owned_on_process_practice(pool)
+    await pool.execute(
+        "ALTER TABLE practices ADD CONSTRAINT reject_price_log"
+        " CHECK (metadata->'price_log' IS NULL)"
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await patch(pool, practice_id, user=ADMIN, quoted_price=Decimal("1200000"))
+    assert caught.value.status_code == 400
+    assert await pool.fetchval("SELECT quoted_price FROM practices WHERE id = $1", practice_id) == (
+        Decimal("1000000")
+    )
+    assert "price_log" not in (await _metadata(pool, practice_id))
+    assert (
+        await pool.fetchval("SELECT count(*) FROM activity_log WHERE entity_id = $1", practice_id)
+        == 0
+    )

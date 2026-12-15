@@ -683,24 +683,46 @@ def _same_price_value(field: str, new: Any, old: Any) -> bool:
     return Decimal(new) == Decimal(old)
 
 
-def _refuse_price_edit_after_invoice(
-    updates: "PracticeUpdate", old_row: Any, current_user: dict
-) -> None:
+def _price_log_entries(
+    updates: "PracticeUpdate", locked: Any, actor: str, status: str
+) -> list[dict[str, Any]]:
+    """One metadata.price_log entry per price field whose value actually changes."""
+    entries: list[dict[str, Any]] = []
+    for field in _PRICE_EDIT_FIELDS:
+        if field not in updates.model_fields_set:
+            continue
+        new_value = getattr(updates, field)
+        old_value = locked.get(field)
+        if _same_price_value(field, new_value, old_value):
+            continue
+        entries.append(
+            {
+                "field": field,
+                "previous": str(old_value) if old_value is not None else None,
+                "value": str(new_value) if new_value is not None else None,
+                "changed_by": actor,
+                "changed_at": datetime.now(tz=timezone.utc).isoformat(),
+                "status_at_change": status,
+            }
+        )
+    return entries
+
+
+def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
     """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
 
-    "Admin and administration" is the accounting gate ``is_crm_admin`` (owner decision Q3
-    equates the accounting rule with that gate; the accounting seat reaches it through the
-    CRM extra-admin e-mail list, no roster role is added — Q22, 2026-12-15). A PATCH that
-    resends the stored value is not a change and passes. Earlier statuses are untouched,
-    and the price_log rows are appended for every status by update_practice itself.
+    "Admin and administration" is the accounting gate ``is_crm_admin``. update_practice
+    calls this twice: on the early read before any work, and again inside the transaction
+    on the FOR UPDATE row, so a concurrent move into a locked status is refused too.
+    A PATCH that resends the stored value is not a change and passes.
     """
     if is_crm_admin(current_user):
         return
-    if normalize_state(old_row.get("status") or "") not in _PRICE_LOCKED_STATUSES:
+    if normalize_state(row.get("status") or "") not in _PRICE_LOCKED_STATUSES:
         return
     for field in _PRICE_EDIT_FIELDS:
         if field in updates.model_fields_set and not _same_price_value(
-            field, getattr(updates, field), old_row.get(field)
+            field, getattr(updates, field), row.get(field)
         ):
             raise HTTPException(
                 status_code=403,
@@ -2356,9 +2378,6 @@ async def update_practice(
             # K127: PPh lives in metadata.pph (no column); every change appends to
             # metadata.pph_log. Written in the same UPDATE as the other fields.
             pph_metadata: dict | None = None
-            # Q22: metadata with one appended metadata.price_log row per changed price
-            # field; None when no price field changed (the common PATCH).
-            price_metadata: dict | None = None
             if pph_touched:
                 pph_metadata = dict(old_metadata or {})
                 old_pph = pph_metadata.get("pph")
@@ -2443,6 +2462,28 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                price_entries: list[dict[str, Any]] = []
+                if any(field in updates.model_fields_set for field in _PRICE_EDIT_FIELDS):
+                    # Lock the practice row first and re-check on the LOCKED values: a
+                    # concurrent move to sending_invoice (or a concurrent price edit)
+                    # between the early read and this transaction cannot slip through.
+                    locked_price = await conn.fetchrow(
+                        "SELECT status, quoted_price, discount_amount, discount_reason,"
+                        " actual_price FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    if locked_price:
+                        _refuse_price_edit_after_invoice(updates, locked_price, current_user)
+                        price_entries = _price_log_entries(
+                            updates,
+                            locked_price,
+                            (
+                                current_user.get("email", "system")
+                                if isinstance(current_user, dict)
+                                else "system"
+                            ).lower(),
+                            normalize_state(locked_price["status"] or ""),
+                        )
                 anchor_gate = not user_is_admin and bool(
                     _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
                 )
@@ -2548,56 +2589,6 @@ async def update_practice(
                 response_practice = dict(updated_practice)
                 response_practice["status_history"] = await _status_history(conn, practice_id)
 
-                # Price audit log (owner decision Q22, 2026-12-15): one metadata.price_log
-                # entry per changed price field — in EVERY status, a change before the
-                # invoice is still a change. Runs before the discount_log append below
-                # so that block merges on top of it; same nested-transaction style.
-                try:
-                    entries = []
-                    for field in _PRICE_EDIT_FIELDS:
-                        if field not in updates.model_fields_set:
-                            continue
-                        new_value = getattr(updates, field)
-                        old_value = old_row.get(field)
-                        if _same_price_value(field, new_value, old_value):
-                            continue
-                        entries.append(
-                            {
-                                "field": field,
-                                "previous": str(old_value) if old_value is not None else None,
-                                "value": str(new_value) if new_value is not None else None,
-                                "changed_by": (
-                                    current_user.get("email", "system")
-                                    if isinstance(current_user, dict)
-                                    else "system"
-                                ).lower(),
-                                "changed_at": datetime.now(tz=timezone.utc).isoformat(),
-                                "status_at_change": normalize_state(old_status or ""),
-                            }
-                        )
-                    if entries:
-                        price_metadata = dict(
-                            pph_metadata if pph_metadata is not None else (old_metadata or {})
-                        )
-                        log = price_metadata.get("price_log")
-                        if not isinstance(log, list):
-                            log = []
-                        log.extend(entries)
-                        price_metadata["price_log"] = log
-                        # Pass dict directly — pool's jsonb codec encodes once.
-                        async with conn.transaction():
-                            await conn.execute(
-                                "UPDATE practices SET metadata = $1 WHERE id = $2",
-                                price_metadata,
-                                practice_id,
-                            )
-                        updated_practice["metadata"] = price_metadata
-                        response_practice["metadata"] = price_metadata
-                except Exception:
-                    # Audit failure must NOT roll back the user-visible price update.
-                    # Silent by seat rule: no new logger call (log_call_manifest).
-                    pass
-
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
                 # entry to metadata.discount_log every time discount_amount is
                 # touched, even when only the reason changes. Idempotent — we
@@ -2634,9 +2625,7 @@ async def update_practice(
                             else None,
                         }
                         new_meta = dict(
-                            price_metadata
-                            if price_metadata is not None
-                            else (pph_metadata if pph_metadata is not None else (old_metadata or {}))
+                            pph_metadata if pph_metadata is not None else (old_metadata or {})
                         )
                         log = new_meta.get("discount_log") or []
                         if not isinstance(log, list):
@@ -2662,6 +2651,29 @@ async def update_practice(
                         practice_id,
                         type(audit_exc).__name__,
                     )
+
+                # Price audit log (owner decision Q22, 2026-12-15): append in SQL on top of
+                # whatever metadata holds now (including a discount_log write just above),
+                # in the same transaction and with no try/except — a price never changes
+                # without its history row. Pass the list directly: the pool's jsonb codec
+                # encodes once; json.dumps here would store a JSONB string scalar.
+                if price_entries:
+                    logged_row = await conn.fetchrow(
+                        """
+                        UPDATE practices SET metadata = jsonb_set(
+                            CASE WHEN jsonb_typeof(metadata) = 'object'
+                                THEN metadata ELSE '{}'::jsonb END,
+                            '{price_log}',
+                            CASE WHEN jsonb_typeof(metadata->'price_log') = 'array'
+                                THEN metadata->'price_log' ELSE '[]'::jsonb END || $1::jsonb)
+                        WHERE id = $2 RETURNING metadata
+                        """,
+                        price_entries,
+                        practice_id,
+                    )
+                    if logged_row is not None:
+                        updated_practice["metadata"] = logged_row["metadata"]
+                        response_practice["metadata"] = logged_row["metadata"]
 
                 # Create timeline event for client-visible status changes (optional)
                 if (

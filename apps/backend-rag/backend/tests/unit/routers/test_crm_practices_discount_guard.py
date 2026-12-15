@@ -47,7 +47,14 @@ def _ran(conn: MagicMock, statement: str) -> bool:
 
 
 def _patch_row(conn: MagicMock, body: dict[str, Any], **row: Any):
-    conn.fetchrow = AsyncMock(side_effect=[_old_row(TAX_LEAD["email"], **row), _updated_row()])
+    old = _old_row(TAX_LEAD["email"], **row)
+    price_touched = bool(
+        {"quoted_price", "discount_amount", "discount_reason", "actual_price"} & body.keys()
+    )
+    # A price PATCH locks and re-reads the row inside the transaction, then appends
+    # metadata.price_log with UPDATE ... RETURNING metadata.
+    side_effect = [old, old, _updated_row(), {"metadata": row.get("metadata") or {}}]
+    conn.fetchrow = AsyncMock(side_effect=side_effect if price_touched else [old, _updated_row()])
     return body
 
 
@@ -202,8 +209,15 @@ def test_a_stored_full_discount_can_be_fixed_in_the_same_move(mock_db_pool, mock
                 quoted_price=DISCOUNT,
                 discount_amount=DISCOUNT,
             ),
+            _old_row(
+                TAX_LEAD["email"],
+                status="waiting_documents",
+                quoted_price=DISCOUNT,
+                discount_amount=DISCOUNT,
+            ),
             {"status": "waiting_documents", "quoted_price": DISCOUNT, "discount_amount": DISCOUNT},
             _updated_row(status="sending_invoice"),
+            {"metadata": {}},
         ]
     )
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=MagicMock()):
