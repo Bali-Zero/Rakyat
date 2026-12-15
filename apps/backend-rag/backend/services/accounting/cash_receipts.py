@@ -80,10 +80,13 @@ async def record_cash(
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", str(request_id))
         old = await conn.fetchrow(
             """SELECT id, cash_company_key, linked_invoice_id, amount_idr, movement_date,
-                      description, cash_balance_after_idr FROM weekly_cashout WHERE cash_request_id=$1""",
+                      description, cash_balance_after_idr, reversed_by_id FROM weekly_cashout WHERE cash_request_id=$1""",
             request_id,
         )
         if old:
+            if old["reversed_by_id"] is not None:
+                # Undone on purpose: a stale retry must neither claim success nor pay again.
+                raise ReconcileError("This receipt was undone. Enter it again as a new receipt.")
             if (
                 old["cash_company_key"],
                 old["linked_invoice_id"],
