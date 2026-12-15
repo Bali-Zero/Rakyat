@@ -122,7 +122,8 @@ _PARTNER_UPDATABLE_COLS = {
     "terms_version",
 }
 # NB: onboarding_status, assigned_to, welcome_email_sent_at are ONLY settable
-# via their dedicated methods (activate_partner, reassign_partner, mark_welcome_sent).
+# via their dedicated methods (activate_partner, reactivate_partner,
+# reassign_partner, mark_welcome_sent).
 
 
 class PartnersRepository:
@@ -247,12 +248,32 @@ class PartnersRepository:
         sql = f"UPDATE partners SET {', '.join(sets)} WHERE id = $1"
         await self.conn.execute(sql, partner_id, *fields.values())
 
-    async def activate_partner(self, partner_id: UUID) -> None:
-        await self.conn.execute(
+    async def activate_partner(self, partner_id: UUID) -> bool:
+        # Returns True when the guarded UPDATE changed a row, False when the
+        # partner was not 'pending_approval' (be-crm-q14b): the caller decides
+        # the answer from the write, not from a separate read.
+        result = await self.conn.execute(
             "UPDATE partners SET onboarding_status = 'active', updated_at = now() "
             "WHERE id = $1 AND onboarding_status = 'pending_approval'",
             partner_id,
         )
+        # asyncpg returns "UPDATE <n>"
+        return int(result.split()[-1]) > 0
+
+    async def reactivate_partner(self, partner_id: UUID) -> bool:
+        """Q31 (2026-12-15): flip 'inactive' back to 'active', admin-only caller.
+
+        Mirrors deactivate_partner's columns: it clears deactivated_at, the
+        stamp deactivate writes. Returns True when the guarded UPDATE changed
+        a row ('inactive' → 'active'), False otherwise.
+        """
+        result = await self.conn.execute(
+            "UPDATE partners SET onboarding_status = 'active', deactivated_at = NULL, "
+            "updated_at = now() WHERE id = $1 AND onboarding_status = 'inactive'",
+            partner_id,
+        )
+        # asyncpg returns "UPDATE <n>"
+        return int(result.split()[-1]) > 0
 
     async def deactivate_partner(self, partner_id: UUID) -> None:
         await self.conn.execute(

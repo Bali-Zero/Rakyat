@@ -56,6 +56,7 @@ import {
   DocumentRequestState,
   DocumentStatus,
   PracticeDocumentRequest,
+  RequiredDocumentUpdate,
   SituationQuestion,
   DOCUMENT_TYPE_OPTIONS,
 } from "@/lib/types/required-documents";
@@ -876,15 +877,15 @@ function DocumentReviewModal({
   onClose,
   onUpdate,
   isLoading,
+  opener,
 }: {
   document: RequiredDocument | null;
   isOpen: boolean;
   onClose: () => void;
-  onUpdate: (
-    docId: number,
-    data: { status: DocumentStatus; team_member_notes: string },
-  ) => Promise<void>;
+  onUpdate: (docId: number, data: RequiredDocumentUpdate) => Promise<void>;
   isLoading: boolean;
+  /** The control that opened the dialog: the focus returns to it on close, while it is drawn. */
+  opener: React.RefObject<HTMLElement | null>;
 }) {
   const [status, setStatus] = useState<DocumentStatus>(
     document?.status ?? "pending",
@@ -897,7 +898,27 @@ function DocumentReviewModal({
 
   const handleSubmit = async () => {
     if (!document) return;
-    await onUpdate(document.id, { status, team_member_notes: notes });
+    // The slot may have changed while the dialog was open: only what the person
+    // changed is sent, so an untouched field never writes the old value over the new.
+    const data: RequiredDocumentUpdate = {};
+    if (status !== document.status) data.status = status;
+    if (notes !== (document.team_member_notes ?? ""))
+      data.team_member_notes = notes;
+    if (Object.keys(data).length === 0) {
+      onClose();
+      return;
+    }
+    try {
+      await onUpdate(document.id, data);
+    } catch (err) {
+      // The dialog stays open with the person's choices; one toast says it.
+      toast.error(
+        err instanceof ApiError && err.detail
+          ? err.detail
+          : "The review was not saved. Try again.",
+      );
+      return;
+    }
     onClose();
   };
 
@@ -905,7 +926,15 @@ function DocumentReviewModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          const control = opener.current;
+          if (!control?.isConnected) return;
+          event.preventDefault();
+          control.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Review Document</DialogTitle>
         </DialogHeader>
@@ -1174,6 +1203,12 @@ export function RequiredDocumentsCard({
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [reviewDoc, setReviewDoc] = useState<RequiredDocument | null>(null);
+  // The control that opened the review dialog: the focus returns to it on close.
+  const reviewOpener = useRef<HTMLElement | null>(null);
+  const openReview = (doc: RequiredDocument, control: HTMLElement) => {
+    reviewOpener.current = control;
+    setReviewDoc(doc);
+  };
   const [correctDoc, setCorrectDoc] = useState<RequiredDocument | null>(null);
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
@@ -1361,7 +1396,9 @@ export function RequiredDocumentsCard({
                       <Button
                         size="sm"
                         aria-label={`Review ${doc.document_label}`}
-                        onClick={() => setReviewDoc(doc)}
+                        onClick={(event) =>
+                          openReview(doc, event.currentTarget)
+                        }
                       >
                         Review
                       </Button>
@@ -1384,7 +1421,9 @@ export function RequiredDocumentsCard({
                         <Button
                           size="icon"
                           variant="ghost"
-                          onClick={() => setReviewDoc(doc)}
+                          onClick={(event) =>
+                            openReview(doc, event.currentTarget)
+                          }
                           aria-label={
                             doc.uploaded_by_client
                               ? "Review document"
@@ -1494,6 +1533,7 @@ export function RequiredDocumentsCard({
           onClose={() => setReviewDoc(null)}
           onUpdate={updateDocument}
           isLoading={isLoading}
+          opener={reviewOpener}
         />
       </section>
     );
@@ -1668,7 +1708,9 @@ export function RequiredDocumentsCard({
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8"
-                        onClick={() => setReviewDoc(doc)}
+                        onClick={(event) =>
+                          openReview(doc, event.currentTarget)
+                        }
                         aria-label={
                           doc.uploaded_by_client
                             ? "Review document"
@@ -1747,6 +1789,7 @@ export function RequiredDocumentsCard({
         onClose={() => setReviewDoc(null)}
         onUpdate={updateDocument}
         isLoading={isLoading}
+        opener={reviewOpener}
       />
     </div>
   );

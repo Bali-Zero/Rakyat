@@ -176,6 +176,76 @@ async def post(http, payload, status=200):
     return response.json()
 
 
+@pytest.mark.asyncio
+async def test_only_the_owner_can_return_unused_evidence_for_another_month(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        clock[0] = STAMP.replace(month=3)
+        target = "2027-02"
+        key = "initiative"
+        proof = {
+            "source": "Source00001",
+            "benefits": ["Result00001", "Result00002"],
+            "values": {"n": 7, "benefited": 1},
+        }
+
+        async def act(month, action, expected=200, **fields):
+            data = await read(http, month)
+            body = decision(
+                data, action, metric=fields.pop("metric", "" if action == "sign" else key), **fields
+            )
+            res = await http.post(month, json=body)
+            assert res.status_code == expected, res.text
+
+        await act(MONTH, "submit", **proof)
+        owner(user)
+        await act(MONTH, "reject", reason="period")
+        rejected = await read(http)
+        member(user)
+        await act(target, "submit", 409, **proof)
+        assert item(rejected, key)["actions"] == ["release"]
+        await act(MONTH, "release", 403)
+        owner(user)
+        await act(MONTH, "release", 422, attested=False)
+        await act(MONTH, "release", 422, **proof)
+        await act(MONTH, "release", 409, revision=1)
+        await act(MONTH, "release")
+        await act(MONTH, "release", 409)
+        returned = await read(http)
+        assert item(returned, key)["state"] == "rejected"
+        assert returned["amount"] is None
+        assert item(returned, key)["history"][-1]["by"] == "Owner"
+        assert "correction" in item(returned, key)["history"][-1]["reason"].lower()
+        member(user)
+        for changed in [
+            {"source": "Source00002"},
+            {"benefits": ["Result00001"]},
+            {"benefits": ["Result00002", "Result00003"]},
+            {"source": "Result00001", "benefits": ["Source00001", "Result00002"]},
+            {"metric": "innovation", "values": {"gross": 2500, "delivery": 10, "upkeep": 2}},
+        ]:
+            await act(target, "submit", 409, **{**proof, **changed})
+        await act(target, "submit", 422, **proof, reason="refiled")
+        await act(target, "submit", **{**proof, "benefits": ["result00002", "result00001"]})
+        pending = await read(http, target)
+        entry = item(pending, key)
+        assert entry["state"] == "pending" and pending["provisional"] is None
+        assert MONTH in entry["history"][0]["reason"] and entry["history"][0]["by"] == "Member"
+        assert target in item(await read(http), key)["correction"]
+        await act(MONTH, "submit", 409, **proof)
+        await act(MONTH, "dispute", 409, reason="correction", attested=True)
+        await act("2027-03", "submit", 409, **proof)
+        owner(user)
+        await act(target, "verify", 409, **{**proof, "values": {"n": 9, "benefited": 0}})
+        await act(target, "verify", **proof)
+        await act(target, "sign")
+        await act(MONTH, "sign")
+        assert (await read(http, target))["amount"] == 70
+        assert (await read(http))["amount"] is None
+        await act(MONTH, "release", 409)
+        assert await live_db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 7
+
+
 async def schemas(db):
     await db.execute("""
       CREATE TEMP TABLE clients(id int PRIMARY KEY,uuid uuid DEFAULT gen_random_uuid(),
@@ -1238,6 +1308,52 @@ async def test_first_manual_reservation_survives_a_late_automatic_duplicate(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("when", [MONTH, "2027-02"])
+async def test_month_correction_rechecks_live_competition(live_db, monkeypatch, when):
+    target = "2027-02"
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({when: {"initiative": study()}}))
+        who = await impact.viewer(user, live_db)
+        proof = {
+            "metric": "reporting",
+            "action": "submit",
+            "attested": True,
+            "revision": 0,
+            "source": "MANUALSOURCE",
+            "benefits": ["MEASURE000071"],
+            "values": {"n": 1, "passed": 1},
+        }
+        await post(http, {**proof, "plan": who.plan(MONTH)})
+        owner(user)
+        await post(http, decision(await read(http), "reject", metric="reporting", reason="period"))
+        await post(http, decision(await read(http), "release", metric="reporting"))
+        clock[0] = CLOSE + timedelta(hours=2)
+        await feeds.publish(
+            live_db,
+            who,
+            when,
+            "initiative",
+            clock[0],
+            1,
+            [
+                observation(
+                    71,
+                    STAMP if when == MONTH else CLOSE,
+                    self_initiated=True,
+                    used=True,
+                    benefited=True,
+                )
+            ],
+        )
+        member(user)
+        assert item(await read(http, when), "initiative")["reading"]["status"] == "overlap"
+        response = await http.post(target, json={**proof, "plan": who.plan(target)})
+        assert response.status_code == 409
+        assert (await read(http, target))["revision"] == 0
+        assert (await read(http))["revision"] == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("defect", ["outside", "partial", "mixed"])
 async def test_invalid_publication_cannot_claim_another_month(live_db, monkeypatch, defect):
     db = live_db
@@ -1280,6 +1396,168 @@ async def test_invalid_publication_cannot_claim_another_month(live_db, monkeypat
         result = await read(http, later)
         assert item(result, "reporting")["reading"]["status"] == "ready"
         assert result["provisional"] > 0
+
+
+@pytest.mark.asyncio
+async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL, "completion": REGISTRATION}, GOALS) as (
+        http,
+        _,
+        _,
+    ):
+        await schemas(db)
+        for i, at in [(10, PRE), (1, STAMP), (2, STAMP), (3, STAMP)]:
+            await practice(db, i, at)
+            await invite(db, i, at, at if i == 1 else None)
+        await upload(db, 1, STAMP)
+
+        async def tag(i, flags):
+            await db.execute(
+                "UPDATE clients SET tags=$1::text[] WHERE id=$2",
+                flags,
+                i,
+            )
+            report = await read(http)
+            encoded = json.dumps(report)
+            assert "private-example-label" not in encoded and "latest-campaign" not in encoded
+            assert "synthetic-example" not in encoded
+            return report
+
+        for client, flags in [
+            (1, ["contest-winner"]),
+            (2, ["latest-campaign", "private-example-label"]),
+            (3, None),
+            (3, []),
+            (3, [None]),
+            (3, ["latest", "internalization", "photosynthetic"]),
+            (10, ["attestation"]),
+        ]:
+            data = await tag(client, flags)
+            for key in ("usage", "completion"):
+                assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 3, "after": 1}
+            assert data["provisional"] == 0
+
+        for flags in (
+            ["internal-team"],
+            ["TEST_2", "latest-campaign"],
+            ["sandbox/qa"],
+            ["portal-pilot"],
+            ["test_candidate"],
+            ["portal-pilot-2"],
+            ["portal_pilot"],
+            ["testing"],
+            ["InternalAccount"],
+            ["TestUser"],
+            ["sandboxClient"],
+            ["DuPlicates"],
+            ["synthetic-example"],
+            ["QA_test", "synthetic-example"],
+            ["qa-example"],
+            ["qaTest"],
+            ["spamUser"],
+            ["duplicateAccount"],
+            ["testCandidate"],
+            ["testLead"],
+            ["InternalTeam"],
+            ["spammer"],
+            ["duplicated"],
+            ["sandboxed"],
+            ["portal:pilot"],
+            ["portal/pilot"],
+            ["portal.pilot"],
+            ["portal-pilots"],
+        ):
+            data = await tag(3, flags)
+            for key in ("usage", "completion"):
+                row = item(data, key)
+                assert row["reading"]["status"] == "incomplete"
+                assert row["observed"] is None and row["values"] is None
+                assert row["reading"]["expected"] == 4 and row["reading"]["counted"] == 3
+            assert data["provisional"] is None
+
+        for mark in ("Test", "INTERNAL", "sandbox", "duplicate", "Spam"):
+            data = await tag(3, ["latest-campaign", "test_candidate", "  " + mark + "  "])
+            for key in ("usage", "completion"):
+                assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 2, "after": 1}
+            assert data["provisional"] == 70
+
+        baseline = await tag(10, ["suspected-duplicate"])
+        assert baseline["provisional"] is None
+        assert all(
+            item(baseline, k)["reading"]["status"] == "incomplete" for k in ("usage", "completion")
+        )
+        assert (await tag(10, []))["provisional"] == 70
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [5, 9, 15], ids=["settled", "open", "baseline-control"])
+async def test_eligibility_cannot_silently_remove_an_opportunity(live_db, monkeypatch, person):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+
+        async def sample(label):
+            await db.execute("UPDATE clients SET tags=ARRAY[$1::text] WHERE id=$2", label, person)
+            result = await read(http)
+            assert label not in json.dumps(result)
+            return result
+
+        complete = await sample("latest-campaign")
+        assert complete["provisional"] == 168
+        assert item(complete, "paid")["observed"] == 5
+        assert item(complete, "leads")["reading"]["status"] == "ready"
+        held = await sample("possible_duplicate")
+        for key in ("paid", "leads"):
+            row = item(held, key)
+            assert row["reading"]["status"] == "incomplete"
+            assert row["observed"] is None and row["values"] is None
+        assert held["provisional"] is None
+        assert (await sample("TestAccount"))["provisional"] is None
+        assert (await sample("synthetic-example"))["provisional"] is None
+        assert (await sample("contest-finalist"))["provisional"] == 168
+        excluded = await sample("  InTeRnAL ")
+        assert item(excluded, "leads")["reading"]["status"] == "attribution"
+        if person == 5:
+            assert item(excluded, "paid")["observed"] == 4
+        if person == 15:
+            assert item(excluded, "paid")["reading"]["status"] == "baseline"
+        await db.execute("UPDATE clients SET lead_metadata=NULL WHERE id=$1", person)
+        both = await sample("TestUser")
+        assert all(item(both, k)["reading"]["status"] == "handoff" for k in ("paid", "leads"))
+        assert both["provisional"] is None
+
+
+@pytest.mark.asyncio
+async def test_eligibility_change_requires_a_new_review_but_cannot_rewrite_a_signature(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"usage": PORTAL}, GOALS) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 10, PRE)
+        latest = CLOSE - timedelta(hours=3)
+        for i in (1, 2, 3):
+            await practice(db, i, latest)
+        await upload(db, 1, latest)
+        await db.execute("UPDATE clients SET tags=ARRAY['test'] WHERE id=3")
+        clock[0] = CLOSE
+        owner(user)
+        await post(http, decision(await read(http), "verify", "usage"))
+        verified = await read(http)
+        assert verified["can_sign"] and verified["amount"] == 35
+        await db.execute("UPDATE clients SET tags=ARRAY['latest-campaign'] WHERE id=3")
+        changed = await read(http)
+        assert item(changed, "usage")["state"] == "changed" and not changed["can_sign"]
+        await post(http, decision(verified, "sign"), 409)
+        await post(http, decision(changed, "verify", "usage"))
+        await post(http, decision(await read(http), "sign"))
+        signed = await read(http)
+        assert signed["amount"] == 0 and signed["signed_at"]
+        await db.execute("UPDATE clients SET tags=ARRAY['internal'] WHERE id=3")
+        assert (await read(http))["groups"] == signed["groups"]
 
 
 @pytest.mark.asyncio
@@ -2333,6 +2611,17 @@ async def test_cancelling_a_case_does_not_erase_an_unreversed_delay(live_db, mon
         ("sandbox", "excluded"),
         ("marked_status", "excluded"),
         ("uncertain_flag", "incomplete"),
+        ("latest-campaign", "cause"),
+        ("attestation", "cause"),
+        ("contest-winner", "cause"),
+        ("internalization", "cause"),
+        ("test-2027", "incomplete"),
+        ("portal-pilot", "incomplete"),
+        ("TestUser", "incomplete"),
+        ("portal-pilot-2", "incomplete"),
+        ("synthetic-example", "incomplete"),
+        ("portal/pilots", "incomplete"),
+        ("whitespace_status", "incomplete"),
         ("blank", "incomplete"),
     ],
 )
@@ -2353,6 +2642,8 @@ async def test_paid_case_survives_client_lifecycle(live_db, monkeypatch, change,
                 await db.execute("UPDATE practices SET status='cancelled' WHERE id=2")
         elif change in ("soft_delete", "timely_deleted"):
             await db.execute("UPDATE clients SET deleted_at=$1 WHERE id=2", clock[0])
+        elif change == "whitespace_status":
+            await db.execute("UPDATE clients SET status=$1 WHERE id=2", " \t ")
         elif change in ("blank", "marked_status"):
             await db.execute(
                 "UPDATE clients SET status=$1 WHERE id=2", " " if change == "blank" else "Spam"

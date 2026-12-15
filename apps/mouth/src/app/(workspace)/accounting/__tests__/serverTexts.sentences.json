@@ -35,6 +35,7 @@
  "There is no outstanding invoice for this company. Refresh the invoice list.": "There is no outstanding invoice for this company. Refresh the invoice list.",
  "This link would start the case: say whether to send the 'payment received' emails.": "This link would now start the case. Reload the page to say whether to send the 'payment received' emails.",
  "This receipt reference was already used for a different payment.": "This receipt reference was already used for a different payment.",
+ "This receipt was undone. Enter it again as a new receipt.": "This receipt was undone. Enter it again as a new receipt.",
  "Too many rows to export at once (more than 7). Nothing was written; export one week at a time.": "There are too many rows to export at once, so nothing was written. Export one week at a time.",
  "Withholding, fee and price parts cannot be negative.": "Withholding, fee and price parts cannot be below zero. Check the numbers you typed.",
  "a PNBP debit without an e-billing code is justified by hand": "A PNBP debit without an e-billing code can't be justified together. Justify it by hand instead.",

@@ -31,10 +31,13 @@ def _history_page(
     closing: str = "94.50",
     account: str = "0000-0000-999",
     title: str = "TRANSACTION HISTORY",
+    subtitle: str | None = None,
     include_summary: bool = True,
 ) -> list[Word]:
     """One invented export page, retaining the report's column geometry and chrome."""
-    words = [_word(title, 24, 28), _word("24 Jan 2026 | 11:22:33", 24, 45)]
+    words = [_word(title, 24, 28), _word("24 Jan 2026 | 11:22:33", 24, 54)]
+    if subtitle:
+        words.append(_word(subtitle, 24, 41))
     summary = [
         ("Account Name", "PT SYNTHETIC", "Opening Balance", opening),
         ("Account No.", account, "Total Debit", total_debit),
@@ -195,3 +198,46 @@ def test_history_refuses_status_exports_and_truncated_summaries() -> None:
 
     with pytest.raises(BankParseError):
         _parse([w for w in page() if w.text != "Closing Balance"])
+
+
+def _two_pages(first_subtitle: str | None, second_subtitle: str | None) -> list[list[Word]]:
+    newest = [
+        ("03 Oct 2026", "03 Oct 2026", "REF-3", "credit", "5.50"),
+        ("02 Oct 2026", "02 Oct 2026", "REF-2", "second debit", "-0.99"),
+    ]
+    oldest = [("01 Oct 2026", "01 Oct 2026", "REF-1", "first debit", "-10.01")]
+    return [
+        _history_page(newest, page=1, subtitle=first_subtitle),
+        _history_page(oldest, page=2, subtitle=second_subtitle, include_summary=False),
+    ]
+
+
+def test_history_with_the_financial_subtitle_reads_like_the_one_without() -> None:
+    with_subtitle, preview = _parse(*_two_pages("Financial", "Financial"))
+    without, preview_without = _parse(*_two_pages(None, None))
+
+    assert len(with_subtitle.transactions) == 3
+    assert with_subtitle == without
+    assert preview == preview_without
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("Pending", "Pending"), ("Financial", None), (None, "Financial")],
+)
+def test_history_refuses_another_subtitle_or_one_that_changes_between_pages(
+    first: str | None, second: str | None
+) -> None:
+    with pytest.raises(BankParseError):
+        _parse(*_two_pages(first, second))
+
+
+def test_history_with_the_subtitle_still_refuses_a_second_account_header() -> None:
+    first, _ = _two_pages("Financial", "Financial")
+    second = _history_page(
+        [("01 Oct 2026", "01 Oct 2026", "REF-1", "first debit", "-10.01")],
+        page=2,
+        subtitle="Financial",
+    )
+    with pytest.raises(BankParseError, match="second account header"):
+        _parse(first, second)

@@ -147,6 +147,26 @@ def team_app(fake_team, mock_db_pool) -> tuple[FastAPI, TestClient, MagicMock, A
 
 
 @pytest.fixture
+def fake_finance() -> dict[str, Any]:
+    # Finance permission holder that is NOT admin-equivalent: role is neither
+    # 'admin'/'founder' nor on the admin email allowlist. Used to prove that
+    # finance alone does not pass _require_admin (Q31, 2026-12-15).
+    return {
+        "user_id": str(_USER_ID),
+        "email": "finance@balizero.com",
+        "role": "finance",
+        "permissions": ["finance.mark_paid"],
+    }
+
+
+@pytest.fixture
+def finance_app(fake_finance, mock_db_pool) -> tuple[FastAPI, TestClient, MagicMock, AsyncMock]:
+    pool, conn = mock_db_pool
+    app = _make_app(fake_finance, pool)
+    return app, TestClient(app, raise_server_exceptions=False), pool, conn
+
+
+@pytest.fixture
 def partner_app(
     fake_partner_user, mock_db_pool
 ) -> tuple[FastAPI, TestClient, MagicMock, AsyncMock]:
@@ -814,9 +834,27 @@ class TestActivateDeactivate:
             patch("backend.services.crm.partners.emails.enqueue_welcome", new=AsyncMock()),
         ):
             svc_instance = MockSvc.return_value
-            svc_instance.activate_partner = AsyncMock()
+            svc_instance.activate_partner = AsyncMock(return_value=True)
             resp = client.post(f"/api/partners/{_PARTNER_ID}/activate")
         assert resp.status_code == 204
+
+    @pytest.mark.integration
+    def test_activate_on_non_pending_409_and_no_welcome(self, admin_app) -> None:
+        # Q31/be-crm-q14b: activate on a partner that is not 'pending_approval'
+        # is a 409 with a fixed code, and no welcome email is queued.
+        _, client, _, _ = admin_app
+        with (
+            patch("backend.app.routers.partners.PartnersService") as MockSvc,
+            patch(
+                "backend.services.crm.partners.emails.enqueue_welcome", new=AsyncMock()
+            ) as welcome,
+        ):
+            svc_instance = MockSvc.return_value
+            svc_instance.activate_partner = AsyncMock(return_value=False)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/activate")
+        assert resp.status_code == 409
+        assert resp.json() == {"detail": {"code": "partner_not_pending"}}
+        welcome.assert_not_awaited()
 
     @pytest.mark.integration
     def test_deactivate_admin_succeeds_204(self, admin_app) -> None:
@@ -833,6 +871,63 @@ class TestActivateDeactivate:
         _, client, _, _ = team_app
         resp = client.post(f"/api/partners/{_PARTNER_ID}/deactivate")
         assert resp.status_code == 403
+
+
+# ── 5b. reactivate (owner decision Q31, 2026-12-15) ───────────────────────────
+
+
+class TestReactivate:
+    @pytest.mark.integration
+    def test_reactivate_requires_admin_team_gets_403(self, team_app) -> None:
+        # Router-level _require_admin fires before any service call
+        _, client, _, _ = team_app
+        resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 403
+
+    @pytest.mark.integration
+    def test_reactivate_finance_role_gets_403(self, finance_app) -> None:
+        # Q31: reactivate uses the same guard as activate (_require_admin), and
+        # activate does NOT admit finance — finance permission alone stays 403.
+        _, client, _, _ = finance_app
+        resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 403
+
+    @pytest.mark.integration
+    def test_reactivate_admin_succeeds_204(self, admin_app) -> None:
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock()
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 204
+        svc_instance.reactivate_partner.assert_awaited_once()
+
+    @pytest.mark.integration
+    def test_reactivate_not_inactive_409(self, admin_app) -> None:
+        from fastapi import HTTPException
+
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock(
+                side_effect=HTTPException(status_code=409, detail={"code": "partner_not_inactive"})
+            )
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 409
+        assert resp.json() == {"detail": {"code": "partner_not_inactive"}}
+
+    @pytest.mark.integration
+    def test_reactivate_absent_404(self, admin_app) -> None:
+        from fastapi import HTTPException
+
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock(
+                side_effect=HTTPException(status_code=404, detail="partner not found")
+            )
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 404
 
 
 # ── 6. reassign / bulk-reassign ───────────────────────────────────────────────

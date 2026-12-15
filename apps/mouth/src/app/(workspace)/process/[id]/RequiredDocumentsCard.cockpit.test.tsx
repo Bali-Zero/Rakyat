@@ -221,6 +221,30 @@ describe("RequiredDocumentsCard cockpit look", () => {
       ).toBeTruthy();
     });
 
+    it("lets a client name without spaces wrap instead of scrolling the card sideways", async () => {
+      const name = "Abcdefghijklmnopqrstuvwxyzabcdef"; // 32 letters, no space
+      await renderCard({ clientName: name });
+      expect(
+        screen.getByText(
+          `What this practice needs, and what we already hold for ${name}`,
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          `${name} sees these same lines in the portal, in the client's wording.`,
+        ),
+      ).toBeTruthy();
+      const { rules } = stylesheet();
+      const bodyOf = (selector: string) =>
+        rules.find((rule) => selectorsOf(rule).includes(selector))?.body;
+      expect(bodyOf(".subtitle"), ".subtitle").toMatch(
+        /overflow-wrap:\s*anywhere/,
+      );
+      expect(bodyOf(".portal"), ".portal").toMatch(/overflow-wrap:\s*anywhere/);
+      // The header is a flex row: its text cell must be able to shrink.
+      expect(bodyOf(".head > div"), ".head > div").toMatch(/min-width:\s*0/);
+    });
+
     it.each([[""], ["   "]])(
       "reads the subtitle and the portal sentence without a name when the name is %j",
       async (blank) => {

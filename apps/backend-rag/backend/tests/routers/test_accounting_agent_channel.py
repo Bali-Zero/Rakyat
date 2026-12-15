@@ -62,6 +62,7 @@ def test_without_a_team_it_is_not_configured_and_the_database_is_not_touched(moc
                 "configured": False,
                 "clients_count": 0,
                 "invoices": [],
+                "truncated": False,
                 "totals": ZERO_TOTALS,
             }
     pool.acquire.assert_not_called()

@@ -40,6 +40,17 @@ The first record fixes the pair, start, unit and rules version. The first decisi
 - Before assigning a service, check representative volume with the agreed links, prior history and reversals. Each measure has a 700 ms read budget. For first purchases this includes both windows and coverage. A timeout withholds that measure. The 5,000-unit ceiling does not guarantee that a given cohort fits the time budget.
 - The page loads on entry and checks every visible minute and on return. A read never records a decision. Confirmations and disputes reference an exact reading. The owner checks the evidence and attribution independently after close, without entering source counts. Changed measurements require a fresh review. Signing rechecks all assigned measures and freezes the results. Historical reads use only the saved snapshots.
 
+### Which clients count
+
+Check customer eligibility in both periods. The same marker rule applies to paid service obligations, which survive inactivity and archival. No tag text reaches the statement.
+
+- Exact test, sandbox, internal, spam and duplicate markers exclude a record. Case and surrounding whitespace do not matter.
+- An ordinary word such as `latest-campaign` still counts, including when no document or registration follows.
+- A separate marker within a label, a synthetic or QA indicator, a portal pilot or a recognised variant such as `TestUser` or `testing` leaves eligibility unresolved. A missing WhatsApp receipt takes priority for the same candidate. Independent gaps in different periods may surface in a different order. Neither grants credit.
+- Before assignment and again after close before verification or signature, review the source tags and statuses in both windows. Check unfamiliar aliases, including labels containing a possible marker that still qualify as ordinary words. The vocabulary is bounded. Leave the measure unassigned or unsigned if the population cannot be confirmed. Never copy the labels into a statement.
+
+The current article signal covers a direct handoff from that article with a prior linked session and a matching service case. A prior home session cannot prove search acquisition. A click from a service page cannot identify an earlier article. Do not assign an end-to-end search or article-to-service journey to either measure without independent evidence of those steps.
+
 ## Independent instruments
 
 The server reads portal use, registrations, first purchases, delay evidence and server timings directly where their prerequisites hold. The other nine monthly measures and the annual assessment depend on independent observations. This application has a publication interface and isolated tests for those windows. It currently has no production caller publishing them. Delay investigations may also require a separate finding. Check for a current complete window for the agreed cohort before treating any feed as connected.
@@ -58,6 +69,16 @@ These feeds cover comparable task timings net of extra work and overlap, control
 4. A member can contest a rejection or verification before signature. A contested amount leaves the estimate until reviewed. Only the owner can sign after all submissions have a decision. Signing locks the month, including the separate award review. An absent result remains unknown even when signed.
 
 Source and benefit fingerprints reserve the same result across months, categories and awards, including after rejection, correction or dispute. The cohort always reserves its own code. Only a ready measurement can reserve additional event references in a review snapshot. A collision or missing coverage conveys no ownership. A later duplicate cannot block the original claimant. A partial publication or a window containing misplaced events cannot claim other periods. A failed source blocks new manual claims and verifications until overlap can be checked. The owner must check for relabelled or partly overlapping benefits against the register. Matching inputs show reproducibility. The reviewer must still establish provenance.
+
+### Correcting the month of a manual exception
+
+An owner can choose **Allow month correction** after rejecting a manual submission as **Outside this period**. The confirmation adds an owner entry to that rejection. The original reservation stays in place. A rejection by itself grants no permission. A signed statement or any previous verification of the codes prevents transfer.
+
+Before either month is signed, the member submits the same source and complete benefit codes for the same measure in another eligible month with no prior submission for that measure. The receiving month must allow manual evidence. Its plan, target, overlap checks and independent verification still apply. Replacing or disputing the returned entry cancels an unused permission. Signing closes it permanently.
+
+The shared transaction lock protects the transfer. The receiving submission cites the original month and owner authorization revision. Both histories show the correction. Only that new pending submission moves the reservation. It cannot approve an amount. Never relabel an effect, split its codes, overwrite an existing review or reopen a signed outcome.
+
+Every further correction needs a new owner decision. Follow the linked authorizations in sequence even if the clock moves backwards. A signature on any earlier statement containing these codes or a new assignment reserving a code blocks any further transfer. An already accepted submission can still receive its independent review.
 
 ## Measurement
 

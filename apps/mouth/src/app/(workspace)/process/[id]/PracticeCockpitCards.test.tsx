@@ -463,6 +463,56 @@ describe("PracticeCockpitCards", () => {
     now.mockRestore();
   });
 
+  it("gives the focus back to the priority button when the write ends with the focus on nothing", () => {
+    const details = (updating: boolean) => (
+      <>
+        <button type="button">Elsewhere</button>
+        <PracticeDetailsCard
+          canEdit
+          formatDate={(date) => date}
+          formatLongSpan={(days) => `${days}`}
+          isUpdatingPriority={updating}
+          onCyclePriority={vi.fn()}
+          priority="normal"
+        />
+      </>
+    );
+    const { rerender } = render(details(false));
+    const priority = screen.getByRole("button", {
+      name: "Normal, cycle priority",
+    });
+    priority.focus();
+    rerender(details(true));
+    // A browser drops the focus of a control that becomes disabled (jsdom does
+    // not, so the test puts the focus on nothing by hand).
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    elsewhere.blur();
+    rerender(details(false));
+    expect(priority).toHaveFocus();
+  });
+
+  it("does not move the focus to the priority button when the person went elsewhere", () => {
+    const details = (updating: boolean) => (
+      <>
+        <input aria-label="Elsewhere" />
+        <PracticeDetailsCard
+          canEdit
+          formatDate={(date) => date}
+          formatLongSpan={(days) => `${days}`}
+          isUpdatingPriority={updating}
+          onCyclePriority={vi.fn()}
+          priority="normal"
+        />
+      </>
+    );
+    const { rerender } = render(details(true));
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    elsewhere.focus();
+    rerender(details(false));
+    expect(elsewhere).toHaveFocus();
+  });
+
   it("draws priority as text when editing is unavailable despite a cycle callback", () => {
     render(
       <PracticeDetailsCard

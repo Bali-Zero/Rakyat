@@ -1,6 +1,7 @@
 /** The review dialog shares its state contract between the cockpit and legacy card. */
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   within,
@@ -13,6 +14,7 @@ import type {
   PracticeDocumentRequest,
   RequiredDocument,
 } from "@/lib/types/required-documents";
+import { ApiError } from "@/lib/api/error-handler";
 
 const apiMock = vi.hoisted(() => ({
   get: vi.fn(),
@@ -162,21 +164,20 @@ describe("RequiredDocumentsCard review dialog", () => {
         ).toHaveValue("Seen on the phone");
       });
 
-      it("saves an untouched uploaded slot without changing its values", async () => {
+      it("sends nothing and closes when nothing changed", async () => {
         await renderCard(cockpit);
         await openUploaded(user, cockpit);
         await user.click(screen.getByRole("button", { name: "Save Review" }));
 
         await waitFor(() =>
-          expect(apiMock.patch).toHaveBeenCalledWith(`${DOCS_URL}/903`, {
-            status: "uploaded",
-            team_member_notes: "Seen on the phone",
-          }),
+          expect(
+            screen.queryByRole("heading", { name: "Review Document" }),
+          ).toBeNull(),
         );
-        expect(apiMock.patch).toHaveBeenCalledTimes(1);
+        expect(apiMock.patch).not.toHaveBeenCalled();
       });
 
-      it("saves a typed note with the slot status", async () => {
+      it("sends only the note when only the note changed", async () => {
         await renderCard(cockpit);
         await openUploaded(user, cockpit);
         const notes = screen.getByPlaceholderText("Add notes for the team...");
@@ -186,10 +187,110 @@ describe("RequiredDocumentsCard review dialog", () => {
 
         await waitFor(() =>
           expect(apiMock.patch).toHaveBeenCalledWith(`${DOCS_URL}/903`, {
-            status: "uploaded",
             team_member_notes: "File is legible",
           }),
         );
+        expect(apiMock.patch).toHaveBeenCalledTimes(1);
+      });
+
+      it("sends only the status when only the status changed", async () => {
+        await renderCard(cockpit);
+        await openUploaded(user, cockpit);
+        fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+        fireEvent.click(
+          await screen.findByRole("option", { name: "Verified" }),
+        );
+        await user.click(screen.getByRole("button", { name: "Save Review" }));
+
+        await waitFor(() =>
+          expect(apiMock.patch).toHaveBeenCalledWith(`${DOCS_URL}/903`, {
+            status: "verified",
+          }),
+        );
+        expect(apiMock.patch).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps the dialog open with the person's choices and one error toast when the save fails", async () => {
+        apiMock.patch.mockRejectedValueOnce(new Error("offline"));
+        await renderCard(cockpit);
+        await openUploaded(user, cockpit);
+        const notes = screen.getByPlaceholderText("Add notes for the team...");
+        await user.clear(notes);
+        await user.type(notes, "File is legible");
+        await user.click(screen.getByRole("button", { name: "Save Review" }));
+
+        await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "The review was not saved. Try again.",
+        );
+        expect(
+          screen.getByRole("heading", { name: "Review Document" }),
+        ).toBeTruthy();
+        expect(notes).toHaveValue("File is legible");
+        expect(screen.getByRole("combobox")).toHaveTextContent("Uploaded");
+      });
+
+      it("says the sentence of the API when it sent one", async () => {
+        apiMock.patch.mockRejectedValueOnce(
+          new ApiError("Conflict", 409, {
+            detail: "Zz sentence from the API.",
+          }),
+        );
+        await renderCard(cockpit);
+        await openUploaded(user, cockpit);
+        fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+        fireEvent.click(
+          await screen.findByRole("option", { name: "Rejected" }),
+        );
+        await user.click(screen.getByRole("button", { name: "Save Review" }));
+
+        await waitFor(() =>
+          expect(toastMock.error).toHaveBeenCalledWith(
+            "Zz sentence from the API.",
+          ),
+        );
+        expect(toastMock.error).toHaveBeenCalledTimes(1);
+        expect(
+          screen.getByRole("heading", { name: "Review Document" }),
+        ).toBeTruthy();
+      });
+
+      it("gives the focus back to the control that opened the dialog on cancel", async () => {
+        await renderCard(cockpit);
+        const opener = cockpit
+          ? screen.getByRole("button", { name: "Review Photo" })
+          : within(rowOf("Photo")).getByRole("button", {
+              name: "Review document",
+            });
+        await user.click(opener);
+        await screen.findByRole("heading", { name: "Review Document" });
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("heading", { name: "Review Document" }),
+          ).toBeNull(),
+        );
+        expect(opener).toHaveFocus();
+      });
+
+      it("gives the focus back after a save while the control that opened it is still drawn", async () => {
+        // The legacy look swaps its list for a spinner while the save runs, so the
+        // control is replaced by a new one: only the cockpit look keeps it drawn.
+        if (!cockpit) return;
+        await renderCard(cockpit);
+        const opener = screen.getByRole("button", { name: "Review Photo" });
+        await user.click(opener);
+        await screen.findByRole("heading", { name: "Review Document" });
+        const notes = screen.getByPlaceholderText("Add notes for the team...");
+        await user.clear(notes);
+        await user.type(notes, "Checked again");
+        await user.click(screen.getByRole("button", { name: "Save Review" }));
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("heading", { name: "Review Document" }),
+          ).toBeNull(),
+        );
+        expect(opener).toHaveFocus();
       });
 
       it("loads a verified slot's own values after closing the uploaded slot", async () => {
@@ -229,7 +330,7 @@ describe("RequiredDocumentsCard review dialog", () => {
         ).toHaveValue("Seen on the phone");
       });
 
-      it("opens and saves a pending slot not uploaded through the slot", async () => {
+      it("opens a pending slot not uploaded through the slot, and sends nothing when nothing changed", async () => {
         await renderCard(cockpit);
         await user.click(
           within(rowOf("Passport")).getByRole("button", {
@@ -244,11 +345,11 @@ describe("RequiredDocumentsCard review dialog", () => {
         ).toHaveValue("");
         await user.click(screen.getByRole("button", { name: "Save Review" }));
         await waitFor(() =>
-          expect(apiMock.patch).toHaveBeenCalledWith(`${DOCS_URL}/901`, {
-            status: "pending",
-            team_member_notes: "",
-          }),
+          expect(
+            screen.queryByRole("heading", { name: "Review Document" }),
+          ).toBeNull(),
         );
+        expect(apiMock.patch).not.toHaveBeenCalled();
       });
     });
   }
