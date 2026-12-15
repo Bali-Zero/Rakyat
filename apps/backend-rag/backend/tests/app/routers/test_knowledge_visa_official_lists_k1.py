@@ -146,6 +146,7 @@ _LEFT_OUT = [
     for c in _STORED
     for f in ("requirements", "restrictions", "process_steps")
     if f not in _NEW.get(c, ())
+    and not (f == "restrictions" and c in knowledge_visa._SHEET_RESTRICTIONS_ADD)  # K2 pins them
 ]
 _PROJECTED = [(c, f) for c, fields in _NEW.items() for f in sorted(fields)]
 
@@ -258,7 +259,7 @@ def test_a_code_or_field_left_out_is_served_as_stored(code, field):
 
 
 def test_the_allowlist_is_c1_c22a_and_the_k1_codes_with_their_fields():
-    assert set(knowledge_visa._SHEET_LIST_CODES) == {"C1", "C22A", *_NEW}
+    assert set(knowledge_visa._SHEET_LIST_CODES) >= {"C1", "C22A", *_NEW}
     for code, fields in _NEW.items():
         assert knowledge_visa._SHEET_LIST_FIELDS[code] == fields
 

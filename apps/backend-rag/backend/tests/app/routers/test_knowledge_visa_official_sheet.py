@@ -1,10 +1,11 @@
-"""The public visa routes serve the official sheet's stay facts, and C1/C22A list fields.
+"""The public visa routes serve the official sheet's stay facts, and its lists for reviewed codes.
 
 The importer fills the Law columns of visa_types from the verified sheets and never rewrites the
 legacy text columns. Two kinds of fact are served from the Law columns on the read routes:
 the stay and the sponsor of every single-entry verified row, and the list fields (requirements,
-restrictions, process_steps) of the two codes in _SHEET_LIST_CODES only. Everything else is served
-as stored. The law columns of every row come from the real importer (build_rows); the stored C1
+restrictions, process_steps) of the code and field pairs in _SHEET_LIST_FIELDS only (C1 and C22A
+first; the later ones are pinned in the K1 and K2 test files), plus the bans appended to the stored
+restrictions of _SHEET_RESTRICTIONS_ADD. Everything else is served as stored. The law columns of every row come from the real importer (build_rows); the stored C1
 and C22A texts are the production texts of 2026-12-15 (public catalogue data).
 """
 
@@ -268,7 +269,10 @@ def test_a_multiple_entry_row_differs_from_stored_only_in_the_sponsor_metadata(c
     row = _row(code)
     out, stored = _served(row), _stored(row)
     out_meta, stored_meta = out.pop("metadata"), stored.pop("metadata")
-    for field in knowledge_visa._SHEET_LIST_FIELDS.get(code, ()):  # K1 lists: pinned in k1 tests
+    pinned = set(knowledge_visa._SHEET_LIST_FIELDS.get(code, ()))  # pinned in the K1/K2 tests
+    if code in knowledge_visa._SHEET_RESTRICTIONS_ADD:
+        pinned.add("restrictions")
+    for field in pinned:
         out.pop(field), stored.pop(field)
     assert out == stored
     assert {k: v for k, v in out_meta.items() if k not in ("sponsor", "sponsor_required")} == {
@@ -287,7 +291,13 @@ def test_the_allowlist_starts_with_c1_and_c22a_and_serves_all_their_lists() -> N
 
 
 @pytest.mark.parametrize(
-    "code", [c for c in _verified_codes() if c not in knowledge_visa._SHEET_LIST_CODES]
+    "code",
+    [
+        c
+        for c in _verified_codes()
+        if c not in knowledge_visa._SHEET_LIST_CODES
+        and c not in knowledge_visa._SHEET_RESTRICTIONS_ADD
+    ],
 )
 def test_the_list_fields_of_every_other_verified_code_are_the_stored_ones(code) -> None:
     row = _row(code)

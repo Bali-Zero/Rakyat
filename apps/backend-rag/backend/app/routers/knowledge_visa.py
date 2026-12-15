@@ -144,7 +144,19 @@ _SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
         ("C6", "C8A", "C8B", "C18", "E30A", "E30B", "E31F", "E31G", "E31J"),
         frozenset({"requirements"}),
     ),
+    # K2: the requirements of the E23 and E33 family (the stored list is the same three generic
+    # lines), the prohibitions of A1 and B1 (their stored restrictions say nothing the sheet and the
+    # stay fields do not).
+    **dict.fromkeys(("E23", "E33", "E33E", "E33F", "E33G"), frozenset({"requirements"})),
+    **dict.fromkeys(("B1",), frozenset({"restrictions"})),
 }
+# ADD mode: the stored restrictions stay (each says a true limit no other served field says:
+# sponsor, eligibility, age, stay, "does not allow work") and the sheet's prohibitions follow them,
+# once. A sheet sentence that carries its own exception ("terkecuali") is never appended: next to a
+# plain stored ban it can be read as if the ban had that exception. So E31F, E31G and E31J get
+# nothing, and E31E only the golden visa sentence. E30A and E30B are out for the same reason (their
+# stored "except part-time"); A36 is out because its stored "Transit purposes" has no source.
+_SHEET_RESTRICTIONS_ADD = frozenset({"A1", "A4", "A37", "B4", "C6", "C18", "E31E"})
 _SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
 
@@ -282,6 +294,8 @@ _PROHIBITION = (
     "tidak diizinkan",
     "tidak diperbolehkan",
     "tidak boleh",
+    "tidak dapat digunakan",
+    "harus dipertahankan",
 )
 
 
@@ -331,6 +345,18 @@ def _law_overrides(row) -> dict:
     # When the sheet yields no prohibition, the stored restrictions stay.
     if "restrictions" in fields and (restrictions := _restriction_texts(card)):
         out["restrictions"] = restrictions
+    code = str(_row_get(row, "code") or "").upper()
+    if code in _SHEET_RESTRICTIONS_ADD:
+        stored = _row_get(row, "restrictions")
+        if isinstance(stored, list):
+            seen = {_norm(t) for t in stored if isinstance(t, str)}
+            added = []
+            for t in _restriction_texts(card):
+                if _norm(t) not in seen and "terkecuali" not in _norm(t):
+                    seen.add(_norm(t))
+                    added.append(t)
+            if added:
+                out["restrictions"] = [*stored, *added]
     if "process_steps" in fields:
         steps = _process_steps(_row_get(row, "process_steps"))
         if steps is not None:
