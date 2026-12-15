@@ -461,19 +461,26 @@ def test_one_time_rules_reach_the_queue_once_with_the_generation_date(catalog):
 
 
 def test_halal_certification_reaches_a_pt_pma_queue_on_its_statutory_date(catalog):
-    """The catalog states the UMK deadline PP 42/2024 art. 160(2) sets, so it is not a placeholder.
+    """The catalog states the UMK deadline of PP 42/2024 art. 160(2) as amended by PP 40/2026.
 
-    M4 (#6336) confirmed 17 October 2026 against the PP text, so this proposal is the one case
+    PP 40/2026 moved it from 17 October 2026 to 17 October 2028. This proposal is the one case
     where a one_time due date is a real deadline: the generation-date note must NOT be added, and
     the rule's own sector caveat must survive alone.
     """
     rule = catalog["halal_certification"]
-    assert rule.due.fixed_date == date(2026, 10, 17)
+    assert rule.due.fixed_date == date(2028, 10, 17)
     [once] = propose([rule], PMA, GEN, 30)
     assert (once.rule_id, once.period_key) == ("halal_certification", "once")
-    assert once.due_date == date(2026, 10, 17)
+    assert once.due_date == date(2028, 10, 17)
     assert once.needs_review_reason == rule.needs_review_reason
     assert ONE_TIME_REVIEW_NOTE not in (once.needs_review_reason or "")
+
+
+def test_halal_certification_is_not_already_passed_after_october_2026(catalog):
+    """With the superseded date a new client got the generation date and an "already passed" note."""
+    [once] = propose([catalog["halal_certification"]], PMA, date(2026, 12, 15), 30)
+    assert once.due_date == date(2028, 10, 17)
+    assert "already passed" not in (once.needs_review_reason or "")
 
 
 def test_the_one_time_note_appends_to_the_rules_own_reason():
@@ -547,7 +554,9 @@ def test_load_catalog_rejects_a_malformed_fixed_date(tmp_path, raw, message):
 def test_propose_is_sorted_and_carries_review_reasons(catalog):
     proposed = propose(catalog.values(), PMA, date(2026, 9, 11), 90)
     assert proposed == sorted(proposed, key=lambda p: (p.due_date, p.rule_id, p.period_key))
-    assert all(date(2026, 9, 11) <= p.due_date < date(2026, 12, 10) for p in proposed)
+    scheduled = [p for p in proposed if p.period_key != "once"]  # the horizon never gates a "once"
+    assert scheduled
+    assert all(date(2026, 9, 11) <= p.due_date < date(2026, 12, 10) for p in scheduled)
     assert ("pph25_installment", "2026-10", date(2026, 11, 16)) in {
         (p.rule_id, p.period_key, p.due_date) for p in proposed
     }
