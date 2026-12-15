@@ -98,11 +98,11 @@ const LAUNCH_YEAR =
 const LAUNCH_SPAN =
   /golden visa[^.|\n]{0,60}(?:\(?2023\s*[-–]\s*(?:present|sekarang|oggi|à aujourd)|\bdal 2023\b|\sс 2023 года)/i;
 const SINCE_LAUNCH =
-  /one year (?:later|review|verdict)|after (?:12 months|one year)|setahun kemudian|setelah (?:12 bulan|setahun)|dopo (?:12 mesi|un anno)|un anno dopo|anno dal lancio|après (?:12 mois|un an)\b|un an plus tard|год спустя|спустя 12 месяцев/i;
+  /one year (?:later|review|verdict)|after (?:12 months|one year)|(?:setahun|satu tahun) kemudian|setelah (?:12 bulan|setahun|satu tahun)|dopo (?:12 mesi|un anno)|un anno dopo|anno dal lancio|après (?:12 mois|un an)\b|un an plus tard|год спустя|спустя 12 месяцев/i;
 const WRONG_PRESIDENTIAL_BASIS =
   /(?:Perpres|Peraturan Presiden|Presidential Regulation|Regolamento Presidenziale|règlement présidentiel|Постановлени\S+ Президента)\s*(?:No\.?|Nomor|n\.|n°|№)?\s*(?:62\/2023|63\/2024)/i;
 const FAST_TRACK =
-  /fast-track processing|pemrosesan jalur cepat|elaborazione accelerata|traitement accéléré|ускоренное рассмотрение/i;
+  /fast[- ]track|jalur cepat|elaborazione accelerata|corsia preferenziale|traitement accéléré|voie rapide|ускоренн(?:ое|ая) (?:рассмотрение|обработка)|быстрый путь/i;
 const WRONG_PASSPORT =
   /(?:passport|paspor|passaporto|passeport|паспорт)[^|\n]{0,80}?\b(?:18|24|36|60|120)\+?\s?(?:months?|bulan|mesi|mois|мес)|(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)[^.|;]{0,40}(passport|paspor|passaporto|passeport|паспорт)|\b6\+ (months?|bulan|mois|мес\.?) min[^|]{0,40}\b(24|60)/i;
 const WRONG_GOLDEN_LINE =
@@ -353,6 +353,20 @@ describe("Golden Visa passport requirement is six months", () => {
   );
 });
 
+const IMMEDIATE =
+  /immediate permanen|\| Immediate \(with|(?:izin tinggal tetap|menetap) segera|permanen\S+ immediata|permanen\S+ immédiate|немедленн\S+ (?:получить )?постоянный/i;
+
+function chooseGoldenList(file: string): string {
+  const raw = withoutStamp(read(file)).replace(/\*/g, "");
+  const start = raw.search(
+    /^(?:Choose|Pilih|Scegli il|Choisissez le|Выберите) Golden Visa/m,
+  );
+  expect(start, "Choose Golden Visa list missing in " + file).toBeGreaterThan(
+    0,
+  );
+  return raw.slice(start, start + 600);
+}
+
 function kitapGoldenSection(file: string): string {
   const raw = withoutStamp(read(file)).replace(/\*/g, "");
   const start = raw.search(/^## .*Golden Visa/m);
@@ -371,6 +385,8 @@ describe("other articles that describe the Golden Visa", () => {
       expect(section).not.toMatch(UNSOURCED_TIME);
       expect(section).not.toMatch(FAST_TRACK);
       expect(section).not.toMatch(LAUNCH_SPAN);
+      expect(chooseGoldenList(file)).not.toMatch(FAST_TRACK);
+      expect(bare(file)).not.toMatch(IMMEDIATE);
     },
   );
 
@@ -388,6 +404,7 @@ describe("other articles that describe the Golden Visa", () => {
     "$locale: the updates article counts no time since a launch",
     ({ file }) => {
       expect(flat(file)).not.toMatch(SINCE_LAUNCH);
+      expect(flat(file)).not.toMatch(FAST_TRACK);
     },
   );
 });
@@ -480,6 +497,8 @@ describe("reviewed guilt is caught and innocence spared", () => {
       [
         "Golden Visa 2026: One Year Later",
         "Setelah 12 bulan, kita memiliki cukup data",
+        "# Golden Visa 2026: Satu Tahun Kemudian",
+        "Analisis setelah satu tahun.",
         "Golden Visa 2026: Un anno dopo",
         "Après 12 mois, nous disposons de données",
         "Золотая виза 2026: год спустя",
@@ -504,6 +523,18 @@ describe("reviewed guilt is caught and innocence spared", () => {
       ["UU No. 63 Tahun 2024", "Law 63/2024"],
     ],
     [
+      "immediate permanence",
+      IMMEDIATE,
+      [
+        "You want immediate permanent residence",
+        "Anda menginginkan izin tinggal tetap segera",
+        "Desideri una residenza permanente immediata",
+        "Vous souhaitez une résidence permanente immédiate",
+        "Вы хотите немедленно получить постоянный статус",
+      ],
+      ["You want a 5- or 10-year stay permit"],
+    ],
+    [
       "fast track",
       FAST_TRACK,
       [
@@ -512,6 +543,8 @@ describe("reviewed guilt is caught and innocence spared", () => {
         "elaborazione accelerata (3-6 mesi)",
         "Traitement accéléré (3-6 mois)",
         "ускоренное рассмотрение — 3–6 месяцев",
+        "Критически важна ускоренная обработка",
+        "Pemrosesan jalur cepat sangat penting",
       ],
       ["Work authorization, family inclusion"],
     ],
