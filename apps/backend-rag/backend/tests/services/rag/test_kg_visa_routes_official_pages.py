@@ -118,7 +118,11 @@ def test_the_kitas_is_issued_at_the_checkpoint_and_never_converted_at_an_office(
             "C10: stay of up to 60 days from arrival, extendable up to 180",
         ),
         ("visa_performing_event_c7_c10_c11", "C10 (speakers and presenters"),
-        ("visa_performing_event_c7_c10_c11", "C8A (athletes) and C8B (officials)"),
+        (
+            "visa_performing_event_c7_c10_c11",
+            "only for non-commercial events: C8A (athletes) and C8B",
+        ),
+        ("visa_business_c2_d2", "it accepts one from your Indonesian husband, wife or parent"),
     ],
 )
 def test_the_route_states_the_fact_of_its_official_page(route_id, fact):
@@ -126,28 +130,50 @@ def test_the_route_states_the_fact_of_its_official_page(route_id, fact):
 
 
 def test_each_e31_code_names_the_relative_of_its_own_page():
+    # The age and marriage limits are in art. 33(2)(h) of Permenkumham 22/2023 as amended by 11/2024.
     wife, child, parent = ROUTES["visa_spouse_family_e31"].path[:3]
     assert "E31A (of an Indonesian citizen) or E31B (of a KITAS/KITAP holder)" in wife
-    assert "E31E (of a KITAS/KITAP holder)" in child
-    assert "E31F (joining an Indonesian parent)" in child
-    assert "E31J (joining a brother or sister who holds a KITAS/KITAP)" in child
-    assert "E31C (born from the legal marriage of a foreigner and an Indonesian)" in child
-    assert "E31D (brought by the foreigner into a marriage with an Indonesian)" in child
-    assert "E31G (of an Indonesian child) or E31H (of a child who holds a KITAS/KITAP)" in parent
+    for fact in (
+        "E31C (born from the legal marriage of a foreigner and an Indonesian)",
+        "E31D (brought by the foreigner into a marriage with an Indonesian)",
+        "E31E (under 18 and not married, of a KITAS/KITAP holder)",
+        "E31F (joining an Indonesian parent, with a legal tie)",
+        "E31J (under 18 and not married, joining a brother or sister who holds a KITAS/KITAP)",
+    ):
+        assert fact in child
+    assert "E31G (of an Indonesian child aged 21 or older)" in parent
+    assert "E31H (of a child who holds a KITAS/KITAP)" in parent
     for code in ("E31G", "E31H"):
         assert code not in child
     for code in ("E31C", "E31D", "E31E", "E31F", "E31J"):
         assert code not in parent and code not in wife
 
 
-def test_the_family_route_gives_the_kitap_rule_of_article_179_and_its_bar():
+def test_the_family_route_gives_the_kitap_rule_of_article_179():
     text = _text("visa_spouse_family_e31")
     assert "no 3-year wait" in text and "art. 179(2)" in text
     assert "the marriage must be at least 2 years old (art. 179(3))" in text
-    assert (
-        "E31B, E31E, E31H and E31J: no KITAP if the relative you join holds a family reunification"
-        in text
-    )
+
+
+def test_the_bar_on_four_family_cases_covers_the_visa_and_the_kitap():
+    # Permenkumham 11/2024: art. 33(7) bars the visa, art. 120(6) the KITAP, for the same four cases.
+    bar = next(c for c in ROUTES["visa_spouse_family_e31"].key_conditions if "120(6)" in c)
+    assert bar.startswith("E31B, E31E, E31H and E31J: neither the visa nor the KITAP can be asked")
+    assert "art. 33(7)" in bar
+
+
+def test_the_family_route_lists_the_documents_the_pages_ask():
+    path = ROUTES["visa_spouse_family_e31"].path
+    assert "CV, travel itinerary" in next(p for p in path if p.startswith("Documents"))
+    letter = next(p for p in path if p.startswith("Also a visa request letter"))
+    assert "E31A, E31C, E31D, E31F, E31G" in letter and "E31E, E31H, E31J" in letter
+
+
+@pytest.mark.parametrize("route_id", ("visa_second_home", "visa_retirement_e33e"))
+def test_the_second_home_routes_say_the_family_can_come_and_work_needs_a_report(route_id):
+    text = _text(route_id)
+    assert "Your family can live in Indonesia with you" in text
+    assert "only after you report dual activities" in text
 
 
 def test_the_bank_statement_amount_is_only_where_the_page_gives_one():
