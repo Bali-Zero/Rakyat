@@ -3,7 +3,7 @@
  * the same 409 duplicate_phone notice as Create Client. Only an explicit
  * "Save anyway" resends the PATCH with allow_duplicate_phone: true.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -84,6 +84,14 @@ async function clickSave(): Promise<void> {
 }
 
 describe("EditClientModal — duplicate_phone confirmation", () => {
+  const scrollIntoViewMock = vi.fn();
+
+  beforeAll(() => {
+    // jsdom does not implement scrollIntoView; the modal guards with `?.`,
+    // the focus/scroll tests need a callable stub on the prototype.
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     getProfile.mockResolvedValue({ email: "staff@example.test" });
@@ -195,5 +203,68 @@ describe("EditClientModal — duplicate_phone confirmation", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(updateClient).toHaveBeenCalledTimes(1);
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("renders the notice immediately before the footer action buttons in DOM order", async () => {
+    updateClient.mockRejectedValueOnce(duplicatePhoneError());
+    renderModal();
+
+    await clickSave();
+    const alert = await screen.findByRole("alert");
+    const noticeWrapper = alert.parentElement!;
+    const footer = screen.getByRole("button", { name: /save changes/i })
+      .parentElement!;
+    const fields = screen.getByRole("textbox", { name: /full name/i });
+
+    // The notice comes after every field…
+    expect(
+      fields.compareDocumentPosition(noticeWrapper) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // …and immediately before the Cancel / Save Changes footer.
+    expect(
+      noticeWrapper.compareDocumentPosition(footer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("moves keyboard focus to the notice container, not the Save anyway button", async () => {
+    updateClient.mockRejectedValueOnce(duplicatePhoneError());
+    renderModal();
+
+    await clickSave();
+    const alert = await screen.findByRole("alert");
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(alert.parentElement),
+    );
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("button", { name: /save anyway/i }),
+    );
+  });
+
+  it("scrolls the notice into view when the 409 arrives", async () => {
+    updateClient.mockRejectedValueOnce(duplicatePhoneError());
+    renderModal();
+
+    await clickSave();
+    await screen.findByRole("alert");
+
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: "nearest" });
+  });
+
+  it("does not resend the update when Enter is pressed right after the 409", async () => {
+    updateClient.mockRejectedValueOnce(duplicatePhoneError());
+    renderModal();
+
+    await clickSave();
+    const alert = await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(alert.parentElement),
+    );
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(updateClient).toHaveBeenCalledTimes(1);
   });
 });

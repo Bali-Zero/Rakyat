@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { User, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -88,6 +88,17 @@ export function EditClientModal({
     message: string;
     existing: ExistingClient;
   } | null>(null);
+  // Wrapper around the 409 notice, next to the footer buttons. It takes focus
+  // (not the "Save anyway" button) so a second Enter can never confirm by
+  // accident, and scrolls into view so staff see the confirmation immediately.
+  const duplicatePhoneNoticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!duplicatePhone) return;
+    const node = duplicatePhoneNoticeRef.current;
+    if (!node) return;
+    node.focus();
+    node.scrollIntoView?.({ block: "nearest" });
+  }, [duplicatePhone]);
   const [formData, setFormData] = useState({
     full_name: client.full_name || "",
     email: client.email || "",
@@ -334,34 +345,6 @@ export function EditClientModal({
           </label>
         </div>
       </div>
-
-      {duplicatePhone && (
-        <DuplicatePhoneNotice
-          message={duplicatePhone.message}
-          existing={duplicatePhone.existing}
-        >
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isSaving}
-              onClick={() => saveClient(true)}
-            >
-              Save anyway
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={isSaving}
-              onClick={() => setDuplicatePhone(null)}
-            >
-              Cancel
-            </Button>
-          </div>
-        </DuplicatePhoneNotice>
-      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
@@ -620,6 +603,38 @@ export function EditClientModal({
           </div>
         </div>
       </div>
+
+      {/* The 409 confirmation sits directly above the footer's Cancel / Save
+          Changes buttons, next to the button the staff member just pressed. */}
+      {duplicatePhone && (
+        <div ref={duplicatePhoneNoticeRef} tabIndex={-1}>
+          <DuplicatePhoneNotice
+            message={duplicatePhone.message}
+            existing={duplicatePhone.existing}
+          >
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isSaving}
+                onClick={() => saveClient(true)}
+              >
+                Save anyway
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={isSaving}
+                onClick={() => setDuplicatePhone(null)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </DuplicatePhoneNotice>
+        </div>
+      )}
     </Modal>
   );
 }
