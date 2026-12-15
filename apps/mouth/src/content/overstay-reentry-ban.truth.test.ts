@@ -332,7 +332,14 @@ const banForPaidShort =
   /^\|[^|]*(?:fines paid|amendes payées|multe pagate|denda dibayar|штрафы оплачены)[^|]*\|/iu;
 const minorOverstay =
   /minor overstay|overstay ringan|overstay (?:lieve|minore)|dépassement de séjour mineur|незначительн\p{L}* просроч/iu;
+// "Any overstay" covers day 1, so a row or title that opens with it carries no ban or blacklist.
+const anyOverstayBan = new RegExp(
+  "(?:any overstay|setiap overstay|qualsiasi overstay|tout dépassement(?: de séjour)?|любая просрочка)[^.]*" +
+    "(?:black\\s?list|\\bban\\b|cekal|daftar hitam|larangan|lista nera|divieto|liste noire|interdiction|ч[её]рн\\p{L}* список|запрет)",
+  "iu",
+);
 const shortOverstayBan = (line: string) =>
+  anyOverstayBan.test(line) ||
   /minor overstay bans|larangan overstay ringan|divieti per overstay minori/iu.test(
     line,
   ) ||
@@ -396,9 +403,16 @@ describe("a short overstay is not assigned a re-entry ban", () => {
   it.each([
     "IDR 12 million fine, re-entry ban",
     "Minor overstay bans have 70%+ success rates",
+    "| Any overstay            | Potential immigration blacklist entry                         |",
+    "| Setiap overstay        | Kemungkinan masuk daftar cekal imigrasi                        |",
+    "| Qualsiasi overstay      | Possibile inserimento nella blacklist dell'immigrazione        |",
+    "| Tout dépassement de séjour | Inscription potentielle sur la liste noire de l'immigration |",
+    "| Любая просрочка         | Возможное внесение в иммиграционный чёрный список               |",
   ])("rejects: %s", (s) => expect(shortOverstayBan(s)).toBe(true));
   it.each([
     "IDR 12 million fine",
+    "| Any overstay | IDR 1,000,000 per day |",
+    "| Day 60+ (at discretion) | Deportation proceedings initiated |",
     "Minor overstay fines are paid before departure",
   ])("spares: %s", (s) => expect(shortOverstayBan(s)).toBe(false));
 
