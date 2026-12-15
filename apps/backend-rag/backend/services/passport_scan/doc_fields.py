@@ -53,7 +53,7 @@ _LATIN = {
 }
 
 # ... and sometimes glues accented letters nobody printed to the end of a number ("04/03/2028\u015a").
-# Only letters go: a digit of another script stays, and the value fails as a whole.
+# Only letters go: a digit of another script or a superscript stays, and the value fails as a whole.
 _STRAY = re.compile(r"(?<=[0-9])[^\x00-\x7f\W\d_]+(?=\s|$)")
 
 
@@ -84,7 +84,7 @@ def _rows(text: str) -> list[str]:
     rows: list[str] = []
     for line in text.splitlines():
         line = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
-        line = _STRAY.sub("", line)
+        line = _STRAY.sub(lambda m: "" if m[0].isalpha() else m[0], line)
         if not line or len(line) > _MAX_ROW:
             continue
         if line.startswith(":") and rows:

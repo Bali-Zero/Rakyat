@@ -413,14 +413,18 @@ class DocumentOcrUnavailable(RuntimeError):
 # kind -> (parse one reading, keep what two readings agree on)
 _DOC_PARSERS = {"visa": (doc_fields.parse_visa, doc_fields.agree_visa)}
 _VISION_SECONDS = 10.0  # each of the two readings; Fly waits 25 s for both
+# Long side of a photo or scan of a page. Under about 100 dpi two readings can repeat the same
+# wrong date, so their agreement proves nothing. WhatsApp sends 1280 or 1600.
+MIN_PICTURE_PX = 1200
 
 
 def _rescaled_png(data: bytes) -> bytes | None:
-    """The picture upright and half as large again (three quarters when it is already big)."""
+    """The picture upright and half as large again (three quarters when it is already big); None
+    when it is too small to be read twice."""
     from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(data)) as im:
-        if im.width * im.height > 60_000_000:
+        if im.width * im.height > 60_000_000 or max(im.size) < MIN_PICTURE_PX:
             return None
         upright = ImageOps.exif_transpose(im).convert("RGB")
     scale = 1.5 if max(upright.size) * 1.5 <= 4000 else 0.75
@@ -439,8 +443,8 @@ async def _second_reading(image: bytes, mime_type: str, parse: Any) -> dict[str,
     """The same page read another way: the text layer of a PDF when it holds the document (the
     printed characters themselves), else Vision at another resolution. None when it cannot be."""
     if mime_type == "application/pdf" or image[:4] == b"%PDF":
-        words = await _pdf_child(image, "words")
-        fields = parse(apple_vision_ocr.group_rows(json.loads(words))) if words else None
+        lines = await _pdf_child(image, "lines")
+        fields = parse(apple_vision_ocr.group_rows(json.loads(lines))) if lines else None
         if fields is not None:
             return fields
         other = await _pdf_first_page_png(image, "fine")
