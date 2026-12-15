@@ -52,7 +52,7 @@ export function PracticeHiddenNotice({ practice, canEdit, onShown }: Props) {
         client_visible: true,
       });
       shownByUs.current = true;
-      onShown({ ...updated, client_visible: true });
+      onShown(updated);
     } catch {
       setFailed(true);
     } finally {
@@ -73,29 +73,34 @@ export function PracticeHiddenNotice({ practice, canEdit, onShown }: Props) {
         background: "var(--bz-card)",
       }}
     >
-      <div className="flex items-start gap-3">
-        <EyeOff
-          aria-hidden="true"
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--bz-text-2)]"
-        />
-        <div className="min-w-0 flex-1">
-          <h2
-            id="practice-hidden-title"
-            className="text-sm font-semibold"
-            style={{ color: "var(--bz-text-1)" }}
-          >
-            Hidden from the client portal
-          </h2>
-          {note ? (
-            <p className="mt-1 whitespace-pre-line text-sm text-[var(--bz-text-2)]">
-              {note}
-            </p>
-          ) : null}
-          {failed ? (
-            <p role="alert" className="mt-2 text-xs text-[var(--state-danger)]">
-              Could not show it to the client. Try again.
-            </p>
-          ) : null}
+      <div className="flex flex-col items-start gap-3 sm:flex-row">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <EyeOff
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--bz-text-2)]"
+          />
+          <div className="min-w-0 flex-1">
+            <h2
+              id="practice-hidden-title"
+              className="text-sm font-semibold"
+              style={{ color: "var(--bz-text-1)" }}
+            >
+              Hidden from the client portal
+            </h2>
+            {note ? (
+              <p className="mt-1 whitespace-pre-line text-sm text-[var(--bz-text-2)]">
+                {note}
+              </p>
+            ) : null}
+            {failed ? (
+              <p
+                role="alert"
+                className="mt-2 text-xs text-[var(--state-danger)]"
+              >
+                Could not show it to the client. Try again.
+              </p>
+            ) : null}
+          </div>
         </div>
         {canEdit ? (
           <Button onClick={show} disabled={busy}>
