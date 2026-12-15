@@ -19,7 +19,7 @@ import os
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 
 import asyncpg
@@ -803,10 +803,13 @@ async def _tbd_accrued_for_partner(
     db_conn,
     *,
     actual_price: Decimal = Decimal("10000500"),
+    default_commission_type: str = "percentage",
+    default_commission_value: Decimal = Decimal("10.0"),
 ):
-    """Accrue a 10% commission (gross 1,000,050) while the partner's category is 'tbd'."""
+    """Accrue a commission while the partner's withholding category is 'tbd'."""
     p = await partner_factory(
-        default_commission_value=Decimal("10.0"),
+        default_commission_type=default_commission_type,
+        default_commission_value=default_commission_value,
         tax_withholding_category="tbd",
     )
     await engine.repo.activate_partner(p.id)
@@ -914,6 +917,121 @@ async def test_approve_recomputes_tbd_from_current_partner_tax_profile(
     assert str(p.id) in recompute_lines[0]
     assert "1000050" not in recompute_lines[0]
     assert "@" not in recompute_lines[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "commission_type,commission_value,actual_price,new_category,expected_rate,"
+    "expected_gross,expected_withholding,expected_net",
+    [
+        pytest.param(
+            "percentage",
+            Decimal("10"),
+            Decimal("10000200.04"),
+            "pph21",
+            Decimal("2.5"),
+            Decimal("1000020.00"),
+            Decimal("25001.00"),
+            Decimal("975019.00"),
+            id="reviewer-10pct-pph21-npwp",
+        ),
+        pytest.param(
+            "flat",
+            Decimal("1000020.0040"),
+            Decimal("5000000"),
+            "pph21",
+            Decimal("2.5"),
+            Decimal("1000020.00"),
+            Decimal("25001.00"),
+            Decimal("975019.00"),
+            id="flat-sub-cent-pph21-npwp",
+        ),
+        pytest.param(
+            "percentage",
+            Decimal("10"),
+            Decimal("10000250.01"),
+            "pph23",
+            Decimal("2.0"),
+            Decimal("1000025.00"),
+            Decimal("20001.00"),
+            Decimal("980024.00"),
+            id="10pct-pph23-npwp-half-even-boundary",
+        ),
+    ],
+)
+async def test_approve_tbd_recompute_matches_accrual_on_fractional_gross(
+    engine,
+    partner_factory,
+    practice_factory,
+    referral_factory,
+    db_conn,
+    admin,
+    commission_type,
+    commission_value,
+    actual_price,
+    new_category,
+    expected_rate,
+    expected_gross,
+    expected_withholding,
+    expected_net,
+):
+    p, cid = await _tbd_accrued_for_partner(
+        engine,
+        partner_factory,
+        practice_factory,
+        referral_factory,
+        db_conn,
+        actual_price=actual_price,
+        default_commission_type=commission_type,
+        default_commission_value=commission_value,
+    )
+    before = await engine.repo.get_commission(cid)
+    assert before.withholding_category == "tbd"
+    assert before.base_amount_idr == actual_price
+    assert before.commission_type_snapshot == commission_type
+    assert before.commission_value_snapshot == commission_value
+    assert before.gross_amount_idr == expected_gross
+    assert before.withholding_amount_idr == Decimal("0")
+
+    await db_conn.execute(
+        "UPDATE partners SET tax_withholding_category = $2, npwp = $3 WHERE id = $1",
+        p.id,
+        new_category,
+        "01.234.567.8-901.000",
+    )
+
+    reference_proc = await practice_factory(
+        actual_price=actual_price, status="completed", payment_status="paid"
+    )
+    await referral_factory(partner_id=p.id, practice_id=reference_proc.id)
+    reference_id = await engine.accrue_from_practice(reference_proc.id, p.id)
+    reference = await engine.repo.get_commission(reference_id)
+    assert reference.gross_amount_idr == expected_gross
+    assert reference.withholding_rate == expected_rate
+    assert reference.withholding_amount_idr == expected_withholding
+    assert reference.net_amount_idr == expected_net
+
+    await engine.approve(cid, actor=admin)
+
+    after = await engine.repo.get_commission(cid)
+    assert after.status == "approved"
+    assert after.withholding_category == new_category
+    assert after.withholding_rate == reference.withholding_rate
+    assert after.withholding_amount_idr == reference.withholding_amount_idr
+    assert after.net_amount_idr == reference.net_amount_idr
+    assert after.gross_amount_idr == expected_gross
+
+    audits = await engine.repo.list_audit_for_partner(p.id)
+    assert len(audits) == 1
+    entry = audits[0]
+    assert entry.action == "commission_withholding_recomputed"
+    assert Decimal(entry.after_json["withholding_amount_idr"]) == expected_withholding
+    assert (
+        Decimal(entry.after_json["net_amount_idr"]).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        == expected_net
+    )
 
 
 @pytest.mark.asyncio
@@ -1109,6 +1227,9 @@ def _recompute_engine(
         partner_id=partner_id,
         status="accrued",
         eligible_for_approval_at=now - timedelta(days=1),
+        base_amount_idr=Decimal("10000000.00"),
+        commission_type_snapshot="percentage",
+        commission_value_snapshot=Decimal("10.0"),
         withholding_category="tbd",
         withholding_rate=Decimal("0.0000"),
         withholding_amount_idr=Decimal("0.00"),
@@ -1214,3 +1335,32 @@ async def test_unit_recompute_inactive_partner_refused_before_any_tax_read():
     assert repo.audits == []
     assert repo.status_updates == []
     assert events == ["begin", "lock_commission", "lock_partner", "rollback"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("base_amount_idr", None),
+        ("commission_type_snapshot", None),
+        ("commission_value_snapshot", None),
+        ("commission_type_snapshot", "unknown"),
+        ("base_amount_idr", Decimal("5000000.00")),
+    ],
+)
+async def test_unit_recompute_refuses_unusable_snapshots_without_writes(field, value):
+    engine, conn, repo, events = _recompute_engine()
+    setattr(repo.row, field, value)
+
+    with pytest.raises(ValueError, match=_TBD_ERROR):
+        await engine.approve(repo.row.id, actor="admin@test.invalid")
+
+    assert conn.updates == []
+    assert repo.audits == []
+    assert repo.status_updates == []
+    assert events == [
+        "begin",
+        "lock_commission",
+        "lock_partner",
+        "rollback",
+    ]

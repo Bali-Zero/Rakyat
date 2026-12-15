@@ -667,3 +667,42 @@ async def test_tbd_commission_is_recomputed_from_current_profile_at_approval(env
     assert after_json["withholding_category"] == "pph23"
     assert Decimal(after_json["withholding_amount_idr"]) == Decimal("24000")
     assert Decimal(after_json["net_amount_idr"]) == Decimal("976000")
+
+
+@pytest.mark.asyncio
+async def test_tbd_recompute_on_fractional_gross_matches_accrual_precision(env: Env) -> None:
+    practice_id = await practice(env.pool, actual="10000200.04")
+    partner_id = await env.pool.fetchval(
+        "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+        "default_commission_type, default_commission_value, onboarding_status, npwp) "
+        "VALUES ('Synthetic Partner', $1, 'individual', 'tbd', 'percentage', 10, 'active', $2) "
+        "RETURNING id",
+        f"partner-{uuid4().hex[:8]}@example.test",
+        "01.234.567.8-901.000",
+    )
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-frac', 'Synthetic', 'tm-q8-frac@example.test', 'admin')"
+    )
+    await refer(env.pool, partner_id, practice_id)
+    async with env.pool.acquire() as conn:
+        engine = CommissionEngine(conn)
+        commission_id = await engine.accrue_from_practice(practice_id)
+        await env.pool.execute(
+            "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+            "WHERE id = $1",
+            commission_id,
+        )
+        await env.pool.execute(
+            "UPDATE partners SET tax_withholding_category = 'pph21' WHERE id = $1",
+            partner_id,
+        )
+        await engine.approve(commission_id, actor="tm-q8-frac")
+
+    row = await env.pool.fetchrow("SELECT * FROM partner_commissions WHERE id = $1", commission_id)
+    assert row["status"] == "approved"
+    assert row["base_amount_idr"] == Decimal("10000200.04")
+    assert row["gross_amount_idr"] == Decimal("1000020.00")
+    assert row["withholding_category"] == "pph21"
+    assert row["withholding_amount_idr"] == Decimal("25001.00")
+    assert row["net_amount_idr"] == Decimal("975019.00")

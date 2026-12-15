@@ -152,14 +152,15 @@ class CommissionEngine:
                 )
                 return None
             base = Decimal(str(proc["base_price"]))
-            gross = base * partner.default_commission_value / Decimal("100")
         else:
             # flat: commission_value is the fixed IDR amount regardless of base;
             # base_amount_idr is NOT NULL, so an absent base is stored as 0.
             base = (
                 Decimal(str(proc["base_price"])) if proc["base_price"] is not None else Decimal(0)
             )
-            gross = partner.default_commission_value
+        gross = self._compute_gross(
+            base, partner.default_commission_type, partner.default_commission_value
+        )
 
         # The guard compares the gross as the ledger will store it: NUMERIC(16,2), rounded
         # half away from zero like PostgreSQL. The amounts passed to the INSERT are unchanged.
@@ -272,9 +273,26 @@ class CommissionEngine:
             if c.withholding_category == "tbd":
                 # Q8 (owner decision 2026-12-15): recompute from the partner's
                 # current tax profile, read from the row locked FOR UPDATE above,
-                # using the exact accrual derivation before approving.
+                # and the unrounded gross rebuilt from the row's own snapshots,
+                # as accrual computed it — never from the 2-decimal stored gross.
+                if (
+                    c.base_amount_idr is None
+                    or c.commission_type_snapshot is None
+                    or c.commission_value_snapshot is None
+                    or not c.base_amount_idr.is_finite()
+                    or not c.commission_value_snapshot.is_finite()
+                    or c.commission_type_snapshot not in ("percentage", "flat")
+                ):
+                    raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+                gross = self._compute_gross(
+                    c.base_amount_idr,
+                    c.commission_type_snapshot,
+                    c.commission_value_snapshot,
+                )
+                if gross.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) != c.gross_amount_idr:
+                    raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
                 category, rate, withholding, net = await self._compute_withholding(
-                    Partner(**dict(partner_row)), c.gross_amount_idr
+                    Partner(**dict(partner_row)), gross
                 )
                 if category == "tbd":
                     raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
@@ -600,6 +618,20 @@ class CommissionEngine:
                 "partner_not_active: partner must be active to approve or pay a commission"
             )
         return row
+
+    @staticmethod
+    def _compute_gross(base: Decimal, commission_type: str, commission_value: Decimal) -> Decimal:
+        """Derive the unrounded gross from the base and commission terms.
+
+        Shared by accrue_from_practice() and approve(): percentage is
+        base * value / 100, flat is the fixed IDR value. No rounding happens
+        here; gross_amount_idr is rounded to NUMERIC(16,2) only on storage.
+        """
+        if commission_type == "percentage":
+            return base * commission_value / Decimal("100")
+        if commission_type == "flat":
+            return commission_value
+        raise ValueError(f"unknown commission type: {commission_type!r}")
 
     async def _compute_withholding(
         self, partner: Partner, gross: Decimal
