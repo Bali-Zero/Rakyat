@@ -802,17 +802,40 @@ def test_the_bar_of_pasal_120_6_is_on_exactly_the_four_codes_that_join_a_permit_
         assert "confirm with the immigration office" in _kitap_line(code)
 
 
+def test_the_four_barred_cards_say_that_the_visa_itself_is_barred_too():
+    # Permenkumham 11/2024 Pasal 33(7): numbers 2, 5, 8 and 9 of Pasal 33(2)(h) "tidak dapat diajukan untuk
+    # penyatuan kepada pemegang Izin Tinggal Penyatuan Keluarga". A client must know it before paying a visa.
+    for code in BARRED_CODES:
+        line = _kitap_line(code)
+        assert "in that case the visa itself cannot be asked either" in line
+        assert "Pasal 120(6) and 33(7)" in line
+
+
+def test_the_repatriation_cards_ask_the_commitment_first_and_the_family_cards_do_not():
+    # Permenkumham 22/2023 Pasal 178 and the official KITAP page ("Pemenuhan Komitmen"): no conversion before the
+    # commitment of the KITAS is fulfilled. The E32 pages ask a commitment within 90 days.
+    asked = [c for c, r in ENRICH.RULES.items() if r.kitap_note and "Pasal 178" in r.kitap_note]
+    assert sorted(asked) == ["E32A", "E32B", "E32C", "E32D"]
+    for code in asked:
+        assert "that commitment must be fulfilled first (Pasal 178)" in _kitap_line(code)
+
+
+def test_the_e33g_card_keeps_what_its_own_page_says_about_conversion():
+    # official E33G page: "dapat diperpanjang dan dapat dialihkan menjadi izin tinggal lainnya".
+    assert "this stay permit can be converted into another one" in ENRICH.RULES["E33G"].notes
+
+
 def test_the_four_barred_cards_say_what_the_law_names_and_what_the_page_names():
     # official ITAP page, line 148: husband, wife, father, mother, child of an ITAP holder; no brother or
     # sister anywhere. Permenkumham 11/2024 Pasal 120(1)(d): a relative with ITAS or ITAP, siblings at number 9.
     for code in ("E31B", "E31E", "E31H"):
         assert (
-            "the law names a relative with KITAS or KITAP, the official page a relative with KITAP"
+            "the law names a relative with KITAS or KITAP, the official KITAP page a relative with KITAP"
             in _kitap_line(code)
         )
     line = _kitap_line("E31J")
-    assert "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official page does not" in line
-    assert "the official page a relative" not in line
+    assert "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not" in line
+    assert "page a relative" not in line
 
 
 @pytest.mark.parametrize(
@@ -825,6 +848,12 @@ def test_the_four_barred_cards_say_what_the_law_names_and_what_the_page_names():
         "follows the relative's KITAP when the relative holds one, at most 5 years",
         "Repatriation and other family cases: own proofs, see the page.",
         "Pasal 174(2) says at most 30 days before it ends",
+        "A KITAS with a commitment (investment or Jaminan Keimigrasian) cannot convert before it is met.",
+        "only the highest position in a company, or chief of a foreign representative office",
+        "invitation or statement from the central government",
+        "A worker married to an Indonesian for more than 2 years is exempt too (Pasal 179(4)).",
+        "employing foreign workers without a work permit",
+        "Pasal 182: 3 working days at the office, then 5 at the Director General",
     ),
 )
 def test_the_concept_note_keeps_the_figures_of_the_page_and_the_law(fact):
