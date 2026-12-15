@@ -14,7 +14,9 @@ export const metadata: Metadata = {
   title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
   description:
     "KBLI 2025 PT PMA foreign-ownership basis (722 verified, 837 marked NOT_VERIFIED), PP 28/2025 risk tiers, and conservative Bali posture across 1,559 codes.",
-  alternates: { canonical: PAGE_URL },
+  alternates: {
+    canonical: PAGE_URL,
+  },
   openGraph: {
     title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
     description:
