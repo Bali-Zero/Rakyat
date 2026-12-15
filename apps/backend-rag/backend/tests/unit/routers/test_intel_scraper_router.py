@@ -744,7 +744,9 @@ class TestIngestIntelToQdrant:
         mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 1536)
 
         mock_qdrant = MagicMock()
-        mock_qdrant.upsert_documents = AsyncMock(return_value=None)
+        mock_qdrant.upsert_documents = AsyncMock(
+            return_value={"success": True, "documents_added": 1}
+        )
 
         with (
             patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
@@ -762,6 +764,54 @@ class TestIngestIntelToQdrant:
             }
             result = await ingest_intel_to_qdrant("item-1", "news")
         assert result is True
+
+    @pytest.mark.asyncio
+    async def test_a_given_item_is_ingested_without_reading_the_file(self) -> None:
+        from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+        mock_embedder = MagicMock()
+        mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 8)
+        mock_qdrant = MagicMock()
+        mock_qdrant.upsert_documents = AsyncMock(return_value={"success": True})
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
+            patch("backend.app.routers.intel_scraper.INTEL_COLLECTIONS", {"news": "intel_news"}),
+            patch("backend.app.routers.intel_scraper.get_embedder", return_value=mock_embedder),
+            patch("backend.app.routers.intel_scraper.QdrantClient", return_value=mock_qdrant),
+        ):
+            mock_svc.load_staging_item.return_value = {"title": "FILE", "content": "FILE"}
+            result = await ingest_intel_to_qdrant(
+                "item-1", "news", item={"title": "SNAPSHOT", "content": "SNAP"}
+            )
+        assert result is True
+        mock_svc.load_staging_item.assert_not_called()
+        assert mock_qdrant.upsert_documents.await_args.kwargs["chunks"] == ["SNAPSHOT\n\nSNAP"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "upsert_result",
+        [None, {"success": False, "error": "HTTP 400"}, {"documents_added": 1}, "ok"],
+    )
+    async def test_an_upsert_that_does_not_report_success_is_a_failed_ingest(
+        self, upsert_result
+    ) -> None:
+        from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+        mock_embedder = MagicMock()
+        mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 1536)
+        mock_qdrant = MagicMock()
+        mock_qdrant.upsert_documents = AsyncMock(return_value=upsert_result)
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
+            patch("backend.app.routers.intel_scraper.INTEL_COLLECTIONS", {"news": "intel_news"}),
+            patch("backend.app.routers.intel_scraper.get_embedder", return_value=mock_embedder),
+            patch("backend.app.routers.intel_scraper.QdrantClient", return_value=mock_qdrant),
+        ):
+            mock_svc.load_staging_item.return_value = {"title": "T", "content": "C"}
+            result = await ingest_intel_to_qdrant("item-1", "news")
+        assert result is False
 
     @pytest.mark.asyncio
     async def test_qdrant_exception(self) -> None:
@@ -1301,7 +1351,9 @@ class TestPublishStagingItem:
             call.args[0]: call.args for call in connection.execute.await_args_list
         }
         news_args = next(
-            args for statement, args in calls_by_statement.items() if "INSERT INTO news_items" in statement
+            args
+            for statement, args in calls_by_statement.items()
+            if "INSERT INTO news_items" in statement
         )
         queue_args = next(
             args
@@ -1379,7 +1431,9 @@ class TestPublishStagingItem:
         assert news_args[7] == recorded
 
     @pytest.mark.asyncio
-    async def test_internal_publish_without_pool_keeps_returning_successfully(self, tmp_path) -> None:
+    async def test_internal_publish_without_pool_keeps_returning_successfully(
+        self, tmp_path
+    ) -> None:
         from backend.app.routers.intel_scraper import publish_staging_item_internal
 
         _unused_pool, connection = self._fake_pool()
@@ -1509,15 +1563,11 @@ class TestPublishStagingItem:
             mock_stg.save_staging_item.return_value = None
             mock_metric.labels.return_value.inc = MagicMock()
 
-            result = await publish_staging_item_internal(
-                "news", "item-1", actor="test"
-            )
+            result = await publish_staging_item_internal("news", "item-1", actor="test")
 
             assert result["success"] is False
             assert result["github_published"] is False
-            assert (
-                "Cause: Failed to look up publication pull request: 301" in result["message"]
-            )
+            assert "Cause: Failed to look up publication pull request: 301" in result["message"]
 
     @pytest.mark.asyncio
     async def test_github_publish_exception_appends_cause(self, monkeypatch) -> None:
@@ -1551,9 +1601,7 @@ class TestPublishStagingItem:
             mock_stg.save_staging_item.return_value = None
             mock_metric.labels.return_value.inc = MagicMock()
 
-            result = await publish_staging_item_internal(
-                "news", "item-1", actor="test"
-            )
+            result = await publish_staging_item_internal("news", "item-1", actor="test")
 
             assert result["success"] is False
             assert "Cause: RuntimeError: boom" in result["message"]

@@ -1374,6 +1374,7 @@ async def agent_channel(
             "configured": False,
             "clients_count": 0,
             "invoices": [],
+            "truncated": False,
             "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
         }
     async with db_pool.acquire() as conn:

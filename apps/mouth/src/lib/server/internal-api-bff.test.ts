@@ -87,7 +87,7 @@ describe("Internal API BFF routes (intel approve & audio)", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it("forwards X-API-Key for verified staff member on intel staging approve", async () => {
+  it("forwards the staff session, not the API key, on intel staging approve", async () => {
     mockFetch
       .mockResolvedValueOnce(
         new Response(
@@ -130,9 +130,46 @@ describe("Internal API BFF routes (intel approve & audio)", () => {
     expect(targetUrl).toBe(
       "https://nuzantara-rag.fly.dev/api/intel/staging/approve/visa/item-1",
     );
-    expect((init.headers as Record<string, string>)["X-API-Key"]).toBe(
-      "internal-secret-key",
-    );
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer staff-jwt");
+    expect(headers["X-API-Key"]).toBeUndefined();
+  });
+
+  it("approve still works when no internal API key is configured (it forwards the session only)", async () => {
+    delete process.env.NUZANTARA_INTERNAL_API_KEY;
+    delete process.env.NUZANTARA_API_KEY;
+    delete process.env.VOICE_CONCIERGE_BACKEND_API_KEY;
+    delete process.env.API_KEYS;
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { email: "admin@example.com", role: "admin" },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: true, message: "Approved", id: "item-1" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const req = new Request(
+      "http://localhost/api/intel/staging/approve/visa/item-1",
+      { method: "POST", headers: { Authorization: "Bearer staff-jwt" } },
+    ) as unknown as NextRequest;
+
+    const res = await approvePost(req, {
+      params: Promise.resolve({ type: "visa", id: "item-1" }),
+    });
+
+    expect(res.status).toBe(200);
+    const [, init] = mockFetch.mock.calls[1] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer staff-jwt");
+    expect(headers["X-API-Key"]).toBeUndefined();
   });
 
   it("forwards X-API-Key for verified staff member on audio/speech", async () => {
