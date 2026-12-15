@@ -312,6 +312,45 @@ function Activity({ context }: { context: Context | null | undefined }) {
   );
 }
 
+function UploadPreview({ data }: { data: Statement }) {
+  const preview = data.usage_preview;
+  if (
+    !preview ||
+    !data.owner ||
+    data.observer ||
+    data.view_only ||
+    data.closed ||
+    data.revision ||
+    data.signed_at
+  )
+    return null;
+  const { service, baseline, before, current } = preview;
+  const label = service
+    .replaceAll("_", " ")
+    .replace(/^.|\b[a-z](?=\d)/g, (c) => c.toUpperCase());
+  return (
+    <section className={s.measurement} aria-label="Portal upload preview">
+      <div className={s.between}>
+        <b>Portal uploads · {label}</b>
+        <small>Owner preview · Excluded from the bonus</small>
+      </div>
+      <p>
+        <b>
+          {current[0]} of {current[1]}
+        </b>{" "}
+        clients uploaded a document to a new case since{" "}
+        {dateLabel(data.period[0])}. From {dateLabel(baseline[0])}{" "}
+        {baseline[0].slice(0, 4)} to {dateLabel(baseline[1])}{" "}
+        {baseline[1].slice(0, 4)}, {before[0]} of {before[1]} did so.
+      </p>
+      <small>
+        Each client counts once across all portal upload paths. Check access and
+        individual contribution before agreeing a target.
+      </small>
+    </section>
+  );
+}
+
 export function Impact({
   data,
   navigate,
@@ -345,6 +384,7 @@ export function Impact({
         navigate={navigate}
         sign={() => pick({ action: "sign" })}
       />
+      <UploadPreview data={data} />
       <section aria-label="Six monthly areas">
         <div className={s.listTitle}>
           <h2>Monthly breakdown</h2>

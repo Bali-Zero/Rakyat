@@ -84,6 +84,12 @@ export type Context = {
 type BonusQuote = { month: string; amount_idr: number };
 
 export type Statement = {
+  usage_preview?: {
+    service: string;
+    baseline: [string, string];
+    before: [uploads: number, clients: number];
+    current: [uploads: number, clients: number];
+  };
   bonus_enabled?: boolean;
   bonus?: BonusQuote & {
     status: "ready" | "approved" | "paid" | "reversed";
