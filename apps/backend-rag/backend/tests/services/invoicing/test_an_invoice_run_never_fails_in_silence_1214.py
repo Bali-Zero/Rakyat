@@ -1356,7 +1356,10 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
             else:
                 pytest.fail("the recording neither finished nor waited on the advisory lock")
             await side_tx.commit()
-            await task
+            # shielded: if the body deadline fires here its cancellation must not enter the task
+            # (it can sit in ROLLBACK on an unresolved cancel waiter); the parent leaves the
+            # timeout and the exit stack's bounded reaper cancels the task itself.
+            await asyncio.shield(task)
             count = await admin.fetchval(f'SELECT count(*) FROM "{schema}".activity_log')
     assert waiting, "the recording did not wait on the run-marker advisory lock"
     assert count == 1, f"expected exactly one row for the run, found {count}"
