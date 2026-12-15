@@ -44,6 +44,8 @@ def test_is_email_address_accepts_plain_addresses(value: str) -> None:
         "a@b.test, c@d.test",
         "<a@b.test>",
         "a@@b.test",
+        "a@b.test\n",
+        "a@b.test\nBcc: c@d.test",
         'say "hi"@b.test',
     ],
 )

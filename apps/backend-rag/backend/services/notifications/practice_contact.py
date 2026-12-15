@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-_ADDRESS_RE = re.compile(r"^[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"']+$")
+_ADDRESS_RE = re.compile(r"[^@\s,;<>\"']+@[^@\s,;<>\"']+\.[^@\s,;<>\"']+")
 
 
 def is_email_address(value: object) -> bool:
@@ -23,7 +23,7 @@ def is_email_address(value: object) -> bool:
     list (a comma, a semicolon) or read as a display name plus address
     (whitespace, angle brackets, quotes).
     """
-    return isinstance(value, str) and _ADDRESS_RE.match(value) is not None
+    return isinstance(value, str) and _ADDRESS_RE.fullmatch(value) is not None
 
 
 def creator_address(practice_data: Mapping[str, Any]) -> str | None:
