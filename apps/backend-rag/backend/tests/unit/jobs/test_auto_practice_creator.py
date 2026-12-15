@@ -788,7 +788,8 @@ async def test_create_renewal_practice_without_assignee_writes_null_and_keeps_cr
     assert practice_args[9] == "system_auto_practice_creator"
     created_logs = [log for log in logs if log["event"] == "Renewal practice created"]
     assert len(created_logs) == 1
-    assert created_logs[0]["assigned_to"] is None
+    assert created_logs[0]["has_assignee"] is False
+    assert "assigned_to" not in created_logs[0]
 
 
 @pytest.mark.asyncio

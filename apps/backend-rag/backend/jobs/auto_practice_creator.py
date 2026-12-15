@@ -335,7 +335,7 @@ async def create_renewal_practice(
                 expiry_date=str(expiry_date),
                 days_until_expiry=days_until_expiry,
                 priority=priority,
-                assigned_to=assignee,
+                has_assignee=assignee is not None,
             )
 
             return practice_id

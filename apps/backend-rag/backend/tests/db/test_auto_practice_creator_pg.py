@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import asyncpg
 import pytest
 import pytest_asyncio
+from structlog.testing import capture_logs
 
 from backend.core.pg_json_codec import init_asyncpg_connection
 from backend.jobs import auto_practice_creator as apc
@@ -406,18 +408,70 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
 
 @pytest.mark.asyncio
 async def test_concurrent_runs_create_only_one_practice_and_timeline(pool: asyncpg.Pool):
-    client_id = await _insert_client(pool, "Synthetic Race")
+    runs, clients = 10, 4
+    for n in range(clients):
+        client_id = await _insert_client(pool, f"Synthetic Race {n}")
+        await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=5 + n))
+
+    results = await asyncio.gather(*(run_auto_practice_creator(pool) for _ in range(runs)))
+
+    assert sum(r["visas_checked"] for r in results) == runs * clients
+    assert sum(r["practices_created"] for r in results) == clients
+    assert sum(r["practices_skipped"] for r in results) == (runs - 1) * clients
+    assert sum(r["errors"] for r in results) == 0
+    assert await pool.fetchval("SELECT COUNT(*) FROM practices") == clients
+    assert await pool.fetchval("SELECT COUNT(DISTINCT client_id) FROM practices") == clients
+    assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == clients
+    assert await pool.fetchval("SELECT DISTINCT event_type FROM timeline_events") == "milestone"
+
+
+@pytest.mark.asyncio
+async def test_a_run_needs_only_one_free_connection(pool: asyncpg.Pool):
+    client_id = await _insert_client(pool, "Synthetic Busy Pool")
     await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=5))
 
-    results = await asyncio.gather(run_auto_practice_creator(pool), run_auto_practice_creator(pool))
+    held = [await pool.acquire() for _ in range(pool.get_max_size() - 1)]
+    try:
+        stats = await asyncio.wait_for(run_auto_practice_creator(pool), timeout=10)
+    finally:
+        for conn in held:
+            await pool.release(conn)
 
-    assert sum(r["visas_checked"] for r in results) == 2
-    assert sum(r["practices_created"] for r in results) == 1
-    assert sum(r["practices_skipped"] for r in results) == 1
-    assert sum(r["errors"] for r in results) == 0
-    assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 1
-    assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 1
-    assert await pool.fetchval("SELECT event_type FROM timeline_events") == "milestone"
+    assert stats["practices_created"] == 1
+    assert stats["errors"] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_refused_timeline_row_undoes_the_practice_and_logs_no_row_values(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+):
+    last_run = Mock()
+    monkeypatch.setattr(apc, "job_last_run", last_run)
+    client_id = await _insert_client(
+        pool, "Synthetic Refused", assigned_to="synthetic.consultant@example.invalid"
+    )
+    await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=5))
+    await pool.execute(
+        "ALTER TABLE timeline_events ADD CONSTRAINT synthetic_refusal CHECK (client_id < 0)"
+    )
+
+    with capture_logs() as refused:
+        stats = await run_auto_practice_creator(pool)
+
+    assert (stats["practices_created"], stats["errors"]) == (0, 1)
+    assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 0
+    last_run.set.assert_not_called()
+    failure = next(e for e in refused if e["event"] == "Failed to create renewal practice")
+    assert failure["constraint_name"] == "synthetic_refusal"
+    assert "Failing row" not in str(refused)
+
+    await pool.execute("ALTER TABLE timeline_events DROP CONSTRAINT synthetic_refusal")
+    with capture_logs() as created:
+        stats = await run_auto_practice_creator(pool)
+
+    assert (stats["practices_created"], stats["errors"]) == (1, 0)
+    last_run.set.assert_called_once()
+    assert "@" not in str(refused + created)
 
 
 @pytest.mark.asyncio
