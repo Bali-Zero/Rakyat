@@ -67,7 +67,9 @@ which a magic-link identity produces a non-`None` return from this module.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import asyncpg
@@ -272,13 +274,24 @@ def _decode_staff_jwt(token: str) -> dict[str, Any] | None:
     return payload
 
 
+# ONE worker on purpose: `_decode_staff_jwt` ends in a blocking check on the shared
+# sync Redis pool (core/redis_manager.py, max_connections=5, which RAISES instead of
+# waiting). Serialized, this caller never holds more than one connection, exactly as
+# when the loop ran the checks one at a time; more workers could exhaust the pool and
+# make a VALID token fail closed. Threads start lazily on first submit (fork-safe).
+_STAFF_DECODE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="garuda-staff-auth")
+
+
 async def _resolve_bearer_actor(authorization: str) -> dict[str, Any] | None:
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
     # `_decode_staff_jwt` ends in a blocking sync Redis revocation check; keep it
-    # off the event loop (to_thread copies the context and re-raises unchanged).
-    payload = await asyncio.to_thread(_decode_staff_jwt, token)
+    # off the event loop on the dedicated one-worker executor. The context is copied
+    # as asyncio.to_thread did, and exceptions propagate unchanged.
+    payload = await asyncio.get_running_loop().run_in_executor(
+        _STAFF_DECODE_EXECUTOR, contextvars.copy_context().run, _decode_staff_jwt, token
+    )
     if payload is None:
         return None
     return _staff_principal_from_role(
