@@ -449,6 +449,22 @@ def test_accented_letters_glued_to_a_number_are_dropped_but_never_digits():
         assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027" + tail)) is None
 
 
+def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
+    page = {**parse_visa(ITAS), "visa_type": None}
+    for one, other, expected in (
+        ("ITAS", None, "ITAS"),
+        ("ITAS", "E28A", "ITAS"),  # the index printed on the page, when no title was read
+        ("ITAS", "ITAS", "ITAS"),
+        ("ITAS", "ITAP", None),
+        ("E28A", "E28A", "E28A"),
+        ("E28A", "E23A", None),
+        ("E28A", None, None),
+    ):
+        for a, b in ((one, other), (other, one)):
+            both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
+            assert both == {**page, "visa_type": expected}
+
+
 # ---- Tax card (NPWP) and NIB: the layouts in use, with invented values
 
 CARD_16 = """npwp KANTOR PELAYANAN PAJAK PRATAMA CONTOH UTARA www.pajak.go.id
