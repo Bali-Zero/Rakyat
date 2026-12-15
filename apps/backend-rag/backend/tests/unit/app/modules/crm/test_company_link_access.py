@@ -74,8 +74,10 @@ async def test_admin_passes_without_any_query():
 
 
 async def test_existing_link_row_passes_regardless_of_ownership():
+    # The caller has no other right on the company: only the link row lets them through.
     conn = _Conn(linked=True, created_by=OTHER, owners=[_owner(assigned=THIRD)])
-    await require_company_link_right(conn, 55, CLIENT_ID, _user(THIRD), door="company_link_route")
+    await require_company_link_right(conn, 55, CLIENT_ID, _user(A), door="company_link_route")
+    assert len(conn.queries) == 1  # the link row; ownership is never read
 
 
 @pytest.mark.parametrize("created_by", [None, "", "   "])

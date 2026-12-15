@@ -408,6 +408,51 @@ async def test_pg_form_create_free_company_and_new_company_and_existing_link_suc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "ended"), [("inactive", False), ("active", True)], ids=["inactive", "ended"]
+)
+async def test_pg_form_a_link_that_gives_no_right_still_needs_no_new_one(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture, status: str, ended: bool
+) -> None:
+    """The caller may not edit the company: only the old link row lets the form through."""
+    client_id = await make_client(pool, STAFF["email"])
+    company_id = await make_company(pool, "PT Synthetic Old Link", created_by=OTHER)
+    await pool.execute(
+        "INSERT INTO client_company_links (client_id, company_id, role, status, end_date)"
+        " VALUES ($1, $2, 'Director', $3, CASE WHEN $4 THEN DATE '2020-01-31' END)",
+        client_id,
+        company_id,
+        status,
+        ended,
+    )
+    links = "SELECT * FROM client_company_links ORDER BY id"
+    before = [dict(r) for r in await pool.fetch(links)]
+
+    with caplog.at_level(logging.INFO):
+        created = await create_practice(pool, client_id, STAFF, invoice_company_id=company_id)
+        other = await create_practice(pool, client_id, STAFF)
+        await crm_practices.update_practice(
+            request=None,
+            practice_id=other.id,
+            updates=PracticeUpdate(invoice_company_id=company_id),
+            db_pool=pool,
+            current_user=STAFF,
+        )
+
+    assert created.invoice_company_id == company_id
+    patched = "SELECT invoice_company_id FROM practices WHERE id = $1"
+    assert await pool.fetchval(patched, other.id) == company_id
+    assert [dict(r) for r in await pool.fetch(links)] == before  # not revived, not doubled
+    assert not [r for r in caplog.records if r.getMessage() == "company_link_refused"]
+
+    # The same caller with a client that has no link row is refused: the row is what counts.
+    stranger = await make_client(pool, STAFF["email"], name="Synthetic Stranger")
+    with pytest.raises(HTTPException) as caught:
+        await create_practice(pool, stranger, STAFF, invoice_company_id=company_id)
+    assert caught.value.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_pg_form_patch_refused_by_name_rolls_everything_back(
     pool: asyncpg.Pool,
 ) -> None:
