@@ -442,11 +442,12 @@ async def test_disabled_job_with_eligible_visa_writes_no_practice_and_no_timelin
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("no_assignee", [None, "", "  "])
 async def test_unassigned_client_gets_null_assignee_and_timeline_while_assigned_keeps_assignee(
-    pool: asyncpg.Pool,
+    pool: asyncpg.Pool, no_assignee: str | None
 ):
     consultant = "synthetic.consultant@example.invalid"
-    unassigned_client = await _insert_client(pool, "Synthetic Unassigned", assigned_to=None)
+    unassigned_client = await _insert_client(pool, "Synthetic Unassigned", assigned_to=no_assignee)
     assigned_client = await _insert_client(pool, "Synthetic Assigned", assigned_to=consultant)
     await _insert_visa(pool, unassigned_client, "E33G", _BALI_TODAY + timedelta(days=10))
     await _insert_visa(pool, assigned_client, "E33E", _BALI_TODAY + timedelta(days=20))

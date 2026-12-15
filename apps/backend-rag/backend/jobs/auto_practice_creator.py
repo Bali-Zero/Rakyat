@@ -248,8 +248,9 @@ async def create_renewal_practice(
     days_until_expiry = (expiry_date - datetime.now(tz=BALI_TZ).date()).days
     priority = "high" if days_until_expiry < URGENT_THRESHOLD_DAYS else "normal"
 
-    # No fallback address: a client without an assignee gets an unassigned (NULL) practice.
-    assignee = assigned_to
+    # No fallback address: a client without an assignee (missing or blank) gets an
+    # unassigned (NULL) practice.
+    assignee = (assigned_to or "").strip() or None
 
     async with db_pool.acquire() as conn:
         try:
