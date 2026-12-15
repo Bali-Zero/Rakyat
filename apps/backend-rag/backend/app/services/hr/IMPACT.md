@@ -46,7 +46,8 @@ Check customer eligibility in both periods. The same marker rule applies to paid
 
 - Exact test, sandbox, internal, spam and duplicate markers exclude a record. Case and surrounding whitespace do not matter.
 - An ordinary word such as `latest-campaign` still counts, including when no document or registration follows.
-- A separate marker within a label, a portal pilot or a recognised variant such as `TestUser` or `testing` leaves eligibility unresolved. Check the source labels before relying on a cohort. This is a bounded vocabulary and cannot recognise arbitrary new aliases. If the WhatsApp receipt is also unproven, address that gap first.
+- A separate marker within a label, a synthetic or QA indicator, a portal pilot or a recognised variant such as `TestUser` or `testing` leaves eligibility unresolved. A missing WhatsApp receipt takes priority for the same candidate. Independent gaps in different periods may surface in a different order. Neither grants credit.
+- Before assignment and again after close before verification or signature, review the source tags and statuses in both windows. Check unfamiliar aliases, including labels containing a possible marker that still qualify as ordinary words. The vocabulary is bounded. Leave the measure unassigned or unsigned if the population cannot be confirmed. Never copy the labels into a statement.
 
 The current article signal covers a direct handoff from that article with a prior linked session and a matching service case. A prior home session cannot prove search acquisition. A click from a service page cannot identify an earlier article. Do not assign an end-to-end search or article-to-service journey to either measure without independent evidence of those steps.
 

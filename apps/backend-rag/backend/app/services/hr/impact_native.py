@@ -18,10 +18,11 @@ ACTIVE_CLIENT = "c.deleted_at IS NULL AND c.status IN ('active','lead','prospect
 # a client qualifies. Words like "latest" contain no separate marker.
 _MARKER = "(spam|test|duplicate|sandbox|internal)"
 # Variants are reasons to check, never sufficient to exclude a customer.
-# Keep the account nouns and inflections bounded on both sides.
+# Bound both sides of each whole compound, including unseparated account labels.
+_ACCOUNT = "(accounts?|users?|clients?|customers?|profiles?|teams?|candidates?|leads?)"
 _POSSIBLE_MARKER = (
-    f"({_MARKER}|tests|testing|testers?|duplicates|portal[-_[:space:]]*pilot"
-    "|(internal|test|sandbox)(accounts?|users?|clients?|customers?|profiles?))"
+    f"(({_MARKER}|qa{_MARKER}|qa|synthetic){_ACCOUNT}?|tests|testing|testers?"
+    "|duplicates|duplicated|spammers?|sandboxed|portal[^[:alpha:]]*pilots?)"
 )
 CLIENT_MARKERS = f"""
  CROSS JOIN LATERAL (

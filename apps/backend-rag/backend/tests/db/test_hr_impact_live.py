@@ -1417,21 +1417,25 @@ async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates
         async def tag(i, flags):
             await db.execute(
                 "UPDATE clients SET tags=$1::text[] WHERE id=$2",
-                [*flags, "private-example-label"],
+                flags,
                 i,
             )
             report = await read(http)
             encoded = json.dumps(report)
             assert "private-example-label" not in encoded and "latest-campaign" not in encoded
+            assert "synthetic-example" not in encoded
             return report
 
-        for client, label in [
-            (1, "contest-winner"),
-            (2, "latest-campaign"),
-            (3, "latest"),
-            (10, "attestation"),
+        for client, flags in [
+            (1, ["contest-winner"]),
+            (2, ["latest-campaign", "private-example-label"]),
+            (3, None),
+            (3, []),
+            (3, [None]),
+            (3, ["latest", "internalization", "photosynthetic"]),
+            (10, ["attestation"]),
         ]:
-            data = await tag(client, [label])
+            data = await tag(client, flags)
             for key in ("usage", "completion"):
                 assert item(data, key)["values"] == {"base_n": 1, "before": 0, "n": 3, "after": 1}
             assert data["provisional"] == 0
@@ -1449,6 +1453,22 @@ async def test_client_markers_keep_real_nonparticipants_and_hold_ambiguous_rates
             ["TestUser"],
             ["sandboxClient"],
             ["DuPlicates"],
+            ["synthetic-example"],
+            ["QA_test", "synthetic-example"],
+            ["qa-example"],
+            ["qaTest"],
+            ["spamUser"],
+            ["duplicateAccount"],
+            ["testCandidate"],
+            ["testLead"],
+            ["InternalTeam"],
+            ["spammer"],
+            ["duplicated"],
+            ["sandboxed"],
+            ["portal:pilot"],
+            ["portal/pilot"],
+            ["portal.pilot"],
+            ["portal-pilots"],
         ):
             data = await tag(3, flags)
             for key in ("usage", "completion"):
@@ -1496,6 +1516,7 @@ async def test_eligibility_cannot_silently_remove_an_opportunity(live_db, monkey
             assert row["observed"] is None and row["values"] is None
         assert held["provisional"] is None
         assert (await sample("TestAccount"))["provisional"] is None
+        assert (await sample("synthetic-example"))["provisional"] is None
         assert (await sample("contest-finalist"))["provisional"] == 168
         excluded = await sample("  InTeRnAL ")
         assert item(excluded, "leads")["reading"]["status"] == "attribution"
@@ -2598,6 +2619,8 @@ async def test_cancelling_a_case_does_not_erase_an_unreversed_delay(live_db, mon
         ("portal-pilot", "incomplete"),
         ("TestUser", "incomplete"),
         ("portal-pilot-2", "incomplete"),
+        ("synthetic-example", "incomplete"),
+        ("portal/pilots", "incomplete"),
         ("whitespace_status", "incomplete"),
         ("blank", "incomplete"),
     ],
