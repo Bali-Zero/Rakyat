@@ -467,6 +467,17 @@ class TestInstalmentAgainstWhatIsStillOwed:
         assert (relation, delta, withheld) == ("exact", 0, False)
         assert reasons == ["exact remaining balance (Rp 5,000,000 already paid, PPh Rp 200,000 withheld)"]
 
+    @pytest.mark.parametrize(("paid", "offered"), [(9_700_000, [100_000]), (9_800_000, []), (9_900_000, [])])
+    def test_a_manual_search_offers_only_what_is_still_owed_net_of_the_pph(self, paid, offered) -> None:
+        out = rank_candidates(
+            transfer_amount_idr=3_000_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="",
+            open_invoices=[_paid_inv(10_000_000, paid, pph=200_000)],
+            manual_search=True,
+        )
+        assert [c.balance_idr for c in out] == offered
+
     def test_the_old_gross_balance_is_over_by_the_pph(self) -> None:
         _, _, delta, _, relation = _amount_signals(5_000_000, _paid_inv(10_000_000, 5_000_000, pph=200_000))
         assert (relation, delta) == ("over", 200_000)

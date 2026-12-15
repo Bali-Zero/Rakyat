@@ -586,7 +586,8 @@ def rank_candidates(
 
     for inv in open_invoices:
         amount_score, reasons, delta, withheld, relation = _amount_signals(transfer_amount_idr, inv)
-        manual = manual_search and transfer_amount_idr > 0 and inv.amount_idr > inv.paid_idr
+        owed = invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr)
+        manual = manual_search and transfer_amount_idr > 0 and owed > 0
         if amount_score <= 0.0 and not manual:
             continue  # Only a manual search can pick a balance without an amount signal.
 
@@ -659,7 +660,7 @@ def rank_candidates(
                 invoice_issued_at=inv.invoice_issued_at,
                 service_name=inv.service_name,
                 paid_idr=inv.paid_idr,
-                balance_idr=invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr),
+                balance_idr=owed,
                 case_waits=inv.case_waits,
             )
         )
