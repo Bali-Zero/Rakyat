@@ -54,6 +54,7 @@ async def test_company_write_fills_only_an_empty_npwp_and_skips_family_documents
     conn = MagicMock()
     conn.fetchval = AsyncMock(return_value="Someone Else")
     conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Synthetic"})
+    conn.fetch = AsyncMock(return_value=[])
     conn.execute = AsyncMock(return_value="UPDATE 1")
 
     result = await _run(conn, doc_id=5)
@@ -71,6 +72,7 @@ async def test_client_write_skips_family_documents(monkeypatch: pytest.MonkeyPat
     conn.fetchval = AsyncMock(return_value="Holder Synthetic")
     conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Another"})
     monkeypatch.setitem(_OCR, "printed_name", "SYNTHETIC HOLDER")
+    conn.fetch = AsyncMock(return_value=[])
     conn.execute = AsyncMock(return_value="UPDATE 1")
 
     result = await _run(conn, doc_id=5)
@@ -94,6 +96,7 @@ async def test_an_npwp_held_by_another_company_is_skipped_and_not_logged(
     conn = MagicMock()
     conn.fetchval = AsyncMock(return_value="Someone Else")
     conn.fetchrow = AsyncMock(return_value={"id": 10, "company_name": "PT Synthetic"})
+    conn.fetch = AsyncMock(return_value=[])
     conn.execute = AsyncMock(side_effect=execute)
 
     with caplog.at_level(logging.DEBUG, logger=ROUTER):

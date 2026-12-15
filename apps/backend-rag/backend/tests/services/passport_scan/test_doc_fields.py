@@ -591,7 +591,9 @@ def test_a_company_is_matched_by_its_whole_name_and_legal_form():
         "PT.SYNTHETIC MAJU",
     ):
         assert same(printed, "PT Synthetic Maju")
-    assert same("SYNTHETIC MAJU", "PT Synthetic Maju")  # the current card leaves the form out
+    # The current tax card leaves the form out; a licence never does.
+    assert same("SYNTHETIC MAJU", "PT Synthetic Maju", form_optional=True)
+    assert not same("SYNTHETIC MAJU", "PT Synthetic Maju")
     for printed, company in (
         ("PT SYNTHETIC MAJU", "CV Synthetic Maju"),
         ("PT SYNTHETIC MAJU", "PT Maju Synthetic"),
@@ -601,7 +603,7 @@ def test_a_company_is_matched_by_its_whole_name_and_legal_form():
         ("PT", "PT"),
         (None, None),
     ):
-        assert not same(printed, company), (printed, company)
+        assert not same(printed, company, form_optional=True), (printed, company)
 
 
 def test_a_person_is_matched_by_all_the_words_in_any_order_and_never_as_a_company():

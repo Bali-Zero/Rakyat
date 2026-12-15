@@ -57,7 +57,9 @@ def _coarse_scan(page, floor: int) -> bool:
         density, area = (pixels / size) ** 0.5, area - 2 * size
         if area <= 0:
             break  # the median over the area: a sharp logo beside the scan does not count
-    lows, highs = zip(*((box[:2], box[2:]) for _, box in pictures), strict=True)
+    boxes = [box for (pixels, size), (_, box) in zip(sizes, pictures, strict=True)
+             if (pixels / size) ** 0.5 <= density * 1.5]  # fmt: skip
+    lows, highs = zip(*((box[:2], box[2:]) for box in boxes), strict=True)
     long_side = max(max(h[n] for h in highs) - min(low[n] for low in lows) for n in (0, 1))
     return long_side * density < floor
 

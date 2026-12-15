@@ -35,7 +35,7 @@ from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
-from backend.services.passport_scan.doc_fields import names_company, names_person
+from backend.services.passport_scan.doc_fields import name_parts, names_company, names_person
 from backend.services.passport_scan.pro_client import (
     ProOcrUnavailable,
     ProOcrUnreadable,
@@ -454,6 +454,29 @@ async def _fill_company_number(
     return False
 
 
+async def _is_shared_name(conn: Any, printed: Any) -> bool:
+    """A printed name without a legal form that fits more than one kind of holder in the CRM: a
+    person and a company, or a PT and a CV. Every client and company counts, linked or not. The
+    filter only narrows the rows: one word of the name, or a letter that is not ASCII."""
+    form, words = name_parts(printed)
+    if form or not words:
+        return False
+    rows = await conn.fetch(
+        """SELECT name, is_company FROM (
+            SELECT full_name AS name, false AS is_company FROM clients
+            UNION ALL SELECT company_name, true FROM companies
+        ) holders WHERE strpos(upper(name), $1) > 0 OR name ~ '[^ -~]'""",
+        max(words, key=len),
+    )
+    kinds = set()
+    for row in rows:
+        if not row["is_company"] and names_person(printed, row["name"]):
+            kinds.add("person")
+        elif row["is_company"] and names_company(printed, row["name"], form_optional=True):
+            kinds.add(name_parts(row["name"])[0])
+    return len(kinds) > 1
+
+
 async def _auto_ocr_tax_document(
     kind: str, db_pool: Any, client_id: int, file_id: str, doc_id: int | None
 ) -> dict:
@@ -462,10 +485,10 @@ async def _auto_ocr_tax_document(
 
     The name printed on the page says whose number it is: a person's NPWP goes to the client of
     that name (custom_fields for the search, the npwp column for the card), a company's number to
-    the linked company of that name, any other stays on the document, and so does one that both
-    names fit. Only an empty field is filled. The name is only compared: it is never stored, shown or logged. A family
-    member's document updates no card, and a client linked to more than one company gets no
-    company write (DAI-236).
+    the linked company of that name, any other stays on the document, and so does a name that fits
+    more than one holder. Only an empty field is filled. The name is only compared: it is never
+    stored, shown or logged. A family member's document updates no card, and a client linked to
+    more than one company gets no company write (DAI-236).
     """
     label, field = kind.upper(), _TAX_DOCUMENTS[kind][0]
     try:
@@ -503,14 +526,15 @@ async def _auto_ocr_tax_document(
             )
             company = await _linked_company_for_ocr(conn, client_id)
             person = kind == "npwp" and names_person(printed, full_name)
-            own = bool(company) and names_company(printed, company["company_name"])
-            if person and own:
+            own = bool(company) and names_company(
+                printed, company["company_name"], form_optional=kind == "npwp"
+            )
+            if (person or own) and await _is_shared_name(conn, printed):
                 logger.warning(
-                    "%s OCR not written to any card: client %s and company %s have the printed "
-                    "name (document %s)",
+                    "%s OCR not written to any card: the printed name fits more than one holder "
+                    "(client %s, document %s)",
                     label,
                     client_id,
-                    company["id"],
                     doc_id,
                 )
             elif person:

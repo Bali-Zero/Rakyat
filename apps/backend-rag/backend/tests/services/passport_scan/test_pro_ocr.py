@@ -1302,9 +1302,10 @@ async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan
 async def test_a_sharp_logo_does_not_hide_a_coarse_scan():
     import pymupdf
 
-    doc = pymupdf.open(stream=_scan_pdf(90))
-    doc[0].insert_image(pymupdf.Rect(0, 0, 90, 90), stream=_photo(1000, 1000))
-    assert await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None
+    for size, logo in ((1.0, (0, 0, 90, 90)), (0.6, (0, 790, 50, 840))):  # on it, or far below
+        doc = pymupdf.open(stream=_scan_pdf(90, size=size))
+        doc[0].insert_image(pymupdf.Rect(logo), stream=_photo(1000, 1000))
+        assert await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None
 
 
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):

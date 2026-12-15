@@ -293,18 +293,43 @@ async def test_a_card_that_names_another_one_stays_on_the_document(
 
 
 @pytest.mark.asyncio
-async def test_a_name_that_fits_both_the_client_and_the_company_is_written_to_neither(
-    pool: asyncpg.Pool,
+@pytest.mark.parametrize("linked", ["only", "second", "not linked"])
+async def test_a_name_that_fits_the_client_and_a_company_is_written_to_neither(
+    pool: asyncpg.Pool, linked: str
 ) -> None:
-    await pool.execute("UPDATE companies SET company_name = 'PT Synthetic Holder' WHERE id = 1")
+    await pool.execute("INSERT INTO companies (id, company_name) VALUES (9, 'PT Synthétic Holder')")
+    if linked == "only":
+        await pool.execute("DELETE FROM client_company_links WHERE client_id = $1", _WITH_COMPANY)
+    if linked != "not linked":
+        await pool.execute("INSERT INTO client_company_links VALUES ($1, 9)", _WITH_COMPANY)
     result = await _run_ocr(pool, _WITH_COMPANY, 11, name="SYNTHETIC HOLDER")
 
     assert result["success"] is True and result["card_updated"] is False
-    assert await _company_npwp(pool, 1) is None
+    assert await _company_npwp(pool, 9) is None and await _company_npwp(pool, 1) is None
     assert await _custom_fields(pool, _WITH_COMPANY) is None
+    assert await pool.fetchval("SELECT npwp FROM clients WHERE id = $1", _WITH_COMPANY) is None
+    assert await _doc_ocr_status(pool, 11) == "completed"
+    # With its legal form printed there is no doubt, and the one linked company takes it.
     await _run_ocr(pool, _WITH_COMPANY, 11, name="PT SYNTHETIC HOLDER")
-    assert await _company_npwp(pool, 1) == OCR_NPWP
+    assert await _company_npwp(pool, 9) == (OCR_NPWP if linked == "only" else None)
     assert await _custom_fields(pool, _WITH_COMPANY) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other", ["CV Synthetic Empty", None])
+async def test_a_company_name_without_its_form_must_fit_one_holder_only(
+    pool: asyncpg.Pool, other: str | None
+) -> None:
+    if other:
+        await pool.execute("INSERT INTO companies (id, company_name) VALUES (9, $1)", other)
+    else:  # a person of that name, somebody else's client
+        await pool.execute("INSERT INTO clients (id, full_name) VALUES (9, 'Empty Synthetic')")
+    await _run_ocr(pool, _WITH_COMPANY, 11, name="SYNTHETIC EMPTY")
+    assert await _company_npwp(pool, 1) is None
+    await pool.execute("DELETE FROM companies WHERE id = 9")
+    await pool.execute("DELETE FROM clients WHERE id = 9")
+    await _run_ocr(pool, _WITH_COMPANY, 11, name="SYNTHETIC EMPTY")
+    assert await _company_npwp(pool, 1) == OCR_NPWP
 
 
 @pytest.mark.asyncio

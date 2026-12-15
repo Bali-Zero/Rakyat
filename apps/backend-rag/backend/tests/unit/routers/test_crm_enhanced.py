@@ -1398,6 +1398,7 @@ class TestAutoOCRTaxDocuments:
     ) -> None:
         mock_db_conn.execute = AsyncMock(return_value="UPDATE 1")
         mock_db_conn.fetchval = AsyncMock(return_value="Synthetic Holder")
+        mock_db_conn.fetch = AsyncMock(return_value=[])
         mock_db_conn.fetchrow = AsyncMock(return_value=None)
         reading = {"npwp_number": "00.000.000.0-000.000", "printed_name": "SYNTHETIC HOLDER"}
         result = await self._run("_auto_ocr_npwp", mock_db_pool, reading)

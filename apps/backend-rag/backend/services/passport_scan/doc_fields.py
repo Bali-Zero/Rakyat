@@ -371,7 +371,7 @@ _NAME_END = re.compile(
 _LEGAL_FORMS = {"PT", "CV", "UD", "FIRMA", "YAYASAN", "KOPERASI", "PERKUMPULAN"}
 
 
-def _name_parts(value: Any) -> tuple[str, list[str]]:
+def name_parts(value: Any) -> tuple[str, list[str]]:
     """The legal form ("" when there is none) and the words of a name; accents, case and
     punctuation do not count. No words when it has letters of another script: dropping them would
     leave a different, shorter name."""
@@ -386,17 +386,17 @@ def _name_parts(value: Any) -> tuple[str, list[str]]:
     return "", words
 
 
-def names_company(printed: Any, company: Any) -> bool:
+def names_company(printed: Any, company: Any, *, form_optional: bool = False) -> bool:
     """The printed name is this company's: the same words in the same order and the same legal
-    form. The current tax card often leaves the form out, so a name without one may match."""
-    (form, words), (its_form, its_words) = _name_parts(printed), _name_parts(company)
-    return bool(words) and words == its_words and form in ("", its_form)
+    form. form_optional is for the tax card, which often leaves the form out."""
+    (form, words), (its_form, its_words) = name_parts(printed), name_parts(company)
+    return bool(words) and words == its_words and (form == its_form or (form_optional and not form))
 
 
 def names_person(printed: Any, person: Any) -> bool:
     """The printed name is this person's: the same words, in any order (one document prints the
     surname first and another one last), and no legal form on either side."""
-    (form, words), (its_form, its_words) = _name_parts(printed), _name_parts(person)
+    (form, words), (its_form, its_words) = name_parts(printed), name_parts(person)
     return bool(words) and sorted(words) == sorted(its_words) and not form and not its_form
 
 
@@ -438,6 +438,6 @@ def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[st
     number = next(k for k in first if k != "printed_name")
     if not second or first[number] != second[number]:
         return None
-    name = _name_parts(first["printed_name"])
-    same = name[1] and name == _name_parts(second["printed_name"])
+    name = name_parts(first["printed_name"])
+    same = name[1] and name == name_parts(second["printed_name"])
     return {**first, "printed_name": first["printed_name"] if same else None}

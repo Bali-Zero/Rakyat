@@ -149,7 +149,14 @@ async def test_the_same_nib_is_no_conflict_and_keeps_its_stored_text(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "name",
-    ["PT SYNTHETIC NAME TWO", "CV SYNTHETIC NAME", "PT NAME SYNTHETIC", "SYNTHETIC HOLDER", None],
+    [
+        "PT SYNTHETIC NAME TWO",
+        "CV SYNTHETIC NAME",
+        "PT NAME SYNTHETIC",
+        "SYNTHETIC NAME",
+        "SYNTHETIC HOLDER",
+        None,
+    ],
 )
 async def test_a_page_that_names_another_one_stays_on_the_document(
     pool: asyncpg.Pool, name: str | None
