@@ -466,12 +466,13 @@ jobs:
         uses: actions/checkout@v7
 
       # The articles, covers, homepage layout, daily editorial and prime zones are not
-      # inputs of the backend shards. Without them here, no article can change a shard's
-      # result, so the editorial merger does not need a new backend run when main moves
-      # only under apps/backend-rag. It reads this step and the scanner step of the
-      # repo-scanners job: keep both names and shapes (scripts/ci/test_editorial_shadow.py).
-      # A backend test that judges articles belongs in the repo-scanners job, which has
-      # the full tree; here it would find nothing. No -f: a path that moved must fail.
+      # inputs of the backend shards. They are not in the working tree here, so no test
+      # that reads the tree can change its result over an article, and the editorial
+      # merger needs no new backend run when main moves only under apps/backend-rag. It
+      # reads this step and the scanner step of the repo-scanners job: keep both names
+      # and shapes (scripts/ci/test_editorial_shadow.py). Git objects still hold the
+      # files: a test that judges articles, from either, belongs in the repo-scanners
+      # job, which has the full tree. No -f: a path that moved must fail.
       - name: Remove the editorial files from the backend shard
         run: |
           rm -r -- \

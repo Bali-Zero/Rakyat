@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -158,19 +159,57 @@ def test_only_one_required_secrets_name_and_one_core_run():
         assert "detect-secrets scan" in str(job["steps"])
 
 
-def step_run(job, name):
-    return next(s["run"] for s in job["steps"] if s.get("name") == name)
+def step(job, name):
+    found = [s for s in job["steps"] if s.get("name") == name]
+    assert len(found) == 1, name
+    return found[0]
+
+
+def commands(run):
+    """The lines of a script, with the continued ones joined (shlex keeps the newline)."""
+    return run.replace("\\\n", " ").splitlines()
+
+
+def pytest_args(run):
+    """The arguments of the one pytest command of a step, as the shell reads them."""
+    lines = [
+        line
+        for line in commands(run)
+        if re.match(r"\s*([A-Z]+=\S+ +)*(python -m +)?pytest ", line)
+    ]
+    assert len(lines) == 1
+    args = shlex.split(lines[0])
+    return args[args.index("pytest") + 1 :]
+
+
+def left_out(args):
+    """Every node a pytest command leaves out; a selector not known here fails."""
+    nodes = []
+    for i, arg in enumerate(args):
+        flag, _, value = arg.partition("=")
+        if flag == "--deselect":
+            nodes.append(value or args[i + 1])
+        elif flag.startswith("--ignore"):
+            assert arg == "--ignore=backend/tests/e2e"
+        else:
+            assert not re.match(r"-[km]|--(desel|ign|last|lf|ff|sw|step)", arg), arg
+    return nodes
 
 
 def test_backend_shards_run_without_the_editorial_files():
-    jobs = workflow("tests.yml")
-    shard = jobs["backend-shard"]
-    names = [s.get("name") for s in shard["steps"]]
-    remove = "Remove the editorial files from the backend shard"
-    assert names[:2] == ["Checkout code", remove]
-    run = step_run(shard, remove)
-    assert run.startswith("rm -r -- \\\n")
-    removed = run.replace("\\\n", " ").split()[3:]
+    tests = yaml.safe_load((WORKFLOWS / "tests.yml").read_text())
+    jobs = tests["jobs"]
+    shard, scanners = jobs["backend-shard"], jobs["repo-scanners"]
+    name = "Remove the editorial files from the backend shard"
+    assert [s.get("name") for s in shard["steps"]][:2] == ["Checkout code", name]
+    assert name not in [s.get("name") for s in scanners["steps"]]
+    # The paths start at the repository root: nothing may move the directory.
+    assert set(step(shard, name)) == {"name", "run"}
+    assert "defaults" not in tests and "defaults" not in shard
+    (line,) = commands(step(shard, name)["run"])
+    command = shlex.split(line)
+    assert command[:3] == ["rm", "-r", "--"]
+    removed = command[3:]
     for path in (
         ARTICLE,
         COVER,
@@ -183,13 +222,35 @@ def test_backend_shards_run_without_the_editorial_files():
         assert any(path == r or path.startswith(r + "/") for r in removed), path
     assert all((ROOT / r).exists() for r in removed)
     # What the shards leave out for lack of articles runs on the full tree.
-    tests = step_run(shard, "Run unit tests (sharded)")
-    left_out = re.findall(r'--deselect "([^"]+)"', tests)
-    scanners = jobs["repo-scanners"]
-    assert remove not in [s.get("name") for s in scanners["steps"]]
-    scanned = step_run(scanners, "Run the repo-wide scanner tests")
-    assert left_out and all(f'"{node}"' in scanned for node in left_out)
+    missing = left_out(pytest_args(step(shard, "Run unit tests (sharded)")["run"]))
+    scan = pytest_args(step(scanners, "Run the repo-wide scanner tests")["run"])
+    assert missing and set(missing) <= set(scan)
+    assert not left_out(scan)
     assert "repo-scanners" in jobs["test-summary"]["needs"]
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--deselect 'a.py::T'",
+        '--deselect "a.py::T"',
+        "--deselect a.py::T",
+        "--deselect=a.py::T",
+        "--deselect='a.py::T'",
+    ],
+)
+def test_a_deselected_node_is_read_in_every_spelling(option):
+    run = f"PYTHONPATH=. pytest \\\n  x.py \\\n  {option} \\\n  -ra 2>&1 | tee out"
+    assert left_out(pytest_args(run)) == ["a.py::T"]
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["-k 'not T'", "-knot", "-m fast", "--ignore=b", "--ignore-glob=*", "--lf"],
+)
+def test_any_other_way_to_leave_a_test_out_fails(option):
+    with pytest.raises(AssertionError):
+        left_out(pytest_args(f"pytest x.py {option}"))
 
 
 def test_summary_rejects_every_unapproved_skip_and_missing_input():
