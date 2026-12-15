@@ -25,14 +25,11 @@ from pathlib import Path
 import pytest
 
 from backend.services.visa_check.e33_article_guard import (  # noqa: F401
-    _GOLDEN_VISA_RE,
+    _NAME_RE,
     _PROXIMITY_WINDOW,
     _SECOND_HOME_DURATION_RE,
-    _SECOND_HOME_DURATION_VOCABULARY,
-    _SECOND_HOME_VISA_RE,
-    _duration_alternation_pattern,
     _find_second_home_predicated_5_10_offenders,
-    _nearest_marker_distance,
+    deciding_name,
 )
 from backend.services.visa_check.e33_claim_guard import (
     E33_FORBIDDEN_PATTERNS,
@@ -359,9 +356,7 @@ class TestMouthContentSecondHomeDuration:
             ),
         ],
     )
-    def test_innocence_real_golden_slash_stays_clean(
-        self, relative_path: str, text: str
-    ) -> None:
+    def test_innocence_real_golden_slash_stays_clean(self, relative_path: str, text: str) -> None:
         """Golden-Visa slash sentences and the 5-locale Golden-Visa files must stay legitimate.
 
         The 2026-10-16 E28 close-out rewrite removed the unverified renewal FAQ
@@ -379,10 +374,7 @@ class TestMouthContentSecondHomeDuration:
 
     def test_innocence_real_golden_repeated_unit_stays_clean(self) -> None:
         """The Golden-Visa repeated-unit phrasing and real file must stay legitimate."""
-        source = (
-            MOUTH_CONTENT_DIR
-            / "articles/immigration/golden-visa-indonesia-complete-guide.mdx"
-        )
+        source = MOUTH_CONTENT_DIR / "articles/immigration/golden-visa-indonesia-complete-guide.mdx"
         text = "- **5-year or 10-year validity** - No annual renewals"
         source_text = source.read_text()
         assert _SECOND_HOME_DURATION_RE.search(text), (

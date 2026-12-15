@@ -8,6 +8,8 @@ content guard (``backend.services.content_guards``) can never disagree. Stdlib o
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
+from functools import lru_cache
 
 # --- Second-Home-predicated "5-10 years" over apps/mouth/src/content ---
 #
@@ -23,87 +25,259 @@ import re
 # sentence/file".
 
 _SECOND_HOME_DURATION_VOCABULARY: dict[str, dict[str, tuple[str, ...]]] = {
-    # language: conjunction separators, year units
-    "en": {"conjunctions": ("or",), "units": ("year", "years")},
-    "it": {"conjunctions": ("o",), "units": ("anno", "anni")},
-    "id": {"conjunctions": ("atau",), "units": ("tahun",)},
-    "fr": {"conjunctions": ("ou", "à"), "units": ("an", "ans")},
-    "ru": {"conjunctions": ("или",), "units": ("год", "года", "лет")},
+    # language: five, ten, "to" words, "between ... and" prefix and conjunction, year units.
+    # The languages are merged into ONE alternation (a mixed sentence is read too).
+    "en": {
+        "five": ("five",),
+        "ten": ("ten",),
+        "to": ("or", "to", "through"),
+        "pre": ("between",),
+        "and": ("and",),
+        "units": ("year", "years", "yr", "yrs"),
+    },
+    "it": {
+        "five": ("cinque",),
+        "ten": ("dieci",),
+        "to": ("o", "a", "ai", "oppure"),
+        "pre": ("tra", "fra"),
+        "and": ("e",),
+        "units": ("anno", "anni"),
+    },
+    "id": {
+        "five": ("lima",),
+        "ten": ("sepuluh",),
+        "to": ("atau", "sampai", "sampai dengan", "hingga", "s/d", "s.d."),
+        "pre": ("antara",),
+        "and": ("dan",),
+        "units": ("tahun", "thn"),
+    },
+    "fr": {
+        "five": ("cinq",),
+        "ten": ("dix",),
+        "to": ("ou", "à"),
+        "pre": ("entre",),
+        "and": ("et",),
+        "units": ("an", "ans", "année", "années"),
+    },
+    "ru": {
+        "five": ("пять", "пяти"),
+        "ten": ("десять", "десяти"),
+        "to": ("или", "либо", "до"),
+        "pre": ("между",),
+        "and": ("и",),
+        "units": ("год", "года", "лет"),
+    },
 }
-_SYMBOLIC_ALTERNATION_SEPARATORS = ("-", "–", "/")
+#: Hyphen, non-breaking hyphen, figure/en/em dash, minus sign, slash.
+_RANGE_SIGNS = "-‐‑‒–—−/"
 
 
-def _duration_alternation_pattern(
-    vocabulary: dict[str, tuple[str, ...]],
-) -> str:
-    """Match an alternation between 5 and 10 of one language's year unit."""
-    conjunctions = "|".join(re.escape(item) for item in vocabulary["conjunctions"])
-    units = "|".join(
-        re.escape(item) for item in sorted(vocabulary["units"], key=len, reverse=True)
+#: Each vocabulary key, every language, as one alternation (longest word first).
+_ALT = {
+    key: "(?:"
+    + "|".join(
+        re.escape(word).replace(r"\ ", r"\s+")
+        for word in sorted(
+            {w for lang in _SECOND_HOME_DURATION_VOCABULARY.values() for w in lang[key]},
+            key=len,
+            reverse=True,
+        )
     )
-    symbols = "|".join(re.escape(item) for item in _SYMBOLIC_ALTERNATION_SEPARATORS)
-    separator = rf"(?:{symbols}|\b(?:{conjunctions})\b)"
-    optional_first_unit = rf"(?:(?:\s*-\s*|\s+)(?:{units}))?"
-    required_second_unit = rf"(?:\s*-\s*|\s+)(?:{units})\b"
-    return rf"\b5{optional_first_unit}\s*{separator}\s*10{required_second_unit}"
+    + ")"
+    for key in ("five", "ten", "to", "pre", "and", "units")
+}
 
 
+# Every quantifier is bounded, so a 200 kB run of digits, spaces or marks costs a
+# constant per position. "Not a longer number": 15-10 and 2.5-10 are not 5-10.
+_MARK = r"[*_]{0,4}"
+_PAREN = r"(?:\s{0,2}\(\s{0,2}[^\W\d_]{2,12}\s{0,2}\))?"  # "5 (lima)"
+_UNIT = rf"(?:\s?[-‑]\s?|\s{{0,3}}){_ALT['units']}\b"  # "10 years", "10-year", "10yrs"
+_FIVE = (
+    rf"{_MARK}(?<![^\W_])(?<!\d[.,])(?:5(?!\d)|{_ALT['five']}){_MARK}{_PAREN}(?:{_UNIT})?{_MARK}"
+)
+_TEN = rf"{_MARK}(?<![^\W_])(?:10(?!\d)|{_ALT['ten']}){_MARK}{_PAREN}{_UNIT}"
 _SECOND_HOME_DURATION_RE = re.compile(
-    "|".join(
-        _duration_alternation_pattern(vocabulary)
-        for vocabulary in _SECOND_HOME_DURATION_VOCABULARY.values()
-    ),
+    rf"{_FIVE}(?:\s{{0,8}}[{_RANGE_SIGNS}]\s{{0,8}}|[\s‑-]{{1,3}}{_ALT['to']}[\s‑-]{{1,3}}){_TEN}"
+    rf"|{_ALT['pre']}\s{{1,3}}(?:i\s+)?{_FIVE}\s{{1,3}}{_ALT['and']}\s{{1,3}}(?:i\s+)?{_TEN}",  # "between 5 and 10 years", "tra i 5 e i 10 anni"
     re.IGNORECASE,
 )
-_GOLDEN_VISA_RE = re.compile(
-    r"Golden\s+Visa|Visa\s+Emas|Золотая\s+Виза|золотую?\s+визу?\w*",
-    re.IGNORECASE,
+
+#: Names for which "5 or 10 years" is TRUE: the Golden Visa and its translations, the
+#: E33A/B/C routes and the E28B/C/D/F/G routes (official sheets: "5 atau 10 tahun" /
+#: "5 tahun dan 10 tahun"). The base E33 and the E33E get up to 5 years, extendable.
+_CLEARED_NAMES = r"Golden[\s‐‑-]+Visa|Visa\s+Emas|visto\s+d.oro|visa\s+dor[ée]|visa\s+d.or\b|\bзолот\w*\s+виз\w*|\bE28[B-DFG]\b"
+#: Names the range is wrong for. "Casa Seconda", "второго дома" and the like included.
+_GUILTY_NAMES = (
+    r"\bE33[D-Z]?\b|Second[\s‐‑-]+Home|Rumah\s+Kedua|Silver\s+Hair|Cas[ae]\s+Second[ae]"
+    r"|Second[ae]\s+Cas[ae]|втор(?:ой\s+дом|ого\s+дома)"
 )
-_SECOND_HOME_VISA_RE = re.compile(
-    r"Second\s+Home(?:\s+Visa)?|Visa\s+Rumah\s+Kedua|Visa\s+Second\s+Home"
-    r"|Rumah\s+Kedua|Виза\s+второго\s+дома"
-    r"|второго\s+дома",
+#: Not a grant: a ban, a deportation, a passport. Closed list, one word per language family.
+_NOT_A_GRANT_WORDS = (
+    r"\b(?:ban(?:s|ned)?|deport\w*|(?:di)?cekal\w*|divieto|passport\w*|paspor\w*|passaporto"
+    r"|interdiction|passeport\w*|запрет\w*|паспорт\w*"
+    # not a grant either: a lease, a loan, an age ("children aged 5 to 10 years")
+    r"|leases?|loans?|aged?|affitto|prestito|età|sewa|pinjaman|usia|bail|prêt|âge"
+    r"|аренд\w*|кредит\w*|возраст\w*"
+    # a time horizon is not a grant either: "the next five to ten years"
+    r"|next|horizon|prossimi|orizzonte|ближайшие|горизонт)\b"
+)
+_NAME_RE = re.compile(
+    # a guilty name right after E33A|B|C belongs to that code: "E33A Visa Rumah Kedua Tenaga Ahli"
+    rf"(?P<cleared>{_CLEARED_NAMES}|\bE33[A-C]\b(?:[\s:,(|–—-]{{0,4}}(?:(?:the|adalah)\s+)?(?:Visa\s+)?(?:{_GUILTY_NAMES}))?)"
+    rf"|(?P<guilty>{_GUILTY_NAMES})|(?P<stop>{_NOT_A_GRANT_WORDS})",
     re.IGNORECASE,
 )
 _PROXIMITY_WINDOW = 300
+#: A not-a-grant word governs the range only when nothing but these connectors (five at most) stands
+#: between them: "a ban of 5 to 10 years", "a passport valid for 5 to 10 years". A digit, a comma or
+#: any other word ("aged 55 gives", "a passport valid but lasts") is another clause, and the old
+#: verdict (flagged) stands.
+_CONNECTORS = (
+    r"of|for|with|an?|the|terms?|period|validity|valid|duration|at\s+least|from|up\s+to"
+    r"|di|per|della\s+durata|valid[ao]|almeno|da"
+    r"|selama|dengan|masa|jangka\s+waktu|yang(?:\s+masih)?\s+berlaku|minimal"
+    r"|de|pour|d['’]une\s+durée|valable|au\s+moins"
+    r"|на|сроком|срок|действительный|от"
+)
+_GOVERNS_RE = re.compile(rf"(?:\s*(?:{_CONNECTORS})\b){{0,5}}\s*", re.IGNORECASE)
+#: A name after the range, past one of these (";" is a sentence end already), is another clause: "The Golden Visa lasts 5 to 10
+#: years, the Second Home up to 5".
+_SPLIT_RE = re.compile(
+    r"[,|/]|\b(?:while|whereas|mentre|sedangkan|tandis\s+que|тогда\s+как)\b", re.IGNORECASE
+)
+# a full stop of "No. 37" or "s.d." (or a decimal) does not end a sentence
+_BOUNDARY_RE = re.compile(r"(?<!\d)(?<!\bno)(?<!\bs\.d)(?<!\bs)\.(?!\d)|[!?;\n]", re.IGNORECASE)
+#: "5 to 10 years in total" is the cumulative cap, not a grant.
+_TOTAL_AFTER_RE = re.compile(
+    r"[\s)\]*_]{0,8}(?:in\s+totale?(?!\s*\w)|complessiv\w*|secara\s+total|au\s+total|в\s+общей"
+    r"|horizon|orizzonte|горизонт|ke\s+depan|mendatang)\b",
+    re.IGNORECASE,  # "in total freedom" is not the cap
+)
 
 
-def _nearest_marker_distance(
-    text: str, start: int, end: int, pattern: re.Pattern[str]
-) -> int | None:
-    """Char-distance from [start, end) to the nearest match of `pattern`
-    within `_PROXIMITY_WINDOW` chars either side. None if no match in range."""
+@lru_cache(maxsize=1)
+def _scan(text: str) -> tuple[list[int], tuple[re.Match[str], ...], list[int]]:
+    """Names and not-a-grant words (with their starts) and the sentence ends of ``text``,
+    found once per text in one pass each, so every later lookup is a bisect."""
+    found = tuple(_NAME_RE.finditer(text))
+    return [m.start() for m in found], found, [m.end() for m in _BOUNDARY_RE.finditer(text)]
+
+
+def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) -> str | None:
+    """Which name decides the range at ``text[start:end]``: ``"guilty"`` (an E33 name),
+    ``"cleared"`` (a name the range is true for, or the range is not a grant) or None
+    (no name within the window). The nearest name BEFORE the range in its sentence
+    decides; with none there, the nearest within ``_PROXIMITY_WINDOW`` either side. Every walk is bounded
+    by the window.
+
+    ``keep_old`` is for a reader that flagged the range before this rule existed, so a
+    cleared NAME is believed only when no guilty name in the sentence of the range
+    overrules it: ``"any"`` (the old runtime pattern, which had no exceptions) flags the
+    range if any guilty name is in the sentence ("Compared with the Golden Visa, you get
+    5-10 years with the Second Home" keeps its verdict); ``"nearest"`` (the article rule
+    of main) flags it if the nearest name of the sentence, either side, is guilty. A ban, a
+    passport or "in total" clears the range whatever the names."""
     lo = max(0, start - _PROXIMITY_WINDOW)
-    hi = min(len(text), end + _PROXIMITY_WINDOW)
-    segment = text[lo:hi]
-    best: int | None = None
-    for marker in pattern.finditer(segment):
-        m_start, m_end = marker.start() + lo, marker.end() + lo
-        if m_end <= start:
-            distance = start - m_end
-        elif m_start >= end:
-            distance = m_start - end
-        else:
-            distance = 0
-        if best is None or distance < best:
-            best = distance
-    return best
+    starts, found, sentence_ends = _scan(text)
+    last = bisect_right(sentence_ends, start) - 1
+    sentence = max(lo, sentence_ends[last]) if last >= 0 else lo
+    if _TOTAL_AFTER_RE.match(text, end):
+        return "cleared"
+    before = None  # the nearest name before the range
+    j = bisect_left(starts, start) - 1
+    while j >= 0 and found[j].end() > lo:
+        word = found[j]
+        if word.end() <= start:
+            if (
+                word.lastgroup == "stop"
+                and before is None
+                and word.start() >= sentence
+                and _GOVERNS_RE.fullmatch(text, word.end(), start)
+            ):
+                return "cleared"
+            if before is None and word.lastgroup != "stop":
+                before = word
+        j -= 1
+    verdict = None
+    if before and before.start() >= sentence:
+        verdict = before.lastgroup
+    else:
+        k = bisect_left(starts, end)
+        while (  # a passport right after the range must not hide the name that follows it
+            k < len(found) and found[k].lastgroup == "stop" and starts[k] - end <= _PROXIMITY_WINDOW
+        ):
+            k += 1
+        after = found[k] if k < len(found) and found[k].lastgroup != "stop" else None
+        # a name in a LATER sentence does not outweigh a name before the range: a stored answer
+        # "(E28G) ... invest for stays of 5 or 10 years. ### Next: E33G" is the E28G's range
+        if after and before:
+            gap = bisect_right(sentence_ends, end)
+            if gap < len(sentence_ends) and sentence_ends[gap] <= after.start():
+                after = None
+        near = [
+            (distance, name.lastgroup != "guilty", name)
+            for name, distance in (
+                (before, start - before.end() if before else 0),
+                (after, after.start() - end if after else 0),
+            )
+            if name and distance <= _PROXIMITY_WINDOW
+        ]
+        verdict = min(near, key=lambda c: c[:2])[2].lastgroup if near else None
+    if keep_old and verdict == "cleared":
+        gap = bisect_right(sentence_ends, end)
+        last_char = min(
+            sentence_ends[gap] if gap < len(sentence_ends) else len(text), end + _PROXIMITY_WINDOW
+        )
+        best, named = None, False
+        cleared_before = bool(
+            before and before.start() >= sentence and before.lastgroup == "cleared"
+        )
+        for i in range(bisect_left(starts, sentence), len(found)):
+            word = found[i]
+            if word.start() >= last_char:
+                break
+            if word.lastgroup == "stop" or not (word.end() <= start or word.start() >= end):
+                continue
+            if cleared_before and word.start() >= end and _SPLIT_RE.search(text, end, word.start()):
+                continue
+            named = named or word.lastgroup == "cleared"
+            distance = start - word.end() if word.end() <= start else word.start() - end
+            if keep_old == "any" and word.lastgroup == "guilty":
+                return "guilty"
+            best = min(
+                best or (distance, True, ""), (distance, word.lastgroup != "guilty", word.lastgroup)
+            )
+        if (best and best[2] == "guilty") or (keep_old == "any" and not named):
+            return "guilty"  # "any": a cleared name of ANOTHER sentence is not a reason
+    return verdict
 
 
 def _find_second_home_predicated_5_10_offenders(text: str) -> list[tuple[int, str]]:
-    """Nearest-predicate scan: flag a '5-10 year(s)/anni/tahun/...' range
-    ONLY when the nearest visa-name predicate is Second Home, not Golden
-    Visa. A range with no Second-Home predicate within the window at all
-    (e.g. blacklist-ban durations, KITAP renewal, unrelated '5-10 days')
-    is never flagged."""
-    offenders: list[tuple[int, str]] = []
-    for match in _SECOND_HOME_DURATION_RE.finditer(text):
-        start, end = match.span()
-        second_home_dist = _nearest_marker_distance(text, start, end, _SECOND_HOME_VISA_RE)
-        if second_home_dist is None:
-            continue
-        golden_dist = _nearest_marker_distance(text, start, end, _GOLDEN_VISA_RE)
-        if golden_dist is not None and golden_dist < second_home_dist:
-            continue
-        offenders.append((start, match.group(0)))
-    return offenders
+    """Flag a 5-to-10-year range when ``deciding_name`` says "guilty". A range with
+    no name within the window (blacklist bans, KITAP renewal, "5-10 days") is never
+    flagged.
+
+    Limits, both ways. It MISSES: a name farther than 300 characters; a flat "valid for
+    10 years" or "up to 10 years" (only a range of 5 and 10 is read); a range cleared by a
+    ban, deportation, passport, lease, loan or age word, or by "in total"; a heading whose
+    range sits in its own sentence beside no name ("Second Home visa: cheaper than the E28C.
+    Duration: 5-10 years" is read for the E28C); a cleared name before the range with the
+    Second Home only after a comma ("The Golden Visa lasts 5 to 10 years, the Second Home
+    gets 5-10 too"); "plan to stay 5 to 10 years" (no name); words of other languages than
+    en, it, id, fr, ru. It BLOCKS a true text: any denial or question ("it is not a 5-10
+    year visa", "is it 5 to 10 years?"), because negation is not read at publish time; a
+    sentence where both names share one range, judged by the nearest name ("The Second
+    Home visa is great and lasts 5 to 10 years, like the Golden Visa"); a list of visa
+    categories read beside an E33 name; a time horizon of the owner, not of the visa ("Owners
+    of a Second Home visa often rent a villa for 5 to 10 years"). A ban, passport, lease, loan
+    or age word clears only when it GOVERNS the range: five connectors at most ("of", "valid
+    for", "della durata di", "yang berlaku selama", "valable pour", "сроком"...) between them;
+    anything else ("aged 55 gives 5-10 years") stays flagged, as on main. A time-horizon word
+    ("next", "horizon", "ke depan") clears the same way."""
+
+    return [
+        (m.start(), m.group(0))
+        for m in _SECOND_HOME_DURATION_RE.finditer(text)
+        if deciding_name(text, m.start(), m.end(), keep_old="nearest") == "guilty"
+    ]
