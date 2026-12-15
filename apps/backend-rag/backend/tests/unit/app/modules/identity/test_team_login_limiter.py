@@ -384,6 +384,149 @@ class TestBlockedLoginLogsCarryHashesOnly:
         refused_identity_service.authenticate_user.assert_not_awaited()
 
 
+class TestDetectorMethodFailuresKeepTheAnswer:
+    """A failing detector method must not change the answer the route serves.
+
+    Same contract as the main login: the limiter is best-effort around the
+    sign-in itself, and an unavailable authentication service is a 500 that
+    spends nothing of the shared failure budget — only a real refusal does.
+    """
+
+    @pytest.mark.integration
+    def test_a_failed_is_blocked_check_still_lets_the_right_pin_in(
+        self,
+        client: TestClient,
+        caplog,
+    ) -> None:
+        detector = MagicMock()
+        detector.is_blocked = AsyncMock(side_effect=RuntimeError("limiter store unavailable"))
+        detector.record_failure = AsyncMock()
+        detector.clear_on_success = AsyncMock()
+
+        with (
+            patch(
+                "backend.services.security.brute_force.BruteForceDetector",
+                return_value=detector,
+            ),
+            patch(
+                "backend.core.redis_manager.RedisManager.get_instance",
+                return_value=_armed_redis_manager(),
+            ),
+            patch.object(identity_module, "get_identity_service") as get_service,
+            patch.object(identity_module, "set_auth_cookies", return_value="csrf_token_123"),
+            caplog.at_level(logging.INFO),
+        ):
+            service = MagicMock()
+            service.authenticate_user = AsyncMock(return_value=_successful_user())
+            service.create_access_token = MagicMock(return_value="mock_jwt_token")
+            service.get_permissions_for_role = MagicMock(return_value=["clients"])
+            get_service.return_value = service
+
+            response = client.post(
+                "/api/auth/team/login",
+                json={"email": TEAM_EMAIL, "pin": TEAM_PIN},
+            )
+
+        assert response.status_code == 200
+        detector.record_failure.assert_not_awaited()
+        rendered = "\n".join(record.getMessage() for record in caplog.records)
+        assert TEAM_EMAIL not in rendered
+        assert "testclient" not in rendered
+
+    @pytest.mark.integration
+    def test_a_failed_record_failure_still_refuses(
+        self,
+        client: TestClient,
+        refused_identity_service,
+    ) -> None:
+        detector = MagicMock()
+        detector.is_blocked = AsyncMock(return_value=False)
+        detector.record_failure = AsyncMock(side_effect=RuntimeError("limiter store unavailable"))
+        detector.clear_on_success = AsyncMock()
+
+        with (
+            patch(
+                "backend.services.security.brute_force.BruteForceDetector",
+                return_value=detector,
+            ),
+            patch(
+                "backend.core.redis_manager.RedisManager.get_instance",
+                return_value=_armed_redis_manager(),
+            ),
+        ):
+            response = client.post(
+                "/api/auth/team/login",
+                json={"email": TEAM_EMAIL, "pin": TEAM_PIN},
+            )
+
+        assert response.status_code == 401
+
+    @pytest.mark.integration
+    def test_a_failed_clear_still_signs_in(
+        self,
+        client: TestClient,
+    ) -> None:
+        detector = MagicMock()
+        detector.is_blocked = AsyncMock(return_value=False)
+        detector.record_failure = AsyncMock()
+        detector.clear_on_success = AsyncMock(side_effect=RuntimeError("limiter store unavailable"))
+
+        with (
+            patch(
+                "backend.services.security.brute_force.BruteForceDetector",
+                return_value=detector,
+            ),
+            patch(
+                "backend.core.redis_manager.RedisManager.get_instance",
+                return_value=_armed_redis_manager(),
+            ),
+            patch.object(identity_module, "get_identity_service") as get_service,
+            patch.object(identity_module, "set_auth_cookies", return_value="csrf_token_123"),
+        ):
+            service = MagicMock()
+            service.authenticate_user = AsyncMock(return_value=_successful_user())
+            service.create_access_token = MagicMock(return_value="mock_jwt_token")
+            service.get_permissions_for_role = MagicMock(return_value=["clients"])
+            get_service.return_value = service
+
+            response = client.post(
+                "/api/auth/team/login",
+                json={"email": TEAM_EMAIL, "pin": TEAM_PIN},
+            )
+
+        assert response.status_code == 200
+
+    @pytest.mark.integration
+    def test_a_service_error_is_a_500_that_spends_nothing(
+        self,
+        client: TestClient,
+    ) -> None:
+        from backend.app.modules.identity.service import IdentityService
+
+        service = IdentityService()
+        service.get_db_connection = AsyncMock(  # type: ignore[method-assign]
+            side_effect=RuntimeError("database unavailable"),
+        )
+
+        with (
+            patch(
+                "backend.core.redis_manager.RedisManager.get_instance",
+                return_value=_no_client_manager(),
+            ),
+            patch.object(identity_module, "get_identity_service", return_value=service),
+        ):
+            # Well past the refusal budget: if any of these were recorded the
+            # in-memory counter would arm and a later call would be a 429.
+            for attempt in range(1, FIRST_BLOCKED_CALL + 2):
+                response = client.post(
+                    "/api/auth/team/login",
+                    json={"email": TEAM_EMAIL, "pin": TEAM_PIN},
+                )
+                assert response.status_code == 500, f"attempt {attempt} should be a 500"
+
+        assert response.json()["detail"] == "Authentication service unavailable"
+
+
 def _no_client_manager() -> MagicMock:
     """RedisManager serving a None client: the detector falls back to its
     bounded in-memory store, so the real counter arithmetic runs."""

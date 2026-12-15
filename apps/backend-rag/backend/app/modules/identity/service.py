@@ -14,6 +14,7 @@ import jwt
 from backend.app.core.config import settings
 from backend.app.modules.identity.models import User
 from backend.app.utils.service_accounts import is_group_staff
+from backend.services.pii.violation_store import hash_subject
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,11 @@ class IdentityService:
             pin: User PIN (4-8 digits)
 
         Returns:
-            User object if authentication succeeds, None otherwise
+            User object if authentication succeeds, None for a refused
+            sign-in (unknown, inactive, locked, group staff or wrong PIN).
+            A database or schema error propagates instead: the route answers
+            its generic 500 and the failure is not recorded against the
+            shared attempt budget.
         """
         # Validate PIN format (4-8 digits, same as Node.js)
         if not pin or not pin.isdigit() or len(pin) < 4 or len(pin) > 8:
@@ -193,8 +198,12 @@ class IdentityService:
             return user
 
         except Exception as e:
-            logger.error("Authentication error for %s: %s", email, e, exc_info=True)
-            return None
+            logger.error(
+                "Authentication error for user_hash=%s: type=%s",
+                hash_subject(email),
+                type(e).__name__,
+            )
+            raise
         finally:
             if conn:
                 await conn.close()

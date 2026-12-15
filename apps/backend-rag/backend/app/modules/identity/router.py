@@ -82,7 +82,24 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
         # a failure recorded on either route counts on the other.
         brute_force = await init_login_detector()
 
-        if brute_force and await brute_force.is_blocked(client_ip or "", request.email):
+        blocked = False
+        if brute_force:
+            try:
+                blocked = await brute_force.is_blocked(client_ip or "", request.email)
+            except Exception as exc:
+                # Same graceful degradation as the main login: a failing
+                # limiter check must not stop the sign-in; this attempt is
+                # served without the failure budget.
+                logger.error(
+                    "auth.brute_force_check_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "ip_hash": hash_subject(client_ip),
+                        "user_hash": hash_subject(request.email),
+                    },
+                )
+
+        if blocked:
             logger.warning(
                 "S03: Login blocked (brute force) ip_hash=%s user_hash=%s",
                 hash_subject(client_ip),

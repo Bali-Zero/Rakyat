@@ -86,19 +86,55 @@ INSERT INTO team_members
      'client', 900002);
 """
 
+# A deployment whose team_members predates the client link: the column the
+# query joins on is absent. A missing column is an infrastructure error, not a
+# refusal, so the service must raise rather than return the None-shaped 401.
+_DDL_WITHOUT_LINK = """
+CREATE TABLE clients (
+    id integer PRIMARY KEY,
+    full_name text,
+    email text,
+    deleted_at timestamptz
+);
+CREATE TABLE team_members (
+    id serial PRIMARY KEY,
+    full_name text,
+    email text,
+    pin_hash text,
+    role text,
+    department text,
+    language text,
+    personalized_response boolean DEFAULT false,
+    active boolean DEFAULT true,
+    last_login timestamptz,
+    failed_attempts integer DEFAULT 0,
+    locked_until timestamptz,
+    created_at timestamptz DEFAULT now(),
+    updated_at timestamptz DEFAULT now()
+);
+"""
 
-@pytest_asyncio.fixture
-async def identity_service() -> AsyncGenerator[IdentityService, None]:
+_ROWS_WITHOUT_LINK = """
+INSERT INTO team_members
+    (id, full_name, email, pin_hash, role, department) VALUES
+    (900001, 'Synthetic Staff', 'synthetic.staff@example.com', $1, 'Tax Care', 'tax');
+"""
+
+
+async def _service_for_schema(
+    admin: asyncpg.Connection, ddl: str, rows: str | None = None
+) -> IdentityService:
+    """Seed a throwaway schema and bind a service to connections pinned to it."""
     pin_hash = IdentityService().get_password_hash(PIN)
-    admin = await asyncpg.connect(_DB_URL)
     schema = "identity_auth_" + uuid4().hex
     await admin.execute(f'CREATE SCHEMA "{schema}"')
     created = await asyncpg.create_pool(
         _DB_URL, min_size=1, max_size=2, server_settings={"search_path": schema}
     )
     async with created.acquire() as c:
-        await c.execute(_DDL)
-        await c.execute(_ROWS, pin_hash)
+        await c.execute(ddl)
+        if rows:
+            await c.execute(rows, pin_hash)
 
     service = IdentityService()
 
@@ -106,11 +142,35 @@ async def identity_service() -> AsyncGenerator[IdentityService, None]:
         return await asyncpg.connect(_DB_URL, server_settings={"search_path": schema})
 
     service.get_db_connection = _connect  # type: ignore[method-assign]
+    service._test_schema = schema  # type: ignore[attr-defined]
+    service._test_pool = created  # type: ignore[attr-defined]
+    return service
+
+
+async def _drop_service_schema(service: IdentityService, admin: asyncpg.Connection) -> None:
+    await service._test_pool.close()  # type: ignore[attr-defined]
+    await admin.execute(f'DROP SCHEMA "{service._test_schema}" CASCADE')  # type: ignore[attr-defined]
+
+
+@pytest_asyncio.fixture
+async def identity_service() -> AsyncGenerator[IdentityService, None]:
+    admin = await asyncpg.connect(_DB_URL)
+    service = await _service_for_schema(admin, _DDL, _ROWS)
     try:
         yield service
     finally:
-        await created.close()
-        await admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        await _drop_service_schema(service, admin)
+        await admin.close()
+
+
+@pytest_asyncio.fixture
+async def identity_service_without_link_column() -> AsyncGenerator[IdentityService, None]:
+    admin = await asyncpg.connect(_DB_URL)
+    service = await _service_for_schema(admin, _DDL_WITHOUT_LINK, _ROWS_WITHOUT_LINK)
+    try:
+        yield service
+    finally:
+        await _drop_service_schema(service, admin)
         await admin.close()
 
 
@@ -139,3 +199,11 @@ async def test_staff_login_without_a_client_link_signs_in(
     assert user is not None
     assert user.failed_attempts == 0
     assert user.locked_until is None
+
+
+@pytest.mark.integration
+async def test_a_missing_link_column_raises_instead_of_a_refusal(
+    identity_service_without_link_column: IdentityService,
+) -> None:
+    with pytest.raises(asyncpg.PostgresError):
+        await identity_service_without_link_column.authenticate_user(STAFF_EMAIL, PIN)
