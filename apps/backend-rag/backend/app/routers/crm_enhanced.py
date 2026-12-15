@@ -35,6 +35,11 @@ from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -236,36 +241,37 @@ async def _auto_ocr_passport(
     return result
 
 
+_OCR_UNREADABLE = "The page could not be read: type the fields by hand or upload a sharper page"
+_OCR_UNAVAILABLE = "Document reading is unavailable right now: try again later"
+_OCR_FAILED = "Document reading failed: type the fields by hand or try again later"
+
+
+def _ocr_failure(exc: Exception) -> str:
+    return _OCR_UNREADABLE if isinstance(exc, ProOcrUnreadable) else _OCR_UNAVAILABLE
+
+
+def _passport_key(value: Any) -> str:
+    return regex.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
 async def _auto_ocr_visa(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
     """
     OCR on visa/KITAS/KITAP document → extract visa_type, expiry, number.
     Updates documents.expiry_date and documents.ocr_extracted_data, then syncs
-    the client's visa fields unless the document belongs to a family member.
+    the client's visa expiry and type when the passport number printed on the
+    permit is the client's and the document is not a family member's.
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
-        # Download from Drive + OCR (CLI free → API fallback)
+        # Download from Drive, then read the page on the Pro (Apple Vision, labels)
         image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this visa/immigration document: visa_type (KITAS/KITAP/B211/C31/etc), visa_number, expiry_date (YYYY-MM-DD), issue_date (YYYY-MM-DD), full_name, sponsor, telex_number, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR visa response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR visa JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        # Normalize date
-        for date_field in ["expiry_date", "issue_date"]:
-            if extracted.get(date_field):
-                date_str = extracted[date_field]
-                if regex.match(r"\d{2}-\d{2}-\d{4}", date_str):
-                    parts = date_str.split("-")
-                    extracted[date_field] = f"{parts[2]}-{parts[1]}-{parts[0]}"
+        try:
+            extracted = await read_document("visa", image_data, mime_type)
+        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
+            logger.info("Auto OCR visa not read for client %s: %s", client_id, type(exc).__name__)
+            return {"success": False, "error": _ocr_failure(exc)}
 
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
@@ -275,7 +281,8 @@ async def _auto_ocr_visa(
             "document_type": "visa",
         }
 
-        async with db_pool.acquire() as conn:
+        # One transaction: the document and the client card are both written or neither.
+        async with db_pool.acquire() as conn, conn.transaction():
             # Update document with OCR data and expiry
             update_parts = [
                 "ocr_status = 'completed'",
@@ -315,7 +322,6 @@ async def _auto_ocr_visa(
 
             # Sync visa data to clients table for notifications and CRM display
             visa_type = extracted.get("visa_type")
-            sponsor = extracted.get("sponsor")
             expiry_date_parsed = None
             if extracted.get("expiry_date"):
                 try:
@@ -344,49 +350,44 @@ async def _auto_ocr_visa(
                 sync_params.append(visa_type[:50])
                 sync_idx += 1
 
-            if sponsor:
-                sync_parts.append(f"current_visa_sponsor = ${sync_idx}")
-                sync_params.append(sponsor[:255])
-                sync_idx += 1
-
-            if sync_parts:
-                # The client's visa fields describe the client's OWN permit. A
+            client_updated = False
+            passport_key = _passport_key(extracted.get("passport_number"))
+            if sync_parts and passport_key:
+                # The client's visa fields describe the client's OWN permit: the
+                # passport number printed on it must be the one on the card, and a
                 # document of a family member (`family_member_id` set) keeps its
-                # OCR on the document only: the guard sits in the same statement,
-                # so it holds whichever caller ran the OCR. No doc_id (NULL)
-                # matches no document and keeps the client sync as before.
-                sync_params.extend([client_id, doc_id])
+                # OCR on the document only. Both guards sit in the same statement,
+                # so they hold whichever caller ran the OCR. No doc_id (NULL)
+                # matches no document.
+                sync_params.extend([passport_key, client_id, doc_id])
                 result = await conn.execute(
                     f"UPDATE clients SET {', '.join(sync_parts)}, updated_at = NOW() "
-                    f"WHERE id = ${sync_idx} AND NOT EXISTS ("
-                    f"SELECT 1 FROM documents WHERE id = ${sync_idx + 1} "
+                    "WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') "
+                    f"= ${sync_idx} AND id = ${sync_idx + 1} AND NOT EXISTS ("
+                    f"SELECT 1 FROM documents WHERE id = ${sync_idx + 2} "
                     "AND family_member_id IS NOT NULL)",
                     *sync_params,
                 )
-                if result == "UPDATE 0":
-                    logger.info(
-                        "Visa OCR not synced to client %s: family member document or no client row",
-                        client_id,
-                    )
-                else:
-                    logger.info(
-                        "Synced visa OCR to client %s: type=%s, expiry=%s, sponsor=%s",
-                        client_id,
-                        bool(visa_type),
-                        bool(expiry_date_parsed),
-                        bool(sponsor),
-                    )
+                client_updated = result != "UPDATE 0"
+            logger.info(
+                "Visa OCR client sync for client %s: updated=%s type=%s expiry=%s passport_read=%s",
+                client_id,
+                client_updated,
+                bool(visa_type),
+                bool(expiry_date_parsed),
+                bool(passport_key),
+            )
 
         logger.info(
             "Auto OCR visa completed for client %s (visa_type extracted: %s)",
             client_id,
             bool(extracted.get("visa_type")),
         )
-        return {"success": True, "extracted": extracted}
+        return {"success": True, "extracted": extracted, "client_updated": client_updated}
 
     except Exception as e:
         logger.error("Auto OCR visa failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": _OCR_FAILED}
 
 
 async def _linked_company_for_ocr(conn: Any, client_id: int) -> Any:

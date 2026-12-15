@@ -168,6 +168,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: kbliLastModified,
     }));
     routes.push(...kbliPages);
+    routes.push({
+      url: `${baseUrl}/kbli/foreign-ownership-index`,
+      lastModified: kbliLastModified,
+    });
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",

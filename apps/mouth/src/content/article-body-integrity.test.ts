@@ -130,6 +130,26 @@ describe("article body integrity", () => {
     ).toEqual([]);
   });
 
+  it("no paragraph runs straight into a --- line, which would turn it into a heading", () => {
+    const offenders: string[] = [];
+    for (const { rel, body } of articles) {
+      const lines = body.split("\n");
+      let fence = false;
+      lines.forEach((line, i) => {
+        if (line.startsWith("```")) fence = !fence;
+        if (fence || i === 0 || !/^-{3,}\s*$/.test(line)) return;
+        const before = lines[i - 1];
+        if (before.trim() && !/^\s*(?:[|#<>*-]|\d+\.)/.test(before)) {
+          offenders.push(`${rel} — ${JSON.stringify(before.slice(0, 80))}`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      `a paragraph directly above --- renders as an H2 and the rule disappears:\n${offenders.join("\n")}`,
+    ).toEqual([]);
+  });
+
   it("no article body is too short to be an article", () => {
     const offenders = articles
       .filter(
