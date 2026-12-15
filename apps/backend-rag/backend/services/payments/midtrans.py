@@ -500,7 +500,10 @@ class MidtransPaymentProvider:
         tx_status = body.get("transaction_status")
         status = str(tx_status) if tx_status is not None else None
         charge_id = body.get("transaction_id")
-        if http_status == 404:
+        # Midtrans also carries the code in the body: its own clients look for an
+        # error `status_code` inside a successful HTTP answer.
+        body_not_found = status is None and str(body.get("status_code", "")) == "404"
+        if http_status == 404 or (http_status < 300 and body_not_found):
             # Snap 404 = no transaction exists (the buyer never chose a
             # method). Never confirmed-unpaid from here: the adapter
             # keeps no expiry memory (it would flip across a restart).
@@ -514,7 +517,7 @@ class MidtransPaymentProvider:
                 provider_status="not_found",
                 unpaid_once_checkout_expired=True,
             )
-        if http_status != 200 or status is None:
+        if http_status >= 300 or status is None:
             # An outage, a throttle, a refused key or a body without a
             # transaction_status says nothing about a charge. Answered as "not
             # unpaid" it would open an OP-F08 late case with no charge id, which
