@@ -123,8 +123,24 @@ async def test_verified_choice_reaches_only_the_matching_official_rows(
     assert sent["history"] == history[-2:]
 
 
+@pytest.mark.parametrize("a", ["PT PMA", "NPWP", "KITAS lavoro 1 anno", "KITAS investitore 2 anni"])
+async def test_explicit_product_keeps_ordinary_pricing_and_the_send_check(monkeypatch, a):
+    from backend.services.misc.pricing_intent import catalogue_query
+
+    spies = leg._wire_stubs(monkeypatch, query=a, history=MENU, media_type="text")
+    result = await leg._run(pool=pool("investor_menu"))
+    payload = spies.rag_client.post.await_args.kwargs["json"]
+    generic = leg._pair(TOTAL, d._QUOTE_PROMPTS["it"])
+    assert payload["query"] == d.resolve_turn(a, generic)[1] and catalogue_query(payload["query"])
+    assert "confirmed_choice" not in payload and result.receipt.kind == "investor_menu"
+    missing = leg._wire_stubs(monkeypatch, query=a, history=MENU, media_type="text")
+    assert (await leg._run(pool=pool())).text == d._QUOTE_PROMPTS["it"]
+    missing.rag_client.post.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
-    "a", ["KITAS", "rinnovo o estero?", "no al rinnovo", "KITAS lavoro e NPWP"]
+    "a",
+    ["KITAS", "KITAS per due anni", "rinnovo o estero?", "no al rinnovo", "KITAS lavoro e NPWP"],
 )
 async def test_other_requests_cannot_pick_a_stage(monkeypatch, a):
     spies = leg._wire_stubs(monkeypatch, query=a, history=MENU, media_type="text")

@@ -1015,7 +1015,7 @@ async def _attempt(
             receipt=turn.receipt,
         )
     question = turn.question
-    if turn.choice:
+    if turn.receipt:
         # Only the delivered menu and explicit choice belong in this quote.
         history = history[-2:]
 

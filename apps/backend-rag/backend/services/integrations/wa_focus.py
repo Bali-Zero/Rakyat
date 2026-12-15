@@ -68,12 +68,15 @@ class Receipt:
     ) -> str | None:
         """Last local step before transport. Never hold a lock across Graph."""
         async with conn.transaction():
-            # Wait for any webhook holding the thread row to append its pair.
-            # The next statement sees a fresh snapshot, including that pair.
+            # Take the thread first, exactly as takeover does. The next
+            # statement also sees any webhook that committed while we waited.
+            await conn.fetchval(
+                "SELECT 1 FROM meta_inbox_threads WHERE thread_id = $1 FOR UPDATE", thread_id
+            )
             held = await conn.fetchval(
-                """SELECT 1 FROM wa_outbox w JOIN meta_inbox_threads t USING (thread_id)
-                   WHERE w.id = $1 AND w.claim_token = $2 AND w.status = 'generating'
-                     AND w.thread_id = $3 AND w.message_id = $4 FOR UPDATE OF w, t""",
+                """SELECT 1 FROM wa_outbox
+                   WHERE id = $1 AND claim_token = $2 AND status = 'generating'
+                     AND thread_id = $3 AND message_id = $4 FOR UPDATE""",
                 outbox_id,
                 claim_token,
                 thread_id,
@@ -145,10 +148,11 @@ async def resolve(
 
     menu = dialogue.focus_menu(history)
     selection = dialogue.stage_selection(query, menu) if menu else None
+    named = dialogue.named_product_quote(query, menu) if menu and not selection else None
     total = dialogue._total_language(query)
     pair = dialogue._pair(history)
     scenario = dialogue._scenario(pair[0]) if total and pair else None
-    if not selection and not (scenario and scenario[1] == "investment"):
+    if not (selection or named or (scenario and scenario[1] == "investment")):
         return ordinary
     try:
         async with asyncio.timeout(0.35):
@@ -166,12 +170,14 @@ async def resolve(
             focus="investor_menu",
             receipt=Receipt(bound.inbound_message_id, receipt),
         )
-    if menu and selection:
+    if menu and (selection or named):
         if receipt == "investor_menu":
+            source = Receipt(bound.inbound_message_id, receipt)
+            if named:
+                return Turn(named, receipt=source)
+            assert selection
             return Turn(
-                dialogue._STAGE_QUESTIONS[menu, selection],
-                choice=selection,
-                receipt=Receipt(bound.inbound_message_id, receipt),
+                dialogue._STAGE_QUESTIONS[menu, selection], choice=selection, receipt=source
             )
         # A fragment after an unverified menu must not reach an unconstrained lookup.
         return Turn(query, dialogue._QUOTE_PROMPTS[menu])

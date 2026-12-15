@@ -998,6 +998,16 @@ def stage_selection(query: str, lang: str) -> str | None:
     return _STAGES[lang][key][0] if key in _STAGES[lang] else _PRODUCT_NAMES.get(key)
 
 
+def named_product_quote(query: str, lang: str) -> str | None:
+    """A different product or qualified duration keeps the regular catalogue lookup."""
+    key = _phrase(query).replace("’", "'")
+    if _PRODUCT_REPLY.fullmatch(key) and (
+        key.startswith(("pt pma", "npwp")) or re.search(rf"\b{_QUOTE_PURPOSE}\b", key)
+    ):
+        return f"{_QUOTE_START[lang]} {_fragment(query)}?"
+    return None
+
+
 def stage_label(history: list[dict[str, str]], selection: str) -> str:
     """Display the matched catalogue product in the menu's language."""
     lang = focus_menu(history)
@@ -1094,16 +1104,11 @@ def resolve_turn(query: str, history: list[dict[str, str]]) -> tuple[str | None,
             return _STAGE_PROMPTS[lang], query
         return _QUOTE_PROMPTS[lang], query
     if lang := _stage_offer(history):
-        key = _phrase(query).replace("’", "'")
         selection = stage_selection(query, lang)
         if selection:
             return None, _STAGE_QUESTIONS[lang, selection]
-        # Keep the existing full-product path, including explicit duration
-        # and other services. A bare permit or term never selects a stage.
-        if _PRODUCT_REPLY.fullmatch(key) and (
-            key.startswith(("pt pma", "npwp")) or re.search(rf"\b{_QUOTE_PURPOSE}\b", key)
-        ):
-            return None, f"{_QUOTE_START[lang]} {_fragment(query)}?"
+        if named := named_product_quote(query, lang):
+            return None, named
     if _PRODUCT_REPLY.fullmatch(_phrase(query)):
         previous = _pair(history)
         if (
