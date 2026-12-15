@@ -734,6 +734,14 @@ def prs(tmp_path, monkeypatch):
     work.mkdir()
     git(work, "init", "-q", "-b", "main")
     git(work, "remote", "add", "origin", str(origin))
+    # A runner has no git identity: the script must bring its own, whatever this machine is set up with.
+    git(work, "config", "user.useConfigOnly", "true")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for name in ("NAME", "EMAIL"):
+        for who in ("AUTHOR", "COMMITTER"):
+            monkeypatch.delenv(f"GIT_{who}_{name}", raising=False)
+    monkeypatch.delenv("EMAIL", raising=False)
     lines = "".join(f"line {i} of an article long enough for a rename to be seen\n" for i in range(20))
     base = commit(work, {"service.py": "one\n", **LISTED_FILES, ARTICLE: "a\nb\nc\n", OTHER: "x\n", LONG: lines})
     monkeypatch.chdir(work)
@@ -870,6 +878,15 @@ def test_compose_a_name_that_is_not_utf8_is_refused_like_any_other(prs):
     git(prs.work, "push", "-q", "origin", "HEAD:refs/pull/7/head")
     git(prs.work, "checkout", "-q", "-f", "main")
     assert refusal(f"7:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=7 reason=path"
+
+
+def test_compose_a_git_that_breaks_blames_no_pr(prs, monkeypatch, capsys):
+    item, real = prs(1, {OTHER: "y\n"}), compose_editorial.git
+    broken = subprocess.CompletedProcess([], 128, "", "fatal: no disk")
+    monkeypatch.setattr(compose_editorial, "git", lambda *a: broken if "merge" in a else real(*a))
+    with pytest.raises(RuntimeError, match="no disk"):
+        compose_editorial.compose(item, LIST)
+    assert "refused" not in capsys.readouterr().out
 
 
 def test_compose_a_listed_path_that_disappears_is_refused(prs):

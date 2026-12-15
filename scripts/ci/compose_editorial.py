@@ -89,9 +89,14 @@ def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
             raise Refused(pr, "path")
         before = git("rev-parse", "HEAD").stdout.strip()
         # A squash, like the real merge on GitHub: a commit that two PRs share must not become an ancestor here.
-        if git("merge", "--squash", "-q", head).returncode:
+        # It asks for an identity although it writes no commit. Exit 1 is a conflict; anything else is git in
+        # trouble, which says nothing about the PR.
+        squash = git(*IDENT, "merge", "--squash", "-q", head)
+        if squash.returncode == 1:
             git("reset", "--merge")
             raise Refused(pr, "conflict")
+        if squash.returncode:
+            raise RuntimeError(f"git merge failed: {squash.stderr.strip()}")
         if git(*IDENT, "commit", "--allow-empty", "-q", "-m", f"verdict: PR {pr}").returncode:
             raise RuntimeError("git commit failed")
         if editorial_only(before, "HEAD", listed) is None or git("ls-tree", "HEAD", "--", *listed).stdout.count("\n") != len(listed):
