@@ -44,11 +44,18 @@ _LEGACY_C1 = {
     "foreign_eligible": True,
     "metadata": {"series": "C", "sponsor_required": False, "max_stay": "180 days"},
 }
-_STALE = ("1x30", "Dilarang melakukan kegiatan bisnis", "1.500.000", "Return ticket", "3-5 hari")
+_STALE = ("1x30", "Dilarang melakukan kegiatan bisnis", "1.500.000", "Return ticket")
+
+
+_FAMILIES = ("A", "B", "BRIDGING", "C", "D", "E23", "E28", "E30", "E31", "E33")
+
+
+def _all_law_rows() -> dict[str, dict]:
+    return {r["code"]: r for fam in _FAMILIES for r in build_rows(fam)}
 
 
 def _law_rows() -> dict[str, dict]:
-    return {r["code"]: r for r in build_rows("C")}
+    return _all_law_rows()
 
 
 def _row(code: str, law: bool = True, **over) -> dict:
@@ -89,8 +96,8 @@ def test_c1_serves_the_sheet_not_the_stale_legacy_text() -> None:
     )
     assert any("Pembicara" in r for r in out["restrictions"])
     assert len(out["requirements"]) == 3 and "6 bulan" in out["requirements"][0]
-    assert not any("PNBP" in s for s in out["process_steps"])
-    assert out["process_steps"][0].startswith("Orang asing harus memiliki akun di evisa")
+    # No sheet steps on C1: the stored steps stay, minus the one that states a fee.
+    assert out["process_steps"] == ["Visa terbit dalam 3-5 hari kerja"]
     assert out["allowed_activities"] == ["Tourism"]  # served as stored
     assert out["metadata"]["sponsor_required"] is False  # boolean, the sheet's stated value
     assert out["metadata"]["sponsor"] == "CONDITIONAL"
@@ -214,3 +221,133 @@ async def test_put_and_post_return_what_was_stored_not_the_projection(monkeypatc
         assert body["restrictions"] == _LEGACY_C1["restrictions"]
         assert body["duration"] == _LEGACY_C1["duration"]
         assert body["metadata"] == _LEGACY_C1["metadata"]
+
+
+def _stored(row: dict) -> dict:
+    return knowledge_visa._to_response(row).model_dump(mode="json")
+
+
+def _served(row: dict) -> dict:
+    return knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
+
+
+def test_a_retired_row_is_served_as_stored() -> None:
+    legacy = {
+        "name": "E28G",
+        "duration": "Not applicable",
+        "renewable": False,
+        "requirements": ["E28G is not a current visa (replaced): see E28A, E28B or E28C"],
+        "restrictions": [],
+        "process_steps": [],
+        "metadata": {"retired": True, "replaced_by": ["E28A", "E28B", "E28C"]},
+    }
+    row = _row("E28G", **legacy)
+    assert row["law_card"]["status"] == "VERIFIED_FROM_SOURCE"  # the real card, and it is verified
+    assert _served(row) == _stored(row)
+    assert _served(row)["renewable"] is False
+    assert "not a current visa" in _served(row)["requirements"][0]
+
+
+def test_every_verified_card_yields_restrictions_that_are_prohibitions() -> None:
+    checked = 0
+    for code, src in _all_law_rows().items():
+        row = _row(code)
+        card = src["law_card"]
+        if card.get("status") != "VERIFIED_FROM_SOURCE":
+            continue
+        checked += 1
+        out = _served(row)
+        if out["restrictions"] == _LEGACY_C1["restrictions"]:
+            continue  # nothing usable on the sheet: stored restrictions
+        forbidden = {
+            knowledge_visa._norm(x)
+            for x in (card.get("allowed_activities"), card.get("definition_verbatim"))
+            if isinstance(x, str)
+        }
+        for r in out["restrictions"]:
+            low = knowledge_visa._norm(r)
+            assert low not in forbidden, (code, r)
+            permission = any(w in low for w in knowledge_visa._PERMISSION)
+            assert not permission or any(w in low for w in knowledge_visa._PROHIBITION), (code, r)
+    assert checked >= 50
+
+
+def test_e30a_does_not_serve_its_allowed_activity_as_a_restriction() -> None:
+    card = _all_law_rows()["E30A"]["law_card"]
+    assert card["allowed_activities"] in card["prohibited_or_conditions_verbatim"]  # the card slip
+    out = _served(_row("E30A"))
+    assert card["allowed_activities"] not in out["restrictions"]
+    assert out["restrictions"]  # its genuine prohibitions are still served
+    assert out["restrictions"] != _LEGACY_C1["restrictions"]
+
+
+def test_c8a_whose_only_entry_is_a_permission_serves_the_stored_restrictions() -> None:
+    card = _all_law_rows()["C8A"]["law_card"]
+    assert any("diperkenankan" in t for t in card["prohibited_or_conditions_verbatim"])
+    out = _served(_row("C8A"))
+    assert out["restrictions"] == _LEGACY_C1["restrictions"]
+
+
+@pytest.mark.parametrize("code", ["D1", "D12"])
+def test_a_multiple_entry_row_keeps_its_stored_duration_and_total_stay(code) -> None:
+    row = _row(code, duration="60 days per entry (1/2/5 year validity)", total_stay="5 years")
+    out = _served(row)
+    assert out["duration"] == "60 days per entry (1/2/5 year validity)"
+    assert out["total_stay"] == "5 years"
+    assert out["metadata"]["initial_stay"]  # the typed columns still reach the metadata
+
+
+def test_official_application_steps_replace_the_stored_ones() -> None:
+    legacy_steps = ["Step one", "Bayar PNBP Rp 1.000.000", "Step three", "Step four", "Step five"]
+    out = _served(_row("E28A", process_steps=legacy_steps))
+    card = _all_law_rows()["E28A"]["law_card"]
+    assert card["proses_pengajuan_verbatim"]
+    assert out["process_steps"] != legacy_steps
+    assert any(
+        "pemeriksaan" in step.lower() or "persetujuan" in step.lower()
+        for step in out["process_steps"]
+    )
+    assert all(step == step.strip() and step for step in out["process_steps"])
+
+
+def test_stored_steps_that_state_a_fee_are_dropped_the_others_kept() -> None:
+    steps = [
+        "Upload",
+        "Bayar PNBP 3 juta",
+        "Biaya Rp 1.500.000",
+        "Biaya Rp. 2",
+        "Pay the PNBP fee",
+        "Done",
+    ]
+    out = _served(_row("C1", process_steps=steps))
+    assert out["process_steps"] == ["Upload", "Pay the PNBP fee", "Done"]
+
+
+def test_null_stay_columns_keep_the_stored_duration_and_total_stay() -> None:
+    row = _row(
+        "C1",
+        initial_stay_days=None,
+        max_total_days=None,
+        max_total_months=None,
+        extendable=None,
+        total_stay="up to 6 months",
+    )
+    out = _served(row)
+    assert out["duration"] == _LEGACY_C1["duration"]
+    assert out["total_stay"] == "up to 6 months"
+
+
+async def test_routes_serve_stored_text_for_retired_and_multiple_entry_rows() -> None:
+    d1 = _row("D1", duration="60 days per entry (1/2/5 year validity)")
+    e28g = _row("E28G", requirements=["E28G is not a current visa"], metadata={"retired": True})
+    for row in (d1, e28g):
+        body = await _get(_app([row]), f"/api/knowledge/visa/code/{row['code']}")
+        assert body["duration"] == row["duration"]
+    assert (await _get(_app([e28g]), "/api/knowledge/visa/code/E28G"))["requirements"] == [
+        "E28G is not a current visa"
+    ]
+    body = await _get(
+        _app([_row("C1", process_steps=["Bayar PNBP Rp 1.500.000", "Done"])]),
+        "/api/knowledge/visa/1",
+    )
+    assert body["process_steps"] == ["Done"]

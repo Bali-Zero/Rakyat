@@ -9,6 +9,7 @@ Provides endpoints for:
 """
 
 import json
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -99,7 +100,9 @@ def _is_retired(metadata: object) -> bool:
 # Rows imported from a verified official sheet (law/<family>/<code>.json, written by
 # visa_engine/families/importer.py into the Law columns of visa_types) carry the sheet in
 # `law_card`. The importer never rewrites the legacy text columns, so for those rows the legacy
-# `duration`, `requirements`, `restrictions` and `process_steps` can contradict the sheet. The
+# `duration`, `requirements`, `restrictions` and `process_steps` can contradict the sheet. Lead
+# times are not projected: the sheet states them only on some cards (E28, E33) and the stored
+# `processing_time_*` stay. The
 # public routes therefore serve the facts the sheet governs from the Law columns, and nothing
 # in the database changes. Rows without a verified card are served exactly as stored.
 
@@ -128,6 +131,10 @@ def _law_card(row) -> dict | None:
     card = _as_dict(_row_get(row, "law_card"))
     if card is None or card.get("status") != _VERIFIED_CARD:
         return None
+    # A retired row (E28G) is "not a current visa": its stored text says so, so it is never
+    # rewritten with the sheet's requirements.
+    if _is_retired(_row_get(row, "metadata")):
+        return None
     return card
 
 
@@ -141,7 +148,7 @@ def _days_text(days: int) -> str:
     return f"{days} day" if days == 1 else f"{days} days"
 
 
-def _stay_fields(row) -> dict:
+def _stay_fields(row, card: dict) -> dict:
     """duration / extensions / total_stay / renewable, said only as far as the Law columns say it."""
     out: dict = {}
     initial = _row_get(row, "initial_stay_days")
@@ -153,7 +160,11 @@ def _stay_fields(row) -> dict:
         if total_days
         else (f"{total_months} months" if total_months else None)
     )
-    if initial:
+    # A multiple-entry visa carries no validity and no per-entry wording in these columns, so its
+    # duration and total_stay stay as stored; only a single-entry stay is restated from them.
+    entry = str(_row_get(row, "entry_type") or card.get("entry") or "").upper()
+    multiple = entry == "MULTIPLE"
+    if initial and not multiple:
         duration = _days_text(initial)
         if extendable is True:
             duration += f", extendable up to {total} in total" if total else ", extendable"
@@ -163,7 +174,8 @@ def _stay_fields(row) -> dict:
     if extendable is not None:
         out["extensions"] = "Extendable" if extendable else "Not extendable"
         out["renewable"] = bool(extendable)
-    out["total_stay"] = total
+    if total and not multiple:
+        out["total_stay"] = total
     return out
 
 
@@ -207,19 +219,70 @@ def _law_metadata(row, card: dict, metadata: object) -> dict | None:
     return merged
 
 
+def _norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+_PROHIBITION = ("dilarang", "tidak diperkenankan", "tidak diizinkan", "tidak boleh")
+_PERMISSION = ("diperkenankan", "diizinkan", "boleh")
+
+
+def _restriction_texts(card: dict) -> list[str]:
+    """The sheet's prohibitions. Some cards list what the visa allows under the prohibited
+    heading; those entries (a copy of allowed_activities or definition, or a pure permission)
+    are not restrictions and are dropped."""
+    allowed = [card.get("allowed_activities"), card.get("definition_verbatim")]
+    allowed_norm = {_norm(a) for a in allowed if isinstance(a, str)}
+    kept = []
+    for item in _str_list(card.get("prohibited_or_conditions_verbatim")):
+        low = _norm(item)
+        if low in allowed_norm:
+            continue
+        if any(w in low for w in _PERMISSION) and not any(w in low for w in _PROHIBITION):
+            continue
+        kept.append(item)
+    return kept
+
+
+_RP_AMOUNT = re.compile(r"\bRp\.?\s*\d", re.IGNORECASE)
+
+
+def _states_a_fee(step: str) -> bool:
+    return ("pnbp" in step.casefold() and any(c.isdigit() for c in step)) or bool(
+        _RP_AMOUNT.search(step)
+    )
+
+
+def _process_steps(card: dict, legacy: object) -> list[str] | None:
+    """The sheet's own application steps when it has them; otherwise the stored steps minus the
+    ones that state a fee (the sheet's PNBP governs the fee). None means: serve as stored."""
+    official = card.get("proses_pengajuan_verbatim")
+    if isinstance(official, str):
+        official = official.splitlines()
+    if isinstance(official, list):
+        steps = [t.strip().lstrip("-").strip() for t in official if isinstance(t, str)]
+        steps = [t for t in steps if t]
+        if steps:
+            return steps
+    if not isinstance(legacy, list):
+        return None
+    return [t for t in legacy if isinstance(t, str) and not _states_a_fee(t)]
+
+
 def _law_overrides(row) -> dict:
     """Response fields taken from the official sheet instead of the legacy columns."""
     card = _law_card(row)
     if card is None:
         return {}
-    out = _stay_fields(row)
-    # What the sheet prohibits and requires, verbatim. Never the legacy text, even when the sheet
-    # lists nothing: an empty list is the sheet's answer.
-    out["restrictions"] = _str_list(card.get("prohibited_or_conditions_verbatim"))
+    out = _stay_fields(row, card)
     out["requirements"] = _requirement_texts(card)
-    # Legacy process_steps carry fees and lead times the sheet contradicts or does not state.
-    intro = card.get("pengajuan_intro_verbatim")
-    out["process_steps"] = [intro.strip()] if isinstance(intro, str) and intro.strip() else []
+    # Prohibitions come from the sheet; when it yields none, the stored restrictions stay.
+    restrictions = _restriction_texts(card)
+    if restrictions:
+        out["restrictions"] = restrictions
+    steps = _process_steps(card, _row_get(row, "process_steps"))
+    if steps is not None:
+        out["process_steps"] = steps
     out["metadata"] = _law_metadata(row, card, _row_get(row, "metadata"))
     return out
 
