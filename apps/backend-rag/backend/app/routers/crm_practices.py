@@ -3000,7 +3000,15 @@ async def _scoped_practices_stats(
                     SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END) as paid_revenue,
                     SUM(CASE WHEN payment_status IN ('unpaid', 'partial') THEN actual_price - COALESCE(paid_amount, 0) ELSE 0 END) as outstanding_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
+                """,
+                *rbac_params,
+            )
+            collected_on_cancelled_row = await conn.fetchrow(
+                f"""
+                SELECT COALESCE(SUM(COALESCE(paid_amount, 0)), 0) as collected_on_cancelled
+                FROM practices
+                WHERE actual_price IS NOT NULL AND status = 'cancelled'{rbac_where}
                 """,
                 *rbac_params,
             )
@@ -3018,6 +3026,11 @@ async def _scoped_practices_stats(
             by_status = {row["status"]: row["count"] for row in by_status_rows}
             by_type = [dict(row) for row in by_type_rows]
             revenue = dict(revenue_row) if revenue_row else {}
+            revenue["collected_on_cancelled"] = (
+                collected_on_cancelled_row["collected_on_cancelled"]
+                if collected_on_cancelled_row
+                else 0
+            )
             active_count = active_row["count"] if active_row else 0
 
             return {
@@ -3085,7 +3098,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${cur_start_idx}
                   AND created_at < ${cur_end_idx}
                 """,
@@ -3101,7 +3114,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${prev_start_idx}
                   AND created_at < ${prev_end_idx}
                 """,
@@ -3118,7 +3131,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                     date_trunc('month', created_at) AS month,
                     SUM(actual_price) AS total_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${bd_start_idx}
                 GROUP BY date_trunc('month', created_at)
                 ORDER BY month ASC
