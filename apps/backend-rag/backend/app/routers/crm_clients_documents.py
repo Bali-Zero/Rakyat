@@ -6,6 +6,7 @@ Provides: CRM metrics (summary, refresh), Passport OCR (basic + enhanced),
 Document soft-delete, NPWP OCR, NIB OCR, Required documents for portal.
 """
 
+import base64
 import os
 import re
 from datetime import datetime, timezone
@@ -28,6 +29,11 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender_lenient
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
 from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
 
 logger = get_logger(__name__)
@@ -649,9 +655,31 @@ class NpwpExtractRequest(BaseModel):
 class NpwpExtractResponse(BaseModel):
     success: bool
     npwp: str | None = None
-    address: str | None = None
-    city: str | None = None
     message: str | None = None
+
+
+async def _read_company_paper(
+    kind: str, client_id: int, file: str, current_user: dict, db_pool: asyncpg.Pool
+) -> dict[str, Any] | str:
+    """Read the tax card or the NIB attached in "Add company" on the Pro; a text says why not.
+
+    Nothing is written here: the form shows the values and the company is saved by the person who
+    checks them. The number is the company's, so it does not go on the client's own card either.
+    """
+    async with db_pool.acquire() as conn:
+        await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
+    try:
+        data = base64.b64decode(file.rpartition(",")[2], validate=True)
+    except ValueError:
+        return "Invalid base64 data"
+    try:
+        return await read_document(kind, data, "image/jpeg")  # the Pro recognises a PDF itself
+    except ProOcrUnreadable:
+        return "This document could not be read: type the fields by hand"
+    except ProOcrUnavailable:
+        return (
+            "Document reading is unavailable right now: type the fields by hand or try again later"
+        )
 
 
 @router.post("/extract-npwp", response_model=NpwpExtractResponse)
@@ -660,124 +688,11 @@ async def extract_npwp(
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> NpwpExtractResponse:
-    """
-    Extract NPWP data from uploaded NPWP card image using Gemini Vision.
-
-    Extracts:
-    - NPWP number (15 digits)
-    - Registered address
-    - City
-    """
-    import base64
-    import os
-    import re
-
-    import httpx
-
-    try:
-        # RBAC check: verify caller has access to this client
-        async with db_pool.acquire() as conn:
-            await verify_client_access(
-                request.client_id, current_user, conn, allow_assigned=True, write=True
-            )
-
-        # Validate base64 before decoding
-        raw = request.file.split(",")[-1] if "," in request.file else request.file
-        try:
-            file_data = base64.b64decode(raw, validate=True)
-        except Exception:
-            return NpwpExtractResponse(success=False, message="Invalid base64 data")
-
-        # OCR Prompt for NPWP
-        ocr_prompt = """Extract NPWP (Indonesian Tax ID) information from this image.
-
-Return ONLY this JSON format:
-{
-  "npwp": "12.345.678.9-012.345" or "123456789012345",
-  "address": "Full street address",
-  "city": "City name",
-  "confidence": 0.95
-}
-
-Rules:
-- NPWP is a 15-digit number, usually formatted as XX.XXX.XXX.X-XXX.XXX
-- Address should be the complete registered address
-- City should be just the city name (e.g., "Denpasar", "Jakarta", "Surabaya")
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NPWP OCR: Ollama HTTP %d", resp.status_code)
-            return NpwpExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NPWP OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NPWP OCR: JSON parsing failed")
-            return NpwpExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NPWP — ASCII-only projection, same class as the intake strong-id
-        # matcher (m248: Unicode-aware \D would let non-ASCII digits survive).
-        # A valid NPWP is EXACTLY 15 (legacy) or 16 (NIK-format) digits; anything
-        # else is an incomplete/garbled OCR read: still RETURNED for the human to
-        # see, but NEVER written to the card — clients.npwp is a strong-id key the
-        # intake matcher corroborates against, and a stored fragment poisons it.
-        npwp = extracted.get("npwp", "")
-        npwp_to_save: str | None = None
-        if npwp:
-            npwp_clean = re.sub(r"[^0-9]", "", npwp)
-            npwp = npwp_clean
-            if len(npwp_clean) in (15, 16):
-                npwp_to_save = npwp_clean
-            else:
-                logger.warning(
-                    "NPWP OCR: incomplete read (%d digits) — returned but NOT saved",
-                    len(npwp_clean),
-                )
-
-        # Save to DB only when the read is a complete, valid NPWP
-        if npwp_to_save:
-            async with db_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE clients SET npwp = $1, updated_at = NOW() WHERE id = $2",
-                    npwp_to_save,
-                    request.client_id,
-                )
-                logger.info(f"Saved NPWP for client {request.client_id}")
-
-        await invalidate_cache("zantara:crm_clients_documents:*")
-        return NpwpExtractResponse(
-            success=True,
-            npwp=npwp if npwp else None,
-            address=extracted.get("address"),
-            city=extracted.get("city"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("NPWP extraction failed: %s", e, exc_info=True)
-        return NpwpExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+    """Read the number of a company's NPWP card for the "Add company" form."""
+    read = await _read_company_paper("npwp", request.client_id, request.file, current_user, db_pool)
+    if isinstance(read, str):
+        return NpwpExtractResponse(success=False, message=read)
+    return NpwpExtractResponse(success=True, npwp=re.sub(r"[^0-9]", "", read["npwp_number"]))
 
 
 # ================================================
@@ -795,48 +710,7 @@ class NibExtractResponse(BaseModel):
     success: bool
     nib: str | None = None
     company_name: str | None = None
-    kbli_code: str | None = None
     message: str | None = None
-
-
-_ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_NIB_BLOCK = re.compile(r"[0-9](?:[ \-]?[0-9])*\s*")
-
-
-def _faithful_nib_digits(read: Any) -> str | None:
-    """Digits of an OCR read that IS the document's number, else None.
-
-    Faithful: a positive int, or a text made of an optional label (ASCII
-    letters, spaces, ":" and an abbreviation dot after a letter) followed by a
-    block of ASCII digits with single spaces or hyphens between them. Anything
-    that would need the digits to be derived (float, sign, exponent, decimal
-    point, other-script digits, trailing text) is not faithful.
-    """
-    if isinstance(read, bool):
-        return None
-    if isinstance(read, int):
-        return str(read) if read > 0 else None
-    if not isinstance(read, str):
-        return None
-    first = next((n for n, c in enumerate(read) if "0" <= c <= "9"), None)
-    if first is None:
-        return None
-    if first > 0 and read[first - 1] == ".":
-        return None
-    label = read[:first].strip()
-    if label:
-        if not any(c in _ASCII_LETTERS for c in label):
-            return None
-        for n, c in enumerate(label):
-            if c in _ASCII_LETTERS or c in " :":
-                continue
-            if c == "." and n > 0 and label[n - 1] in _ASCII_LETTERS:
-                continue
-            return None
-    block = _NIB_BLOCK.fullmatch(read, first)
-    if block is None:
-        return None
-    return re.sub(r"[ \-\s]", "", block.group(0))
 
 
 @router.post("/extract-nib", response_model=NibExtractResponse)
@@ -845,123 +719,13 @@ async def extract_nib(
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> NibExtractResponse:
-    """
-    Extract NIB (Nomor Induk Berusaha) data from uploaded NIB document using Gemini Vision.
-
-    Extracts:
-    - NIB number (13 digits)
-    - Company name
-    - KBLI code
-    """
-    import base64
-    import os
-
-    import httpx
-
-    try:
-        # RBAC check: verify caller has access to this client
-        async with db_pool.acquire() as conn:
-            await verify_client_access(
-                request.client_id, current_user, conn, allow_assigned=True, write=True
-            )
-
-        # Validate base64 before decoding
-        raw = request.file.split(",")[-1] if "," in request.file else request.file
-        try:
-            file_data = base64.b64decode(raw, validate=True)
-        except Exception:
-            return NibExtractResponse(success=False, message="Invalid base64 data")
-
-        # OCR Prompt for NIB
-        ocr_prompt = """Extract NIB (Nomor Induk Berusaha) information from this Indonesian business document.
-
-Return ONLY this JSON format:
-{
-  "nib": "13 digit NIB number",
-  "company_name": "Full company name as written",
-  "kbli_code": "5 digit KBLI code",
-  "confidence": 0.95
-}
-
-Rules:
-- NIB is a 13-digit number
-- Company name should be the full legal name
-- KBLI code is usually a 5-digit number representing business classification
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NIB OCR: Ollama HTTP %d", resp.status_code)
-            return NibExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NIB OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NIB OCR: JSON parsing failed")
-            return NibExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
-        # EXACTLY 13 digits; anything else is an incomplete/garbled OCR read: still
-        # RETURNED for the human to see, but NEVER written to the card — clients.nib
-        # is matched against companies and read by the smart search key.
-        nib = extracted.get("nib", "")
-        nib_to_save: str | None = None
-        if nib:
-            # Only a read whose digits are the document's own is shown or saved:
-            # digits derived from a float, a sign, an exponent or a decimal point
-            # would be manufactured, so such a read answers None.
-            digits = _faithful_nib_digits(nib)
-            nib = digits
-            if digits is None:
-                logger.warning("NIB OCR: read not saved (not a plain digit block)")
-            elif len(digits) == 13:
-                nib_to_save = digits
-            else:
-                logger.warning("NIB OCR: read not saved (not thirteen digits)")
-
-        # Save to DB only when the read is a complete, valid NIB
-        if nib_to_save:
-            async with db_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE clients SET nib = $1, updated_at = NOW() WHERE id = $2",
-                    nib_to_save,
-                    request.client_id,
-                )
-                logger.info(f"Saved NIB for client {request.client_id}")
-
-        await invalidate_cache("zantara:crm_clients_documents:*")
-        return NibExtractResponse(
-            success=True,
-            nib=nib if nib else None,
-            company_name=extracted.get("company_name"),
-            kbli_code=extracted.get("kbli_code"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("NIB extraction failed: %s", e, exc_info=True)
-        return NibExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+    """Read the number and the company name of a NIB for the "Add company" form."""
+    read = await _read_company_paper("nib", request.client_id, request.file, current_user, db_pool)
+    if isinstance(read, str):
+        return NibExtractResponse(success=False, message=read)
+    return NibExtractResponse(
+        success=True, nib=read["nib_number"], company_name=read["printed_name"]
+    )
 
 
 # ================================================

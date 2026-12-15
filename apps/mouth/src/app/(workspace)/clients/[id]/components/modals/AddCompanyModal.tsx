@@ -211,8 +211,6 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
       })) as {
         success: boolean;
         npwp?: string;
-        address?: string;
-        city?: string;
         message?: string;
       };
 
@@ -220,11 +218,9 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
         setFormData((prev) => ({
           ...prev,
           npwp_company: response.npwp || prev.npwp_company,
-          registered_address: response.address || prev.registered_address,
-          city: response.city || prev.city,
         }));
         toast.success("NPWP data extracted", {
-          description: "Address and NPWP number auto-filled",
+          description: "NPWP number auto-filled",
         });
         return true;
       } else {
@@ -256,7 +252,6 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
         success: boolean;
         nib?: string;
         company_name?: string;
-        kbli_code?: string;
         message?: string;
       };
 
@@ -265,7 +260,6 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
           ...prev,
           nib: response.nib || prev.nib,
           company_name: response.company_name || prev.company_name,
-          kbli_code: response.kbli_code || prev.kbli_code,
         }));
         toast.success("NIB data extracted", {
           description: "NIB number auto-filled",
