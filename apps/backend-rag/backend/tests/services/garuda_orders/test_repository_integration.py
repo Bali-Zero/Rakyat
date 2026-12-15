@@ -23,6 +23,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -37,6 +38,7 @@ from backend.services.garuda_orders.idempotency import canonical_payload_sha256,
 from backend.services.garuda_orders.models import Applicant
 from backend.services.garuda_orders.ports import ReviewedCheckSnapshot
 from backend.services.garuda_orders.repository import GarudaOrderRepository
+from backend.services.payments.midtrans import MidtransFeeConfig, MidtransPaymentProvider
 from backend.services.payments.port import (
     ChargeConfirmation,
     NormalizedFailureEvent,
@@ -1173,6 +1175,94 @@ async def test_snap_404_inside_the_grace_margin_waits_for_the_next_sweep(pool, r
     assert late_open is False
     # (c) a not-confirmed answer WITHOUT the flag still opens the late case:
     # pinned by test_op_f08_opens_a_late_case_when_reconciliation_finds_a_charge_and_no_webhook_ever_came.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("n", "expired_ago", "expected_state"),
+    [
+        (3, timedelta(minutes=4, seconds=30), "awaiting_payment"),
+        (4, timedelta(minutes=5, seconds=30), "expired"),
+    ],
+)
+async def test_the_grace_after_the_checkout_window_is_five_minutes(
+    pool, repository, n: int, expired_ago: timedelta, expected_state: str
+):
+    order_id = await _snap_404_order(pool, repository, n=n, expired_ago=expired_ago)
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    await reconcile_expired_checkouts(pool, repository, limit=10)
+    state = await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+    assert state == expected_state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("n", "moved_on_to"), [(5, "paid"), (6, "expired")])
+async def test_a_snap_404_writes_nothing_on_an_order_that_already_moved_on(
+    pool, repository, n: int, moved_on_to: str
+):
+    order_id = await _snap_404_order(pool, repository, n=n, expired_ago=timedelta(hours=1))
+    if moved_on_to == "paid":
+        price_idr = await pool.fetchval(
+            "SELECT price_idr FROM garuda_orders WHERE order_id = $1", order_id
+        )
+        await repository.handle_paid_event(
+            NormalizedPaidEvent(
+                provider_event_id="evt-s404-paid",
+                provider_charge_id="charge-s404",
+                provider_session_id=f"sess-{order_id}",
+                amount_idr=price_idr,
+                currency="IDR",
+            ),
+            canonical_payload_sha256=b"\x21" * 32,
+        )
+    else:
+        first = await repository.expire_if_unpaid(
+            order_id=order_id, provider_session_id=f"sess-{order_id}"
+        )
+        assert first.expired is True
+    count = "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1"
+    before = await pool.fetchval(count, order_id)
+
+    outcome = await repository.expire_if_unpaid(
+        order_id=order_id, provider_session_id=f"sess-{order_id}"
+    )
+
+    assert (outcome.expired, outcome.late_case_opened) == (False, False)
+    state = await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+    assert state == moved_on_to
+    assert await pool.fetchval(count, order_id) == before
+
+
+@pytest.mark.asyncio
+async def test_a_midtrans_outage_opens_no_late_case_and_the_next_sweep_expires_the_order(
+    pool, repository
+):
+    """The real Midtrans adapter behind the sweep: first a 503, then its answer."""
+    order_id = await _snap_404_order(pool, repository, n=7, expired_ago=timedelta(hours=1))
+    answers = [
+        httpx.Response(503, json={"status_code": "503"}),
+        httpx.Response(200, json={"transaction_status": "expire", "transaction_id": "txn_test"}),
+    ]
+    midtrans = MidtransPaymentProvider(
+        server_key="SB-Mid-server-TESTONLY",
+        fee_config=MidtransFeeConfig(),
+        public_base_url="https://example.com",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(lambda request: answers.pop(0))),
+    )
+    repository._provider.confirm_no_successful_charge = midtrans.confirm_no_successful_charge
+    row = "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1"
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    outage = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert (outage.candidates, outage.expired, outage.late_cases_opened) == (1, 0, 0)
+    assert tuple(await pool.fetchrow(row, order_id)) == ("awaiting_payment", False)
+
+    answered = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert (answered.expired, answered.late_cases_opened) == (1, 0)
+    assert tuple(await pool.fetchrow(row, order_id)) == ("expired", False)
 
 
 @pytest.mark.asyncio
