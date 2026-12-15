@@ -503,7 +503,8 @@ class TestGetNeuralPulseFakeFieldsGone:
         from backend.app.routers.dashboard_summary import get_neural_pulse
 
         mock_conn = AsyncMock()
-        mock_conn.fetchval = AsyncMock(return_value=None)  # last_conv / last_int
+        mock_conn.fetchval = AsyncMock(return_value=None)  # last_conv
+        mock_conn.fetchrow = AsyncMock(return_value=None)  # last_int (interactions fallback)
         mock_pool = _make_pool(mock_conn)
 
         mock_memory_service = AsyncMock()

@@ -7,6 +7,7 @@ cost from the real JSON. KNOWN_NONE_VISAS is empty in the 2026 catalogue
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,9 @@ import pytest
 from backend.services.pricing.pricing_service import PricingService
 from backend.services.visa_check.catalogue import VISA_META, VisaType
 from backend.services.visa_check.pricing_bridge import (
+    _SEARCH_HINTS,
     KNOWN_NONE_VISAS,
+    _best_pricing_candidate,
     _extract_cost,
     _idr_string_to_int,
     estimate_match_cost,
@@ -233,3 +236,122 @@ class TestQuotesPinnedToTheirOwnCatalogueRow:
         e30a, e30a_src = estimate_match_cost(visa_type=VisaType.E30A, pricing=self.pricing)
         assert e30a_src == "E30A Education Visa (1 Year)"
         assert e30a == _catalogue_price("kitas_permits", "E30A Education Visa (1 Year)")
+
+
+#: The cost and source every visa type is quoted at on the untouched catalogue, pinned from
+#: `main` before the unreadable-price change: ranking every row first must not move one of them.
+_PINNED_ESTIMATES: dict[VisaType, tuple[int, str]] = {
+    VisaType.B1: (750000, "B1 Visa on Arrival (VOA)"),
+    VisaType.C1: (2300000, "C1 Tourism"),
+    VisaType.C2: (3600000, "C2 Business"),
+    VisaType.C6: (2000000, "C6 Social Activity"),
+    VisaType.C7: (4500000, "C7A,B,C Music/Art"),
+    VisaType.C7A: (4500000, "C7A,B,C Music/Art"),
+    VisaType.C7B: (4500000, "C7A,B,C Music/Art"),
+    VisaType.C18: (5500000, "C18 Work Trial"),
+    VisaType.C22A: (5800000, "C22A&B Internship (180 Days)"),
+    VisaType.D2: (6500000, "D2 Business (1 Year)"),
+    VisaType.D12: (7500000, "D12 Business Investigation (1 Year)"),
+    VisaType.E23: (34500000, "Working KITAS (Offshore)"),
+    VisaType.E23_FREELANCE: (25800000, "Freelance E23 (Offshore)"),
+    VisaType.E28A: (17000000, "Investor KITAS 2 Years (Offshore)"),
+    VisaType.E30A: (9000000, "E30A Education Visa (1 Year)"),
+    VisaType.E31: (11000000, "Dependent 1 Year (Offshore)"),
+    VisaType.E33: (35000000, "E33 Second Home (5 Years)"),
+    VisaType.E33E: (45000000, "E33E Second Home Senior (5 Years)"),
+    VisaType.E33F: (14000000, "E33F Second Home Senior (1 Year, Offshore)"),
+    VisaType.E33G: (13000000, "E33G Remote Worker (Offshore)"),
+}
+
+
+#: The row of the SAME visa that answers when the pinned one is gone from the catalogue. A type
+#: that is not here has no other row of its own, so it gets no estimate.
+_SIBLING_ROWS: dict[VisaType, set[str]] = {
+    VisaType.B1: {"B1 Visa on Arrival Extension"},
+    VisaType.C1: {"C1 Tourism Extension"},
+    VisaType.C22A: {"C22A&B Internship (60 Days)"},
+    VisaType.D2: {"D2 Business (2 Years)"},
+    VisaType.D12: {"D12 Business Investigation (2 Years)"},
+    VisaType.E23: {"Working KITAS (Altus/Onshore)"},
+    VisaType.E23_FREELANCE: {"Freelance E23 (Altus/Onshore)"},
+    VisaType.E28A: {"Investor KITAS 2 Years (Altus/Onshore)"},
+    VisaType.E30A: {"E30A Education Visa (2 Years)"},
+    VisaType.E31: {"Spouse 1 Year (Offshore)"},
+    VisaType.E33E: {"E33E Second Home Senior (Extend)"},
+    VisaType.E33F: {"E33F Second Home Senior (1 Year, Altus/Onshore)"},
+    VisaType.E33G: {"E33G Remote Worker (Altus/Onshore)"},
+}
+
+
+def _pricing_with_unreadable_row(source: str, raw_price: str) -> PricingService:
+    """A PricingService on a copy of the real catalogue whose row `source` has `raw_price`."""
+    pricing = PricingService()
+    prices = copy.deepcopy(pricing.prices)
+    category, _entry = _catalogue_row(source)
+    prices["services"][category][source]["price"] = raw_price
+    pricing.prices = prices
+    return pricing
+
+
+class TestUntouchedCatalogueIsQuotedAsBefore:
+    @pytest.mark.parametrize("visa_type", list(VisaType), ids=[vt.value for vt in VisaType])
+    def test_estimate_is_the_pinned_one(self, visa_type: VisaType):
+        assert set(_PINNED_ESTIMATES) == set(VisaType)
+        got = estimate_match_cost(visa_type=visa_type, pricing=PricingService())
+        assert got == _PINNED_ESTIMATES[visa_type]
+
+
+class TestARowWithoutReadablePriceIsNotReplacedByAnotherVisasRow:
+    """An unreadable price on the visa's own row gives no estimate, never another visa's price."""
+
+    @pytest.mark.parametrize(
+        "raw_price", ["Depend (Contact for quote)", "2.000.000,50 IDR"], ids=["text", "decimals"]
+    )
+    @pytest.mark.parametrize("visa_type", list(VisaType), ids=[vt.value for vt in VisaType])
+    def test_own_row_unreadable_gives_none(self, visa_type: VisaType, raw_price: str):
+        pricing = _pricing_with_unreadable_row(_EXPECTED_SOURCES[visa_type], raw_price)
+        assert estimate_match_cost(visa_type=visa_type, pricing=pricing) == (None, None)
+
+    @pytest.mark.parametrize("visa_type", list(VisaType), ids=[vt.value for vt in VisaType])
+    def test_own_row_gone_never_gives_another_visas_row(self, visa_type: VisaType):
+        pricing = PricingService()
+        prices = copy.deepcopy(pricing.prices)
+        own = _EXPECTED_SOURCES[visa_type]
+        category, _entry = _catalogue_row(own)
+        del prices["services"][category][own]
+        pricing.prices = prices
+        _cost, source = estimate_match_cost(visa_type=visa_type, pricing=pricing)
+        assert source is None or source in _SIBLING_ROWS.get(visa_type, set()), source
+
+    def test_log_names_the_own_row_without_a_readable_price(self, caplog: pytest.LogCaptureFixture):
+        pricing = _pricing_with_unreadable_row("C6 Social Activity", "Depend (Contact for quote)")
+        with caplog.at_level("WARNING", logger="backend.services.visa_check.pricing_bridge"):
+            estimate_match_cost(visa_type=VisaType.C6, pricing=pricing)
+        assert "no readable price" in caplog.text
+        assert "C6 Social Activity" in caplog.text
+
+    def test_a_description_match_is_not_the_visas_own_row(self):
+        # "C7A&B Music/Art" shares words with the row "C7A,B,C Music/Art" and is in no label.
+        services = PricingService().search_service("C7A&B Music/Art")["results"]
+        assert services
+        assert _best_pricing_candidate(services, "C7A&B Music/Art") is None
+
+    @pytest.mark.parametrize("visa_type", [VisaType.C7, VisaType.C7A, VisaType.C7B])
+    def test_both_names_of_the_c7_row_find_it(self, visa_type: VisaType):
+        # The sheet says "C7A,B,C", the price store and the older sheet say "C7A&B".
+        pricing = PricingService()
+        prices = copy.deepcopy(pricing.prices)
+        category, _entry = _catalogue_row("C7A,B,C Music/Art")
+        prices["services"][category]["C7A&B Music/Art"] = prices["services"][category].pop(
+            "C7A,B,C Music/Art"
+        )
+        pricing.prices = prices
+        got = estimate_match_cost(visa_type=visa_type, pricing=pricing)
+        assert got == (_PINNED_ESTIMATES[visa_type][0], "C7A&B Music/Art")
+
+    def test_the_second_hint_answers_when_the_first_finds_no_own_row(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setitem(_SEARCH_HINTS, VisaType.C7, ("C7A&B Music/Art", "C7"))
+        got = estimate_match_cost(visa_type=VisaType.C7, pricing=PricingService())
+        assert got == _PINNED_ESTIMATES[VisaType.C7]

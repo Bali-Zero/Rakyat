@@ -20,6 +20,7 @@ from backend.app.dependencies import get_current_user, get_database_pool, requir
 from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
 from backend.app.routers.crm_interactions import get_interactions_stats, list_interactions
 from backend.app.routers.crm_practices import get_practices_stats, list_practices
+from backend.app.utils.client_pools import WHATSAPP_SUMMARY_PLACEHOLDER
 from backend.app.utils.crm_utils import AvatarUrl, can_view_all_practices, is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import get_cache_service
@@ -671,12 +672,17 @@ async def get_neural_pulse(
                     # A WhatsApp session id embeds a phone number: never echo it.
                     last_activity = "Last chat recorded"
                 else:
-                    # Fallback to interactions table
-                    last_int = await conn.fetchval(
-                        "SELECT summary FROM interactions ORDER BY created_at DESC LIMIT 1",
+                    # Fallback to interactions table. No user on this route: the
+                    # caller is always outside the Q15/Q35 rule, so a WhatsApp
+                    # summary is replaced by the neutral text.
+                    last_int = await conn.fetchrow(
+                        "SELECT interaction_type, summary FROM interactions ORDER BY created_at DESC LIMIT 1",
                     )
                     if last_int:
-                        last_activity = f"Last CRM: {last_int[:30]}..."
+                        if last_int["interaction_type"] == "whatsapp_message":
+                            last_activity = f"Last CRM: {WHATSAPP_SUMMARY_PLACEHOLDER}..."
+                        elif last_int["summary"]:
+                            last_activity = f"Last CRM: {last_int['summary'][:30]}..."
 
         except Exception as e:
             logger.warning("Failed to get last activity for pulse: %s", e)

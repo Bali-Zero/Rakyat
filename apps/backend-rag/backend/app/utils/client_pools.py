@@ -111,6 +111,12 @@ def can_write_client(
     return bool(owners & caller_pool_peers(current_user))
 
 
+#: Neutral replacement (Q35) for the summary/content of a ``whatsapp_message`` row when
+#: the caller is outside the Q15 rule: the caller keeps the row and its metadata, not
+#: the message text.
+WHATSAPP_SUMMARY_PLACEHOLDER = "WhatsApp message"
+
+
 def redact_interaction_details(
     interactions: Iterable[Mapping[str, Any]],
     current_user: dict[str, Any],
@@ -121,7 +127,10 @@ def redact_interaction_details(
 
     Everyone who can open the client keeps the interaction metadata. The three detail
     fields stay only for the client's owner (``can_write_client``) or the row's author /
-    a pool peer of the author (``team_member in caller_pool_peers``).
+    a pool peer of the author (``team_member in caller_pool_peers``). For a
+    ``whatsapp_message`` row the same scope also replaces ``summary`` and ``content``
+    (when present) with ``WHATSAPP_SUMMARY_PLACEHOLDER``: the stored summary IS the
+    message text, so leaving it would leak the row one key away from full_content.
     """
     can_read_full_client = can_write_client(current_user, assigned_to, created_by)
     peers = caller_pool_peers(current_user)
@@ -132,8 +141,38 @@ def redact_interaction_details(
             item["full_content"] = None
             item["extracted_entities"] = None
             item["action_items"] = None
+            if item.get("interaction_type") == "whatsapp_message":
+                if "summary" in item:
+                    item["summary"] = WHATSAPP_SUMMARY_PLACEHOLDER
+                if "content" in item:
+                    item["content"] = WHATSAPP_SUMMARY_PLACEHOLDER
         redacted.append(item)
     return redacted
+
+
+def neutral_last_summary(
+    current_user: dict[str, Any],
+    assigned_to: str | None,
+    created_by: str | None,
+    interaction_type: str | None,
+    team_member: str | None,
+    summary: str | None,
+) -> str | None:
+    """Q35 scope for a caller-facing ``summary`` of one interaction row.
+
+    Same predicate as ``redact_interaction_details``: the client's owner
+    (``can_write_client``) or the row's author / a pool peer of the author keeps the
+    text. Anyone else gets ``WHATSAPP_SUMMARY_PLACEHOLDER`` for a ``whatsapp_message``
+    row; every other type (and rows without ``interaction_type``) keeps the summary
+    unchanged. Pure function, no I/O.
+    """
+    if interaction_type != "whatsapp_message":
+        return summary
+    if can_write_client(current_user, assigned_to, created_by):
+        return summary
+    if (team_member or "").strip().lower() in caller_pool_peers(current_user):
+        return summary
+    return WHATSAPP_SUMMARY_PLACEHOLDER
 
 
 def caller_in_client_pool(current_user: dict[str, Any] | None) -> bool:
