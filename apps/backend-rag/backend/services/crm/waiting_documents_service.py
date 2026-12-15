@@ -168,9 +168,14 @@ class WaitingDocumentsService:
 
         subject = f"[TEAM] 📋 Documents Needed — {client_name} ({practice_type})"
 
+        client_line = (
+            "The client was NOT notified because the practice is hidden from the client portal."
+            if hidden_from_client(practice_data)
+            else "A request email has already been sent to the client automatically."
+        )
         body_html = team_email_html(
             title=f"📋 Documents Needed — {html.escape(client_name)}",
-            intro="This practice has moved to the <b>Document Collection</b> phase and needs your attention. A request email has already been sent to the client automatically.",
+            intro=f"This practice has moved to the <b>Document Collection</b> phase and needs your attention. {client_line}",
             meta_rows=[
                 ("Client", html.escape(client_name)),
                 ("Service", html.escape(practice_type)),

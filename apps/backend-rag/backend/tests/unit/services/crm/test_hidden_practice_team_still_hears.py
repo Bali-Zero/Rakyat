@@ -19,6 +19,7 @@ from backend.services.crm.practice_status_listener import (
     HIDDEN_MILESTONE_TEAM_EMAIL_TYPE,
     PracticeStatusListener,
 )
+from backend.services.crm.waiting_documents_service import WaitingDocumentsService
 from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
 
 CLIENT = "client@example.invalid"
@@ -211,3 +212,14 @@ def test_final_delivery_queues_the_team_run_whatever_the_flag(flag, queued):
     practice = {"id": 7, "client_id": 1, "name": "KITAS", "client_visible": flag}
     practice_delivery.queue_completed(MagicMock(), practice, TEAM, tasks)
     assert [task.func.__name__ for task in tasks.tasks] == queued
+
+
+@pytest.mark.parametrize("flag", [False, True, None])
+async def test_the_documents_mail_to_the_team_says_whether_the_client_was_told(flag):
+    svc = WaitingDocumentsService(MagicMock())
+    svc._send_with_brevo_fallback = AsyncMock()
+    await svc._send_team_leader_notification(TEAM, "Synthetic Person", _practice(flag))
+    body = svc._send_with_brevo_fallback.await_args.args[2]
+    told = "A request email has already been sent to the client automatically."
+    not_told = "The client was NOT notified because the practice is hidden from the client portal."
+    assert (told in body, not_told in body) == (flag is not False, flag is False)
