@@ -3,7 +3,7 @@ Admin Auto-Practice Creation Router
 
 POST /api/admin/practice/auto-create
 
-Triggers auto-creation of visa renewal practices for visas expiring in ~60 days.
+Triggers auto-creation of KITAS extension practices for visas expiring in 0 to 60 days.
 Access: Requires X-API-Key (== NUZANTARA_API_KEY) or X-Debug-Key (== ADMIN_API_KEY).
 """
 
@@ -11,6 +11,7 @@ import hmac
 import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_database_pool
@@ -39,6 +40,9 @@ async def trigger_auto_practice_creation(
     _: bool = Depends(verify_api_key),
     db_pool=Depends(get_database_pool),
 ):
-    """Trigger auto-creation of renewal practices for expiring visas."""
+    """Trigger auto-creation of KITAS extension practices for visas expiring in 0 to 60 days."""
     logger.info("admin_auto_practice_creation_triggered")
-    return await run_auto_practice_creator(db_pool)
+    stats = await run_auto_practice_creator(db_pool)
+    if stats["errors"] > 0:
+        return JSONResponse(status_code=500, content=stats)
+    return stats
