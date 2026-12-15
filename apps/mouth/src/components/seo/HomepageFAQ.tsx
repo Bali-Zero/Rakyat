@@ -27,7 +27,7 @@ export function HomepageServicesSchema() {
       "@type": "Service",
       name: "PT PMA Company Registration",
       description:
-        "Full foreign company setup in Indonesia including NIB, business licenses, and bank account. 4-8 weeks processing.",
+        "Company setup: 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS).",
       provider: { "@type": "Organization", name: "Bali Zero" },
       areaServed: { "@type": "Country", name: "Indonesia" },
       offers: {
