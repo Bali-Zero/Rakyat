@@ -68,10 +68,12 @@ def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
         base = git("merge-base", "HEAD", head).stdout.strip()
         if not base:
             raise Refused(pr, "bad-head")
-        diff = git("diff", "--no-renames", "--name-only", "-z", f"{base}..{head}")
-        paths = [p for p in diff.stdout.split("\0") if p]
-        # A diff that could not be read, or is empty, proves nothing about the paths.
-        if diff.returncode or not paths or not all(allowed(p, listed) for p in paths):
+        diff = git("diff", "--no-renames", "--raw", "-z", f"{base}..{head}")
+        fields = diff.stdout.split("\0")[:-1]
+        modes, paths = {f.split()[1] for f in fields[::2]}, fields[1::2]
+        # A diff that could not be read, or is empty, proves nothing; a link, a submodule or an executable
+        # file (any new mode but a plain file or a deletion) is not editorial content.
+        if diff.returncode or not paths or modes - {"100644", "000000"} or not all(allowed(p, listed) for p in paths):
             raise Refused(pr, "path")
         if git(*IDENT, "merge", "--no-ff", "-q", "-m", f"verdict: PR {pr}", head).returncode:
             git("merge", "--abort")

@@ -635,9 +635,21 @@ GOOD_JOBS = (
 )
 
 
-def verdict_rc(tmp_path, jobs, needs="success success success success"):
+TEST_STEPS = {
+    "frontend-tests": "Run tests (no coverage gate)",
+    "e2e-tests": "Run E2E tests",
+    "visa-oracle-fullstack-smoke": "Run the disposable-DB fullstack smoke",
+    "repo-scanners": "Run the repo-wide scanner tests",
+}
+
+
+def verdict_rc(tmp_path, jobs, needs="success success success success", step_done=None):
     path = tmp_path / "jobs.jsonl"
-    path.write_text("".join(json.dumps({"name": n, "conclusion": c}) + "\n" for n, c in jobs))
+    rows = [
+        {"name": n, "conclusion": c, "steps": [{"name": s, "conclusion": (step_done or {}).get(n, "success")} for s in TEST_STEPS.values() if s]}
+        for n, c in jobs
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     env = {"PATH": os.environ["PATH"], "JOBS_FILE": str(path), "NEEDS_RESULTS": needs}
     return subprocess.run([sys.executable, "-I", "-"], input=result_script(), env=env, text=True, capture_output=True).returncode
 
@@ -659,6 +671,38 @@ def test_the_last_job_is_green_only_for_every_judge_and_the_exact_skips(tmp_path
         assert verdict_rc(tmp_path, gone) == (1 if judge else 0), name
     assert verdict_rc(tmp_path, GOOD_JOBS + [("verdict / Surprise", "success")]) == 1
     assert verdict_rc(tmp_path, GOOD_JOBS + [("verdict / Frontend Tests (Next.js) (mouth, false, 5)", "success")]) == 1
+
+
+def test_a_green_judge_whose_test_step_did_not_run_is_red(tmp_path):
+    for name, done in GOOD_JOBS:
+        if name.startswith("verdict / ") and done == "success":
+            for ran in ("skipped", "cancelled", "failure", None):
+                assert verdict_rc(tmp_path, GOOD_JOBS, step_done={name: ran}) == 1, (name, ran)
+    jobs = workflow("tests.yml")
+    assert set(TEST_STEPS) == READER_JOBS
+    for job, name in TEST_STEPS.items():
+        assert sum(s.get("name") == name for s in jobs[job]["steps"]) == 1 and f'"{name}"' in result_script()
+
+
+def test_the_secrets_scan_of_a_verdict_reads_files_with_unusual_names(tmp_path):
+    git(tmp_path, "init", "-q")
+    base = commit(tmp_path, {"a.txt": "x\n", ".secrets.baseline": "{}\n", "gone.txt": "x\n"})
+    names = ["apps/mouth/public/static/news/caff\u00e8 \"uno\".txt", "apps/mouth/public/static/news/two words.txt"]
+    commit(tmp_path, {**{n: "x\n" for n in names}, "gone.txt": None})
+    (tmp_path / "bin").mkdir()
+    fake = tmp_path / "bin/detect-secrets"
+    fake.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$SEEN"\n')
+    fake.chmod(0o755)
+    (tmp_path / "bin/python3").write_text("#!/bin/bash\nexit 0\n")
+    (tmp_path / "bin/python3").chmod(0o755)
+    run = step(verdict_workflow()["jobs"]["secrets-scan"], "Scan the files the PRs changed")["run"]
+    seen = tmp_path / "seen"
+    env = {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "GITHUB_SHA": base, "SEEN": str(seen)}
+    subprocess.run(["bash", "-c", run], cwd=tmp_path, env=env, check=True)
+    assert sorted(seen.read_text().splitlines()) == sorted(["scan", "--baseline", ".secrets.baseline", *names])
+    seen.unlink()
+    subprocess.run(["bash", "-c", run], cwd=tmp_path, env={**env, "GITHUB_SHA": "HEAD"}, check=True)
+    assert not seen.exists()
 
 
 # ---- scripts/ci/compose_editorial.py on synthetic repositories ----
@@ -742,6 +786,23 @@ def test_compose_a_rename_is_judged_by_its_old_path_too(prs):
     git(prs.work, "push", "-q", "origin", "HEAD:refs/pull/3/head")
     git(prs.work, "checkout", "-q", "main")
     assert refusal(f"3:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=3 reason=path"
+
+
+@pytest.mark.parametrize("kind", ["link", "executable"])
+def test_compose_a_link_or_an_executable_file_is_refused(prs, kind):
+    git(prs.work, "checkout", "-q", "-b", kind, "main")
+    path = prs.work / ARTICLE.replace("guide", kind)
+    if kind == "link":
+        path.symlink_to("/etc/hosts")
+    else:
+        path.write_text("x\n")
+        path.chmod(0o755)
+    git(prs.work, "add", "-A")
+    git(prs.work, "-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-qm", kind)
+    sha = git(prs.work, "rev-parse", "HEAD")
+    git(prs.work, "push", "-q", "origin", "HEAD:refs/pull/5/head")
+    git(prs.work, "checkout", "-q", "main")
+    assert refusal(f"5:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=5 reason=path"
 
 
 def test_compose_a_diff_that_fails_or_is_empty_is_refused(prs, monkeypatch):
