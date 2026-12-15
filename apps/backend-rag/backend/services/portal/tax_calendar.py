@@ -208,6 +208,7 @@ def _rows_for_company(
         rows = [r for r in claims if r["company_id"] == cid and r["duty_key"] == key_name]
         decided = decisions.get((cid, key_name), [])
         claim_facts, decision_facts = _facts(rows, decided)
+        duty_rows: list[dict[str, Any]] = []
         try:
             window = duty_window(
                 unit=duty["unit"],
@@ -232,7 +233,7 @@ def _rows_for_company(
                         pairs.append(([rule_id], key))
             for rule_ids, key in pairs:
                 for d in dates_for_period(rule_ids, inputs, key, today):
-                    out.append(
+                    duty_rows.append(
                         date_row(
                             company_id=cid,
                             company_name=company["company_name"],
@@ -251,6 +252,7 @@ def _rows_for_company(
                 id_fact(cid),
             )
             continue
+        out.extend(duty_rows)
     return out
 
 
