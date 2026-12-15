@@ -1080,71 +1080,49 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 
 # KITAS → KITAP Conversion (Permanent Residence)
 
-## Who is eligible (Permenkumham 11/2024 Pasal 173)
-- Workers (E23)
-- Religious figures (rohaniwan)
-- Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising
-- Family reunification (E31 series, all variants)
-- Repatriation / ex-WNI (E32 series)
-- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)
-- Standard Retirees (E33F)
+## Activities that can convert
+A KITAS (ITAS) converts to a KITAP (ITAP) only for these activities: worker, religious figure (rohaniwan), foreign investment (PMA), family reunification (penyatuan keluarga), repatriation (repatriasi), second home (rumah kedua).
+Second home includes special skills (keahlian khusus), world figure (tokoh dunia) and age 55 or older.
+Any other KITAS activity is not in this list; confirm with the immigration office.
 
-## Not in the Pasal 173 list, or not confirmed
-- E29 Research — the official page says nothing about KITAP; confirm before advising
-- E30A/E30B Students — education is not named in the reviewed conversion activity list; that is not an express prohibition, confirm before advising
-- E33G Remote Worker — no direct conversion: remote worker is not in the Pasal 173 list. The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category
-- E35 Working Holiday — the official page says nothing about KITAP; confirm before advising
+## Time and filing
+Worker, religious figure, investor and second home need 3 years in a row in Indonesia since the first KITAS, not broken by an EPO or deportation.
+Family reunification and repatriation do not need the 3 years: the request can be made as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
+A worker married to an Indonesian for more than 2 years does not need the 3 years either (Pasal 179(4)).
+The request can be filed until the KITAS ends.
+How early it can be filed: ask the immigration office.
 
-## Standard requirement
-3 consecutive years on the same KITAS. Application submitted max 30 days before KITAS expiry (Pasal 174(2)).
+## Conditions by activity
+Worker: only the highest position in a company, or chief of a foreign representative office.
+Religious figure: letter from the government body for religious affairs.
+Investor: shares of at least Rp 15 billion.
+Second home: commit to deposit at least US$130,000 in a state bank in own name, or to buy an apartment worth at least US$1,000,000.
+Special skills or world figure: invitation or statement from the central government.
+Age 55 or older: income or allowance of at least US$3,000 a month.
+Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents.
+A family member cannot ask for a KITAP to join a spouse, parent, child or sibling who holds only a family reunification permit (Permenkumham 11/2024 Pasal 120(6)).
+Other family cases and repatriation have their own proofs on the page.
+A KITAS with a commitment (investment or Jaminan Keimigrasian) cannot convert before the commitment is met.
 
-## Special exceptions
-- **E31A spouse of WNI**: 3 years KITAS PLUS marriage must be ≥2 years officially registered (Pasal 179(3))
-- **Ex-WNI direct KITAP without KITAS**: only if citizenship was lost WHILE physically in Indonesia (Pasal 120(2)+(4))
+## Documents
+Valid passport, with no minimum validity and no proof of living funds.
+Signed Pernyataan Integrasi, except a child under 18 who is not married. No language test is named.
+The current KITAS, guarantor papers and KTP or KK if there is a guarantor, and updated proof for the purpose of stay.
 
-## Document checklist (Pasal 176)
-- Valid KITAS (current, not expired)
-- Passport — NO 6-month minimum residual required (exception for alih status)
-- Pernyataan Integrasi (integration declaration, mandatory)
-- Sponsor declaration (Jaminan Keimigrasian) if applicable
-- Marriage certificate for E31A spouse cases
-- NO biaya hidup (living funds) proof required (exception)
+## Fees (PP 45/2024) and time
+KITAP 5 years: Rp 7,000,000.
+KITAP 10 years: Rp 12,000,000.
+KITAP unlimited: Rp 15,000,000.
+The page gives no processing time. Permenkumham 22/2023 Pasal 182: 3 working days at the office, then 5 working days at the Director General; confirm.
 
-## SKK / SKLD / SKTT at Bali
-These police/anagraphic documents (Surat Keterangan Kepolisian, Surat Lapor Diri, Surat Keterangan Tempat Tinggal) are NOT listed in Permen 11/2024 or Permen 29/2021 as central-law requirements. Where requested at Bali Kanim, they are LOCAL PRACTICE ("surat pengantar") and not derived from national immigration regulation.
+## KITAP validity and cancellation
+A KITAP is given for 5 years and can be extended for an unlimited period.
+An unlimited KITAP must be reported every 5 years, free of charge.
+The Director General can cancel a KITAP, for example for a crime against the state, breach of the Pernyataan Integrasi, or false data.
+Divorce from a WNI spouse also allows cancellation, unless the marriage is 10 years old or more.
+A KITAP ends if the holder leaves Indonesia for over 1 year or does not intend to return.
 
-## Processing timeline (~14 working days)
-1. Kanim receives: 3 working days
-2. Kanwil regional review: 3 working days
-3. Dirjen Imigrasi approval: 5 working days
-4. Kanim issues e-KITAP: 3 working days
-
-## PNBP fees (PP 45/2024)
-- KITAP 5 years: Rp 7,000,000
-- KITAP 10 years: Rp 12,000,000
-- KITAP unlimited (tidak terbatas): Rp 15,000,000
-
-## Language and integration test
-- Bahasa Indonesia at B1 level + Pancasila/UUD 1945 knowledge REQUIRED
-- NB-2 has no documented age-based exemption (e.g., no special rule for age 60+/65+)
-
-## KITAP duration and maintenance
-- First KITAP: 5 years validity
-- Subsequent renewals: unlimited (tidak terbatas)
-- Lapor Diri obligation: every 5 years (FREE, Permen 29/2021 Pasal 144(1))
-
-## KITAP revocation (Pasal 141)
-- Crime against state or security
-- Violation of Pernyataan Integrasi
-- Hiring illegal foreign workers
-- False data in application
-- Divorce from WNI spouse — UNLESS marriage is already ≥10 years old (then KITAP protected)
-- Absence from Indonesia >12 months continuously (automatic expiry)
-
-## Path to citizenship
-After 5 consecutive years on KITAP (or 10 years total legal residence including KITAS). Requirements:
-- Bahasa Indonesia + Pancasila + UUD 1945 knowledge test
-- Must renounce original citizenship (Indonesia does NOT allow dual citizenship for adults)
+Source: official immigration page https://www.imigrasi.go.id/id/saat-berada-di-indonesia, read on 2026-12-16; Permenkumham 22/2023 and 11/2024.
 """,
     },
     {

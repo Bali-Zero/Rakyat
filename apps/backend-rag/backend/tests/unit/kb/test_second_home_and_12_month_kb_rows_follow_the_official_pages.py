@@ -481,28 +481,59 @@ def test_the_kitap_concept_note_no_longer_states_what_no_source_states():
         "Who is NOT eligible",
         "does not qualify",
         "not a permanent residence category",
+        "3 consecutive years on the same KITAS",
+        "3 years KITAS PLUS",
+        "B1 level",
+        "14 working days",
+        "NOT eligible for KITAP",
     ):
         assert old not in text
+
+
+def test_the_concept_note_needs_no_three_years_of_kitas_from_a_spouse_or_a_family_member():
+    # official ITAP page (imigrasi.go.id "Saat Berada di Indonesia"): penyatuan keluarga and
+    # repatriasi "tanpa syarat ITAS 3 tahun"; the 2-year condition is on the marriage (Pasal 179(2) to (4)).
+    text = _concept()
+    assert "Family reunification and repatriation do not need the 3 years" in text
+    assert "Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents." in text
+    # Permenkumham 11/2024 Pasal 120(6): not to join a holder of a family reunification permit.
+    assert "who holds only a family reunification permit (Permenkumham 11/2024 Pasal 120(6))" in text
+    for line in text.splitlines():
+        if "3 years" in line and "not need" not in line:  # the two exemption lines say "not need"
+            low = line.lower()
+            assert "spouse" not in low and "family" not in low and "marri" not in low, line
+
+
+def test_the_concept_note_ties_the_three_years_to_work_religion_investment_and_second_home():
+    # official ITAP page: "Pekerja, Rohaniwan, Penanaman Modal Asing (PMA), dan rumah kedua: ...
+    # 3 (tiga) tahun berturut-turut sejak ITAS pertama"; Permenkumham 22/2023 Pasal 179(1).
     assert (
-        "Retirees age 55+" in text
-    )  # E33F.json owner_rulings (55), Permenkumham 11/2024 Pasal 173 f(4)
-    assert "## Not in the Pasal 173 list, or not confirmed" in text
-    assert (
-        "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising"
-        in text
+        "Worker, religious figure, investor and second home need 3 years in a row in Indonesia "
+        "since the first KITAS" in _concept()
     )
-    assert (
-        "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising"
-        in text
-    )
-    assert (
-        "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
-        "that is not an express prohibition, confirm before advising"
-    ) in text
-    assert (
-        "- E33G Remote Worker \u2014 no direct conversion: remote worker is not in the Pasal 173 list."
-        in text
-    )
+
+
+def test_the_concept_note_names_no_language_test_and_no_fourteen_working_days():
+    # the official page requires the signed Pernyataan Integrasi and names no language test;
+    # it gives no processing time (Permenkumham 22/2023 Pasal 182 gives 3 + 5 working days).
+    text = _concept()
+    assert "No language test is named." in text
+    assert "B1" not in text and "Pancasila" not in text
+    assert "14 working days" not in text and "~14" not in text
+    assert "The page gives no processing time." in text
+
+
+def test_the_concept_note_states_the_senior_income_the_investment_floor_and_the_three_fees():
+    # official ITAP page: lanjut usia 55+ "US$3.000 per bulan", PMA "Rp15.000.000.000"; PP 45/2024.
+    text = _concept()
+    assert "Age 55 or older: income or allowance of at least US$3,000 a month." in text
+    assert "Investor: shares of at least Rp 15 billion." in text
+    for fee in (
+        "KITAP 5 years: Rp 7,000,000.",
+        "KITAP 10 years: Rp 12,000,000.",
+        "KITAP unlimited: Rp 15,000,000.",
+    ):
+        assert fee in text
 
 
 def _e33f_sheet_text() -> str:
@@ -575,12 +606,16 @@ def test_the_generic_kitap_line_cites_the_amendment_and_does_not_promise_a_kitap
     assert "automatic" not in block and "KITAP is" not in block
 
 
-def test_the_concept_note_keeps_the_amendment_and_the_category_rule_on_the_e33g_line():
-    # Same sources as the generic line above (E33G.json itap_verbatim, E30/ITAP.json notes[0]).
-    line = next(x for x in _concept().splitlines() if x.startswith("- E33G Remote Worker"))
-    assert "remote worker is not in the Pasal 173 list." in line
-    assert "The stay permit can be changed to another stay permit;" in line
-    assert line.endswith("a KITAP then follows the rules of that category")
+def test_the_concept_note_names_no_per_code_denial_and_defers_every_other_activity_to_the_office():
+    # Same sources as the generic line above (E33G.json itap_verbatim, E30/ITAP.json notes[0]): no
+    # per-code conversion eligibility is inferred; the note lists the Pasal 173 activities and sends
+    # every other activity to the immigration office instead of naming codes.
+    text = _concept()
+    for code in ("E23", "E28", "E29", "E30", "E31", "E32", "E33", "E35"):
+        assert code not in text
+    assert (
+        "Any other KITAS activity is not in this list; confirm with the immigration office." in text
+    )
 
 
 def test_e33f_extension_text_is_the_sheets_extension_rule_without_an_invented_count():
