@@ -17,12 +17,12 @@ image:
   alt: "Pelaporan SPT di Indonesia"
 seo:
   title: "Lapor SPT Tahunan Indonesia 2026 | Panduan Ekspatriat"
-  description: "Cara melaporkan SPT Tahunan sebagai ekspatriat di Indonesia. Panduan lengkap pengisian SPT, formulir, tenggat waktu, dan pelaporan DJP Online."
+  description: "Cara melaporkan SPT Tahunan sebagai ekspatriat di Indonesia. Panduan lengkap pengisian SPT, formulir, tenggat waktu, dan pelaporan melalui Coretax."
   keywords:
     - SPT indonesia
     - lapor pajak ekspatriat
     - pelaporan tahunan indonesia
-    - DJP online
+    - Coretax
 readingTime: 12
 difficulty: "intermediate"
 aiGenerated: true
@@ -36,24 +36,24 @@ relatedArticles:
   - "pph-21-expat-guide"
 tableOfContents: true
 seoTitle: "Lapor SPT Tahunan Indonesia 2026 | Panduan Ekspatriat"
-seoDescription: "Cara melaporkan SPT Tahunan sebagai ekspatriat di Indonesia. Panduan lengkap pengisian SPT, formulir, tenggat waktu, dan pelaporan DJP Online."
+seoDescription: "Cara melaporkan SPT Tahunan sebagai ekspatriat di Indonesia. Panduan lengkap pengisian SPT, formulir, tenggat waktu, dan pelaporan melalui Coretax."
 aiOptimization:
   primaryQuestion: "Bagaimana cara lapor SPT Tahunan di Indonesia sebagai orang asing?"
-  answerSnippet: "Laporkan SPT Tahunan Anda melalui DJP Online paling lambat 31 Maret setiap tahun. Anda membutuhkan NPWP, aktivasi e-FIN, bukti potong pajak (1721-A1), dan rekening koran. Orang pribadi menggunakan satu formulir SPT Tahunan (induk dan lampiran). Keterlambatan lapor dikenakan denda Rp 100.000 untuk individu."
+  answerSnippet: "Laporkan SPT Tahunan Anda melalui Coretax DJP paling lambat 31 Maret setiap tahun. Anda membutuhkan NPWP, akun Coretax yang sudah aktif beserta kode otorisasi atau sertifikat elektronik, bukti potong pajak (1721-A1), dan rekening koran. Orang pribadi menggunakan satu formulir SPT Tahunan (induk dan lampiran). Keterlambatan lapor dikenakan denda Rp 100.000 untuk individu."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "WebApplication"
-      name: "DJP Online"
-      sameAs: "https://djponline.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Kapan tenggat waktu lapor SPT Tahunan di Indonesia?"
     answer: "Tenggat waktu SPT Tahunan untuk individu adalah 31 Maret setiap tahun. SPT Badan jatuh tempo pada 30 April. Keterlambatan lapor dikenakan denda Rp 100.000 untuk individu dan Rp 1.000.000 untuk perusahaan."
   - question: "Dokumen apa saja yang dibutuhkan ekspatriat untuk lapor SPT?"
-    answer: "Anda membutuhkan nomor NPWP, e-FIN, formulir 1721-A1 dari pemberi kerja, rekening koran, dan dokumentasi penghasilan tambahan lainnya. Ekspatriat yang bekerja bebas juga membutuhkan catatan pembukuan."
+    answer: "Anda membutuhkan nomor NPWP, akun Coretax yang sudah aktif, formulir 1721-A1 dari pemberi kerja, rekening koran, dan dokumentasi penghasilan tambahan lainnya. Ekspatriat yang bekerja bebas juga membutuhkan catatan pembukuan."
   - question: "Bisakah saya lapor SPT Indonesia secara online?"
-    answer: "Ya, laporkan melalui DJP Online (djponline.pajak.go.id) menggunakan NPWP dan e-FIN Anda. SPT Tahunan orang pribadi berupa satu formulir (induk dan lampiran). Anda juga bisa melapor di kantor pajak KPP setempat."
+    answer: "Ya. Mulai Tahun Pajak 2025, SPT Tahunan dilaporkan melalui Coretax DJP (coretaxdjp.pajak.go.id), dan aksesnya tidak memerlukan e-FIN. SPT Tahunan orang pribadi berupa satu formulir (induk dan lampiran). Anda juga bisa melapor di kantor pajak KPP setempat."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -63,7 +63,7 @@ tags:
   - tax return
   - annual filing
   - expat tax
-  - DJP Online
+  - Coretax
   - e-Filing
   - NPWP
   - tax deadline Indonesia
@@ -80,7 +80,6 @@ source_sha256: "fe6cda4fd9674d2f69e75b35d66c4c9626a886cd0204c406f802d0068e383261
 import {
   JourneyMap,
   Checklist,
-  ComparisonTable,
   InfoCard,
   AskZantara,
 } from "@/components/insights/interactive";
@@ -141,21 +140,21 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
       ],
     },
     {
-      id: "efin",
-      title: "Get EFIN (if new)",
-      description: "Electronic Filing ID - one time only",
-      duration: "Same day",
+      id: "coretax",
+      title: "Activate your Coretax account",
+      description: "Account plus authorization code or electronic certificate",
+      duration: "Before you file",
       status: "required",
       tips: [
-        "Apply at KPP or online",
-        "Needed for DJP Online access",
-        "Only need to do once",
+        "Activate online on the Coretax portal",
+        "Your email and mobile number must be valid in the DJP database",
+        "No e-FIN is needed",
       ],
     },
     {
       id: "login",
-      title: "Access DJP Online",
-      description: "Login to djponline.pajak.go.id",
+      title: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       duration: "5 min",
       status: "required",
       tips: [
@@ -171,7 +170,7 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
       duration: "30-60 min",
       status: "required",
       tips: [
-        "Use e-Form or e-Filing",
+        "Choose PPh Orang Pribadi, then SPT Tahunan",
         "Input all Bukti Potong data",
         "Report foreign income if applicable",
       ],
@@ -203,7 +202,7 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
     {
       id: "submit",
       title: "Submit SPT",
-      description: "E-file through DJP Online",
+      description: "File through Coretax (Bayar dan Lapor)",
       duration: "5 min",
       status: "final",
       tips: [
@@ -253,9 +252,9 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
       category: "foreign",
     },
     {
-      id: "efin",
-      label: "EFIN number",
-      description: "For DJP Online access",
+      id: "coretax",
+      label: "Active Coretax account",
+      description: "With authorization code or electronic certificate",
       required: true,
       category: "access",
     },
@@ -281,11 +280,12 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
 ## Kesalahan Umum
 
 <InfoCard variant="error" title="Avoid These Mistakes">
-  1. **Melewati batas waktu** - Laporkan paling lambat 31 Maret 2. **Lampiran tidak lengkap** - Lengkapi lampiran yang diharuskan oleh jawaban Anda pada induk
-  3. **Lupa melaporkan penghasilan luar negeri** - Wajib pajak dalam negeri harus melaporkan
-  penghasilan dari seluruh dunia 4. **Tidak mengklaim kredit pajak luar negeri** - Hindari pajak berganda
-  5. **Melapor tanpa EFIN** - Dapatkan terlebih dahulu 6. **Tidak menyimpan dokumen**
-  - Simpan BPE dan dokumen pendukung
+  1. **Melewati batas waktu** - Laporkan paling lambat 31 Maret
+  2. **Lampiran tidak lengkap** - Lengkapi lampiran yang diharuskan oleh jawaban Anda pada induk
+  3. **Lupa melaporkan penghasilan luar negeri** - Wajib pajak dalam negeri harus melaporkan penghasilan dari seluruh dunia
+  4. **Tidak mengklaim kredit pajak luar negeri** - Hindari pajak berganda
+  5. **Akun Coretax belum aktif** - Aktifkan sebelum melapor
+  6. **Tidak menyimpan dokumen** - Simpan BPE dan dokumen pendukung
 </InfoCard>
 
 <InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
@@ -299,7 +299,7 @@ Pendaftaran NPWP, pelaporan bulanan, dan SPT Tahunan merupakan bagian dari layan
 ## Pertanyaan Umum
 
 <AskZantara
-  context="SPT filing, tax return Indonesia, annual tax, DJP Online, expat filing"
+  context="SPT filing, tax return Indonesia, annual tax, Coretax, expat filing"
   placeholder="Ask about SPT filing..."
   suggestedQuestions={[
     "What if I file late?",

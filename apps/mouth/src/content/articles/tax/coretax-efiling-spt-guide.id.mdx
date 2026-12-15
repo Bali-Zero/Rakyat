@@ -42,7 +42,7 @@ seoTitle: "Panduan SPT e-Filing CoreTax 2026: Lapor Pajak Anda | Bali Zero"
 seoDescription: "Cara lapor SPT Tahunan melalui CoreTax DJP Online. Panduan langkah demi langkah untuk penyampaian SPT Tahunan orang pribadi dan Formulir 1771 (badan)."
 aiOptimization:
   primaryQuestion: "Bagaimana cara lapor SPT menggunakan sistem e-filing CoreTax di Indonesia?"
-  answerSnippet: "Login ke CoreTax DJP Online di coretaxdjp.pajak.go.id, pilih SPT Tahunan, pilih PPh Orang Pribadi (satu formulir untuk semua orang pribadi) atau SPT badan (1771), isi detail penghasilan dan pengurangan, lampirkan dokumen yang diperlukan, gunakan e-signature, dan kirim sebelum tenggat waktu 31 Maret (pribadi) atau 30 April (badan)."
+  answerSnippet: "Login ke CoreTax DJP Online di coretaxdjp.pajak.go.id, buat konsep SPT, pilih PPh Orang Pribadi (satu formulir untuk semua orang pribadi) atau PPh Badan (1771), lalu SPT Tahunan, isi detail penghasilan dan pengurangan, lampirkan dokumen yang diperlukan, gunakan e-signature, dan kirim sebelum tenggat waktu 31 Maret (pribadi) atau 30 April (badan)."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -80,7 +80,7 @@ import { KeyTakeaway } from "@/components/blog/interactive";
 # Panduan e-Filing CoreTax 2026: Cara Melaporkan SPT Tahunan Online di Indonesia
 
 <KeyTakeaway>
-  **Ringkasan:** Laporkan SPT Tahunan melalui CoreTax (coretax.pajak.go.id) sebelum 31 Maret
+  **Ringkasan:** Laporkan SPT Tahunan melalui CoreTax (coretaxdjp.pajak.go.id) sebelum 31 Maret
   (orang pribadi) atau 30 April (badan). Login dengan NPWP16 + kata sandi. Orang
   pribadi memakai satu formulir SPT Tahunan (induk dan lampiran) untuk semua jenis
   penghasilan, badan memakai 1771. Masalah umum: login NPWP15 —
@@ -117,7 +117,7 @@ Untuk Wajib Pajak orang pribadi, DJP menyediakan satu formulir SPT Tahunan PPh u
 
 SPT terdiri dari induk dan lampiran:
 
-- Lampiran 1 Bagian A (harta pada akhir tahun pajak) dan Lampiran 1 Bagian C (daftar anggota keluarga yang menjadi tanggungan) wajib diisi oleh semua Wajib Pajak orang pribadi; jika tidak ada tanggungan, Bagian C diisi dengan tanda hubung (-)
+- Lampiran 1 Bagian A (harta pada akhir tahun pajak) dan Lampiran 1 Bagian C (daftar anggota keluarga yang menjadi tanggungan) wajib diisi oleh semua Wajib Pajak orang pribadi; pada formulir kertas, jika tidak ada tanggungan, Bagian C diisi dengan tanda hubung (-)
 - Lampiran lainnya wajib diisi dan disampaikan hanya jika jawaban Anda atas pertanyaan pada induk mengharuskannya
 
 Pada langkah-langkah Coretax dari DJP tidak ada pilihan di antara beberapa nomor formulir: Anda membuka menu SPT, memilih PPh Orang Pribadi, lalu SPT Tahunan.
@@ -232,11 +232,11 @@ DJP mengelompokkan tutorial Coretax menurut jenis penghasilan: karyawan, pekerja
 
 SPT badan melibatkan kompleksitas dan dokumentasi yang jauh lebih besar:
 
-**Langkah 1: Akses e-Filing Badan**
+**Langkah 1: Buat Konsep SPT Badan**
 
-- Login menggunakan kredensial NPWP perusahaan
-- Buka Lapor > e-Filing > SPT Tahunan Badan
-- Pilih Formulir 1771 dan tahun pajak 2025
+- Login dengan akun orang pribadi yang ditunjuk menyiapkan SPT, lalu pilih NPWP badan pada daftar pilihan
+- Buka **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
+- Pilih **PPh Badan**, lalu periode SPT Tahunan dan tahun pajak 2025
 
 **Langkah 2: Verifikasi Profil Perusahaan**
 Konfirmasi data terdaftar:
@@ -347,8 +347,8 @@ Jika Anda belum memiliki sertifikat digital:
 
 **Langkah 1: Ajukan Tanda Tangan Sementara**
 
-- Setelah menyelesaikan SPT, klik "Kirim SPT"
-- Pilih "e-Signature Sementara"
+- Setelah SPT lengkap, klik **Bayar dan Lapor**
+- Pilih penyedia penandatangan
 - Sistem mengirim kode verifikasi ke email dan telepon Anda yang terdaftar
 
 **Langkah 2: Verifikasi**
@@ -387,7 +387,7 @@ Untuk pelapor rutin, dapatkan sertifikat dari penyedia yang disetujui DJP:
 **Menggunakan Sertifikat Digital:**
 
 - Instal sertifikat di komputer Anda
-- Saat siap menyampaikan SPT, klik "Kirim dengan Sertifikat Digital"
+- Saat SPT siap dilaporkan, klik **Bayar dan Lapor**
 - Pilih sertifikat Anda dari daftar
 - Masukkan PIN sertifikat
 - Konfirmasi penerapan tanda tangan
@@ -513,7 +513,7 @@ CoreTax bekerja paling baik dengan:
 Nonaktifkan ekstensi browser yang dapat mengganggu fungsi formulir.
 
 **Pelaporan melalui Ponsel:**
-Walaupun CoreTax responsif untuk seluler, SPT dengan banyak lampiran, seperti SPT Tahunan orang pribadi, dan formulir 1771 lebih baik diselesaikan melalui desktop/laptop agar pengelolaan dan peninjauan dokumen lebih mudah.
+Walaupun CoreTax responsif untuk seluler, SPT Tahunan, baik orang pribadi maupun badan (Formulir 1771), lebih baik diselesaikan melalui desktop/laptop agar pengelolaan dan peninjauan dokumen lebih mudah.
 
 ## Setelah Melapor: Apa yang Diharapkan
 

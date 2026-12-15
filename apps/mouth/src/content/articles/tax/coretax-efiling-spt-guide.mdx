@@ -42,7 +42,7 @@ seoTitle: "CoreTax e-Filing SPT Guide 2026 | Indonesia Tax Return Online"
 seoDescription: "File your SPT Tahunan on CoreTax before March 31. Step-by-step for the individual SPT Tahunan and Form 1771 (companies). Common errors and fixes included. Talk to us on WhatsApp →"
 aiOptimization:
   primaryQuestion: "How do I file my SPT tax return using CoreTax e-filing system in Indonesia?"
-  answerSnippet: "Log in to CoreTax DJP Online at coretaxdjp.pajak.go.id, select SPT Tahunan, choose PPh Orang Pribadi (one form for every individual) or the corporate return (1771), fill income and deduction details, attach required documents, apply e-signature, and submit before March 31 (personal) or April 30 (corporate) deadline."
+  answerSnippet: "Log in to CoreTax DJP Online at coretaxdjp.pajak.go.id, create a draft SPT, choose PPh Orang Pribadi (one form for every individual) or PPh Badan for a company (1771), then SPT Tahunan, fill income and deduction details, attach required documents, apply e-signature, and submit before March 31 (personal) or April 30 (corporate) deadline."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -54,7 +54,7 @@ faq:
   - question: "What is the deadline for filing SPT Tahunan in Indonesia?"
     answer: "Personal tax returns (SPT Tahunan Pribadi) must be filed by March 31 following the tax year. Corporate tax returns (SPT Tahunan Badan) have an extended deadline of April 30. Late filing incurs penalties of IDR 100,000 for individuals and IDR 1,000,000 for corporations."
   - question: "Which SPT Tahunan form do I use as an individual in CoreTax?"
-    answer: "For individuals there is one SPT Tahunan form for tax year 2025 and later, made of a main form (induk) and attachments (lampiran); the DJP says it conforms to PER-11/PJ/2025. In CoreTax you create a draft SPT, choose PPh Orang Pribadi and then SPT Tahunan, and after you click Posting the system fills in some data automatically. Attachment 1 Part A (assets) and Part C (dependents) are mandatory for every individual; the other attachments depend on your answers in the main form."
+    answer: "For individuals there is one SPT Tahunan form for tax year 2025 and later, made of a main form (induk) and attachments (lampiran); the DJP says it conforms to PER-11/PJ/2025. In CoreTax you create a draft SPT, choose PPh Orang Pribadi and then SPT Tahunan, and after you click Posting the system fills in some data automatically. Attachment 1 Part A (Lampiran 1 Bagian A, assets) and Part C (Bagian C, dependents) are mandatory for every individual; the other attachments depend on your answers in the main form."
   - question: "Can I file SPT if I don't have an e-Signature certificate?"
     answer: "Yes, CoreTax offers temporary e-Signature for first-time filers. You receive a code via registered email or phone. For regular filing, obtain a permanent digital certificate from DJP-approved providers like Peruri, Privy, or Mekari Sign for seamless future submissions."
 contentStructure:
@@ -80,7 +80,7 @@ import { KeyTakeaway } from "@/components/blog/interactive";
 # CoreTax e-Filing Guide 2026: How to File SPT Tahunan Online in Indonesia
 
 <KeyTakeaway>
-  **TL;DR:** File SPT Tahunan on CoreTax (coretax.pajak.go.id) before March 31
+  **TL;DR:** File SPT Tahunan on CoreTax (coretaxdjp.pajak.go.id) before March 31
   (individuals) or April 30 (corporates). Login with NPWP16 + password.
   Individuals use one SPT Tahunan form (main form plus attachments) for every
   type of income; companies use 1771. Common issue: NPWP15 login —
@@ -117,7 +117,7 @@ For individual taxpayers the DJP publishes one SPT Tahunan PPh form for tax year
 
 The return has a main form (induk) and attachments (lampiran):
 
-- Lampiran 1 Bagian A (assets at the end of the tax year) and Lampiran 1 Bagian C (list of family members who are dependents) are mandatory for every individual taxpayer; with no dependents, Bagian C is filled with a hyphen (-)
+- Lampiran 1 Bagian A (assets at the end of the tax year) and Lampiran 1 Bagian C (list of family members who are dependents) are mandatory for every individual taxpayer; on the paper form, with no dependents, Bagian C is filled with a hyphen (-)
 - The other attachments are required only if your answers to the questions in the main form call for them
 
 The DJP's Coretax steps contain no choice between form numbers: you open the SPT menu, choose PPh Orang Pribadi and then SPT Tahunan.
@@ -232,11 +232,11 @@ The DJP groups its Coretax tutorials by type of income: employees (karyawan), fr
 
 Corporate tax returns involve substantially more complexity and documentation:
 
-**Step 1: Access Corporate e-Filing**
+**Step 1: Create the Corporate Draft**
 
-- Login using company NPWP credentials
-- Navigate to Lapor > e-Filing > SPT Tahunan Badan
-- Select Form 1771 and tax year 2025
+- Log in with the account of the person in charge of the return, then select the company's NPWP from the dropdown
+- Go to **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
+- Choose **PPh Badan**, then the annual SPT period and tax year 2025
 
 **Step 2: Company Profile Verification**
 Confirm registered data:
@@ -347,8 +347,8 @@ If you don't have a digital certificate:
 
 **Step 1: Request Temporary Signature**
 
-- After completing SPT, click "Kirim SPT"
-- Select "e-Signature Sementara"
+- After completing the return, click **Bayar dan Lapor**
+- Choose the signing provider
 - System sends verification code to your registered email and phone
 
 **Step 2: Verification**
@@ -387,7 +387,7 @@ For regular filers, obtain certificate from DJP-authorized providers:
 **Using Digital Certificate:**
 
 - Install certificate on your computer
-- When ready to submit SPT, click "Kirim dengan Sertifikat Digital"
+- When the return is ready, click **Bayar dan Lapor**
 - Select your certificate from the list
 - Enter certificate PIN
 - Confirm signature application
@@ -513,7 +513,7 @@ CoreTax works best with:
 Disable browser extensions that may interfere with form functionality.
 
 **Mobile Filing:**
-While CoreTax is mobile-responsive, returns with many attachments, such as the individual SPT Tahunan, and Form 1771 are better completed on desktop/laptop for easier document handling and review.
+While CoreTax is mobile-responsive, annual returns, for individuals and for companies (Form 1771), are better completed on desktop/laptop for easier document handling and review.
 
 ## After Filing: What to Expect
 

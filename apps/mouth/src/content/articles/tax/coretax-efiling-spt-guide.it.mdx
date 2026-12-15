@@ -42,7 +42,7 @@ seoTitle: "Guida SPT e-Filing CoreTax 2026: Presenta la Tua Dichiarazione | Bali
 seoDescription: "Come presentare l'SPT Tahunan tramite CoreTax DJP Online. Guida passo-passo per l'invio della SPT Tahunan delle persone fisiche e del modulo 1771 (aziendali)."
 aiOptimization:
   primaryQuestion: "Come presento la mia dichiarazione dei redditi SPT utilizzando il sistema di e-filing CoreTax in Indonesia?"
-  answerSnippet: "Accedi a CoreTax DJP Online su coretaxdjp.pajak.go.id, seleziona SPT Tahunan, scegli PPh Orang Pribadi (un unico modulo per tutte le persone fisiche) oppure la dichiarazione societaria (1771), compila i dettagli su redditi e deduzioni, allega i documenti richiesti, applica la firma elettronica e invia entro la scadenza del 31 marzo (privati) o del 30 aprile (aziende)."
+  answerSnippet: "Accedi a CoreTax DJP Online su coretaxdjp.pajak.go.id, crea una bozza di SPT, scegli PPh Orang Pribadi (un unico modulo per tutte le persone fisiche) oppure PPh Badan per le società (1771), poi SPT Tahunan, compila i dettagli su redditi e deduzioni, allega i documenti richiesti, applica la firma elettronica e invia entro la scadenza del 31 marzo (privati) o del 30 aprile (aziende)."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -80,7 +80,7 @@ import { KeyTakeaway } from "@/components/blog/interactive";
 # Guida a CoreTax e-Filing 2026: Come presentare SPT Tahunan online in Indonesia
 
 <KeyTakeaway>
-  **TL;DR:** Presenta SPT Tahunan su CoreTax (coretax.pajak.go.id) entro il 31 marzo
+  **TL;DR:** Presenta SPT Tahunan su CoreTax (coretaxdjp.pajak.go.id) entro il 31 marzo
   (persone fisiche) o il 30 aprile (società). Accedi con NPWP16 + password. Le
   persone fisiche usano un unico modulo SPT Tahunan (induk e allegati) per ogni tipo
   di reddito, le società il 1771. Problema comune: accesso con
@@ -117,7 +117,7 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
 
 La dichiarazione si compone di un modulo principale (induk) e di allegati (lampiran):
 
-- Lampiran 1 Bagian A (beni a fine anno d'imposta) e Lampiran 1 Bagian C (elenco dei familiari a carico) sono obbligatori per ogni persona fisica; se non ci sono familiari a carico, la Bagian C si compila con un trattino (-)
+- Lampiran 1 Bagian A (beni a fine anno d'imposta) e Lampiran 1 Bagian C (elenco dei familiari a carico) sono obbligatori per ogni persona fisica; sul modulo cartaceo, se non ci sono familiari a carico, la Bagian C si compila con un trattino (-)
 - Gli altri allegati vanno compilati e presentati solo se le tue risposte alle domande del modulo principale lo richiedono
 
 Nei passaggi Coretax indicati dalla DJP non c'è alcuna scelta tra diversi numeri di modulo: apri il menu SPT, scegli PPh Orang Pribadi e poi SPT Tahunan.
@@ -232,11 +232,11 @@ La DJP raggruppa i tutorial Coretax per tipo di reddito: dipendenti (karyawan), 
 
 Le dichiarazioni fiscali societarie comportano una complessità e una documentazione sostanzialmente maggiori:
 
-**Passaggio 1: accedi all'e-Filing societario**
+**Passaggio 1: crea la bozza della SPT societaria**
 
-- Accedi utilizzando le credenziali NPWP dell'azienda
-- Vai a Lapor > e-Filing > SPT Tahunan Badan
-- Seleziona il Modulo 1771 e l'anno fiscale 2025
+- Accedi con l'account della persona incaricata della dichiarazione, poi seleziona l'NPWP della società dal menu a tendina
+- Apri **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
+- Scegli **PPh Badan**, poi il periodo della SPT annuale e l'anno d'imposta 2025
 
 **Passaggio 2: verifica del profilo aziendale**
 Conferma i dati registrati:
@@ -347,8 +347,8 @@ Se non disponi di un certificato digitale:
 
 **Passaggio 1: richiedi la firma temporanea**
 
-- Dopo aver completato la SPT, clicca su "Kirim SPT"
-- Seleziona "e-Signature Sementara"
+- Dopo aver completato la SPT, fai clic su **Bayar dan Lapor**
+- Scegli il fornitore della firma
 - Il sistema invia un codice di verifica alla tua e-mail e al telefono registrati
 
 **Passaggio 2: verifica**
@@ -387,7 +387,7 @@ Per chi presenta regolarmente, ottieni un certificato dai fornitori autorizzati 
 **Utilizzo del certificato digitale:**
 
 - Installa il certificato sul computer
-- Quando sei pronto a presentare la SPT, clicca su "Kirim dengan Sertifikat Digital"
+- Quando la SPT è pronta, fai clic su **Bayar dan Lapor**
 - Seleziona il certificato dall'elenco
 - Inserisci il PIN del certificato
 - Conferma l'applicazione della firma
@@ -513,7 +513,7 @@ CoreTax funziona al meglio con:
 Disabilita le estensioni del browser che potrebbero interferire con la funzionalità dei moduli.
 
 **Presentazione da mobile:**
-Sebbene CoreTax sia responsive per dispositivi mobili, le dichiarazioni con molti allegati, come la SPT Tahunan delle persone fisiche, e il modulo 1771 sono più facilmente completabili da desktop/laptop per una gestione e revisione più agevole dei documenti.
+Sebbene CoreTax sia responsive per dispositivi mobili, le dichiarazioni annuali, delle persone fisiche e delle società (modulo 1771), si completano più facilmente da desktop/laptop per una gestione e revisione più agevole dei documenti.
 
 ## Dopo la presentazione: cosa aspettarsi
 

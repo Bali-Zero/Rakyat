@@ -17,12 +17,12 @@ image:
   alt: "Presentazione della dichiarazione dei redditi in Indonesia"
 seo:
   title: "Dichiarazione SPT Indonesia 2026 | Guida per Espatriati"
-  description: "Come presentare l'SPT Tahunan come espatriato in Indonesia. Guida completa alla dichiarazione annuale, moduli, scadenze e invio tramite DJP Online."
+  description: "Come presentare l'SPT Tahunan come espatriato in Indonesia. Guida completa alla dichiarazione annuale, moduli, scadenze e invio tramite Coretax."
   keywords:
     - SPT indonesia
     - dichiarazione redditi espatriati
     - dichiarazione annuale indonesia
-    - DJP online
+    - Coretax
 readingTime: 12
 difficulty: "intermediate"
 aiGenerated: true
@@ -36,24 +36,24 @@ relatedArticles:
   - "pph-21-expat-guide"
 tableOfContents: true
 seoTitle: "Dichiarazione SPT Indonesia 2026 | Guida per Espatriati"
-seoDescription: "Come presentare l'SPT Tahunan come espatriato in Indonesia. Guida completa alla dichiarazione annuale, moduli, scadenze e invio tramite DJP Online."
+seoDescription: "Come presentare l'SPT Tahunan come espatriato in Indonesia. Guida completa alla dichiarazione annuale, moduli, scadenze e invio tramite Coretax."
 aiOptimization:
   primaryQuestion: "Come presento la mia dichiarazione dei redditi annuale (SPT) in Indonesia come straniero?"
-  answerSnippet: "Presenta la tua SPT Tahunan tramite DJP Online entro il 31 marzo di ogni anno. Hai bisogno del tuo NPWP, dell'attivazione e-FIN, dei moduli di ritenuta d'acconto (1721-A1) e degli estratti conto bancari. Le persone fisiche usano un unico modulo SPT Tahunan (modulo principale e allegati). La presentazione tardiva comporta una sanzione di 100.000 IDR per le persone fisiche."
+  answerSnippet: "Presenta la tua SPT Tahunan tramite Coretax DJP entro il 31 marzo di ogni anno. Ti servono il tuo NPWP, un account Coretax attivato con codice di autorizzazione o certificato elettronico, i moduli di ritenuta d'acconto (1721-A1) e gli estratti conto bancari. Le persone fisiche usano un unico modulo SPT Tahunan (modulo principale e allegati). La presentazione tardiva comporta una sanzione di 100.000 IDR per le persone fisiche."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "WebApplication"
-      name: "DJP Online"
-      sameAs: "https://djponline.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Qual è la scadenza per la presentazione dell'SPT Tahunan in Indonesia?"
     answer: "La scadenza per la dichiarazione dei redditi annuale (SPT Tahunan) per le persone fisiche è il 31 marzo di ogni anno. L'SPT per le società scade il 30 aprile. La presentazione tardiva comporta una sanzione di 100.000 IDR per le persone fisiche e di 1.000.000 IDR per le società."
   - question: "Quali documenti servono a un espatriato per presentare l'SPT?"
-    answer: "Ti servono il numero NPWP, l'e-FIN (ID per l'invio elettronico), il modulo 1721-A1 del tuo datore di lavoro che mostra le tasse trattenute, gli estratti conto bancari e qualsiasi documentazione aggiuntiva sul reddito. Gli espatriati lavoratori autonomi hanno bisogno anche delle scritture contabili."
+    answer: "Ti servono il numero NPWP, un account Coretax attivato, il modulo 1721-A1 del tuo datore di lavoro che mostra le tasse trattenute, gli estratti conto bancari e qualsiasi documentazione aggiuntiva sul reddito. Gli espatriati lavoratori autonomi hanno bisogno anche delle scritture contabili."
   - question: "Posso presentare la mia dichiarazione dei redditi indonesiana online?"
-    answer: "Sì, presentala tramite DJP Online (djponline.pajak.go.id) utilizzando il tuo NPWP e l'e-FIN. La SPT Tahunan delle persone fisiche è un unico modulo (modulo principale e allegati). Puoi anche presentarla presso il tuo ufficio fiscale KPP locale."
+    answer: "Sì. Dall'anno d'imposta 2025 la dichiarazione annuale si presenta tramite Coretax DJP (coretaxdjp.pajak.go.id) e l'accesso non richiede l'e-FIN. La SPT Tahunan delle persone fisiche è un unico modulo (modulo principale e allegati). Puoi anche presentarla presso il tuo ufficio fiscale KPP locale."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -63,7 +63,7 @@ tags:
   - tax return
   - annual filing
   - expat tax
-  - DJP Online
+  - Coretax
   - e-Filing
   - NPWP
   - tax deadline Indonesia
@@ -80,7 +80,6 @@ source_sha256: "fe6cda4fd9674d2f69e75b35d66c4c9626a886cd0204c406f802d0068e383261
 import {
   JourneyMap,
   Checklist,
-  ComparisonTable,
   InfoCard,
   AskZantara,
 } from "@/components/insights/interactive";
@@ -141,21 +140,21 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
       ],
     },
     {
-      id: "efin",
-      title: "Get EFIN (if new)",
-      description: "Electronic Filing ID - one time only",
-      duration: "Same day",
+      id: "coretax",
+      title: "Activate your Coretax account",
+      description: "Account plus authorization code or electronic certificate",
+      duration: "Before you file",
       status: "required",
       tips: [
-        "Apply at KPP or online",
-        "Needed for DJP Online access",
-        "Only need to do once",
+        "Activate online on the Coretax portal",
+        "Your email and mobile number must be valid in the DJP database",
+        "No e-FIN is needed",
       ],
     },
     {
       id: "login",
-      title: "Access DJP Online",
-      description: "Login to djponline.pajak.go.id",
+      title: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       duration: "5 min",
       status: "required",
       tips: [
@@ -171,7 +170,7 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
       duration: "30-60 min",
       status: "required",
       tips: [
-        "Use e-Form or e-Filing",
+        "Choose PPh Orang Pribadi, then SPT Tahunan",
         "Input all Bukti Potong data",
         "Report foreign income if applicable",
       ],
@@ -203,7 +202,7 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
     {
       id: "submit",
       title: "Submit SPT",
-      description: "E-file through DJP Online",
+      description: "File through Coretax (Bayar dan Lapor)",
       duration: "5 min",
       status: "final",
       tips: [
@@ -253,9 +252,9 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
       category: "foreign",
     },
     {
-      id: "efin",
-      label: "EFIN number",
-      description: "For DJP Online access",
+      id: "coretax",
+      label: "Active Coretax account",
+      description: "With authorization code or electronic certificate",
       required: true,
       category: "access",
     },
@@ -281,11 +280,12 @@ Per le persone fisiche la DJP pubblica un solo modulo di SPT Tahunan PPh per l'a
 ## Errori comuni
 
 <InfoCard variant="error" title="Avoid These Mistakes">
-  1. **Mancare la scadenza** - Presenta entro il 31 marzo 2. **Allegati incompleti** - Compila gli allegati richiesti dalle tue risposte nel modulo principale
-  3. **Dimenticare i redditi esteri** - I residenti devono dichiarare
-  i redditi mondiali 4. **Non richiedere i crediti d'imposta esteri** - Evita la doppia
-  imposizione 5. **Presentare senza EFIN** - Ottienilo prima 6. **Non conservare la documentazione**
-  - Conserva BPE e i documenti giustificativi
+  1. **Mancare la scadenza** - Presenta entro il 31 marzo
+  2. **Allegati incompleti** - Compila gli allegati richiesti dalle tue risposte nel modulo principale
+  3. **Dimenticare i redditi esteri** - I residenti devono dichiarare i redditi mondiali
+  4. **Non richiedere i crediti d'imposta esteri** - Evita la doppia imposizione
+  5. **Account Coretax non attivato** - Attivalo prima di presentare
+  6. **Non conservare la documentazione** - Conserva BPE e i documenti giustificativi
 </InfoCard>
 
 <InfoCard variant="tip" title="Need your Indonesian tax filing handled?">
@@ -299,7 +299,7 @@ La registrazione NPWP, le dichiarazioni mensili e la SPT annuale fanno parte dei
 ## Domande frequenti
 
 <AskZantara
-  context="SPT filing, tax return Indonesia, annual tax, DJP Online, expat filing"
+  context="SPT filing, tax return Indonesia, annual tax, Coretax, expat filing"
   placeholder="Ask about SPT filing..."
   suggestedQuestions={[
     "What if I file late?",
