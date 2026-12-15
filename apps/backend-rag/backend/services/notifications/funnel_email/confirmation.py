@@ -3,7 +3,10 @@
 A subscribe holds the reminders back; one neutral e-mail carries a signed link
 and the reminders are released only when that link is used. The token is a
 short-lived JWT of the same family as the visa funnel token, signed with the
-app secret: it names the subscription and a digest of the address, and expires.
+app secret. It confirms an ADDRESS for an app, not one subscription: it carries
+a digest of the address and the app, and expires after 7 days (the e-mail limit
+window). A valid POST releases every held, still-future row of that address and
+app, whatever its result hash.
 """
 
 from __future__ import annotations

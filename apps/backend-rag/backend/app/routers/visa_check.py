@@ -126,6 +126,8 @@ class ClockEmailOptInRequest(BaseModel):
 
 class ClockEmailOptInResponse(BaseModel):
     ok: bool = True
+    # Reminder rows THIS request newly holds for confirmation. Rows already confirmed,
+    # unsubscribed or past are not counted, so every nothing_to_confirm case answers 0.
     scheduled_count: int
     # "confirmation_sent", "confirmation_already_sent" or "nothing_to_confirm".
     confirmation: str = "nothing_to_confirm"
@@ -405,7 +407,7 @@ async def subscribe_clock_email(
 
     return ClockEmailOptInResponse(
         ok=True,
-        scheduled_count=len(scheduled),
+        scheduled_count=getattr(scheduled, "held_count", len(scheduled)),
         confirmation=getattr(scheduled, "confirmation", "nothing_to_confirm"),
     )
 

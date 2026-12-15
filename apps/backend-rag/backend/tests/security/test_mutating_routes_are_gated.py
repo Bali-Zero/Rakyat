@@ -591,9 +591,10 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "POST",
         "/api/funnel_email/confirm/{token}",
         "Visa Clock double opt-in — the signed, address-bound, expiring (7 days) "
-        "token in the path IS the credential; the handler verifies signature, type, "
-        "subscription and address digest, and a tampered, expired or foreign token "
-        "gets one generic page and changes nothing. The GET sibling only shows a button.",
+        "token in the path IS the credential; the handler verifies signature, type "
+        "and app, and releases every held future row of the token's address digest "
+        "and app. A tampered, expired or foreign token gets one generic page and "
+        "changes nothing. The GET sibling only shows a button.",
     ),
     IntentionalPublicMutation(
         "POST",

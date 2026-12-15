@@ -54,6 +54,9 @@ class ClockSubscribed(list):  # type: ignore[type-arg]
     """
 
     confirmation: str = NOTHING_TO_CONFIRM
+    # Reminder rows held by this request (awaiting the click). Rows a dedup returned
+    # already released, and rows not stored (opted out, past), do not count.
+    held_count: int = 0
 
 
 async def subscribe_visa_clock(
@@ -112,6 +115,7 @@ async def subscribe_visa_clock(
             out.append(sub)
 
     result = ClockSubscribed(out)
+    result.held_count = sum(1 for s in out if PENDING_KEY in (s.payload or {}))
     anchor = next((s for s in out if PENDING_KEY in (s.payload or {})), None)
     if anchor is not None:
         result.confirmation = await _send_confirmation_once(repo, anchor, now=now)

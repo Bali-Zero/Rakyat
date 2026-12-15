@@ -472,3 +472,40 @@ def test_nothing_to_confirm_is_one_answer_for_confirmed_opted_out_and_past(env):
     )
     assert past == [] and past.confirmation == scheduler.NOTHING_TO_CONFIRM
     assert len(env.mails) == 2  # none of the three sent anything
+
+
+def test_every_nothing_to_confirm_case_answers_the_identical_whole_response(env, monkeypatch):
+    from backend.app.routers import visa_check as router_mod
+
+    async def _load(self, h):
+        return SimpleNamespace(hash=h, visa_type=router_mod.VisaType.C1, entry_date=date.today())
+
+    monkeypatch.setattr(router_mod.VisaCheckRepository, "load_clock", _load)
+
+    def ask(email, h, entry=None):
+        payload = router_mod.ClockEmailOptInRequest.model_construct(
+            email=email, app="visa_clock", result_hash=h, payload={}
+        )
+        return asyncio.run(router_mod.subscribe_clock_email(payload, db_pool=None))
+
+    fresh = ask(ADDR, "h1")  # the normal path: the 4 future checkpoints of a 60-day C1, held
+    assert fresh.scheduled_count == 4 and fresh.confirmation == "confirmation_sent"
+    asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env)))
+    confirmed = ask(ADDR, "h1")  # same hash, already confirmed
+    for r in env.rows:
+        if r["email"] == ADDR:
+            r["unsub"] = True
+    opted_out = ask(ADDR, "h1")  # opted-out address
+
+    async def _past(self, h):
+        return SimpleNamespace(
+            hash=h,
+            visa_type=router_mod.VisaType.C1,
+            entry_date=date.today() - timedelta(days=400),
+        )
+
+    monkeypatch.setattr(router_mod.VisaCheckRepository, "load_clock", _past)
+    past = ask("late@example.test", "h9")  # every date already past
+    bodies = [x.model_dump() for x in (confirmed, opted_out, past)]
+    assert bodies[0] == bodies[1] == bodies[2]
+    assert bodies[0] == {"ok": True, "scheduled_count": 0, "confirmation": "nothing_to_confirm"}
