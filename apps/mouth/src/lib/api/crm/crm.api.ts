@@ -581,6 +581,7 @@ export class CrmApi {
       payment_status: string;
       assigned_to: string | null;
       notes: string;
+      client_visible: boolean; // true shows the practice in the client portal
       start_date: string | null;
       pph: PphSelection | null; // null clears it; tax team and CRM admins only
     }> &

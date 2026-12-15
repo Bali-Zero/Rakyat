@@ -71,6 +71,7 @@ import { DoneLockNote } from "./DoneLockNote";
 import { currentStepIndex, practiceStepStates } from "./practice-steps";
 import { SelectServiceCard } from "./SelectServiceCard";
 import { InvoiceCompanyCard } from "./InvoiceCompanyCard";
+import { PracticeHiddenNotice } from "./PracticeHiddenNotice";
 import {
   PracticeClientCard,
   PracticeDetailsCard,
@@ -1398,6 +1399,12 @@ function StaffProcessDetail({
         );
       })()}
       </>}</>
+
+      <PracticeHiddenNotice
+        practice={practice}
+        canEdit={canEdit}
+        onShown={applyPracticeUpdate}
+      />
 
       {caseId ? (
         <PracticeGroupStrip
