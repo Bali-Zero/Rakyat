@@ -3,7 +3,8 @@
 A move BACK from 'on_process' into 'sending_invoice' spawns no invoice automation (PDF,
 e-mail) when the practice is already paid (payment_status = 'paid') or an invoices row
 exists for it; the transition still succeeds. From 'waiting_documents' the automation
-always runs: the first invoice, or a corrected one after a step back.
+runs for the first invoice, or for a corrected one after a step back; it stays silent only
+when the practice is both paid and invoiced (Q36, test_paid_invoiced_back_to_documents_pg).
 
 P1 on_process -> sending_invoice, payment_status 'paid', no invoices row: NOT spawned,
    status still moves -> test_paid_practice_is_not_reinvoiced_pg
