@@ -509,3 +509,35 @@ describe("the blacklist guide states the art. 102 rule in every language", () =>
     },
   );
 });
+
+// The official elucidation of art. 102(3), the life ban, names counterfeit money, terrorism and
+// narcotics as examples of the crimes it covers, so a row about a crime carries no ten-year maximum.
+const crimeRow =
+  /^(?:\||- \*\*)\s*[^|:]*(?:drug|narkoba|narkotika|droga|drogue|наркот|violent crimes|kejahatan dengan kekerasan|crimini violenti|crimes violents|насильствен|theft, fraud|pencurian|furto|\bvol,|кража|sexual offenses|pelanggaran seksual|reati sessuali|infractions sexuelles|сексуальные|criminal deportation|deportasi karena pidana|deportazione per motivi penali|expulsion pour motif pénal|депортация по уголовному)/iu;
+const tenYearCap =
+  /(?:max|maks|up to|fino a|jusqu|paling lama|макс|до)[^|]{0,12}\b10\s*(?:years?|yrs|tahun|anni|ans|лет)/iu;
+const cappedCrime = (line: string) =>
+  crimeRow.test(line) && tenYearCap.test(line);
+
+describe("a crime row carries no ten-year maximum: art. 102(3) allows a life ban", () => {
+  it.each([
+    "- **Drug offenses:** Re-entry ban (max 10 years, extendable) (Indonesia has death penalty for drug trafficking)",
+    "- **Pelanggaran narkoba:** Penangkalan (maks. 10 tahun, dapat diperpanjang)",
+    "- **Reati di droga:** divieto di reingresso (massimo 10 anni, prorogabile)",
+    "- **Infractions liées à la drogue :** Interdiction de retour (maximum 10 ans, prorogeable)",
+    "- **Преступления, связанные с наркотиками:** Запрет на повторный въезд (максимум 10 лет, с возможностью продления)",
+    "| Drug-related offenses                       | Set case by case, max 10 yrs (extendable)      |",
+    "| Deportasi karena pidana | Kasus per kasus, maks 10 tahun (dapat diperpanjang) |",
+  ])("rejects: %s", (s) => expect(cappedCrime(s)).toBe(true));
+  it.each([
+    "- **Drug offenses:** Re-entry ban (Indonesia has death penalty for drug trafficking)",
+    "| Drug-related offenses                       | Set case by case      |",
+    "| Overstay 61-90 days (deportation) | Set case by case, max 10 yrs (extendable) |",
+  ])("spares: %s", (s) => expect(cappedCrime(s)).toBe(false));
+
+  it.each(cases)("%s%s caps no crime at ten years", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(cappedCrime)).toEqual([]);
+  });
+});
