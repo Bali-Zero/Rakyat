@@ -34,7 +34,7 @@ SOURCES = {
     "usage": "Client uploads to new portal cases",
     "contacts": "Reviewed WhatsApp cases",
     "completion": "First portal invitations and registrations",
-    "speed": "Server workflow time (75th percentile)",
+    "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",
     "initiative": "Adoption and benefit checks",
@@ -132,6 +132,8 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         detail=EXPLAIN[reading["status"]],
         token=token(who, month, key, reading),
     )
+    if key == "speed" and reading["status"] == "incomplete":
+        visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible
 
 
@@ -334,10 +336,11 @@ async def availability(
     for metric, (table, col, label) in _RELATED.items():
         if metric not in keys:
             continue
+        scope = " AND served_in_production AND execution_time_ms>0" if metric == "speed" else ""
         try:
             async with conn.transaction():
                 if await conn.fetchval(
-                    f"SELECT EXISTS (SELECT FROM {table} WHERE {col}>=$1 AND {col}<$2)",
+                    f"SELECT EXISTS (SELECT FROM {table} WHERE {col}>=$1 AND {col}<$2{scope})",
                     lo,
                     hi,
                     timeout=0.2,

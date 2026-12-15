@@ -38,6 +38,13 @@ def study(code="PROJECT0001", **details):
     return dict(benefit=code, approved="2026-11-10", max_age_hours=48, minimum=1, **details)
 
 
+_WORKFLOW_TABLE = """
+        CREATE TEMP TABLE workflow_analytics (
+          id bigserial PRIMARY KEY, workflow_id text DEFAULT gen_random_uuid()::text, workflow_type text, source text, steps_count int,
+          execution_time_ms int, timestamp timestamptz DEFAULT clock_timestamp(), query text, user_email text,
+          workflow_name text, steps_json jsonb, confidence float8);
+"""
+
 SPEED = study(baseline="2026-12-01", workflow="journey", engine="server", steps=3)
 
 
@@ -49,12 +56,15 @@ async def clients(db, monkeypatch, sources, targets=None):
         CREATE TEMP TABLE team_members(id varchar(36) PRIMARY KEY, email text, role text, active bool);
         INSERT INTO team_members VALUES
         ('owner','reviewer@example.test','admin',true),('member','participant@example.test','consultant',true);
-        CREATE TEMP TABLE workflow_analytics (
-          id bigserial PRIMARY KEY, workflow_id text DEFAULT gen_random_uuid()::text, workflow_type text, source text, steps_count int,
-          execution_time_ms int, timestamp timestamptz);
+
     """)
     root = Path(__file__).parents[2] / "db/migrations_v2"
-    for name in ("479_hr_impact_proofs.sql", "481_hr_impact_observations.sql"):
+    await db.execute(_WORKFLOW_TABLE)
+    for name in (
+        "479_hr_impact_proofs.sql",
+        "481_hr_impact_observations.sql",
+        "482_workflow_timing_origin.sql",
+    ):
         sql = (root / name).read_text().split("-- === ROLLBACK ===")[0]
         await db.execute(sql.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE"))
     clock = [STAMP]
@@ -97,12 +107,13 @@ async def read(http, month=MONTH):
     return response.json()
 
 
-async def timing(db, stamp, ms):
+async def timing(db, stamp, ms, origin=True):
     await db.execute(
-        "INSERT INTO workflow_analytics(workflow_type,source,steps_count,execution_time_ms,timestamp) "
-        "VALUES ('journey','server',3,$1,$2)",
+        "INSERT INTO workflow_analytics(workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production) "
+        "VALUES ('journey','server',3,$1,$2,$3)",
         ms,
         stamp,
+        origin,
     )
 
 
@@ -469,8 +480,8 @@ async def test_bali_edges_and_duplicate_samples(live_db, monkeypatch):
         clock[0] = CLOSE
         data = await read(http)
         assert item(data, "speed")["values"] == {"n": 2, "base_n": 2, "before": 120, "after": 90}
-        await db.execute("""INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-                SELECT workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp FROM workflow_analytics""")
+        await db.execute("""INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+                SELECT workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production FROM workflow_analytics""")
         assert item(await read(http), "speed")["values"]["n"] == 2
         await db.execute("""UPDATE workflow_analytics SET execution_time_ms=123
             WHERE ctid=(SELECT ctid FROM workflow_analytics WHERE execution_time_ms=90 LIMIT 1)""")
@@ -692,15 +703,15 @@ async def test_timing_limit_cannot_hide_a_late_conflicting_duplicate(live_db, mo
         await timing(db, PRE, 500)
         await db.execute(
             """
-            INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-            SELECT 'copy','journey','server',3,100,$1 FROM generate_series(1,10020)
+            INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+            SELECT 'copy','journey','server',3,100,$1,true FROM generate_series(1,10020)
         """,
             STAMP,
         )
         assert (await read(http))["provisional"] == 35
         await db.execute(
-            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-               VALUES ('copy','journey','server',3,500,$1)""",
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               VALUES ('copy','journey','server',3,500,$1,true)""",
             STAMP,
         )
         result = await read(http)
@@ -2716,3 +2727,217 @@ async def test_paid_case_guidance_explains_the_proof(live_db, monkeypatch, autom
             assert "delivery and closure" in row["evidence"]
             assert "owner must verify the cause independently" in row["evidence"]
             assert "status alone" in row["example"]
+
+
+async def log_timing(db, key, ms):
+    from backend.db.repositories.workflow_analytics_repository import WorkflowAnalyticsRepository
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield db
+
+    repo = WorkflowAnalyticsRepository(Pool())
+    return await repo.log_workflow(
+        workflow_id=key,
+        query="synthetic",
+        source="server",
+        workflow_type="journey",
+        steps_count=3,
+        execution_time_ms=ms,
+    )
+
+
+def timing_runtime(patch, env="production", app="nuzantara-rag", group="rag", machine="sample"):
+    for k, v in (
+        ("ENVIRONMENT", env),
+        ("FLY_APP_NAME", app),
+        ("FLY_PROCESS_GROUP", group),
+        ("FLY_MACHINE_ID", machine),
+    ):
+        if v is None:
+            patch.delenv(k, raising=False)
+        else:
+            patch.setenv(k, v)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env", "app", "group", "machine", "expected"),
+    [
+        ("production", "nuzantara-rag", "api", "sample", True),
+        ("production", "nuzantara-rag", "rag", "sample", True),
+        ("production", "nuzantara-rag", "drive", "sample", None),
+        ("production", "nuzantara-rag", "rag", None, None),
+        ("production", "staging", "rag", "sample", None),
+        ("production", None, None, None, None),
+        ("staging", "nuzantara-rag", "api", "sample", None),
+        ("test", None, None, None, False),
+        ("development", None, None, None, False),
+        ("staging", "staging", "api", "sample", False),
+        (None, None, None, None, None),
+    ],
+)
+async def test_timing_origin_comes_only_from_the_server(
+    live_db, monkeypatch, env, app, group, machine, expected
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}):
+        timing_runtime(monkeypatch, env, app, group, machine)
+        row = await log_timing(db, "event", 150)
+        assert row
+        assert (
+            await db.fetchval(
+                "SELECT served_in_production FROM workflow_analytics WHERE id=$1", row
+            )
+            is expected
+        )
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_migration_keeps_older_writes_unknown(live_db, monkeypatch):
+    from pathlib import Path
+
+    from backend.db.migration_base import split_migration_sql
+
+    db = live_db
+    path = Path(__file__).parents[2] / "db/migrations_v2/482_workflow_timing_origin.sql"
+    forward, rollback = split_migration_sql(path.read_text())
+    await db.execute(forward)  # Optional table absent on this isolated connection.
+    await db.execute(_WORKFLOW_TABLE)
+    timing_runtime(monkeypatch)
+    assert await log_timing(db, "older", 700)
+    await db.execute(forward)
+    await db.execute(forward)
+    assert (
+        await db.fetchval(
+            "SELECT count(*) FROM workflow_analytics WHERE served_in_production IS NULL"
+        )
+        == 1
+    )
+    await db.execute(rollback)
+    await db.execute(rollback)
+    await db.execute(forward)
+    assert await log_timing(db, "newer", 100)
+    with pytest.raises(asyncpg.RaiseError, match="Preserve recorded"):
+        await db.execute(rollback)
+    rows = await db.fetch("SELECT served_in_production FROM workflow_analytics ORDER BY id")
+    assert [r[0] for r in rows] == [None, True]
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_prevents_test_traffic_from_earning(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        timing_runtime(monkeypatch)
+
+        async def record(name, ms, when):
+            row = await log_timing(db, name, ms)
+            assert row
+            await db.execute("UPDATE workflow_analytics SET timestamp=$1 WHERE id=$2", when, row)
+
+        await record("before", 300, PRE)
+        await record("slower", 400, STAMP)
+        before = await read(http)
+        assert before["provisional"] == 0
+        timing_runtime(monkeypatch, "staging", "other")
+        for i in range(3):
+            await record(f"test-{i}", 50, STAMP)
+        assert (await read(http))["groups"] == before["groups"]
+        timing_runtime(monkeypatch)
+        for i in range(3):
+            await record(f"eligible-{i}", 100, STAMP)
+        after = await read(http)
+        row = item(after, "speed")
+        assert row["values"] == {"base_n": 1, "n": 4, "before": 300, "after": 100}
+        assert after["provisional"] == 35 and after["revision"] == 0
+        assert (
+            "production" in row["reading"]["origin"].lower() and "server" in row["evidence"].lower()
+        )
+        assert "page" not in row["example"].lower() and "test-0" not in json.dumps(after)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [STAMP, PRE])
+async def test_timing_origin_missing_in_either_period_withholds_review(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        await timing(db, PRE, 300)
+        await timing(db, CLOSE - timedelta(minutes=2), 100)
+        clock[0] = CLOSE
+        owner(user)
+        await post(http, decision(await read(http), "verify", "speed"))
+        verified = await read(http)
+        assert verified["amount"] == 35 and verified["can_sign"]
+        await timing(db, when, 50, None)
+        pending = await read(http)
+        row = item(pending, "speed")
+        assert row["reading"]["status"] == "incomplete" and row["values"] is None
+        assert "production" in row["reading"]["detail"].lower()
+        assert row["state"] == "changed" and pending["amount"] is None
+        await post(http, decision(verified, "sign"), 409)
+        await db.execute(
+            "UPDATE workflow_analytics SET served_in_production=false WHERE served_in_production IS NULL"
+        )
+        assert (await read(http))["can_sign"]
+        await post(http, decision(await read(http), "sign"))
+        saved = await read(http)
+        await timing(db, when, 900, None)
+        assert await read(http) == saved
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_only_matching_production_can_refresh_quiet_period(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        for origin in (False, None):
+            await timing(db, CLOSE, 300, origin)
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+           VALUES ('other','another','server',3,400,$1,true),('steps','journey','server',1,400,$1,true),
+                  ('','journey','server',3,400,$1,true)""",
+            CLOSE,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 400)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_unknown_rows_are_not_activity_hints(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"initiative": study()}) as (http, _, clock):
+        for origin in (None, False):
+            await timing(live_db, STAMP - timedelta(hours=1), 30, origin)
+        assert item(await read(http), "speed")["related"] is None
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_other_sources_survive_older_schema(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED, "initiative": study("SEPARATE01")}) as (
+        http,
+        user,
+        clock,
+    ):
+        who = await impact.viewer(user, db)
+        await db.execute(
+            "ALTER TABLE pg_temp.workflow_analytics RENAME COLUMN served_in_production TO missing_origin"
+        )
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "initiative",
+            STAMP,
+            1,
+            [observation(8, STAMP, self_initiated=True, used=True, benefited=True)],
+        )
+        after = await read(http)
+        assert item(after, "speed")["reading"]["status"] == "error"
+        assert item(after, "initiative")["reading"]["status"] == "ready"

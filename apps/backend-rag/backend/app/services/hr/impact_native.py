@@ -59,15 +59,17 @@ SELECT is_new, count(*) AS total, count(*) FILTER (WHERE consistent) AS valid,
 _RATES = _ROLLUP.format(condition="", aggregate="sum(value)")
 
 
-# Server-side generation time. Compare the same engine, workflow and step count.
+# Keep unknown origins as coverage gaps in either sample. Only a known
+# nonproduction run can be dropped without changing the comparison.
 _SPEED = (
     _WINDOWS
     + """
  SELECT is_new,workflow_id::text AS unit, a.timestamp AS seen,
-        CASE WHEN execution_time_ms > 0 AND nullif(trim(workflow_id::text),'') IS NOT NULL
+        CASE WHEN served_in_production AND execution_time_ms > 0
+                  AND nullif(trim(workflow_id::text),'') IS NOT NULL
              THEN execution_time_ms END AS value
  FROM win JOIN workflow_analytics a ON a.timestamp>=lo AND a.timestamp<hi
- WHERE workflow_type=$5 AND source=$6 AND steps_count=$7
+ WHERE workflow_type=$5 AND source=$6 AND steps_count=$7 AND served_in_production IS NOT FALSE
 """
     + _ROLLUP.format(
         condition="AND min(seen)=max(seen) AND count(*) OVER (PARTITION BY unit)=1",
@@ -152,10 +154,14 @@ async def coverage(
         # Unlike operational registers, a timing producer can have stopped reporting.
         if not await conn.fetchval(
             "SELECT EXISTS (SELECT FROM workflow_analytics WHERE source=$1 "
-            "AND timestamp>=$2 AND timestamp<=$3 AND execution_time_ms>0)",
+            "AND timestamp>=$2 AND timestamp<=$3 AND execution_time_ms>0 "
+            "AND workflow_type=$4 AND steps_count=$5 AND served_in_production "
+            "AND nullif(trim(workflow_id::text),'') IS NOT NULL)",
             c.engine,
             w.end,
             w.now,
+            c.workflow,
+            c.steps,
             timeout=TIMEOUT,
         ):
             return

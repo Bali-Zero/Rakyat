@@ -54,6 +54,13 @@ def apply_reading(
     reading: dict[str, Any],
 ) -> None:
     key = item["key"]
+    if key == "speed":
+        item["evidence"] = (
+            "Kita compares preparation times for the same server workflow, engine and step count in production."
+        )
+        item["example"] = (
+            "For four runs taking 100, 200, 300 and 400 ms, three finish within 300 ms. Kita uses 300 ms."
+        )
     state = impact_live.review_state(who, month, key, reading, record)
     amount, progress = impact_live.amounts(who, month, key, reading)
     values = (
