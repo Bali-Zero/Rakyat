@@ -499,15 +499,17 @@ describe("People side of My HR", () => {
       ),
     );
     expect(screen.getAllByText("Made Contoh").length).toBeGreaterThan(0);
+    // one token: its exp is the current second, two calls can differ
+    const token = tokenFor("B");
     await act(async () => {
-      localStorage.setItem("auth_token", tokenFor("B"));
+      localStorage.setItem("auth_token", token);
       window.dispatchEvent(new StorageEvent("storage", { key: "auth_token" }));
     });
     await settle();
     expect(screen.queryByText("Made Contoh")).toBeNull();
     expect(screen.queryByText("Payslips")).toBeNull();
     await waitFor(() => expect(call("/api/hr/people")).toHaveLength(2));
-    expect(call("/api/hr/people")[1].auth).toBe(`Bearer ${tokenFor("B")}`);
+    expect(call("/api/hr/people")[1].auth).toBe(`Bearer ${token}`);
   });
 
   it("does not show a roster that names another reader than the bearer it was sent with", async () => {
