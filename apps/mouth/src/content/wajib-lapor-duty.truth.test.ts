@@ -31,7 +31,10 @@ const DUTY = /wajib lapor|lapor diri/i;
 const isDutyLine = (line: string, file: string) =>
   DUTY.test(line) || file.startsWith("wajib-lapor-reporting-obligations-guide");
 
-const fiveMillion = new RegExp(`(?<![\\d.,])5${SP}000${SP}000|(?<!\\d)5 млн|(?<!\\d)5 juta`, "iu");
+const fiveMillion = new RegExp(
+  `(?<![\\d.,])5${SP}000${SP}000|(?<!\\d)5 млн|(?<!\\d)5 juta`,
+  "iu",
+);
 const rangeFine = new RegExp(
   [
     `100${SP}000\\s*[-–]\\s*[35]00${SP}000`,
@@ -54,10 +57,14 @@ const caseStudyFine =
 const e33Report =
   /E33[^.\n|]{0,100}(?:report|lapor|déclar|segnal|отчет)[^.\n|]{0,60}\b90\s*(?:days|hari|jours|giorni|дн)/iu;
 
-const guilty = (line: string, file = "wajib-lapor-reporting-obligations-guide.mdx") =>
+const guilty = (
+  line: string,
+  file = "wajib-lapor-reporting-obligations-guide.mdx",
+) =>
   rangeFine.test(line) ||
   (isDutyLine(line, file) && (fiveMillion.test(line) || cadence.test(line))) ||
-  (file.startsWith("wajib-lapor-reporting-obligations-guide") && periodicResidue.test(line)) ||
+  (file.startsWith("wajib-lapor-reporting-obligations-guide") &&
+    periodicResidue.test(line)) ||
   ((file.startsWith("wajib-lapor-reporting-obligations-guide") ||
     file.startsWith("kitas-renewal-denied-common-reasons")) &&
     scheduleResidue.test(line)) ||
@@ -134,23 +141,29 @@ describe("immigration reporting duty: event-based, sanction is art. 116", () => 
     expect(guilty(sample, "second-home-visa-indonesia.mdx")).toBe(false);
   });
 
-  it.each(files)("%s carries no periodic cadence and no invented fine", (file) => {
-    const raw = fs.readFileSync(path.join(root, file), "utf8");
-    const bad = raw
-      .split("\n")
-      .map((line, i) => [i + 1, line] as const)
-      .filter(([, line]) => guilty(line, file));
-    expect(bad, `${file}: ${bad.map(([n]) => n).join(",")}`).toEqual([]);
-    expect(matter(raw).content.length).toBeGreaterThan(1000);
-  });
+  it.each(files)(
+    "%s carries no periodic cadence and no invented fine",
+    (file) => {
+      const raw = fs.readFileSync(path.join(root, file), "utf8");
+      const bad = raw
+        .split("\n")
+        .map((line, i) => [i + 1, line] as const)
+        .filter(([, line]) => guilty(line, file));
+      expect(bad, `${file}: ${bad.map(([n]) => n).join(",")}`).toEqual([]);
+      expect(matter(raw).content.length).toBeGreaterThan(1000);
+    },
+  );
 
-  it.each(locales)("the guide%s states the duty by event and the art. 116 sanction", (locale) => {
-    const raw = fs.readFileSync(
-      path.join(root, `wajib-lapor-reporting-obligations-guide${locale}.mdx`),
-      "utf8",
-    );
-    expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
-    expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
-    expect(raw).toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
-  });
+  it.each(locales)(
+    "the guide%s states the duty by event and the art. 116 sanction",
+    (locale) => {
+      const raw = fs.readFileSync(
+        path.join(root, `wajib-lapor-reporting-obligations-guide${locale}.mdx`),
+        "utf8",
+      );
+      expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
+      expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
+      expect(raw).toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
+    },
+  );
 });

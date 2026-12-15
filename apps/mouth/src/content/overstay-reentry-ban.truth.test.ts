@@ -110,8 +110,8 @@ const wordRangeBan = (line: string) =>
     .some((s) => wordRange.test(s) && permBanE.test(s));
 // The ban word stands right before the maximum; a prison term does not.
 const wordMaxBan = new RegExp(
-  "(?:\\bbans?|larangan masuk(?: kembali)?|penangkalan|(?:divieti?|banni|bando)(?: d['’]| di )(?:ingresso|reingresso)|interdictions?(?: d['’]entrée| de retour)?|запрет\\p{L}*(?: на въезд)?)" +
-    "\\s+(?:of |selama |de |на срок )?(?:up to five|hingga lima|paling lama lima|fino a cinque|jusqu['’]à cinq|до пяти)\\s+" +
+  "(?:\\bbans?|larangan masuk(?: kembali)?|penangkalan|(?:diviet[oi]|banni|bando)(?: d['’]| di )(?:ingresso|reingresso)|interdictions?(?: d['’]entrée| de retour)?|запрет\\p{L}*(?: на въезд)?)" +
+    "\\s+(?:of |selama |de |на срок )?(?:up to (?:five|5)|(?:hingga|paling lama) (?:lima|5)|fino a (?:cinque|5)|(?:pouvant aller )?jusqu['’]à (?:cinq|5)|до (?:пяти|5))\\s+" +
     yearsW,
   "iu",
 );
@@ -239,6 +239,31 @@ const wordMaxBanSamples = [
     "ru",
     "Ему грозит запрет на въезд до пяти лет.",
     "Ему грозит запрет на въезд и лишение свободы до пяти лет.",
+  ],
+  [
+    "en",
+    "Deportation brings an entry ban of up to 5 years.",
+    "Deportation brings an entry ban of up to 10 years.",
+  ],
+  [
+    "id",
+    "Deportasi disertai larangan masuk hingga 5 tahun.",
+    "Deportasi disertai larangan masuk paling lama 10 tahun.",
+  ],
+  [
+    "it",
+    "Segue un divieto di ingresso fino a 5 anni.",
+    "Segue un divieto di ingresso fino a 10 anni.",
+  ],
+  [
+    "fr",
+    "Il risque une interdiction d'entrée pouvant aller jusqu'à cinq ans.",
+    "Il risque une interdiction d'entrée pouvant aller jusqu'à dix ans.",
+  ],
+  [
+    "ru",
+    "Следует запрет на въезд до 5 лет.",
+    "Следует запрет на въезд до 10 лет.",
   ],
 ];
 const wordRangeBanSamples = [
@@ -705,7 +730,7 @@ const oldRemovalCost = new RegExp(
 );
 const stateFee90 = /(?:IDR\s*90(?:[., ]000){2}|90(?:[., ]000){2}\s*IDR)/u;
 const oldTotals =
-  /(?:15\s*[-–]\s*100\+?|15 et 100|total cost|costo totale|total biaya:|coût total|общая стоимость|(?:simple|moderate|complex) case:?\*\*:?\s*IDR)[^\n]{0,40}(?:IDR|million|juta|milioni|millions|миллион)/iu;
+  /(?:budget|anggaran|бюджет)[^\n]{0,20}15\s*[-–]\s*30\s*(?:M\b|million|juta|milioni|миллион)|(?:15\s*[-–]\s*100\+?|15 et 100|total cost|costo totale|total biaya:|coût total|общая стоимость|(?:simple|moderate|complex) case:?\*\*:?\s*IDR)[^\n]{0,40}(?:IDR|million|juta|milioni|millions|миллион)/iu;
 
 const oldTotalSamples = [
   ["en", "Total cost: IDR 52 million", "Lawyer fee: IDR 20-35 million"],
@@ -713,6 +738,8 @@ const oldTotalSamples = [
   ["it", "Costo totale: IDR 52 milioni", "Onorari: IDR 20-35 milioni"],
   ["fr", "Coût total : 52 millions IDR", "Honoraires : 20-35 millions IDR"],
   ["ru", "Общая стоимость: 52 миллиона IDR", "Гонорар: 20-35 миллионов IDR"],
+  ["fr", "Budget : 15-30 millions IDR", "Budget : 90 000 000 IDR"],
+  ["en", "Budget: IDR 15-30 million", "Budget: IDR 90,000,000"],
 ] as const;
 
 const stateFeeSamples = [
