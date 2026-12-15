@@ -32,7 +32,10 @@ from backend.services.notifications.email_audit import (
     raise_if_not_delivered,
     record_email_result,
 )
-from backend.services.notifications.practice_contact import team_contact
+from backend.services.notifications.practice_contact import (
+    team_contact,
+    team_contact_other_than,
+)
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -52,6 +55,13 @@ logger = get_logger(__name__)
 def hidden_from_client(practice_data: dict | None) -> bool:
     """True only for client_visible = false; NULL or an absent key counts as visible."""
     return bool(practice_data) and practice_data.get("client_visible") is False
+
+
+def team_address(practice_data: dict, client_email: str | None) -> str | None:
+    """Who gets the team's mail. For a hidden practice never the client's own address."""
+    if hidden_from_client(practice_data):
+        return team_contact_other_than(practice_data, client_email)
+    return team_contact(practice_data)
 
 
 async def _fetch_practice_data(db_pool: asyncpg.Pool, practice_id: int) -> dict | None:
@@ -356,7 +366,7 @@ class ProcessAutomationService:
                     "skipped": "payment_emails_cover_start",
                 }
 
-            team_leader_email = team_contact(practice_data)
+            team_leader_email = team_address(practice_data, client_data.get("email"))
             if not team_leader_email:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
@@ -434,8 +444,9 @@ class ProcessAutomationService:
                 triggered_by,
                 "process_started",
                 (
-                    "Process started - notification sent to team leader (client not notified: "
-                    "practice hidden from the client)"
+                    "Process started - "
+                    + ("notification sent" if results["team_leader_notified"] else "nothing sent")
+                    + " to team leader (client not notified: practice hidden from the client)"
                     if hidden_from_client(practice_data)
                     else "Process started - notifications sent to client and team leader"
                 ),

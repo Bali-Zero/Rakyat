@@ -15,7 +15,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
-from backend.services.crm.automation import hidden_from_client
+from backend.services.crm.automation import hidden_from_client, team_address
 from backend.services.crm.welcome.welcome_templates import PRACTICE_DOCUMENT_CHECKLISTS
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
@@ -27,7 +27,6 @@ from backend.services.notifications.email_audit import (
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
 from backend.services.notifications.email_http import get_email_client
-from backend.services.notifications.practice_contact import team_contact
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -81,7 +80,7 @@ class WaitingDocumentsService:
             if not client_data:
                 return {"success": False, "error": "Client not found"}
 
-            team_leader_email = team_contact(practice_data)
+            team_leader_email = team_address(practice_data, client_data.get("email"))
 
             results = {
                 "team_leader_notified": False,
@@ -137,8 +136,9 @@ class WaitingDocumentsService:
                 practice_id=practice_id,
                 triggered_by=triggered_by,
                 description=(
-                    "Waiting documents - notification sent to team leader (client not "
-                    "notified: practice hidden from the client)"
+                    "Waiting documents - "
+                    + ("notification sent" if results["team_leader_notified"] else "nothing sent")
+                    + " to team leader (client not notified: practice hidden from the client)"
                     if hidden_from_client(practice_data)
                     else "Waiting documents - notifications sent to team leader and client"
                 ),

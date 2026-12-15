@@ -41,6 +41,7 @@ from backend.services.crm.automation import (
     ProcessAutomationService,
     _fetch_practice_with_client,
     hidden_from_client,
+    team_address,
 )
 from backend.services.crm.delivery_progress import (
     LEGACY,
@@ -58,7 +59,7 @@ from backend.services.notifications.email_audit import (
     record_email_result,
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
-from backend.services.notifications.practice_contact import team_contact
+from backend.services.notifications.practice_contact import same_mailbox, team_contact
 
 logger = get_logger(__name__)
 
@@ -700,7 +701,7 @@ class PracticeStatusListener:
         practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         client_name = client_data["full_name"]
         client_email = client_data.get("email")
-        team_member_email = team_contact(practice_data)
+        team_member_email = team_address(practice_data, client_email)
 
         # ── Email 1: Client — payment received ──────────────────────────
         if client_email and hidden_from_client(practice_data):
@@ -934,7 +935,7 @@ Zantara — Bali Zero Team
     ) -> None:
         """Tell the assigned member of a milestone the client was NOT told about (hidden practice)."""
         team_member_email = practice_data.get("assigned_to")
-        if not team_member_email or team_member_email == client_data.get("email"):
+        if not team_member_email or same_mailbox(team_member_email, client_data.get("email")):
             return  # same as the client mail's CC: nobody assigned, nobody copied
         client_name = html.escape(client_data["full_name"])
         service = html.escape(practice_data.get("practice_type_name") or "your application")

@@ -12,7 +12,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from backend.services.crm.automation import ProcessAutomationService
+from backend.services.crm.automation import ProcessAutomationService, team_address
+from backend.services.crm.completed_process_service import team_recipient
 from backend.services.crm.practice_status_listener import PracticeStatusListener
 from backend.services.crm.waiting_documents_service import WaitingDocumentsService
 
@@ -129,3 +130,79 @@ async def test_the_waiting_documents_mail_follows_the_flag(flag, client_mailed):
     assert result["client_notified"] is client_mailed
     description = svc._log_activity.await_args.kwargs["description"]
     assert ("and client" in description) is client_mailed
+
+
+# The client's own mailbox, written another way, filed as the team's address.
+CLIENT_AGAIN = "Client@EXAMPLE.invalid"
+MISFILED = [
+    ({"assigned_to": CLIENT_AGAIN, "created_by": TEAM}, [TEAM]),
+    ({"assigned_to": CLIENT_AGAIN, "created_by": CLIENT_AGAIN}, []),
+    ({"assigned_to": None, "created_by": CLIENT_AGAIN}, []),
+]
+
+
+async def _payment(listener, practice):
+    listener._process_svc._fetch_practice_data = AsyncMock(return_value=practice)
+    listener._process_svc._fetch_client_data = AsyncMock(return_value=_CLIENT_ROW)
+    await listener._send_payment_emails(7, triggered_by=TEAM)
+    return _recipients(listener._send_via_internal_api)
+
+
+async def _process_start(listener, practice):
+    svc = ProcessAutomationService(AsyncMock())
+    svc._send_team_leader_notification = AsyncMock()
+    log = AsyncMock()
+    with (
+        patch(
+            "backend.services.crm.automation._fetch_practice_with_client",
+            AsyncMock(return_value=(practice, _CLIENT_ROW)),
+        ),
+        patch("backend.services.crm.automation._log_activity", log),
+    ):
+        await svc.trigger_on_process_start(7, TEAM)
+    sent = [c.kwargs["team_leader_email"] for c in svc._send_team_leader_notification.mock_calls]
+    assert ("nothing sent" in log.await_args.args[4]) is (not sent)
+    return sent
+
+
+async def _waiting_documents(listener, practice):
+    svc = WaitingDocumentsService(AsyncMock())
+    svc._fetch_practice_data = AsyncMock(return_value=practice)
+    svc._fetch_client_data = AsyncMock(return_value=_CLIENT_ROW)
+    svc._send_team_leader_notification = AsyncMock()
+    svc._log_activity = AsyncMock()
+    await svc.trigger_on_waiting_documents(7, TEAM)
+    sent = [c.kwargs["team_leader_email"] for c in svc._send_team_leader_notification.mock_calls]
+    assert ("nothing sent" in svc._log_activity.await_args.kwargs["description"]) is (not sent)
+    return sent
+
+
+async def _completed(listener, practice):
+    recipient, reason = team_recipient(practice, CLIENT)
+    assert reason == "hidden_from_client"
+    return [recipient] if recipient else []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [_payment, _process_start, _waiting_documents, _completed])
+@pytest.mark.parametrize(("filed", "expected"), MISFILED)
+async def test_the_team_mail_of_a_hidden_practice_never_goes_to_the_client(
+    listener, path, filed, expected
+):
+    assert await path(listener, _practice(False, **filed)) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["submitted", "approved"])
+async def test_the_hidden_milestone_notice_never_goes_to_the_client(listener, status):
+    practice = _practice(False, assigned_to=CLIENT_AGAIN)
+    listener._process_svc._fetch_practice_data = AsyncMock(return_value=practice)
+    listener._process_svc._fetch_client_data = AsyncMock(return_value=_CLIENT_ROW)
+    await listener._send_milestone_email(7, status, TEAM)
+    assert _recipients(listener._send_via_internal_api) == []
+
+
+@pytest.mark.parametrize("flag", [True, None])
+def test_a_visible_practice_keeps_its_team_address(flag):
+    filed = _practice(flag, assigned_to=CLIENT_AGAIN)
+    assert team_address(filed, CLIENT) == CLIENT_AGAIN

@@ -46,3 +46,18 @@ def team_contact(practice_data: Mapping[str, Any]) -> str | None:
     if assigned_to:
         return assigned_to
     return creator_address(practice_data)
+
+
+def same_mailbox(left: object, right: object) -> bool:
+    """True when both are the same address, whatever the case and the spaces around it."""
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    return left.strip().casefold() == right.strip().casefold()
+
+
+def team_contact_other_than(practice_data: Mapping[str, Any], client_email: object) -> str | None:
+    """The assignee, else the creator's address, skipping the one that is the client's own."""
+    for candidate in (practice_data.get("assigned_to"), creator_address(practice_data)):
+        if candidate and not same_mailbox(candidate, client_email):
+            return candidate
+    return None

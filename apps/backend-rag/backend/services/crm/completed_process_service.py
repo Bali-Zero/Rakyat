@@ -20,7 +20,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
-from backend.services.crm.automation import hidden_from_client
+from backend.services.crm.automation import hidden_from_client, team_address
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
     format_send_error,
@@ -58,17 +58,12 @@ def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str |
     ``assigned_to``, else ``created_by`` when it is an e-mail address; never the client's own
     address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
     """
+    if hidden_from_client(practice_data):  # no client mail at all, so no cc either
+        return team_address(practice_data, client_email), _REASON_HIDDEN
     assigned_to = practice_data.get("assigned_to") or None
-    hidden = hidden_from_client(practice_data)  # no client mail at all, so no cc either
-    if client_email and assigned_to and assigned_to != client_email and not hidden:
+    if client_email and assigned_to and assigned_to != client_email:
         return None, None
-    reason = (
-        _REASON_HIDDEN
-        if hidden
-        else _REASON_NO_CLIENT_EMAIL
-        if not client_email
-        else _REASON_NO_ASSIGNEE
-    )
+    reason = _REASON_NO_CLIENT_EMAIL if not client_email else _REASON_NO_ASSIGNEE
     for candidate in (assigned_to, creator_address(practice_data)):
         if candidate and candidate != client_email:
             return candidate, reason
