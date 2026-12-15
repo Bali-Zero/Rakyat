@@ -321,6 +321,22 @@ _APPLICANT_LENGTHS: dict[str, tuple[int, int]] = {
 _STAFF_REFERENCE_MIN_LENGTH = 1
 _STAFF_REFERENCE_MAX_LENGTH = 200
 
+
+def _storable_text(value: str) -> bool:
+    """Whether PostgreSQL can keep this string in a TEXT column.
+
+    A NUL character and a lone surrogate are valid JSON and cannot be stored. Found only
+    at the UPDATE, they would fail it after the provider has already made the refund.
+    """
+    if "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 #: The contract's `format: email`, read as the "valid email address" of the
 #: HTML standard: the rule the checkout form's `type="email"` field already
 #: applies, so the server refuses no address that form lets a customer send.
@@ -805,6 +821,7 @@ async def resolve_late_order(
         resolution not in ("honoured", "refunded_in_full")
         or not isinstance(staff_reference, str)
         or not _STAFF_REFERENCE_MIN_LENGTH <= len(staff_reference) <= _STAFF_REFERENCE_MAX_LENGTH
+        or not _storable_text(staff_reference)
     ):
         raise HTTPException(status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False})
 
