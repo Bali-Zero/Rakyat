@@ -16,8 +16,10 @@ import asyncpg
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 from backend.services.accounting.period import month_bounds, month_condition
 
-# Invoices returned at most; the totals cover the returned invoices and `truncated` says when
-# more matched than were returned.
+# Invoices listed at most: the answer holds the newest CAP rows, `truncated` says when more
+# matched, and the totals and `invoices_count` always cover EVERY invoice of the window (the
+# query has no LIMIT; the list is cut in Python so the totals are exactly the sums of the
+# uncapped list, each amount read through finite_int as below).
 CAP = 500
 
 _WITA_DATE = "(%s AT TIME ZONE 'Asia/Makassar')::date"
@@ -39,7 +41,6 @@ JOIN practices p ON p.id = i.practice_id
 JOIN clients c ON c.id = p.client_id
 WHERE (lower(c.created_by) = ANY($1::text[]) OR lower(c.assigned_to) = ANY($1::text[])){{window}}
 ORDER BY issued_on DESC, i.id DESC
-LIMIT {{limit}}
 """
 
 SET_ASIDE_SQL = """
@@ -79,9 +80,7 @@ async def load_agent_channel(
         issued = _WITA_DATE % "i.generated_at"
         paid = _WITA_DATE % "i.paid_date"
         window = f" AND ({issued} >= $2::date OR {paid} >= $2::date)"
-        invoice_rows = await conn.fetch(
-            CHANNEL_INVOICES_SQL.format(window=window, limit=CAP + 1), emails, since
-        )
+        invoice_rows = await conn.fetch(CHANNEL_INVOICES_SQL.format(window=window), emails, since)
     elif month is not None:
         first, last = month_bounds(month)
         issued = _WITA_DATE % "i.generated_at"
@@ -90,12 +89,10 @@ async def load_agent_channel(
             f" AND ({issued} BETWEEN $2::date AND $3::date OR {paid} BETWEEN $2::date AND $3::date)"
         )
         invoice_rows = await conn.fetch(
-            CHANNEL_INVOICES_SQL.format(window=window, limit=CAP + 1), emails, first, last
+            CHANNEL_INVOICES_SQL.format(window=window), emails, first, last
         )
     else:
-        invoice_rows = await conn.fetch(
-            CHANNEL_INVOICES_SQL.format(window=window, limit=CAP + 1), emails
-        )
+        invoice_rows = await conn.fetch(CHANNEL_INVOICES_SQL.format(window=window), emails)
     clients_count = await conn.fetchval(CHANNEL_CLIENTS_SQL, emails)
 
     params: list[Any] = []
@@ -104,10 +101,17 @@ async def load_agent_channel(
 
     truncated = len(invoice_rows) > CAP
     invoices = []
-    for row in invoice_rows[:CAP]:
+    invoiced_idr = 0
+    paid_idr = 0
+    for row in invoice_rows:
         # A NULL, NaN or Infinity stored amount reads 0, as in the rest of accounting.
         amount = finite_int(row["amount_idr"])
         paid_amount = finite_int(row["paid_amount_idr"])
+        # The totals cover every invoice of the window, also those the CAP cut from the list.
+        invoiced_idr += amount
+        paid_idr += paid_amount
+        if len(invoices) >= CAP:
+            continue
         invoices.append(
             {
                 "invoice_id": int(row["invoice_id"]),
@@ -124,11 +128,12 @@ async def load_agent_channel(
         )
     return {
         "clients_count": int(clients_count or 0),
+        "invoices_count": len(invoice_rows),
         "invoices": invoices,
         "truncated": truncated,
         "totals": {
-            "invoiced_idr": sum(i["amount_idr"] for i in invoices),
-            "paid_idr": sum(i["paid_amount_idr"] for i in invoices),
+            "invoiced_idr": invoiced_idr,
+            "paid_idr": paid_idr,
             "set_aside_count": int(aside["n"]),
             "set_aside_idr": int(aside["total"]),
         },

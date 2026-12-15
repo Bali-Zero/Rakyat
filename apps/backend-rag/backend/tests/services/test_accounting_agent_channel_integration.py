@@ -221,6 +221,7 @@ async def test_an_empty_channel_reads_as_zeroes(db) -> None:
 
     assert res == {
         "clients_count": 0,
+        "invoices_count": 0,
         "invoices": [],
         "truncated": False,
         "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
@@ -295,5 +296,8 @@ async def test_reaching_the_cap_marks_the_answer_truncated(db, monkeypatch) -> N
     exact = await load_agent_channel(conn, team=TEAM, month=DEC)
 
     assert len(capped["invoices"]) == 2 and capped["truncated"] is True
-    assert capped["totals"]["invoiced_idr"] == 20
+    # the totals and the count cover every invoice of the window, also the one the cap cut
+    assert capped["invoices_count"] == 3
+    assert capped["totals"]["invoiced_idr"] == 30
     assert len(exact["invoices"]) == 3 and exact["truncated"] is False
+    assert exact["invoices_count"] == 3
