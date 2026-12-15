@@ -196,6 +196,8 @@ def event(
     readings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     action, metric = body.action, body.metric
+    if not who.can_write:
+        raise fail()
     if who.is_owner != (action in {"verify", "reject", "sign", "release"}):
         raise fail(403, "Action not permitted.")
     readings = readings or {}
@@ -315,7 +317,7 @@ async def append(
     conn: asyncpg.Connection, who: Viewer, month: str, now: date, body: Submission
 ) -> int:
     """One transaction orders all changes, including competing claims in different months."""
-    if who.view_only:
+    if not who.can_write:
         raise fail()
     _, stop = who.interval(month, now)
     period = bounds(month)[1]

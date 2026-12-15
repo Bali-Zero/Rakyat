@@ -110,12 +110,14 @@ function Detail({
   open,
   signed,
   viewOnly,
+  observer,
   checked,
 }: {
   item: Measure;
   open: (v: Selection) => void;
   signed: boolean;
   viewOnly?: boolean;
+  observer?: boolean;
   checked?: string;
 }) {
   return (
@@ -131,7 +133,7 @@ function Detail({
               : ""}
         </span>
       </div>
-      {viewOnly ? (
+      {observer ? null : viewOnly ? (
         item.source_name && (
           <p className={s.tip}>
             {item.related
@@ -181,7 +183,7 @@ function Detail({
           </ol>
         </details>
       )}
-      {!viewOnly && !signed && item.actions.length > 0 && (
+      {!viewOnly && !observer && !signed && item.actions.length > 0 && (
         <div className={s.buttons}>
           {item.actions.map((action, i) => (
             <button
@@ -325,8 +327,9 @@ export function Impact({
 }) {
   const [selected, pick] = useState<Selection | null>(null);
   const viewOnly = data.view_only;
+  const observer = data.observer;
   const signed = Boolean(data.signed_at);
-  const next = signed ? null : findNext(data);
+  const next = signed || observer ? null : findNext(data);
   const live = !!data.checked_at && !signed;
   const total = live ? (data.provisional ?? null) : data.amount;
   const held = data.groups.some((g) =>
@@ -350,7 +353,9 @@ export function Impact({
               ? viewOnly
                 ? "Owner view"
                 : "Owner review"
-              : "Member view"}
+              : observer
+                ? "Read only"
+                : "Member view"}
           </span>
           <h1>{data.owner && !viewOnly ? "Review impact" : "My impact"}</h1>
         </div>
@@ -423,6 +428,16 @@ export function Impact({
               <p>
                 The 90-day pilot has not started. Team activity earns no
                 individual credit.
+              </p>
+            </>
+          ) : observer ? (
+            <>
+              <b>Read-only summary</b>
+              <p>
+                {data.signed_at
+                  ? "Signed off by the owner."
+                  : "Awaiting owner sign-off."}{" "}
+                Only the owner and member can review evidence.
               </p>
             </>
           ) : data.signed_at ? (
@@ -538,6 +553,7 @@ export function Impact({
                   key={item.key}
                   item={item}
                   viewOnly={viewOnly}
+                  observer={observer}
                   open={pick}
                   signed={signed}
                   checked={data.checked_at}
@@ -567,6 +583,7 @@ export function Impact({
         <Detail
           item={data.award}
           viewOnly={viewOnly}
+          observer={observer}
           open={pick}
           signed={signed}
           checked={data.checked_at}
@@ -575,10 +592,12 @@ export function Impact({
       {data.owner && <Activity context={data.context} />}
       <footer>
         Count a benefit only once, even across months.{" "}
-        {!viewOnly && "Ask for a review before the month is signed. "}Dates use
-        Bali time.
+        {!viewOnly &&
+          !observer &&
+          "Ask for a review before the month is signed. "}
+        Dates use Bali time.
       </footer>
-      {!viewOnly && selected && (
+      {!viewOnly && !observer && selected && (
         <EvidenceDialog
           {...selected}
           data={data}

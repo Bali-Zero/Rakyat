@@ -162,6 +162,18 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  it("shows a read-only summary with no evidence or sign-off actions", async () => {
+    const info = { ...fixture(draft), observer: true, can_sign: true };
+    await show(info);
+    expect(screen.getByText("Read-only summary")).toBeInTheDocument();
+    expect(screen.getByLabelText("Month")).toBeEnabled();
+    expect(
+      screen.queryByText(/Add evidence|Sign off month|Ask for a review/),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "shows rules without write controls in view-only mode (owner %s)",
     async (owner) => {

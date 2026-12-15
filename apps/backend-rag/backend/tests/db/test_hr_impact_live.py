@@ -256,6 +256,112 @@ async def post(http, payload, status=200):
 
 
 @pytest.mark.asyncio
+async def test_observer_sees_live_amount_without_automatic_source_or_token(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, _):
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        await timing(live_db, PRE, 300)
+        await timing(live_db, STAMP, 100)
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        data = await read(http)
+        assert data["provisional"] == 35 and data["automatic"] == 1
+        entry = item(data, "speed")
+        assert not entry["actions"] and not entry["values"] and "reading" not in entry
+        for patch in (
+            {"allowed_boundaries": []},
+            {"auth_method": "internal_key"},
+            {"role": "client"},
+        ):
+            assert await impact.viewer({**user, **patch}, live_db) is None
+        assert await impact.viewer(user, live_db, lock_accounts=True) is None
+        await live_db.execute("UPDATE team_members SET role='client' WHERE id='reader'")
+        assert (await http.get(MONTH)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_bound_observer_reads_summaries_only(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        clock[0] = STAMP.replace(month=2)
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','admin',true)"
+        )
+        claim = {
+            "metric": "initiative",
+            "source": "Source00001",
+            "benefits": ["Result00001"],
+            "values": {"n": 7, "benefited": 1},
+        }
+        await post(http, decision(await read(http), "submit", **claim))
+        plan = (await read(http))["plan"]
+        user.update(user_id="reader", email="reader@example.test", role="admin")
+        for grant in (
+            "",
+            "reader",
+            "other,member,reader",
+            "member,owner,reader",
+            "owner,member,reader,x",
+        ):
+            monkeypatch.setenv("KITA_IMPACT_OBSERVER", grant)
+            assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        reader = user.copy()
+        data = await read(http)
+        assert data["observer"] and not data["owner"] and not data["can_sign"]
+        assert not data["plan"] and "context" not in data and "Source00001" not in json.dumps(data)
+        for entry in [data["award"], *(i for g in data["groups"] for i in g["items"])]:
+            assert not entry["actions"] and not entry["history"] and not entry["source"]
+            assert entry["values"] is None and "reading" not in entry and "related" not in entry
+        for action in ("submit", "verify", "release", "sign", "reject", "dispute"):
+            await post(http, decision(data, action, plan=plan, **claim), 404)
+        assert (await http.post(MONTH, content=b"not json")).status_code == 404
+        owner(user)
+        before = await read(http)
+        assert before["plan"] == plan and before["revision"] == 1
+        await post(http, decision(before, "verify", **claim))
+        await post(http, decision(await read(http), "sign"))
+        user.update(reader)
+        signed = await read(http)
+        assert signed["signed_at"] and signed["amount"] == 70
+        assert item(signed, "initiative")["amount"] == 70
+        assert item(signed, "initiative")["values"] is None
+        user["email"] = MEMBER
+        assert (await http.get(MONTH)).status_code == 404
+        user.update(reader)
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='reader'")
+        assert (await http.get(MONTH)).status_code == 404
+        member(user)
+        assert (await read(http))["amount"] == 70
+        await live_db.execute("UPDATE team_members SET active=true WHERE id='reader'")
+        user.update(reader)
+        monkeypatch.delenv("KITA_IMPACT_OBSERVER")
+        assert (await http.get(MONTH)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_observer_cannot_follow_a_disabled_pilot_or_inactive_member(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, _):
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        assert (await read(http))["observer"]
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        assert (await http.get(MONTH)).status_code == 404
+        await live_db.execute("UPDATE team_members SET active=true WHERE id='member'")
+        for setting in ("PAIR", "START", "TARGETS", "COHORTS"):
+            monkeypatch.delenv("KITA_IMPACT_" + setting)
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        assert (await http.get(MONTH)).status_code == 404
+        member(user)
+        assert (await read(http))["view_only"]
+
+
+@pytest.mark.asyncio
 async def test_only_the_owner_can_return_unused_evidence_for_another_month(live_db, monkeypatch):
     async with clients(live_db, monkeypatch, {}) as (http, user, clock):
         monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
