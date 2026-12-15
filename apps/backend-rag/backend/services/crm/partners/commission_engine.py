@@ -35,6 +35,7 @@ from uuid import UUID
 import asyncpg
 
 from backend.services.crm.partners.repository import PartnersRepository
+from backend.services.crm.welcome.log_facts import uuid_fact
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +230,7 @@ class CommissionEngine:
 
         Gates:
           - status must be 'accrued'
+          - partner onboarding_status must be 'active' (partner row locked FOR UPDATE)
           - eligible_for_approval_at must be <= now() (cooling-off elapsed)
           - withholding_category must not be 'tbd'
 
@@ -248,22 +250,6 @@ class CommissionEngine:
           now includes WHERE status = old_status in the UPDATE and raises
           RuntimeError on 0-row result (concurrent mutation detected).
         """
-        c = await self.repo.get_commission(commission_id)
-        if c is None:
-            raise ValueError(f"Commission not found: {commission_id}")
-        if c.status != "accrued":
-            raise ValueError(
-                f"cannot approve commission with status {c.status!r} (must be 'accrued')"
-            )
-        now = datetime.now(timezone.utc)
-        if c.eligible_for_approval_at > now:
-            raise ValueError(
-                f"Commission is still within the cooling-off window "
-                f"(eligible at {c.eligible_for_approval_at.isoformat()})"
-            )
-        if c.withholding_category == "tbd":
-            raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
-
         # CRIT-1: Wrap the offset + approve transition in a single transaction.
         # The previous implementation did two sequential UPDATEs without a
         # transaction — a crash between them left the ledger inconsistent
@@ -272,6 +258,23 @@ class CommissionEngine:
         # oldest clawback row (update_commission_status uses read-check-write,
         # which is now guarded by a WHERE status = old_status clause in the repo).
         async with self.conn.transaction():
+            c = await self.repo.get_commission_for_update(commission_id)
+            if c is None:
+                raise ValueError(f"Commission not found: {commission_id}")
+            if c.status != "accrued":
+                raise ValueError(
+                    f"cannot approve commission with status {c.status!r} (must be 'accrued')"
+                )
+            await self._require_active_partner_for_update(c.partner_id)
+            now = datetime.now(timezone.utc)
+            if c.eligible_for_approval_at > now:
+                raise ValueError(
+                    f"Commission is still within the cooling-off window "
+                    f"(eligible at {c.eligible_for_approval_at.isoformat()})"
+                )
+            if c.withholding_category == "tbd":
+                raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+
             pending = await self.repo.list_pending_clawbacks(c.partner_id)
             offset_applied_id: UUID | None = None
             if pending:
@@ -336,17 +339,30 @@ class CommissionEngine:
         receipt_type: str | None = None,
         receipt_file_url: str | None = None,
     ) -> None:
-        """Transition a commission from 'approved' to 'paid'."""
-        await self.repo.update_commission_status(
-            commission_id,
-            "paid",
-            paid_by=actor,
-            paid_via=paid_via,
-            payment_reference=payment_reference,
-            payment_proof_url=payment_proof_url,
-            receipt_type=receipt_type,
-            receipt_file_url=receipt_file_url,
-        )
+        """Transition a commission from 'approved' to 'paid'.
+
+        Refused with ValueError('partner_not_active: ...') when the partner is
+        not 'active' (owner decision Q7, 2026-12-15).
+        """
+        async with self.conn.transaction():
+            c = await self.repo.get_commission_for_update(commission_id)
+            if c is None:
+                raise ValueError(f"Commission not found: {commission_id}")
+            if c.status != "approved":
+                raise ValueError(
+                    f"cannot mark paid commission with status {c.status!r} (must be 'approved')"
+                )
+            await self._require_active_partner_for_update(c.partner_id)
+            await self.repo.update_commission_status(
+                commission_id,
+                "paid",
+                paid_by=actor,
+                paid_via=paid_via,
+                payment_reference=payment_reference,
+                payment_proof_url=payment_proof_url,
+                receipt_type=receipt_type,
+                receipt_file_url=receipt_file_url,
+            )
 
     # ── Clawback ────────────────────────────────────────────────────────────
 
@@ -503,6 +519,27 @@ class CommissionEngine:
         await self.repo.update_commission_status(clawback_id, "waived", waiver_reason=reason)
 
     # ── Helpers ─────────────────────────────────────────────────────────────
+
+    async def _require_active_partner_for_update(self, partner_id: UUID) -> None:
+        """Lock the partner row FOR UPDATE and require onboarding_status='active'.
+
+        Must run inside the transition's transaction after the commission row
+        lock: SELECT ... FOR UPDATE serializes against deactivate_partner's
+        UPDATE partners, so a concurrent deactivation cannot slip between the
+        status check and the commission write (owner decision Q7, 2026-12-15).
+        """
+        row = await self.conn.fetchrow(
+            "SELECT onboarding_status FROM partners WHERE id = $1 FOR UPDATE",
+            partner_id,
+        )
+        if row is None or row["onboarding_status"] != "active":
+            logger.info(
+                "commission transition refused for partner %s: partner_not_active",
+                uuid_fact(partner_id),
+            )
+            raise ValueError(
+                "partner_not_active: partner must be active to approve or pay a commission"
+            )
 
     async def _system_setting_int(self, key: str, default: int) -> int:
         """Read an integer value from the system_settings table.
