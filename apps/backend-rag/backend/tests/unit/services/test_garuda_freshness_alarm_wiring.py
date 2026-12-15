@@ -18,7 +18,9 @@ import httpx
 import pytest
 
 from backend.app import main_api
+from backend.services.garuda_flow import freshness as freshness_module
 from backend.services.garuda_flow import freshness_report as report_module
+from backend.services.garuda_flow.freshness import FreshnessReport, FreshnessVerdict
 from backend.services.garuda_orders.outbox_consumer import DrainStats
 from backend.services.garuda_orders.payment_inbox_watch import QuarantineSnapshot
 
@@ -45,6 +47,33 @@ class _Pool:
                 return False
 
         return _Ctx()
+
+
+def _pin_other_sources_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the rule stamp is under test: the list, the catalogue and its two rows are
+    real stamps that go stale on their own calendar (2027), so they are held FRESH."""
+
+    def fresh(source):
+        return FreshnessReport(
+            source=source,
+            verdict=FreshnessVerdict.FRESH,
+            stamp="2026-12-15",
+            age_days=0,
+            max_age_days=90,
+            detail="pinned",
+        )
+
+    monkeypatch.setattr(
+        freshness_module,
+        "nationality_eligibility_freshness",
+        lambda *, today: fresh("nationality_eligibility"),
+    )
+    monkeypatch.setattr(
+        report_module, "price_catalogue_freshness", lambda *, today: fresh("price_catalogue")
+    )
+    monkeypatch.setattr(
+        report_module, "price_freshness_for_case", lambda case, *, today: fresh("price_catalogue")
+    )
 
 
 async def _drive_ticks(monkeypatch, *, day, sender, ticks=2, collect=None):
@@ -79,6 +108,7 @@ async def _drive_ticks(monkeypatch, *, day, sender, ticks=2, collect=None):
     monkeypatch.setattr(
         "backend.services.garuda_orders.payment_inbox_watch.count_quarantined", silent_quarantine
     )
+    _pin_other_sources_fresh(monkeypatch)
     monkeypatch.setattr(report_module, "garuda_today", lambda: day)
     if collect is not None:
         monkeypatch.setattr(report_module, "collect_real_reports", collect)
@@ -97,7 +127,7 @@ async def test_the_tick_pages_the_rules_stamp_and_a_delivered_page_suppresses(mo
         sent.append(text)
         return True
 
-    await _drive_ticks(monkeypatch, day=date(2026, 12, 27), sender=ok, ticks=3)
+    await _drive_ticks(monkeypatch, day=date(2027, 5, 30), sender=ok, ticks=3)
     assert len(sent) == 1, "a delivered page must suppress the next ticks for a day"
     assert "rule_constants" in sent[0]
 
@@ -109,7 +139,7 @@ async def test_an_undelivered_page_refires_on_the_next_tick(monkeypatch) -> None
         sent.append(text)
         return False
 
-    await _drive_ticks(monkeypatch, day=date(2026, 12, 27), sender=failing, ticks=3)
+    await _drive_ticks(monkeypatch, day=date(2027, 5, 30), sender=failing, ticks=3)
     assert len(sent) == 3
 
 
@@ -120,7 +150,7 @@ async def test_before_the_window_nothing_is_sent(monkeypatch) -> None:
         sent.append(text)
         return True
 
-    await _drive_ticks(monkeypatch, day=date(2026, 12, 26), sender=ok)
+    await _drive_ticks(monkeypatch, day=date(2027, 5, 29), sender=ok)
     assert sent == []
 
 
@@ -132,7 +162,7 @@ async def test_a_failing_freshness_check_never_stops_the_drain(monkeypatch, capl
         raise AssertionError("nothing to send")
 
     # Two ticks complete (the loop only reaches CancelledError after both drains).
-    await _drive_ticks(monkeypatch, day=date(2026, 12, 27), sender=never, ticks=2, collect=boom)
+    await _drive_ticks(monkeypatch, day=date(2027, 5, 30), sender=never, ticks=2, collect=boom)
     assert "freshness alarm check failed" in caplog.text
 
 
@@ -147,7 +177,7 @@ async def test_the_daily_info_line_names_the_ages_once_per_day(monkeypatch, capl
     await _drive_ticks(monkeypatch, day=date(2026, 12, 15), sender=ok, ticks=3)
     lines = [r.getMessage() for r in caplog.records if "GARUDA truth freshness" in r.getMessage()]
     assert len(lines) == 1
-    assert "rule_constants=154d/180d" in lines[0]
+    assert "rule_constants=0d/180d" in lines[0]
 
 
 # ---------------------------------------------------------------- the sender
