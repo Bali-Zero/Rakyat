@@ -93,47 +93,71 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
 ## Pertanyaan Utama
 
 <DecisionTree
-  title="Are You Tax Resident?"
-  description="Determine your status"
+  title="Apakah Anda Subjek Pajak Dalam Negeri?"
+  description="Periksa status Anda"
   nodes={[
     {
       id: "start",
-      question: "How many days in Indonesia in any 12-month period?",
+      question:
+        "Berapa hari Anda berada di Indonesia dalam 12 bulan sejak kedatangan Anda?",
+      description:
+        "Jumlahkan semua kunjungan dalam 12 bulan itu. Sebagian hari dihitung sebagai satu hari penuh.",
       options: [
-        { label: "183 days or fewer", next: "resident-check" },
-        { label: "More than 183 days", next: "resident" },
+        { label: "183 hari atau kurang", next: "lives-here" },
+        { label: "Lebih dari 183 hari", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Do you intend to stay in Indonesia?",
+      id: "lives-here",
+      question: "Apakah Anda bertempat tinggal di Indonesia?",
+      description:
+        "Ya, jika Anda memiliki tempat tinggal di sini yang dapat Anda gunakan setiap saat, jika pusat urusan pribadi, sosial, ekonomi, atau keuangan Anda ada di sini, atau jika Anda menjalankan kebiasaan atau kegiatan sehari-hari di sini.",
       options: [
-        { label: "Yes, I live here", next: "complex" },
-        { label: "Just extended stay", next: "nonresident" },
+        { label: "Ya", next: "resident-home" },
+        { label: "Tidak", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "Apakah dalam tahun pajak ini Anda berada di Indonesia dengan niat untuk bertempat tinggal di sini?",
+      description:
+        "KITAP, atau VITAS atau KITAS yang berlaku lebih dari 183 hari, dapat membuktikannya.",
+      options: [
+        { label: "Ya", next: "resident-intention" },
+        { label: "Tidak", next: "nonresident" },
       ],
     },
     {
       id: "nonresident",
       result: {
-        title: "Non-Resident Status",
+        title: "Subjek Pajak Luar Negeri",
         description:
-          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 hari atau kurang, tanpa tempat tinggal di sini dan tanpa niat untuk menetap, umumnya berarti Anda bukan subjek pajak dalam negeri Indonesia. Kewajiban pajak Anda bergantung pada aturan negara asal Anda dan sumber penghasilan Anda.",
       },
     },
     {
       id: "resident",
       result: {
-        title: "Tax Resident",
+        title: "Subjek Pajak Dalam Negeri",
         description:
-          "Over 183 days within 12 months counted from arrival in Indonesia means Indonesian tax residency, even without intent to stay. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+          "Lebih dari 183 hari dalam 12 bulan sejak kedatangan di Indonesia berarti Anda subjek pajak dalam negeri, meskipun tanpa niat untuk menetap. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "Situation Depends",
+        title: "Subjek Pajak Dalam Negeri",
         description:
-          "Gray area requiring analysis. Factors include: intent, ties to Indonesia, visa type, where you're paid. Consider professional tax advice.",
+          "Bertempat tinggal di Indonesia adalah uji tersendiri: tidak perlu 183 hari. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Subjek Pajak Dalam Negeri",
+        description:
+          "Berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal sudah cukup: tidak perlu 183 hari. Penghasilan Anda dari seluruh dunia dikenai pajak. Anda perlu NPWP dan wajib menyampaikan SPT Tahunan.",
       },
     },
   ]}

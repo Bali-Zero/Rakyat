@@ -152,17 +152,17 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
       id: "count-days",
       question:
         "Let's count your days. How many days have you spent in Indonesia in the 12 months that start on your arrival?",
-      helpText:
+      description:
         "Add up all your visits in those 12 months. A part of a day counts as a full day.",
       options: [
-        { label: "No, 183 days or fewer", nextNodeId: "check-home" },
-        { label: "Yes, more than 183 days", nextNodeId: "result-resident-days" },
+        { label: "183 days or fewer", nextNodeId: "check-home" },
+        { label: "More than 183 days", nextNodeId: "result-resident-days" },
       ],
     },
     {
       id: "check-home",
       question: "Do you live in Indonesia?",
-      helpText:
+      description:
         "You do if you live in a place here that is at your disposal at any time and is not a stopover, or if the centre of your personal, social, economic or financial affairs is here, or if you carry on your daily habits or activities here (PER-23/PJ/2025, art. 4(1)).",
       options: [
         { label: "Yes", nextNodeId: "result-resident-home" },
@@ -173,7 +173,7 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
       id: "check-intent",
       question:
         "Are you in Indonesia during this tax year with the intention to reside here?",
-      helpText:
+      description:
         "Documents that can prove it: a KITAP, a VITAS or KITAS valid for more than 183 days, a contract for work or business in Indonesia of more than 183 days, a lease of more than 183 days, papers that show your family moving here (PER-23/PJ/2025, art. 4(3)).",
       options: [
         { label: "Yes", nextNodeId: "result-resident-intent" },

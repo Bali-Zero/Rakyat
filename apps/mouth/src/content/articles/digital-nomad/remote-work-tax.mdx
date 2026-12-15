@@ -96,18 +96,34 @@ Remote workers and digital nomads face unique tax questions. Here's how taxation
   nodes={[
     {
       id: "start",
-      question: "How many days in Indonesia in any 12-month period?",
+      question:
+        "How many days have you spent in Indonesia in the 12 months counted from your arrival?",
+      description:
+        "Add up all your visits in those 12 months. A part of a day counts as a full day.",
       options: [
-        { label: "183 days or fewer", next: "resident-check" },
+        { label: "183 days or fewer", next: "lives-here" },
         { label: "More than 183 days", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Do you intend to stay in Indonesia?",
+      id: "lives-here",
+      question: "Do you live in Indonesia?",
+      description:
+        "You do if you have a place to live here that you can use at any time, if the centre of your personal, social, economic or financial affairs is here, or if you carry on your daily habits or activities here.",
       options: [
-        { label: "Yes, I live here", next: "complex" },
-        { label: "Just extended stay", next: "nonresident" },
+        { label: "Yes", next: "resident-home" },
+        { label: "No", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "Are you in Indonesia during this tax year with the intention to reside here?",
+      description:
+        "A KITAP, or a VITAS or KITAS valid for more than 183 days, can prove it.",
+      options: [
+        { label: "Yes", next: "resident-intention" },
+        { label: "No", next: "nonresident" },
       ],
     },
     {
@@ -115,7 +131,7 @@ Remote workers and digital nomads face unique tax questions. Here's how taxation
       result: {
         title: "Non-Resident Status",
         description:
-          "183 days or fewer generally means no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
+          "183 days or fewer, no home here and no intention to reside generally mean no Indonesian tax residency. Your tax obligations depend on your home country's rules and where your income is sourced.",
       },
     },
     {
@@ -127,11 +143,19 @@ Remote workers and digital nomads face unique tax questions. Here's how taxation
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "Situation Depends",
+        title: "Tax Resident",
         description:
-          "Gray area requiring analysis. Factors include: intent, ties to Indonesia, visa type, where you're paid. Consider professional tax advice.",
+          "Living in Indonesia is a test of its own: you do not need 183 days. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Tax Resident",
+        description:
+          "Being here during the tax year with the intention to reside is enough: you do not need 183 days. You're subject to tax on worldwide income. Need NPWP and annual tax filing.",
       },
     },
   ]}

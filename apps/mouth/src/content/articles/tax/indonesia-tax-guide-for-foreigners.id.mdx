@@ -152,17 +152,17 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
       id: "count-days",
       question:
         "Mari hitung hari Anda. Berapa hari Anda berada di Indonesia dalam 12 bulan yang dimulai sejak kedatangan?",
-      helpText:
+      description:
         "Jumlahkan semua kunjungan dalam 12 bulan itu. Sebagian hari dihitung sebagai satu hari penuh.",
       options: [
-        { label: "Tidak, 183 hari atau kurang", nextNodeId: "check-home" },
-        { label: "Ya, lebih dari 183 hari", nextNodeId: "result-resident-days" },
+        { label: "183 hari atau kurang", nextNodeId: "check-home" },
+        { label: "Lebih dari 183 hari", nextNodeId: "result-resident-days" },
       ],
     },
     {
       id: "check-home",
       question: "Apakah Anda bertempat tinggal di Indonesia?",
-      helpText:
+      description:
         "Ya, jika Anda bermukim di suatu tempat di sini yang dapat Anda gunakan setiap saat dan bukan tempat persinggahan, atau jika pusat urusan pribadi, sosial, ekonomi, atau keuangan Anda ada di sini, atau jika Anda menjalankan kebiasaan atau kegiatan sehari-hari di sini (PER-23/PJ/2025, Pasal 4 ayat (1)).",
       options: [
         { label: "Ya", nextNodeId: "result-resident-home" },
@@ -173,7 +173,7 @@ Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda
       id: "check-intent",
       question:
         "Apakah dalam tahun pajak ini Anda berada di Indonesia dengan niat untuk bertempat tinggal di sini?",
-      helpText:
+      description:
         "Dokumen yang dapat membuktikannya: KITAP, VITAS atau KITAS yang berlaku lebih dari 183 hari, kontrak kerja atau usaha di Indonesia lebih dari 183 hari, kontrak sewa tempat tinggal lebih dari 183 hari, dokumen pemindahan anggota keluarga (PER-23/PJ/2025, Pasal 4 ayat (3)).",
       options: [
         { label: "Ya", nextNodeId: "result-resident-intent" },

@@ -221,12 +221,24 @@ const sentences = (raw: string) => {
   return result.filter(Boolean);
 };
 
-const openWindow =
-  /(?:any|rolling|consecutive)[^.|]{0,20}(?:12|twelve)(?:[- ](?:month|consecutive|rolling))|12 bulan (?:mana ?pun|apa ?pun|bergulir|berjalan|berturut)|(?:qualsiasi|qualunque|mobile)[^.|]{0,20}12 mesi|12 mesi (?:consecutivi|mobili)|12 mois (?:quelconque|glissant|consécutif)|(?:glissante|quelconque|toute période) de 12 mois|(?:люб|скользящ)[^.|]{0,20}12[- ]/iu;
+const twelve = "(?:12|twelve|dua belas|dodici|douze|двенадцат)";
+const openWindow = new RegExp(
+  [
+    `(?:any|rolling|consecutive)[^.|]{0,20}${twelve}(?:[- ](?:month|consecutive|rolling))`,
+    `${twelve} bulan (?:mana ?pun|apa ?pun|bergulir|berjalan|berturut)`,
+    `(?:qualsiasi|qualunque|mobile)[^.|]{0,20}${twelve} mesi|${twelve} mesi (?:consecutivi|mobili)`,
+    `${twelve} mois (?:quelconque|glissant|consécutif)|(?:glissante|quelconque|toute période) de ${twelve} mois`,
+    `(?:люб|скользящ)[^.|]{0,20}${twelve}\\p{L}*[- ]`,
+  ].join("|"),
+  "iu",
+);
 const treatyCondition =
   /(?:employee|karyawan|dipendente|salarié|сотрудник)[^.]{0,60}(?:at most|tidak lebih dari|al massimo|pas plus de|не более) 183/iu;
+// The number 183 or 184, or days counted in Indonesia without naming the number.
+const countsDays =
+  /(?<![\d.])18[34](?!\d)|(?:days|hari|giorni|jours|дней)[^.|]{0,60}(?:Indonesia|Indonésie|Индонези)/iu;
 const windowWithoutArrival = (sentence: string) =>
-  /(?<![\d.])18[34](?!\d)/u.test(sentence) &&
+  countsDays.test(sentence) &&
   openWindow.test(sentence) &&
   !treatyCondition.test(sentence);
 
@@ -656,6 +668,11 @@ describe("tax residence starts after more than 183 days within 12 months counted
     "Più di 183 giorni in un qualsiasi periodo mobile di 12 mesi.",
     "Plus de 183 jours sur une période glissante de 12 mois.",
     "Более 183 дней в любом скользящем 12-месячном периоде.",
+    'question: "How many days in Indonesia in any 12-month period?",',
+    'question: "Combien de jours avez-vous passés en Indonésie sur une période de 12 mois quelconque ?",',
+    'question: "Сколько дней вы провели в Индонезии в течение любого 12-месячного периода?",',
+    "Hitung hari kehadiran fisik Anda di Indonesia dalam periode 12 bulan mana pun.",
+    "Superando i 183 giorni in qualsiasi periodo di dodici mesi.",
   ])("rejects a 12-month window without the arrival: %s", (sample) => {
     expect(windowWithoutArrival(sample)).toBe(true);
   });
@@ -665,6 +682,8 @@ describe("tax residence starts after more than 183 days within 12 months counted
     "The employee spends at most 183 days in Indonesia in any 12-month period.",
     "Le salarié ne séjourne pas plus de 183 jours en Indonésie au cours de toute période de 12 mois.",
     "The permit can be renewed in any 12-month period.",
+    "Spend 330 full days in a foreign country in any 12-month period.",
+    "How many days have you spent in Indonesia in the 12 months counted from your arrival?",
   ])(
     "spares the window from arrival and the treaty condition: %s",
     (sample) => {
@@ -696,6 +715,8 @@ describe("tax residence starts after more than 183 days within 12 months counted
         ),
         "utf8",
       );
+      // DecisionTree reads `description`; a `helpText` is never shown.
+      expect(raw).not.toMatch(/helpText:/u);
       const ends = raw.match(/isResult: true/gu)?.length ?? 0;
       expect(ends).toBeGreaterThan(4);
       // DecisionTree renders nothing for a result node without this object.
@@ -707,6 +728,26 @@ describe("tax residence starts after more than 183 days within 12 months counted
         (m) => m[1],
       );
       expect(targetsOfTree.filter((id) => !ids.has(id))).toEqual([]);
+    },
+  );
+  it.each(["", ".id", ".it", ".fr", ".ru"])(
+    "sends who lives here or intends to reside to a resident outcome%s",
+    (locale) => {
+      const raw = fs.readFileSync(
+        path.join(articlesDir, `digital-nomad/remote-work-tax${locale}.mdx`),
+        "utf8",
+      );
+      const ids = [...raw.matchAll(/^\s+id: "([^"]+)"/gmu)].map((m) => m[1]);
+      const next = [...raw.matchAll(/next: "([^"]+)"/gu)].map((m) => m[1]);
+      expect(next).toEqual([
+        "lives-here",
+        "resident",
+        "resident-home",
+        "intention",
+        "resident-intention",
+        "nonresident",
+      ]);
+      expect(next.filter((id) => !ids.includes(id))).toEqual([]);
     },
   );
   it.each(["", ".id", ".it", ".fr", ".ru"])(

@@ -98,18 +98,34 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
   nodes={[
     {
       id: "start",
-      question: "Combien de jours avez-vous passés en Indonésie sur une période de 12 mois quelconque ?",
+      question:
+        "Combien de jours avez-vous passés en Indonésie sur les 12 mois comptés à partir de votre arrivée ?",
+      description:
+        "Additionnez toutes vos visites sur ces 12 mois. Une partie de journée compte pour une journée entière.",
       options: [
-        { label: "183 jours ou moins", next: "resident-check" },
+        { label: "183 jours ou moins", next: "lives-here" },
         { label: "Plus de 183 jours", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Avez-vous l'intention de rester en Indonésie ?",
+      id: "lives-here",
+      question: "Habitez-vous en Indonésie ?",
+      description:
+        "Oui, si vous avez ici un logement que vous pouvez utiliser à tout moment, si le centre de vos affaires personnelles, sociales, économiques ou financières est ici, ou si vous y menez vos habitudes ou activités quotidiennes.",
       options: [
-        { label: "Oui, j'habite ici", next: "complex" },
-        { label: "Séjour prolongé uniquement", next: "nonresident" },
+        { label: "Oui", next: "resident-home" },
+        { label: "Non", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "Êtes-vous en Indonésie pendant cette année fiscale avec l'intention d'y résider ?",
+      description:
+        "Un KITAP, ou un VITAS ou KITAS valable plus de 183 jours, peut le prouver.",
+      options: [
+        { label: "Oui", next: "resident-intention" },
+        { label: "Non", next: "nonresident" },
       ],
     },
     {
@@ -117,7 +133,7 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
       result: {
         title: "Statut de non-résident",
         description:
-          "183 jours ou moins signifient généralement l'absence de résidence fiscale indonésienne. Vos obligations fiscales dépendent des règles de votre pays d'origine et de la source de vos revenus.",
+          "183 jours ou moins, pas de logement ici et aucune intention d'y résider signifient généralement l'absence de résidence fiscale indonésienne. Vos obligations fiscales dépendent des règles de votre pays d'origine et de la source de vos revenus.",
       },
     },
     {
@@ -129,11 +145,19 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "La situation dépend",
+        title: "Résident fiscal",
         description:
-          "Zone grise nécessitant une analyse. Les facteurs incluent : l'intention, les liens avec l'Indonésie, le type de visa, l'endroit où vous êtes payé. Envisagez un conseil fiscal professionnel.",
+          "Habiter en Indonésie est un critère à part entière : 183 jours ne sont pas nécessaires. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Le NPWP et la déclaration annuelle sont nécessaires.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Résident fiscal",
+        description:
+          "Être ici pendant l'année fiscale avec l'intention d'y résider suffit : 183 jours ne sont pas nécessaires. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Le NPWP et la déclaration annuelle sont nécessaires.",
       },
     },
   ]}

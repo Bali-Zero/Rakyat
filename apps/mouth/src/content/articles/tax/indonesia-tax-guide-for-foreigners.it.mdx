@@ -132,17 +132,17 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
       id: "count-days",
       question:
         "Contiamo i giorni. Quanti giorni hai passato in Indonesia nei 12 mesi che iniziano dal tuo arrivo?",
-      helpText:
+      description:
         "Somma tutte le visite fatte in quei 12 mesi. Una parte di giorno vale un giorno intero.",
       options: [
-        { label: "No, 183 giorni o meno", nextNodeId: "check-home" },
-        { label: "Sì, più di 183 giorni", nextNodeId: "result-resident-days" },
+        { label: "183 giorni o meno", nextNodeId: "check-home" },
+        { label: "Più di 183 giorni", nextNodeId: "result-resident-days" },
       ],
     },
     {
       id: "check-home",
       question: "Vivi in Indonesia?",
-      helpText:
+      description:
         "Sì, se abiti in un luogo che puoi usare in ogni momento e che non è di passaggio, o se il centro dei tuoi affari personali, sociali, economici o finanziari è qui, o se svolgi qui le tue abitudini o attività quotidiane (PER-23/PJ/2025, art. 4, comma 1).",
       options: [
         { label: "Sì", nextNodeId: "result-resident-home" },
@@ -153,7 +153,7 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
       id: "check-intent",
       question:
         "In questo anno fiscale sei in Indonesia con l'intenzione di risiedervi?",
-      helpText:
+      description:
         "Documenti che possono provarlo: un KITAP, un VITAS o KITAS valido per più di 183 giorni, un contratto di lavoro o d'affari in Indonesia di oltre 183 giorni, un contratto d'affitto di oltre 183 giorni, le carte che mostrano il trasferimento della famiglia (PER-23/PJ/2025, art. 4, comma 3).",
       options: [
         { label: "Sì", nextNodeId: "result-resident-intent" },
