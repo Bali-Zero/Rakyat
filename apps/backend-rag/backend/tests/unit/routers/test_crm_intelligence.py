@@ -25,6 +25,10 @@ async def test_get_evidence_dossiers_returns_service_result() -> None:
 
     assert result == [pilot]
     build.assert_awaited_once()
+    assert build.await_args.kwargs["current_user"] == {
+        "email": "team@balizero.com",
+        "role": "team",
+    }
     assert build.await_args.kwargs["companies"] == ["example"]
     assert build.await_args.kwargs["limit"] == 5
 
