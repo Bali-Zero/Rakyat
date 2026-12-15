@@ -37,24 +37,24 @@ relatedArticles:
   - "pph-21-expat-guide"
 tableOfContents: true
 seoTitle: "Remote Work Tax Indonesia 2026 | Digital Nomad Tax"
-seoDescription: "Tax guide for remote workers in Indonesia. Tax residency rules, foreign income treatment, PMK 18/2021 benefits, and compliance tips."
+seoDescription: "Налоги для удалённых работников в Индонезии: кто считается налоговым резидентом, почему оплата от иностранных клиентов облагается здесь и что декларировать."
 aiOptimization:
   primaryQuestion: "Do remote workers in Indonesia need to pay taxes?"
-  answerSnippet: "If you stay more than 183 days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
+  answerSnippet: "Да, если вы налоговый резидент. Вы резидент, если живёте здесь, если находитесь здесь в налоговом году с намерением проживать или если пребываете здесь более 183 дней в течение 12 месяцев с даты прибытия. Резидент облагается налогом на мировой доход, куда бы ни поступали деньги. Оплата за работу, выполненную в Индонезии, является индонезийским доходом, даже если иностранный клиент платит за рубежом. Нужны NPWP и ежегодная декларация SPT. Виза цифрового кочевника не освобождает от налога."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "Legislation"
-      name: "PMK 18/2021"
-      sameAs: "https://jdih.kemenkeu.go.id"
+      name: "PMK 81/2024"
+      sameAs: "https://peraturan.bpk.go.id/Details/306614/pmk-no-81-tahun-2024"
 faq:
   - question: "When do digital nomads become Indonesian tax residents?"
-    answer: "After staying more than 183 days within 12 months counted from arrival in Indonesia. This is cumulative across multiple visits. Once a tax resident, you must register for NPWP and file annual SPT. Some countries also maintain tax residency, creating potential dual obligations that treaties can resolve."
+    answer: "Когда вы живёте в Индонезии, когда вы находитесь здесь в налоговом году с намерением проживать или после более 183 дней в течение 12 месяцев с даты прибытия, с учётом всех поездок. Достаточно одного из трёх условий. Налоговый резидент должен получить NPWP и ежегодно подавать декларацию SPT. Другая страна тоже может считать вас своим налоговым резидентом, и такую ситуацию помогают решить налоговые договоры."
   - question: "Do I pay Indonesian tax on my remote work income?"
-    answer: "Foreign-sourced income (from non-Indonesian clients) is taxed at 0% under PMK 18/2021 if not remitted to Indonesian banks. Indonesian-sourced income is taxed at progressive rates (5-35%). Keep clear records separating foreign and domestic income sources."
+    answer: "Да, если вы налоговый резидент. Работа, которую вы выполняете в Индонезии, даёт индонезийский доход, даже если иностранный клиент платит на зарубежный счёт. Резиденты платят налог по прогрессивным ставкам (5-35%) с мирового дохода, и неважно, поступают ли деньги в индонезийский банк. Исключение на четыре года для иностранцев с особой квалификацией (PMK 81/2024, статьи 442-447) не распространяется на работу, выполненную в Индонезии."
   - question: "Can I avoid double taxation as a remote worker in Indonesia?"
-    answer: "Yes, through tax treaties (P3B) with 71+ countries. Obtain a certificate of residence from your home country. Additionally, PMK 18/2021 territorial rules mean most remote income from foreign sources is untaxed in Indonesia, reducing double taxation risk."
+    answer: "Часто да. У Индонезии есть налоговые договоры (P3B) более чем с 71 страной, и договор может определить, какая страна облагает доход. Получите сертификат резидентства в своей стране. Налог, уплаченный за рубежом, можно зачесть в счёт индонезийского налога в пределах, установленных законом. Доход не освобождается от налога только потому, что клиент иностранный."
 contentStructure:
   hasHowTo: false
   hasFAQ: true
@@ -64,12 +64,12 @@ tags:
   - digital nomad tax
   - tax residency
   - freelancer tax
-  - PMK 18/2021
+  - PMK 81/2024
   - 183-day rule
   - foreign income tax
   - tax treaty
   - NPWP remote worker
-  - territorial tax system
+  - worldwide income
   - tax compliance nomad
 canonicalUrl: "https://balizero.com/digital-nomad/remote-work-tax"
 ogImage: "/static/insights/lifestyle/remote-work-tax.jpg"
@@ -111,7 +111,7 @@ import {
       id: "lives-here",
       question: "Вы живёте в Индонезии?",
       description:
-        "Да, если у вас здесь есть жильё, которым вы можете пользоваться в любое время, если здесь находится центр ваших личных, социальных, экономических или финансовых интересов или если здесь проходит ваша повседневная жизнь.",
+        "Да, если у вас здесь есть жильё, которым вы можете пользоваться в любое время и которое не является местом временной остановки, если здесь находится центр ваших личных, социальных, экономических или финансовых интересов или если здесь проходит ваша повседневная жизнь.",
       options: [
         { label: "Да", next: "resident-home" },
         { label: "Нет", next: "intention" },
@@ -196,8 +196,10 @@ import {
       name: "Турист/Краткосрочное пребывание",
       subtitle: "≤ 183 дней",
       values: {
-        "Налоговый резидент Indo": "Нет",
-        "Налог в Indo": "Только с дохода, полученного в Indo",
+        "Налоговый резидент Indo":
+          "Нет, если у вас нет здесь жилья и намерения проживать",
+        "Налог в Indo":
+          "Только с индонезийского дохода, включая оплату за работу, выполненную здесь",
         "Налог в родной стране": "Обычно по-прежнему применяется",
         "Необходимые действия": "Следуйте правилам родной страны",
       },
@@ -405,7 +407,7 @@ import {
 | PT PMA                  | Индонезийская компания, вы в качестве директора |
 | Иностранная компания    | Оставаться сотрудником иностранной организации  |
 | Фриланс с NPWP          | Самозанятый в Индонезии                         |
-| Оставаться нерезидентом | 183 дня или меньше                               |
+| Оставаться нерезидентом | 183 дня или меньше, без жилья здесь и без намерения проживать |
 
 <InfoCard variant="tip" title="Для длительного пребывания">
 **Если вы планируете долгосрочное пребывание:**
