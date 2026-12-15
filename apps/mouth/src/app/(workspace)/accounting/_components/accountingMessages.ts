@@ -68,7 +68,7 @@ export const TRANSFER_REOPENED = "Transfer reopened";
 export const UNDO_FAILED = "Undo failed";
 
 export const CONFIRM_EMAIL_NOTE =
-  "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
+  "The team gets a 'payment received' email, and so does the client if they have an email address on file and the case is not hidden from them.";
 
 export const NO_EMAIL_NOTE = "No email will be sent.";
 
@@ -98,7 +98,7 @@ export const PAYMENT_EMAIL_QUESTION = "Send the 'payment received' emails?";
 export const SKIP_PAYMENT_EMAILS = "No, do not send them";
 
 export const CASH_EMAIL_NOTE =
-  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
+  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file and the case is not hidden from them. A part payment sends no email.";
 
 export const PART_PAYMENT_EMAIL_NOTE =
   "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
