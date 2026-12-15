@@ -80,6 +80,10 @@ const families: [string, string[]][] = [
     ["", ".id", ".it"],
   ],
   [
+    "tax-legal/southeast-asias-digital-nomad-visa-race-who-wins-in-2026",
+    ["", ".id", ".it"],
+  ],
+  [
     "tax-legal/indonesias-tax-filing-amnesty-fails-to-move-the-compliance-needle",
     ["", ".id", ".it"],
   ],
@@ -119,10 +123,17 @@ const thresholdFloor = new RegExp(
     "183 days per year|183 hari per tahun|183 giorni all[’']anno|183 jours par an|183 дн\\p{L}+ в год",
     "(?:at least|minimal|setidaknya|almeno|au moins|не менее)\\s+183|>=\\s*183",
     "(?<!(?:more than|lebih dari|più di|oltre|plus de|более) )183 (?:days|hari|giorni|jours|дн\\p{L}+) =",
-    "(?:triggers? at|after|after staying|dopo|soggiornato|scatta a|si attiva a|setelah|tinggal selama|après|после) 183",
+    "(?:triggers? at|after|after staying|dopo|soggiornato|scatta a|si attiva a|setelah|tinggal(?: selama)?|après|после) 183",
   ].join("|"),
   "iu",
 );
+// Calendar window; on this corpus it hits only the six lines of B3 and B4.
+const calendarWindow =
+  /183 (?:days|hari|giorni)[^.|]{0,30}(?:\b(?:in|pada|nel) 20\d\d|year 1\b|pada tahun pertama|nel primo anno)/iu;
+const remoteWorkResidentCheck =
+  /label: "(?:More than 183 days|Plus de 183 jours|Более 183 дней)", next: "resident-check"/u;
+const e31bTaxList =
+  /^- (?:For a foreign national|Bagi warga negara asing|Per uno straniero|Pour un ressortissant étranger|Для иностранца)/u;
 const nonresidentFloor =
   /(?:less than 183 days in (?:any )?12 months|kurang dari 183 hari dalam (?:periode )?12 bulan|meno di 183 giorni (?:in 12 mesi|in (?:un qualsiasi )?periodo di 12 mesi))/iu;
 const wrongOrder =
@@ -146,10 +157,13 @@ const fileSpecificWrong = new Map<string, RegExp[]>([
         `digital-nomad/freelancing-legally-indonesia${locale}.mdx`,
         [standaloneYearWindow],
       ],
-      [`digital-nomad/remote-work-tax${locale}.mdx`, [standaloneYearWindow]],
+      [
+        `digital-nomad/remote-work-tax${locale}.mdx`,
+        [standaloneYearWindow, remoteWorkResidentCheck],
+      ],
       [
         `immigration/e31b-spouse-dependent-kitas-guide${locale}.mdx`,
-        [outsideCount],
+        [outsideCount, e31bTaxList],
       ],
       [
         `immigration/kitas-transfer-change-sponsor${locale}.mdx`,
@@ -171,7 +185,7 @@ const fileSpecificWrong = new Map<string, RegExp[]>([
     ],
   ]),
 ]);
-const supplemental183 = [thresholdFloor];
+const supplemental183 = [thresholdFloor, calendarWindow];
 const taxYear =
   /tax year|année fiscale|anno fiscale|tahun pajak|налоговом году/iu;
 const intention =
@@ -271,6 +285,90 @@ const detectorCases: [string, RegExp, string, string][] = [
     thresholdFloor,
     "Резидентство начинается после 183 дней.",
     "Резидентство начинается после более 183 дней.",
+  ],
+  [
+    "threshold/id/tinggal",
+    thresholdFloor,
+    "Tinggal 183 hari memicu residensi pajak.",
+    "Tinggal lebih dari 183 hari memicu residensi pajak.",
+  ],
+  [
+    "calendar/en",
+    calendarWindow,
+    "May not hit 183 days year 1.",
+    "The 12-month count runs on into the next year.",
+  ],
+  [
+    "calendar/id",
+    calendarWindow,
+    "Mungkin tidak mencapai 183 hari pada tahun pertama.",
+    "Hitungan 12 bulan berlanjut ke tahun berikutnya.",
+  ],
+  [
+    "calendar/it",
+    calendarWindow,
+    "Potrebbe non raggiungere 183 giorni nel primo anno.",
+    "Il conteggio su 12 mesi prosegue nell'anno successivo.",
+  ],
+  [
+    "tree/en",
+    remoteWorkResidentCheck,
+    'label: "More than 183 days", next: "resident-check"',
+    'label: "More than 183 days", next: "resident"',
+  ],
+  [
+    "tree/id",
+    remoteWorkResidentCheck,
+    'label: "More than 183 days", next: "resident-check"',
+    'label: "More than 183 days", next: "resident"',
+  ],
+  [
+    "tree/it",
+    remoteWorkResidentCheck,
+    'label: "More than 183 days", next: "resident-check"',
+    'label: "More than 183 days", next: "resident"',
+  ],
+  [
+    "tree/fr",
+    remoteWorkResidentCheck,
+    'label: "Plus de 183 jours", next: "resident-check"',
+    'label: "Plus de 183 jours", next: "resident"',
+  ],
+  [
+    "tree/ru",
+    remoteWorkResidentCheck,
+    'label: "Более 183 дней", next: "resident-check"',
+    'label: "Более 183 дней", next: "resident"',
+  ],
+  [
+    "e31b/en",
+    e31bTaxList,
+    "- For a foreign national, tax residency depends on presence.",
+    "**Tax residency is a separate matter:** for a foreign national, the threshold applies.",
+  ],
+  [
+    "e31b/id",
+    e31bTaxList,
+    "- Bagi warga negara asing, residensi pajak bergantung pada keberadaan.",
+    "**Residensi pajak adalah soal terpisah:** bagi warga negara asing, ambang batasnya berlaku.",
+  ],
+  [
+    "e31b/it",
+    e31bTaxList,
+    "- Per uno straniero, la residenza fiscale dipende dalla presenza.",
+    "**La residenza fiscale è una questione separata:** per uno straniero la soglia si applica.",
+  ],
+  [
+    "e31b/fr",
+    e31bTaxList,
+    "- Pour un ressortissant étranger, la résidence fiscale dépend de la présence.",
+    "**La résidence fiscale est une question distincte :** pour un ressortissant étranger, le seuil s'applique.",
+  ],
+  [
+    "e31b/ru",
+    e31bTaxList,
+    "- Для иностранца налоговое резидентство зависит от присутствия.",
+    "**Налоговое резидентство — отдельный вопрос:** для иностранца применяется порог.",
   ],
   [
     "nonresident/en",

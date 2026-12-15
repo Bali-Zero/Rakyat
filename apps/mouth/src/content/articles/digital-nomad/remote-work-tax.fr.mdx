@@ -100,16 +100,16 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
       id: "start",
       question: "Combien de jours avez-vous passés en Indonésie sur une période de 12 mois quelconque ?",
       options: [
-        { label: "183 jours ou moins", next: "nonresident" },
-        { label: "Plus de 183 jours", next: "resident-check" },
+        { label: "183 jours ou moins", next: "resident-check" },
+        { label: "Plus de 183 jours", next: "resident" },
       ],
     },
     {
       id: "resident-check",
       question: "Avez-vous l'intention de rester en Indonésie ?",
       options: [
-        { label: "Oui, j'habite ici", next: "resident" },
-        { label: "Séjour prolongé uniquement", next: "complex" },
+        { label: "Oui, j'habite ici", next: "complex" },
+        { label: "Séjour prolongé uniquement", next: "nonresident" },
       ],
     },
     {
@@ -183,7 +183,7 @@ Ceci s'applique quel que soit le type de visa !
       subtitle: "Plus de 183 jours, pas d'intention",
       values: {
         "Résident fiscal indonésien": "Oui",
-        "Impôt dû en Indonésie": "Non clair - obtenir des conseils",
+        "Impôt dû en Indonésie": "Revenus mondiaux - demander conseil",
         "Impôt du pays d'origine": "Peut toujours s'appliquer",
         "Action nécessaire": "Demander des conseils fiscaux",
       },

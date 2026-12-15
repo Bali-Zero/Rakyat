@@ -100,16 +100,16 @@ Pekerja jarak jauh dan digital nomad menghadapi pertanyaan pajak yang unik. Beri
       id: "start",
       question: "How many days in Indonesia in any 12-month period?",
       options: [
-        { label: "183 days or fewer", next: "nonresident" },
-        { label: "More than 183 days", next: "resident-check" },
+        { label: "183 days or fewer", next: "resident-check" },
+        { label: "More than 183 days", next: "resident" },
       ],
     },
     {
       id: "resident-check",
       question: "Do you intend to stay in Indonesia?",
       options: [
-        { label: "Yes, I live here", next: "resident" },
-        { label: "Just extended stay", next: "complex" },
+        { label: "Yes, I live here", next: "complex" },
+        { label: "Just extended stay", next: "nonresident" },
       ],
     },
     {
@@ -182,7 +182,7 @@ Ini berlaku terlepas dari jenis visa!
       subtitle: "More than 183 days, no intent",
       values: {
         "Indo Tax Resident": "Yes",
-        "Indo Tax Due": "Unclear - get advice",
+        "Indo Tax Due": "Worldwide income - get advice",
         "Home Country Tax": "May still apply",
         "Action Needed": "Seek tax advice",
       },
