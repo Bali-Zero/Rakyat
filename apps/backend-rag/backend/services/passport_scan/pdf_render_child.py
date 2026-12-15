@@ -31,13 +31,15 @@ PAINTED = 16 | 32  # a span that is filled or stroked
 def _lines(page, pymupdf) -> list[dict]:
     """Whole printed lines: the words of two stacked captions would interleave by position. The
     invisible layer a scanner adds is its own reading of the scan, not printed characters. The boxes
-    are turned as the page is shown (a tax card is a page rotated by 90 degrees)."""
+    are turned as the page is shown (a tax card is a page rotated by 90 degrees). A slanted line is
+    a watermark or the text of a tilted scan, where rows join wrongly: it is left out."""
     out = []
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
             text = "".join(s["text"] for s in line["spans"] if s["char_flags"] & PAINTED)
-            if text.strip():
+            straight = abs(line["dir"][0] * line["dir"][1]) < 0.01
+            if straight and text.strip():
                 b = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
                 out.append({"text": text, "x": b.x0, "y": b.y0, "w": b.width, "h": b.height})
     return out[:MAX_LINES]

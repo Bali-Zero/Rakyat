@@ -429,7 +429,8 @@ def parse_nib(text: str) -> dict[str, Any] | None:
 
 
 def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The number when two readings give the same one, with the name when they agree on it too."""
+    """The number when two readings give the same one, with the name when they agree on it too (a
+    photo or a scan has none: see _second_reading in pro_ocr)."""
     number = next(k for k in first if k != "printed_name")
     if not second or first[number] != second[number]:
         return None
