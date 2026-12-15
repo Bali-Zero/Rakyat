@@ -10,7 +10,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import BackgroundTasks
 
+from backend.services.crm import practice_delivery
 from backend.services.crm.automation import ProcessAutomationService
 from backend.services.crm.completed_process_service import CompletedProcessService
 from backend.services.crm.practice_status_listener import (
@@ -194,3 +196,18 @@ async def test_on_process_activity_text_for_a_hidden_paid_practice_does_not_clai
     assert await _on_process_description(True, payment_status="paid") == (
         "Process started - no start emails (the payment emails already covered it)"
     )
+
+
+@pytest.mark.parametrize(
+    ("flag", "queued"),
+    [
+        (False, ["trigger_on_completed"]),
+        (True, ["notify_practice_status_changed", "trigger_on_completed"]),
+        (None, ["notify_practice_status_changed", "trigger_on_completed"]),
+    ],
+)
+def test_final_delivery_queues_the_team_run_whatever_the_flag(flag, queued):
+    tasks = BackgroundTasks()
+    practice = {"id": 7, "client_id": 1, "name": "KITAS", "client_visible": flag}
+    practice_delivery.queue_completed(MagicMock(), practice, TEAM, tasks)
+    assert [task.func.__name__ for task in tasks.tasks] == queued

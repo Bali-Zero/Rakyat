@@ -53,8 +53,8 @@ def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str |
     ``assigned_to`` is somebody else. Only when that cc did not happen does the team member get
     this mail: the client has no email (listener skipped entirely) or nobody is assigned (the
     listener mail had no cc), or the practice is hidden from the client (the listener sends the
-    client nothing and, for completed, leaves the team notice to this service). Recipient: ``assigned_to``, else ``created_by``; never the client's
-    own address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
+    client nothing and, for completed, leaves the team notice to this service). Recipient:
+    ``assigned_to``, else ``created_by``; never the client's own address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
     """
     assigned_to = practice_data.get("assigned_to") or None
     hidden = hidden_from_client(practice_data)  # no client mail at all, so no cc either
