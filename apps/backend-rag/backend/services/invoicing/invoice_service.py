@@ -277,8 +277,18 @@ def _run_marker(run_id: str) -> str:
     return f"(run {run_id})"
 
 
+def _clean_number(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _failure_description(
-    code: str, *, mail: bool, stored: bool, run_id: str, detail: str = ""
+    code: str,
+    *,
+    mail: bool,
+    stored: bool,
+    run_id: str,
+    detail: str = "",
+    invoice_number: str | None = None,
 ) -> str:
     """What is known about a failed run; it says "no invoice" only when nothing could have happened."""
     if mail or stored:
@@ -289,10 +299,11 @@ def _failure_description(
             maybe.append("the invoice may already be stored")
         if mail:
             maybe.append("the client may already have received the invoice mail")
+        number = f" Invoice number of this run: {invoice_number}." if invoice_number else ""
         return (
             f"Automatic invoice run failed: {code}. The run did not complete, "
             f"{' and '.join(maybe)}. Check the practice invoice and the client mail log "
-            f"before regenerating. {_run_marker(run_id)}"
+            f"before regenerating.{number} {_run_marker(run_id)}"
         )
     return (
         f"Automatic invoice run failed: {code}{detail}. "
@@ -417,7 +428,7 @@ def _documents_invoice_number(documents: Any) -> str | None:
                 value = json.loads(value)
             else:
                 break
-    except (TypeError, json.JSONDecodeError):
+    except (TypeError, ValueError, RecursionError):
         return None
     invoice = value.get("invoice") if isinstance(value, dict) else None
     number = invoice.get("invoice_number") if isinstance(invoice, dict) else None
@@ -573,10 +584,18 @@ class InvoiceAutomationService:
 
             except (OSError, ValueError, KeyError) as pdf_error:
                 logger.warning("Failed to generate PDF: %s", pdf_error)
-                return {"success": False, "error": f"PDF generation failed: {pdf_error}"}
+                return {
+                    "success": False,
+                    "error": f"PDF generation failed: {pdf_error}",
+                    **_uncertainty(progress, invoice_number),
+                }
             except Exception as pdf_error:
                 logger.exception("Unexpected error generating PDF for practice %s", practice_id)
-                return {"success": False, "error": f"PDF generation failed: {pdf_error}"}
+                return {
+                    "success": False,
+                    "error": f"PDF generation failed: {pdf_error}",
+                    **_uncertainty(progress, invoice_number),
+                }
 
             # Step 3: Send invoice email to client
             # Audit bug #9: failure now persists to email_send_log AND
@@ -902,6 +921,7 @@ class InvoiceAutomationService:
                             mail=bool(entry.get("delivery_may_have_occurred")),
                             stored=bool(entry.get("invoice_may_be_persisted")),
                             run_id=replay_run_id,
+                            invoice_number=_clean_number(entry.get("invoice_number")),
                         )
                         step = "insert"
                         await self._insert_failure_row(
@@ -935,8 +955,12 @@ class InvoiceAutomationService:
         mail: bool,
         stored: bool,
         run_id: str,
+        invoice_number: str | None = None,
     ) -> bool:
-        """Store the failure as one file: ids, codes and flags, no text, no address."""
+        """Store the failure as one file: ids, codes, flags and the run's invoice number.
+
+        No text, no address. The number is only there when the run had decided one.
+        """
         entry = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "run_id": run_id,
@@ -946,6 +970,8 @@ class InvoiceAutomationService:
             "invoice_may_be_persisted": stored,
             "triggered_by_kind": "user" if "@" in (triggered_by or "") else "system",
         }
+        if invoice_number:
+            entry["invoice_number"] = invoice_number
         payload = json.dumps(entry, ensure_ascii=False)
         try:
             await _thread_held_through_cancel(_write_failure_file, _failure_root(), run_id, payload)
@@ -1009,8 +1035,9 @@ class InvoiceAutomationService:
         detail = (
             f" ({error[:300]})" if code == "invoice_pdf_failed" and not (mail or stored) else ""
         )
+        number = _clean_number(result.get("invoice_number"))
         description = _failure_description(
-            code, mail=mail, stored=stored, run_id=run_id, detail=detail
+            code, mail=mail, stored=stored, run_id=run_id, detail=detail, invoice_number=number
         )
         # Earlier buffered failures first; whatever happens there never blocks this one.
         await self._replay_pending_failures()
@@ -1024,7 +1051,9 @@ class InvoiceAutomationService:
                 if attempt < len(_FAILURE_RECORD_BACKOFF) - 1:
                     await asyncio.sleep(pause)
         # The database refused every attempt: keep a durable file for the next replay.
-        return await self._buffer_failure(practice_id, triggered_by, code, mail, stored, run_id)
+        return await self._buffer_failure(
+            practice_id, triggered_by, code, mail, stored, run_id, invoice_number=number
+        )
 
     async def _send_invoice_email_to_client(
         self,

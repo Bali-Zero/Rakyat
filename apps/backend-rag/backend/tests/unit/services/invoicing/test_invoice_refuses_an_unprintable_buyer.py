@@ -57,6 +57,8 @@ async def test_a_refused_buyer_name_is_a_failed_pdf_with_its_reason_and_nothing_
 
     result = await service.trigger_on_sending_invoice(1, "agent@example.test")
 
+    # The result also carries the number minted for this run (a date-shaped, minted value).
+    assert result.pop("invoice_number").startswith("INV-")
     assert result == {
         "success": False,
         "error": (

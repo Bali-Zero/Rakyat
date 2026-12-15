@@ -179,6 +179,47 @@ async def test_a_failure_before_the_number_was_decided_carries_none(env, synth):
     assert "invoice_number" not in result
 
 
+_HOSTILE_DOCUMENTS = ["[" * 200_000 + "]" * 200_000, "1" * 6000]
+
+
+@pytest.mark.parametrize("hostile", _HOSTILE_DOCUMENTS)
+def test_the_documents_helper_never_raises(hostile):
+    from backend.services.invoicing.invoice_service import _documents_invoice_number
+
+    assert _documents_invoice_number(hostile) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hostile", _HOSTILE_DOCUMENTS)
+async def test_hostile_documents_with_a_blank_invoices_number_are_minted(env, synth, hostile):  # noqa: F811
+    service, _, email_client = env
+    lookup = {
+        **stored_lookup(A_KEY),
+        "existing_invoice_number": "  ",
+        "practice_documents": hostile,
+    }
+    result, conn = await _run(service, lookup)
+    assert result["success"] is True
+    assert result["invoice_number"] == "INV-202612-00001"
+    _carried_everywhere(service, conn, email_client, "INV-202612-00001")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ValueError("bad"), RuntimeError("boom")])
+async def test_a_pdf_failure_carries_the_number_the_generator_received(env, synth, error):  # noqa: F811
+    service, _, _ = env
+    lookup = {**stored_lookup(A_KEY), "existing_invoice_number": STORED}
+    conn = service.db_pool._conn
+    conn.fetchrow = AsyncMock(side_effect=[practice_data(), client_data(), lookup])
+    conn.fetchval = AsyncMock(return_value=None)
+    conn.execute = AsyncMock()
+    service.invoice_generator.generate = MagicMock(side_effect=error)
+    result = await service.trigger_on_sending_invoice(1, "agent@example.test")
+    assert result["success"] is False and result["error"].startswith("PDF generation failed")
+    assert service.invoice_generator.generate.call_args.kwargs["invoice_number"] == STORED
+    assert result["invoice_number"] == STORED
+
+
 @pytest.mark.asyncio
 async def test_a_stored_number_of_another_shape_is_kept(env, synth):  # noqa: F811
     service, _, email_client = env
