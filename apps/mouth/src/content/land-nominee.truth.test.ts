@@ -283,6 +283,27 @@ const regulation42026Families = new Set([
 ]);
 const crime =
   /(?<!\p{L})(?:criminal\p{L}*|pidana|penal[ei]|penalmente|pénal\p{L}*|уголовн\p{L}*)(?!\p{L})/iu;
+// A page about a nominee deal that tells the reader to act before the checks come:
+// the prediction and the word «nominee» can stand on different lines of a section.
+const checksAreComing =
+  /\bbefore (?:the )?(?:enforcement|checks?|inspections?|crackdowns?)[^.\n]{0,40}\b(?:escalat|reach|intensif|arriv|com(?:e|es|ing)\b|catch)|\bincreasingly (?:being )?(?:targeted|scrutini[sz]ed|audited|investigated)|sebelum (?:operasi )?(?:penegakan|pemeriksaan)[^.\n]{0,40}(?:diperparah|menjangkau|mencapai|meningkat|diperketat|datang)|semakin (?:sering )?(?:ditargetkan|diincar|diperiksa)|prima che (?:i controlli|l['’]applicazione)[^.\n]{0,40}(?:raggiung|intensific|arriv|inaspr)|sempre più (?:spesso )?(?:presi di mira|controllat)|avant que (?:l['’]application|les contrôles)[^.\n]{0,40}(?:attei|intensif|arriv|renforc)|de plus en plus (?:souvent )?(?:ciblé|contrôlé|visé)|(?:до|прежде чем|раньше,? чем) (?:эскалации|усилени\p{L}*|принудительн\p{L}*|проверк\p{L}*)|вс[её] чаще (?:становятся|попадают|проверя)/iu;
+const nomineeSectionsWithChecks = (raw: string) => {
+  let line = 1;
+  return raw.split(/^(?=#{1,6} )/mu).flatMap((section) => {
+    const start = line;
+    const lines = section.split("\n");
+    line += lines.length - 1;
+    if (!nomineeMention.test(section)) return [];
+    return lines.flatMap((text, index) =>
+      checksAreComing.test(text)
+        ? [`${start + index}: ${text.slice(0, 180)}`]
+        : [],
+    );
+  });
+};
+// «The article names no criminal penalty» is the correct sentence.
+const deniesCrime =
+  /\b(?:no|not|never|without)\b[^.\n]{0,40}\bcriminal|\b(?:tidak|tanpa|bukan)\b[^.\n]{0,50}\bpidana|\b(?:non|nessun\p{L}*|senza)\b[^.\n]{0,50}\bpenal|\b(?:aucune?|pas|sans|ni)\b[^.\n]{0,50}(?<!\p{L})pénal|(?<!\p{L})(?:не|нет|без)(?!\p{L})[^.\n]{0,50}уголовн/iu;
 const makesNomineeOwner = (text: string) =>
   nomineeOwner.some((rule) => rule.test(text));
 const makesNomineeCrime = (text: string) =>
@@ -290,7 +311,12 @@ const makesNomineeCrime = (text: string) =>
   crime.test(text) &&
   text
     .split(/(?<=[.!?])\s/u)
-    .some((sentence) => nomineeMention.test(sentence) && crime.test(sentence));
+    .some(
+      (sentence) =>
+        nomineeMention.test(sentence) &&
+        crime.test(sentence) &&
+        !deniesCrime.test(sentence),
+    );
 const isForbiddenNomineeClaim = (text: string) =>
   isForbiddenCourtPractice(text) || isForbiddenIncreasedEnforcement(text);
 
@@ -1161,8 +1187,37 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "The transfer to a nominee is void by law and the land falls to the State.",
     "Illegal work exposes individuals to criminal liability. A nominee arrangement is not a way around it: it is void by law.",
     "The legal owner of the land is on the certificate.",
+    "For a nominee share agreement, art. 33 names no criminal penalty: the agreement is void.",
+    "Per l'accordo con il prestanome la legge non prevede una sanzione penale: è nullo.",
   ])("spares: %s", (line) => {
     expect(makesNomineeOwner(line) || makesNomineeCrime(line)).toBe(false);
+  });
+
+  it.each([
+    "**Your situation:**\n- You own a villa via nominee arrangement\n\n- Consider selling property before enforcement escalates",
+    "If you're in a nominee structure, consider legitimate options before enforcement reaches your area.",
+    "Nominee arrangements are increasingly being targeted.",
+    "Jika Anda menggunakan struktur nominee, bertindaklah sebelum penegakan diperparah.",
+    "Struttura con prestanome: considera di vendere prima che i controlli raggiungano la tua zona.",
+    "Structure de prête-nom : vendez avant que l'application ne s'intensifie.",
+    "Номинальная схема: рассмотрите продажу до эскалации принуждения.",
+  ])("rejects checks that are coming: %s", (text) => {
+    expect(nomineeSectionsWithChecks(text)).toHaveLength(1);
+  });
+  it.each([
+    "A nominee deal over land is void by law.\n\n## Rentals\nGet the licence before enforcement reaches your area.",
+    "A nominee structure is checked by the notary before the deed is signed.",
+    "Nominee arrangements were the target of the checks in Badung in 2025.",
+  ])("spares: %s", (text) => {
+    expect(nomineeSectionsWithChecks(text)).toEqual([]);
+  });
+  it("no page about a nominee deal says that the checks are coming", () => {
+    const hits = files.flatMap((name) =>
+      nomineeSectionsWithChecks(
+        fs.readFileSync(path.join(articles, name), "utf8"),
+      ).map((hit) => `${name}:${hit}`),
+    );
+    expect(hits).toEqual([]);
   });
 
   it("no article gives the land to the nominee, a crime without its law, or more checks", () => {
@@ -1176,8 +1231,8 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
         .split("\n")
         .flatMap((line, index) =>
           makesNomineeOwner(line) ||
-          (!regulation &&
-            (makesNomineeCrime(line) || isForbiddenIncreasedEnforcement(line)))
+          isForbiddenIncreasedEnforcement(line) ||
+          (!regulation && makesNomineeCrime(line))
             ? [`${name}:${index + 1}: ${line.slice(0, 180)}`]
             : [],
         );
