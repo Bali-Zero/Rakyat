@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("JWT_SECRET_KEY", "test_jwt_secret_key_for_testing_only_min_32_chars_long")
 os.environ.setdefault("API_KEYS", "test_api_key_1,test_api_key_2")
-os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/test")
+os.environ.setdefault("DATABASE_URL", "postgresql://localhost:5432/test")
 
 from backend.app.dependencies import get_current_user, get_database_pool  # noqa: E402
 from backend.app.modules.crm.company_router import router  # noqa: E402
