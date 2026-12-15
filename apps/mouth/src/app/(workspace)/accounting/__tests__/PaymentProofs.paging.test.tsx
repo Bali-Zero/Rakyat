@@ -262,4 +262,32 @@ describe("Show more in the panels", () => {
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
     expect(cards()).toEqual(range(1, 27));
   });
+
+  it("moves the focus also when Show more is pressed at the moment the first cards appear", async () => {
+    stubFiles();
+    const other = range(1, 27).map((id) => row(id));
+    get.mockImplementation(async (path: string) =>
+      path.endsWith("other") ? other : [],
+    );
+    render(<PaymentProofs />);
+    const summary = await screen.findByText(
+      /Other posts in the payment groups/,
+    );
+    let pressed = false;
+    const firstCards = new MutationObserver(() => {
+      if (pressed || cards().length !== 5) return;
+      pressed = true;
+      const button = screen.getByRole("button", {
+        name: "Show more (22 left)",
+      });
+      button.focus();
+      fireEvent.click(button);
+    });
+    firstCards.observe(document.body, { childList: true, subtree: true });
+    fireEvent.click(summary);
+    await waitFor(() => expect(cards()).toHaveLength(25));
+    firstCards.disconnect();
+    expect(pressed).toBe(true);
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6");
+  });
 });
