@@ -193,7 +193,7 @@ _LETTER = "surat permohonan visa dari"
 _MARRIED_HERE = "buku nikah atau akta perkawinan yang dikeluarkan"
 E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
     (
-        "Passport valid \u2265 6 months (if your foreign parent is married to an Indonesian citizen: 12 months for a travel document that is "
+        "Passport valid \u2265 6 months (if your foreign parent is or was married to an Indonesian citizen: 12 months for a travel document that is "
         "not a national passport)",
         (("ABCDEFGHJ", _PASSPORT_6), ("CD", _PASSPORT_12_CLAUSE)),
     ),
@@ -212,9 +212,16 @@ E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
     ),
     (
         # E31B: art. 44(1)(b) and (2)(b) and (3); its page is silent on the permit of the spouse.
-        "If the relative you join holds a KITAS or KITAP: a guarantee from your sponsor or a commitment letter, and your "
-        "relative's valid KITAS, KITAP or limited stay visa",
-        (("EHJ", ("bukti jaminan dari penjamin", "atau pernyataan komitmen", _PERMIT, "yang masih berlaku")),),
+        # Who signs the commitment: E31E.txt:97 "pernyataan komitmen orang tuanya (WNA)", E31H.txt:102 "pernyataan
+        # komitmen orang tua", E31J.txt:103 "pernyataan komitmen saudara kandung".
+        "If the relative you join holds a KITAS or KITAP: a guarantee from your sponsor or a commitment letter from the "
+        "parent (if you and the relative are parent and child) or from the brother or sister (if you join your brother or "
+        "sister), and your relative's valid KITAS, KITAP or limited stay visa",
+        (
+            ("E", ("bukti jaminan dari penjamin", "pernyataan komitmen orang tuanya", _PERMIT, "yang masih berlaku")),
+            ("H", ("bukti jaminan dari penjamin", "pernyataan komitmen orang tua", _PERMIT, "yang masih berlaku")),
+            ("J", ("bukti jaminan dari penjamin", "pernyataan komitmen saudara kandung", _PERMIT, "yang masih berlaku")),
+        ),
     ),
     (
         "If you join your spouse: the marriage certificate; if you married outside Indonesia, also the proof that the "
@@ -222,14 +229,14 @@ E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
         (("AB", (_REPORTED, _MARRIED_HERE)),),
     ),
     (
-        "If your foreign parent is married to an Indonesian citizen, your parent or step-parent: your birth certificate, "
+        "If your foreign parent is or was married to an Indonesian citizen, your parent or step-parent: your birth certificate, "
         "their marriage certificate and the family card (Kartu Keluarga) of your Indonesian parent or step-parent; if they "
         "married outside Indonesia, also the proof that the marriage was reported or registered at an Indonesian mission or "
         "civil registry",
         (("CD", ("bukti kelahiran berupa", "bukti perkawinan orang tua berupa", _REPORTED, _MARRIED_HERE, "kartu keluarga (kk) ayah/ibu")),),
     ),
     (
-        "If one of your parents is Indonesian and you were born outside Indonesia: the proof that your birth was reported at "
+        "If your parents are or were married to each other, one of them is Indonesian and you were born outside Indonesia: the proof that your birth was reported at "
         "an Indonesian mission or civil registry",
         (("C", ("bukti pelaporan kelahiran pada perwakilan republik indonesia", "jika orang asing lahir di luar wilayah")),),
     ),
@@ -494,3 +501,49 @@ def test_no_list_is_empty_and_none_is_another_visas_copy() -> None:
     lists = [tuple(v) for k, v in match_tree._STEPS_BY_VISA.items() if k is not VisaType.C7B]
     assert all(lists) and all(match_tree._STEPS_BY_VISA.values())
     assert len(set(lists)) == len(lists)
+
+
+# ---- the three sentences of the E31 list that were narrower or wider than the pages (x-match-steps-e31-three-lines) ----
+
+
+def _e31_page(letter: str) -> str:
+    for path in PORTAL.glob("*.txt"):
+        body = path.read_text(encoding="utf-8")
+        if re.search(rf"^E31{letter} Visa Keluarga", body, re.MULTILINE):
+            return _norm(body)
+    raise AssertionError(letter)
+
+
+def _e31_steps() -> list[str]:
+    return match_tree._STEPS_BY_VISA[VisaType.E31]
+
+
+def test_e31_marriage_of_the_parent_may_have_ended() -> None:
+    # E31C page "Bukti perkawinan orang tua" and E31D page "Bukti perkawinan orang tua" ask the proof of the parents'
+    # marriage, not that it lasts: a child of a marriage that ended must find the line.
+    for letter in "CD":
+        assert _norm("bukti perkawinan orang tua berupa") in _e31_page(letter)
+    steps = _e31_steps()
+    assert steps[0].count("is or was married to an Indonesian citizen") == 1
+    assert sum("foreign parent is or was married to an Indonesian citizen" in s for s in steps) == 2
+    assert not any("is married" in s for s in steps)
+
+
+def test_e31_birth_report_is_for_the_child_of_two_married_parents_only() -> None:
+    # E31C.txt:104 asks the report of the birth abroad; E31D, E31E, E31F, E31G, E31H and E31J pages do not.
+    assert _norm("bukti pelaporan kelahiran pada perwakilan republik indonesia") in _e31_page("C")
+    for letter in "DEFGHJ":
+        assert _norm("pelaporan kelahiran") not in _e31_page(letter)
+    (line,) = [s for s in _e31_steps() if "birth was reported" in s]
+    assert line.startswith("If your parents are or were married to each other, one of them is Indonesian and you were born")
+    assert "one of your parents is Indonesian and you were born" not in line
+
+
+def test_e31_commitment_letter_says_who_signs() -> None:
+    # E31E.txt:97, E31H.txt:102 (parent) and E31J.txt:103 (brother or sister).
+    assert _norm("pernyataan komitmen orang tuanya") in _e31_page("E")
+    assert _norm("pernyataan komitmen orang tua") in _e31_page("H")
+    assert _norm("pernyataan komitmen saudara kandung") in _e31_page("J")
+    (line,) = [s for s in _e31_steps() if "commitment letter" in s]
+    assert "a commitment letter from the parent (if you and the relative are parent and child)" in line
+    assert "or from the brother or sister (if you join your brother or sister)" in line
