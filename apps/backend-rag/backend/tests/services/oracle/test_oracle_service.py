@@ -495,4 +495,3 @@ async def test_process_query_records_error_analytics_on_runtime_failure() -> Non
     assert analytics.stored == [
         {"query_text": "bad query", "metadata": {"error": "orchestrator failed"}},
     ]
-
