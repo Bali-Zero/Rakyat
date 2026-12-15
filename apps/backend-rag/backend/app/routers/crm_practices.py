@@ -1494,7 +1494,13 @@ async def list_practices(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """List practices visible to the authenticated staff member, then apply requested filters."""
+    """List practices visible to the authenticated staff member, then apply requested filters.
+
+    A caller who can see a practice receives the client's name, e-mail, phone,
+    lead and nationality with it, in the list and in the detail alike (owner
+    decision 2026-12-15): whoever works the practice must be able to contact
+    the client.
+    """
 
     client_id = resolve_query_param(client_id)
     status = resolve_query_param(status)
@@ -1932,7 +1938,13 @@ async def get_practice(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> Any:
-    """Get a visible practice and the actions available to this viewer."""
+    """Get a visible practice and the actions available to this viewer.
+
+    A caller who can see a practice receives the client's name, e-mail, phone,
+    lead and nationality with it, in the list and in the detail alike (owner
+    decision 2026-12-15): whoever works the practice must be able to contact
+    the client.
+    """
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)
@@ -1983,15 +1995,6 @@ async def get_practice(
             practice["can_manage_delivery"] = can_manage_delivery(
                 current_user, practice.get("assigned_to")
             )
-            if owners is not None:
-                # Viewing a colleague's practice does not grant their client-contact privileges.
-                caller = (current_user.get("email") or "").strip().lower()
-                if caller not in {
-                    (practice.get("created_by") or "").strip().lower(),
-                    (practice.get("client_lead") or "").strip().lower(),
-                }:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        practice.pop(field, None)
             return practice
 
     except HTTPException:
@@ -2034,7 +2037,6 @@ async def update_practice(
             practice_client_visible: bool = True
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
-            practice_client_lead: str | None = None
             old_discount_amount: Decimal | None = None
             old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
@@ -2064,7 +2066,6 @@ async def update_practice(
                     )
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
-                    practice_client_lead = old_row.get("client_lead", "")
                     old_discount_amount = old_row.get("discount_amount")
                     raw_meta = old_row.get("metadata")
                     if isinstance(raw_meta, str):
@@ -2098,7 +2099,6 @@ async def update_practice(
                         practice_client_visible = True
                         practice_created_by = old_row.get("created_by", "")
                         practice_assigned_to = old_row.get("assigned_to", "")
-                        practice_client_lead = old_row.get("client_lead", "")
                         old_quoted_price = old_row.get("quoted_price")
                         old_practice_type_code = old_row.get("practice_type_code")
                 else:
@@ -2112,9 +2112,6 @@ async def update_practice(
             user_peers = caller_pool_peers(current_user)
             created_by_match = bool(
                 practice_created_by and practice_created_by.lower() in user_peers
-            )
-            client_lead_match = bool(
-                practice_client_lead and practice_client_lead.lower() in user_peers
             )
             if not user_is_admin:
                 # Check if user is creator or assigned to this practice
@@ -2504,10 +2501,6 @@ async def update_practice(
                 updated_practice = dict(row)
                 await _attach_invoice_company_name(conn, updated_practice)
                 response_practice = dict(updated_practice)
-                can_view_client_details = user_is_admin or created_by_match or client_lead_match
-                if not can_view_client_details:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        response_practice.pop(field, None)
                 response_practice["status_history"] = await _status_history(conn, practice_id)
 
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an

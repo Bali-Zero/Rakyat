@@ -830,9 +830,11 @@ class TestGetPractice:
         assert "OR p.created_by" not in query
 
     @pytest.mark.asyncio
-    async def test_get_practice_strips_client_contact_fields_defensively(
+    async def test_get_practice_shows_client_contact_fields_to_non_owner(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
     ) -> None:
+        # Owner decision 2026-12-15: the detail matches the list — anyone who
+        # can see a practice receives its client contact fields.
         from backend.app.routers.crm_practices import get_practice
 
         mock_db_conn.fetchrow = AsyncMock(
@@ -859,10 +861,61 @@ class TestGetPractice:
             )
 
         assert result["id"] == 1
-        assert "client_name" not in result
-        assert "client_email" not in result
-        assert "client_phone" not in result
-        assert "client_lead" not in result
+        # Owner decision 2026-12-15: contact fields stay in the detail, as in the list.
+        assert result["client_name"] == "Synthetic Client"
+        assert result["client_email"] == "synthetic@example.com"
+        assert result["client_phone"] == "+620000001"
+        assert result["client_lead"] == "lead@balizero.com"
+
+    @pytest.mark.asyncio
+    async def test_list_and_detail_return_same_client_contact_fields(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
+    ) -> None:
+        # Owner decision 2026-12-15: list and detail are aligned — the same
+        # non-owner caller sees the same client contact fields in both.
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_CONTACT_FIELDS,
+            get_practice,
+            list_practices,
+        )
+
+        row = {
+            "id": 1,
+            "created_by": "other@balizero.com",
+            "assigned_to": "team@balizero.com",
+            "client_name": "Synthetic Client",
+            "client_email": "synthetic@example.com",
+            "client_phone": "+620000001",
+            "client_lead": "lead@balizero.com",
+            "client_nationality": "ID",
+        }
+        mock_db_conn.fetchrow = AsyncMock(return_value=row)
+        mock_db_conn.fetch = AsyncMock(return_value=[])  # status history
+
+        with patch(
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
+        ):
+            detail = await get_practice(
+                request=MagicMock(),
+                practice_id=1,
+                db_pool=mock_db_pool,
+                current_user=team_user,
+            )
+
+        mock_db_conn.fetch = AsyncMock(return_value=[row])
+        with patch(
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
+        ):
+            practices = await list_practices(
+                db_pool=mock_db_pool,
+                current_user=team_user,
+            )
+
+        detail_fields = {f for f in PRACTICE_CLIENT_CONTACT_FIELDS if f in detail}
+        list_fields = {f for f in PRACTICE_CLIENT_CONTACT_FIELDS if f in practices[0]}
+        assert detail_fields == list_fields
 
 
 # ---------------------------------------------------------------------------
@@ -1293,9 +1346,11 @@ class TestUpdatePractice:
         invalidate_cache_mock.assert_any_await("zantara:crm_practices_revenue_growth:*")
 
     @pytest.mark.asyncio
-    async def test_update_assignee_only_does_not_disclose_client_contact_fields(
+    async def test_update_assignee_also_receives_client_contact_fields(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
     ) -> None:
+        # Owner decision 2026-12-15: the detail matches the list — anyone who
+        # can see a practice receives its client contact fields.
         from backend.app.routers.crm_practices import PracticeUpdate, update_practice
 
         old_row = {
@@ -1335,10 +1390,11 @@ class TestUpdatePractice:
             )
 
         assert result["practice_type_code"] == "ext_b1_voa"
-        assert "client_name" not in result
-        assert "client_email" not in result
-        assert "client_phone" not in result
-        assert "client_lead" not in result
+        # Owner decision 2026-12-15: contact fields stay in the response, as in the list.
+        assert result["client_name"] == "Synthetic Client"
+        assert result["client_email"] == "synthetic@example.com"
+        assert result["client_phone"] == "+620000001"
+        assert result["client_lead"] == "lead@balizero.com"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
