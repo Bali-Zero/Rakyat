@@ -267,8 +267,7 @@ def test_every_verified_card_yields_restrictions_that_are_prohibitions() -> None
         for r in out["restrictions"]:
             low = knowledge_visa._norm(r)
             assert low not in forbidden, (code, r)
-            permission = any(w in low for w in knowledge_visa._PERMISSION)
-            assert not permission or any(w in low for w in knowledge_visa._PROHIBITION), (code, r)
+            assert any(w in low for w in knowledge_visa._PROHIBITION), (code, r)
     assert checked >= 50
 
 
@@ -277,8 +276,7 @@ def test_e30a_does_not_serve_its_allowed_activity_as_a_restriction() -> None:
     assert card["allowed_activities"] in card["prohibited_or_conditions_verbatim"]  # the card slip
     out = _served(_row("E30A"))
     assert card["allowed_activities"] not in out["restrictions"]
-    assert out["restrictions"]  # its genuine prohibitions are still served
-    assert out["restrictions"] != _LEGACY_C1["restrictions"]
+    assert len(out["restrictions"]) == 1 and out["restrictions"][0].startswith("Anda dilarang")
 
 
 def test_c8a_whose_only_entry_is_a_permission_serves_the_stored_restrictions() -> None:
@@ -289,12 +287,42 @@ def test_c8a_whose_only_entry_is_a_permission_serves_the_stored_restrictions() -
 
 
 @pytest.mark.parametrize("code", ["D1", "D12"])
-def test_a_multiple_entry_row_keeps_its_stored_duration_and_total_stay(code) -> None:
-    row = _row(code, duration="60 days per entry (1/2/5 year validity)", total_stay="5 years")
+def test_a_multiple_entry_row_serves_every_stay_field_as_stored(code) -> None:
+    stored = {
+        "duration": "60 days per entry (1/2/5 year validity)",
+        "total_stay": "5 years",
+        "extensions": "per entry only",
+        "renewable": False,
+        "metadata": {"series": "D", "initial_stay": "60 days", "max_stay": "60 days"},
+    }
+    row = _row(code, **stored)
+    assert row["law_card"]["entry"] == "multiple" and row["max_total_days"]
     out = _served(row)
-    assert out["duration"] == "60 days per entry (1/2/5 year validity)"
-    assert out["total_stay"] == "5 years"
-    assert out["metadata"]["initial_stay"]  # the typed columns still reach the metadata
+    for field in ("duration", "total_stay", "extensions", "renewable"):
+        assert out[field] == stored[field], field
+    meta = out["metadata"]
+    assert (meta["initial_stay"], meta["max_stay"]) == ("60 days", "60 days")
+    assert "extendable" not in meta
+    # what the sheet governs besides the stay is still projected
+    assert meta["sponsor"] == row["sponsor"]
+    assert out["requirements"] != _LEGACY_C1["requirements"]
+
+
+@pytest.mark.parametrize("code", ["D1", "D12"])
+def test_d_family_serves_only_its_real_prohibition_not_the_stateless_condition(code) -> None:
+    card = _all_law_rows()[code]["law_card"]
+    condition = card["prohibited_or_conditions_verbatim"][0]
+    assert "dilarang" not in condition.casefold()  # a condition on stateless travellers
+    out = _served(_row(code))
+    assert condition not in out["restrictions"]
+    assert len(out["restrictions"]) == 1 and "dilarang menjual" in out["restrictions"][0]
+
+
+def test_c1_serves_exactly_its_two_sheet_prohibitions() -> None:
+    out = _served(_row("C1"))
+    assert len(out["restrictions"]) == 2
+    assert "dilarang menjual" in out["restrictions"][0]
+    assert "Pembicara" in out["restrictions"][1]
 
 
 def test_official_application_steps_replace_the_stored_ones() -> None:

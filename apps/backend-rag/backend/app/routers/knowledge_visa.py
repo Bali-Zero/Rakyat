@@ -148,9 +148,19 @@ def _days_text(days: int) -> str:
     return f"{days} day" if days == 1 else f"{days} days"
 
 
+def _is_multiple_entry(row, card: dict) -> bool:
+    entry = str(_row_get(row, "entry_type") or card.get("entry") or "")
+    return entry.upper() == "MULTIPLE"
+
+
 def _stay_fields(row, card: dict) -> dict:
-    """duration / extensions / total_stay / renewable, said only as far as the Law columns say it."""
+    """duration / extensions / total_stay / renewable, said only as far as the Law columns say it.
+
+    A multiple-entry visa carries no validity and no per-entry wording in these columns, so none
+    of its stay fields is projected: they are served as stored."""
     out: dict = {}
+    if _is_multiple_entry(row, card):
+        return out
     initial = _row_get(row, "initial_stay_days")
     extendable = _row_get(row, "extendable")
     total_days = _row_get(row, "max_total_days")
@@ -160,11 +170,7 @@ def _stay_fields(row, card: dict) -> dict:
         if total_days
         else (f"{total_months} months" if total_months else None)
     )
-    # A multiple-entry visa carries no validity and no per-entry wording in these columns, so its
-    # duration and total_stay stay as stored; only a single-entry stay is restated from them.
-    entry = str(_row_get(row, "entry_type") or card.get("entry") or "").upper()
-    multiple = entry == "MULTIPLE"
-    if initial and not multiple:
+    if initial:
         duration = _days_text(initial)
         if extendable is True:
             duration += f", extendable up to {total} in total" if total else ", extendable"
@@ -174,7 +180,7 @@ def _stay_fields(row, card: dict) -> dict:
     if extendable is not None:
         out["extensions"] = "Extendable" if extendable else "Not extendable"
         out["renewable"] = bool(extendable)
-    if total and not multiple:
+    if total:
         out["total_stay"] = total
     return out
 
@@ -196,14 +202,15 @@ def _law_metadata(row, card: dict, metadata: object) -> dict | None:
     total_months = _row_get(row, "max_total_months")
     extendable = _row_get(row, "extendable")
     sponsor = _row_get(row, "sponsor")
-    if initial:
-        merged["initial_stay"] = _days_text(initial)
-    if total_days:
-        merged["max_stay"] = _days_text(total_days)
-    elif total_months:
-        merged["max_stay"] = f"{total_months} months"
-    if extendable is not None:
-        merged["extendable"] = bool(extendable)
+    if not _is_multiple_entry(row, card):
+        if initial:
+            merged["initial_stay"] = _days_text(initial)
+        if total_days:
+            merged["max_stay"] = _days_text(total_days)
+        elif total_months:
+            merged["max_stay"] = f"{total_months} months"
+        if extendable is not None:
+            merged["extendable"] = bool(extendable)
     # `sponsor_required` is a boolean in the public contract: the sheet's own stated boolean, or
     # the legacy value when the card lacks one. The law column goes in the additive `sponsor` key
     # so the exceptions (CONDITIONAL) are not lost.
@@ -224,13 +231,12 @@ def _norm(text: str) -> str:
 
 
 _PROHIBITION = ("dilarang", "tidak diperkenankan", "tidak diizinkan", "tidak boleh")
-_PERMISSION = ("diperkenankan", "diizinkan", "boleh")
 
 
 def _restriction_texts(card: dict) -> list[str]:
-    """The sheet's prohibitions. Some cards list what the visa allows under the prohibited
-    heading; those entries (a copy of allowed_activities or definition, or a pure permission)
-    are not restrictions and are dropped."""
+    """The sheet items that state a prohibition. Some cards list what the visa allows, or a
+    condition on a particular kind of traveller, under the prohibited heading; an item that
+    carries no prohibition marker, or that copies allowed_activities/definition, is dropped."""
     allowed = [card.get("allowed_activities"), card.get("definition_verbatim")]
     allowed_norm = {_norm(a) for a in allowed if isinstance(a, str)}
     kept = []
@@ -238,7 +244,7 @@ def _restriction_texts(card: dict) -> list[str]:
         low = _norm(item)
         if low in allowed_norm:
             continue
-        if any(w in low for w in _PERMISSION) and not any(w in low for w in _PROHIBITION):
+        if not any(w in low for w in _PROHIBITION):
             continue
         kept.append(item)
     return kept
