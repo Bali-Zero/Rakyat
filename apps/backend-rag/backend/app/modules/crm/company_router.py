@@ -439,7 +439,7 @@ async def get_company(
             """
             SELECT id, uuid, document_type, document_subtype, document_number,
                    document_title, issue_date, expiry_date, status,
-                   google_drive_file_id, file_name, created_at
+                   google_drive_file_id, google_drive_file_url, file_name, created_at
             FROM company_documents
             WHERE company_id = $1
             ORDER BY created_at DESC
@@ -484,7 +484,13 @@ async def get_company(
                 "expiry_date": d["expiry_date"].isoformat() if d["expiry_date"] else None,
                 "status": d["status"],
                 "google_drive_file_id": d["google_drive_file_id"] if allowed_sensitive else None,
-                "has_file": bool(d["google_drive_file_id"]),
+                # The Drive URL is only read to compute has_file: it is not part
+                # of the detail response, so outside the dossier rule nothing
+                # Drive-specific leaks beyond the boolean.
+                "has_file": bool(
+                    (d["google_drive_file_id"] or "").strip()
+                    or (d["google_drive_file_url"] or "").strip()
+                ),
                 "file_name": d["file_name"],
             }
             for d in documents

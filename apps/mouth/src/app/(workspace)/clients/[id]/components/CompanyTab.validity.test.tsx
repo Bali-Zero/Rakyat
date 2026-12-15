@@ -246,4 +246,30 @@ describe("Company vault — has_file from GET /companies/{id} (Q30)", () => {
     const vault = screen.getByText(/Document vault/).closest("div")!;
     expect(within(vault).getByText("01")).toBeInTheDocument();
   });
+
+  it("counts a company document known only by its Drive URL (id null, has_file true), and counts it via the URL fallback when has_file is absent", async () => {
+    mockGetCompany.mockResolvedValue({
+      associates: [],
+      documents: [
+        companyDoc({
+          google_drive_file_id: null,
+          has_file: true,
+          google_drive_file_url: "https://drive.example.test/url-only",
+        }),
+        companyDoc({
+          id: 700004,
+          uuid: "u-700004",
+          document_type: "nib",
+          file_name: "nib-url-only.pdf",
+          google_drive_file_id: null,
+          has_file: undefined,
+          google_drive_file_url: "https://drive.example.test/nib-url-only",
+        }),
+      ],
+    });
+    mount([]);
+    expect(await screen.findByText(/2 documents on file/)).toBeInTheDocument();
+    const vault = screen.getByText(/Document vault/).closest("div")!;
+    expect(within(vault).getByText("02")).toBeInTheDocument();
+  });
 });

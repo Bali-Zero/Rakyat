@@ -91,6 +91,7 @@ CREATE TABLE company_documents (
     expiry_date DATE,
     status TEXT,
     google_drive_file_id TEXT,
+    google_drive_file_url TEXT,
     file_name TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -306,3 +307,48 @@ async def test_pg_callers_outside_q1_get_null_ids_null_tax_and_accurate_has_file
     assert _without_gated_fields(body) == _without_gated_fields(insider)
     assert tax_resp.status_code == 403
     assert tax_resp.json() == {"detail": "Not allowed to view this company's tax record"}
+
+
+_URL_MATRIX = [
+    ("npwp", "drive-pg-url-1", None),
+    ("nib", None, "https://drive.example.test/pg-url-2"),
+    ("akta_pendirian", "", "https://drive.example.test/pg-url-3"),
+    ("sk_decree", None, None),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "caller,insider",
+    [(_ADMIN, True), (_OUTSIDER, False)],
+    ids=["insider", "outsider"],
+)
+async def test_pg_has_file_counts_a_document_known_by_its_drive_url(
+    pool: asyncpg.Pool, caller: dict, insider: bool
+) -> None:
+    cid = await pool.fetchval(
+        "INSERT INTO companies (company_name, company_type, status, nib, created_by)"
+        " VALUES ('PT PG URL SYNTHETIC', 'PT PMA', 'active', '9900000000043', 'owner@example.test')"
+        " RETURNING id"
+    )
+    for doc_type, file_id, file_url in _URL_MATRIX:
+        await pool.execute(
+            "INSERT INTO company_documents"
+            " (company_id, document_type, document_title, status,"
+            "  google_drive_file_id, google_drive_file_url)"
+            " VALUES ($1, $2, $3, 'active', $4, $5)",
+            cid,
+            doc_type,
+            f"Synthetic {doc_type}",
+            file_id,
+            file_url,
+        )
+    async with _client_for(pool, caller) as tc:
+        resp = await tc.get(f"/api/crm/companies/{cid}")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    by_type = {d["document_type"]: d for d in body["documents"]}
+    assert [by_type[t]["has_file"] for t, _, _ in _URL_MATRIX] == [True, True, True, False]
+    expected_ids = ["drive-pg-url-1", None, "", None] if insider else [None, None, None, None]
+    assert [by_type[t]["google_drive_file_id"] for t, _, _ in _URL_MATRIX] == expected_ids
+    assert all("google_drive_file_url" not in d for d in body["documents"])

@@ -112,6 +112,7 @@ _DOCUMENTS = [
         "expiry_date": None,
         "status": "active",
         "google_drive_file_id": "drive-synthetic-npwp-41",
+        "google_drive_file_url": None,
         "file_name": "npwp-41.pdf",
         "created_at": datetime(2024, 2, 1, tzinfo=timezone.utc),
     },
@@ -126,10 +127,37 @@ _DOCUMENTS = [
         "expiry_date": None,
         "status": "pending",
         "google_drive_file_id": None,
+        "google_drive_file_url": None,
         "file_name": None,
         "created_at": datetime(2024, 1, 15, tzinfo=timezone.utc),
     },
 ]
+
+_URL_MATRIX = [
+    ("npwp", "drive-id-only-41", None),
+    ("nib", None, "https://drive.example.test/url-only-41"),
+    ("akta_pendirian", "", "https://drive.example.test/empty-id-41"),
+    ("sk_decree", None, None),
+]
+
+
+def _url_document(document_type: str, file_id: str | None, file_url: str | None) -> dict[str, Any]:
+    return {
+        "id": 610 + len(document_type),
+        "uuid": UUID("00000000-0000-4000-8000-000000000610"),
+        "document_type": document_type,
+        "document_subtype": None,
+        "document_number": None,
+        "document_title": f"Synthetic {document_type}",
+        "issue_date": None,
+        "expiry_date": None,
+        "status": "active",
+        "google_drive_file_id": file_id,
+        "google_drive_file_url": file_url,
+        "file_name": None,
+        "created_at": datetime(2024, 1, 15, tzinfo=timezone.utc),
+    }
+
 
 _TAX_ROW = {
     "id": 701,
@@ -168,8 +196,14 @@ _TAX_DOCUMENTS = [
 
 
 class _FakeConn:
-    def __init__(self, *, active_assignees: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        active_assignees: set[str] | None = None,
+        documents: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.active_assignees = active_assignees or set()
+        self.documents = documents if documents is not None else _DOCUMENTS
         self.scope_checks: list[tuple[int, list[str]]] = []
         self.tax_queries = 0
 
@@ -196,7 +230,7 @@ class _FakeConn:
         if "FROM client_company_links ccl" in sql:
             return [dict(a) for a in _ASSOCIATES]
         if "FROM company_documents" in sql:
-            return [dict(d) for d in _DOCUMENTS]
+            return [dict(d) for d in self.documents]
         if "FROM tax_documents" in sql:
             return [dict(d) for d in _TAX_DOCUMENTS]
         raise AssertionError(f"unexpected fetch: {sql}")
@@ -311,6 +345,25 @@ def test_callers_outside_q1_get_null_ids_null_tax_and_accurate_has_file(
     assert outsider["tax_record"] is None
     assert _without_gated_fields(outsider) == _without_gated_fields(insider)
     assert conn.tax_queries == 0
+
+
+@pytest.mark.parametrize("user", [ADMIN, OUTSIDER], ids=["insider", "outsider"])
+def test_has_file_counts_a_document_known_by_its_drive_url(user: dict[str, Any]) -> None:
+    documents = [
+        _url_document(dtype, file_id, file_url) for dtype, file_id, file_url in _URL_MATRIX
+    ]
+    conn = _FakeConn(
+        active_assignees={"assignee@example.test"},
+        documents=documents,
+    )
+    body, _ = _get_detail(user, conn)
+
+    assert [d["has_file"] for d in body["documents"]] == [True, True, True, False]
+    expected_ids = (
+        ["drive-id-only-41", None, "", None] if user is ADMIN else [None, None, None, None]
+    )
+    assert [d["google_drive_file_id"] for d in body["documents"]] == expected_ids
+    assert all("google_drive_file_url" not in d for d in body["documents"])
 
 
 @pytest.mark.parametrize("user", [ADMIN, TAX, ASSIGNEE], ids=["admin", "tax", "assignee"])
