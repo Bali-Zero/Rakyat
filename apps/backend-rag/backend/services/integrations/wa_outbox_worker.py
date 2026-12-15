@@ -970,6 +970,8 @@ async def _process_claimed_row(
     persist_abstained = False
     persist_score: float | None = None
     persist_served_by: str | None = None
+    focus_kind: str | None = None
+    receipt = None
     package_ref: str | None = None
     if needs_generation:
         if thread["human_handling"]:
@@ -1128,6 +1130,8 @@ async def _process_claimed_row(
                 )
                 persist_score = leg.evidence_score
                 persist_served_by = leg.served_by
+                focus_kind = leg.focus_kind
+                receipt = leg.receipt
                 package_ref = leg.package_ref
                 logger.info(
                     "wa_outbox: %s served outbox=%s", leg.served_by, outbox_id
@@ -1151,6 +1155,8 @@ async def _process_claimed_row(
             persist_abstained = False
             persist_score = None
             persist_served_by = None
+            focus_kind = None
+            receipt = None
             package_ref = None
         finally:
             heartbeat_task.cancel()
@@ -1311,11 +1317,12 @@ async def _process_claimed_row(
             )
             return "retry"
 
-        await conn.execute(
-            "UPDATE meta_inbox_messages SET body = $2 WHERE id = $1",
-            message_id,
-            body_text,
-        )
+        if receipt is None:
+            await conn.execute(
+                "UPDATE meta_inbox_messages SET body = $2 WHERE id = $1",
+                message_id,
+                body_text,
+            )
     else:
         # Human (or pre-built media) send: the body and optional media metadata are on the ledger row.
         ledger = await conn.fetchrow(
@@ -1462,10 +1469,23 @@ async def _process_claimed_row(
         return "window_closed"
 
     # 7. Send via Graph (whatsapp_service hardcodes the target number).
-    await conn.execute(
-        "UPDATE meta_inbox_messages SET status = 'sending' WHERE id = $1",
-        message_id,
-    )
+    if receipt is not None:
+        aborted = await receipt.prepare_send(
+            conn,
+            thread_id=thread_id,
+            outbox_id=outbox_id,
+            message_id=message_id,
+            claim_token=claim_token,
+            epoch=thread["handling_version"],
+            body=body_text,
+        )
+        if aborted:
+            return aborted
+    else:
+        await conn.execute(
+            "UPDATE meta_inbox_messages SET status = 'sending' WHERE id = $1",
+            message_id,
+        )
     try:
         if media_type == "video" and media_url:
             safe_video_url = validate_wa_clip_url(str(media_url))
@@ -1602,7 +1622,8 @@ async def _process_claimed_row(
             SET status = 'done',
                 abstained_at = CASE WHEN $4::boolean THEN NOW() ELSE NULL END,
                 evidence_score = $5::numeric,
-                served_by = $6::text
+                served_by = $6::text,
+                focus_kind = $7::text, focus_epoch = $8::integer
             WHERE id = $1 AND claim_token = $2 AND status = $3
             RETURNING id
             """,
@@ -1612,6 +1633,8 @@ async def _process_claimed_row(
             persist_abstained,
             persist_score_bind,
             persist_served_by,
+            focus_kind,
+            thread["handling_version"] if focus_kind else None,
         )
         await conn.execute(
             """

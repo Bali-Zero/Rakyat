@@ -26,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -78,6 +78,7 @@ class WaPackageBuildRequest(BaseModel):
     thread_epoch: int
     # Non-authorizing style only. Neither user ids nor contact fields cross this boundary.
     conversation_style: Style | None = None
+    confirmed_choice: Literal["onshore", "offshore", "renewal", "work", "investor"] | None = None
     # G-P3 DLP gate: redact history/chunks free-text fields before the
     # package is sealed. Default False preserves the pre-G-P3 contract for
     # any other caller; the codex-bound leg (the only caller today, see
@@ -148,6 +149,8 @@ async def build_wa_package(
     optional_deadline = asyncio.get_running_loop().time() + wa_tool_planner.TOTAL_BUDGET
     history = [{"role": m.role, "content": m.content} for m in request.history]
     style = request.conversation_style if verified_bot is True and request.dlp else None
+    if request.confirmed_choice and not style:
+        raise HTTPException(status_code=403, detail="A verified channel is required")
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
     # the same pure heuristic `build_context_package` runs internally — no
     # I/O, <50ms, deterministic for a given query. Duplicating the plan()
@@ -194,7 +197,8 @@ async def build_wa_package(
     curated_qa_block: Any = ""
     inputs = None
     if (
-        match_greeting(request.query) is None
+        not request.confirmed_choice
+        and match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
     ):
@@ -223,6 +227,8 @@ async def build_wa_package(
             "dlp": request.dlp,
             "conversation_style": style,
         }
+        if request.confirmed_choice:
+            kwargs["confirmed_choice"] = request.confirmed_choice
         if inputs:
             package = await wa_tool_planner.with_tools(
                 planner_client, orchestrator.core, inputs, optional_deadline, **kwargs
