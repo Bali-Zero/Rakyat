@@ -559,7 +559,7 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
         for match in pattern.regex.finditer(text):
             if (
                 pattern.pattern_id == _FIRST_GRANT_ID
-                and deciding_name(text, match.start(), match.end()) == "cleared"
+                and deciding_name(text, match.start(), match.end(), keep_old="any") == "cleared"
             ):
                 continue
             if pattern.pattern_id in _FIGURE_IDS and _FIGURE_GOES_ON_RE.match(text, match.end()):
@@ -586,7 +586,7 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
         )  # the last reported range that starts before this one ends
         if i >= 0 and taken[i][1] > match.start():
             continue  # already reported by the `_p` regex: no double report
-        if deciding_name(text, match.start(), match.end()) != "guilty":
+        if deciding_name(text, match.start(), match.end(), keep_old="nearest") != "guilty":
             continue
         if _is_negated(plain, match.start(), match.end(), plain, False):
             continue

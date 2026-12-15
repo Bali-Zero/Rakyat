@@ -41,7 +41,18 @@ GUILTY = [
     ("en", "The Second Home visa gives **5** to **10** years."),
     ("en", "The E33 visa gives 5-10yrs, a long stay"),
     ("en", "E33 ,5-10 years"),
-    ("en", "E33 Second Home: cheaper than the Golden Visa. Duration: 5-10 years."),
+    # two names in one sentence: the guilty one is the nearest to the range (main's verdict)
+    ("en", "Compared with the Golden Visa, you get 5-10 years with Second Home."),
+    ("en", "Compared with the Golden Visa, you get 5-10 years with the Second Home."),
+    ("it", "Rispetto al Golden Visa, ottieni 5-10 anni con il Second Home."),
+    ("id", "Dibanding Golden Visa, Anda dapat 5-10 tahun dengan Second Home."),
+    ("en", "Compared with the E33A, you get five to ten years with Second Home."),
+    ("en", "The Golden Visa is pricey. The E33 Second Home lasts 5 to 10 years."),
+    ("en", "The Second Home visa is great and lasts 5 to 10 years, like the Golden Visa."),
+    ("en", "The duration, 5 to 10 years, is what the Second Home visa gives."),
+    ("it", "Il soggiorno E33 e' di 5 o 10 anni, ma verifica il passaporto."),
+    ("en", "The stay is 5 or 10 years, so check the passport of the E33 holder."),
+    ("en", "The Second Home visa is great. It lasts 5 to 10 years."),
     (
         "en",
         "Unlike the Golden Visa, which starts at USD 350,000 of investment, "
@@ -102,7 +113,6 @@ INNOCENT = [
         "E28G suits parent companies. They invest USD 25 million for stays of 5 or 10 years. "
         "Next comes the E33G remote worker visa.",
     ),
-    ("en", "The Golden Visa, which investors love, lasts 5 to 10 years, unlike the E33."),
     (
         "en",
         "The Second Home family has several routes. The E33A route gives 5 or 10 years, at your choice.",
@@ -159,7 +169,13 @@ def test_runtime_guard_flags_the_range_for_an_e33_name(lang: str, text: str) -> 
 
 
 #: The runtime `_p` regex is the old English one and stays as it was: it still reads the "5" of "2.5-10 years".
-_ARTICLE_ONLY = {"E33 fee for 2.5-10 years"}
+_KEPT = [  # the old runtime regex flagged these whatever the names: a cleared name in the sentence
+    # does not silence it while a guilty one is there too
+    "The Second Home visa differs from the Golden Visa, which lasts 5-10 years.",
+    "The E33 Second Home is cheaper than the E28C investor visa, which lasts 5-10 years.",
+    "Unlike the Golden Visa (5-10 years), the E33 first stay permit is up to 5 years.",
+]
+_ARTICLE_ONLY = {"E33 fee for 2.5-10 years", *_KEPT}
 _RUNTIME_INNOCENT = [(lang, text) for lang, text in INNOCENT if text not in _ARTICLE_ONLY]
 
 
@@ -214,8 +230,9 @@ def test_a_name_decides_by_its_sentence_then_by_its_distance() -> None:
         "_*",
         "- 5 ",
         "(lima) ",
+        "E33 5-10 years ",
     ],
-    ids=["prose", "dense-matches", "digits", "spaces", "marks", "signs", "parens"],
+    ids=["prose", "dense-matches", "digits", "spaces", "marks", "signs", "parens", "dense-names"],
 )
 @pytest.mark.parametrize("guard", [_find_second_home_predicated_5_10_offenders, check_e33_claims])
 def test_a_200_kb_text_is_scanned_in_under_a_second(unit: str, guard) -> None:
@@ -223,3 +240,30 @@ def test_a_200_kb_text_is_scanned_in_under_a_second(unit: str, guard) -> None:
     began = time.perf_counter()
     guard(text)
     assert time.perf_counter() - began < 1.0
+
+
+@pytest.mark.parametrize("text", _KEPT)
+def test_runtime_keeps_main_verdict_when_both_kinds_of_name_share_the_sentence(text: str) -> None:
+    assert _runtime(text)
+    assert not _article(text)  # the article guard asks the nearest name, as main did
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The E33A gives 5-10 years.",
+        "The Golden Visa lasts 5-10 years.",
+        "The Second Home visa is pricey. The E28G lasts 5-10 years.",
+        "The Second Home visa differs from the Golden Visa, which lasts five to ten years.",
+    ],
+)
+def test_runtime_old_regex_goes_silent_only_for_a_cleared_name_of_its_own_sentence(
+    text: str,
+) -> None:
+    assert not _runtime(text)
+
+
+def test_runtime_old_regex_keeps_a_range_whose_cleared_name_is_in_another_sentence() -> None:
+    heading = "Second Home visa: cheaper than the E28C. Duration: 5-10 years."
+    assert _runtime(heading)
+    assert not _article(heading)  # a documented limit: the nearest name is the E28C

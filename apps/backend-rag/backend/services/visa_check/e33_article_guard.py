@@ -131,7 +131,6 @@ _BOUNDARY_RE = re.compile(r"(?<!\d)\.(?!\d)|[!?;\n]")
 _TOTAL_AFTER_RE = re.compile(
     r"[\s)\]*_]*(?:in\s+total|complessiv\w*|secara\s+total|au\s+total|в\s+общей)", re.IGNORECASE
 )
-_HEADING_TAIL_RE = re.compile(r"[^.\n:]{0,30}:")
 
 
 @lru_cache(maxsize=1)
@@ -142,20 +141,27 @@ def _scan(text: str) -> tuple[list[int], tuple[re.Match[str], ...], list[int]]:
     return [m.start() for m in found], found, [m.end() for m in _BOUNDARY_RE.finditer(text)]
 
 
-def deciding_name(text: str, start: int, end: int) -> str | None:
+def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) -> str | None:
     """Which name decides the range at ``text[start:end]``: ``"guilty"`` (an E33 name),
     ``"cleared"`` (a name the range is true for, or the range is not a grant) or None
     (no name within the window). The nearest name BEFORE the range in its sentence
-    decides; with none there, a heading-like line start ("E33 Second Home: ...");
-    else the nearest within ``_PROXIMITY_WINDOW`` either side. Every walk is bounded
-    by the window."""
+    decides; with none there, the nearest within ``_PROXIMITY_WINDOW`` either side. Every walk is bounded
+    by the window.
+
+    ``keep_old`` is for a reader that flagged the range before this rule existed, so a
+    cleared NAME is believed only when no guilty name in the sentence of the range
+    overrules it: ``"any"`` (the old runtime pattern, which had no exceptions) flags the
+    range if any guilty name is in the sentence ("Compared with the Golden Visa, you get
+    5-10 years with the Second Home" keeps its verdict); ``"nearest"`` (the article rule
+    of main) flags it if the nearest name of the sentence, either side, is guilty. A ban, a
+    passport or "in total" clears the range whatever the names."""
     lo = max(0, start - _PROXIMITY_WINDOW)
     starts, found, sentence_ends = _scan(text)
     last = bisect_right(sentence_ends, start) - 1
     sentence = max(lo, sentence_ends[last]) if last >= 0 else lo
     if _TOTAL_AFTER_RE.match(text, end):
         return "cleared"
-    before = None  # the nearest name before the range, and where its sentence starts
+    before = None  # the nearest name before the range
     j = bisect_left(starts, start) - 1
     while j >= 0 and found[j].end() > lo:
         word = found[j]
@@ -165,40 +171,53 @@ def deciding_name(text: str, start: int, end: int) -> str | None:
             if before is None and word.lastgroup != "stop":
                 before = word
         j -= 1
+    verdict = None
     if before and before.start() >= sentence:
-        return before.lastgroup
-    line = text.rfind("\n", lo, start) + 1 or (lo if lo == 0 else -1)
-    h = bisect_left(starts, line)
-    while h < len(found) and found[h].lastgroup == "stop" and starts[h] - line <= 20:
-        h += 1
-    head = found[h] if h < len(found) else None
-    if (
-        line >= 0
-        and head
-        and head.end() <= start
-        and head.start() - line <= 20
-        and _HEADING_TAIL_RE.match(text, head.end())
-    ):
-        return head.lastgroup
-    k = bisect_left(starts, end)
-    while k < len(found) and found[k].lastgroup == "stop" and starts[k] - end <= _PROXIMITY_WINDOW:
-        k += 1
-    after = found[k] if k < len(found) and found[k].lastgroup != "stop" else None
-    # a name in a LATER sentence does not outweigh a name before the range: "(E28G) ... invest for
-    # stays of 5 or 10 years. Next: E33G remote workers" is the E28G's range
-    if after and before:
+        verdict = before.lastgroup
+    else:
+        k = bisect_left(starts, end)
+        while (  # a passport right after the range must not hide the name that follows it
+            k < len(found) and found[k].lastgroup == "stop" and starts[k] - end <= _PROXIMITY_WINDOW
+        ):
+            k += 1
+        after = found[k] if k < len(found) and found[k].lastgroup != "stop" else None
+        # a name in a LATER sentence does not outweigh a name before the range: a stored answer
+        # "(E28G) ... invest for stays of 5 or 10 years. ### Next: E33G" is the E28G's range
+        if after and before:
+            gap = bisect_right(sentence_ends, end)
+            if gap < len(sentence_ends) and sentence_ends[gap] <= after.start():
+                after = None
+        near = [
+            (distance, name.lastgroup != "guilty", name)
+            for name, distance in (
+                (before, start - before.end() if before else 0),
+                (after, after.start() - end if after else 0),
+            )
+            if name and distance <= _PROXIMITY_WINDOW
+        ]
+        verdict = min(near, key=lambda c: c[:2])[2].lastgroup if near else None
+    if keep_old and verdict == "cleared":
         gap = bisect_right(sentence_ends, end)
-        if gap < len(sentence_ends) and sentence_ends[gap] <= after.start():
-            after = None
-    near = [
-        (distance, name.lastgroup != "guilty", name)
-        for name, distance in (
-            (before, start - before.end() if before else 0),
-            (after, after.start() - end if after else 0),
+        last_char = min(
+            sentence_ends[gap] if gap < len(sentence_ends) else len(text), end + _PROXIMITY_WINDOW
         )
-        if name and distance <= _PROXIMITY_WINDOW
-    ]
-    return min(near, key=lambda c: c[:2])[2].lastgroup if near else None
+        best, named = None, False
+        for i in range(bisect_left(starts, sentence), len(found)):
+            word = found[i]
+            if word.start() >= last_char:
+                break
+            if word.lastgroup == "stop" or not (word.end() <= start or word.start() >= end):
+                continue
+            named = named or word.lastgroup == "cleared"
+            distance = start - word.end() if word.end() <= start else word.start() - end
+            if keep_old == "any" and word.lastgroup == "guilty":
+                return "guilty"
+            best = min(
+                best or (distance, True, ""), (distance, word.lastgroup != "guilty", word.lastgroup)
+            )
+        if (best and best[2] == "guilty") or (keep_old == "any" and not named):
+            return "guilty"  # "any": a cleared name of ANOTHER sentence is not a reason
+    return verdict
 
 
 def _find_second_home_predicated_5_10_offenders(text: str) -> list[tuple[int, str]]:
@@ -212,10 +231,11 @@ def _find_second_home_predicated_5_10_offenders(text: str) -> list[tuple[int, st
     by the nearest name; "plan to stay 5 to 10 years" has no name and is silent; only
     en, it, id, fr and ru words are known; the not-a-grant words (ban, deport*, cekal,
     divieto, passport, ...) count only in the sentence of the range, so a passport in a
-    comma aside before it is not told apart; a heading counts only as a line that
-    starts with the name and has its colon within 30 characters."""
+    comma aside before it is not told apart; a heading
+    ("E33 Second Home: cheaper than the Golden Visa. Duration: 5-10 years.") is not
+    read: its range has no name of its own and the nearest one is the Golden Visa."""
     return [
         (m.start(), m.group(0))
         for m in _SECOND_HOME_DURATION_RE.finditer(text)
-        if deciding_name(text, m.start(), m.end()) == "guilty"
+        if deciding_name(text, m.start(), m.end(), keep_old="nearest") == "guilty"
     ]
