@@ -20,7 +20,7 @@ from backend.app.dependencies import get_current_user, get_database_pool, requir
 from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
 from backend.app.routers.crm_interactions import get_interactions_stats, list_interactions
 from backend.app.routers.crm_practices import get_practices_stats, list_practices
-from backend.app.utils.crm_utils import AvatarUrl
+from backend.app.utils.crm_utils import AvatarUrl, can_view_all_practices, is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import get_cache_service
 from backend.core.collection_registry import resolve_collection_name
@@ -142,6 +142,15 @@ def _is_admin(current_user: dict) -> bool:
     """Check if user is admin."""
     role = current_user.get("role", "").lower()
     return role in ["admin", "founder", "owner"]
+
+
+def _may_read_company_finance(current_user: dict[str, Any]) -> bool:
+    """Return True when `is_crm_admin` or `can_view_all_practices` allows the user.
+
+    The accounting seat reaches `is_crm_admin` through the CRM extra-admin
+    environment list (`CRM_EXTRA_ADMIN_EMAILS_JSON`).
+    """
+    return is_crm_admin(current_user) or can_view_all_practices(current_user)
 
 
 async def _get_email_stats(db_pool: asyncpg.Pool, user_id: str) -> dict:
@@ -712,7 +721,12 @@ async def get_role_metrics(
     """
     Get role-specific dashboard metrics.
     Supports roles: zero, team, tax, marketing, accounting.
+    Company-wide finance figures require `_may_read_company_finance`.
     """
+    may_read_finance = _may_read_company_finance(_current_user)
+    if role == "accounting" and not may_read_finance:
+        raise HTTPException(status_code=403, detail="Accounting access denied")
+
     try:
         async with db_pool.acquire() as conn:
             # Common stats used by multiple roles
@@ -750,11 +764,14 @@ async def get_role_metrics(
                 "agenti_count": int(agenti_count),
             }
         elif role == "team":
+            assignee = (
+                user_id if may_read_finance else (_current_user.get("email") or "").strip().lower()
+            )
             async with db_pool.acquire() as conn:
                 user_practices = (
                     await conn.fetchval(
                         "SELECT COUNT(*) FROM practices WHERE assigned_to = $1 AND status NOT IN ('completed', 'cancelled')",
-                        user_id,
+                        assignee,
                     )
                     or 0
                 )
@@ -764,7 +781,7 @@ async def get_role_metrics(
                        WHERE assigned_to = $1
                        AND updated_at < CURRENT_DATE - INTERVAL '7 days'
                        AND status NOT IN ('completed', 'cancelled')""",
-                        user_id,
+                        assignee,
                     )
                     or 0
                 )
@@ -773,7 +790,7 @@ async def get_role_metrics(
                        WHERE assigned_to = $1
                        AND expiry_date IS NOT NULL
                        AND status NOT IN ('completed', 'cancelled')""",
-                    user_id,
+                    assignee,
                 )
             metrics = {
                 "assigned_cases": int(user_practices),
@@ -833,6 +850,10 @@ async def get_role_metrics(
                 "fatture_overdue": int(overdue_invoices),
                 "agenti_count": int(agenti_count),
             }
+
+        if not may_read_finance and role not in ("team", "tax", "marketing", "accounting"):
+            metrics.pop("revenue_mtd", None)
+            metrics.pop("fatture_overdue", None)
 
         return {"role": role, "metrics": metrics, "alerts": []}
 
