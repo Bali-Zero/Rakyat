@@ -123,6 +123,34 @@ def test_the_kitas_is_issued_at_the_checkpoint_and_never_converted_at_an_office(
             "only for non-commercial events: C8A (athletes) and C8B",
         ),
         ("visa_business_c2_d2", "it accepts one from your Indonesian husband, wife or parent"),
+        (
+            "visa_spouse_family_e31",
+            "the valid KITAS, KITAP or limited stay visa of the relative you join (E31E, E31H, E31J)",
+        ),
+        (
+            "visa_spouse_family_e31",
+            "E31C and E31D allow work or study once reported to Immigration",
+        ),
+        (
+            "visa_spouse_family_e31",
+            "E31E and E31H cannot be used to join a golden visa holder as a family dependant",
+        ),
+        (
+            "visa_pre_investment_d12",
+            "pre-investment activities or to start a business",
+        ),
+        (
+            "visa_pre_investment_d12",
+            "the official page says the sponsor does the extension online",
+        ),
+        (
+            "visa_second_home",
+            "Fulfil the guarantee and report it within 90 days from the stay permit",
+        ),
+        (
+            "visa_performing_event_c7_c10_c11",
+            "the pages of C7, C7A and C10 forbid an employment relationship in Indonesia",
+        ),
     ],
 )
 def test_the_route_states_the_fact_of_its_official_page(route_id, fact):
@@ -192,3 +220,12 @@ def test_no_visa_route_states_a_fee_or_a_processing_time(route_id):
     text = _text(route_id)
     assert "working days" not in text
     assert "IDR" not in text.replace("at least IDR 10 billion", "")
+
+
+def test_the_family_route_says_the_spouse_of_an_indonesian_may_work():
+    # UU 6/2011 art. 61: the holders of art. 52(e)-(f) and of art. 54(1)(b) and (d) may work or do business.
+    line = next(c for c in ROUTES["visa_spouse_family_e31"].key_conditions if "art. 61" in c)
+    assert line.startswith(
+        "The husband or wife of an Indonesian citizen may work or run a business"
+    )
+    assert "KITAS (E31A) or the KITAP" in line and "does not cover E31B" in line
