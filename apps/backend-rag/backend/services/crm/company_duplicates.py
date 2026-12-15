@@ -1,9 +1,9 @@
 """Does a company like this one already exist? Read by every route that creates or renames one.
 
-Two answers of different strength. The same NIB, compared by its digits, is the same legal
-entity: the write is refused. The same name (case, spacing, punctuation and a leading PT / CV
-ignored) is only a warning: two legal entities may share a name (One Sponsor Policy, SE
-3/836/2026), so a name is never used to pick or link a company here.
+Two answers of different strength. The same NIB or NPWP, compared by its digits, is the
+same legal entity: the write is refused. The same name (case, spacing, punctuation and a
+leading PT / CV ignored) is only a warning: two legal entities may share a name (One Sponsor
+Policy, SE 3/836/2026), so a name is never used to pick or link a company here.
 """
 
 from __future__ import annotations
@@ -20,6 +20,19 @@ async def find_nib_owner(conn: Any, nib: str | None, exclude_id: int | None = No
         return None
     rows = await conn.fetch(
         "SELECT id FROM companies WHERE regexp_replace(nib, '[^0-9]', '', 'g') = $1 ORDER BY id",
+        digits,
+    )
+    return next((row["id"] for row in rows if row["id"] != exclude_id), None)
+
+
+async def find_npwp_owner(conn: Any, npwp: str | None, exclude_id: int | None = None) -> int | None:
+    """Id of another company holding this NPWP (digits compared), oldest first."""
+    digits = nib_digits(npwp)
+    if not digits:
+        return None
+    rows = await conn.fetch(
+        "SELECT id FROM companies WHERE regexp_replace(npwp_company, '[^0-9]', '', 'g') = $1"
+        " ORDER BY id",
         digits,
     )
     return next((row["id"] for row in rows if row["id"] != exclude_id), None)

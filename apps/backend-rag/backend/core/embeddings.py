@@ -312,6 +312,10 @@ class EmbeddingsGenerator:
             raise ValueError("OpenAI API key is required for OpenAI provider")
 
         self.client = AsyncOpenAI(api_key=self.api_key, timeout=_OPENAI_EMBEDDINGS_TIMEOUT)
+        # The SDK imports its resource modules (about 490) on the first `.embeddings` access. Pay it
+        # here, at construction: the search service is built before the rag worker is ready, and paid
+        # later it froze the event loop inside the first question after a restart (2026-12-16).
+        _ = self.client.embeddings
         logger.info(
             f"🔌 [EmbeddingsGenerator] Initialized with OpenAI (Async): {self.model} ({self.dimensions} dims)",
         )
