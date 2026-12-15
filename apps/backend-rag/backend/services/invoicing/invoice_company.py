@@ -10,6 +10,7 @@ create route, the update route and the form suggestion cannot drift apart.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -247,6 +248,7 @@ async def resolve_invoice_company(
     name: str | None,
     npwp: str | None,
     actor: str,
+    link_guard: Callable[[asyncpg.Connection, int], Awaitable[None]] | None = None,
 ) -> int:
     """Return the company id to store, creating the company and the link as needed.
 
@@ -257,7 +259,15 @@ async def resolve_invoice_company(
 
     An NPWP identifies a company: a typed NPWP that exists wins over the typed name;
     a typed NPWP that exists nowhere never reuses a company that has another NPWP.
+
+    ``link_guard`` is awaited exactly once, only for a company that already existed,
+    after the link lock and before the NPWP-completion UPDATE and the link INSERT; it
+    lets the caller refuse a link its own rules forbid. A company created by this
+    call never reaches the guard. The default ``None`` keeps every existing caller
+    and test as is.
     """
+    existed = company_id is not None
+    npwp_to_complete: str | None = None
     if company_id is not None:
         if not await conn.fetchval("SELECT 1 FROM companies WHERE id = $1", company_id):
             raise InvoiceCompanyError(404, f"Company {company_id} not found")
@@ -306,14 +316,9 @@ async def resolve_invoice_company(
                 raise _ambiguous(matches)
             found = matches[0]["id"] if matches else None
             if found is not None and npwp_typed:
-                # Same name, no NPWP on file: the typed NPWP completes that record.
-                await conn.execute(
-                    "UPDATE companies SET npwp_company = $1, updated_by = $2, updated_at = now()"
-                    " WHERE id = $3 AND (npwp_company IS NULL OR btrim(npwp_company) = '')",
-                    npwp_typed,
-                    actor,
-                    found,
-                )
+                # Same name, no NPWP on file: the typed NPWP completes that record,
+                # once the guard below has let the caller through.
+                npwp_to_complete = npwp_typed
         if found is None:
             found = await conn.fetchval(
                 "INSERT INTO companies (company_name, company_type, npwp_company, created_by, updated_by)"
@@ -323,8 +328,20 @@ async def resolve_invoice_company(
                 npwp_typed,
                 actor,
             )
+        else:
+            existed = True
         resolved = found
     await _lock(conn, link_lock_key(client_id, resolved))
+    if existed and link_guard is not None:
+        await link_guard(conn, resolved)
+    if npwp_to_complete is not None:
+        await conn.execute(
+            "UPDATE companies SET npwp_company = $1, updated_by = $2, updated_at = now()"
+            " WHERE id = $3 AND (npwp_company IS NULL OR btrim(npwp_company) = '')",
+            npwp_to_complete,
+            actor,
+            resolved,
+        )
     await conn.execute(
         "INSERT INTO client_company_links (client_id, company_id, role, status)"
         " SELECT $1::int, $2::int, $3::text, 'active'"
