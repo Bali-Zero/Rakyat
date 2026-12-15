@@ -3,7 +3,7 @@
 import json
 import os
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -15,6 +15,8 @@ from backend.app.routers import hr_impact as api
 from backend.app.services.hr import impact
 from backend.app.services.hr import impact_observations as feeds
 from backend.app.services.hr.impact import BALI
+from backend.services.lead_capture.source import LeadSource
+from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
 
 MONTH = "2027-01"
 START = date(2027, 1, 1)
@@ -178,7 +180,8 @@ async def schemas(db):
     await db.execute("""
       CREATE TEMP TABLE clients(id int PRIMARY KEY,uuid uuid DEFAULT gen_random_uuid(),
         deleted_at timestamptz,created_at timestamptz,first_contact_date timestamptz,
-        status text DEFAULT 'active', phone_normalized text, tags text[]);
+        status text DEFAULT 'active', phone_normalized text, tags text[],
+        lead_source text, lead_metadata jsonb);
       CREATE TEMP TABLE practice_types(id int PRIMARY KEY,code text);
       INSERT INTO practice_types VALUES (1,'example'),(2,'unrelated');
       CREATE TEMP TABLE practices(id int PRIMARY KEY,client_id int,practice_type_id int DEFAULT 1,
@@ -337,8 +340,6 @@ LEADS = study("ENQUIRIES01", **ENTRY)
 
 
 async def matched(db, i, stamp):
-    import hashlib
-
     sid = f"session-{i}"
     await practice(db, i, stamp)
     await db.execute("INSERT INTO funnel_sessions SELECT $2,uuid FROM clients WHERE id=$1", i, sid)
@@ -348,22 +349,49 @@ async def matched(db, i, stamp):
         sid,
         stamp,
     )
+    return await record_handoff(db, i, sid, stamp, f"li_{i:010d}")
+
+
+async def record_handoff(db, i, sid, stamp, intent):
+    import hashlib
+
+    context = {
+        "funnel_session_sha256": hashlib.sha256(sid.encode()).hexdigest(),
+        "slug": "sample-article",
+    }
+    url = build_whatsapp_url(
+        source=LeadSource.ARTICLE,
+        context_lines=[("Example & context", "A/B + #1 — 100%")],
+        result_hash="demo-01",
+        lead_intent_id=intent,
+        wa_number="000",
+    )
     await db.execute(
         """
-        INSERT INTO lead_intents(id,context,source,created_at,matched_client_id,matched_at,expires_at)
-        VALUES ($1,$2::text::jsonb,'article',$3,$4,$3,$3::timestamptz+interval '24 hours')
+        INSERT INTO lead_intents(id,context,source,created_at,matched_client_id,matched_at,expires_at,whatsapp_url)
+        VALUES ($1,$2::text::jsonb,'article',$3,$4,$3,$3::timestamptz+interval '7 days',$5)
     """,
-        f"journey{i}",
-        json.dumps(
-            {
-                "funnel_session_sha256": hashlib.sha256(sid.encode()).hexdigest(),
-                "slug": "sample-article",
-            }
-        ),
+        intent,
+        json.dumps(context),
         stamp,
         str(i),
+        url,
     )
-    return hashlib.sha256(f"visit:journey{i}".encode()).hexdigest()
+    # The matcher merges this receipt into an existing client. Lead source may predate the match.
+    metadata = {
+        "lead_intent_id": intent,
+        "source_app": "article",
+        "context": context,
+        "utm": None,
+        "match_method": "lead_id",
+        "matched_at": stamp.astimezone(UTC).isoformat(),
+    }
+    await db.execute(
+        "UPDATE clients SET lead_source='existing',lead_metadata=$2::text::jsonb WHERE id=$1",
+        i,
+        json.dumps(metadata),
+    )
+    return hashlib.sha256(f"visit:{intent}".encode()).hexdigest()
 
 
 async def receipt(db, i, stamp, delivered=None):
@@ -416,6 +444,155 @@ def observation(i, stamp, **data):
     return {"code": f"MEASURE{i:06}", "at": stamp.isoformat(), "data": data}
 
 
+async def handoff_sample(db, user, clock):
+    await schemas(db)
+    control = await matched(db, 15, PRE)
+    late = CLOSE - timedelta(hours=4)
+    visits = [
+        observation(i, PRE, control=i > 10, handoff=control if i == 15 else None)
+        for i in range(1, 21)
+    ]
+    visits += [observation(i + 20, late, control=True, handoff=None) for i in range(1, 11)]
+    for i in range(1, 11):
+        code = await matched(db, i, late)
+        visits.append(observation(i + 30, late, control=False, handoff=code))
+        if i <= 5:
+            await receipt(db, i, late + timedelta(minutes=30))
+    clock[0] = CLOSE
+    await feeds.publish(db, await impact.viewer(user, db), MONTH, "leads", CLOSE, 40, visits)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [5, 9, 15], ids=["settled", "open", "baseline-control"])
+async def test_handoff_receipt_required_for_both_windows(live_db, monkeypatch, person):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+        assert (await read(http))["provisional"] == 168
+        valid = json.loads(
+            await db.fetchval("SELECT lead_metadata FROM clients WHERE id=$1", person)
+        )
+
+        async def held(reason):
+            data = await read(http)
+            for key in ("paid", "leads"):
+                row = item(data, key)
+                assert row["reading"]["status"] == "handoff", (key, reason)
+                assert "WhatsApp" in row["reading"]["detail"]
+                assert row["observed"] is None
+            assert data["provisional"] is None
+
+        for reason, value in {
+            "time only": dict(valid, match_method="phone_window"),
+            "absent": None,
+            "wrong structure": [valid],
+            "boolean": True,
+            "empty": {},
+            "scalar": 123,
+            "text": "lead_id",
+            "no method": {k: v for k, v in valid.items() if k != "match_method"},
+            "no identifier": {k: v for k, v in valid.items() if k != "lead_intent_id"},
+            "wrong identifier": dict(valid, lead_intent_id="li_xxxxxxxxxx"),
+            "wrong origin": dict(valid, source_app="other"),
+            "wrong context": dict(valid, context={"slug": "sample-article"}),
+        }.items():
+            await db.execute(
+                "UPDATE clients SET lead_metadata=$2::text::jsonb WHERE id=$1",
+                person,
+                json.dumps(value) if value is not None else None,
+            )
+            await held(reason)
+        await db.execute("UPDATE clients SET lead_metadata='null'::jsonb WHERE id=$1", person)
+        await held("JSON null")
+        await db.execute(
+            "UPDATE clients SET lead_metadata=$2::text::jsonb WHERE id=$1",
+            person,
+            json.dumps(valid),
+        )
+        assert (await read(http))["provisional"] == 168
+        real_url = await db.fetchval(
+            "SELECT whatsapp_url FROM lead_intents WHERE id=$1", valid["lead_intent_id"]
+        )
+        for url in (
+            None,
+            "",
+            "opaque",
+            "https://wa.me/000?text=%0ALead%20ID%3A%20li_xxxxxxxxxx",
+            real_url + "&extra=1",
+            real_url.replace("wa.me", "other.invalid"),
+            "https://wa.me/000?text=%0ALead%20ID%3A%20" + valid["lead_intent_id"],
+        ):
+            await db.execute(
+                "UPDATE lead_intents SET whatsapp_url=$2 WHERE matched_client_id=$1",
+                str(person),
+                url,
+            )
+            await held("missing or unrelated WhatsApp link")
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_missing_evidence_preserves_independent_timings(live_db, monkeypatch):
+    db = live_db
+    config = {
+        "time": study("TASKSAMPLE1", baseline=BASE),
+        "paid": BUYERS,
+        "leads": LEADS,
+        "speed": SPEED,
+    }
+    async with clients(db, monkeypatch, config) as (http, user, clock):
+        await schemas(db)
+        await timing(db, PRE, 120)
+        await timing(db, CLOSE - timedelta(hours=1), 90)
+        await matched(db, 15, PRE)
+        await matched(db, 5, CLOSE - timedelta(hours=3))
+        await receipt(db, 5, CLOSE - timedelta(hours=2))
+        await db.execute("""
+            UPDATE clients SET lead_metadata=lead_metadata-'match_method' WHERE id=5;
+            CREATE TEMP TABLE team_work_sessions(duration_minutes int);
+            INSERT INTO team_work_sessions VALUES (480);
+        """)
+        clock[0] = CLOSE
+        data = await read(http)
+        assert item(data, "time")["reading"]["status"] == "unlinked"
+        assert "comparison group" in item(data, "leads")["reading"]["detail"]
+        assert item(data, "paid")["reading"]["status"] == "handoff"
+        assert item(data, "speed")["reading"]["status"] == "ready"
+        assert data["provisional"] == item(data, "speed")["provisional"] > 0
+        assert all(item(data, k)["observed"] is None for k in ("time", "paid", "leads"))
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed", [False, True])
+async def test_handoff_overwrite_after_review(live_db, monkeypatch, signed):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+        owner(user)
+        for key in ("paid", "leads"):
+            await post(http, decision(await read(http), "verify", key))
+        checked = await read(http)
+        assert checked["can_sign"] and checked["amount"] == 168
+        if signed:
+            await post(http, decision(checked, "sign"))
+            closed = await read(http)
+        # A later inbound enquiry replaces the client's one mutable receipt,
+        # while both matched intents still point to the same client.
+        clock[0] += timedelta(hours=1)
+        await record_handoff(db, 5, "session-5", clock[0], "li_2027000005")
+        assert (
+            await db.fetchval("SELECT count(*) FROM lead_intents WHERE matched_client_id='5'") == 2
+        )
+        current = await read(http)
+        if signed:
+            assert current["groups"] == closed["groups"] and current["amount"] == 168
+        else:
+            assert current["amount"] is None and not current["can_sign"]
+            assert all(item(current, k)["state"] == "changed" for k in ("paid", "leads"))
+            await post(http, decision(checked, "sign"), 409)
+
+
 @pytest.mark.asyncio
 async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
     db = live_db
@@ -430,7 +607,9 @@ async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
         assert item(await read(http), "leads")["reading"]["status"] == "unlinked"
         who = await impact.viewer(user, db)
         await feeds.publish(db, who, MONTH, "leads", STAMP, 40, [*exposures, exposures[0]])
-        assert item(await read(http), "leads")["reading"]["status"] == "attribution"
+        incomplete = item(await read(http), "leads")["reading"]
+        assert incomplete["status"] == "attribution"
+        assert "visit records" in incomplete["detail"] and "WhatsApp" not in incomplete["detail"]
         exposures[14] = observation(15, PRE, control=True, handoff=baseline_visit)
         clock[0] += timedelta(seconds=1)
         await feeds.publish(db, who, MONTH, "leads", clock[0], 40, exposures)
@@ -439,7 +618,14 @@ async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
         assert initial["provisional"] == 42
         assert not any(
             x in json.dumps(initial)
-            for x in ("journey1", "session-1", "sample-article", "contact-1")
+            for x in (
+                "li_0000000001",
+                "session-1",
+                "sample-article",
+                "contact-1",
+                "match_method",
+                "wa.me",
+            )
         )
         clock[0] += timedelta(hours=2)
         for i in range(1, 5):
@@ -513,6 +699,14 @@ async def test_all_independent_event_adapters(live_db, monkeypatch):
     config["innovation"]["annual_end"] = "2027-02-01"
     async with clients(db, monkeypatch, config, {"contacts": [10000, 5000]}) as (http, user, clock):
         who = await impact.viewer(user, db)
+        missing = await read(http)
+        assert missing["provisional"] is None
+        for key in config:
+            row = item(missing, key)
+            assert row["reading"]["status"] == "unlinked"
+            assert row["reading"]["detail"].startswith("No source has supplied")
+            assert row["observed"] is None and row["provisional"] is None
+        assert "Attendance" in item(missing, "time")["reading"]["detail"]
         samples = {
             "time": (
                 [{"minutes": 1200, "overhead": 0, "overlap": 0}],
