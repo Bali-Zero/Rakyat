@@ -104,8 +104,7 @@ const joiner =
   "(?:\\s*(?:-|–|—|to|and|dan|e|et|и|hingga|sampai|a|à|до|по)\\s*)";
 const rangeSource = (a: number, b: number) =>
   `(?<![\\p{L}\\p{N}])(?:${WORDS[a]})${joiner}(?:${WORDS[b]})(?![\\p{L}\\p{N}])`;
-const range = (a: number, b: number) =>
-  new RegExp(rangeSource(a, b), "iu");
+const range = (a: number, b: number) => new RegExp(rangeSource(a, b), "iu");
 
 const days =
   /(?:working days?|days?|hari kerja|hari|giorni lavorativi|giorni|jours ouvrables|jours|рабоч(?:их|ие) (?:дней|дня)|дн(?:ей|я)?)/iu;
@@ -167,7 +166,7 @@ function staleClaim(line: string): boolean {
   }
 
   const cancellation =
-    /cancel|cancellation|resolve|grace|renew|before expiry|pembatal|menyelesaikan|perpanjang|sebelum berakhir|annull|rinnovo|prima della scadenza|résoudre|annulation|renouvel|avant l.expiration|отмен|аннулир|продлен|до истечения|решить/iu;
+    /bank statement|rekening koran|estratti conto|relevés bancaires|банковск|cancel|cancellation|resolve|grace|renew|before expiry|pembatal|menyelesaikan|perpanjang|sebelum berakhir|annull|rinnovo|prima della scadenza|résoudre|annulation|renouvel|avant l.expiration|отмен|аннулир|продлен|до истечения|решить/iu;
   if (
     /KITAP/iu.test(line) &&
     !cancellation.test(line) &&
@@ -189,7 +188,9 @@ function staleClaim(line: string): boolean {
 
   if (
     /E33E|E33F/iu.test(line) &&
-    (isRanged(line, 30, 45, days) || isRanged(line, 3, 5, weeks))
+    (isRanged(line, 30, 45, days) ||
+      isRanged(line, 3, 5, weeks) ||
+      isRanged(line, 2, 4, weeks))
   ) {
     return true;
   }
@@ -321,8 +322,83 @@ const fileStaleClaims: Array<{ file: RegExp; claim: RegExp }> = [
   },
 ];
 
+const DAYS =
+  "(?:(?:working |business )?days?|hari(?: kerja)?|giorni(?: lavorativi)?|jours(?: ouvrables)?|(?:рабочих )?дн\\p{L}*)";
+const WEEKS = "(?:weeks?|minggu|settimane|semaines|недел\\p{L}*)";
+const MONTHS = "(?:months?|bulan|mesi|mois|месяц\\p{L}*)";
+const span = (a: number, b: number, unit: string) =>
+  `(?<!\\d)${a}\\s*(?:-|–|à)\\s*${b}\\s+${unit}`;
+const claimOf = (...parts: string[]) => new RegExp(parts.join("|"), "iu");
+const BOLD = "^\\*\\*[^*]+\\*\\*\\s*(?::\\s*)?";
+const removedClaims: Array<{ file: RegExp; claim: RegExp }> = [
+  {
+    file: /indonesia-visa-timeline-comparison/u,
+    claim: claimOf(
+      span(60, 90, DAYS),
+      span(15, 20, DAYS),
+      span(20, 30, DAYS),
+      `KITAP[^\n]*${span(10, 15, DAYS)}`,
+    ),
+  },
+  {
+    file: /rptka-foreign-worker-plan-guide/u,
+    claim: claimOf(span(4, 8, WEEKS)),
+  },
+  {
+    file: /kitap-permanent-residence-guide/u,
+    claim: claimOf(
+      span(6, 8, MONTHS),
+      span(9, 12, MONTHS),
+      BOLD + span(3, 6, MONTHS),
+      "6-month KITAP|KITAP 6 bulan|6 mesi di elaborazione|6 mois de traitement|6-месячн",
+      "(?:Year|Tahun|Anno|Année|Год) 3[^\\n]*(?:1\\s*[-–]\\s*6|7\\s*[-–]\\s*12)",
+    ),
+  },
+  {
+    file: /e25b-director-kitas-guide/u,
+    claim: claimOf(
+      `${span(3, 5, DAYS)}[^\n]*SIAP-TKA`,
+      `(?:RPTKA|review|peninjauan|revisione|examen|рассмотрения)[^\n]*${span(3, 5, DAYS)}`,
+    ),
+  },
+  {
+    file: /e31b-spouse-dependent-kitas-guide/u,
+    claim: claimOf(
+      BOLD + span(3, 6, MONTHS),
+      `^[245]\\.[^\n]*(?:${span(2, 4, WEEKS)}|${span(4, 8, WEEKS)})`,
+    ),
+  },
+  {
+    file: /kitas-transfer-change-sponsor/u,
+    claim: claimOf(
+      `^seoDescription[^\n]*${span(2, 4, WEEKS)}`,
+      `${BOLD}${span(7, 14, DAYS)}\\.$`,
+      "^### [^\\n]*\\((?:Week|Minggu|Settimana|Semaines|Неделя) [12]\\s*[-–]\\s*[24]\\)",
+    ),
+  },
+  {
+    file: /divorce-kitas-implications/u,
+    claim: claimOf(span(3, 5, WEEKS)),
+  },
+  {
+    file: /e23-employee-kitas-guide/u,
+    claim: claimOf(
+      span(6, 10, WEEKS),
+      "^\\*\\*(?:Week|Minggu|Settimana|Semaine|Неделя) [13]",
+    ),
+  },
+  {
+    file: /work-permit-timeline/u,
+    claim: claimOf(`"${span(5, 14, DAYS)}`),
+  },
+  {
+    file: /kitas-upgrade-downgrade-conversion/u,
+    claim: claimOf(span(4, 8, WEEKS), span(7, 10, WEEKS)),
+  },
+];
+
 function fileSpecificStale(file: string, line: string): boolean {
-  return fileStaleClaims.some(
+  return [...fileStaleClaims, ...removedClaims].some(
     ({ file: filePattern, claim }) =>
       filePattern.test(file) && claim.test(line),
   );
@@ -380,9 +456,7 @@ function formulaPresent(
       new RegExp(`(?:${WORDS[5]}).*E33F|E33F.*(?:${WORDS[5]})`, "isu").test(raw)
     );
   }
-  return (
-    officialRPTKAStep[locale].test(raw) || officialRPTKAStep.en.test(raw)
-  );
+  return officialRPTKAStep[locale].test(raw) || officialRPTKAStep.en.test(raw);
 }
 
 const readArticle = (file: string) =>
@@ -493,9 +567,7 @@ describe("five-language range grammar catches guilt and spares neighbours", () =
 
   it("recognizes an em-dash range without reading a larger number inside it", () => {
     expect(staleClaim("RPTKA approval takes 5 — 7 working days.")).toBe(true);
-    expect(staleClaim("RPTKA validity: 10-15 copies for 60 days.")).toBe(
-      false,
-    );
+    expect(staleClaim("RPTKA validity: 10-15 copies for 60 days.")).toBe(false);
   });
 });
 
@@ -668,6 +740,306 @@ describe("new claim detectors have guilty and innocent examples", () => {
       "immigration/inside-indonesias-toughest-visa-rules-for-foreign-talent-and-event-workers.it.mdx",
       "I tempi di approvazione RPTKA possono durare da quattro a sei settimane.",
       "Il termine massimo ufficiale di Kemnaker è di 2 giorni lavorativi per fase.",
+    ],
+    [
+      "indonesia-visa-timeline/en",
+      "immigration/indonesia-visa-timeline-comparison.mdx",
+      "**Total: 60-90 working days**",
+      "**Official phase: 3 + 5 working days; total confirmed in the quote**",
+    ],
+    [
+      "indonesia-visa-timeline/id",
+      "immigration/indonesia-visa-timeline-comparison.id.mdx",
+      "**Total: 60-90 hari kerja**",
+      "**Tahap resmi 3 + 5 hari kerja; total dikonfirmasi dalam penawaran harga**",
+    ],
+    [
+      "indonesia-visa-timeline/it",
+      "immigration/indonesia-visa-timeline-comparison.it.mdx",
+      "**Totale: 60-90 giorni lavorativi**",
+      "**Fase ufficiale 3 + 5 giorni lavorativi; totale confermato in preventivo**",
+    ],
+    [
+      "indonesia-visa-timeline/fr",
+      "immigration/indonesia-visa-timeline-comparison.fr.mdx",
+      "**Total : 60-90 jours ouvrables**",
+      "**Phase officielle 3 + 5 jours ouvrables ; total confirmé dans le devis**",
+    ],
+    [
+      "indonesia-visa-timeline/ru",
+      "immigration/indonesia-visa-timeline-comparison.ru.mdx",
+      "**Всего: 60–90 рабочих дней**",
+      "**Официальный этап 3 + 5 рабочих дней; общий срок уточняется в коммерческом предложении**",
+    ],
+    [
+      "rptka-foreign-worker/en",
+      "immigration/rptka-foreign-worker-plan-guide.mdx",
+      "5. **Start early** - full RPTKA to KITAS process takes 4-8 weeks",
+      "5. **Start early** - 4-6 weeks for the whole path (Bali Zero estimate)",
+    ],
+    [
+      "rptka-foreign-worker/id",
+      "immigration/rptka-foreign-worker-plan-guide.id.mdx",
+      "5. **Mulai lebih awal** - proses penuh dari RPTKA hingga KITAS membutuhkan 4-8 minggu",
+      "5. **Mulai lebih awal** - 4-6 minggu untuk seluruh proses (estimasi Bali Zero)",
+    ],
+    [
+      "rptka-foreign-worker/it",
+      "immigration/rptka-foreign-worker-plan-guide.it.mdx",
+      "5. **Iniziate presto** - l’intero processo dal RPTKA al KITAS richiede 4-8 settimane",
+      "5. **Iniziate presto** - 4-6 settimane per l’intero percorso (stima Bali Zero)",
+    ],
+    [
+      "rptka-foreign-worker/fr",
+      "immigration/rptka-foreign-worker-plan-guide.fr.mdx",
+      "**Délai complet du RPTKA au KITAS :** Généralement 4 à 8 semaines",
+      "**Délai complet du RPTKA au KITAS :** 4-6 semaines pour l’ensemble du parcours (estimation Bali Zero)",
+    ],
+    [
+      "rptka-foreign-worker/ru",
+      "immigration/rptka-foreign-worker-plan-guide.ru.mdx",
+      "**Полный срок от RPTKA до KITAS:** обычно 4-8 недель",
+      "**Полный срок от RPTKA до KITAS:** 4-6 недель на весь путь (оценка Bali Zero)",
+    ],
+    [
+      "kitap-permanent-residence/en",
+      "immigration/kitap-permanent-residence-guide.mdx",
+      "- Year 3 (Month 7-12): Collect KITAP",
+      "- Then: Collect KITAP",
+    ],
+    [
+      "kitap-permanent-residence/id",
+      "immigration/kitap-permanent-residence-guide.id.mdx",
+      "- Tahun 3 (Bulan 7-12): Ambil KITAP",
+      "- Berikutnya: Ambil KITAP",
+    ],
+    [
+      "kitap-permanent-residence/it",
+      "immigration/kitap-permanent-residence-guide.it.mdx",
+      "- Anno 3 (mese 7-12): ritira il KITAP",
+      "- Poi: ritira il KITAP",
+    ],
+    [
+      "kitap-permanent-residence/fr",
+      "immigration/kitap-permanent-residence-guide.fr.mdx",
+      "- Année 3 (Mois 7-12) : Retirer le KITAP",
+      "- Ensuite : Retirer le KITAP",
+    ],
+    [
+      "kitap-permanent-residence/ru",
+      "immigration/kitap-permanent-residence-guide.ru.mdx",
+      "- Год 3 — месяц 7–12: получите KITAP",
+      "- Затем: получите KITAP",
+    ],
+    [
+      "e25b-director-kitas/en",
+      "immigration/e25b-director-kitas-guide.mdx",
+      "   - Wait for review (3-5 working days)",
+      "   - Wait for review (official Kemnaker ceiling: 2 working days per step)",
+    ],
+    [
+      "e25b-director-kitas/id",
+      "immigration/e25b-director-kitas-guide.id.mdx",
+      "   - Menunggu peninjauan (3-5 hari kerja)",
+      "   - Menunggu peninjauan (batas waktu resmi Kemnaker: 2 hari kerja per tahap)",
+    ],
+    [
+      "e25b-director-kitas/it",
+      "immigration/e25b-director-kitas-guide.it.mdx",
+      "   - Attendere la revisione (3-5 giorni lavorativi)",
+      "   - Attendere la revisione (termine massimo ufficiale Kemnaker: 2 giorni lavorativi per fase)",
+    ],
+    [
+      "e25b-director-kitas/fr",
+      "immigration/e25b-director-kitas-guide.fr.mdx",
+      "   - Attente de l’examen (3 à 5 jours ouvrables)",
+      "   - Attente de l’examen (délai maximal officiel de Kemnaker : 2 jours ouvrables par étape)",
+    ],
+    [
+      "e25b-director-kitas/ru",
+      "immigration/e25b-director-kitas-guide.ru.mdx",
+      "   - Ожидание рассмотрения (3–5 рабочих дней)",
+      "   - Ожидание рассмотрения (официальный предельный срок Kemnaker: 2 рабочих дня на этап)",
+    ],
+    [
+      "e31b-spouse-dependent/en",
+      "immigration/e31b-spouse-dependent-kitas-guide.mdx",
+      "2. Document review (2-4 weeks)",
+      "2. Document review",
+    ],
+    [
+      "e31b-spouse-dependent/id",
+      "immigration/e31b-spouse-dependent-kitas-guide.id.mdx",
+      "2. Peninjauan dokumen (2-4 minggu)",
+      "2. Peninjauan dokumen",
+    ],
+    [
+      "e31b-spouse-dependent/it",
+      "immigration/e31b-spouse-dependent-kitas-guide.it.mdx",
+      "2. Esame dei documenti, 2-4 settimane",
+      "2. Esame dei documenti",
+    ],
+    [
+      "e31b-spouse-dependent/fr",
+      "immigration/e31b-spouse-dependent-kitas-guide.fr.mdx",
+      "2. Examen des documents (2-4 semaines)",
+      "2. Examen des documents",
+    ],
+    [
+      "e31b-spouse-dependent/ru",
+      "immigration/e31b-spouse-dependent-kitas-guide.ru.mdx",
+      "2. Проверка документов (2-4 недели)",
+      "2. Проверка документов",
+    ],
+    [
+      "kitas-transfer-change/en",
+      "immigration/kitas-transfer-change-sponsor.mdx",
+      "### Phase 2: New Sponsor Application (Week 2-4)",
+      "### Phase 2: New Sponsor Application",
+    ],
+    [
+      "kitas-transfer-change/id",
+      "immigration/kitas-transfer-change-sponsor.id.mdx",
+      "### Fase 2: Pengajuan Sponsor Baru (Minggu 2-4)",
+      "### Fase 2: Pengajuan Sponsor Baru",
+    ],
+    [
+      "kitas-transfer-change/it",
+      "immigration/kitas-transfer-change-sponsor.it.mdx",
+      "### Fase 2: Richiesta del Nuovo Sponsor (Settimana 2-4)",
+      "### Fase 2: Richiesta del Nuovo Sponsor",
+    ],
+    [
+      "kitas-transfer-change/fr",
+      "immigration/kitas-transfer-change-sponsor.fr.mdx",
+      "### Phase 2 : Demande du nouveau sponsor (Semaines 2-4)",
+      "### Phase 2 : Demande du nouveau sponsor",
+    ],
+    [
+      "kitas-transfer-change/ru",
+      "immigration/kitas-transfer-change-sponsor.ru.mdx",
+      "### Этап 2: Подача заявления новым спонсором (Неделя 2-4)",
+      "### Этап 2: Подача заявления новым спонсором",
+    ],
+    [
+      "divorce-kitas-implications/en",
+      "immigration/divorce-kitas-implications.mdx",
+      "**Timeline:** 3-5 weeks",
+      "**Timeline:** The visa stage takes four working days (E33E) or five working days (E33F) after the visa fee is paid.",
+    ],
+    [
+      "divorce-kitas-implications/id",
+      "immigration/divorce-kitas-implications.id.mdx",
+      "**Linimasa:** 3-5 minggu",
+      "**Linimasa:** Tahap visa memakan waktu empat hari kerja (E33E) atau lima hari kerja (E33F) setelah biaya visa dibayar.",
+    ],
+    [
+      "divorce-kitas-implications/it",
+      "immigration/divorce-kitas-implications.it.mdx",
+      "**Tempistiche:** 3-5 settimane",
+      "**Tempistiche:** La fase del visto richiede quattro giorni lavorativi (E33E) o cinque giorni lavorativi (E33F) dopo il pagamento della tassa visto.",
+    ],
+    [
+      "divorce-kitas-implications/fr",
+      "immigration/divorce-kitas-implications.fr.mdx",
+      "**Délai :** 3-5 semaines",
+      "**Délai :** L'étape du visa prend quatre jours ouvrables (E33E) ou cinq jours ouvrables (E33F) après paiement des frais de visa.",
+    ],
+    [
+      "divorce-kitas-implications/ru",
+      "immigration/divorce-kitas-implications.ru.mdx",
+      "**Сроки:** 3–5 недель",
+      "**Сроки:** Визовый этап занимает четыре рабочих дня (E33E) или пять рабочих дней (E33F) после оплаты визового сбора.",
+    ],
+    [
+      "e23-employee-kitas/en",
+      "immigration/e23-employee-kitas-guide.mdx",
+      "**Week 1-2:**",
+      "**Filing:**",
+    ],
+    [
+      "e23-employee-kitas/id",
+      "immigration/e23-employee-kitas-guide.id.mdx",
+      "**Minggu 1-2:**",
+      "**Pengajuan:**",
+    ],
+    [
+      "e23-employee-kitas/it",
+      "immigration/e23-employee-kitas-guide.it.mdx",
+      "**Settimana 1-2:**",
+      "**Presentazione:**",
+    ],
+    [
+      "e23-employee-kitas/fr",
+      "immigration/e23-employee-kitas-guide.fr.mdx",
+      "**Semaine 1 à 2 :**",
+      "**Dépôt :**",
+    ],
+    [
+      "e23-employee-kitas/ru",
+      "immigration/e23-employee-kitas-guide.ru.mdx",
+      "**Неделя 1–2:**",
+      "**Подача:**",
+    ],
+    [
+      "work-permit-timeline/en",
+      "immigration/work-permit-timeline.mdx",
+      '        "5-14 days for approval",',
+      '        "Official Kemnaker ceiling: 2 working days per step",',
+    ],
+    [
+      "work-permit-timeline/id",
+      "immigration/work-permit-timeline.id.mdx",
+      '        "5-14 days for approval",',
+      '        "Official Kemnaker ceiling: 2 working days per step",',
+    ],
+    [
+      "work-permit-timeline/it",
+      "immigration/work-permit-timeline.it.mdx",
+      '        "5-14 days for approval",',
+      '        "Official Kemnaker ceiling: 2 working days per step",',
+    ],
+    [
+      "work-permit-timeline/fr",
+      "immigration/work-permit-timeline.fr.mdx",
+      '        "5-14 jours pour l\'approbation",',
+      '        "Délai maximal officiel de Kemnaker : 2 jours ouvrables par étape",',
+    ],
+    [
+      "work-permit-timeline/ru",
+      "immigration/work-permit-timeline.ru.mdx",
+      '        "5-14 дней на одобрение",',
+      '        "Официальный предельный срок Kemnaker: 2 рабочих дня на этап",',
+    ],
+    [
+      "kitas-upgrade-downgrade/en",
+      "immigration/kitas-upgrade-downgrade-conversion.mdx",
+      "IDR 61M, 7-10 weeks",
+      "IDR 61M; total time confirmed in the quote",
+    ],
+    [
+      "kitas-upgrade-downgrade/id",
+      "immigration/kitas-upgrade-downgrade-conversion.id.mdx",
+      "IDR 61M, 7-10 minggu",
+      "IDR 61M; total waktu dikonfirmasi dalam penawaran",
+    ],
+    [
+      "kitas-upgrade-downgrade/it",
+      "immigration/kitas-upgrade-downgrade-conversion.it.mdx",
+      "IDR 61M, 7-10 settimane",
+      "IDR 61M; tempo totale confermato in preventivo",
+    ],
+    [
+      "kitas-upgrade-downgrade/fr",
+      "immigration/kitas-upgrade-downgrade-conversion.fr.mdx",
+      "**Délai** : 4-8 semaines (la",
+      "**Délai** : Confirmé dans le devis (la",
+    ],
+    [
+      "kitas-upgrade-downgrade/ru",
+      "immigration/kitas-upgrade-downgrade-conversion.ru.mdx",
+      "IDR 61M, 7-10 недель",
+      "IDR 61M; общий срок уточняется в коммерческом предложении",
     ],
   ])("%s", (_name, file, guilty, innocent) => {
     expect(staleInFile(file, guilty)).toBe(true);
