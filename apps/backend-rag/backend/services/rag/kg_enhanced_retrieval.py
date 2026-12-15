@@ -1238,7 +1238,7 @@ class KGEnhancedRetrieval:
     _BETWEEN = r"\W+(?:(?:or|and|vs|e|o|dan|atau|[B-E]\d{1,2}[A-Z]?)\W+)*"
     _IMMIGRATION = re.compile(
         r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|overstay|(?:single|multiple) entry"
-        r"|(?:work|stay|residence) permit|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
+        r"|(?:work|stay|residence) permits?|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
         re.IGNORECASE,
     )
     # "ho visto" is "I have seen", "visto che" is "since".
@@ -1382,8 +1382,27 @@ class KGEnhancedRetrieval:
         Between a visa and a business, the route with most keywords wins and the visa wins
         a tie. The business keeps its question when no visa is spoken of ("a cafe for
         digital nomads") and when the visa is only the one the person already holds
-        ("open a bar with an E33G").
+        ("open a bar with an E33G"). The route that loses is not lost: see second_route.
         """
+        route_id, _ = self._match(query)
+        if not route_id:
+            return None
+        logger.info(f"Matched golden route: {route_id}")
+        return self.GOLDEN_ROUTES[route_id]
+
+    def second_route(self, query: str) -> GoldenRoute | None:
+        """
+        The other route of a question that names a visa and a business.
+
+        "Can I work from a bar with an E33G?" asks about the visa, "can I open a bar with
+        an E33G?" about the bar. The words do not tell them apart, so the context carries
+        both texts and match_golden_route only says which one comes first.
+        """
+        _, second = self._match(query)
+        return self.GOLDEN_ROUTES[second] if second else None
+
+    def _match(self, query: str) -> tuple[str, str]:
+        """(the route of the question, the other one when it names both a visa and a business)."""
         codes = self._visa_codes(query)
         text = query.lower()
         visa, visa_count, has_it = self._best_visa(self._FALSE_FRIENDS.sub(" ", text))
@@ -1401,16 +1420,11 @@ class KGEnhancedRetrieval:
             visa = ""
 
         business, business_count = self._best_business(text)
-        about_visa = (
-            visa and self.names_a_visa(query) and not has_it and visa_count >= business_count
-        )
-        route_id = visa if about_visa or not business else business
-
-        if not route_id:
-            return None
-        route = self.GOLDEN_ROUTES[route_id]
-        logger.info(f"Matched golden route: {route.route_id}")
-        return route
+        if not (visa and business and self.names_a_visa(query)):
+            return business or visa, ""
+        if has_it or visa_count < business_count:
+            return business, visa
+        return visa, business
 
     def format_golden_route(self, route: GoldenRoute) -> str:
         """Format golden route for LLM context."""
@@ -1450,6 +1464,7 @@ class KGEnhancedRetrieval:
         relationships: list[dict],
         query_mentions: list[tuple[str, str]],
         golden_route: GoldenRoute | None = None,
+        second_route: GoldenRoute | None = None,
     ) -> str:
         """
         Build a human-readable summary of the KG context for the LLM.
@@ -1463,6 +1478,9 @@ class KGEnhancedRetrieval:
         # Include golden route if matched
         if golden_route:
             lines.append(self.format_golden_route(golden_route))
+        if second_route:
+            lines.append("The question also names this:")
+            lines.append(self.format_golden_route(second_route))
 
         # Group entities by type
         entity_by_type = {}
@@ -1557,6 +1575,7 @@ class KGEnhancedRetrieval:
             relationships,
             mentions,
             golden_route,
+            second_route=self.second_route(query),
         )
 
         # Calculate confidence based on match quality

@@ -157,6 +157,10 @@ async def _spoil_deleted_status(conn, opener, target, **_):
     await conn.execute("UPDATE documents SET status = 'deleted' WHERE practice_id = $1", opener)
 
 
+async def _spoil_archived(conn, opener, target, **_):
+    await conn.execute("UPDATE documents SET is_archived = true WHERE practice_id = $1", opener)
+
+
 async def _spoil_expired(conn, opener, target, **_):
     await conn.execute(
         "UPDATE documents SET expiry_date = CURRENT_DATE - 1 WHERE practice_id = $1", opener
@@ -199,6 +203,7 @@ SPOILS = [
     _spoil_no_file,
     _spoil_deleted,
     _spoil_deleted_status,
+    _spoil_archived,
     _spoil_expired,
     _spoil_other_client_file,
     _spoil_other_client_opener,
