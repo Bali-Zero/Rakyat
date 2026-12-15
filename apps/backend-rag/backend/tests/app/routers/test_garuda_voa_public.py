@@ -651,3 +651,47 @@ def test_a_fresh_price_catalogue_reaches_the_wire_as_a_real_quote(monkeypatch) -
     # The real ISSUANCE catalogue amount, not a stub value — proves the router's
     # ACCEPT path actually plumbs `price_for_case`'s real result to the wire.
     assert body["price_idr"] == 750_000
+
+
+# ============================================================
+# Printed expiry beyond the base stay = extension already used (owner Q3)
+# ============================================================
+
+
+def _extension_body(stay_days: int) -> dict[str, object]:
+    entry = TODAY - timedelta(days=10)
+    return {
+        **VALID_ISSUANCE_BODY,
+        "case_type": "extension",
+        "entry_date": entry.isoformat(),
+        "voa_expiry_date": (entry + timedelta(days=stay_days)).isoformat(),
+        "extension_already_used": False,
+    }
+
+
+def _post_extension(monkeypatch, stay_days: int):
+    monkeypatch.setenv("GARUDA_PUBLIC_ENABLED", "true")
+    app = _app()
+    _override_store(app, _FakeStore())
+    return TestClient(app).post(
+        "/api/visa/voa/eligibility-checks",
+        json=_extension_body(stay_days),
+        headers={"Idempotency-Key": VALID_IDEMPOTENCY_KEY},
+    )
+
+
+def test_extension_with_printed_expiry_31_days_after_entry_declines_as_already_used(
+    monkeypatch,
+) -> None:
+    response = _post_extension(monkeypatch, 31)
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["verdict"] == "DECLINE"
+    assert "EXTENSION_ALREADY_USED" in payload["reason_codes"]
+    assert "price_idr" not in payload
+
+
+def test_extension_with_printed_expiry_30_days_after_entry_still_accepts(monkeypatch) -> None:
+    response = _post_extension(monkeypatch, 30)
+    assert response.status_code == 201
+    assert response.json()["verdict"] == "ACCEPT"
