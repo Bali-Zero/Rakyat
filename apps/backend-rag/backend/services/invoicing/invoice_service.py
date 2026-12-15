@@ -146,6 +146,9 @@ class InvoiceIssuerDecision:
     routed_at: datetime
     lookup_at: datetime
     source: Literal["new", "stored", "legacy_row", "legacy_documents"]
+    # invoices.invoice_number of this practice as stored when the run started, None when there
+    # is no row or the value is NULL/blank. A regeneration keeps it (what the client quoted).
+    existing_invoice_number: str | None = None
 
 
 _INVOICE_UPSERT_SQL = """
@@ -487,7 +490,14 @@ class InvoiceAutomationService:
             # Step 2: Generate invoice PDF locally
             logger.info("Generating invoice PDF for practice %s", practice_id)
             try:
-                invoice_number = self.invoice_generator.generate_invoice_number(practice_id)
+                # ONE number for the whole run: the stored one when the practice already has
+                # one (a regeneration keeps what the client quoted), else minted here, once.
+                # The PDF, the upsert, both mails, the log, the Drive name and the documents
+                # row all take this value; the generator never mints its own.
+                invoice_number = (
+                    issuer_decision.existing_invoice_number
+                    or self.invoice_generator.generate_invoice_number(practice_id)
+                )
 
                 # Discount fields — added migration 158 (2026-05-06).
                 # Optional and default 0/None for legacy rows that predate
@@ -526,6 +536,7 @@ class InvoiceAutomationService:
                     **bill_to,
                     pph_label=pph.label if pph else None,
                     pph_amount=float(pph_amount),
+                    invoice_number=invoice_number,
                 )
 
                 filename = f"Invoice_{invoice_number}.pdf"
@@ -1204,7 +1215,8 @@ class InvoiceAutomationService:
                 row = await conn.fetchrow(
                     """SELECT NOW() AS db_now, p.id IS NOT NULL AS practice_exists,
                     i.practice_id IS NOT NULL AS invoice_row_exists, i.issuer_entity_key,
-                    i.issuer_routed_at, p.documents AS practice_documents
+                    i.issuer_routed_at, p.documents AS practice_documents,
+                    i.invoice_number AS existing_invoice_number
                     FROM (SELECT $1::integer AS practice_id) AS requested
                     LEFT JOIN public.practices AS p ON p.id = requested.practice_id
                     LEFT JOIN public.invoices AS i ON i.practice_id = requested.practice_id""",
@@ -1233,12 +1245,18 @@ class InvoiceAutomationService:
         if not isinstance(row_exists, bool):
             raise InvoiceIssuerResolutionError("invalid_lookup_result")
         key, routed_at = data.get("issuer_entity_key"), data.get("issuer_routed_at")
+        stored_number = data.get("existing_invoice_number")
+        existing_number = (
+            stored_number if isinstance(stored_number, str) and stored_number.strip() else None
+        )
         if row_exists:
             if key is None and routed_at is None:
                 entity = ENTITIES.get(DEFAULT_ENTITY_KEY)
                 if entity is None or entity.missing_fields():
                     raise InvoiceIssuerResolutionError("default_entity_invalid")
-                return InvoiceIssuerDecision(entity, lookup_at, lookup_at, "legacy_row")
+                return InvoiceIssuerDecision(
+                    entity, lookup_at, lookup_at, "legacy_row", existing_number
+                )
             if not isinstance(key, str) or not key.strip() or routed_at is None:
                 raise InvoiceIssuerResolutionError("invalid_stored_binding")
             if (
@@ -1252,7 +1270,7 @@ class InvoiceAutomationService:
                 raise InvoiceIssuerResolutionError("unknown_stored_issuer")
             if entity.missing_fields():
                 raise InvoiceIssuerResolutionError("incomplete_stored_issuer")
-            return InvoiceIssuerDecision(entity, routed_at, lookup_at, "stored")
+            return InvoiceIssuerDecision(entity, routed_at, lookup_at, "stored", existing_number)
         marker = self._legacy_invoice_marker(data.get("practice_documents"))
         if marker == "orphaned":
             raise InvoiceIssuerResolutionError("orphaned_issuer_metadata")

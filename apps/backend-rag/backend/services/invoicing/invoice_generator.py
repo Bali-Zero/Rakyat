@@ -399,8 +399,12 @@ class InvoiceGenerator:
         bill_to_address: str | None = None,
         pph_label: str | None = None,
         pph_amount: float = 0.0,
+        invoice_number: str | None = None,
     ) -> bytes:
         """Generate invoice PDF as bytes.
+
+        ``invoice_number`` is the number the caller decided for this run; it is printed as
+        given. Only when none is given does the generator mint ``INV-YYYYMM-XXXXX`` itself.
 
         ``discount_amount`` is a fixed-IDR fee adjustment (owner decision
         Q1=a, 2026-05-06): it is subtracted from ``quoted_price`` to produce
@@ -423,7 +427,7 @@ class InvoiceGenerator:
         W, H = A4
         M = self.MARGIN
         CW = W - 2 * M
-        invoice_number = self.generate_invoice_number(practice_id)
+        invoice_number = invoice_number or self.generate_invoice_number(practice_id)
         issue_date = datetime.now(tz=timezone.utc)
         due_date = issue_date + timedelta(days=self.PAYMENT_TERMS_DAYS)
         name = issuer.company_name
