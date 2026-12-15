@@ -621,8 +621,9 @@ async def create_eligibility_check(
         return _error("NOTICE_ACKNOWLEDGEMENT_REQUIRED")
 
     today = garuda_today()
-    try:
-        outcome = evaluate_public_check(
+
+    def _evaluate() -> EligibilityCheckOutcome:
+        return evaluate_public_check(
             case_type=payload.case_type,
             nationality=payload.nationality,
             entry_date=payload.entry_date,
@@ -634,6 +635,21 @@ async def create_eligibility_check(
             extension_already_used=payload.extension_already_used,
             today=today,
         )
+
+    canonical_request = payload.model_dump(mode="json")
+    try:
+        # The store evaluates only for a key it has not stored: a replay is
+        # answered from the stored row and never priced again.
+        stored = await store.create(
+            idempotency_key=key,
+            canonical_request=canonical_request,
+            outcome=_evaluate,
+        )
+    except IdempotencyConflict:
+        return _error("IDEMPOTENCY_CONFLICT")
+    except PersistencePolicyUnavailable:
+        logger.warning("garuda_voa_public: persistence policy unavailable at create")
+        return _error("PERSISTENCE_POLICY_UNAVAILABLE")
     except PriceUnresolvable:
         logger.warning(
             "garuda_voa_public: price unresolvable for case_type=%s",
@@ -645,19 +661,6 @@ async def create_eligibility_check(
         # at the very edge of the calendar cannot be computed with. That is an
         # invalid request, not a verdict, and it used to escape as a 500.
         return _error("INVALID_REQUEST")
-
-    canonical_request = payload.model_dump(mode="json")
-    try:
-        stored = await store.create(
-            idempotency_key=key,
-            canonical_request=canonical_request,
-            outcome=outcome,
-        )
-    except IdempotencyConflict:
-        return _error("IDEMPOTENCY_CONFLICT")
-    except PersistencePolicyUnavailable:
-        logger.warning("garuda_voa_public: persistence policy unavailable at create")
-        return _error("PERSISTENCE_POLICY_UNAVAILABLE")
 
     body = _result_body(stored.outcome)
     result = JSONResponse(status_code=201, content=body)
