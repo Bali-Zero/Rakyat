@@ -487,10 +487,9 @@ async def test_synthesize_visa_workflow_with_rptka():
     workflow = result["workflow"]
     assert workflow["type"] == "visa_processing"
     assert workflow["id"] == "visa_processing:kitas"
-    # Should have RPTKA, VITAS, Entry, Conversion, MERP steps
-    assert len(workflow["steps"]) == 5
-    # First step should be IMTA TKA (work permit, formerly RPTKA)
-    assert workflow["steps"][0]["entity_id"] == "imta_tka"
+    # Work permit, visa, entry, KITAS issued at entry
+    assert len(workflow["steps"]) == 4
+    assert workflow["steps"][0]["entity_id"] == "work_permit"
 
 
 # ============================================================================

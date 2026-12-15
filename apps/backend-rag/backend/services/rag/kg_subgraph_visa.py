@@ -14,6 +14,7 @@ Reference: memory/langgraph-kg-evolution-plan.md (Phase 3)
 """
 
 import logging
+import re
 from typing import Any, TypedDict
 
 import asyncpg
@@ -60,13 +61,11 @@ class VisaState(TypedDict, total=False):
 _FALLBACK_REQUIREMENTS: dict[str, dict] = {
     "kitas": {
         "documents": [
-            "Passport (valid >18 months)",
-            "E-Visa approval",
-            "Sponsorship letter from PT PMA",
-            "IMTA (work permit approval)",
-            "Employment contract",
-            "Health insurance",
-            "CV and certificates",
+            "Passport (valid for at least 6 months)",
+            "Bank statement for the last 3 months",
+            "Recent colour photo",
+            "CV and travel itinerary",
+            "The papers of your own case: see the official page of the visa code",
         ],
         "fees": {
             "PNBP": 3_500_000,
@@ -79,10 +78,9 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
     "kitap": {
         "documents": [
             "Passport",
-            "KITAS history (min 3 consecutive years)",
-            "Proof of pension/income",
-            "Sponsorship letter",
-            "Health insurance",
+            "Valid KITAS (3 consecutive years for work, religious work, investment and second home; none for family "
+            "and repatriation)",
+            "The papers of your own case: see the official KITAP page",
         ],
         "fees": {
             "PNBP": 8_000_000,
@@ -102,7 +100,7 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
             "currency": "IDR",
         },
         "processing_time": "7-14 days",
-        "validity": "60 days (must convert to KITAS within 60 days)",
+        "validity": "90 days to enter Indonesia",
     },
     "visa_on_arrival": {
         "documents": [
@@ -146,6 +144,15 @@ _VISA_TYPE_TO_ENTITY_TYPE: dict[str, str] = {
 # Node 1: Identify Visa Type
 # ============================================================================
 
+# A KITAS for these reasons asks no work permit: family (E31), repatriation (E32), second home, retirement and
+# remote work (E33), investment (E28), study (E30). Official page of each code, read 2026-12-16.
+_NO_WORK_PERMIT = re.compile(
+    r"spouse|wife|husband|famil|child|parent|marri|istri|suami|keluarga|anak|moglie|marito|figli|coniuge"
+    r"|retire|pension|pensiun|lansia|invest|student|study|studen|studi|pelajar|mahasiswa|kuliah"
+    r"|second home|rumah kedua|seconda casa|nomad|remote|jarak jauh|remoto|repatria|\be(?:28|30|31|32|33)[a-z]?\b"
+)
+_WORK_PERMIT = re.compile(r"employ|\bjob\b|work (?:visa|permit|kitas)|working (?:visa|kitas)|karyawan|izin kerja|rptka|\be23\b")
+
 
 async def identify_visa_type_node(
     state: VisaState,
@@ -177,7 +184,8 @@ async def identify_visa_type_node(
     # Identify visa type from query keywords
     if "kitas" in query_lower:
         visa_type = "kitas"
-        purpose = "work"
+        no_permit = _NO_WORK_PERMIT.search(query_lower) and not _WORK_PERMIT.search(query_lower)
+        purpose = "stay" if no_permit else "work"
     elif "kitap" in query_lower:
         visa_type = "kitap"
         purpose = "retirement" if "retire" in query_lower else "permanent_stay"
@@ -521,17 +529,60 @@ async def get_visa_requirements_node(state: VisaState, db_pool: asyncpg.Pool) ->
 # Node 4: Synthesize Visa Workflow
 # ============================================================================
 
+_VISA_LABELS: dict[str, str] = {
+    "kitas": "KITAS",
+    "kitap": "KITAP",
+    "vitas": "Visa",
+    "visa_on_arrival": "Visa on arrival",
+}
+
+
+def _official_steps(visa_type: str, needs_work_permit: bool) -> list[tuple[str, str]]:
+    """(entity_id, text) of each step, as imigrasi.go.id states them (pages read 2026-12-16).
+
+    KITAS: the pages E23, E31A to E31J, E33E, E33F. KITAP: /id/saat-berada-di-indonesia. The manpower
+    side (RPTKA, its fees and its times) has no source here, so the text names only the permit that the
+    E23 page asks. No processing time: it differs from page to page.
+    """
+    if visa_type == "kitap":
+        return [
+            (
+                "kitap_conditions",
+                "Check on the official KITAP page the conditions of your case: work, religious work, "
+                "investment, family, repatriation or second home",
+            ),
+            (
+                "kitap_status_change",
+                "Apply in Indonesia for the change of status from KITAS to KITAP, before the KITAS ends",
+            ),
+        ]
+    if visa_type == "kitas":
+        steps = [
+            (
+                "evisa_kitas",
+                "Apply for the visa online at evisa.imigrasi.go.id; the sponsor applies when the visa needs one",
+            ),
+            ("kitas_entry", "Enter Indonesia within 90 days from the issue of the visa"),
+            (
+                "kitas_issued",
+                "The KITAS and the re-entry permit are issued automatically when the immigration officer "
+                "lets you in: there is nothing to convert",
+            ),
+        ]
+        if needs_work_permit:
+            steps.insert(0, ("work_permit", "The sponsor gets your work permit from the Ministry of Manpower"))
+        return steps
+    if visa_type == "visa_on_arrival":
+        return [("visa_on_arrival_entry", "Enter Indonesia with the visa on arrival")]
+    return [(f"{visa_type}_entry", "Enter Indonesia with the visa you were given")]
+
+
 
 async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     """
     Synthesize visa application workflow from collected information.
 
-    Builds step-by-step workflow:
-    1. RPTKA application (if work visa)
-    2. VITAS application (if applicable)
-    3. Enter Indonesia with VITAS
-    4. Convert to KITAS within 60 days
-    5. MERP (Multiple Exit/Re-entry Permit)
+    The steps are those of the official pages (see ``_official_steps``).
 
     Args:
         state: Current VisaState
@@ -544,75 +595,10 @@ async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     visa_type = state.get("visa_type", "unknown")
     requires_rptka = state.get("requires_rptka", False)
 
-    steps = []
-
-    # Step 1: IMTA/TKA Allocation (if work visa)
-    if requires_rptka:
-        steps.append(
-            {
-                "step": 1,
-                "action": "Apply for TKA allocation quota and IMTA via SPKP system (Kementerian Ketenagakerjaan)",
-                "entity_id": "imta_tka",
-                "details": {
-                    "requirement": "Work permit for foreign employee (IMTA)",
-                    "processing_time": "2-4 weeks",
-                },
-            },
-        )
-
-    # Step 2: VITAS application (for KITAS/KITAP)
-    if visa_type in ["kitas", "kitap"]:
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Apply for E-Visa online via imigrasi.go.id",
-                "entity_id": f"evisa_{visa_type}",
-                "details": {
-                    "system": "Online application via immigration portal",
-                    "processing_time": "7-14 days",
-                },
-            },
-        )
-
-    # Step 3: Entry to Indonesia
-    steps.append(
-        {
-            "step": len(steps) + 1,
-            "action": f"Enter Indonesia with {visa_type.upper()}",
-            "entity_id": f"{visa_type}_entry",
-            "details": {
-                "validity": f"{state.get('duration_months', 1)} months",
-            },
-        },
-    )
-
-    # Step 4: KITAS conversion (if VITAS)
-    if visa_type == "kitas":
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Convert VITAS to KITAS within 60 days",
-                "entity_id": "kitas_conversion",
-                "details": {
-                    "location": "Immigration office in Indonesia",
-                    "documents": "Passport, VITAS, sponsorship docs",
-                },
-            },
-        )
-
-    # Step 5: MERP (for KITAS/KITAP)
-    if visa_type in ["kitas", "kitap"]:
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Apply for MERP (Multiple Exit/Re-entry Permit)",
-                "entity_id": "merp",
-                "details": {
-                    "purpose": "Allow multiple exits from Indonesia",
-                    "validity": "Matches KITAS/KITAP validity",
-                },
-            },
-        )
+    steps = [
+        {"step": number, "action": action, "entity_id": entity_id, "details": {}}
+        for number, (entity_id, action) in enumerate(_official_steps(visa_type, requires_rptka), 1)
+    ]
 
     from dataclasses import asdict
 
@@ -632,7 +618,7 @@ async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     workflow = {
         "id": f"visa_processing:{visa_type}",
         "type": "visa_processing",
-        "name": f"{visa_type.upper()} Visa Processing",
+        "name": f"{_VISA_LABELS.get(visa_type, 'Visa')}: how to get it",
         "steps": steps,
         "source": "visa_subgraph",
         "confidence": breakdown.overall,

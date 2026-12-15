@@ -319,7 +319,7 @@ class TestSynthesizeVisaWorkflowNode:
         wf = result["workflow"]
         assert wf["type"] == "visa_processing"
         assert "kitas" in wf["id"]
-        assert len(wf["steps"]) == 5
+        assert len(wf["steps"]) == 4
         assert wf["confidence"] == 0.82
 
     async def test_kitap_workflow(self):
@@ -336,7 +336,7 @@ class TestSynthesizeVisaWorkflowNode:
         ):
             result = await synthesize_visa_workflow_node(state)
 
-        assert len(result["workflow"]["steps"]) == 3
+        assert len(result["workflow"]["steps"]) == 2
 
     async def test_voa_workflow(self):
         from backend.services.rag.confidence import ConfidenceBreakdown
@@ -353,6 +353,82 @@ class TestSynthesizeVisaWorkflowNode:
             result = await synthesize_visa_workflow_node(state)
 
         assert len(result["workflow"]["steps"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# The steps against the official pages (imigrasi.go.id, read 2026-12-16)
+# ---------------------------------------------------------------------------
+
+
+async def _workflow(visa_type, requires_rptka=False):
+    from backend.services.rag.kg_subgraph_visa import synthesize_visa_workflow_node
+
+    state = _make_state(visa_type=visa_type, requires_rptka=requires_rptka, duration_months=12, kg_sources_used=1)
+    return (await synthesize_visa_workflow_node(state))["workflow"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visa_type", ["kitas", "kitap", "vitas", "visa_on_arrival"])
+@pytest.mark.parametrize("requires_rptka", [True, False])
+async def test_no_step_says_the_old_process(visa_type, requires_rptka):
+    workflow = await _workflow(visa_type, requires_rptka)
+    text = " | ".join([workflow["name"], *(s["action"] for s in workflow["steps"])]).lower()
+    # E23, E31A-J, E33E, E33F pages: the ITAS and the re-entry permit are issued automatically at entry.
+    for wrong in ("imta", "spkp", "60 days", "merp", "convert vitas", "with kitap", "with kitas", "_"):
+        assert wrong not in text, (wrong, text)
+    assert all(s["details"] == {} for s in workflow["steps"])  # the prompt prints a detail next to the step
+    assert [s["step"] for s in workflow["steps"]] == list(range(1, len(workflow["steps"]) + 1))
+
+
+@pytest.mark.asyncio
+async def test_a_kitas_is_issued_at_entry_and_the_work_permit_comes_first_only_for_work():
+    work = [s["action"] for s in (await _workflow("kitas", True))["steps"]]
+    stay = [s["action"] for s in (await _workflow("kitas", False))["steps"]]
+    assert work[0] == "The sponsor gets your work permit from the Ministry of Manpower"
+    assert work[1:] == stay
+    assert "evisa.imigrasi.go.id" in stay[0]
+    assert "within 90 days from the issue of the visa" in stay[1]
+    assert "issued automatically" in stay[2] and "re-entry permit" in stay[2]
+
+
+@pytest.mark.asyncio
+async def test_a_kitap_is_a_change_of_status_inside_indonesia():
+    steps = [s["action"] for s in (await _workflow("kitap"))["steps"]]
+    assert "change of status from KITAS to KITAP" in steps[-1] and "in Indonesia" in steps[-1]
+    assert not any("evisa" in s.lower() or "Enter Indonesia" in s for s in steps)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "needs_permit"),
+    [
+        ("How do I get a KITAS?", True),
+        ("KITAS as an employee of a PT PMA", True),
+        ("work visa KITAS, and my wife comes with me", True),
+        ("KITAS for my wife", False),
+        ("KITAS istri", False),
+        ("investor KITAS", False),
+        ("retirement KITAS", False),
+        ("KITAS per mio figlio", False),
+        ("student KITAS", False),
+        ("KITAS for remote work", False),
+        ("KITAS E33F", False),
+    ],
+)
+async def test_only_a_work_kitas_asks_the_work_permit(query, needs_permit):
+    from backend.services.rag.kg_subgraph_visa import identify_visa_type_node
+
+    result = await identify_visa_type_node(_make_state(query=query), MagicMock())
+    assert result["visa_type"] == "kitas"
+    assert result["requires_rptka"] is needs_permit
+
+
+def test_the_fallback_documents_do_not_ask_what_no_page_asks():
+    from backend.services.rag.kg_subgraph_visa import _FALLBACK_REQUIREMENTS
+
+    text = str([v["documents"] for v in _FALLBACK_REQUIREMENTS.values()] + [_FALLBACK_REQUIREMENTS["vitas"]["validity"]])
+    for wrong in ("18 months", "Health insurance", "IMTA", "60 days", "Proof of pension"):
+        assert wrong not in text, wrong
 
 
 # ---------------------------------------------------------------------------
