@@ -647,8 +647,10 @@ class TestHolesInTheFlightData:
     def test_a_hole_at_the_start_of_the_body_row_is_refused(
         self, variant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Push 0 holds the start of the body row, headings included: not a false green on
-        the old reader either (it lacked the headings), so this one is a regression test."""
+        """Push 0 holds the start of the body row, headings included. Most variants were
+        refused by the earlier readers too, because the row lost its headings; a script with
+        two pushes and a type 3 (``two-pushes-one-type-3``) was accepted by main and by
+        5a732f31b, which lost its second push. A regression test for all of them."""
         receipt = _read(monkeypatch, tmp_path, E29, self._page(0, variant))
         assert receipt["key_phrase_found"] is False
 
@@ -748,13 +750,11 @@ class TestHolesInTheFlightData:
         assert prr.flight_unreadable(page) == 0
 
     def test_a_row_never_takes_bytes_from_beyond_a_hole(self) -> None:
-        rows = prr._flight_markup_rows(
+        rows = prr._flight_texts(
             ["3f:T20,<h2>Jenis visa</h2>", None, "<p>tail</p>\n41:<p>x</p>\n"]
-        )
+        )[0]
         assert rows == ["<p>x</p>"]
-        joined = prr._flight_markup_rows(
-            ["3f:T20,<h2>Jenis visa</h2>", "<p>tail</p>\n41:<p>x</p>\n"]
-        )
+        joined = prr._flight_texts(["3f:T20,<h2>Jenis visa</h2>", "<p>tail</p>\n41:<p>x</p>\n"])[0]
         assert joined != rows, "without the hole the same bytes WOULD be one row"
 
 
@@ -851,3 +851,360 @@ class TestLinearScans:
         prr.visible_text(page)
         prr.visible_text("self.__next_f.push(" + page)
         assert time.monotonic() - started < 3
+
+
+# --------------------------------------------------------------------------------------
+# Short text blocks (x-portal-short-block): the new site keeps the long blocks of a page in
+# text rows and the short ones inside the JSON map ``contentBlocks``.
+# --------------------------------------------------------------------------------------
+
+BLOCKS = json.loads((PAGES / "voa_content_blocks.json").read_text(encoding="utf-8"))
+NOTICE = "Mulai 1 Januari 2027 visa ini tidak diterbitkan lagi"
+E29_SHA = (
+    "1fd74538abb3626d4b0c8765ec6ef79052dd6945e6991c37953a69de04d24248"  # pragma: allowlist secret
+)
+D12_SHA = (
+    "a4e1d940ae53fbaa7bcd83f3873498a15bd0eefb65be6e265b04b4b3cb44d6a8"  # pragma: allowlist secret
+)
+
+
+def _json_row(row_id: str, value: object) -> str:
+    return f"{row_id}:{json.dumps(value, ensure_ascii=False)}"
+
+
+def _blocks_row(blocks: object, row_id: str = "27") -> str:
+    return _json_row(row_id, ["$", "$L3f", None, {"news": [], "contentBlocks": blocks}])
+
+
+def _e29_with(*rows: str) -> str:
+    return _next_page("e29_menu_only.html", _body_row("e29_body_row.html"), *rows)
+
+
+def _text_lines(value: str) -> list[str]:
+    return [line for line in prr._plain_text(value).split("\n") if line]
+
+
+class TestShortBlocks:
+    def _voa_page(self) -> str:
+        rows = [_text_row(i, t) for i, t in BLOCKS["text_rows"].items()]
+        return _next_page("e29_menu_only.html", *rows, _blocks_row(BLOCKS["contentBlocks"]))
+
+    def test_the_real_short_blocks_and_the_referenced_rows_are_in_the_text_in_map_order(
+        self,
+    ) -> None:
+        page = self._voa_page()
+        text = prr.visible_text(page)
+        blocks = BLOCKS["contentBlocks"]
+        assert len(blocks) == 5
+        assert sum(not v.startswith("$") for v in blocks.values()) == 2
+        at = -1
+        for key, value in blocks.items():
+            body = BLOCKS["text_rows"][value[1:]] if value.startswith("$") else value
+            lines = _text_lines(body)
+            assert lines and all(line in text for line in lines), key
+            assert text.index(lines[0]) > at, "map order"
+            at = text.index(lines[0])
+        assert prr.flight_unreadable(page) == 0
+
+    def test_guilt_a_second_block_in_the_map_of_the_real_e29_reaches_text_and_fingerprint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plain = _e29_with(_blocks_row({}))
+        noticed = _e29_with(_blocks_row({"notice": f"<p>{NOTICE}</p>"}))
+        assert NOTICE not in prr.visible_text(plain)
+        assert NOTICE in prr.visible_text(noticed)
+        first = _read(monkeypatch, tmp_path, E29, plain)
+        second = _read(monkeypatch, tmp_path, E29, noticed)
+        assert first["key_phrase_found"] is True and second["key_phrase_found"] is True
+        assert first["visible_text_sha256"] != second["visible_text_sha256"]
+
+    def test_a_plain_string_value_is_text_as_it_is(self) -> None:
+        text = prr.visible_text(_e29_with(_blocks_row({"notice": NOTICE, "price": "$$5 per day"})))
+        assert NOTICE in text and "\n$5 per day" in text and "$$5" not in text
+
+    def test_a_value_given_twice_by_reference_is_in_the_text_once(self) -> None:
+        row = _text_row("41", "<p>Syarat satu</p>")
+        text = prr.visible_text(
+            _next_page("e29_menu_only.html", row, _blocks_row({"a": "$41", "b": "$41", "c": "$41"}))
+        )
+        assert text.count("Syarat satu") == 1
+
+    @pytest.mark.parametrize(
+        "blocks",
+        [
+            {"a": "$41"},  # row 41 does not exist
+            {"a": "$11"},  # row 11 is a JSON row, not a text row
+            {"a": None},
+            {"a": 5},
+            {"a": {"x": "<p>y</p>"}},
+            {"a": ["<p>y</p>"]},
+            {"a": "$undefined"},
+            {"a": "$L3f"},
+            {"a": "$"},
+            {"a": "<p>fine</p>", "b": "$99"},
+            [],
+            "<p>a string, not a map</p>",
+            None,
+        ],
+        ids=lambda b: json.dumps(b)[:30],
+    )
+    def test_guilt_a_value_that_cannot_be_read_is_a_hole_and_the_page_is_refused(
+        self, blocks: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _e29_with(_blocks_row(blocks))
+        assert prr.flight_unreadable(page) >= 1
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["key_phrase_found"] is False
+        assert "unreadable flight data" in str(receipt["body_missing"])
+
+    def test_guilt_a_reference_to_a_row_two_rows_claim_differently_is_a_hole(self) -> None:
+        page = _e29_with(
+            _text_row("41", "<p>one</p>"), _text_row("41", "<p>two</p>"), _blocks_row({"a": "$41"})
+        )
+        assert prr.flight_unreadable(page) == 1
+
+    def test_innocence_a_row_two_segments_carry_identically_is_not_ambiguous(self) -> None:
+        row = _text_row("41", "<p>same</p>")
+        page = _e29_with(row, row, _blocks_row({"a": "$41"}))
+        assert prr.flight_unreadable(page) == 0
+        assert prr.visible_text(page).count("same") == 1
+
+    def test_a_reference_may_point_at_a_css_row_and_then_it_is_read(self) -> None:
+        text = prr.visible_text(
+            _next_page(
+                "e29_menu_only.html", _text_row("41", "@layer x{a{b:c}}"), _blocks_row({"a": "$41"})
+            )
+        )
+        assert "@layer x" in text
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            '27:["$","x",null,{"contentBlocks":{"a":"<p>cut</p>"',  # cut inside the JSON
+            '27:{"contentBlocks":{"a":"<p>x</p>"}} trailing',
+            '27:I["contentBlocks",1',
+            "27:" + "[" * 5000 + '"contentBlocks"',  # too deep to parse
+            "27:" + "[" * 5000,  # too deep, and nothing else said
+            '27:{"description":"<div>cut',  # a body tag and not JSON
+        ],
+        ids=["cut", "trailing", "module-row", "deep-with-word", "deep", "tag-cut"],
+    )
+    def test_guilt_a_json_row_that_does_not_parse_and_may_hold_body_is_a_hole(
+        self, row: str
+    ) -> None:
+        assert prr.flight_unreadable(_e29_with(row)) == 1
+
+    @pytest.mark.parametrize("row", ["27:X", "27:[1;2]", '27:I[98215,["$11"],"default",1]'])
+    def test_innocence_a_row_that_does_not_parse_and_holds_no_body_is_not_a_hole(
+        self, row: str
+    ) -> None:
+        assert prr.flight_unreadable(_e29_with(row)) == 0
+
+    def test_a_tag_of_body_text_in_another_json_string_is_added_once(self) -> None:
+        row = _json_row(
+            "27",
+            {"a": {"description": f"<div><p>{NOTICE}</p></div>"}, "b": ["<ul><li>x1</li></ul>"]},
+        )
+        text = prr.visible_text(_e29_with(row))
+        assert NOTICE in text and "x1" in text
+
+    @pytest.mark.parametrize("tag", ["script", "style", "noscript"])
+    def test_guilt_the_strings_of_scripts_and_styles_are_not_text(self, tag: str) -> None:
+        row = _json_row(
+            "27", ["$", tag, None, {"children": "<p>Not shown 1</p>", "x": "<div>y</div>"}]
+        )
+        page = _e29_with(row)
+        assert "Not shown" not in prr.visible_text(page)
+        assert prr.flight_unreadable(page) == 0
+
+    def test_plain_children_strings_are_a_declared_limit_not_a_hole(self) -> None:
+        row = _json_row(
+            "27", ["$", "div", None, {"children": "A plain string of the page that stays out"}]
+        )
+        page = _e29_with(row)
+        assert "stays out" not in prr.visible_text(page)
+        assert prr.flight_unreadable(page) == 0
+
+    def test_innocence_no_other_tag_than_those_of_body_text_is_read(self) -> None:
+        row = _json_row("27", {"a": "<span>one</span>", "b": "<pre>two</pre>", "c": "<param x>"})
+        assert prr.visible_text(_e29_with(row)) == prr.visible_text(_e29_with())
+
+    def test_the_tag_name_is_ascii(self) -> None:
+        row = _json_row(
+            "27", {"a": "<d\u0131v>x1</d\u0131v>", "b": "<l\u0130>y1", "c": "<p\u00e9>z1"}
+        )
+        assert prr.visible_text(_e29_with(row)) == prr.visible_text(_e29_with())
+
+    def test_the_text_follows_the_order_of_the_map_not_of_the_stream(self) -> None:
+        rows = [
+            _text_row("41", "<p>Second in stream</p>"),
+            _text_row("40", "<p>First in stream</p>"),
+        ]
+        text = prr.visible_text(
+            _next_page("e29_menu_only.html", *rows, _blocks_row({"a": "$40", "b": "$41"}))
+        )
+        assert text.index("First in stream") < text.index("Second in stream")
+
+    def test_a_number_of_many_digits_is_not_converted(self) -> None:
+        assert prr._parse_int("9" * 19) == float("inf")
+        assert prr._parse_int("9" * 18) == 10**18 - 1
+        assert prr._JSON.decode("[1" + "0" * 5000 + "]") == [float("inf")]
+
+
+class TestTextRowsThatAreNotMarkup:
+    def test_guilt_a_text_row_that_starts_with_text_is_in_the_text(self) -> None:
+        text = prr.visible_text(
+            _next_page("e29_menu_only.html", _text_row("41", "Pengumuman: layanan dihentikan"))
+        )
+        assert text.endswith("Pengumuman: layanan dihentikan")
+
+    @pytest.mark.parametrize(
+        "row", ["&nbsp;Pengumuman", "<!-- c -->Pengumuman", "  \nPengumuman", "Pengumuman {a}"]
+    )
+    def test_guilt_other_shapes_of_a_row_without_a_leading_tag_are_in_the_text(
+        self, row: str
+    ) -> None:
+        assert "Pengumuman" in prr.visible_text(
+            _next_page("e29_menu_only.html", _text_row("41", row))
+        )
+
+    @pytest.mark.parametrize(
+        "css",
+        [
+            "@font-face{font-family:A;src:url(x)}",
+            "@layer properties{a{b:c}}",
+            "  @media (x){a{b:c}}",
+            ".btn{color:red}",
+            "a:hover,b>c{color:red;x:y}",
+            "@font-face{x:y}\n.btn{color:red}",
+        ],
+    )
+    def test_innocence_css_rows_stay_out(self, css: str) -> None:
+        page = _next_page("e29_menu_only.html", _text_row("41", css))
+        assert prr.visible_text(page) == prr.visible_text(_next_page("e29_menu_only.html"))
+
+    def test_an_empty_text_row_adds_nothing(self) -> None:
+        page = _next_page("e29_menu_only.html", "41:T0,")
+        assert prr.visible_text(page) == prr.visible_text(_next_page("e29_menu_only.html"))
+        assert prr.flight_unreadable(page) == 0
+
+
+class TestTheFlowEndsInsideATextRow:
+    def test_guilt_a_flow_cut_inside_a_text_row_is_a_hole_and_the_page_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        full = _flight_scripts([_text_row("3f", (PAGES / "e29_body_row.html").read_text("utf-8"))])
+        page = (
+            (PAGES / "e29_menu_only.html").read_text("utf-8").replace("</body>", full + "</body>")
+        )
+        marker_row = _text_row(
+            "50", "<h2>Jenis visa</h2><h2>Masa tinggal</h2><h2>Ketentuan lain</h2>"
+        )
+        cut = page.replace(
+            "</body>", _flight_scripts([marker_row, "51:T400,<p>half a row"]) + "</body>"
+        )
+        assert prr.flight_unreadable(cut) == 1
+        receipt = _read(monkeypatch, tmp_path, E29, cut)
+        assert receipt["key_phrase_found"] is False
+        assert "unreadable flight data" in str(receipt["body_missing"])
+
+    def test_innocence_the_same_flow_whole_has_no_hole(self) -> None:
+        row = _text_row("51", "<p>whole row</p>")
+        assert prr.flight_unreadable(_next_page("e29_menu_only.html", row)) == 0
+
+    def test_a_cut_row_before_a_hole_is_not_counted_again(self) -> None:
+        assert prr._flight_texts(["3f:T20,<h2>x</h2>", None, "4:[1]\n"]) == ([], 0)
+
+
+class TestFlightPageDecision:
+    START = "<script>(self.__next_f=self.__next_f||[]).push([1,{chunk}])</script>"
+
+    def _start_form(self, text: str) -> str:
+        return (
+            (PAGES / "e29_menu_only.html")
+            .read_text("utf-8")
+            .replace("</body>", self.START.format(chunk=json.dumps(text)) + "</body>")
+        )
+
+    def test_guilt_pushes_that_all_use_the_start_form_are_read_not_accepted_as_empty(self) -> None:
+        page = self._start_form(
+            _text_row("3f", (PAGES / "e29_body_row.html").read_text("utf-8")) + "\n"
+        )
+        text = prr.visible_text(page)
+        assert all(h in text for h in HEADINGS)
+        assert prr.flight_unreadable(page) == 0
+
+    def test_guilt_a_start_form_push_the_reader_cannot_place_is_refused(self) -> None:
+        page = self._start_form("x").replace('[1,"x"]', '[3,"QUJD"]')
+        assert prr.flight_unreadable(page) == 1
+
+    def test_text_and_holes_agree_on_what_a_flight_page_is(self) -> None:
+        for page in (PAGE, "<p>x</p>", self._start_form("1:[1]\n")):
+            assert (prr._FLIGHT_NAME in page) == prr._is_flight_page(page)
+
+
+class TestShortBlocksInnocence:
+    def test_the_text_of_the_e29_and_d12_pages_is_what_main_gave(self) -> None:
+        for name, sha in (("e29", E29_SHA), ("d12", D12_SHA)):
+            page = _next_page(f"{name}_menu_only.html", _body_row(f"{name}_body_row.html"))
+            assert prr.fingerprint(prr.visible_text(page)) == sha, name
+            assert prr.flight_unreadable(page) == 0
+
+    def test_an_empty_map_and_a_page_without_flight_data_change_nothing(self) -> None:
+        assert prr.visible_text(_e29_with(_blocks_row({}))) == prr.visible_text(_e29_with())
+        assert prr.fingerprint(prr.visible_text(PAGE)) == MAIN_SSR_SHA
+
+
+class TestHostilePages:
+    """Pages of about 4 MB built to cost quadratic time or a crash: all stay linear."""
+
+    LIMIT = 4.0
+
+    def _timed(self, rows: list[str]) -> tuple[str, int]:
+        page = _next_page("e29_menu_only.html", *rows)
+        started = time.monotonic()
+        text = prr.visible_text(page)
+        holes = prr.flight_unreadable(page)
+        assert time.monotonic() - started < self.LIMIT
+        return text, holes
+
+    def test_a_row_made_of_contentblocks_words(self) -> None:
+        _, holes = self._timed(["27:" + '{"contentBlocks":{},' * 200_000 + '"x":1}'])
+        assert holes == 1  # not JSON: it names contentBlocks and does not parse
+
+    def test_many_maps_in_one_row(self) -> None:
+        row = _json_row("27", [{"contentBlocks": {"a": "<p>w</p>"}} for _ in range(100_000)])
+        text, holes = self._timed([row])
+        assert holes == 0 and text.count("w") >= 1
+
+    def test_one_reference_a_hundred_thousand_times_to_a_big_row(self) -> None:
+        big = _text_row("41", "<p>" + "x" * 1_000_000 + "</p>")
+        refs = {f"k{i}": "$41" for i in range(100_000)}
+        text, holes = self._timed([big, _blocks_row(refs)])
+        assert holes == 0 and text.count("x" * 1_000_000) == 1
+
+    @pytest.mark.parametrize("depth", [1000, 100_000, 2_000_000])
+    def test_deep_nesting_is_a_hole_not_a_crash(self, depth: int) -> None:
+        _, holes = self._timed(["27:" + "[" * depth + "]" * depth])
+        assert holes <= 1
+
+    def test_deep_nesting_in_a_string_of_rows(self) -> None:
+        rows = ["27:" + "[" * 900 + "]" * 900 for _ in range(2000)]
+        _, holes = self._timed(rows)
+        assert holes >= 0
+
+    def test_a_json_row_that_never_ends(self) -> None:
+        _, holes = self._timed(['27:{"contentBlocks":{"a":"' + "x" * 3_900_000])
+        assert holes == 1
+
+    def test_a_number_of_a_million_digits(self) -> None:
+        _, holes = self._timed(["27:[" + "9" * 1_000_000 + "]"])
+        assert holes == 0
+
+    def test_a_text_row_of_whitespace_and_colons(self) -> None:
+        text, holes = self._timed([_text_row("41", " " * 2_000_000 + "a{" + ":" * 1_900_000)])
+        assert holes == 0 and text is not None
+
+    def test_a_million_tiny_rows(self) -> None:
+        _, holes = self._timed(["41:T1,a"] * 300_000)
+        assert holes == 0

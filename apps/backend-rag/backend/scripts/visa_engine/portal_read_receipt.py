@@ -75,13 +75,22 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-_JSON = json.JSONDecoder()
+def _parse_int(digits: str) -> int | float:
+    """``int(digits)``, except that a number of 19 digits or more is not read.
+
+    Python 3.9 turns a digit string into an int in quadratic time: one number of a million
+    digits would stall the weekly job. The float stands for "a number no page uses", so
+    every check that wants an int refuses it.
+    """
+    return int(digits) if len(digits) <= 18 else float("inf")
+
+
+_JSON = json.JSONDecoder(parse_int=_parse_int)
 # Tag names are matched in ASCII only, as HTML does: ``(?ai:...)`` scopes the flags to the
 # name, so U+017F, U+0131, U+0130 and U+212A are not "s", "i" or "k". What follows the name
 # keeps the Unicode ``\w`` of the original regex.
 _SCRIPT_OPEN = re.compile(r"<(?ai:script)(?!\w)")
 _SCRIPT_CLOSE = re.compile(r"</(?ai:script)(?!\w)")
-_FLIGHT_PUSH = "self.__next_f.push("
 #: A flight row that carries page markup starts with an HTML tag. CSS (``@font-face``,
 #: ``@layer``), module lists and JSON rows never do.
 _MARKUP_ROW = re.compile(r"\s*<[A-Za-z]")
@@ -150,7 +159,7 @@ def _flight_chunks(raw_html: str) -> list[str | None]:
 
     A piece of flight data this reader cannot place is a HOLE: ``None`` in the list (see
     ``_script_pushes``; a script cut before its closer is one too). The rows around a hole
-    are read apart (see ``_flight_markup_rows``) and ``flight_unreadable`` counts the holes.
+    are read apart (see ``_flight_texts``) and ``flight_unreadable`` counts the holes.
     An external script (``src=``) or any script that does not mention ``__next_f`` is not
     looked at: the four saved pages and Next.js's own output carry the name only in the
     bootstrap and in the pushes.
@@ -175,40 +184,129 @@ def _flight_chunks(raw_html: str) -> list[str | None]:
     return chunks
 
 
+def _is_flight_page(raw_html: str) -> bool:
+    """One decision, for the text and for the holes: a page that names ``__next_f`` is read as one.
+
+    ``self.__next_f.push(`` is not the test: the bootstrap form
+    ``(self.__next_f=self.__next_f||[]).push(`` carries data too, and a page whose pushes all
+    use it must be read, or refused, never accepted as empty.
+    """
+    return _FLIGHT_NAME in raw_html
+
+
 def flight_unreadable(raw_html: str) -> int:
-    """How many pieces of flight data of the page could not be read (0 for a plain page)."""
-    if _FLIGHT_NAME not in raw_html:
+    """How many pieces of flight data of the page could not be read (0 for a plain page).
+
+    A push that is not a chunk, a text row the flow ends inside, a ``contentBlocks`` value or
+    reference that cannot be placed, and a JSON row that cannot be parsed and may hold body.
+    """
+    if not _is_flight_page(raw_html):
         return 0
     try:
-        return _flight_chunks(raw_html).count(None)
+        chunks = _flight_chunks(raw_html)
+        return chunks.count(None) + _flight_texts(chunks)[1]
     except Exception:  # a page that breaks the reader is not proven whole
         return 1
 
 
-def _flight_markup_rows(chunks: list[str | None]) -> list[str]:
-    """The rows of the flight stream that carry page markup.
+_BODY_TAG = re.compile(r"<(?ai:p|h[1-6]|ul|ol|li|table|div)(?=[\s/>])")
+_BLOCKS_KEY = "contentBlocks"
+_REF = re.compile(r"\$([0-9a-f]{1,8})\Z")
+_NOT_TEXT_ELEMENTS = frozenset({"script", "style", "noscript"})
+_NOT_TEXT = None  # a row id that names a row which is not a text row
+_AMBIGUOUS = object()  # a row id that two different rows carry
+_MISSING = object()
 
-    A hole (``None``) splits the stream into segments read apart: a row never takes bytes from
-    beyond a hole, and a text row the hole cut is dropped. Within a segment a row is
-    ``<hex id>:<payload>`` ending at a newline, except a text row
+
+def _is_css(row: str) -> bool:
+    """CSS rows (``@font-face``, ``@layer``, ``.a{b:c}``): the only text rows that are not page text."""
+    head = row.lstrip()
+    if head.startswith("@"):
+        return True
+    brace = head.find("{", 0, 201)
+    if brace < 0 or re.search(r"[}<\n]", head[:brace]):
+        return False
+    end = head.find("}", brace)
+    inner = head[brace + 1 : end] if end >= 0 else ""
+    return ":" in inner and "{" not in inner
+
+
+def _block_events(blocks: Any) -> tuple[list[tuple[str, str]], int]:
+    """What the ``contentBlocks`` map of a JSON row contributes, in the order of the map."""
+    if not isinstance(blocks, dict):
+        return [], 1
+    events: list[tuple[str, str]] = []
+    holes = 0
+    for value in blocks.values():
+        if not isinstance(value, str):
+            holes += 1
+        elif value.startswith("$$"):
+            events.append(("text", value[1:]))  # "$$x" is the string "$x"
+        elif value.startswith("$"):
+            ref = _REF.match(value)
+            if ref is None:
+                holes += 1
+            else:
+                events.append(("ref", ref.group(1)))
+        else:
+            events.append(("text", value))
+    return events, holes
+
+
+def _json_events(payload: str) -> tuple[list[tuple[str, str]], int]:
+    """The page text of one JSON flight row, and how many pieces of it cannot be placed.
+
+    Every ``contentBlocks`` value counts, and so does any other string that holds a tag of
+    body text (``p``, ``h1``-``h6``, ``ul``, ``ol``, ``li``, ``table``, ``div``), except the
+    strings of a ``script``, ``style`` or ``noscript`` element. A row that does not parse
+    but names ``contentBlocks`` or holds such a tag is a hole, and so is a row too deep to
+    parse. The plain ``children`` strings of the row are not read (a declared limit: today
+    the only one that is not already in the text is a script).
+    """
+    try:
+        value = _JSON.decode(payload)
+    except RecursionError:
+        return [], 1
+    except ValueError:
+        return [], int(_BLOCKS_KEY in payload or _BODY_TAG.search(payload) is not None)
+    events: list[tuple[str, str]] = []
+    holes = 0
+    stack: list[tuple[bool, Any]] = [(False, value)]
+    while stack:
+        is_blocks, node = stack.pop()
+        if is_blocks:
+            found, lost = _block_events(node)
+            events.extend(found)
+            holes += lost
+        elif isinstance(node, str):
+            if _BODY_TAG.search(node):
+                events.append(("text", node))
+        elif isinstance(node, list):
+            if len(node) > 1 and node[0] == "$" and node[1] in _NOT_TEXT_ELEMENTS:
+                continue
+            stack.extend((False, child) for child in reversed(node))
+        elif isinstance(node, dict):
+            stack.extend((key == _BLOCKS_KEY, child) for key, child in reversed(list(node.items())))
+    return events, holes
+
+
+def _register(table: dict[str, Any], row_id: str, text: str | None) -> None:
+    known = table.get(row_id, _MISSING)
+    table[row_id] = text if known is _MISSING or known == text else _AMBIGUOUS
+
+
+def _read_segment(
+    data: bytes, ends_flow: bool, table: dict[str, Any], items: list[tuple[Any, ...]]
+) -> int:
+    """Read the rows of one segment of the stream into ``items``; return its holes.
+
+    A row is ``<hex id>:<payload>`` ending at a newline, except a text row
     ``<id>:T<hex byte length>,<payload>``, whose payload is exactly that many UTF-8 bytes and
     may itself contain newlines. Anything that does not parse is skipped to the next newline.
-    A row lost whole inside a hole cannot be seen from here: ``read_one`` refuses a page with
-    any hole for that reason.
+    A text row the segment ends inside is dropped; at the end of the whole flow it is a hole
+    (half a body is not a body), and before a hole it is one already.
     """
-    rows: list[str] = []
-    segment: list[str] = []
-    for chunk in [*chunks, None]:
-        if chunk is not None:
-            segment.append(chunk)
-            continue
-        rows.extend(_segment_rows("".join(segment).encode("utf-8", errors="replace")))
-        segment = []
-    return rows
-
-
-def _segment_rows(data: bytes) -> list[str]:
-    rows: list[str] = []
+    holes = 0
     i, n = 0, len(data)
     while i < n:
         head = _ROW_ID.match(data, i)
@@ -218,23 +316,78 @@ def _segment_rows(data: bytes) -> list[str]:
                 break
             i = newline + 1
             continue
+        row_id = data[i : head.end() - 1].decode("ascii")
         i = head.end()
         text_row = _TEXT_ROW.match(data, i)
         if text_row is not None:
             end = text_row.end() + int(text_row.group(1), 16)
-            if end > n:  # the segment ends inside this row: half a body is not a body
+            if end > n:
+                holes += int(ends_flow)
                 break
-            payload = data[text_row.end() : end]
+            text = data[text_row.end() : end].decode("utf-8", errors="replace")
             i = end
+            _register(table, row_id, text)
+            items.append(("text", row_id, text))
+            continue
+        newline = data.find(b"\n", i)
+        end = n if newline < 0 else newline
+        payload = data[i:end].decode("utf-8", errors="replace")
+        i = end + 1
+        _register(table, row_id, _NOT_TEXT)
+        if _MARKUP_ROW.match(payload):
+            items.append(("markup", payload))
         else:
-            newline = data.find(b"\n", i)
-            end = n if newline < 0 else newline
-            payload = data[i:end]
-            i = end + 1
-        row = payload.decode("utf-8", errors="replace")
-        if _MARKUP_ROW.match(row):
-            rows.append(row)
-    return rows
+            events, lost = _json_events(payload)
+            holes += lost
+            items.append(("json", events))
+    return holes
+
+
+def _flight_texts(chunks: list[str | None]) -> tuple[list[str], int]:
+    """The page text carried by the flight stream, in order, and the holes this found.
+
+    A hole (``None`` in ``chunks``) splits the stream into segments read apart: a row never
+    takes bytes from beyond it. The text is, in the order of the stream: each text row that is
+    markup or is not CSS; each markup row that is not JSON; and what a JSON row says
+    (``_json_events``), where a ``contentBlocks`` reference ``$<id>`` takes the text row of
+    that id at the place of the reference (a CSS row too). A reference to a row that is
+    missing, ambiguous or not a text row is a hole, as is a flow that ends inside a text row.
+    ``flight_unreadable`` adds the holes of ``chunks`` itself.
+    """
+    holes = 0
+    table: dict[str, Any] = {}
+    items: list[tuple[Any, ...]] = []
+    segment: list[str] = []
+    pieces = [*chunks, None]
+    for index, chunk in enumerate(pieces):
+        if chunk is not None:
+            segment.append(chunk)
+            continue
+        data = "".join(segment).encode("utf-8", errors="replace")
+        holes += _read_segment(data, index == len(pieces) - 1, table, items)
+        segment = []
+    referenced = {e[1] for item in items if item[0] == "json" for e in item[1] if e[0] == "ref"}
+    out: list[str] = []
+    emitted: set[str] = set()
+    for item in items:
+        if item[0] == "text":
+            _, row_id, text = item
+            if row_id not in referenced and (_MARKUP_ROW.match(text) or not _is_css(text)):
+                out.append(text)
+        elif item[0] == "markup":
+            out.append(item[1])
+        else:
+            for kind, value in item[1]:
+                if kind == "text":
+                    out.append(value)
+                    continue
+                text = table.get(value, _MISSING)
+                if not isinstance(text, str):
+                    holes += 1
+                elif value not in emitted:
+                    emitted.add(value)
+                    out.append(text)
+    return out, holes
 
 
 _OPEN_BLOCK = re.compile(r"<((?ai:script|style|noscript))(?!\w)")
@@ -319,17 +472,17 @@ def _plain_text(raw_html: str, *, flight: bool = False) -> str:
 
 
 def visible_text(raw_html: str) -> str:
-    """The page's visible text; for a Next.js page also the markup rows of its flight data.
+    """The page's visible text; for a Next.js page also the text of its flight data.
 
-    A page with no ``self.__next_f.push`` script gives exactly what it always gave. When a
+    A page that does not name ``__next_f`` gives exactly what it always gave. When a
     page carries both a server-rendered body and flight data, a flight row whose lines are
     all already in the server-rendered text is not appended a second time.
     """
-    if _FLIGHT_PUSH not in raw_html:
+    if not _is_flight_page(raw_html):
         return _plain_text(raw_html)
     text = _plain_text(raw_html, flight=True)
     try:
-        rows = _flight_markup_rows(_flight_chunks(raw_html))
+        rows = _flight_texts(_flight_chunks(raw_html))[0]
     except Exception:  # a malformed stream is a missing body, never a crash
         return text
     seen = set(text.split("\n"))
