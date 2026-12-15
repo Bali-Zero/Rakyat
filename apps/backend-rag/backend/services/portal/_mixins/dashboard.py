@@ -17,7 +17,10 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
 from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
-from backend.services.portal._document_visibility import document_visibility_clause
+from backend.services.portal._document_visibility import (
+    document_visibility_clause,
+    practice_visible_clause,
+)
 from backend.services.portal._rbac import ClientContext, require_client_access
 from backend.services.portal._timeline_display import document_title, event_description
 from backend.services.portal.tax_calendar import TAX_CATEGORIES, portal_tax_dates
@@ -115,6 +118,7 @@ class PortalDashboardMixin:
             FROM documents d
             WHERE d.client_id = $1
             AND {document_visibility_clause("d")}
+            AND {practice_visible_clause("d")}
             AND (
                 LOWER(d.document_type) LIKE '%kitas%'
                 OR LOWER(d.document_type) LIKE '%kitap%'
@@ -282,6 +286,7 @@ class PortalDashboardMixin:
                     FROM documents
                     WHERE client_id = $1
                     AND {document_visibility_clause()}
+                    AND {practice_visible_clause()}
                     """,
                     client_id,
                 )
@@ -516,6 +521,9 @@ class PortalDashboardMixin:
             if not client:
                 raise ValueError(f"Client {client_id} not found")
 
+            # The documents below follow their practice's visibility, unless the visibility
+            # column is missing (the two practice fallbacks below), then there is nothing to read.
+            document_practice_filter = practice_visible_clause("d")
             # Get current visa practice (completed, not expired)
             try:
                 current_visa = await conn.fetchrow(
@@ -536,6 +544,7 @@ class PortalDashboardMixin:
                 )
             except Exception as e:
                 if self._is_undefined_column_error(e):
+                    document_practice_filter = "TRUE"
                     current_visa = await conn.fetchrow(
                         """
                         SELECT p.id, p.status, p.start_date, p.completion_date, p.expiry_date,
@@ -573,6 +582,7 @@ class PortalDashboardMixin:
                 )
             except Exception as e:
                 if self._is_undefined_column_error(e):
+                    document_practice_filter = "TRUE"
                     visa_history = await conn.fetch(
                         """
                         SELECT p.id, pt.code, pt.name, p.start_date, p.completion_date,
@@ -601,6 +611,7 @@ class PortalDashboardMixin:
                 FROM documents d
                 WHERE d.client_id = $1
                 AND {document_visibility_clause("d")}
+                AND {document_practice_filter}
                 AND LOWER(d.document_type) IN (
                     'passport', 'photo', 'cv', 'sponsor_letter',
                     'sktt', 'stm', 'kitas_card', 'merp', 'visa'
@@ -816,6 +827,7 @@ class PortalDashboardMixin:
             )
 
             # Get company practices (licenses, registrations)
+            hidden_practice_filter = "p.client_visible IS NOT FALSE"
             try:
                 practices = await conn.fetch(
                     f"""
@@ -836,6 +848,8 @@ class PortalDashboardMixin:
                 )
             except Exception as e:
                 if self._is_undefined_column_error(e):
+                    # No visibility column to read: the documents query below drops it too.
+                    hidden_practice_filter = "TRUE"
                     practices = await conn.fetch(
                         f"""
                         SELECT p.id, pt.code, pt.name, p.status, p.expiry_date,
@@ -866,6 +880,7 @@ class PortalDashboardMixin:
                 WHERE p.client_id = $1
                 AND pt.category = 'company'
                 AND {document_visibility_clause("d")}
+                AND {hidden_practice_filter}
                 AND {_COMPANY_SCOPE_WHERE}
                 ORDER BY d.created_at DESC
                 """,
@@ -1146,11 +1161,12 @@ class PortalDashboardMixin:
             # Persisted portal timeline events (preferred when available)
             try:
                 timeline_events = await conn.fetch(
-                    """
+                    f"""
                     SELECT id, practice_id, event_type, title, description, event_date
                     FROM timeline_events
                     WHERE client_id = $1
                       AND client_visible = true
+                      AND {practice_visible_clause(table="timeline_events")}
                     ORDER BY event_date DESC
                     LIMIT $2
                     """,
@@ -1234,6 +1250,7 @@ class PortalDashboardMixin:
                     SELECT id, document_type, file_name, status, created_at
                     FROM documents
                     WHERE client_id = $1 AND {document_visibility_clause()}
+                      AND {practice_visible_clause()}
                     ORDER BY created_at DESC
                     LIMIT $2
                     """,

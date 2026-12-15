@@ -58,4 +58,24 @@ def document_visibility_clause(alias: str = "") -> str:
     )
 
 
-__all__ = ["document_visibility_clause"]
+def practice_visible_clause(alias: str = "", table: str = "documents") -> str:
+    """Return the SQL predicate for "the practice this row belongs to is not hidden".
+
+    Owner rule (Q16): a practice with ``client_visible = false`` shows the client nothing,
+    documents and timeline steps included. Only ``false`` hides: NULL and true stay visible,
+    and so does a row with no practice (``practice_id`` NULL, or an id no practice carries).
+    It is a NOT EXISTS on ``practice_id``, so it works with or without a join to practices.
+
+    Args:
+        alias: the alias of the row's table in the query, or "" when it is unaliased.
+        table: the table name used when there is no alias ("documents", "timeline_events").
+            Both are constants written in code, never request data.
+    """
+    prefix = f"{alias or table}."
+    return (
+        "NOT EXISTS (SELECT 1 FROM practices hp"
+        f" WHERE hp.id = {prefix}practice_id AND hp.client_visible IS FALSE)"
+    )
+
+
+__all__ = ["document_visibility_clause", "practice_visible_clause"]
