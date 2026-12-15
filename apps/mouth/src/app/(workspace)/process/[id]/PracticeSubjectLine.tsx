@@ -145,7 +145,8 @@ export function PracticeSubjectLine({
     subjectCaseOf({ category, typeCode, open, candidates });
 
   // A read that fails or has a wrong body draws nothing the first time; when the line is
-  // read again after a refusal, it keeps what it shows.
+  // read again after a refusal, it keeps what it shows. It answers `undefined`, not `null`,
+  // when a newer request replaced it: that is not a failure to read.
   const load = useCallback(
     async (first: boolean) => {
       const mine = ++newest.current;
@@ -155,7 +156,8 @@ export function PracticeSubjectLine({
       } catch {
         next = null;
       }
-      if (!mounted.current || mine !== newest.current) return null;
+      if (!mounted.current) return null;
+      if (mine !== newest.current) return undefined;
       if (first || next !== null) setRead(next);
       return next;
     },
@@ -228,8 +230,9 @@ export function PracticeSubjectLine({
     setEditing(true);
   };
 
-  const close = (next: FocusTarget | null) => {
-    ask(next, true);
+  // `leaving`: the editor goes with this render, so the target waits for it.
+  const close = (next: FocusTarget | null, leaving = true) => {
+    ask(next, leaving);
     setEditing(false);
     setChoice("");
   };
@@ -248,9 +251,9 @@ export function PracticeSubjectLine({
     if (kind === "confirm" && candidates.length !== 1) return;
     busyRef.current = true;
     setBusy(true);
-    // The write increments the counter, so a read that started before it loses when it answers
-    // later.
-    newest.current += 1;
+    // The write takes a number, so a read that started before it loses when it answers later,
+    // and an answer that finds a newer number belongs to another practice.
+    const mine = ++newest.current;
     try {
       const asked =
         kind === "remove"
@@ -268,25 +271,30 @@ export function PracticeSubjectLine({
         // The client throws this only for an accepted response whose body is not JSON.
         if (!(err instanceof SyntaxError)) throw err;
       }
-      if (!mounted.current) return;
+      if (!mounted.current || newest.current !== mine) return;
       let next = parsePracticeSubjectRead(raw);
       let done = true;
       if (next !== null) {
         setRead(next);
       } else {
-        next = await load(false);
-        if (!mounted.current) return;
-        if (next === null) {
+        const again = await load(false);
+        if (!mounted.current || again === undefined) return;
+        if (again === null) {
           ask(kind);
           toast(UNREADABLE);
           changed();
           return;
         }
+        next = again;
         done = (next.subject?.company_id ?? null) === asked;
       }
       // With no subject left, the focus goes to the proposal's Confirm or to the select.
       const proposal = caseOf(next.candidates.length) === "proposed";
-      close(next.subject ? "change" : proposal ? "confirm" : "select");
+      // The editor stays open when neither a subject nor a proposal takes its place.
+      close(
+        next.subject ? "change" : proposal ? "confirm" : "select",
+        next.subject !== null || proposal,
+      );
       if (done && asked !== null) {
         toast.success(
           "Subject company set",
@@ -299,8 +307,10 @@ export function PracticeSubjectLine({
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
-      ask(kind);
       toast.error(refusal.message);
+      // The refusal is said; what follows belongs to the practice the write was for.
+      if (newest.current !== mine) return;
+      ask(kind);
       // A new list may take Confirm away: the focus is placed once that list is in.
       if (refusal.reread && kind === "confirm") await load(false);
       else if (refusal.reread) void load(false);
