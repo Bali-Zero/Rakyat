@@ -857,6 +857,12 @@ TABLE: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
         ),
         (
             "flush_outbox",
+            "logger.info",
+            "flush_outbox: welcome cancelled for outbox %s: partner not active",
+            ("uuid_fact(row['id'])",),
+        ),
+        (
+            "flush_outbox",
             "logger.error",
             "flush_outbox: retry bookkeeping failed for outbox %s: %s error",
             ("uuid_fact(row['id'])", "error_word(book_err)"),
@@ -966,7 +972,7 @@ def test_the_table_reads_the_whole_of_every_module() -> None:
         "welcome_email_service": 17,
         "welcome_practice_service": 18,
         "welcome_whatsapp_service": 8,
-        "partners.emails": 18,
+        "partners.emails": 19,
         "partners.repository": 3,
     }
 
