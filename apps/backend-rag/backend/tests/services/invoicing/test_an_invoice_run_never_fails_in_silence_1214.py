@@ -462,6 +462,8 @@ async def test_a_normal_run_stores_and_sends_exactly_what_it_did_before(monkeypa
         "quoted_price": QUOTED,
         "discount_amount": 500_000.0,
         "discount_reason": "Synthetic repeat-client discount",
+        # The one deliberate change to the PDF inputs: the run's single number is passed in.
+        "invoice_number": "INV-202611-00001",
         **pph_kwargs,
     }
     client_mail, accounting_mail = (c.kwargs["json"] for c in email_client.post.call_args_list)
