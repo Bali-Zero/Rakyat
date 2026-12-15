@@ -1541,14 +1541,14 @@ jobs:
 
   e2e-tests:
     # Outside a verdict one leg whose label is empty, so the name is exactly this one; a name that
-    # carries a matrix expression gets no matrix values appended by GitHub. A verdict has 2 legs.
+    # carries a matrix expression gets no matrix values appended by GitHub. A verdict has 3 legs.
     name: E2E Tests (Playwright)${{ matrix.label }}
     # Always runs: Rakyat has no change map.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.verdict && '{"include":[{"shard":1,"label":" 1/2"},{"shard":2,"label":" 2/2"}]}' || '{"include":[{"shard":0,"label":""}]}') }}
+      matrix: ${{ fromJSON(inputs.verdict && '{"include":[{"shard":1,"label":" 1/3"},{"shard":2,"label":" 2/3"},{"shard":3,"label":" 3/3"}]}' || '{"include":[{"shard":0,"label":""}]}') }}
     # Measured cold setup took 711s before backend startup; retain room for
     # the bounded 120s startup, browser setup, production build and tests.
     timeout-minutes: 45
@@ -1859,8 +1859,8 @@ jobs:
           NUZANTARA_API_URL: http://localhost:8000
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PIN: ${{ secrets.E2E_TEST_PIN }}
-          # Empty outside a verdict. In one, this leg's half of the same spec selection.
-          E2E_SHARD: ${{ matrix.shard && format('--shard={0}/2', matrix.shard) || '' }}
+          # Empty outside a verdict. In one, this leg's third of the same spec selection.
+          E2E_SHARD: ${{ matrix.shard && format('--shard={0}/3', matrix.shard) || '' }}
         run: |
           cd apps/mouth
           # smoke/smoke.spec.ts hardcodes kita.balizero.com/fly.dev (production smoke),

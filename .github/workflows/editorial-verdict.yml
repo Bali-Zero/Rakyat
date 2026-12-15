@@ -120,7 +120,7 @@ jobs:
           PREFIX = "verdict / "
           BLIND = ("Backend Static (Python)", "Backend Shard ", "Backend Tests (Python)", "npm audit (advisory)",
                    "Shared Core Package Tests", "Test Summary")
-          JUDGES = {"Frontend Tests (Next.js)": 4, "E2E Tests (Playwright)": 2, "Visa Oracle fullstack smoke": 1,
+          JUDGES = {"Frontend Tests (Next.js)": 4, "E2E Tests (Playwright)": 3, "Visa Oracle fullstack smoke": 1,
                     "Repo-wide scanners": 1}
           bad = [f"needs: {r}" for r in os.environ["NEEDS_RESULTS"].split() if r != "success"]
           if len(os.environ["NEEDS_RESULTS"].split()) != 4:

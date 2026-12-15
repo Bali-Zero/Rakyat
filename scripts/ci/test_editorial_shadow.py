@@ -559,7 +559,11 @@ def test_the_required_names_are_unchanged_and_a_verdict_has_its_shards():
     for need in ("Frontend Tests (Next.js) (mouth, true)", "E2E Tests (Playwright)"):
         assert need in [c["name"] for c in wanted]
     assert [(l["shard"], l["coverage"]) for l in legs(front, True)] == [(i, False) for i in (1, 2, 3, 4)]
-    assert [l["shard"] for l in legs(e2e, True)] == [1, 2]
+    assert [(l["shard"], l["label"]) for l in legs(e2e, True)] == [(i, f" {i}/3") for i in (1, 2, 3)]
+    # The shards add up to the whole selection: each command's denominator is its number of legs.
+    unit = next(s["run"] for s in front["steps"] if "--shard=" in str(s.get("run")))
+    for text, job in ((unit, front), (str(step(e2e, "Run E2E tests")["env"]["E2E_SHARD"]), e2e)):
+        assert re.findall(r"--shard=\{0\}/(\d+)', matrix\.shard", text) == [str(len(legs(job, True)))]
     # The spec selection stays whole: only an extra argument that is empty outside a verdict.
     run = step(e2e, "Run E2E tests")
     assert '--grep "page Page|@offline"' in run["run"] and "E2E_SHARD" in run["env"]
@@ -624,7 +628,7 @@ def result_script():
 
 GOOD_JOBS = (
     [(f"verdict / Frontend Tests (Next.js) (mouth, false, {i})", "success") for i in (1, 2, 3, 4)]
-    + [(f"verdict / E2E Tests (Playwright) {i}/2", "success") for i in (1, 2)]
+    + [(f"verdict / E2E Tests (Playwright) {i}/3", "success") for i in (1, 2, 3)]
     + [("verdict / Visa Oracle fullstack smoke", "success"), ("verdict / Repo-wide scanners", "success")]
     + [(f"verdict / {n}", "skipped") for n in ("Backend Static (Python)", "Backend Shard ${{ matrix.shard }}", "Backend Tests (Python)", "npm audit (advisory)", "Shared Core Package Tests", "Test Summary")]
     + [("compose", "success"), ("result", None)]
