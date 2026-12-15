@@ -77,7 +77,8 @@ async def test_client_write_skips_family_documents() -> None:
     assert result["success"] is True
     sql, args = _write(conn, "clients")
     assert "WHERE id = $3 AND family_member_id IS NOT NULL" in _squash(sql)
-    assert args[1:] == (42, 5)
+    assert "npwp = COALESCE(NULLIF(btrim(npwp), ''), $4)" in _squash(sql)
+    assert args[1:] == (42, 5, "000000000000000")
 
 
 @pytest.mark.asyncio

@@ -70,7 +70,7 @@ _DOCS = {
 # The columns the real tables have, as far as `_auto_ocr_npwp` reads or writes them.
 _TABLES = f"""
 CREATE TABLE clients (
-    id integer PRIMARY KEY, full_name text, custom_fields jsonb,
+    id integer PRIMARY KEY, full_name text, npwp text, custom_fields jsonb,
     updated_at timestamptz DEFAULT now()
 );
 CREATE TABLE companies (
@@ -261,6 +261,18 @@ async def test_a_personal_card_goes_to_the_client_even_when_there_is_a_company(
     assert result["card_updated"] is True
     assert await _custom_fields(pool, _WITH_COMPANY) == {"npwp": OCR_NPWP}
     assert await _company_npwp(pool, 1) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before, kept", [(None, False), (" ", False), ("000000000000009", True)])
+async def test_the_number_shown_on_the_client_card_is_filled_and_never_replaced(
+    pool: asyncpg.Pool, before: str | None, kept: bool
+) -> None:
+    await pool.execute("UPDATE clients SET npwp = $1 WHERE id = $2", before, _NO_COMPANY)
+    await _run_ocr(pool, _NO_COMPANY, 31)
+
+    shown = await pool.fetchval("SELECT npwp FROM clients WHERE id = $1", _NO_COMPANY)
+    assert shown == (before if kept else re.sub(r"[^0-9]", "", OCR_NPWP))
 
 
 @pytest.mark.asyncio

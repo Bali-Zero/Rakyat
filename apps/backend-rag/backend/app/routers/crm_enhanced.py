@@ -473,8 +473,8 @@ async def _auto_ocr_tax_document(
     Read the number of an NPWP card or of a NIB on the Pro and store it on the document.
 
     The name printed on the page says whose number it is: the client's own NPWP goes to the
-    client's custom_fields, the linked company's number fills that company's empty one, any other
-    stays on the document. The name is only compared: it is never stored, shown or logged. A
+    client (custom_fields for the search, the npwp column shown on the card only when empty), the
+    linked company's number fills that company's empty one, any other stays on the document. The name is only compared: it is never stored, shown or logged. A
     family member's document updates no card, and a client linked to more than one company gets
     no company write (DAI-236).
     """
@@ -517,11 +517,12 @@ async def _auto_ocr_tax_document(
                 result = await conn.execute(
                     f"""UPDATE clients
                     SET custom_fields = COALESCE(custom_fields, '{{}}'::jsonb) || $1::text::jsonb,
-                        updated_at = NOW()
+                        npwp = COALESCE(NULLIF(btrim(npwp), ''), $4), updated_at = NOW()
                     WHERE id = $2 AND {_NOT_FAMILY}""",
                     to_jsonb({"npwp": number}),
                     client_id,
                     doc_id,
+                    regex.sub(r"[^0-9]", "", number),
                 )
                 card_updated = result != "UPDATE 0"
             elif _links_more_than_one_company(company):
