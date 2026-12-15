@@ -75,23 +75,26 @@ class FakeRepo:
         r["payload"][CONFIRMATION_SENT_KEY] = now.isoformat()
         return True
 
-    async def release_confirmation(self, sid):
-        next(r for r in self.rows if r["id"] == sid)["payload"].pop(CONFIRMATION_SENT_KEY, None)
+    async def release_confirmation(self, sid, *, stamp):
+        r = next(r for r in self.rows if r["id"] == sid)
+        if r["payload"].get(CONFIRMATION_SENT_KEY) == stamp.isoformat():
+            del r["payload"][CONFIRMATION_SENT_KEY]
 
-    async def confirm_pending(self, sid):
-        a = next(r for r in self.rows if r["id"] == sid)
+    async def confirm_address(self, *, address_digest, app):
+        mine = [
+            r
+            for r in self.rows
+            if r["app"] == app and confirmation._address_digest(r["email"]) == address_digest
+        ]
+        if not mine or any(r["unsub"] for r in mine):
+            return None
         n = 0
-        for r in self.rows:
-            same = (r["email"], r["app"], r["ch"]) == (a["email"], a["app"], a["ch"])
+        for r in mine:  # every hash and subscription of the address; the sent stamp stays
             held = r["fire"] is None and PENDING_KEY in r["payload"]
-            if (
-                same
-                and not r["unsub"]
-                and held
-                and (datetime.fromisoformat(r["payload"][PENDING_KEY]) > datetime.now(timezone.utc))
+            if held and datetime.fromisoformat(r["payload"][PENDING_KEY]) > datetime.now(
+                timezone.utc
             ):
                 r["fire"] = datetime.fromisoformat(r["payload"].pop(PENDING_KEY))
-                r["payload"].pop(CONFIRMATION_SENT_KEY, None)
                 n += 1
         return n
 
@@ -217,6 +220,85 @@ def test_subscribe_after_confirmation_sends_no_new_mail(env):
     assert len(env.mails) == 1
 
 
+def test_new_hash_after_a_click_sends_no_second_mail_and_the_same_link_releases_it(env):
+    """GUILT (r2): on 4e482917 confirm cleared the stamp, so h2 mailed again at once."""
+    first = _subscribe(result_hash="h1")
+    assert first.confirmation == scheduler.CONFIRMATION_SENT
+    token = _token_of(env)
+    assert asyncio.run(confirmation.confirm_reminders(pool=None, token=token)) == 5
+    assert any(CONFIRMATION_SENT_KEY in r["payload"] for r in env.rows)  # the stamp survived
+
+    second = _subscribe(result_hash="h2")
+    assert len(env.mails) == 1  # no second e-mail
+    assert second.confirmation == scheduler.CONFIRMATION_ALREADY_SENT
+    h2 = [r for r in env.rows if r["payload"].get("result_hash") == "h2"]
+    assert len(h2) == 5 and all(r["fire"] is None and PENDING_KEY in r["payload"] for r in h2)
+    assert len(_sendable(env)) == 5  # h2 is held
+
+    assert asyncio.run(confirmation.confirm_reminders(pool=None, token=token)) == 5
+    assert len(_sendable(env)) == 10
+
+
+def test_a_new_confirmation_is_allowed_after_seven_days_and_one_second(env, monkeypatch):
+    t0 = datetime.now(timezone.utc)
+    clock = {"now": t0}
+
+    class FakeDT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock["now"]
+
+    monkeypatch.setattr(scheduler, "datetime", FakeDT)
+    _subscribe(result_hash="h1")
+    asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env)))
+    clock["now"] = t0 + timedelta(days=7)  # exactly 7 days: the limit still holds
+    assert _subscribe(result_hash="h2").confirmation == scheduler.CONFIRMATION_ALREADY_SENT
+    clock["now"] = t0 + timedelta(days=7, seconds=1)
+    assert _subscribe(result_hash="h3").confirmation == scheduler.CONFIRMATION_SENT
+    assert len(env.mails) == 2
+
+
+def test_unsubscribe_and_dedup_keep_the_sent_stamp(env):
+    _subscribe(result_hash="h1")
+    for r in env.rows:
+        r["unsub"] = True  # what unsubscribe_by_token does to the address
+    again = _subscribe(result_hash="h1")  # dedup returns the unsubscribed rows
+    assert len(env.mails) == 1 and again == [] and again.confirmation is None
+    assert any(CONFIRMATION_SENT_KEY in r["payload"] for r in env.rows)
+    assert asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env))) is None
+
+
+def test_only_a_failed_send_removes_the_stamp_and_only_its_own(env, monkeypatch):
+    async def _fail(**kw):
+        return False
+
+    monkeypatch.setattr(scheduler, "send_internal_email", _fail)
+    with pytest.raises(scheduler.ConfirmationNotSent):
+        _subscribe()
+    assert all(CONFIRMATION_SENT_KEY not in r["payload"] for r in env.rows)
+    repo = FakeRepo()
+    old = datetime.now(timezone.utc)
+    env.rows[0]["payload"][CONFIRMATION_SENT_KEY] = old.isoformat()
+    asyncio.run(repo.release_confirmation(env.rows[0]["id"], stamp=old - timedelta(seconds=1)))
+    assert CONFIRMATION_SENT_KEY in env.rows[0]["payload"]  # someone else's stamp stays
+
+
+def test_a_token_never_crosses_address_or_app(env):
+    _subscribe(email=ADDR)
+    _subscribe(email=OTHER)
+    token_a = _token_of(env)  # OTHER's mail is the last: take A's from the first
+    token_a = env.mails[0]["body"].split("/api/funnel_email/confirm/")[1].split('"')[0]
+    assert asyncio.run(confirmation.confirm_reminders(pool=None, token=token_a)) == 5
+    assert all(r["fire"] is None for r in env.rows if r["email"] == OTHER)
+    claims = jwt.decode(token_a, options={"verify_signature": False})
+    wrong_app = jwt.encode(
+        {**claims, "app": "visa_match"}, settings.jwt_secret_key, algorithm=settings.jwt_algorithm
+    )
+    assert asyncio.run(confirmation.confirm_reminders(pool=None, token=wrong_app)) is None
+    assert claims["app"] == "visa_clock" and "sub" not in claims
+    assert (claims["exp"] - claims["iat"]) == int(timedelta(days=7).total_seconds())
+
+
 def test_failed_send_gives_the_claim_back_and_the_caller_hears_of_it(env, monkeypatch):
     async def _fail(**kw):
         return False
@@ -339,3 +421,23 @@ def test_confirm_endpoints_get_changes_nothing_post_confirms_and_bad_token_is_ge
 
     ok = asyncio.run(router_mod.confirm_submit(token=token, db_pool=None))
     assert b"Reminders confirmed" in ok.body and len(_sendable(env)) == 5
+
+
+def test_the_subscribe_answer_says_which_confirmation_case_it_is(env, monkeypatch):
+    from backend.app.routers import visa_check as router_mod
+
+    async def _load(self, h):
+        return SimpleNamespace(hash=h, visa_type=router_mod.VisaType.C1, entry_date=date.today())
+
+    monkeypatch.setattr(router_mod.VisaCheckRepository, "load_clock", _load)
+    payload = router_mod.ClockEmailOptInRequest.model_construct(
+        email=ADDR, app="visa_clock", result_hash="abc12345", payload={}
+    )
+    first = asyncio.run(router_mod.subscribe_clock_email(payload, db_pool=None))
+    assert first.confirmation == "confirmation_sent" and len(env.mails) == 1
+    asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env)))
+    payload2 = router_mod.ClockEmailOptInRequest.model_construct(
+        email=ADDR, app="visa_clock", result_hash="def67890", payload={}
+    )
+    again = asyncio.run(router_mod.subscribe_clock_email(payload2, db_pool=None))
+    assert again.confirmation == "confirmation_already_sent" and len(env.mails) == 1

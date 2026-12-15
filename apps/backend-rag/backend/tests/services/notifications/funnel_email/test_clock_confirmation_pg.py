@@ -16,6 +16,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.notifications.funnel_email.confirmation import _address_digest
 from backend.services.notifications.funnel_email.repository import (
     CONFIRMATION_SENT_KEY,
     PENDING_KEY,
@@ -24,6 +25,10 @@ from backend.services.notifications.funnel_email.repository import (
 
 _DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://test:test@localhost:5433/test")
 ADDR = "person@example.test"
+
+
+def _dg(email: str) -> str:
+    return _address_digest(email)
 
 
 @pytest_asyncio.fixture
@@ -71,19 +76,21 @@ async def test_held_rows_are_never_due_until_confirmed(pool):
     assert a.next_fire_at is None and PENDING_KEY in a.payload
     assert await repo.fetch_due() == []
 
-    assert await repo.confirm_pending(a.id) == 2  # only this address, both rows
+    assert (
+        await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 2
+    )  # only this address, both rows
     again = await repo.get_by_id(a.id)
     assert again.next_fire_at is not None
-    assert PENDING_KEY not in again.payload and CONFIRMATION_SENT_KEY not in again.payload
+    assert PENDING_KEY not in again.payload
     still_held = await repo.get_by_id(other.id)
     assert still_held.next_fire_at is None and PENDING_KEY in still_held.payload
-    assert await repo.confirm_pending(a.id) == 0  # idempotent
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 0  # idempotent
 
 
 async def test_confirmed_row_becomes_due_when_its_time_comes(pool):
     repo = EmailSubscriptionRepository(pool)
     a = await _hold(repo, "visa_clock_d1", 1)
-    await repo.confirm_pending(a.id)
+    await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock")
     await pool.execute(
         "UPDATE email_subscriptions SET next_fire_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
         a.id,
@@ -99,7 +106,7 @@ async def test_claim_is_taken_once_then_expires_and_can_be_released(pool):
     assert await repo.claim_confirmation(a.id, now=now, not_before=window) is True
     assert await repo.claim_confirmation(a.id, now=now, not_before=window) is False
 
-    await repo.release_confirmation(a.id)
+    await repo.release_confirmation(a.id, stamp=now)
     assert await repo.claim_confirmation(a.id, now=now, not_before=window) is True
 
     later = now + timedelta(days=8)  # the earlier claim is older than the window
@@ -113,10 +120,10 @@ async def test_no_claim_for_unsubscribed_confirmed_or_unknown(pool):
     a = await _hold(repo, "visa_clock_d60", 60)
     await pool.execute("UPDATE email_subscriptions SET unsubscribed = TRUE WHERE id = $1", a.id)
     assert await repo.claim_confirmation(a.id, now=now, not_before=window) is False
-    assert await repo.confirm_pending(a.id) == 0
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") is None
 
     b = await _hold(repo, "visa_clock_d30", 30, email="b@example.test")
-    await repo.confirm_pending(b.id)
+    await repo.confirm_address(address_digest=_dg("b@example.test"), app="visa_clock")
     assert await repo.claim_confirmation(b.id, now=now, not_before=window) is False
     assert await repo.claim_confirmation(999999, now=now, not_before=window) is False
 
@@ -124,7 +131,7 @@ async def test_no_claim_for_unsubscribed_confirmed_or_unknown(pool):
 async def test_a_passed_time_stays_held_on_confirm(pool):
     repo = EmailSubscriptionRepository(pool)
     a = await _hold(repo, "visa_clock_d1", -1)
-    assert await repo.confirm_pending(a.id) == 0
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 0
     assert (await repo.get_by_id(a.id)).next_fire_at is None
 
 
@@ -154,3 +161,59 @@ async def test_claim_limit_is_per_address_across_hashes_and_checkpoints(pool):
     assert await repo.claim_confirmation(
         later_row.id, now=later, not_before=later - timedelta(days=7)
     )
+
+
+async def test_the_sent_stamp_survives_confirm_and_a_new_hash_cannot_claim(pool):
+    """GUILT (r2): confirm used to strip the stamp, so a new hash mailed at once."""
+    repo = EmailSubscriptionRepository(pool)
+    now = datetime.now(timezone.utc)
+    window = now - timedelta(days=7)
+    first = await _hold(repo, "visa_clock_d60", 60)
+    assert await repo.claim_confirmation(first.id, now=now, not_before=window) is True
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 1
+    assert CONFIRMATION_SENT_KEY in (await repo.get_by_id(first.id)).payload
+
+    h2 = await repo.upsert(
+        email=ADDR,
+        app="visa_clock",
+        trigger_type="visa_clock_d60",
+        payload={"result_hash": "h2"},
+        next_fire_at=None,
+        pending_fire_at=now + timedelta(days=60),
+    )
+    assert await repo.claim_confirmation(h2.id, now=now, not_before=window) is False
+    assert h2.next_fire_at is None and PENDING_KEY in h2.payload
+    # the same link (the address digest) releases the later request's future rows
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 1
+    assert (await repo.get_by_id(h2.id)).next_fire_at is not None
+
+
+async def test_confirm_address_never_crosses_address_or_app_and_opted_out_releases_nothing(pool):
+    repo = EmailSubscriptionRepository(pool)
+    a = await _hold(repo, "visa_clock_d60", 60)
+    b = await _hold(repo, "visa_clock_d60", 60, email="b@example.test")
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_match") is None
+    assert await repo.confirm_address(address_digest="0" * 32, app="visa_clock") is None
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 1
+    assert (await repo.get_by_id(b.id)).next_fire_at is None  # B untouched
+    await pool.execute("UPDATE email_subscriptions SET unsubscribed = TRUE WHERE id = $1", b.id)
+    assert (
+        await repo.confirm_address(address_digest=_dg("b@example.test"), app="visa_clock") is None
+    )
+    assert a.id != b.id
+
+
+async def test_release_removes_only_its_own_stamp_and_unsubscribe_keeps_it(pool):
+    repo = EmailSubscriptionRepository(pool)
+    now = datetime.now(timezone.utc)
+    a = await _hold(repo, "visa_clock_d60", 60)
+    assert await repo.claim_confirmation(a.id, now=now, not_before=now - timedelta(days=7))
+    await repo.release_confirmation(a.id, stamp=now - timedelta(seconds=1))
+    assert CONFIRMATION_SENT_KEY in (await repo.get_by_id(a.id)).payload
+    token = a.unsubscribe_token
+    assert await repo.unsubscribe_by_token(token) == 1
+    assert CONFIRMATION_SENT_KEY in (await repo.get_by_id(a.id)).payload
+    again = await _hold(repo, "visa_clock_d60", 60)  # dedup returns the unsubscribed row
+    assert again.id == a.id and CONFIRMATION_SENT_KEY in again.payload
+    await repo.release_confirmation(a.id, stamp=now)
+    assert CONFIRMATION_SENT_KEY not in (await repo.get_by_id(a.id)).payload

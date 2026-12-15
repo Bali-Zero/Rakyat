@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 _TOKEN_ALPHABET = string.ascii_letters + string.digits
 
 PENDING_KEY = "pending_fire_at"
+# The last confirmation e-mail sent to (address, app). Only a FAILED send removes
+# it, and only the claim that set it; confirm, unsubscribe and dedup never touch it.
 CONFIRMATION_SENT_KEY = "confirmation_sent_at"
 
 
@@ -200,40 +202,61 @@ class EmailSubscriptionRepository:
                 )
         return row is not None
 
-    async def release_confirmation(self, subscription_id: int) -> None:
-        """Give the claim back after a failed send so a retry may send again."""
-        async with self._pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE email_subscriptions SET payload = payload - $2::text WHERE id = $1",
-                subscription_id,
-                CONFIRMATION_SENT_KEY,
-            )
+    async def release_confirmation(self, subscription_id: int, *, stamp: datetime) -> None:
+        """Give the claim back after a failed send so a retry may send again.
 
-    async def confirm_pending(self, subscription_id: int) -> int:
-        """Release every held row of the same email+app+context as this one.
-
-        A row whose time has already passed stays held (it would fire a stale
-        reminder at once). Returns the number of rows released.
+        Removes the stamp only when it is the one this claim set.
         """
         async with self._pool.acquire() as conn:
-            result = await conn.execute(
+            await conn.execute(
                 """
-                UPDATE email_subscriptions t
-                   SET next_fire_at = (t.payload->>$2)::timestamptz,
-                       payload = (t.payload - $2::text) - $3::text
-                  FROM email_subscriptions a
-                 WHERE a.id = $1
-                   AND t.email = a.email AND t.app = a.app
-                   AND t.context_hash = a.context_hash
-                   AND t.unsubscribed = FALSE
-                   AND t.next_fire_at IS NULL
-                   AND t.payload ? $2
-                   AND (t.payload->>$2)::timestamptz > NOW()
+                UPDATE email_subscriptions
+                   SET payload = payload - $2::text
+                 WHERE id = $1 AND payload->>$2 = $3
                 """,
                 subscription_id,
-                PENDING_KEY,
                 CONFIRMATION_SENT_KEY,
+                stamp.isoformat(),
             )
+
+    async def confirm_address(self, *, address_digest: str, app: str) -> int | None:
+        """Release every held, still-future row of the address (by digest) and app.
+
+        Whatever the row's hash or subscription. A row whose time has already
+        passed stays held (it would fire a stale reminder at once). The sent
+        stamp is kept: it is the e-mail limit's own fact. Returns the number of
+        rows released, or None when the address has no row for the app or has
+        opted out (nothing is released).
+        """
+        digest_sql = "left(encode(sha256(convert_to({c}, 'UTF8')), 'hex'), 32)"
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                state = await conn.fetchrow(
+                    f"""
+                    SELECT COUNT(*) AS n, COALESCE(BOOL_OR(unsubscribed), FALSE) AS opted_out
+                      FROM email_subscriptions
+                     WHERE app = $2 AND {digest_sql.format(c="email")} = $1
+                    """,
+                    address_digest,
+                    app,
+                )
+                if state is None or state["n"] == 0 or state["opted_out"]:
+                    return None
+                result = await conn.execute(
+                    f"""
+                    UPDATE email_subscriptions
+                       SET next_fire_at = (payload->>$3)::timestamptz,
+                           payload = payload - $3::text
+                     WHERE app = $2 AND {digest_sql.format(c="email")} = $1
+                       AND unsubscribed = FALSE
+                       AND next_fire_at IS NULL
+                       AND payload ? $3
+                       AND (payload->>$3)::timestamptz > NOW()
+                    """,
+                    address_digest,
+                    app,
+                    PENDING_KEY,
+                )
         try:
             return int(result.split()[-1])
         except (ValueError, IndexError):

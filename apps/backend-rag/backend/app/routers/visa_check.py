@@ -127,6 +127,8 @@ class ClockEmailOptInRequest(BaseModel):
 class ClockEmailOptInResponse(BaseModel):
     ok: bool = True
     scheduled_count: int
+    # "confirmation_sent", "confirmation_already_sent", or None when nothing is held.
+    confirmation: str | None = None
 
 
 class ClockCheckpointPayload(BaseModel):
@@ -401,7 +403,11 @@ async def subscribe_clock_email(
         logger.exception("visa_clock_email: DB upsert failed")
         raise HTTPException(status_code=500, detail="Could not schedule reminders")
 
-    return ClockEmailOptInResponse(ok=True, scheduled_count=len(scheduled))
+    return ClockEmailOptInResponse(
+        ok=True,
+        scheduled_count=len(scheduled),
+        confirmation=getattr(scheduled, "confirmation", None),
+    )
 
 
 @router.get("/clock/{hash}", response_model=ClockResponse)

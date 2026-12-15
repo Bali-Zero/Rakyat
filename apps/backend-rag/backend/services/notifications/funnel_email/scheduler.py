@@ -39,6 +39,21 @@ _PUBLIC_HOST = os.getenv("PUBLIC_HOST", "https://balizero.com").rstrip("/")
 # ----------------------------------------------------------------------
 
 
+CONFIRMATION_SENT = "confirmation_sent"
+CONFIRMATION_ALREADY_SENT = "confirmation_already_sent"
+
+
+class ClockSubscribed(list):  # type: ignore[type-arg]
+    """The subscriptions of one subscribe, plus what happened to the confirmation e-mail.
+
+    ``confirmation`` is CONFIRMATION_SENT, CONFIRMATION_ALREADY_SENT (one went to
+    this address in the last 7 days and its link also confirms this request), or
+    None when no row is held (opted out, already confirmed, or all dates past).
+    """
+
+    confirmation: str | None = None
+
+
 async def subscribe_visa_clock(
     *,
     email: str,
@@ -48,7 +63,7 @@ async def subscribe_visa_clock(
     result_hash: str,
     whatsapp_url: str,
     pool: Any,
-) -> list[EmailSubscription]:
+) -> ClockSubscribed:
     """Hold all 5 Clock reminders (D-60/30/14/7/1) until the address confirms.
 
     Reminders land at 09:00 WITA (UTC+8 = 01:00 UTC) on the day-of, but only
@@ -94,10 +109,11 @@ async def subscribe_visa_clock(
         if not sub.unsubscribed:
             out.append(sub)
 
+    result = ClockSubscribed(out)
     anchor = next((s for s in out if PENDING_KEY in (s.payload or {})), None)
     if anchor is not None:
-        await _send_confirmation_once(repo, anchor, now=now)
-    return out
+        result.confirmation = await _send_confirmation_once(repo, anchor, now=now)
+    return result
 
 
 class ConfirmationNotSent(RuntimeError):
@@ -106,9 +122,9 @@ class ConfirmationNotSent(RuntimeError):
 
 async def _send_confirmation_once(
     repo: EmailSubscriptionRepository, anchor: EmailSubscription, *, now: datetime
-) -> None:
+) -> str:
     if not await repo.claim_confirmation(anchor.id, now=now, not_before=now - CONFIRM_TOKEN_TTL):
-        return  # one already went out inside the token lifetime
+        return CONFIRMATION_ALREADY_SENT  # its link (7 days) also confirms this request
     rendered = render_clock_confirmation(
         confirm_url=confirmation_url(issue_confirmation_token(anchor)),
     )
@@ -119,8 +135,9 @@ async def _send_confirmation_once(
         log_context=f"funnel=visa_clock trigger=confirmation sub_id={anchor.id}",
     )
     if not sent:
-        await repo.release_confirmation(anchor.id)
+        await repo.release_confirmation(anchor.id, stamp=now)
         raise ConfirmationNotSent
+    return CONFIRMATION_SENT
 
 
 async def subscribe_visa_match_prearrival(

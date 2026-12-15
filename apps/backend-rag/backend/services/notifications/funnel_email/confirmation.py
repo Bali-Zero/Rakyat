@@ -9,7 +9,6 @@ app secret: it names the subscription and a digest of the address, and expires.
 from __future__ import annotations
 
 import hashlib
-import hmac
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -36,11 +35,12 @@ def _address_digest(email: str) -> str:
 
 
 def issue_confirmation_token(sub: EmailSubscription) -> str:
+    """The token confirms the ADDRESS for the app, not one subscription."""
     now = datetime.now(timezone.utc)
     claims = {
-        "sub": str(sub.id),
         "type": _TOKEN_TYPE,
         "eh": _address_digest(sub.email),
+        "app": sub.app,
         "iat": now,
         "exp": now + CONFIRM_TOKEN_TTL,
     }
@@ -51,14 +51,14 @@ def confirmation_url(token: str) -> str:
     return f"{_public_host()}/api/funnel_email/confirm/{token}"
 
 
-def _read_token(token: str) -> tuple[int, str] | None:
+def _read_token(token: str) -> tuple[str, str] | None:
     try:
         claims: dict[str, Any] = decode_jwt(
             token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
         )
         if claims["type"] != _TOKEN_TYPE:
             return None
-        return int(claims["sub"]), str(claims["eh"])
+        return str(claims["eh"]), str(claims["app"])
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
 
@@ -66,19 +66,16 @@ def _read_token(token: str) -> tuple[int, str] | None:
 async def confirm_reminders(*, pool: Any, token: str) -> int | None:
     """Rows released (0 when none is left to send), or None for a token that is not valid.
 
-    A valid token names a live subscription of its address.
+    A valid token releases every held, still-future row of its address and app,
+    whatever the result hash, including rows created after the e-mail went out.
 
-    Every other case (tampered, expired, wrong type, unknown or opted-out
-    subscription, other address) is the same None: nothing is released.
+    Every other case (tampered, expired, wrong type or app, unknown or
+    opted-out address) is the same None: nothing is released.
     """
     parsed = _read_token(token)
     if parsed is None:
         return None
-    sub_id, digest = parsed
-    repo = EmailSubscriptionRepository(pool)
-    sub = await repo.get_by_id(sub_id)
-    if sub is None or sub.unsubscribed or sub.app != "visa_clock":
+    digest, app = parsed
+    if app != "visa_clock":
         return None
-    if not hmac.compare_digest(digest, _address_digest(sub.email)):
-        return None
-    return await repo.confirm_pending(sub.id)
+    return await EmailSubscriptionRepository(pool).confirm_address(address_digest=digest, app=app)

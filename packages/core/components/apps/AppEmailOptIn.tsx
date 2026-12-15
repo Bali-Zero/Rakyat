@@ -33,6 +33,7 @@ export const AppEmailOptIn: FC<AppEmailOptInProps> = ({
   const [email, setEmail] = useState("");
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const [alreadySent, setAlreadySent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const url =
@@ -58,6 +59,14 @@ export const AppEmailOptIn: FC<AppEmailOptInProps> = ({
         }),
       });
       if (!res.ok) throw new Error(`subscribe failed ${res.status}`);
+      let confirmation: string | null | undefined;
+      try {
+        confirmation = ((await res.json()) as { confirmation?: string | null })
+          .confirmation;
+      } catch {
+        confirmation = null; // an answer without a readable body: the generic text
+      }
+      setAlreadySent(confirmation === "confirmation_already_sent");
       setDone(true);
       onSubscribed?.(email);
     } catch {
@@ -79,8 +88,10 @@ export const AppEmailOptIn: FC<AppEmailOptInProps> = ({
           color: "var(--color-text-muted)",
         }}
       >
-        Check your inbox — we sent you a confirmation email. Reminders start
-        only after you confirm. Unsubscribe link in every email.
+        {alreadySent
+          ? "We already sent a confirmation link to this address in the last 7 days. Open it to confirm this reminder too."
+          : "Check your inbox — we sent you a confirmation email. Reminders start only after you confirm."}{" "}
+        Every reminder carries an unsubscribe link.
       </p>
     );
   }
