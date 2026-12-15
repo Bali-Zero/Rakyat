@@ -127,10 +127,10 @@ _PAID = (
 ), missing_clients AS MATERIALIZED (
  SELECT p.client_id FROM gaps g JOIN scope p ON p.id=g.practice
 ), opportunities AS (
- SELECT l.person,l.link,l.matched,l.converted,f.stamp,f.paid,
+ SELECT l.person,l.link,l.matched,l.converted,l.confirmed,f.stamp,f.paid,
     (SELECT max(u.confirmed_at) FROM undone u
       WHERE u.client_id=l.person AND u.checked>=l.matched) AS reversed_at,
-    CASE WHEN f.attributable THEN f.checked END AS settled,
+    CASE WHEN l.confirmed AND f.attributable THEN f.checked END AS settled,
     EXISTS (SELECT FROM missing_clients m WHERE m.client_id=l.person)
     OR EXISTS (SELECT FROM purchases x WHERE x.person=l.person
                 AND x.paid<=f.upper_at
@@ -142,6 +142,7 @@ _PAID = (
 )
 SELECT count(*) AS total,count(settled) AS paid,greatest(max(matched),max(settled),max(reversed_at)) AS latest,
        count(*) FILTER (WHERE ambiguous) AS missing,
+       count(*) FILTER (WHERE NOT confirmed) AS unproven,
        array_agg(encode(sha256(convert_to('first:'||person::text,'UTF8')),'hex')
                  ORDER BY person) FILTER (WHERE settled IS NOT NULL) AS refs,
        encode(sha256(convert_to(string_agg(concat_ws(':',link,stamp,ambiguous,extract(epoch FROM matched),
@@ -166,6 +167,8 @@ async def payments(conn: asyncpg.Connection, c: Cohort, w: Window, launch: date)
             result.issue = result.issue or ("baseline" if base else "empty")
         if n > LIMIT:
             return Sample(issue="incomplete")
+        if row["unproven"]:
+            return Sample(issue="attribution")
         stamps.append(row["stamp"])
         result.expected += n
         result.counted += n - row["missing"]

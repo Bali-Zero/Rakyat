@@ -40,6 +40,19 @@ SOURCES = {
     "initiative": "Adoption and benefit checks",
     "innovation": "Closed annual accounts",
 }
+# A calculation contract can exist without any live producer for this cohort.
+_MISSING = {
+    "time": "comparable task times, extra work and overlap. Attendance alone cannot show time saved",
+    "leads": "all visits, including the comparison group. WhatsApp matches alone cannot show extra enquiries",
+    "duplicates": "a complete set of new records checked for duplicates in both periods",
+    "overwrites": "field checks before and after updates. A document scan cannot confirm accuracy",
+    "integrity": "repeat incident checks before and after the change",
+    "contacts": "answered cases checked for repeated questions in both periods",
+    "workflows": "results for every agreed production journey, including failures",
+    "reporting": "accuracy checks and independent approval for each required report",
+    "initiative": "independent confirmation of the idea, its use and its benefit",
+    "innovation": "closed annual results with delivery and upkeep costs",
+}
 EXPLAIN = {
     "unassigned": "No agreed group yet. Team activity alone does not count.",
     "empty": "No eligible observations in this period yet.",
@@ -132,6 +145,15 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         detail=EXPLAIN[reading["status"]],
         token=token(who, month, key, reading),
     )
+    if key in {"paid", "leads"} and reading["status"] == "attribution":
+        visible["detail"] = (
+            "Kita needs the same enquiry code in the WhatsApp handoff and the linked client record. "
+            "Timing alone cannot confirm it."
+        )
+        if key == "leads":
+            visible["detail"] += " The visit and comparison records must also agree."
+    if reading["status"] == "unlinked" and key in _MISSING:
+        visible["detail"] = f"No source has supplied {_MISSING[key]}."
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

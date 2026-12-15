@@ -11,11 +11,22 @@ from backend.app.services.hr.impact_native import ELIGIBLE_CLIENT, LIMIT, TIMEOU
 
 # A user-supplied slug alone is not an attribution. The handoff join is stamped by the
 # server. Only a CRM match to the same authenticated client and a real service qualify.
+# Preserve unproven opportunities in both windows. Silently dropping them could
+# improve a comparison. The generated link only shows intent. The matching CRM
+# receipt records that the inbound message carried this exact code.
 # Currency, phone, session, invoice and client values never leave this query.
 MATCHED_HANDOFFS = f"""
 WITH links AS (
  SELECT DISTINCT l.id,l.created_at AS touched,l.matched_at AS matched,c.id AS person,
         min(a.converted_at) OVER (PARTITION BY l.id) AS converted,
+        coalesce(
+          c.lead_metadata->>'match_method'='lead_id'
+          AND c.lead_metadata->>'lead_intent_id'=l.id
+          AND c.lead_metadata->>'source_app'=l.source
+          AND c.lead_metadata->'context'=l.context
+          AND substring(l.whatsapp_url FROM
+            '^https://wa[.]me/[0-9]+[?]text=[^&#[:space:]]+%0ALead%20ID%3A%20(li_[a-z0-9]{{6,20}})$')=l.id,
+          false) AS confirmed,
         encode(sha256(convert_to('visit:'||l.id,'UTF8')),'hex') AS link
  FROM lead_intents l
  JOIN clients c ON c.id::text=l.matched_client_id
@@ -26,7 +37,7 @@ WITH links AS (
    AND a.first_funnel::text=$2 AND a.first_touch_at<=l.created_at
    AND a.converted_at>=l.created_at AND a.converted_at<$4
    AND l.matched_at>=l.created_at AND l.matched_at<l.expires_at AND l.matched_at<$4
-   AND l.created_at>=$5 AND l.whatsapp_url<>''
+   AND l.created_at>=$5
    AND c.created_at BETWEEN l.created_at AND l.matched_at
    AND (c.first_contact_date IS NULL OR c.first_contact_date>=l.created_at)
    AND {ELIGIBLE_CLIENT}
@@ -50,14 +61,14 @@ QUALIFIED_LINKS = (
 
 async def qualified(
     conn: asyncpg.Connection, c: Cohort, w: Window, through: datetime
-) -> dict[str, datetime] | None:
+) -> tuple[dict[str, datetime], str]:
     assert w.baseline and w.before_end
     matched = {}
     # A new handoff between publications belongs to the next census.
     stop = min(w.until, through + timedelta(microseconds=1))
     for lo, hi in ((w.baseline, w.before_end), (w.start, stop)):
         rows = await conn.fetch(
-            QUALIFIED_LINKS + "SELECT link,touched FROM links LIMIT 5001",
+            QUALIFIED_LINKS + "SELECT link,touched,confirmed FROM links LIMIT 5001",
             c.article,
             c.journey,
             c.service,
@@ -66,6 +77,8 @@ async def qualified(
             timeout=TIMEOUT,
         )
         if len(rows) > LIMIT:
-            return None
+            return {}, "incomplete"
+        if any(not row["confirmed"] for row in rows):
+            return {}, "attribution"
         matched.update({row["link"]: row["touched"] for row in rows})
-    return matched
+    return matched, ""

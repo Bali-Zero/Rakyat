@@ -281,9 +281,9 @@ async def collect(
         return s
     if key == "leads":
         assert s.through
-        matched = await impact_attribution.qualified(conn, c, w, s.through)
-        if matched is None:
-            return Sample(issue="incomplete")
+        matched, issue = await impact_attribution.qualified(conn, c, w, s.through)
+        if issue:
+            return Sample(issue=issue)
         used = set()
         for event in events:
             link = event["data"]["handoff"]
