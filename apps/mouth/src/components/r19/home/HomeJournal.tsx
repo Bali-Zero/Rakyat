@@ -1,12 +1,48 @@
 import { getAllArticles, getPinnedMdxArticles } from "@/lib/blog/articles";
 import homepageLayout from "@/content/homepage-layout.json";
 import Link from "next/link";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { Journal } from "./Journal";
 import {
   insightSlots,
   selectInsightArticles,
   selectJournalArticles,
 } from "./journal/adapter";
+import type { JournalArticle } from "./journal/types";
+
+const BASE_URL = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
+
+/**
+ * The homepage changes when the stories it shows change, so its WebPage
+ * dateModified is the newest date among those stories. No stories, or none
+ * with a valid date, means no block: the date is never invented.
+ */
+function HomeWebPageJsonLd({
+  shown,
+}: Readonly<{ shown: readonly JournalArticle[] }>) {
+  const newest = shown
+    .map((article) => article.date?.iso)
+    .filter((iso): iso is string => typeof iso === "string")
+    .sort()
+    .at(-1);
+  if (!newest) return null;
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "@id": `${BASE_URL}/#webpage`,
+    url: BASE_URL,
+    name: "Bali Zero",
+    isPartOf: { "@id": `${BASE_URL}/#website` },
+    dateModified: newest,
+  };
+  return (
+    <script
+      id="home-webpage-jsonld"
+      type="application/ld+json"
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
+    />
+  );
+}
 
 export async function HomeJournal() {
   let articles: ReturnType<typeof selectJournalArticles> = [];
@@ -37,12 +73,17 @@ export async function HomeJournal() {
     }
   }
   return (
-    <Journal
-      articles={articles}
-      insights={insights}
-      status={status}
-      indexHref="/news"
-    />
+    <>
+      {status === "ready" && (
+        <HomeWebPageJsonLd shown={[...articles, ...insights]} />
+      )}
+      <Journal
+        articles={articles}
+        insights={insights}
+        status={status}
+        indexHref="/news"
+      />
+    </>
   );
 }
 
