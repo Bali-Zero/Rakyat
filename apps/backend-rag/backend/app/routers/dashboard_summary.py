@@ -25,6 +25,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import get_cache_service
 from backend.core.collection_registry import resolve_collection_name
 from backend.core.qdrant_db import QdrantClient
+from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
 from backend.services.integrations.zoho_email_service import ZohoEmailService
 from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
 from backend.services.memory.collective_memory_service import CollectiveMemoryService
@@ -37,6 +38,75 @@ DASHBOARD_CACHE_TTL = 30  # 30 seconds cache for dashboard
 NEURAL_PULSE_CACHE_TTL = 60  # 60 seconds cache for neural pulse
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+# "Money received in a month": a credit bank movement the staff confirmed as a
+# payment ('matched') or linked to a payment already recorded ('manual'). The
+# month of a payment is the DATE OF THE BANK MOVEMENT, not the last edit of the
+# practice row (updated_at moves on any touch). Same predicate as
+# crm_analytics.get_revenue_summary; a parity test fails if the two diverge.
+MONEY_RECEIVED_PREDICATE = (
+    "bt.direction = 'credit' AND bt.reconciled_status IN ('matched', 'manual')"
+)
+
+
+def _paid_practices_query(months_ago: int = 0) -> str:
+    """Count DISTINCT practices paid `months_ago` months ago, dated by the bank.
+
+    A paid practice counts ONCE, in the month of the LATEST credit applied to
+    it. "Applied to it" is the credit's matched_practice_id, OR a standing
+    confirmation in reconciliation_log linking that credit to the practice:
+    confirm_payment applies ONE transfer in PARTS to several practices and only
+    the part that closes the transfer writes matched_practice_id, so the parts
+    must come from the log or the other practices of a split transfer are lost.
+    Only practices with payment_status = 'paid' count; a 'partial' practice paid
+    by a credit this month is still owed money and counts nowhere.
+    """
+    month_start = "date_trunc('month', CURRENT_DATE)"
+    if months_ago:
+        month_start += f" - INTERVAL '{months_ago} month'"
+    return f"""
+        WITH credit_parts AS (
+            SELECT bt.matched_practice_id AS practice_id, bt.txn_date
+            FROM bank_transactions bt
+            WHERE {MONEY_RECEIVED_PREDICATE}
+              AND bt.matched_practice_id IS NOT NULL
+            UNION
+            SELECT r.practice_id, bt.txn_date
+            FROM bank_transactions bt
+            JOIN reconciliation_log r
+              ON r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
+            WHERE {MONEY_RECEIVED_PREDICATE}
+        ),
+        last_credit AS (
+            SELECT practice_id, MAX(txn_date) AS last_credit_date
+            FROM credit_parts
+            GROUP BY practice_id
+        )
+        SELECT COUNT(*)
+        FROM last_credit
+        JOIN practices p ON p.id = last_credit.practice_id
+        WHERE p.payment_status = 'paid'
+          AND last_credit.last_credit_date >= {month_start}
+          AND last_credit.last_credit_date < {month_start} + INTERVAL '1 month'
+    """
+
+
+def _money_received_query(select_expr: str, months_ago: int = 0) -> str:
+    """SELECT over bank_transactions for money received `months_ago` months ago.
+
+    `months_ago` = 0 is the current month, 1 the previous one; the month
+    window is half-open [first day of the month, first day of the next one).
+    """
+    month_start = "date_trunc('month', CURRENT_DATE)"
+    if months_ago:
+        month_start += f" - INTERVAL '{months_ago} month'"
+    return f"""
+        SELECT {select_expr}
+        FROM bank_transactions bt
+        WHERE {MONEY_RECEIVED_PREDICATE}
+        AND bt.txn_date >= {month_start}
+        AND bt.txn_date < {month_start} + INTERVAL '1 month'
+    """
 
 
 # Default fallback data
@@ -173,41 +243,30 @@ async def _get_total_clients(db_pool: asyncpg.Pool) -> int:
         return 0
 
 
-async def _calculate_revenue_growth(db_pool: asyncpg.Pool) -> float:
+async def _calculate_revenue_growth(db_pool: asyncpg.Pool) -> float | None:
     """
     Calculate revenue growth percentage (current month vs previous month).
 
-    Returns growth percentage as float (e.g., 5.5 for 5.5% growth).
+    Both months count money received by bank movement date (see
+    MONEY_RECEIVED_PREDICATE). Returns the growth percentage as a float
+    (e.g., 5.5 for 5.5% growth), or None ("n/d") when the previous month's
+    total is 0 — including when both months are 0. A timeout or error still
+    falls back to 0.0 at the call site: an error is not "n/d".
     """
     try:
         async with db_pool.acquire() as conn:
-            # Get current month revenue
-            current_month = await conn.fetchrow(
-                """
-                SELECT COALESCE(SUM(actual_price), 0) as revenue
-                FROM practices
-                WHERE actual_price IS NOT NULL
-                AND payment_status = 'paid'
-                AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)
-                """,
+            current_revenue = float(
+                await conn.fetchval(_money_received_query("COALESCE(SUM(bt.amount_idr), 0)")) or 0
             )
-
-            # Get previous month revenue
-            previous_month = await conn.fetchrow(
-                """
-                SELECT COALESCE(SUM(actual_price), 0) as revenue
-                FROM practices
-                WHERE actual_price IS NOT NULL
-                AND payment_status = 'paid'
-                AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month')
-                """,
+            previous_revenue = float(
+                await conn.fetchval(
+                    _money_received_query("COALESCE(SUM(bt.amount_idr), 0)", months_ago=1)
+                )
+                or 0
             )
-
-            current_revenue = float(current_month["revenue"] or 0) if current_month else 0
-            previous_revenue = float(previous_month["revenue"] or 0) if previous_month else 0
 
             if previous_revenue == 0:
-                return 0.0 if current_revenue == 0 else 100.0
+                return None
 
             growth = ((current_revenue - previous_revenue) / previous_revenue) * 100
             return round(growth, 1)
@@ -406,7 +465,9 @@ async def get_dashboard_summary(
             if is_admin and not isinstance(results[6], Exception)
             else {"total_revenue": 0, "paid_revenue": 0, "outstanding_revenue": 0}
         )
-        revenue_growth = results[7] if is_admin and not isinstance(results[7], Exception) else 0.0
+        revenue_growth: float | None = (
+            results[7] if is_admin and not isinstance(results[7], Exception) else 0.0
+        )
         total_clients = results[8] if is_admin and not isinstance(results[8], Exception) else 0
 
         # Check system health
@@ -668,12 +729,7 @@ async def get_role_metrics(
                 or 0
             )
             revenue_mtd = (
-                await conn.fetchval(
-                    """SELECT COALESCE(SUM(actual_price), 0) FROM practices
-                   WHERE payment_status = 'paid'
-                   AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)""",
-                )
-                or 0
+                await conn.fetchval(_money_received_query("COALESCE(SUM(bt.amount_idr), 0)")) or 0
             )
             expiring_soon = (
                 await conn.fetchval(
@@ -754,14 +810,7 @@ async def get_role_metrics(
             }
         elif role == "accounting":
             async with db_pool.acquire() as conn:
-                paid_mtd = (
-                    await conn.fetchval(
-                        """SELECT COUNT(*) FROM practices
-                       WHERE payment_status = 'paid'
-                       AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)""",
-                    )
-                    or 0
-                )
+                paid_mtd = await conn.fetchval(_paid_practices_query()) or 0
                 overdue_total = (
                     await conn.fetchval(
                         """SELECT COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)), 0)
