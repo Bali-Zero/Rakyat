@@ -156,12 +156,27 @@ def _month_date(day: str, mon: str, year: str) -> date:
         raise BankParseError("a date in the statement is not a real date") from None
 
 
+# A fee or interest line says so at the START of its remark: "Biaya Adm ...", "Adm. bulanan",
+# "BIAYA ADM. TRF ..."; "Bunga 12345", "PENDAPATAN BUNGA". A payee that merely contains the word
+# ("PT ADMINISTRASI ...", "CV BUNGA RAYA"), or whose name opens with it ("BUNGA MAS ..."), is a
+# transfer: "bunga" alone counts only when no other word follows, save the account words below.
+_FEE_REMARK = re.compile(r"\s*(?:biaya\s+adm|adm\.)")
+_INTEREST_REMARK = re.compile(
+    r"\s*(?:pendapatan\s+bunga\b|bunga\s+(?:tabungan|giro|deposito|rekening)\b"
+    r"|bunga\b(?!\s+[a-z])|interest\b)"
+)
+
+
 def _kind(description: str, direction: str) -> str:
-    """Row kind from the remark; the PDFs carry no bank payment type. Unknown -> 'other'."""
+    """Row kind from the start of the remark; the PDFs carry no bank payment type.
+
+    A remark that does not open with the fee or interest wording is 'other': it stays listed
+    with its full text, which is the safe direction.
+    """
     d = description.lower()
-    if direction == "debit" and ("biaya adm" in d or "adm." in d or "admin" in d):
+    if direction == "debit" and _FEE_REMARK.match(d):
         return "bank_fee"
-    if direction == "credit" and ("bunga" in d or "interest" in d):
+    if direction == "credit" and _INTEREST_REMARK.match(d):
         return "interest"
     return "other"
 

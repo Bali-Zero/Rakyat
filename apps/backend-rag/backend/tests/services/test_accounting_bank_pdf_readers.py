@@ -11,6 +11,7 @@ import pytest
 from backend.services.accounting.bank_parser import BankParseError, check_running_balance
 from backend.services.accounting.bank_pdf_readers import (
     Word,
+    _kind,
     _txn,
     detect_pdf_format,
     extract_pdf_pages,
@@ -905,3 +906,31 @@ def test_pdf_debit_amount_rounds_half_up_like_the_csv_parser(debit: str, expecte
 def test_pdf_running_balance_rounds_half_up_like_csv(balance: str, expected: int) -> None:
     txn = _txn(_WHEN, "SYNTHETIC ROW", Decimal(0), Decimal("10"), Decimal(balance), {})
     assert txn.running_balance_idr == expected
+
+
+@pytest.mark.parametrize(
+    ("remark", "direction", "kind"),
+    [
+        ("Biaya Adm 17506", "debit", "bank_fee"),
+        ("Adm. bulanan", "debit", "bank_fee"),
+        ("Biaya adm rek", "debit", "bank_fee"),
+        ("  BIAYA ADMIN BULANAN", "debit", "bank_fee"),
+        ("Bunga tabungan", "credit", "interest"),
+        ("INTEREST CREDIT", "credit", "interest"),
+        # the wording opens the remark or it is not a charge: a payee that only contains it is a transfer
+        ("TRF KE PT ADMINISTRASI JAYA ABADI", "debit", "other"),
+        ("Transfer ke PT Adminstra Sejahtera", "debit", "other"),
+        ("Transfer dari CV Bunga Raya", "credit", "other"),
+        ("BUNGA MAS SEJAHTERA PT", "credit", "other"),
+        # the wordings bank statements print for interest
+        ("PENDAPATAN BUNGA", "credit", "interest"),
+        ("Bunga 17506", "credit", "interest"),
+        ("BUNGA", "credit", "interest"),
+        ("Pembayaran Interest Holding PT", "credit", "other"),
+        # direction still decides: a credit is never a fee, a debit never interest
+        ("Biaya Adm 17506", "credit", "other"),
+        ("Bunga tabungan", "debit", "other"),
+    ],
+)
+def test_row_kind_reads_the_start_of_the_remark(remark: str, direction: str, kind: str) -> None:
+    assert _kind(remark, direction) == kind
