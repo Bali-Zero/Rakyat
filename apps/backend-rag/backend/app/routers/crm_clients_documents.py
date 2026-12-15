@@ -707,7 +707,7 @@ async def extract_npwp(
         except ProOcrUnavailable:
             return NpwpExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
-            # Clean NPWP — ASCII-only projection, same class as the intake strong-id
+        # Clean NPWP — ASCII-only projection, same class as the intake strong-id
         # matcher (m248: Unicode-aware \D would let non-ASCII digits survive).
         # A valid NPWP is EXACTLY 15 (legacy) or 16 (NIK-format) digits; anything
         # else is an incomplete/garbled OCR read: still RETURNED for the human to
@@ -848,7 +848,7 @@ async def extract_nib(
         except ProOcrUnavailable:
             return NibExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
-            # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
+        # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
         # EXACTLY 13 digits; anything else is an incomplete/garbled OCR read: still
         # RETURNED for the human to see, but NEVER written to the card — clients.nib
         # is matched against companies and read by the smart search key.
