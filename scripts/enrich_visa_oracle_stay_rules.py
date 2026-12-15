@@ -64,8 +64,8 @@ class StayRule:
     visa_family: str  # "visit_single" | "visit_multi" | "kitas" | "visa_free" | "voa"
     initial_days: int | None
     extension_days: int | None  # None = the source does not state it (UNKNOWN, never 0)
-    max_extensions: int | str  # int or "0 (non-extendable)"
-    max_total_days: int | None
+    max_extensions: int | str  # int, "0 (non-extendable...)" or descriptive string (count unknown)
+    max_total_days: int | None  # None = no fixed total or not stated (UNKNOWN, never 0)
     legal_basis: str
     # Multi-entry visas: visa validity window (e.g. "1, 2, or 5 years")
     visa_validity: str | None = None
@@ -399,7 +399,7 @@ RULES: dict[str, StayRule] = {
         code="E29", visa_family="kitas",
         visa_validity="max 1 year per cycle",
         initial_days=365, extension_days=365, max_extensions="renewable annually for project duration",
-        max_total_days=0,  # no fixed total, project-based
+        max_total_days=None,  # no fixed total, project-based
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=False,
         notes="Research visa — NOT eligible for KITAP conversion (Pasal 173 does not include research).",
@@ -409,7 +409,7 @@ RULES: dict[str, StayRule] = {
         code="E30A", visa_family="kitas",
         visa_validity="1, 2, or 4 years based on program",
         initial_days=365, extension_days=365, max_extensions="until graduation",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=False,
         notes="Student visa (school). NOT eligible for KITAP.",
@@ -418,7 +418,7 @@ RULES: dict[str, StayRule] = {
         code="E30B", visa_family="kitas",
         visa_validity="1, 2, or 4 years",
         initial_days=365, extension_days=365, max_extensions="until graduation",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
         kitap_eligible=False,
         notes="Education visa (general/university). NOT eligible for KITAP.",
@@ -428,7 +428,7 @@ RULES: dict[str, StayRule] = {
         code="E31A", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(a)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Spouse of WNI (Indonesian citizen). NO penjamin required. KITAP requires 3y KITAS + marriage min 2 years registered (Pasal 179(3)).",
@@ -437,7 +437,7 @@ RULES: dict[str, StayRule] = {
         code="E31B", visa_family="kitas",
         visa_validity="1, 2, 5, or 10 years",
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit residual",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(b)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Spouse of KITAS/KITAP holder. Duration cannot exceed sponsor's permit residual.",
@@ -446,7 +446,7 @@ RULES: dict[str, StayRule] = {
         code="E31C", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(c)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Child of Indonesian parent (WNI) — from legal marriage between foreigner and WNI.",
@@ -455,7 +455,7 @@ RULES: dict[str, StayRule] = {
         code="E31D", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="limited by age 18",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(d)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Child of foreigner married to WNI. Expires at age 18.",
@@ -464,7 +464,7 @@ RULES: dict[str, StayRule] = {
         code="E31E", visa_family="kitas",
         visa_validity="1, 2, 5, or 10 years",
         initial_days=365, extension_days=365, max_extensions="tied to parent permit + age 18 max",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(e)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Biological child <18 unmarried joining KITAS/KITAP parent. Duration ≤ parent permit AND ≤ age 18.",
@@ -473,7 +473,7 @@ RULES: dict[str, StayRule] = {
         code="E31F", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(f)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Child joining WNI parent (alternative variant). Subcategory of family reunion.",
@@ -482,7 +482,7 @@ RULES: dict[str, StayRule] = {
         code="E31G", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(g)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Parent joining Indonesian child (WNI) — WNI child must be age 21+.",
@@ -491,7 +491,7 @@ RULES: dict[str, StayRule] = {
         code="E31H", visa_family="kitas",
         visa_validity="1, 2, 5, or 10 years",
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(h)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Parent joining KITAS/KITAP holder child.",
@@ -500,7 +500,7 @@ RULES: dict[str, StayRule] = {
         code="E31J", visa_family="kitas",
         visa_validity="1, 2, 5, or 10 years",
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(i) — NEW in Permen 11/2024",
         kitap_eligible=True, kitap_years_required=3,
         notes="Sibling reunification. Sibling must be <18 unmarried. NEW category added in Permen 11/2024.",
@@ -510,7 +510,7 @@ RULES: dict[str, StayRule] = {
         code="E32A", visa_family="kitas",
         visa_validity="1 or 2 years (with penjamin)",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Ex-Indonesian citizen (self) with penjamin. Proof required: old Indonesian passport/KTP/birth cert.",
@@ -519,7 +519,7 @@ RULES: dict[str, StayRule] = {
         code="E32B", visa_family="kitas",
         visa_validity="1 or 2 years",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
         kitap_eligible=True, kitap_years_required=3,
         notes="2nd-degree descendants of ex-WNI (children, grandchildren).",
@@ -528,7 +528,7 @@ RULES: dict[str, StayRule] = {
         code="E32C", visa_family="kitas",
         visa_validity="1 or 5 years (no penjamin)",
         initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
         kitap_eligible=True, kitap_years_required=3,
         notes="Ex-WNI without penjamin — longer duration option (5 years).",
@@ -896,10 +896,10 @@ def build_metadata(existing: dict[str, Any], rule: StayRule) -> dict[str, Any]:
     _set_or_pop(metadata, "stay_tier_days", rule.tier_days)
     if isinstance(rule.max_extensions, int):
         metadata["stay_max_extensions"] = rule.max_extensions
-    elif rule.extension_days is None:
-        metadata.pop("stay_max_extensions", None)  # unknown, not 0
-    else:
+    elif rule.max_extensions.startswith("0"):
         metadata["stay_max_extensions"] = 0
+    else:
+        metadata.pop("stay_max_extensions", None)  # unknown count, not 0
     metadata["stay_max_extensions_desc"] = str(rule.max_extensions)
     metadata["stay_rules_validated"] = rule.validated_by or "NB-2 2026-04-17"
     metadata["stay_legal_basis"] = rule.legal_basis
