@@ -10,11 +10,12 @@ can be tested with direct asyncpg connections and no side effects).
 Business rules source of truth: docs/superpowers/specs/2026-04-20-crm-partners-module.md §4.4
 Implementation plan: docs/superpowers/plans/2026-04-20-crm-partners-module.md Task 5
 
-Append-only ledger exception (spec §Q9, plan Step 5.2):
-  The partner_commissions table is append-only. The ONE documented exception
-  is that approve() may reduce net_amount_idr on the incoming accrual row when
-  offsetting a pending clawback. This is implemented via a raw UPDATE on that
-  single column (search for "spec §Q9" in this file).
+Append-only ledger exceptions (spec §Q9, plan Step 5.2; owner decision Q8, 2026-12-15):
+  The partner_commissions table is append-only, with two documented exceptions
+  in approve(): reducing net_amount_idr on the incoming accrual row when
+  offsetting a pending clawback (search for "spec §Q9"), and recomputing the
+  withholding fields of a 'tbd' accrual from the partner's current tax profile
+  (search for "Q8" in this file).
 
 Pre-flight note (2026-04-20, outcome c — updated CATA-1):
   accrue_from_practice() reads from the `practices` table, which is the
@@ -34,6 +35,7 @@ from uuid import UUID
 
 import asyncpg
 
+from backend.services.crm.partners.models import Partner, WithholdingCategory
 from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.welcome.log_facts import uuid_fact
 
@@ -150,14 +152,15 @@ class CommissionEngine:
                 )
                 return None
             base = Decimal(str(proc["base_price"]))
-            gross = base * partner.default_commission_value / Decimal("100")
         else:
             # flat: commission_value is the fixed IDR amount regardless of base;
             # base_amount_idr is NOT NULL, so an absent base is stored as 0.
             base = (
                 Decimal(str(proc["base_price"])) if proc["base_price"] is not None else Decimal(0)
             )
-            gross = partner.default_commission_value
+        gross = self._compute_gross(
+            base, partner.default_commission_type, partner.default_commission_value
+        )
 
         # The guard compares the gross as the ledger will store it: NUMERIC(16,2), rounded
         # half away from zero like PostgreSQL. The amounts passed to the INSERT are unchanged.
@@ -170,15 +173,7 @@ class CommissionEngine:
             return None
 
         # CRIT-7: Resolve rate from system_settings (not hardcoded dict).
-        # has_npwp is True only if the npwp field is set AND non-empty.
-        has_npwp = bool(partner.npwp and partner.npwp.strip())
-        rate = await self._get_withholding_rate(
-            partner.tax_withholding_category,
-            has_npwp=has_npwp,
-        )
-        # Withholding is quantized to whole IDR (no fractional rupiah).
-        withholding = (gross * rate / Decimal("100")).quantize(Decimal("1"))
-        net = gross - withholding
+        category, rate, withholding, net = await self._compute_withholding(partner, gross)
 
         # Step 5: resolve cooling-off days from system_settings.
         cooling_days = await self._system_setting_int("partner_accrual_cooling_off_days", 30)
@@ -201,7 +196,7 @@ class CommissionEngine:
                 rule_source="partner_default",
                 assigned_to_snapshot=partner.assigned_to,
                 gross_amount_idr=gross,
-                withholding_category=partner.tax_withholding_category,
+                withholding_category=category,
                 withholding_rate=rate,
                 withholding_amount_idr=withholding,
                 net_amount_idr=net,
@@ -232,7 +227,9 @@ class CommissionEngine:
           - status must be 'accrued'
           - partner onboarding_status must be 'active' (partner row locked FOR UPDATE)
           - eligible_for_approval_at must be <= now() (cooling-off elapsed)
-          - withholding_category must not be 'tbd'
+          - withholding_category must not be 'tbd': a 'tbd' row is first recomputed
+            from the partner's current tax profile (owner decision Q8, 2026-12-15);
+            if the profile is still 'tbd', approval is refused with nothing written
 
         Offset logic (spec §4.4 rule 7):
           If the partner has any 'clawback_pending' commissions, the OLDEST
@@ -243,8 +240,9 @@ class CommissionEngine:
           applied this round (partial offsets are v2 scope).
 
         Atomicity (CRIT-1, 2026-04-21):
-          The offset block (net UPDATE + clawback status transition) and the
-          approve transition are wrapped in a single async transaction. Crash
+          The 'tbd' recompute (withholding UPDATE + audit row), the offset block
+          (net UPDATE + clawback status transition) and the approve transition
+          are wrapped in a single async transaction. Crash
           safety: if any step fails, all writes roll back and the commission
           remains 'accrued'. Concurrent-change protection: update_commission_status
           now includes WHERE status = old_status in the UPDATE and raises
@@ -265,7 +263,7 @@ class CommissionEngine:
                 raise ValueError(
                     f"cannot approve commission with status {c.status!r} (must be 'accrued')"
                 )
-            await self._require_active_partner_for_update(c.partner_id)
+            partner_row = await self._require_active_partner_for_update(c.partner_id)
             now = datetime.now(timezone.utc)
             if c.eligible_for_approval_at > now:
                 raise ValueError(
@@ -273,7 +271,86 @@ class CommissionEngine:
                     f"(eligible at {c.eligible_for_approval_at.isoformat()})"
                 )
             if c.withholding_category == "tbd":
-                raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+                # Q8 (owner decision 2026-12-15): recompute from the partner's
+                # current tax profile, read from the row locked FOR UPDATE above,
+                # and the unrounded gross rebuilt from the row's own snapshots,
+                # as accrual computed it — never from the 2-decimal stored gross.
+                if (
+                    c.base_amount_idr is None
+                    or c.commission_type_snapshot is None
+                    or c.commission_value_snapshot is None
+                    or not c.base_amount_idr.is_finite()
+                    or not c.commission_value_snapshot.is_finite()
+                    or c.commission_type_snapshot not in ("percentage", "flat")
+                ):
+                    raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+                gross = self._compute_gross(
+                    c.base_amount_idr,
+                    c.commission_type_snapshot,
+                    c.commission_value_snapshot,
+                )
+                if gross.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) != c.gross_amount_idr:
+                    raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+                category, rate, withholding, net = await self._compute_withholding(
+                    Partner(**dict(partner_row)), gross
+                )
+                if category == "tbd":
+                    raise ValueError("withholding category is tbd — set pph21|pph23|exempt first")
+                before = {
+                    "commission_id": str(c.id),
+                    "withholding_category": c.withholding_category,
+                    "withholding_rate": c.withholding_rate,
+                    "withholding_amount_idr": c.withholding_amount_idr,
+                    "net_amount_idr": c.net_amount_idr,
+                }
+                stored = await self.conn.fetchrow(
+                    """
+                    UPDATE partner_commissions
+                    SET withholding_category = $2,
+                        withholding_rate = $3,
+                        withholding_amount_idr = $4,
+                        net_amount_idr = $5
+                    WHERE id = $1 AND status = 'accrued' AND withholding_category = 'tbd'
+                    RETURNING withholding_category, withholding_rate, withholding_amount_idr, net_amount_idr
+                    """,
+                    c.id,
+                    category,
+                    rate,
+                    withholding,
+                    net,
+                )
+                if stored is None:
+                    raise RuntimeError(
+                        f"Concurrent status change detected on commission {c.id}: "
+                        "expected status='accrued' and withholding_category='tbd' "
+                        "but UPDATE affected no rows."
+                    )
+                # Work from the values PostgreSQL stored (NUMERIC scale rounding), as for
+                # any ordinary accrued row read back from the ledger.
+                c.withholding_category = stored["withholding_category"]
+                c.withholding_rate = stored["withholding_rate"]
+                c.withholding_amount_idr = stored["withholding_amount_idr"]
+                c.net_amount_idr = stored["net_amount_idr"]
+                after = {
+                    "commission_id": str(c.id),
+                    "withholding_category": c.withholding_category,
+                    "withholding_rate": c.withholding_rate,
+                    "withholding_amount_idr": c.withholding_amount_idr,
+                    "net_amount_idr": c.net_amount_idr,
+                }
+                await self.repo.insert_audit(
+                    partner_id=c.partner_id,
+                    action="commission_withholding_recomputed",
+                    actor_user_id=actor,
+                    before=before,
+                    after=after,
+                    reason="recomputed at approval (tbd)",
+                )
+                logger.info(
+                    "approve: recomputed tbd withholding at approval for commission %s (partner %s)",
+                    uuid_fact(commission_id),
+                    uuid_fact(c.partner_id),
+                )
 
             pending = await self.repo.list_pending_clawbacks(c.partner_id)
             offset_applied_id: UUID | None = None
@@ -295,11 +372,12 @@ class CommissionEngine:
                         c.net_amount_idr,
                     )
                 else:
-                    # ONE LEGAL LEDGER MUTATION (spec §Q9, plan Step 5.2):
+                    # LEDGER MUTATION (spec §Q9, plan Step 5.2):
                     # Reduce this accrual's net by the clawback magnitude before
-                    # flipping the status to 'approved'. This is the only place
-                    # where a pre-existing commission row's net_amount_idr is
-                    # updated (all other commission writes go through insert_commission).
+                    # flipping the status to 'approved'. Together with the Q8 'tbd'
+                    # recompute above, this is one of the two places where a
+                    # pre-existing commission row's net_amount_idr is updated
+                    # (all other commission writes go through insert_commission).
                     await self.conn.execute(
                         "UPDATE partner_commissions SET net_amount_idr = $2 WHERE id = $1",
                         c.id,
@@ -520,16 +598,18 @@ class CommissionEngine:
 
     # ── Helpers ─────────────────────────────────────────────────────────────
 
-    async def _require_active_partner_for_update(self, partner_id: UUID) -> None:
+    async def _require_active_partner_for_update(self, partner_id: UUID) -> asyncpg.Record:
         """Lock the partner row FOR UPDATE and require onboarding_status='active'.
 
         Must run inside the transition's transaction after the commission row
         lock: SELECT ... FOR UPDATE serializes against deactivate_partner's
         UPDATE partners, so a concurrent deactivation cannot slip between the
         status check and the commission write (owner decision Q7, 2026-12-15).
+        Returns the locked row so approve() can read the current tax profile
+        without a second query (Q8).
         """
         row = await self.conn.fetchrow(
-            "SELECT onboarding_status FROM partners WHERE id = $1 FOR UPDATE",
+            "SELECT * FROM partners WHERE id = $1 FOR UPDATE",
             partner_id,
         )
         if row is None or row["onboarding_status"] != "active":
@@ -540,6 +620,39 @@ class CommissionEngine:
             raise ValueError(
                 "partner_not_active: partner must be active to approve or pay a commission"
             )
+        return row
+
+    @staticmethod
+    def _compute_gross(base: Decimal, commission_type: str, commission_value: Decimal) -> Decimal:
+        """Derive the unrounded gross from the base and commission terms.
+
+        Shared by accrue_from_practice() and approve(): percentage is
+        base * value / 100, flat is the fixed IDR value. No rounding happens
+        here; gross_amount_idr is rounded to NUMERIC(16,2) only on storage.
+        """
+        if commission_type == "percentage":
+            return base * commission_value / Decimal("100")
+        if commission_type == "flat":
+            return commission_value
+        raise ValueError(f"unknown commission type: {commission_type!r}")
+
+    async def _compute_withholding(
+        self, partner: Partner, gross: Decimal
+    ) -> tuple[WithholdingCategory, Decimal, Decimal, Decimal]:
+        """Derive (category, rate, withholding, net) from the partner's tax profile.
+
+        Shared by accrue_from_practice() and approve() so a 'tbd' row recomputed
+        at approval uses the exact accrual derivation and whole-IDR rounding.
+        Reads partner.tax_withholding_category and partner.npwp (empty/missing
+        NPWP adds the configured surcharge on pph21/pph23).
+        """
+        has_npwp = bool(partner.npwp and partner.npwp.strip())
+        category = partner.tax_withholding_category
+        rate = await self._get_withholding_rate(category, has_npwp=has_npwp)
+        # Withholding is quantized to whole IDR (no fractional rupiah).
+        withholding = (gross * rate / Decimal("100")).quantize(Decimal("1"))
+        net = gross - withholding
+        return category, rate, withholding, net
 
     async def _system_setting_int(self, key: str, default: int) -> int:
         """Read an integer value from the system_settings table.
@@ -584,7 +697,7 @@ class CommissionEngine:
 
         Rules:
         - exempt: always 0 regardless of NPWP.
-        - tbd: always 0 (and blocked at approve() regardless).
+        - tbd: always 0 (recomputed from the partner's current profile at approve()).
         - pph21 / pph23: base rate from system_settings.
           If the partner does NOT have an NPWP, add a surcharge:
             effective = base + (base * surcharge_percent / 100)
