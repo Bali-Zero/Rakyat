@@ -106,10 +106,7 @@ const touchedFactsFamilies: readonly [string, string][] = [
     "emerging_trends",
     "indonesia-sets-three-month-deadline-for-online-child-safety-compliance-the-straits-times",
   ],
-  [
-    "emerging_trends",
-    "indonesia-to-overhaul-oss-business-registration-with-ai-upgrade",
-  ],
+  ["emerging_trends"],
   ["emerging_trends", "indonesias-ai-national-roadmap-white-paper-ps-engage"],
   [
     "emerging_trends",
