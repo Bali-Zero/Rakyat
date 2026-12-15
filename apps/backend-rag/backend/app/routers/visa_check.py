@@ -2,7 +2,7 @@
 
 POST /api/visa/check/start    → returns which branch the UI should show
 POST /api/visa/clock          → persist Clock submission, return hash + timeline
-POST /api/visa/clock/email    → schedule up to 5 checkpoint drip reminder emails for a Clock result
+POST /api/visa/clock/email    → hold up to 5 checkpoint reminders + send one confirmation e-mail (double opt-in)
 POST /api/visa/match          → persist Match submission, return hash + recommendation
 GET  /api/visa/clock/{hash}   → render Clock result
 GET  /api/visa/match/{hash}   → render Match result
@@ -351,7 +351,10 @@ async def subscribe_clock_email(
     payload: ClockEmailOptInRequest,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> ClockEmailOptInResponse:
-    """Schedule up to 5 checkpoint drip reminders (D-60/30/14/7/1) for an existing Clock result."""
+    """Hold up to 5 checkpoint reminders (D-60/30/14/7/1) and send one confirmation e-mail.
+
+    Nothing is sent until the address owner confirms through the signed link (double opt-in).
+    """
     repo = VisaCheckRepository(db_pool)
     try:
         saved = await repo.load_clock(payload.result_hash)
