@@ -9,12 +9,14 @@ name: Editorial verdict
 # the blind ones plus Test Summary.
 #
 # What a verdict is: it ADDS freshness to the checks whose answer depends on the articles together with code that
-# moves on main. It does not replace the PR's own checks. Whoever merges on it must hold four conditions:
+# moves on main. It does not replace the PR's own checks. Whoever merges on it must hold three conditions:
 #   1. the PR's own required checks are present and green on its head, and nothing new is red there;
-#   2. a run of this workflow on main, first attempt, conclusion success, names that very head;
-#   3. main is the run's head_sha, or differs from it only by squashes of PRs of that same title, from the first,
-#      in order;
-#   4. the list was judged whole: whoever stops after k of its n PRs dispatches main alone next, before anything else.
+#   2. a run of this workflow on main, first attempt, conclusion success, names a list that ENDS with that PR at that
+#      head;
+#   3. main is that run's head_sha followed by exactly the squashes of all the other PRs of that list, each merged at
+#      the head the title names, in order, and nothing else. For a list of one, main is head_sha.
+# So to land n PRs whoever merges dispatches one run for each prefix of the list, and main only ever holds trees that
+# a run judged whole.
 # Checks that are not workflows (the Vercel status, the Vercel and Cursor reviews, IndexNow on deployment_status) are
 # not in a verdict and count only as reds of the head; E2E runs the same `npm run build` as Vercel.
 run-name: ${{ format('editorial verdict [{0}]', inputs.heads) }}

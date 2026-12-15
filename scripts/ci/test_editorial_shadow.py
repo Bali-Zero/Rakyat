@@ -1,5 +1,7 @@
 """Exercise the hosted summary and the proposed editorial scope without contacting GitHub."""
 
+import copy
+import hashlib
 import json
 import os
 import re
@@ -609,6 +611,116 @@ def undecided(events):
     return {n for n, e in events.items() if e & EVENTS and n not in JUDGED | OMITTED | {"editorial-verdict.yml"}}
 
 
+# What is left out is pinned by the text of each job, without its time limit and the versions of its actions: a job, a
+# step or a command added, removed or changed in one of these workflows is a reader nobody has judged.
+# perimeter-check.yml is here for its omitted steps, detect-secrets.yml for its scan.
+def normal(job):
+    job = {k: v for k, v in copy.deepcopy(job).items() if k != "timeout-minutes"}
+    for st in job.get("steps", []):
+        if "uses" in st:
+            st["uses"] = st["uses"].split("@")[0]
+    return hashlib.sha256(json.dumps(job, sort_keys=True, default=str).encode()).hexdigest()[:8]
+
+
+def shape_problems(docs):
+    out = []
+    for name, pinned in SHAPE.items():
+        now = {j: normal(v) for j, v in docs[name]["jobs"].items()}
+        for job in sorted(set(now) | set(pinned)):
+            if now.get(job) != pinned.get(job):
+                out.append(f"{name} job {job} changed ({pinned.get(job)} -> {now.get(job)}): decide whether it is a judge of a "
+                           f"verdict or left out with its own test, then write {now.get(job)!r} in SHAPE")
+    return out
+
+
+SHAPE = {
+    "actionlint.yml": {"lint": "0a5dbd01"},
+    "catE-sovereignty-lint.yml": {"catE-sovereignty-lint": "1c3754f0"},
+    "lint-garuda-environment-values.yml": {"lint": "3ae339cb"},
+    "lint-migration-numbers.yml": {"lint": "ee9c7206"},
+    "merah-putih-day-contrast.yml": {"contrast-guard": "3d2d5214"},
+    "security.yml": {"snyk-python": "ccff091d", "snyk-node": "5bd03a32", "snyk-docker": "5bd2383f", "codeql": "748ec2c3", "bandit": "60d32e58", "safety": "bf8f5e7c", "detect-secrets": "bd8618c6", "security-summary": "e0735fcc"},
+    "indexnow-after-deploy.yml": {"announce": "23f6c954"},
+    "perimeter-check.yml": {"perimeter": "d5740508"},
+    "detect-secrets.yml": {"detect-secrets": "91d0c4fa"},
+}
+
+
+def test_a_job_added_or_changed_in_an_omitted_workflow_is_decided():
+    docs = {n: yaml.safe_load((WORKFLOWS / n).read_text()) for n in SHAPE}
+    assert set(SHAPE) == OMITTED | {"perimeter-check.yml", "detect-secrets.yml"}
+    assert shape_problems(docs) == []
+    image = {"runs-on": "ubuntu-latest", "steps": [{"uses": "actions/checkout@v7"}, {"run": "node scripts/check-images.js"}]}
+
+    def changed(name, edit):
+        edited = copy.deepcopy(docs)
+        edit(edited[name]["jobs"])
+        return shape_problems(edited)
+
+    for name in ("security.yml", "detect-secrets.yml"):  # an image job added
+        (problem,) = changed(name, lambda jobs: jobs.update({"image-integrity": image}))
+        assert problem.startswith(f"{name} job image-integrity") and "decide" in problem and "write '" in problem
+    def append_check(jobs):  # a check appended to an existing command
+        run = next(st for st in jobs["bandit"]["steps"] if "run" in st)
+        run["run"] += "\nnode scripts/check-images.js"
+
+    (problem,) = changed("security.yml", append_check)
+    assert problem.startswith("security.yml job bandit")
+    assert len(changed("catE-sovereignty-lint.yml", lambda jobs: jobs["catE-sovereignty-lint"]["steps"].append({"run": "true"}))) == 1
+    # innocent: a version bump of an action changes nothing
+    bumped = copy.deepcopy(docs)
+    for job in bumped["security.yml"]["jobs"].values():
+        for st in job.get("steps", []):
+            if "uses" in st:
+                st["uses"] = re.sub(r"@\S+", "@v99", st["uses"])
+    assert shape_problems(bumped) == []
+
+
+def test_every_job_of_tests_yml_is_a_judge_or_a_blind_one():
+    judges, blind = READER_JOBS, BLIND_JOBS | {"backend-shard", "test-summary"}
+    jobs = set(workflow("tests.yml"))
+    assert jobs == judges | blind and judges.isdisjoint(blind), (
+        f"tests.yml jobs not decided: {sorted(jobs ^ (judges | blind))}: a judge (READER_JOBS: a verdict runs it and "
+        "it gets the compose step) or a blind one (BLIND_JOBS: the removal step, skipped in a verdict)"
+    )
+
+
+# The steps of a judge job that a verdict skips: their `if` is false when `inputs.verdict` is true or `matrix.coverage`
+# is false. Each one is listed with its reason; a new one is a check that the PR runs and a verdict does not.
+SKIPPED_STEPS = {
+    ("frontend-tests", "Save node cache (main only)"): "cache",
+    ("frontend-tests", "Run tests (with coverage)"): "coverage",
+    ("frontend-tests", "Check coverage threshold"): "coverage",
+    ("frontend-tests", "Upload coverage"): "coverage",
+    ("frontend-tests", "Upload frontend coverage artifact"): "coverage",
+    ("e2e-tests", "Recover hosted runner disk for E2E"): "runner",
+    ("e2e-tests", "Cache Playwright browser binaries"): "cache",
+    ("e2e-tests", "Save Next.js build cache (mouth, main only)"): "cache",
+    ("e2e-tests", "Upload Playwright report"): "report",
+    ("visa-oracle-fullstack-smoke", "Cache uv package cache"): "cache",
+    ("visa-oracle-fullstack-smoke", "Cache Playwright browser binaries"): "cache",
+}
+
+
+def skipped_steps(jobs):
+    found = set()
+    for name in READER_JOBS:
+        for st in jobs[name]["steps"]:
+            cond = str(st.get("if", ""))
+            if "!inputs.verdict" in cond or ("matrix.coverage" in cond and "!matrix.coverage" not in cond):
+                found.add((name, st.get("name")))
+    return found
+
+
+def test_the_steps_a_verdict_skips_in_a_judge_job_are_listed():
+    jobs = workflow("tests.yml")
+    assert skipped_steps(jobs) == set(SKIPPED_STEPS)
+    for condition in ("${{ !inputs.verdict }}", "matrix.coverage && steps.decide.outputs.run == 'true'"):
+        extra = copy.deepcopy(jobs)
+        extra["frontend-tests"]["steps"].append({"name": "A new check", "if": condition, "run": "true"})
+        assert skipped_steps(extra) - set(SKIPPED_STEPS) == {("frontend-tests", "A new check")}
+
+
 def test_every_workflow_that_can_start_on_a_pull_request_is_decided():
     docs = {p.name: yaml.safe_load(p.read_text()) for p in WORKFLOWS.glob("*.yml")}
     events = {name: started_by(doc) for name, doc in docs.items()}
@@ -1205,7 +1317,6 @@ def test_the_perimeter_steps_a_verdict_leaves_out_read_only_code_suffixes():
     assert [s for s in sorted(deps.CODE_SUFFIXES | {".test.ts", ".d.ts"}) if editorial_with(s)] == []
     assert editorial_with(".mdx") and editorial_with(".jpg")
     steps = yaml.safe_load((WORKFLOWS / "perimeter-check.yml").read_text())["jobs"]["perimeter"]["steps"]
-    assert len(steps) == 6
     assert [s["run"].strip() for s in steps if re.search(r"scripts/ci/perimeter_check\.py", str(s.get("run")))] == ["python3 scripts/ci/perimeter_check.py"]
     assert sum("check_mouth_workspace_deps.py" in str(s.get("run")) for s in steps) == 1
 
@@ -1240,7 +1351,7 @@ def grep_reads(command):
     return suffixes, "apps/backend-rag" if "apps/backend-rag" in command else "."
 
 
-def test_the_four_catE_greps_read_no_editorial_path(tmp_path):
+def test_the_catE_greps_read_no_editorial_path(tmp_path):
     greps = cate_greps()
     assert len(greps) == 4
     tree = tmp_path / "tree"
