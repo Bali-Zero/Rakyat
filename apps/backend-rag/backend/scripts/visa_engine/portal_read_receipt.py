@@ -672,7 +672,7 @@ KEY_PHRASE_BY_SOURCE_KEY = {
     "imigrasi-voa-country-list": "Daftar Subjek Visa on Arrival",
     "imigrasi-calling-visa-country-list": "Daftar Subjek Calling Visa",
     "imigrasi-press-2024-04-24-izin-tinggal-peralihan": "Izin Tinggal Peralihan",
-    "imigrasi-alih-status-itk-itas-service-page": "Alih Status ITK - ITAS",
+    "imigrasi-alih-status-itk-itas-service-page": "Alih Status ITK ke ITAS",
 }
 
 
@@ -708,7 +708,13 @@ BODY_MARKER_BY_SOURCE_KEY = {
     "imigrasi-press-2024-04-24-izin-tinggal-peralihan": (
         "Pelaksanaan Izin Tinggal Peralihan diatur dalam Peraturan Menteri",
     ),
-    "imigrasi-alih-status-itk-itas-service-page": ("Persyaratan Khusus",),
+    "imigrasi-alih-status-itk-itas-service-page": (
+        "Pengecualian: ITK yang berasal dari Visa on Arrival (VoA), Bebas Visa Kunjungan (BVK), "
+        "dan ITK awak alat angkut TIDAK DAPAT dialihstatuskan secara langsung",
+        "Izin Tinggal Peralihan (Bridging Visa)",
+        # LAST section of the body ("Waktu Penyelesaian"): a page cut anywhere before it fails.
+        "Kekurangan berkas wajib dilengkapi paling lama 2 (dua) hari sejak pemberitahuan",
+    ),
 }
 NO_BODY_PLACEHOLDER = "Data Belum Tersedia"
 

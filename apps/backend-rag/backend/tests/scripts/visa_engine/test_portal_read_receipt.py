@@ -542,12 +542,14 @@ class TestBodyCheck:
 
 
 SEQ27 = REPO / "research" / "visa" / "2026-10-08-organ-reattest-seq27" / "text"
+PACK38_PAGES = Path(__file__).resolve().parents[2] / "services/visa_engine/fixtures/pack38_pages"
 OTHER_PAGES = {
     "bc309fa9-20261008T132122Z.txt": "imigrasi-calling-visa-country-list",
     "38a6cb08-20261008T132133Z.txt": "imigrasi-voa-country-list",
-    "dcf08e19-20261008T132123Z.txt": "imigrasi-alih-status-itk-itas-service-page",
     "3da72c7b-20261008T132123Z.txt": "imigrasi-press-2024-04-24-izin-tinggal-peralihan",
 }
+#: The change-of-status page moved (2026-12): its pins now follow the page of the new site.
+ITK_PAGE = ("saat-berada-di-indonesia.txt", "imigrasi-alih-status-itk-itas-service-page")
 
 
 class TestTheFourOtherPages:
@@ -582,6 +584,69 @@ class TestTheFourOtherPages:
         receipt = _read(monkeypatch, tmp_path, record, "<pre>" + menu + "</pre>")
         assert receipt["key_phrase_found"] is False
         assert str(receipt["error"]).startswith("body missing")
+
+    def test_innocence_the_moved_change_of_status_page_passes_with_its_new_pins(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name, key = ITK_PAGE
+        record = {**VOA_LIST, "source_key": key, "canonical_url": "https://www.imigrasi.go.id/id/x"}
+        text = (PACK38_PAGES / name).read_text(encoding="utf-8")
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + text + "</pre>")
+        assert receipt["key_phrase"] == "Alih Status ITK ke ITAS"
+        assert receipt["key_phrase_found"] is True, receipt.get("body_missing")
+
+    def test_guilt_the_menu_of_the_moved_change_of_status_page_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name, key = ITK_PAGE
+        record = {**VOA_LIST, "source_key": key, "canonical_url": "https://www.imigrasi.go.id/id/x"}
+        text = (PACK38_PAGES / name).read_text(encoding="utf-8")
+        menu = "\n".join(text.splitlines()[:50]) + "\n" + prr.KEY_PHRASE_BY_SOURCE_KEY[key]
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + menu + "</pre>")
+        assert receipt["key_phrase_found"] is False
+        assert str(receipt["error"]).startswith("body missing")
+
+    def test_the_three_markers_of_the_change_of_status_page_are_in_the_saved_page_once(
+        self,
+    ) -> None:
+        name, key = ITK_PAGE
+        lines = (PACK38_PAGES / name).read_text(encoding="utf-8").splitlines()
+        markers = prr.BODY_MARKER_BY_SOURCE_KEY[key]
+        assert len(markers) == 3
+        for marker in markers:
+            assert sum(marker in line for line in lines) == 1, marker
+        # the last marker sits in the last section, after every other marker
+        assert max(
+            i for i, line in enumerate(lines) if markers[0] in line or markers[1] in line
+        ) < next(i for i, line in enumerate(lines) if markers[2] in line)
+        assert lines[-1].startswith(markers[2]) and lines[-2].startswith(
+            "Perpanjangan ITAS 2 tahun"
+        )
+
+    @pytest.mark.parametrize(
+        "cut_before",
+        ["Waktu Penyelesaian", "Perpanjangan ITK dan ITAS s.d. 1 tahun", "Kekurangan berkas wajib"],
+    )
+    def test_guilt_the_change_of_status_page_cut_before_its_last_section_is_refused(
+        self, cut_before: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name, key = ITK_PAGE
+        record = {**VOA_LIST, "source_key": key, "canonical_url": "https://www.imigrasi.go.id/id/x"}
+        text = (PACK38_PAGES / name).read_text(encoding="utf-8")
+        cut = text[: text.index(cut_before)]
+        assert "Pengecualian: ITK yang berasal dari" in cut and "Alih Status ITK ke ITAS" in cut
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + cut + "</pre>")
+        assert receipt["key_phrase_found"] is False
+        assert "Kekurangan berkas wajib" in str(receipt["error"])
+
+    def test_guilt_the_page_of_the_old_site_no_longer_passes_the_new_pins(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _name, key = ITK_PAGE
+        record = {**VOA_LIST, "source_key": key, "canonical_url": "https://www.imigrasi.go.id/id/x"}
+        old = (SEQ27 / "dcf08e19-20261008T132123Z.txt").read_text(encoding="utf-8")
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + old + "</pre>")
+        assert receipt["key_phrase_found"] is False
 
     def test_every_other_page_of_the_repository_has_a_marker_and_every_marker_is_pinned(
         self,

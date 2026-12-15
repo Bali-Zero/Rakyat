@@ -1,0 +1,451 @@
+{
+  "note": "Country lists of the two decrees on which the VoA and calling visa source records of pack 38 stand. Names are those of the decree annex (the VoA annex is a scan; names read by OCR, 2026-12-16, and checked by hand for 97 entries). ISO codes are ISO 3166-1 alpha-2 as the rules use them. The PDFs themselves stay in the lane folder; their sha256 is here.",
+  "decrees": [
+    {
+      "key": "voa",
+      "number": "M.IP-02.GR.01.01 Tahun 2024",
+      "date": "2024-11-14",
+      "title": "Daftar Negara, Pemerintah Wilayah Administratif Khusus Suatu Negara, dan Entitas Tertentu Subjek Visa Kunjungan saat Kedatangan",
+      "official_address": "https://www.imigrasi.go.id/id/informasi?produk-hukum",
+      "item_slug": "kepmenimipas-m-ip-02-gr-01-01-tahun-2024-daftar-negara-subjek-visa-kunjungan-saat-kedatangan",
+      "pdf_file": "kepmenimipas-M.IP-02.GR.01.01-2024-voa.pdf",
+      "pdf_sha256": "f7816c3a2eaaa05117a692ba35e6280823804278f8ec12ae12d8430c234adf62",
+      "retrieved_at": "2026-12-15T16:56:34Z",
+      "annex": "Lampiran",
+      "count": 97,
+      "countries": [
+        {
+          "name": "Afrika Selatan",
+          "iso": "ZA"
+        },
+        {
+          "name": "Albania",
+          "iso": "AL"
+        },
+        {
+          "name": "Amerika Serikat",
+          "iso": "US"
+        },
+        {
+          "name": "Andorra",
+          "iso": "AD"
+        },
+        {
+          "name": "Arab Saudi",
+          "iso": "SA"
+        },
+        {
+          "name": "Argentina",
+          "iso": "AR"
+        },
+        {
+          "name": "Armenia",
+          "iso": "AM"
+        },
+        {
+          "name": "Australia",
+          "iso": "AU"
+        },
+        {
+          "name": "Austria",
+          "iso": "AT"
+        },
+        {
+          "name": "Azerbaijan",
+          "iso": "AZ"
+        },
+        {
+          "name": "Bahrain",
+          "iso": "BH"
+        },
+        {
+          "name": "Belanda",
+          "iso": "NL"
+        },
+        {
+          "name": "Belarus",
+          "iso": "BY"
+        },
+        {
+          "name": "Belgia",
+          "iso": "BE"
+        },
+        {
+          "name": "Brazil",
+          "iso": "BR"
+        },
+        {
+          "name": "Brunei Darussalam",
+          "iso": "BN"
+        },
+        {
+          "name": "Bosnia Herzegovina",
+          "iso": "BA"
+        },
+        {
+          "name": "Bulgaria",
+          "iso": "BG"
+        },
+        {
+          "name": "Ceko",
+          "iso": "CZ"
+        },
+        {
+          "name": "Chile",
+          "iso": "CL"
+        },
+        {
+          "name": "Denmark",
+          "iso": "DK"
+        },
+        {
+          "name": "Ekuador",
+          "iso": "EC"
+        },
+        {
+          "name": "Estonia",
+          "iso": "EE"
+        },
+        {
+          "name": "Filipina",
+          "iso": "PH"
+        },
+        {
+          "name": "Finlandia",
+          "iso": "FI"
+        },
+        {
+          "name": "Guatemala",
+          "iso": "GT"
+        },
+        {
+          "name": "Hongkong",
+          "iso": "HK"
+        },
+        {
+          "name": "Hungaria",
+          "iso": "HU"
+        },
+        {
+          "name": "India",
+          "iso": "IN"
+        },
+        {
+          "name": "Inggris",
+          "iso": "GB"
+        },
+        {
+          "name": "Irlandia",
+          "iso": "IE"
+        },
+        {
+          "name": "Italia",
+          "iso": "IT"
+        },
+        {
+          "name": "Islandia",
+          "iso": "IS"
+        },
+        {
+          "name": "Jepang",
+          "iso": "JP"
+        },
+        {
+          "name": "Jerman",
+          "iso": "DE"
+        },
+        {
+          "name": "Kamboja",
+          "iso": "KH"
+        },
+        {
+          "name": "Kanada",
+          "iso": "CA"
+        },
+        {
+          "name": "Kazakhstan",
+          "iso": "KZ"
+        },
+        {
+          "name": "Kenya",
+          "iso": "KE"
+        },
+        {
+          "name": "Kolombia",
+          "iso": "CO"
+        },
+        {
+          "name": "Korea Selatan",
+          "iso": "KR"
+        },
+        {
+          "name": "Kroasia",
+          "iso": "HR"
+        },
+        {
+          "name": "Kuwait",
+          "iso": "KW"
+        },
+        {
+          "name": "Laos",
+          "iso": "LA"
+        },
+        {
+          "name": "Oman",
+          "iso": "OM"
+        },
+        {
+          "name": "Latvia",
+          "iso": "LV"
+        },
+        {
+          "name": "Liechtenstein",
+          "iso": "LI"
+        },
+        {
+          "name": "Lithuania",
+          "iso": "LT"
+        },
+        {
+          "name": "Luksemburg",
+          "iso": "LU"
+        },
+        {
+          "name": "Maladewa",
+          "iso": "MV"
+        },
+        {
+          "name": "Malaysia",
+          "iso": "MY"
+        },
+        {
+          "name": "Malta",
+          "iso": "MT"
+        },
+        {
+          "name": "Maroko",
+          "iso": "MA"
+        },
+        {
+          "name": "Mauritius",
+          "iso": "MU"
+        },
+        {
+          "name": "Meksiko",
+          "iso": "MX"
+        },
+        {
+          "name": "Mesir",
+          "iso": "EG"
+        },
+        {
+          "name": "Monako",
+          "iso": "MC"
+        },
+        {
+          "name": "Mongolia",
+          "iso": "MN"
+        },
+        {
+          "name": "Mozambik",
+          "iso": "MZ"
+        },
+        {
+          "name": "Myanmar",
+          "iso": "MM"
+        },
+        {
+          "name": "Norwegia",
+          "iso": "NO"
+        },
+        {
+          "name": "Palestina",
+          "iso": "PS"
+        },
+        {
+          "name": "Papua Nugini",
+          "iso": "PG"
+        },
+        {
+          "name": "Perancis",
+          "iso": "FR"
+        },
+        {
+          "name": "Peru",
+          "iso": "PE"
+        },
+        {
+          "name": "Polandia",
+          "iso": "PL"
+        },
+        {
+          "name": "Portugal",
+          "iso": "PT"
+        },
+        {
+          "name": "Qatar",
+          "iso": "QA"
+        },
+        {
+          "name": "Rumania",
+          "iso": "RO"
+        },
+        {
+          "name": "Rusia",
+          "iso": "RU"
+        },
+        {
+          "name": "Rwanda",
+          "iso": "RW"
+        },
+        {
+          "name": "Selandia Baru",
+          "iso": "NZ"
+        },
+        {
+          "name": "Serbia",
+          "iso": "RS"
+        },
+        {
+          "name": "Seychelles",
+          "iso": "SC"
+        },
+        {
+          "name": "Singapura",
+          "iso": "SG"
+        },
+        {
+          "name": "Siprus",
+          "iso": "CY"
+        },
+        {
+          "name": "Slovakia",
+          "iso": "SK"
+        },
+        {
+          "name": "Slovenia",
+          "iso": "SI"
+        },
+        {
+          "name": "Spanyol",
+          "iso": "ES"
+        },
+        {
+          "name": "Suriname",
+          "iso": "SR"
+        },
+        {
+          "name": "Swedia",
+          "iso": "SE"
+        },
+        {
+          "name": "Swiss",
+          "iso": "CH"
+        },
+        {
+          "name": "Taiwan",
+          "iso": "TW"
+        },
+        {
+          "name": "Tanzania",
+          "iso": "TZ"
+        },
+        {
+          "name": "Thailand",
+          "iso": "TH"
+        },
+        {
+          "name": "Timor Leste",
+          "iso": "TL"
+        },
+        {
+          "name": "Tiongkok",
+          "iso": "CN"
+        },
+        {
+          "name": "Tunisia",
+          "iso": "TN"
+        },
+        {
+          "name": "Turki",
+          "iso": "TR"
+        },
+        {
+          "name": "Uni Emirat Arab",
+          "iso": "AE"
+        },
+        {
+          "name": "Uzbekistan",
+          "iso": "UZ"
+        },
+        {
+          "name": "Ukraina",
+          "iso": "UA"
+        },
+        {
+          "name": "Vatikan",
+          "iso": "VA"
+        },
+        {
+          "name": "Venezuela",
+          "iso": "VE"
+        },
+        {
+          "name": "Vietnam",
+          "iso": "VN"
+        },
+        {
+          "name": "Yordania",
+          "iso": "JO"
+        },
+        {
+          "name": "Yunani",
+          "iso": "GR"
+        }
+      ]
+    },
+    {
+      "key": "calling",
+      "number": "M.HH-05.GR.01.06 Tahun 2023",
+      "date": "2023-11-23",
+      "title": "Perubahan Keempat atas Kepmenkumham M.HH-03.GR.01.06 Tahun 2012 tentang Negara Calling Visa",
+      "official_address": "https://www.imigrasi.go.id/id/informasi?produk-hukum",
+      "item_slug": "kepmenkumham-m-hh-05-gr-01-06-tahun-2023-perubahan-keempat-kepmen-negara-calling-visa",
+      "pdf_file": "kepmenkumham-M.HH-05.GR.01.06-2023-calling-visa.pdf",
+      "pdf_sha256": "76a60907d4eedd6f5c4f0247d2873235434a40aeda8907900b86cdd6c599d184",
+      "retrieved_at": "2026-12-15T16:56:34Z",
+      "annex": "KEDUA",
+      "count": 7,
+      "countries": [
+        {
+          "name": "Afganistan",
+          "iso": "AF"
+        },
+        {
+          "name": "Guinea",
+          "iso": "GN"
+        },
+        {
+          "name": "Israel",
+          "iso": "IL"
+        },
+        {
+          "name": "Korea Utara",
+          "iso": "KP"
+        },
+        {
+          "name": "Liberia",
+          "iso": "LR"
+        },
+        {
+          "name": "Nigeria",
+          "iso": "NG"
+        },
+        {
+          "name": "Somalia",
+          "iso": "SO"
+        }
+      ]
+    }
+  ]
+}

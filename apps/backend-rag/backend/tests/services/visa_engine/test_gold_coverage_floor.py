@@ -102,9 +102,11 @@ def test_signed_sponsored_survey_names_c12_before_d12() -> None:
     assert actual["candidates"] == ["C12", "D12"]
 
 
-def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_37() -> None:
-    """The carve-out set is derived from the pack and pinned: it may not grow silently."""
-    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 37
+def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_37_and_38() -> None:
+    """The carve-out set is derived from the pack and pinned: it may not grow silently.
+
+    38 only moves sources, so the set is the same on the day it is signed."""
+    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] in {37, 38}
     assert set(_route_not_assessed_codes()) == {"E30E", "E30F"}
 
 
