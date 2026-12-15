@@ -691,6 +691,25 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     expect(missingTwins).toEqual([]);
   });
 
+  it("tells a nominee's foreign buyer what the law says, not what courts do", () => {
+    const beyondTheLaw =
+      /no legal recourse|set a precedent for unwinding|before enforcement actions make|tidak memiliki upaya hukum|menjadi preseden untuk membatalkan|senza alcun ricorso legale|precedente per lo smantellamento/iu;
+    expect(
+      beyondTheLaw.test(
+        "Courts recognize the registered owner, leaving foreigners with no legal recourse.",
+      ),
+    ).toBe(true);
+    expect(
+      beyondTheLaw.test(
+        "The transfer is void by law and the land falls to the State.",
+      ),
+    ).toBe(false);
+    const hits = [...targetNames].filter((name) =>
+      beyondTheLaw.test(fs.readFileSync(path.join(articles, name), "utf8")),
+    );
+    expect(hits).toEqual([]);
+  });
+
   it("scans the whole article corpus in all locales", () => {
     const hits = files.flatMap((name) =>
       fs
