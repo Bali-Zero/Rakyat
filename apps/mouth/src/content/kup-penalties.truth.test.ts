@@ -55,7 +55,7 @@ const noLimit =
 // Art. 13(3) adds 75% in the cases it lists, so «no flat increase» holds only
 // for an assessment under art. 13(2), and the 75% only under art. 13(3).
 const withoutItsArticle = (line: string) =>
-  (/no flat increase|(?:tanpa|tidak ada) kenaikan tetap|(?:nessuna|senza|non c.è) maggiorazione fissa|aucune majoration fixe|без фиксированной надбавки/iu.test(
+  (/no flat increase|(?:tanpa|tidak ada) kenaikan tetap|(?:nessuna|alcuna|senza|non c.è) maggiorazione fissa|aucune majoration fixe|без фиксированной надбавки/iu.test(
     line,
   ) &&
     !/13\(2\)/.test(line)) ||
@@ -68,6 +68,7 @@ describe("tax penalties follow the law of 2021", () => {
   it.each([
     "| Underpayment found during audit | Underpaid tax + interest set by KMK; no flat increase |",
     "Tidak ada kenaikan tetap yang ditambahkan pada penetapan hasil pemeriksaan.",
+    "Dopo una verifica non si aggiunge alcuna maggiorazione fissa.",
     "| Mancata ritenuta | Imposta + interessi; maggiorazione del 75% se trattenuta ma non riversata |",
   ])("catches a rule told without its cases: %s", (line) => {
     expect(withoutItsArticle(line)).toBe(true);
