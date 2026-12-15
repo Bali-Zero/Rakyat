@@ -5,12 +5,13 @@ name: Editorial verdict
 # `<pr>:<12 hex>` items separated by one space. Every job composes the same tree with scripts/ci/compose_editorial.py;
 # a refusal prints `EDITORIAL-COMPOSE refused pr=<n> reason=<bad-head|path|conflict>`. No secrets are passed, no cache is
 # saved, nothing is published. The jobs start together: `compose` names a refusal, it does not hold the others back.
-# The last job is green only if every judge succeeded, no job row repeats, and the jobs that did not run are exactly
-# the blind ones plus Test Summary.
+# The last job is green only if every judge succeeded, no job row repeats, and nothing was skipped but the blind jobs
+# and Test Summary.
 #
 # What a verdict is: it ADDS freshness to the checks whose answer depends on the articles together with code that
 # moves on main. It does not replace the PR's own checks. Whoever merges on it must hold three conditions:
-#   1. the PR's own required checks are present and green on its head, and nothing new is red there;
+#   1. every check of the PR's head has finished, nothing new is red there, and the two that GitHub requires (Test
+#      Summary, Detect Secrets) are green;
 #   2. a run of this workflow on main, first attempt, conclusion success, names a list that ENDS with that PR at that
 #      head;
 #   3. main is that run's head_sha followed by exactly the squashes of all the other PRs of that list, each merged at
