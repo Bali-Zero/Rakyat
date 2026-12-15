@@ -105,7 +105,7 @@
       "label": "Contattaci",
       "title": "Inizia il Tuo",
       "titleAccent": "Percorso Indonesiano",
-      "subtitle": "Hai domande su visti, apertura società o tasse? Siamo qui per aiutarti. Contattaci e risponderemo entro 24 ore."
+      "subtitle": "Hai domande su visti, apertura società o tasse? Siamo qui per aiutarti. Contattaci e ti risponderemo con una valutazione onesta della tua situazione."
     },
     "info": {
       "getInTouch": "Contattaci",
@@ -145,7 +145,7 @@
       "serviceOther": "Altro",
       "message": "Messaggio",
       "messagePlaceholder": "Raccontaci le tue esigenze...",
-      "responseTime": "Risponderemo entro 24 ore"
+      "responseTime": "Ti rispondiamo con una valutazione onesta della tua situazione"
     },
     "success": {
       "title": "Messaggio Inviato!",
@@ -231,7 +231,7 @@
       "hours": "Orari",
       "hoursValue": "Lun-Ven 9-18",
       "response": "Risposta",
-      "responseValue": "Entro 24 ore",
+      "responseValue": "Una valutazione onesta della tua situazione",
       "languages": "Lingue",
       "languagesValue": "EN, ID, IT"
     },

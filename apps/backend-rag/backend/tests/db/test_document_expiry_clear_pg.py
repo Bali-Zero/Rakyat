@@ -1,9 +1,10 @@
 """PATCH document expiry_date clears to NULL on a real Postgres.
 
 Drives ``update_document`` through ``db_tx``: an explicit ``expiry_date=None``
-sets the stored 2030-01-31 to NULL, while a malformed string still answers 400
-and leaves the stored date untouched. Invented values only; the outer ``db_tx``
-transaction rolls everything back at teardown.
+sets the stored 2030-01-31 to NULL, while a malformed string is refused with
+422 (be-crm-h43, owner Q26 2026-12-15) and leaves the stored date untouched.
+Invented values only; the outer ``db_tx`` transaction rolls everything back at
+teardown.
 """
 
 from datetime import date
@@ -34,7 +35,7 @@ class _Pool:
 
 
 @pytest.mark.asyncio
-async def test_patch_null_expiry_clears_the_column_and_malformed_keeps_it(db_tx):
+async def test_patch_null_expiry_clears_the_column_and_malformed_is_422(db_tx):
     client_id = await db_tx.fetchval(
         "INSERT INTO clients (full_name) VALUES ('zz expiry clear client') RETURNING id"
     )
@@ -77,8 +78,9 @@ async def test_patch_null_expiry_clears_the_column_and_malformed_keeps_it(db_tx)
                 pool=_Pool(db_tx),
                 current_user=STAFF,
             )
-        assert exc_info.value.status_code == 400
-        assert exc_info.value.detail == "No fields to update"
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "invalid_expiry_date"
+        assert "31/12/2027" not in str(exc_info.value.detail)
 
     unchanged = await db_tx.fetchval("SELECT expiry_date FROM documents WHERE id = $1", doc_id)
     assert unchanged == date(2030, 1, 31)

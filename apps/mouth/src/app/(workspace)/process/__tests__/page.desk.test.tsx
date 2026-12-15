@@ -147,6 +147,11 @@ beforeEach(() => {
     total_services: 0,
   });
   vi.mocked(api.crm.getPracticeDesk).mockResolvedValue(SAMPLE);
+  vi.mocked(api.crm.getRenewalReview).mockResolvedValue({
+    today: "2026-12-14",
+    through: "2027-01-12",
+    rows: [],
+  });
   (analytics.initializeAnalytics as unknown) = vi.fn();
   (analytics.trackViewModeChange as unknown) = vi.fn();
 });
@@ -527,6 +532,7 @@ describe("Desk view content", () => {
         `bg-[color-mix(in_srgb,var(--state-${tone})_12%,transparent)]`,
         `border-[color:color-mix(in_srgb,var(--state-${tone})_45%,transparent)]`,
         "text-[var(--bz-text-1)]",
+        "border",
       );
       expect(chip.className).not.toContain(
         `--state-${tone === "danger" ? "warning" : "danger"}`,
@@ -774,7 +780,7 @@ describe("Renewal review", () => {
       ],
     });
     render(<PratichePage />);
-    expect(review).not.toHaveBeenCalled();
+    expect(review).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: /Renewal review/i }));
     const link = await screen.findByRole("link", { name: /Synthetic Holder/ });
     expect(link).toHaveAttribute("href", "/process/88");
@@ -922,6 +928,20 @@ describe("Finding renewal evidence", () => {
     return { user, search };
   }
 
+  it("reads once on mount and counts what is inside on the closed header", async () => {
+    const { user, search } = await openReview();
+    const header = screen.getByRole("button", { name: /Renewal review/i });
+    const breakdown = "1 date check · 3 undated ITKs · 1 case";
+    await user.type(search, "#69");
+    expect(within(header).getByText("5")).toHaveClass("rounded-full");
+    expect(within(header).getByText(breakdown)).toBeInTheDocument();
+    await user.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(within(header).getByText(breakdown)).toBeInTheDocument();
+    await user.click(header);
+    expect(api.crm.getRenewalReview).toHaveBeenCalledTimes(1);
+  });
+
   it("finds exact IDs and names in the scoped response without sending the query", async () => {
     const { user, search } = await openReview();
     await user.type(search, "  ALphA ");
@@ -987,5 +1007,127 @@ describe("Finding renewal evidence", () => {
       "",
     );
     expect(api.crm.getRenewalReview).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Renewal review header", () => {
+  const header = () => screen.getByRole("button", { name: /Renewal review/i });
+  const empty = { today: "2027-03-01", through: "2027-03-30", rows: [] };
+
+  it("stays closed and says so when nothing is due", async () => {
+    setMode("all");
+    render(<PratichePage />);
+    expect(
+      await within(header()).findByText("Nothing due in the next 30 days"),
+    ).toBeInTheDocument();
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+    expect(api.crm.getRenewalReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("names only the groups that are not empty", async () => {
+    setMode("all");
+    vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce({
+      ...empty,
+      rows: [88, 89].map((practice_id) => ({
+        practice_id,
+        holder: "Synthetic Holder",
+        service: "KITAS",
+        assignee: null,
+        next_renewal_date: "2027-03-02",
+        expiry_date: null,
+      })),
+    });
+    render(<PratichePage />);
+    expect(await within(header()).findByText("2 cases")).toBeInTheDocument();
+    expect(header()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("drops a renewal answer that arrives after the session changed", async () => {
+    setMode("all");
+    let finish: (review: typeof empty) => void = () => {};
+    vi.mocked(api.crm.getRenewalReview).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getRenewalReview).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () =>
+      finish({
+        ...empty,
+        rows: [
+          {
+            practice_id: 88,
+            holder: "Synthetic Holder",
+            service: "KITAS",
+            assignee: null,
+            next_renewal_date: "2027-03-02",
+            expiry_date: null,
+          },
+        ] as never[],
+      }),
+    );
+    expect(within(header()).queryByText("1")).toBeNull();
+    expect(within(header()).queryByText("1 case")).toBeNull();
+  });
+
+  it("drops a renewal error that arrives after the session changed", async () => {
+    setMode("all");
+    let fail: (error: Error) => void = () => {};
+    vi.mocked(api.crm.getRenewalReview).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getRenewalReview).toHaveBeenCalled());
+    localStorage.setItem("auth_token", tokenFor("other-operator"));
+    await act(async () => fail(new Error("late")));
+    await userEvent.click(header());
+    expect(screen.queryByText("Could not load renewal dates.")).toBeNull();
+  });
+
+  it.each([
+    ["an array", [{ practice_id: 88 }]],
+    ["an object without rows", { success: true, data: {} }],
+    ["null", null],
+    ["rows that are not an array", { rows: {} }],
+  ])("treats %s as a failed read, not a review", async (_, answer) => {
+    setMode("all");
+    const user = userEvent.setup();
+    vi.mocked(api.crm.getRenewalReview).mockResolvedValueOnce(answer as never);
+    render(<PratichePage />);
+    await waitFor(() => expect(api.crm.getRenewalReview).toHaveBeenCalled());
+    await act(async () => {});
+    expect(
+      within(header()).getByText("Next 30 days · Recent ITK uploads"),
+    ).toBeInTheDocument();
+    await user.click(header());
+    expect(
+      screen.getByText("Could not load renewal dates."),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Retry renewal review" }),
+    );
+    expect(
+      await within(header()).findByText("Nothing due in the next 30 days"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the generic line while loading or failed", async () => {
+    setMode("all");
+    let fail: (error: Error) => void = () => {};
+    vi.mocked(api.crm.getRenewalReview).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    render(<PratichePage />);
+    const generic = "Next 30 days · Recent ITK uploads";
+    expect(within(header()).getByText(generic)).toBeInTheDocument();
+    await act(async () => fail(new Error("unavailable")));
+    expect(within(header()).getByText(generic)).toBeInTheDocument();
+    expect(screen.queryByText("Could not load renewal dates.")).toBeNull();
   });
 });

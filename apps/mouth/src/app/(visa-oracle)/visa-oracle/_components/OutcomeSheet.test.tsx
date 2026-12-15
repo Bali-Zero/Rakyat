@@ -271,6 +271,23 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       const arrival = first.getByRole("button", {
         name: language === "en" ? /On arrival/ : /Saat kedatangan/,
       });
+      const [price, timeline] = first.getAllByRole("heading", { level: 3 });
+      expect(price).toHaveTextContent(
+        translate(language, "outcome.price_label"),
+      );
+      expect(timeline).toHaveTextContent(
+        translate(language, "outcome.timeline_title"),
+      );
+      const indicators = () =>
+        Array.from(document.querySelectorAll("article progress"), (bar) => [
+          bar.getAttribute("value"),
+          bar.getAttribute("max"),
+        ]);
+      expect(indicators()).toEqual([
+        ["0", "3"],
+        ["0", "2"],
+        ["0", "1"],
+      ]);
       const checks = () => first.getAllByRole("checkbox");
       expect(checks()).toHaveLength(4);
       expect(
@@ -285,11 +302,19 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       fireEvent.click(checks()[0]);
       fireEvent.click(checks()[1]);
       expect(online).toHaveTextContent("2 / 3");
+      expect(indicators()).toEqual([
+        ["2", "3"],
+        ["0", "1"],
+      ]);
       fireEvent.click(arrival);
       expect(checks()).toHaveLength(2);
       expect(checks()[0]).toBeChecked();
       expect(first.getByText(labels[3][language])).toBeVisible();
       expect(arrival).toHaveTextContent("1 / 2");
+      expect(indicators()).toEqual([
+        ["1", "2"],
+        ["0", "1"],
+      ]);
       fireEvent.click(checks()[0]);
       expect(arrival).toHaveTextContent("0 / 2");
       fireEvent.click(online);
@@ -298,6 +323,12 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       expect(second.getByRole("checkbox")).not.toBeChecked();
       fireEvent.click(online);
       expect(checks()).toHaveLength(4);
+      fireEvent.click(second.getByRole("checkbox"));
+      expect(indicators()).toEqual([
+        ["1", "3"],
+        ["0", "2"],
+        ["1", "1"],
+      ]);
     },
   );
 

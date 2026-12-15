@@ -16,6 +16,7 @@ vi.mock("@/lib/logger");
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getBankTransactions: vi.fn(),
+    countBankTransactions: vi.fn(),
     reopenTransaction: vi.fn(),
     setAsideTransaction: vi.fn(),
   },
@@ -942,5 +943,335 @@ describe("LinkedIgnoredSection, a list cut at the server limit", () => {
     expect(screen.getByTestId("ignored-count")).toHaveTextContent(
       /^3 ignored$/,
     );
+  });
+});
+
+describe("LinkedIgnoredSection, Load more past the server limit", () => {
+  const kind = (status: "manual" | "ignored", from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...(txn(from + i, `ROW ${from + i}`) as object),
+      reconciled_status: status,
+    }));
+  const open = (version = 0) => {
+    const props = {
+      locked: false,
+      exclusive: vi.fn(),
+      onReopened: vi.fn(),
+    };
+    const view = render(<LinkedIgnoredSection version={version} {...props} />);
+    fireEvent.click(screen.getByText("Linked and ignored"));
+    return { view, props };
+  };
+
+  it("fetches only the kind with older rows, by offset, and says N of TOTAL", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 1) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return kind("manual", 1, 1) as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing 1000 of 1002 ignored transfers.",
+    );
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent("1000 of 1002 ignored");
+    api.getBankTransactions.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7001");
+    // the linked list was whole: it is not asked again
+    expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
+    expect(api.getBankTransactions).toHaveBeenCalledWith({
+      reconciledStatus: "ignored",
+      period: undefined,
+      limit: 1000,
+      offset: 1000,
+    });
+    expect(screen.queryByTestId("linked-cut")).toBeNull();
+    expect(screen.getByTestId("ignored-count").textContent).toBe("1002 ignored");
+  });
+
+  it("an overlapping page keeps each transfer once", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 5999, 3) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-6001");
+    expect(screen.getAllByTestId("linked-row-5999")).toHaveLength(1);
+  });
+
+  it("keeps the old notice, and the button, when the count cannot be read", async () => {
+    api.countBankTransactions.mockRejectedValue(new Error("down"));
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing the newest 1000 ignored transfers. Older ones may not be listed here, and the search does not reach them.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7001");
+    expect(screen.queryByTestId("linked-cut")).toBeNull();
+  });
+
+  it("a page that answers after the list reloaded is dropped", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never,
+    );
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    const late = deferred<never>();
+    api.getBankTransactions.mockReturnValueOnce(late.promise as never);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 9000, 1)) as never,
+    );
+    api.countBankTransactions.mockResolvedValue(1 as never);
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    await screen.findByTestId("linked-row-9000");
+    late.resolve(kind("ignored", 7000, 2) as never);
+    // let the late answer land: a dropped page changes nothing, a kept one would show
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByTestId("linked-row-7000")).toBeNull();
+  });
+
+  it("Load more waits for a refresh: no click during it can lose a middle page", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 3000 : 0) as never,
+    );
+    let gate: ReturnType<typeof deferred<never>> | null = null;
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      if (opts?.offset === 1000) return kind("ignored", 7000, 1000) as never;
+      if (opts?.offset) return kind("ignored", 9000, 1000) as never;
+      return (gate ? gate.promise : kind("ignored", 5000, 1000)) as never;
+    });
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7999");
+    // a refresh starts and has not answered yet
+    gate = deferred<never>();
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    const button = screen.getByRole("button", { name: "Load more" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    await act(async () => {
+      gate!.resolve(kind("ignored", 5000, 1000) as never);
+    });
+    await waitFor(() => expect(screen.queryByTestId("linked-row-7999")).toBeNull());
+    // the click was refused: no page was asked from the old offset
+    expect(
+      api.getBankTransactions.mock.calls.some((c) => c[0]?.offset === 2000),
+    ).toBe(false);
+    // and the list goes on from page two, not from a hole
+    gate = null;
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7999");
+    expect(screen.getAllByTestId(/^linked-row-/)).toHaveLength(2000);
+  });
+
+  it("focus goes to the first row the last Load more brought, never to the body", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByTestId("linked-row-7001");
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    // newest first: the two new rows share a date, the later entry (7001) comes first
+    expect(document.activeElement).toBe(screen.getByTestId("linked-row-7001"));
+  });
+
+  it("focus skips a new row the search hides and lands on the first one it shows", async () => {
+    api.countBankTransactions.mockImplementation(
+      async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+    );
+    api.getBankTransactions.mockImplementation(async (opts) => {
+      if (opts?.reconciledStatus === "manual") return [] as never;
+      return (opts?.offset ? kind("ignored", 7000, 2) : kind("ignored", 5000, 1000)) as never;
+    });
+    open();
+    await screen.findByTestId("linked-cut");
+    // 7001 is the first new row, but the search only shows 7000 of the two
+    fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 7000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("linked-row-7000");
+    expect(screen.queryByTestId("linked-row-7001")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("linked-row-7000"));
+  });
+
+  describe("where focus goes after Load more", () => {
+    const setup = () => {
+      api.countBankTransactions.mockImplementation(
+        async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+      );
+    };
+    const first = (opts?: { reconciledStatus?: string }) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never;
+
+    it("a final page the search hides leaves focus on the search field, not the body", async () => {
+      setup();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 5" } });
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+      expect(screen.queryByTestId("linked-row-7000")).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-find")));
+    });
+
+    it("a page the search hides leaves focus on the Load more button while there is one", async () => {
+      api.countBankTransactions.mockImplementation(
+        async (opts) => (opts?.reconciledStatus === "ignored" ? 1500 : 0) as never,
+      );
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 5" } });
+      // focus is on the page body, as after a tap that moved it nowhere
+      const button = screen.getByRole("button", { name: "Load more" });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toBeEnabled());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it("a search changed while the page was on its way keeps focus in the search field", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      const { view, props } = open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      // at the click the search shows the rows the page will bring
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      find.focus();
+      fireEvent.change(find, { target: { value: "row 5" } });
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+      // clearing the search shows the new rows; focus stays where the person has it
+      fireEvent.change(find, { target: { value: "" } });
+      await screen.findByTestId("linked-row-7001");
+      expect(document.activeElement).toBe(find);
+      // a refresh that brings the rows again does not move it either
+      view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+      await waitFor(() => expect(api.getBankTransactions.mock.calls.length).toBeGreaterThan(4));
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+    });
+
+    it("a new row the search shows does not take focus from the search field", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      find.focus();
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await screen.findByTestId("linked-row-7001");
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+    });
+
+    it("the target is picked under the search as it is when the page lands", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      // at the click the search hides both new rows
+      fireEvent.change(find, { target: { value: "row 5" } });
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      fireEvent.change(find, { target: { value: "row 7000" } });
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await screen.findByTestId("linked-row-7000");
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-row-7000")));
+    });
+
+    it("focus is placed once: a later render or search change does not move it again", async () => {
+      setup();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      const { view, props } = open();
+      await screen.findByTestId("linked-cut");
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      await screen.findByTestId("linked-row-7001");
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-row-7001")));
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 7" } });
+      view.rerender(<LinkedIgnoredSection version={0} {...props} locked />);
+      await act(async () => {});
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
+  it("a page that fails after the list reloaded says nothing on the new list", async () => {
+    api.countBankTransactions.mockResolvedValue(1002 as never);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never,
+    );
+    const { view, props } = open();
+    await screen.findByTestId("linked-cut");
+    let fail!: (e: Error) => void;
+    api.getBankTransactions.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }) as never,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+    // let the reload land before the old page fails
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    // the old page fails now, on a list it was not asked for
+    await act(async () => {
+      fail(new Error("down"));
+    });
+    expect(screen.queryByText("Could not load more. Try again.")).toBeNull();
   });
 });

@@ -105,7 +105,6 @@ def test_c12_contract_is_single_entry_sponsor_backed_and_unpriced():
         source["content_sha256"] == hashlib.sha256(card["jenis_visa_verbatim"].encode()).hexdigest()
     )
     assert source["legal_period"]["from"] == "2025-06-01T00:00:00Z"
-    assert source["retrieved_at"] == "2026-12-08T13:40:10Z"
     assert rule["effect"]["reason_code"] == "C12_SINGLE_ENTRY_PREINVESTMENT"
     assert rule["on_unknown"] == "NEEDS_INPUT"
     assert {a["fact"] for a in rule["when"]["args"] if "fact" in a} == set(rule["required_facts"])

@@ -427,3 +427,66 @@ it("the freshness block keeps one entry per URL, with the most recent date", () 
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it("the freshness block honors updatedAt when an older published article is updated more recently", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "llms-updated-"));
+  try {
+    const output = join(cwd, "public");
+    mkdirSync(output, { recursive: true });
+    mkdirSync(join(cwd, "data"), { recursive: true });
+    const dir = join(cwd, "src/content/articles/business");
+    mkdirSync(dir, { recursive: true });
+
+    const fixtures = [
+      ["updated-pillar.mdx", "Updated Pillar", "2026-03-14", "'2026-12-15'"],
+      // Unquoted YAML date: gray-matter parses this as a Date instance rather than string.
+      ["unquoted-date.mdx", "Unquoted Date", "2026-03-10", "2026-12-14"],
+      ["stale-update.mdx", "Stale Update", "2026-12-13", "'2026-11-01'"],
+      ["bad-update.mdx", "Bad Update", "2026-12-12", "'not-a-date'"],
+      ["future-update.mdx", "Future Update", "2026-12-11", "'2999-01-01'"],
+    ] as const;
+
+    for (const [file, title, pub, upd] of fixtures) {
+      const updLine = upd ? `updatedAt: ${upd}\n` : "";
+      writeFileSync(
+        join(dir, file),
+        `---\ntitle: ${title}\npublishedAt: '${pub}'\n${updLine}---\nBody for ${title}\n`,
+      );
+    }
+
+    writeFileSync(
+      join(output, "llms.txt"),
+      "# Directory\n## Recently Published & Updated (Freshness Signal)\n\nold\n\n## Services\nKeep\n",
+    );
+
+    execFileSync(
+      process.execPath,
+      [require.resolve("tsx/cli"), join(app, "scripts/generate-llms-full.ts")],
+      {
+        cwd,
+        env: { ...process.env, LLMS_GENERATE_ARTICLES_ONLY: "1" },
+        stdio: "pipe",
+      },
+    );
+
+    const directory = readFileSync(join(output, "llms.txt"), "utf8");
+    expect(directory).toContain(
+      [
+        "## Recently Published & Updated (Freshness Signal)",
+        "",
+        "- [Updated Pillar](https://balizero.com/business/updated-pillar) (2026-12-15)",
+        "- [Unquoted Date](https://balizero.com/business/unquoted-date) (2026-12-14)",
+        "- [Stale Update](https://balizero.com/business/stale-update) (2026-12-13)",
+        "- [Bad Update](https://balizero.com/business/bad-update) (2026-12-12)",
+        "- [Future Update](https://balizero.com/business/future-update) (2026-12-11)",
+        "",
+      ].join("\n"),
+    );
+
+    const en = readFileSync(join(output, "llms-full.txt"), "utf8");
+    expect(en).toContain("TITLE: Updated Pillar");
+    expect(en).toContain("PUBLISHED: 2026-03-14");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

@@ -29,40 +29,12 @@ import { api } from "@/lib/api";
 import type { PortalMatter } from "@/lib/api/portal/portal.types";
 import { useVaultUpload, type UploadState } from "@/hooks/useVaultUpload";
 import { buildFileMessage } from "@/lib/portal/fileMessage";
+import DocumentTypePicker, { documentTypeLabel } from "./DocumentTypePicker";
 import {
   MAX_SIZE_BYTES,
   MAX_SIZE_MB_LABEL,
   UPLOAD_ACCEPT,
 } from "@/lib/vault/uploadLimits";
-
-const PRIMARY_TYPES = [
-  { value: "passport", label: "Passport", icon: "🛂" },
-  { value: "photo", label: "Photo", icon: "📷" },
-  { value: "bank_statement", label: "Bank Statement", icon: "🏦" },
-  { value: "flight_ticket", label: "Flight Ticket", icon: "✈️" },
-  { value: "business_license", label: "Business License", icon: "📄" },
-  { value: "other", label: "Other", icon: "📎" },
-] as const;
-
-const MORE_TYPES = [
-  { value: "cv", label: "CV / Resume" },
-  { value: "diploma", label: "Diploma / Degree" },
-  { value: "employment_letter", label: "Employment Letter" },
-  { value: "police_clearance", label: "Police Clearance" },
-  { value: "medical_certificate", label: "Medical Certificate" },
-  { value: "insurance", label: "Insurance" },
-  { value: "hotel_booking", label: "Hotel Booking" },
-  { value: "invitation_letter", label: "Invitation Letter" },
-  { value: "deed_of_establishment", label: "Deed of Establishment" },
-  { value: "nib", label: "NIB" },
-  { value: "npwp", label: "NPWP" },
-  { value: "sk_kemenkumham", label: "SK Kemenkumham" },
-];
-
-const ALL_TYPES: { value: string; label: string }[] = [
-  ...PRIMARY_TYPES,
-  ...MORE_TYPES,
-];
 
 type Step = "type" | "matter" | "note" | "sending";
 
@@ -91,7 +63,6 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("type");
   const [docType, setDocType] = useState("");
-  const [showMore, setShowMore] = useState(false);
   const [matters, setMatters] = useState<PortalMatter[]>([]);
   const [matterId, setMatterId] = useState<number | undefined>(practiceId);
   const [note, setNote] = useState("");
@@ -144,8 +115,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   function postBubble(savedName: string) {
     if (sentRef.current) return;
     sentRef.current = true;
-    const label =
-      ALL_TYPES.find((t) => t.value === docType)?.label ?? "Document";
+    const label = documentTypeLabel(docType);
     const content = buildFileMessage({ label, fileName: savedName, note });
     void Promise.resolve(onSubmitMessage(content, matterId)).finally(close);
   }
@@ -188,7 +158,6 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
     setFileError(null);
     setStep("type");
     setDocType("");
-    setShowMore(false);
     setMatterId(practiceId);
     setNote("");
   }
@@ -280,7 +249,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
           onKeyDown={onKey}
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center"
         >
-          <div className="w-full max-w-lg rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl dark:bg-neutral-900">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl dark:bg-neutral-900">
             {/* Preview, WhatsApp-style */}
             <div
               className="mb-5 flex items-center gap-3"
@@ -323,50 +292,13 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
                 <h2 className="mb-4 text-xl font-semibold">
                   What document is this?
                 </h2>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {PRIMARY_TYPES.map((t) => (
-                    <button
-                      key={t.value}
-                      type="button"
-                      aria-pressed={docType === t.value}
-                      onClick={() => {
-                        setDocType(t.value);
-                        if (t.value !== "other" && !fileError)
-                          setStep(steps[1]);
-                      }}
-                      className={cardCls(docType === t.value)}
-                    >
-                      <span className="block text-2xl">{t.icon}</span>
-                      <span className="text-sm font-medium">{t.label}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="mt-3 text-sm text-blue-600 underline"
-                  onClick={() => setShowMore((v) => !v)}
-                >
-                  {showMore ? "Hide other types" : "More document types"}
-                </button>
-                {showMore && (
-                  <select
-                    aria-label="More document types"
-                    className="mt-2 w-full rounded-lg border p-2 dark:bg-neutral-800"
-                    value={
-                      MORE_TYPES.some((m) => m.value === docType) ? docType : ""
-                    }
-                    onChange={(e) => setDocType(e.target.value)}
-                  >
-                    <option value="" disabled>
-                      Choose type…
-                    </option>
-                    {MORE_TYPES.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <DocumentTypePicker
+                  value={docType}
+                  onPick={(v) => {
+                    setDocType(v);
+                    if (v !== "other" && !fileError) setStep(steps[1]);
+                  }}
+                />
               </section>
             )}
 

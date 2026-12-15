@@ -572,6 +572,14 @@ const periodQs = (period?: AccountingPeriod) => ({
   since: period?.since,
 });
 
+const readCount = (body: unknown): number => {
+  const n = (body as { count?: unknown } | null)?.count;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) {
+    throw new Error("count body malformed");
+  }
+  return n;
+};
+
 export const accountingApi = {
   /** Weekly cashout rows (Asya's sheet), newest first. */
   async getCashout(opts?: {
@@ -579,6 +587,7 @@ export const accountingApi = {
     weekLabel?: string;
     type?: string;
     limit?: number;
+    offset?: number;
   }): Promise<CashoutRow[]> {
     return api.get<CashoutRow[]>(
       `/api/crm/accounting/cashout${qs({
@@ -586,7 +595,25 @@ export const accountingApi = {
         week_label: opts?.weekLabel,
         type: opts?.type,
         limit: opts?.limit,
+        offset: opts?.offset,
       })}`,
+    );
+  },
+
+  /** How many cashout rows the same filters reach in all pages; throws when the body is not a count. */
+  async countCashout(opts?: {
+    period?: AccountingPeriod;
+    weekLabel?: string;
+    type?: string;
+  }): Promise<number> {
+    return readCount(
+      await api.get<unknown>(
+        `/api/crm/accounting/cashout/count${qs({
+          ...periodQs(opts?.period),
+          week_label: opts?.weekLabel,
+          type: opts?.type,
+        })}`,
+      ),
     );
   },
 
@@ -595,13 +622,30 @@ export const accountingApi = {
     period?: AccountingPeriod;
     reconciledStatus?: ReconciledStatus;
     limit?: number;
+    offset?: number;
   }): Promise<BankTransaction[]> {
     return api.get<BankTransaction[]>(
       `/api/crm/accounting/bank-transactions${qs({
         ...periodQs(opts?.period),
         reconciled_status: opts?.reconciledStatus,
         limit: opts?.limit,
+        offset: opts?.offset,
       })}`,
+    );
+  },
+
+  /** How many bank transactions the same filters reach in all pages; throws when the body is not a count. */
+  async countBankTransactions(opts?: {
+    period?: AccountingPeriod;
+    reconciledStatus?: ReconciledStatus;
+  }): Promise<number> {
+    return readCount(
+      await api.get<unknown>(
+        `/api/crm/accounting/bank-transactions/count${qs({
+          ...periodQs(opts?.period),
+          reconciled_status: opts?.reconciledStatus,
+        })}`,
+      ),
     );
   },
 

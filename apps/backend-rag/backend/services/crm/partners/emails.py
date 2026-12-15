@@ -345,6 +345,9 @@ async def enqueue_commission_earned(
     )
 
 
+WELCOME_NOT_ACTIVE_ERROR = "cancelled: partner not active at flush"
+
+
 class MailNotConfiguredError(RuntimeError):
     """The notifications endpoint or key is missing: nothing can be sent."""
 
@@ -364,6 +367,11 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
     Returns counts: {'sent': N, 'retried': N, 'dlq': N}.
     Raises MailNotConfiguredError, touching no row, when the mail config is missing.
 
+    A welcome row whose partner is not 'active' at flush time is never sent: it moves
+    to failed_dlq ('cancelled: partner not active at flush') with attempts unchanged
+    and welcome_email_sent_at untouched, and counts in 'dlq'. commission_earned rows
+    are sent regardless of onboarding_status.
+
     Delivery is at-least-once: a mail is re-sent only if mark_outbox_sent itself fails
     after a successful send, and then not before the lease expires; a crashed flush
     leaves its claimed rows invisible until the lease expires.
@@ -381,6 +389,14 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
     pending = await repo.claim_pending_outbox(limit=limit)
     sent = retried = dlq = 0
     for row in pending:
+        if row["email_type"] == "welcome" and row["onboarding_status"] != "active":
+            await repo.mark_outbox_dead_letter(row["id"], WELCOME_NOT_ACTIVE_ERROR)
+            dlq += 1
+            logger.info(
+                "flush_outbox: welcome cancelled for outbox %s: partner not active",
+                uuid_fact(row["id"]),
+            )
+            continue
         try:
             await _post_email(
                 to=row["to_email"],

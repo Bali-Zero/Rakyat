@@ -7,6 +7,7 @@ three read endpoints, and query-param validation.
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -121,6 +122,49 @@ class TestBankTransactionsEndpoint:
         client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
         resp = client.get("/api/crm/accounting/bank-transactions?reconciled_status=unmatched")
         assert resp.status_code == 200
+
+
+class TestPagingRoutes:
+    def test_offset_reaches_the_service_and_defaults_to_zero(self, mock_db_pool, asya_user) -> None:
+        _pool, conn = mock_db_pool
+        conn.fetch = AsyncMock(return_value=[])
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        base = "/api/crm/accounting"
+        # bank: the offset is the parameter before the notes list; cashout: the last, only when set
+        assert client.get(f"{base}/bank-transactions?limit=5&offset=5").status_code == 200
+        assert conn.fetch.await_args.args[-2] == 5
+        assert client.get(f"{base}/bank-transactions?limit=5").status_code == 200
+        assert conn.fetch.await_args.args[-2] == 0
+        assert client.get(f"{base}/cashout?limit=5&offset=5").status_code == 200
+        assert conn.fetch.await_args.args[-1] == 5
+        assert client.get(f"{base}/cashout?limit=5").status_code == 200
+        assert "OFFSET" not in conn.fetch.await_args.args[0]
+
+    def test_a_negative_offset_is_refused(self, mock_db_pool, asya_user) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        for path in ("bank-transactions", "cashout"):
+            assert client.get(f"/api/crm/accounting/{path}?offset=-1").status_code == 422
+
+    def test_count_routes_answer_a_count_with_the_list_filters(self, mock_db_pool, asya_user) -> None:
+        _pool, conn = mock_db_pool
+        conn.fetchval = AsyncMock(return_value=312)
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.get("/api/crm/accounting/bank-transactions/count?reconciled_status=ignored&since=2026-11-01")
+        assert (resp.status_code, resp.json()) == (200, {"count": 312})
+        assert conn.fetchval.await_args.args[1:] == ("ignored", dt.date(2026, 11, 1))
+        resp = client.get("/api/crm/accounting/cashout/count?type=expense")
+        assert (resp.status_code, resp.json()) == (200, {"count": 312})
+        assert "reversed_by_id IS NULL" in conn.fetchval.await_args.args[0]
+
+    def test_count_routes_keep_the_list_checks(self, mock_db_pool, asya_user, outsider_user) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        assert client.get("/api/crm/accounting/bank-transactions/count?reconciled_status=bogus").status_code == 422
+        for path in ("bank-transactions/count", "cashout/count"):
+            both = f"/api/crm/accounting/{path}?month=2026-11-01&since=2026-11-01"
+            assert client.get(both).status_code == 422
+        out = TestClient(_build_app(mock_db_pool, outsider_user), raise_server_exceptions=False)
+        for path in ("bank-transactions/count", "cashout/count"):
+            assert out.get(f"/api/crm/accounting/{path}").status_code == 403
 
 
 class TestMatchCandidates:

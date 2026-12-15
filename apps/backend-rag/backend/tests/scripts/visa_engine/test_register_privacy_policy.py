@@ -106,13 +106,45 @@ async def test_a_superuser_session_is_refused() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("capability", "message"),
+    [
+        ("table_exists", "migration 264 is not applied"),
+        (
+            "can_insert",
+            "current role lacks the narrow retention-policy INSERT capability",
+        ),
+    ],
+)
+async def test_a_missing_table_or_insert_capability_is_refused(
+    capability: str, message: str
+) -> None:
+    conn = _Conn()
+    setattr(conn, capability, False)
+    with pytest.raises(RuntimeError) as exc_info:
+        await _register(conn)
+    assert str(exc_info.value) == message
+    assert conn.inserts == []
+
+
+@pytest.mark.asyncio
 async def test_a_first_call_inserts_and_reports_registered() -> None:
     conn = _Conn()
     row_id, result = await _register(conn)
+    policy = _policy()
     assert (row_id, result) == ("row-new", "REGISTERED")
-    assert len(conn.inserts) == 1
-    assert conn.inserts[0][0] == "zz-policy-v1"
-    assert conn.inserts[0][-1] == reg.APPROVAL_REFERENCE
+    assert conn.inserts == [
+        (
+            policy.policy_id,
+            timedelta(days=policy.decision_retention_days),
+            timedelta(hours=policy.idempotency_retention_hours),
+            timedelta(days=policy.legal_hold_review_interval_days),
+            policy.retention_anchor,
+            EFFECTIVE,
+            policy.approved_by,
+            reg.APPROVAL_REFERENCE,
+        )
+    ]
 
 
 @pytest.mark.asyncio
@@ -124,10 +156,22 @@ async def test_an_identical_second_call_is_already_registered_and_writes_nothing
 
 
 @pytest.mark.asyncio
+async def test_an_identical_second_call_after_go_live_skips_the_window_check() -> None:
+    effective_from = DB_NOW - timedelta(hours=1)
+    conn = _Conn()
+    conn.existing = _existing(_policy(), effective_from=effective_from)
+    assert await _register(conn, effective_from) == ("row-1", "ALREADY_REGISTERED")
+    assert conn.inserts == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "override",
     [
         {"retention_interval": timedelta(days=1)},
+        {"idempotency_retention_interval": timedelta(hours=1)},
+        {"legal_hold_review_interval": timedelta(days=1)},
+        {"retention_anchor": "DECISION_UPDATED"},
         {"approved_by": "zz.someone-else"},
         {"approval_reference": "elsewhere"},
         {"effective_from": EFFECTIVE + timedelta(hours=2)},
@@ -169,10 +213,23 @@ async def test_a_start_just_under_a_day_ahead_passes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_start_just_over_a_day_ahead_is_refused_before_the_insert() -> None:
+async def test_a_start_exactly_at_the_forward_bound_passes() -> None:
     conn = _Conn()
-    with pytest.raises(RuntimeError, match="more than 24 hours beyond the database clock"):
+    _, result = await _register(conn, DB_NOW + timedelta(hours=24))
+    assert result == "REGISTERED"
+    assert len(conn.inserts) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_start_just_over_a_day_ahead_is_refused_before_the_insert() -> None:
+    assert reg.EFFECTIVE_FROM_MAX_LEAD == timedelta(hours=24)
+    conn = _Conn()
+    with pytest.raises(RuntimeError) as exc_info:
         await _register(conn, DB_NOW + reg.EFFECTIVE_FROM_MAX_LEAD + timedelta(seconds=1))
+    assert str(exc_info.value) == (
+        "effective-from is more than 24 hours beyond the database clock; "
+        "an append-only registration cannot be undone"
+    )
     assert conn.inserts == []
 
 

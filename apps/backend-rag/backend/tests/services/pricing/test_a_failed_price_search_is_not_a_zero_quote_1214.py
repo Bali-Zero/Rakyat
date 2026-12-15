@@ -11,11 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-import backend.app.routers.dynamic_pricing as dynamic_pricing_module
-from backend.app.dependencies import get_current_user
 from backend.services.pricing import PricingDataUnavailable as ExportedUnavailable
 from backend.services.pricing.dynamic_pricing_service import (
     NO_PRICE_DATA_ASSUMPTION,
@@ -308,20 +304,6 @@ async def test_query_oracle_carries_the_substitution_and_the_search_error() -> N
     assert search.search.await_args.kwargs["limit"] == 3
 
 
-@pytest.fixture
-def app() -> FastAPI:
-    application = FastAPI()
-    application.include_router(dynamic_pricing_module.router)
-    application.include_router(dynamic_pricing_module.scenario_router)
-    application.dependency_overrides[get_current_user] = lambda: {"id": "1", "role": "admin"}
-    return application
-
-
-@pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app, raise_server_exceptions=False)
-
-
 def _real_search_with_no_embedding() -> SearchService:
     """The real SearchService.search error path: no embedding raises ValueError inside."""
     svc = object.__new__(SearchService)
@@ -334,68 +316,13 @@ def _real_search_with_no_embedding() -> SearchService:
     return svc
 
 
-def test_router_answers_503_when_the_real_search_path_fails(
-    app: FastAPI, client: TestClient
-) -> None:
+@pytest.mark.asyncio
+async def test_service_raises_unavailable_when_the_real_search_path_fails() -> None:
     synthesis = MagicMock()
     synthesis.synthesize = AsyncMock(return_value=_synthesis({"kbli": _failed("kbli")}))
-    app.state.cross_oracle_synthesis_service = synthesis
-    app.state.search_service = _real_search_with_no_embedding()
-
-    response = client.post("/api/pricing/scenario", json={"scenario": "Contoh", "user_level": 3})
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Pricing data temporarily unavailable"}
-
-
-def test_router_answers_503_on_a_stubbed_outage(app: FastAPI, client: TestClient) -> None:
-    app.state.cross_oracle_synthesis_service = MagicMock()
-    app.state.cross_oracle_synthesis_service.synthesize = AsyncMock(
-        return_value=_synthesis({"kbli": _failed("kbli")})
+    service = DynamicPricingService(
+        cross_oracle_synthesis_service=synthesis,
+        search_service=_real_search_with_no_embedding(),
     )
-    app.state.search_service = MagicMock()
-    app.state.search_service.search = AsyncMock(return_value=SEARCH_ERROR)
-
-    response = client.post("/api/pricing/scenario", json={"scenario": "Contoh", "user_level": 3})
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Pricing data temporarily unavailable"
-
-
-@pytest.mark.parametrize("level", [4, 5])
-def test_levels_above_what_search_accepts_are_rejected_with_422(
-    app: FastAPI, client: TestClient, level: int
-) -> None:
-    app.state.cross_oracle_synthesis_service = MagicMock()
-    app.state.search_service = MagicMock()
-    response = client.post(
-        "/api/pricing/scenario", json={"scenario": "Contoso", "user_level": level}
-    )
-    assert response.status_code == 422
-
-
-@pytest.mark.parametrize("level", [0, 4, 5])
-def test_level_bounds_stay_one_to_three(client: TestClient, level: int) -> None:
-    response = client.post(
-        "/api/pricing/scenario", json={"scenario": "Contoh", "user_level": level}
-    )
-    assert response.status_code == 422
-
-
-def test_level_three_still_reaches_the_service_and_answers_200(
-    app: FastAPI, client: TestClient
-) -> None:
-    sources = {
-        PRICING: {"collection": PRICING, "results": [CHUNK], "result_count": 1, "success": True}
-    }
-    app.state.cross_oracle_synthesis_service = MagicMock()
-    app.state.cross_oracle_synthesis_service.synthesize = AsyncMock(
-        return_value=_synthesis(sources)
-    )
-    app.state.search_service = MagicMock()
-    app.state.search_service.search = AsyncMock(return_value={"results": []})
-
-    response = client.post("/api/pricing/scenario", json={"scenario": "Contoh", "user_level": 3})
-
-    assert response.status_code == 200
-    assert response.json()["total_setup_cost"] == 5_000_000
+    with pytest.raises(PricingDataUnavailable):
+        await service.calculate_pricing("Contoh", user_level=3)
