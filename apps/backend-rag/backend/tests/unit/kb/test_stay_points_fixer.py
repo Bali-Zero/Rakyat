@@ -397,6 +397,8 @@ def test_the_normal_case_still_plans_every_change(fx, src):
     ("code", "claim"),
     [
         ("E33F", "~USD 1,500/month"),
+    ("E33F", "USD 1,500 per month"),
+    ("E33F", "renewable up to 5 years"),
         ("E33F", "up to 5 years total"),
         ("E33G", "cannot lead to permanent residence"),
         ("E29", "cannot lead to permanent residence"),
@@ -491,6 +493,8 @@ OLD_CLAUSES = (
     ("E33F", "Licensed Indonesian sponsor agency REQUIRED"),
     ("E33F", "Monthly income/pension proof"),
     ("E33F", "~USD 1,500/month"),
+    ("E33F", "USD 1,500 per month"),
+    ("E33F", "renewable up to 5 years"),
     ("E33F", "NO work allowed"),
     ("E29", "NOT eligible for KITAP conversion"),
     ("E29", "Pasal 173 does not include research"),
@@ -510,6 +514,8 @@ OLD_CLAUSES = (
     ("E35", "this category cannot lead to permanent residence"),
     ("E35", "0 (not renewable beyond 1 year)"),
     ("E35", "Age 18-30"),
+    ("E35", "ages 18 to 30"),
+    ("E35", "Visa validity (entry window): max 1 year"),
     ("E35", "bilateral Working Holiday agreement"),
     ("E35", "(e.g., Australia E35A)"),
 )
@@ -834,3 +840,71 @@ def test_a_point_without_a_stay_block_gets_one_inserted_once_and_keeps_the_rest(
     found["E33F"]["payload"]["text"] = new
     found["E33F"]["payload"]["metadata"] = change.payload["metadata"]
     assert all(c.label != "E33F" for c in fx.plan_changes(src, found))
+
+
+# ---- finding 4 of the #2524 receipt: the tool names every clause it dropped, and refuses no true sentence ----
+
+
+def test_no_current_card_triggers_an_old_claim_refusal(fx, src):
+    for code, rule in src.RULES.items():
+        text = src.replace_stay_block(_old_point(code, 1)["payload"]["text"], rule)
+        assert fx.surviving_claims(code, text) == [], code
+        assert fx.surviving_claims(code, rule.notes or "") == [], code
+
+
+def _current_point(src, code, n):
+    old = _old_point(code, n)
+    rule = src.RULES[code]
+    old["payload"]["text"] = src.replace_stay_block(old["payload"]["text"], rule)
+    old["payload"]["metadata"] = src.build_metadata(old["payload"]["metadata"], rule)
+    return old
+
+
+SIX = ("E33F", "E33G", "E29", "E30A", "E30B", "E35")
+
+
+def _store_with(src, changed):
+    fake = FakeQdrant()
+    fake.points = [
+        _old_point(c, i + 1) if c in changed else _current_point(src, c, i + 1)
+        for i, c in enumerate(CODES)
+    ] + [_concept_point(_old_concept(_SRC))]
+    return fake
+
+
+def _write(found, changes):
+    for c in changes:
+        target = found[c.label] if c.label in found else found[CONCEPT_CODE]
+        target["payload"] = {**target["payload"], **c.payload}
+
+
+def test_the_six_cards_and_the_concept_are_exactly_seven_changes_then_none(fx, src):
+    found = _found(_store_with(src, SIX))
+    changes = fx.plan_changes(src, found)
+    assert sorted(c.label for c in changes) == sorted([*SIX, "concept"]) and len(changes) == 7
+    _write(found, changes)
+    assert fx.plan_changes(src, found) == []
+
+
+def test_a_point_written_by_the_2524_version_is_upgraded_in_the_four_stamps_and_the_two_wordings(fx, src):
+    fake = _store_with(src, ())
+    fake.points[-1] = _concept_point(_new_concept(src))
+    found = _found(fake)
+    assert fx.plan_changes(src, found) == []
+    for code in ("E29", "E30A", "E30B", "E35"):
+        payload = found[code]["payload"]
+        payload["metadata"]["stay_rules_validated"] = "NB-2 2026-04-17"
+        if code in ("E30A", "E30B"):
+            new = src.RULES[code].initial_stay_text
+            word = new.replace(
+                f" (official page {code})", f", as chosen at application (official sheet {code})"
+            )
+            assert new in payload["text"] and word != new
+            payload["text"] = payload["text"].replace(new, word)
+    changes = fx.plan_changes(src, found)
+    assert sorted(c.label for c in changes) == ["E29", "E30A", "E30B", "E35"]
+    _write(found, changes)
+    assert fx.plan_changes(src, found) == []
+    for code in ("E30A", "E30B"):
+        assert "as chosen" not in found[code]["payload"]["text"]
+        assert "official sheet" not in found[code]["payload"]["text"]

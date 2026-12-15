@@ -454,7 +454,7 @@ def test_e30_cards_put_the_stay_length_in_the_stay_and_the_ninety_days_in_the_en
     assert f"- **Initial stay**: {text} from arrival" in block
     assert (
         rule.initial_stay_text
-        == f"{text} from arrival, as chosen at application (official sheet {code})"
+        == f"{text} from arrival (official page {code})"
     )
     # sheet extendable[0]/[1]: "dapat diperpanjang", online extension; no number of extensions on the sheet
     assert "dapat diperpanjang" in sheet["extendable"][0]
@@ -624,3 +624,44 @@ def test_e33g_metadata_says_not_kitap_eligible_whatever_the_point_held():
             ENRICH.build_metadata({"kitap_eligible": stale}, ENRICH.RULES["E33G"])["kitap_eligible"]
             is False
         )
+
+
+@pytest.mark.parametrize(
+    ("code", "stamp"),
+    (
+        ("E29", "official E29 page, read 2026-12-15"),
+        ("E35", "official E35 page, read 2026-12-15"),
+        ("E30A", "official E30A page (law sheet E30A.json, read 2026-10-17)"),
+        ("E30B", "official E30B page (law sheet E30B.json, read 2026-10-17)"),
+    ),
+)
+def test_the_stamp_of_the_four_rows_names_the_page_and_the_date_it_was_read(code, stamp):
+    # E30A.json / E30B.json: source_url imigrasi.go.id/wna/daftar-visa-indonesia/<code>, retrieved_at 2026-10-17;
+    # E29 / E35: the receipts of research/visa/2026-12-15-e29-e35-pages (fetched_at 2026-12-15).
+    if code.startswith("E30"):
+        sheet = _sheet(f"E30/{code}.json")
+        assert sheet["source_url"].endswith(f"/daftar-visa-indonesia/{code}")
+        assert sheet["retrieved_at"].startswith("2026-10-17")
+    assert ENRICH.RULES[code].validated_by == stamp
+    assert ENRICH.build_metadata({}, ENRICH.RULES[code])["stay_rules_validated"] == stamp
+
+
+@pytest.mark.parametrize(
+    ("code", "tiers", "years"),
+    (("E30A", [365, 730], "1 atau 2 tahun"), ("E30B", [365, 730, 1460], "1 tahun 2 tahun, atau 4 tahun")),
+)
+def test_the_e30_cards_keep_no_single_stay_or_extension_length_because_the_sheet_gives_a_choice(
+    code, tiers, years
+):
+    # the sheet stay_days[0] gives a choice of years and extendable[] gives no length of an extension
+    sheet = _sheet(f"E30/{code}.json")
+    assert years in sheet["stay_days"][0]
+    assert not any(ch.isdigit() for line in sheet["extendable"] for ch in line)
+    rule = ENRICH.RULES[code]
+    assert rule.initial_days is None and rule.extension_days is None and rule.max_total_days is None
+    assert rule.tier_days == tiers
+    meta = ENRICH.build_metadata({"stay_initial_days": 365, "stay_extension_days": 365}, rule)
+    assert "stay_initial_days" not in meta and "stay_extension_days" not in meta
+    assert meta["stay_tier_days"] == tiers
+    assert "as chosen" not in rule.initial_stay_text and "sheet" not in rule.initial_stay_text
+    assert rule.initial_stay_text.endswith(f"(official page {code})")
