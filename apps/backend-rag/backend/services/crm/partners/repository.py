@@ -122,7 +122,8 @@ _PARTNER_UPDATABLE_COLS = {
     "terms_version",
 }
 # NB: onboarding_status, assigned_to, welcome_email_sent_at are ONLY settable
-# via their dedicated methods (activate_partner, reassign_partner, mark_welcome_sent).
+# via their dedicated methods (activate_partner, reactivate_partner,
+# reassign_partner, mark_welcome_sent).
 
 
 class PartnersRepository:
@@ -247,12 +248,32 @@ class PartnersRepository:
         sql = f"UPDATE partners SET {', '.join(sets)} WHERE id = $1"
         await self.conn.execute(sql, partner_id, *fields.values())
 
-    async def activate_partner(self, partner_id: UUID) -> None:
-        await self.conn.execute(
+    async def activate_partner(self, partner_id: UUID) -> bool:
+        # Returns True when the guarded UPDATE changed a row, False when the
+        # partner was not 'pending_approval' (be-crm-q14b): the caller decides
+        # the answer from the write, not from a separate read.
+        result = await self.conn.execute(
             "UPDATE partners SET onboarding_status = 'active', updated_at = now() "
             "WHERE id = $1 AND onboarding_status = 'pending_approval'",
             partner_id,
         )
+        # asyncpg returns "UPDATE <n>"
+        return int(result.split()[-1]) > 0
+
+    async def reactivate_partner(self, partner_id: UUID) -> bool:
+        """Q31 (2026-12-15): flip 'inactive' back to 'active', admin-only caller.
+
+        Mirrors deactivate_partner's columns: it clears deactivated_at, the
+        stamp deactivate writes. Returns True when the guarded UPDATE changed
+        a row ('inactive' → 'active'), False otherwise.
+        """
+        result = await self.conn.execute(
+            "UPDATE partners SET onboarding_status = 'active', deactivated_at = NULL, "
+            "updated_at = now() WHERE id = $1 AND onboarding_status = 'inactive'",
+            partner_id,
+        )
+        # asyncpg returns "UPDATE <n>"
+        return int(result.split()[-1]) > 0
 
     async def deactivate_partner(self, partner_id: UUID) -> None:
         await self.conn.execute(
@@ -612,22 +633,30 @@ class PartnersRepository:
         statement that selects them (FOR UPDATE SKIP LOCKED), so a concurrent
         flush cannot take a row this one is sending. A row that is neither
         marked sent nor retried (crash, bookkeeping failure) becomes due again
-        when the lease expires.
+        when the lease expires. Each claimed row carries its partner's current
+        ``onboarding_status``, read in the same statement.
         """
         rows = await self.conn.fetch(
             """
-            UPDATE partner_email_outbox
-            SET next_retry_at = now() + make_interval(mins => $2)
-            WHERE id IN (
-                SELECT id FROM partner_email_outbox
-                WHERE status = 'pending' AND next_retry_at <= now()
-                ORDER BY next_retry_at ASC
-                LIMIT $1
-                FOR UPDATE SKIP LOCKED
+            WITH claimed AS (
+                UPDATE partner_email_outbox
+                SET next_retry_at = now() + make_interval(mins => $2)
+                WHERE id IN (
+                    SELECT id FROM partner_email_outbox
+                    WHERE status = 'pending' AND next_retry_at <= now()
+                    ORDER BY next_retry_at ASC
+                    LIMIT $1
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, email_type, partner_id, commission_id,
+                          to_email, cc_emails, subject, body_markdown,
+                          attempts, next_retry_at
             )
-            RETURNING id, email_type, partner_id, commission_id,
-                      to_email, cc_emails, subject, body_markdown,
-                      attempts, next_retry_at
+            SELECT c.id, c.email_type, c.partner_id, c.commission_id,
+                   c.to_email, c.cc_emails, c.subject, c.body_markdown,
+                   c.attempts, c.next_retry_at, p.onboarding_status
+            FROM claimed c
+            JOIN partners p ON p.id = c.partner_id
             """,
             limit,
             lease_minutes,
@@ -641,6 +670,16 @@ class PartnersRepository:
             "SET status='sent', sent_at=now(), last_error=NULL "
             "WHERE id = $1 AND status = 'pending'",
             outbox_id,
+        )
+
+    async def mark_outbox_dead_letter(self, outbox_id: UUID, reason: str) -> None:
+        """Move a pending outbox row to failed_dlq without changing attempts or sent_at."""
+        await self.conn.execute(
+            "UPDATE partner_email_outbox "
+            "SET status='failed_dlq', last_error=$2, sent_at=NULL "
+            "WHERE id = $1 AND status = 'pending'",
+            outbox_id,
+            reason,
         )
 
     async def requeue_failed_outbox(self, outbox_id: UUID) -> bool:

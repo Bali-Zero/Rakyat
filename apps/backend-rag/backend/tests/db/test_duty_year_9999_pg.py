@@ -76,7 +76,7 @@ async def test_the_claim_door_refuses_a_period_of_year_9999_and_later(db_tx) -> 
         assert refused.code == "period_unit_mismatch"
         assert key in refused.message
     # the last writable year and the ordinary keys still open
-    read = await claim_period(db_tx, annual, "annual_company_tax", "FY9998", ME)
-    assert [c["period_key"] for c in read["claims"] if c["live"]] == ["FY9998"]
+    read = await claim_period(db_tx, annual, "annual_company_tax", "FY9997", ME)
+    assert [c["period_key"] for c in read["claims"] if c["live"]] == ["FY9997"]
     read = await claim_period(db_tx, annual, "annual_company_tax", "FY2026", ME)
-    assert [c["period_key"] for c in read["claims"] if c["live"]] == ["FY9998", "FY2026"]
+    assert [c["period_key"] for c in read["claims"] if c["live"]] == ["FY9997", "FY2026"]

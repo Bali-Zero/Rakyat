@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 _TOKEN_ALPHABET = string.ascii_letters + string.digits
 
+PENDING_KEY = "pending_fire_at"
+# The last confirmation e-mail sent to (address, app). Only a FAILED send removes
+# it, and only the claim that set it; confirm, unsubscribe and dedup never touch it.
+CONFIRMATION_SENT_KEY = "confirmation_sent_at"
+
 
 def new_unsubscribe_token(length: int = 28) -> str:
     return "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(length))
@@ -54,6 +59,7 @@ class EmailSubscriptionRepository:
         trigger_type: str,
         payload: dict[str, Any],
         next_fire_at: datetime | None,
+        pending_fire_at: datetime | None = None,
     ) -> EmailSubscription:
         """Insert a subscription once per (email, app, context_hash, trigger_type).
 
@@ -67,8 +73,17 @@ class EmailSubscriptionRepository:
            recent one is returned unchanged and nothing is inserted (the
            one-click opt-out holds across new result hashes);
         3. otherwise the row is inserted and returned.
+
+        ``pending_fire_at`` holds a row back until the address confirms it
+        (double opt-in): the row is stored with ``next_fire_at`` NULL, which
+        ``fetch_due`` never returns, and the intended time rides in the
+        payload until ``confirm_pending`` moves it into ``next_fire_at``. The
+        dedup hash is taken before that marker is added.
         """
         ch = context_hash(payload)
+        if pending_fire_at is not None:
+            next_fire_at = None
+            payload = {**payload, PENDING_KEY: pending_fire_at.isoformat()}
         token = new_unsubscribe_token()
         norm_email = email.lower().strip()
         cols = """id, email, app, context_hash, trigger_type,
@@ -126,6 +141,126 @@ class EmailSubscriptionRepository:
                     )
 
         return self._row_to_sub(row)
+
+    async def get_by_id(self, subscription_id: int) -> EmailSubscription | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, email, app, context_hash, trigger_type,
+                       next_fire_at, fired_count, unsubscribed,
+                       unsubscribe_token, payload,
+                       created_at, updated_at
+                  FROM email_subscriptions
+                 WHERE id = $1
+                """,
+                subscription_id,
+            )
+        return self._row_to_sub(row) if row else None
+
+    async def claim_confirmation(
+        self, subscription_id: int, *, now: datetime, not_before: datetime
+    ) -> bool:
+        """Atomically take the right to send ONE confirmation e-mail per address.
+
+        The limit is per address and app, across every held row and every
+        result hash: True only when this row is still held and no row of the
+        same address+app carries a claim newer than ``not_before``. Callers
+        for one address serialize behind an advisory lock.
+        """
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                who = await conn.fetchrow(
+                    "SELECT email, app FROM email_subscriptions WHERE id = $1",
+                    subscription_id,
+                )
+                if who is None:
+                    return False
+                await conn.fetchrow(
+                    "SELECT pg_advisory_xact_lock(hashtext($1 || '|' || $2))",
+                    who["email"],
+                    who["app"],
+                )
+                row = await conn.fetchrow(
+                    """
+                    UPDATE email_subscriptions t
+                       SET payload = t.payload || jsonb_build_object($2::text, $3::text)
+                     WHERE t.id = $1
+                       AND t.unsubscribed = FALSE
+                       AND t.payload ? $4
+                       AND NOT EXISTS (
+                           SELECT 1 FROM email_subscriptions o
+                            WHERE o.email = t.email AND o.app = t.app
+                              AND o.payload ? $2
+                              AND (o.payload->>$2)::timestamptz >= $5)
+                    RETURNING t.id
+                    """,
+                    subscription_id,
+                    CONFIRMATION_SENT_KEY,
+                    now.isoformat(),
+                    PENDING_KEY,
+                    not_before,
+                )
+        return row is not None
+
+    async def release_confirmation(self, subscription_id: int, *, stamp: datetime) -> None:
+        """Give the claim back after a failed send so a retry may send again.
+
+        Removes the stamp only when it is the one this claim set.
+        """
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE email_subscriptions
+                   SET payload = payload - $2::text
+                 WHERE id = $1 AND payload->>$2 = $3
+                """,
+                subscription_id,
+                CONFIRMATION_SENT_KEY,
+                stamp.isoformat(),
+            )
+
+    async def confirm_address(self, *, address_digest: str, app: str) -> int | None:
+        """Release every held, still-future row of the address (by digest) and app.
+
+        Whatever the row's hash or subscription. A row whose time has already
+        passed stays held (it would fire a stale reminder at once). The sent
+        stamp is kept: it is the e-mail limit's own fact. Returns the number of
+        rows released, or None when the address has no row for the app or has
+        opted out (nothing is released).
+        """
+        digest_sql = "left(encode(sha256(convert_to({c}, 'UTF8')), 'hex'), 32)"
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                state = await conn.fetchrow(
+                    f"""
+                    SELECT COUNT(*) AS n, COALESCE(BOOL_OR(unsubscribed), FALSE) AS opted_out
+                      FROM email_subscriptions
+                     WHERE app = $2 AND {digest_sql.format(c="email")} = $1
+                    """,
+                    address_digest,
+                    app,
+                )
+                if state is None or state["n"] == 0 or state["opted_out"]:
+                    return None
+                result = await conn.execute(
+                    f"""
+                    UPDATE email_subscriptions
+                       SET next_fire_at = (payload->>$3)::timestamptz,
+                           payload = payload - $3::text
+                     WHERE app = $2 AND {digest_sql.format(c="email")} = $1
+                       AND unsubscribed = FALSE
+                       AND next_fire_at IS NULL
+                       AND payload ? $3
+                       AND (payload->>$3)::timestamptz > NOW()
+                    """,
+                    address_digest,
+                    app,
+                    PENDING_KEY,
+                )
+        try:
+            return int(result.split()[-1])
+        except (ValueError, IndexError):
+            return 0
 
     async def fetch_due(self, limit: int = 100) -> list[EmailSubscription]:
         async with self._pool.acquire() as conn:

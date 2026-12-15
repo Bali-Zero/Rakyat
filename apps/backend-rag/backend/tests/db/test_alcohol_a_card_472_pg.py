@@ -110,6 +110,14 @@ CARD_ROWS = (
     ),
 )
 KEYS = [row[0] for row in CARD_ROWS]
+# A value other than the NIB row's own, per column the rollback guard compares.
+EDITED_COLUMNS = {
+    "edited_label": ("label", "Zz edited label"),
+    "edited_condition": ("condition_text", "only sometimes"),
+    "edited_provider": ("provider", "us"),
+    "edited_reuse": ("reuse", "fresh"),
+    "edited_source": ("source", "official"),
+}
 SCRATCH_DDL = (
     f"""
 CREATE TABLE {SCHEMA}.practice_types (
@@ -679,11 +687,29 @@ async def test_a_card_that_exists_is_left_as_it_is(db_tx, monkeypatch, card_acti
 @pytest.mark.parametrize("document_type", KEYS)
 @pytest.mark.parametrize(
     ("column", "value"),
-    [("client_text", "Zz drifted words."), ("active", False), ("condition_text", "only sometimes")],
+    [
+        ("client_text", "Zz drifted words."),
+        ("active", False),
+        ("condition_text", "only sometimes"),
+        ("label", "Zz drifted label"),
+        ("provider", "us"),
+        ("reuse", "other"),
+        ("source", "other"),
+    ],
 )
 async def test_a_drifted_class_bc_row_writes_no_card_and_does_not_fail(
     db_tx, monkeypatch, document_type, column, value
 ) -> None:
+    if value == "other":  # reuse and source take two values each: the one the row does not hold
+        held = next(row for row in CARD_ROWS if row[0] == document_type)[
+            4 if column == "reuse" else 5
+        ]
+        value = {
+            "fresh": "client_file",
+            "client_file": "fresh",
+            "official": "house",
+            "house": "official",
+        }[held]
     await _arm(db_tx, monkeypatch)
     await _edit_bc(db_tx, document_type, column, value)
     await db_tx.execute(_half(M472, 0))
@@ -748,6 +774,11 @@ async def test_rollback_restores_the_state_before_and_a_second_one_changes_nothi
         "same_words_other_author",
         "row_switched_off",
         "rows_reordered",
+        "edited_label",
+        "edited_condition",
+        "edited_provider",
+        "edited_reuse",
+        "edited_source",
     ],
 )
 async def test_rollback_keeps_a_card_somebody_changed(db_tx, monkeypatch, guard) -> None:
@@ -771,6 +802,15 @@ async def test_rollback_keeps_a_card_somebody_changed(db_tx, monkeypatch, guard)
         await db_tx.execute(
             f"UPDATE {SCHEMA}.service_cards SET updated_by = 'someone' WHERE practice_type_id = $1",
             a_id,
+        )
+    elif guard in EDITED_COLUMNS:
+        column, value = EDITED_COLUMNS[guard]
+        await db_tx.execute(
+            f"UPDATE {SCHEMA}.service_card_documents SET {column} = $3 "
+            f"WHERE practice_type_id = $1 AND document_type = $2",
+            a_id,
+            NIB,
+            value,
         )
     elif guard == "same_words_other_author":
         await db_tx.execute(

@@ -228,6 +228,39 @@ describe("custom type suggestion on the New Process form", () => {
     ).toBeInTheDocument();
   });
 
+  it("the single button sets category and service, sends no create, and a name typed before sends no title", async () => {
+    const user = userEvent.setup();
+    mockGetCatalog.mockResolvedValue({
+      categories: [
+        {
+          code: "kitas",
+          label: "KITAS",
+          services: [svc("zz_one", "ZZ Only One", ["zz only one"], 900000)],
+        },
+        {
+          code: "other",
+          label: "Other",
+          services: [svc("other_custom", "Custom", [])],
+        },
+      ],
+    });
+    await open(user, "other_custom");
+    await user.type(
+      screen.getByLabelText("Service name"),
+      "Example bespoke service",
+    );
+    await user.type(note(), "please do zz only one");
+    await user.click(screen.getByRole("button", { name: "Use that type" }));
+    const selects = screen.getAllByRole("combobox") as HTMLSelectElement[];
+    expect(selects[0].value).toBe("kitas");
+    expect(selects[1].value).toBe("zz_one");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockCreatePractice).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Create Process" }));
+    await waitFor(() => expect(mockCreatePractice).toHaveBeenCalledTimes(1));
+    expect(mockCreatePractice.mock.calls[0][0]).not.toHaveProperty("title");
+  });
+
   it("says so, and offers no button, when more than four services match", async () => {
     const user = userEvent.setup();
     mockGetCatalog.mockResolvedValue(

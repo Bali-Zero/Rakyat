@@ -37,6 +37,12 @@
   margin-bottom: 8px;
 }
 
+/* The header is a flex row: its text cell must shrink for a name without
+   spaces to wrap instead of scrolling the card sideways. */
+.head > div {
+  min-width: 0;
+}
+
 .title {
   margin: 0;
   color: var(--bz-text-1);
@@ -49,6 +55,7 @@
   margin: 4px 0 0;
   color: var(--bz-text-2);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .pill {
@@ -390,6 +397,7 @@
   margin: 0;
   color: var(--bz-text-2);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 /* The card's own width decides, not the viewport's: the main column is

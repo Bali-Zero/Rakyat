@@ -354,6 +354,63 @@ async def _send_quarantine_alarm(client: "httpx.AsyncClient", text: str) -> bool
     return True
 
 
+async def _send_freshness_alarm(client: "httpx.AsyncClient", text: str) -> bool:  # noqa: F821
+    """Best-effort internal operational page for a truth stamp near its freshness cliff. NEVER raises.
+
+    Telegram was retired by owner order (2026-11-07), so this sender checks
+    `telegram_is_retired()` first and routes the zero-PII operational summary
+    through the sanctioned internal email channel (`BrevoEmailSender` to
+    `ADMIN_NOTIFICATION_EMAIL` / `settings.admin_notification_email`), never
+    calling Telegram or reading `TELEGRAM_BOT_TOKEN`.
+
+    Returns ``True`` ONLY when delivery actually succeeded; caller MUST gate
+    `confirm_sent` on the return value. `test_the_freshness_page_carries_no_pii`
+    pins that `text` carries only source names, stamps, ages and days left
+    (zero PII).
+    """
+
+    import html
+
+    from backend.app.core.config import settings
+    from backend.core.telegram_retirement import telegram_is_retired
+    from backend.services.garuda_orders.outbox_handlers import (
+        BrevoEmailSender,
+        EmailSendFailed,
+    )
+
+    if not telegram_is_retired():
+        logger.error(
+            "GARUDA freshness alarm skipped: telegram_is_retired() "
+            "returned False; refusing Telegram fallback."
+        )
+        return False
+
+    recipient = _admin_alarm_recipient(settings)
+    api_key = os.getenv("NUZANTARA_API_KEY", "").strip()
+    if not recipient or not api_key:
+        logger.error(
+            "GARUDA freshness alarm has something to report and NO WAY "
+            "TO SEND IT: ADMIN_NOTIFICATION_EMAIL or NUZANTARA_API_KEY is unset. "
+            "The log line above is the only record."
+        )
+        return False
+
+    sender = BrevoEmailSender(client, api_key=api_key)
+    try:
+        await sender.send(
+            to=recipient,
+            subject="[GARUDA] Rules/price freshness alarm",
+            html_body=f"<pre>{html.escape(text)}</pre>",
+        )
+    except EmailSendFailed as exc:
+        logger.error("GARUDA freshness alarm could not be delivered: %s", exc)
+        return False
+    except Exception as exc:
+        logger.error("GARUDA freshness alarm unexpected delivery error: %s", exc)
+        return False
+    return True
+
+
 async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
     """Drain `garuda_order_outbox` by calling `drain_once` in a loop.
 
@@ -398,6 +455,8 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
 
     import httpx
 
+    from backend.services.garuda_flow.freshness_report import collect_real_reports
+    from backend.services.garuda_orders import freshness_alarm as freshness_alarm_mod
     from backend.services.garuda_orders.outbox_alarm import OutboxAlarm
     from backend.services.garuda_orders.outbox_consumer import count_undrained, drain_once
     from backend.services.garuda_orders.outbox_handlers import (
@@ -488,6 +547,11 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
         # this line nothing told anyone. Armed on the SAME tick as its two
         # siblings, deliberately: one cadence, one place to look.
         quarantine_alarm = QuarantineAlarm()
+        # FOURTH, same tick: the truth stamps' cliff (`freshness.MAX_AGE_DAYS`).
+        # When one goes STALE the funnel fails closed and declines every
+        # request, silently; this pages `PRE_CLIFF_DAYS` days ahead.
+        freshness_alarm = freshness_alarm_mod.FreshnessAlarm()
+        next_freshness_info = 0.0
         next_alarm_check = 0.0
         seen_unroutable: frozenset[str] = frozenset()
         while True:
@@ -573,6 +637,34 @@ async def _run_garuda_outbox_scheduler(app: FastAPI) -> None:
                     except Exception:
                         logger.exception(
                             "GARUDA payment quarantine check failed; the DRAIN is unaffected"
+                        )
+
+                    # Truth-stamp freshness, its own try/except for the same
+                    # reason as the blocks above. `collect_real_reports` is
+                    # pure: stamps and the in-memory price catalogue, no DB and
+                    # no network, so a failure here cannot touch the drain.
+                    try:
+                        reports = collect_real_reports()
+                        if now >= next_freshness_info:
+                            next_freshness_info = (
+                                now + freshness_alarm_mod.FRESHNESS_REALERT_SECONDS
+                            )
+                            logger.info(
+                                "GARUDA truth freshness: %s", freshness_alarm_mod.summary(reports)
+                            )
+                        page = freshness_alarm.decide(reports, now=now)
+                        if page is not None:
+                            logger.error("GARUDA freshness alarm: %s", page.replace(chr(10), " | "))
+                            delivered = await asyncio.wait_for(
+                                _send_freshness_alarm(client, page),
+                                timeout=_ALARM_SEND_TIMEOUT_SECONDS,
+                            )
+                            # An undelivered page must page again next tick.
+                            if delivered:
+                                freshness_alarm.confirm_sent(time.monotonic())
+                    except Exception:
+                        logger.exception(
+                            "GARUDA freshness alarm check failed; the DRAIN is unaffected"
                         )
 
                     # SECOND JOB THAT HAD NO CALLER, same tick. On origin/main
@@ -932,6 +1024,33 @@ def _spawn_lead_intents_purge_task(app: FastAPI) -> asyncio.Task | None:
     return asyncio.create_task(_run_lead_intents_purge_scheduler(app))
 
 
+async def _replay_invoice_failures_on_startup(app: FastAPI) -> None:
+    """One replay of the buffered invoice-run failures; best effort, logged by type only."""
+    try:
+        from backend.services.invoicing.invoice_service import InvoiceAutomationService
+
+        await InvoiceAutomationService.replay_pending_failures(app.state.db_pool)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error(
+            "invoice_run_failure_startup_replay_failed",
+            extra={
+                "context": {
+                    "event": "invoice_run_failure_startup_replay_failed",
+                    "exception_type": type(exc).__name__,
+                }
+            },
+        )
+
+
+def _spawn_invoice_failure_replay_task(app: FastAPI) -> asyncio.Task | None:
+    """Replay in a task, so it never delays startup; None without a ready pool."""
+    if getattr(app.state, "db_pool", None) is None:
+        return None
+    return asyncio.create_task(_replay_invoice_failures_on_startup(app))
+
+
 @asynccontextmanager
 async def lifespan_light(app: FastAPI):
     """
@@ -967,7 +1086,10 @@ async def lifespan_light(app: FastAPI):
             app.state._lead_intents_purge_task = None
             app.state._first_proof_sweep_task = None
             app.state._proof_reminders_task = None
+            app.state._invoice_failure_replay_task = None
         else:
+            # Buffered invoice-run failures become visible even if no later run fails.
+            app.state._invoice_failure_replay_task = _spawn_invoice_failure_replay_task(app)
             try:
                 from backend.app.modules.notifications.scheduler import init_scheduler
 

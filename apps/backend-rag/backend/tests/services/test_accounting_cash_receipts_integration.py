@@ -13,6 +13,7 @@ from backend.services.accounting.reconcile_service import (
     ReconcileError,
     confirm_payment,
     link_recorded,
+    undo_confirmation,
 )
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
 from backend.tests.services.test_accounting_reconcile_integration import (
@@ -122,4 +123,39 @@ async def test_receipt_search_replay_partial_balance_and_bank_ceiling():
         assert await _fetch_invoice_pool(conn, recorded=True) == []
     finally:
         await second.close()
+        await _drop_db(conn, database, user)
+
+
+@pytest.mark.asyncio
+async def test_replay_after_undo_is_refused_and_a_new_request_id_records():
+    conn, database, user = await _fresh_db()
+    try:
+        practices, invoices, _bank = await _world(conn)
+        pid, iid = practices[0], invoices[0]
+        payment = {
+            "company_key": DEFAULT_ENTITY_KEY,
+            "invoice_id": iid,
+            "amount_idr": 1_000_000,
+            "movement_date": date(2026, 10, 4),
+            "reference": "Cash slip",
+            "request_id": uuid4(),
+            "confirmed_by": "accountant@example.test",
+        }
+        first = await record_cash(conn, **payment)
+        # Innocence: a plain replay with no undo still returns the stored receipt.
+        assert await record_cash(conn, **payment) == first
+        log_id = await conn.fetchval(
+            "SELECT id FROM reconciliation_log WHERE cashout_id=$1", first["cashout_id"]
+        )
+        await undo_confirmation(conn, log_id=log_id, undone_by="undoer@example.test")
+        paid = await conn.fetchval("SELECT paid_amount FROM practices WHERE id=$1", pid)
+        rows = await conn.fetchval("SELECT count(*) FROM weekly_cashout")
+        with pytest.raises(ReconcileError, match="This receipt was undone"):
+            await record_cash(conn, **payment)
+        assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id=$1", pid) == paid
+        assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == rows
+        again = await record_cash(conn, **(payment | {"request_id": uuid4()}))
+        assert again["cashout_id"] != first["cashout_id"]
+        assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == rows + 1
+    finally:
         await _drop_db(conn, database, user)

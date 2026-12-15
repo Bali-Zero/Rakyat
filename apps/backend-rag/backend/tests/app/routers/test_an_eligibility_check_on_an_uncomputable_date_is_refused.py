@@ -110,7 +110,9 @@ def _post(api: TestClient, body: dict[str, Any]) -> Any:
 # ---------------------------------------------------------------- dates the engine cannot use
 
 
-@pytest.mark.parametrize("days_before_the_last_day", [0, 1, STAY_DAYS - 1])
+# Day 1 = arrival day (owner decision 2026-12-15): the estimated expiry is entry + STAY_DAYS - 1,
+# so the last arrival that overflows is date.max - (STAY_DAYS - 2).
+@pytest.mark.parametrize("days_before_the_last_day", [0, 1, STAY_DAYS - 2])
 def test_an_arrival_whose_stay_would_end_after_the_last_day_of_the_calendar_is_refused(
     api: TestClient, store: _Store, days_before_the_last_day: int
 ) -> None:
@@ -180,7 +182,7 @@ def test_no_date_near_either_end_of_the_calendar_makes_the_route_fail(api: TestC
 def test_the_first_arrival_the_engine_can_compute_is_still_a_verdict(
     api: TestClient, store: _Store
 ) -> None:
-    arrival = date.max - timedelta(days=STAY_DAYS)
+    arrival = date.max - timedelta(days=STAY_DAYS - 1)  # day 1 = arrival: expiry == date.max
 
     answer = _post(api, _issuance(entry_date=arrival.isoformat()))
 

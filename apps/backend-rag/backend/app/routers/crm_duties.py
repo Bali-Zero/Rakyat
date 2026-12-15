@@ -35,8 +35,9 @@ PERIOD_KEY = r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$"  # as Pr
 
 
 def _period_key(value: str) -> str:
-    """The pattern's shape plus the write doors' year bound: a key of year 9999 or later is refused
-    like a malformed one, because its next period would not be a period key."""
+    """The pattern's shape plus the write doors' year band: a key of year outside 1900-9997 is refused
+    like a malformed one, because its period would raise on a read (below the band the register
+    keys would not match it; above it the next period's due dates fall in year 10000)."""
     if write_unit_of(value) is None:
         raise ValueError("the period key is not a writable period")
     return value

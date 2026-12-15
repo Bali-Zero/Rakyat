@@ -55,6 +55,157 @@ async def test_activate_partner_requires_admin_and_audits(svc, user_factory):
 
 
 @pytest.mark.asyncio
+async def test_activate_partner_not_pending_reports_no_change(svc, admin):
+    # be-crm-q14b: the write reports whether it changed a row; a second
+    # activate on an already-active partner changes nothing and audits nothing.
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q14b@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    assert await svc.activate_partner(pid, actor_user=admin) is True
+    assert await svc.activate_partner(pid, actor_user=admin) is False
+    audit = await svc.list_audit(pid)
+    assert [a.action for a in audit if a.action == "activated"] == ["activated"]
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_flips_inactive_to_active_and_audits(svc, db_conn, admin):
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    await svc.activate_partner(pid, actor_user=admin)
+    await svc.deactivate_partner(pid, actor_user=admin)
+    row = await db_conn.fetchrow(
+        "SELECT onboarding_status, deactivated_at FROM partners WHERE id = $1", pid
+    )
+    assert row["onboarding_status"] == "inactive"
+    assert row["deactivated_at"] is not None
+
+    # welcome_email_sent_at is written by mark_welcome_sent, not by activate:
+    # pin a value to prove reactivate leaves it untouched.
+    await db_conn.execute(
+        "UPDATE partners SET welcome_email_sent_at = now() - interval '1 day' WHERE id = $1", pid
+    )
+    welcome_before = await db_conn.fetchval(
+        "SELECT welcome_email_sent_at FROM partners WHERE id = $1", pid
+    )
+
+    await svc.reactivate_partner(pid, actor_user=admin)
+
+    row = await db_conn.fetchrow(
+        "SELECT onboarding_status, deactivated_at, welcome_email_sent_at "
+        "FROM partners WHERE id = $1",
+        pid,
+    )
+    assert row["onboarding_status"] == "active"
+    # deactivate records the deactivation in deactivated_at; reactivate clears it.
+    assert row["deactivated_at"] is None
+    assert row["welcome_email_sent_at"] == welcome_before
+
+    audit = await svc.list_audit(pid)
+    reactivated = [a for a in audit if a.action == "reactivated"]
+    assert len(reactivated) == 1
+    assert reactivated[0].actor_user_id == admin
+    assert reactivated[0].reason == "reactivated"
+
+    # Q31: reactivation never touches commissions or the email outbox.
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_commissions WHERE partner_id = $1", pid
+        )
+        == 0
+    )
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_email_outbox WHERE partner_id = $1", pid
+        )
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_not_inactive_409(svc, user_factory, admin):
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31b@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(pid, actor_user=admin)
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {"code": "partner_not_inactive"}
+
+    await svc.activate_partner(pid, actor_user=admin)
+    with pytest.raises(HTTPException) as exc2:
+        await svc.reactivate_partner(pid, actor_user=admin)
+    assert exc2.value.status_code == 409
+    assert exc2.value.detail == {"code": "partner_not_inactive"}
+
+
+@pytest.mark.asyncio
+async def test_reactivate_absent_partner_404(svc, admin):
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(uuid4(), actor_user=admin)
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_reactivate_requires_admin_403(svc, user_factory, admin):
+    team = await user_factory(role="team")
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31c@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(pid, actor_user=team)
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_after_reactivate_a_frozen_commission_can_be_approved_and_paid(
+    svc, db_conn, partner_factory, commission_factory, admin
+):
+    # Q31 + Q7: while the partner is not 'active' the commission engine refuses
+    # approve/mark_paid; reactivation un-freezes them without approving anything
+    # by itself.
+    from backend.services.crm.partners.commission_engine import CommissionEngine
+
+    pid = uuid.UUID(int=(await partner_factory()).int)
+    cid = uuid.UUID(
+        int=(await commission_factory(partner_id=pid, withholding_category="exempt")).int
+    )
+    await db_conn.execute(
+        "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+        "WHERE id = $1",
+        cid,
+    )
+    engine = CommissionEngine(db_conn)
+
+    await svc.activate_partner(pid, actor_user=admin)
+    await svc.deactivate_partner(pid, actor_user=admin)
+    with pytest.raises(ValueError, match="partner_not_active"):
+        await engine.approve(cid, actor=admin)
+
+    await svc.reactivate_partner(pid, actor_user=admin)
+    await engine.approve(cid, actor=admin)
+    refreshed = await engine.repo.get_commission(cid)
+    assert refreshed is not None
+    assert refreshed.status == "approved"
+    await engine.mark_paid(cid, actor=admin, paid_via="BCA transfer", payment_reference="TX-Q31-1")
+    refreshed = await engine.repo.get_commission(cid)
+    assert refreshed is not None
+    assert refreshed.status == "paid"
+
+
+@pytest.mark.asyncio
 async def test_verify_partner_access_admin_always_allowed(svc, user_factory, partner_factory):
     admin = await user_factory(role="admin")
     # partner_factory returns a UUID

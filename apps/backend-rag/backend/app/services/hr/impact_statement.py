@@ -7,7 +7,8 @@ from typing import Any
 
 from backend.app.services.hr import impact_live
 from backend.app.services.hr.impact import Viewer, fail
-from backend.app.services.hr.impact_records import REASONS, STATES, current
+from backend.app.services.hr.impact_live import RETURNED
+from backend.app.services.hr.impact_records import REASONS, STATES, current, returnable
 from backend.app.services.hr.impact_rules import AREAS, MONTHLY_CAP, RULES, TARGETS, steps
 
 ACTIONS = {
@@ -32,6 +33,16 @@ def choices(owner: bool, state: str, closed: bool, signed: bool) -> list[str]:
         "verified": ["dispute"],
         "rejected": ["submit", "dispute"],
     }.get(state, [])
+
+
+def audit_label(row: dict[str, Any]) -> str:
+    if row["action"] == "reject" and row["reason"] == RETURNED:
+        return "Month correction allowed" + (
+            f" · Refiled in {row['destination']}" if row.get("destination") else ""
+        )
+    if row["action"] == "submit" and row["reason"].startswith(impact_live.REFILED):
+        return str(row["reason"])
+    return REASONS.get(row["action"], {}).get(row["reason"], ACTIONS[row["action"]])
 
 
 def comparison(key: str, facts: dict[str, int]) -> list[str] | None:
@@ -129,7 +140,7 @@ def statement(
                     "state": STATES[h["action"]],
                     "at": h["occurred_at"].isoformat(),
                     "by": "Owner" if h["actor_id"] == who.owner else "Member",
-                    "reason": REASONS.get(h["action"], {}).get(h["reason"], ACTIONS[h["action"]]),
+                    "reason": audit_label(h),
                     "revision": h["revision"],
                 }
                 for h in rows
@@ -141,6 +152,29 @@ def statement(
         if reading is not None:
             apply_reading(items[key], who, month, closed, signed, record, reading)
         else:
+            if record and not signed and state == "rejected":
+                if who.is_owner and returnable(rows, key):
+                    items[key]["actions"] = ["release"]
+                if record["reason"] == RETURNED:
+                    if record.get("destination"):
+                        items[key]["moved"] = True
+                        items[key]["correction"] = (
+                            f"Refiled in {record['destination']}. Review it there."
+                        )
+                        items[key]["actions"] = [] if who.is_owner else ["submit"]
+                    elif record.get("protected"):
+                        items[key]["correction"] = (
+                            "These codes are now protected by a signed month, verification or assignment. "
+                            "They cannot move again."
+                        )
+                    else:
+                        items[key]["can_refile"] = True
+                        items[key]["correction"] = (
+                            "Wait for the member to refile before signing. A new review is required."
+                            if who.is_owner
+                            else "Select the correct unsigned month. Add the same source and all benefit "
+                            "codes under this measure before signing. A new review is required."
+                        )
             items[key]["provisional"] = None if signed else items[key]["amount"]
             items[key]["source_name"] = impact_live.SOURCES[key]
     groups = []

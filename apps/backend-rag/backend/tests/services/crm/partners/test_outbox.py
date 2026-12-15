@@ -17,7 +17,7 @@ import asyncio
 import os
 import uuid
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import asyncpg
 import pytest
@@ -80,6 +80,10 @@ async def test_enqueue_welcome_idempotent(db_conn, partner_factory):
 async def test_flush_outbox_sends_and_marks_sent(db_conn, partner_factory, monkeypatch):
     """flush_outbox sends pending row, marks it sent, stamps welcome_email_sent_at."""
     pid = await partner_factory()
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'active' WHERE id = $1",
+        uuid.UUID(int=pid.int),
+    )
     with patch(
         "backend.services.crm.partners.emails._build_pricing_services",
         return_value=[],
@@ -115,6 +119,10 @@ async def test_flush_outbox_sends_and_marks_sent(db_conn, partner_factory, monke
 async def test_flush_outbox_retries_on_transient_failure(db_conn, partner_factory, monkeypatch):
     """flush_outbox must record the error and schedule a retry on failure."""
     pid = await partner_factory()
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'active' WHERE id = $1",
+        uuid.UUID(int=pid.int),
+    )
     with patch(
         "backend.services.crm.partners.emails._build_pricing_services",
         return_value=[],
@@ -144,6 +152,10 @@ async def test_flush_outbox_retries_on_transient_failure(db_conn, partner_factor
 async def test_flush_outbox_dlq_after_5_attempts(db_conn, partner_factory, monkeypatch):
     """After 5 flush failures the row must move to failed_dlq."""
     pid = await partner_factory()
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'active' WHERE id = $1",
+        uuid.UUID(int=pid.int),
+    )
     with patch(
         "backend.services.crm.partners.emails._build_pricing_services",
         return_value=[],
@@ -216,7 +228,12 @@ async def test_enqueue_commission_earned_idempotent(db_conn, partner_factory, co
 
 
 async def _queued(db_conn, partner_factory) -> uuid.UUID:
+    """Enqueue a welcome for an active partner, as POST /{partner_id}/activate does."""
     pid = uuid.UUID(int=(await partner_factory()).int)
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'active' WHERE id = $1",
+        pid,
+    )
     with patch(
         "backend.services.crm.partners.emails._build_pricing_services",
         return_value=[],
@@ -228,10 +245,154 @@ async def _queued(db_conn, partner_factory) -> uuid.UUID:
 async def _outbox(db_conn, pid) -> dict:
     return dict(
         await db_conn.fetchrow(
-            "SELECT id, status, attempts, last_error FROM partner_email_outbox "
+            "SELECT id, status, attempts, last_error, sent_at FROM partner_email_outbox "
             "WHERE partner_id = $1",
             pid,
         )
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partner_status", ["inactive", "pending_approval"])
+async def test_flush_outbox_dead_letters_welcome_when_partner_not_active(
+    db_conn, partner_factory, monkeypatch, partner_status
+):
+    """A welcome for a partner who is not active at flush time is dead-lettered, never sent."""
+    pid = await _queued(db_conn, partner_factory)
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = $2 WHERE id = $1",
+        pid,
+        partner_status,
+    )
+    await db_conn.execute(
+        "UPDATE partner_email_outbox SET attempts = 2 WHERE partner_id = $1",
+        pid,
+    )
+
+    post = AsyncMock()
+    monkeypatch.setattr(emails_mod, "_post_email", post)
+
+    result = await flush_outbox(db_conn)
+
+    assert result == {"sent": 0, "retried": 0, "dlq": 1}
+    post.assert_not_awaited()
+
+    row = await _outbox(db_conn, pid)
+    assert row["status"] == "failed_dlq"
+    assert row["last_error"] == "cancelled: partner not active at flush"
+    assert row["attempts"] == 2, "cancelling a welcome must not burn a send attempt"
+    assert row["sent_at"] is None
+
+    stamped = await db_conn.fetchval(
+        "SELECT welcome_email_sent_at FROM partners WHERE id = $1",
+        pid,
+    )
+    assert stamped is None, "a cancelled welcome must not stamp welcome_email_sent_at"
+
+
+@pytest.mark.asyncio
+async def test_flush_outbox_still_sends_welcome_for_active_partner(
+    db_conn, partner_factory, monkeypatch
+):
+    """An active partner's pending welcome is sent and stamped exactly as before."""
+    pid = await _queued(db_conn, partner_factory)
+
+    post = AsyncMock()
+    monkeypatch.setattr(emails_mod, "_post_email", post)
+
+    result = await flush_outbox(db_conn)
+
+    assert result == {"sent": 1, "retried": 0, "dlq": 0}
+    post.assert_awaited_once()
+    assert (await _outbox(db_conn, pid))["status"] == "sent"
+    assert (
+        await db_conn.fetchval(
+            "SELECT welcome_email_sent_at FROM partners WHERE id = $1",
+            pid,
+        )
+        is not None
+    )
+
+
+@pytest.mark.asyncio
+async def test_flush_outbox_still_sends_commission_earned_for_inactive_partner(
+    db_conn, partner_factory, commission_factory, monkeypatch
+):
+    """commission_earned rows are out of scope: an inactive partner still receives them."""
+    pid = uuid.UUID(int=(await partner_factory()).int)
+    cid = uuid.UUID(
+        int=(
+            await commission_factory(
+                partner_id=pid,
+                status="paid",
+                net_amount_idr=Decimal("500000"),
+            )
+        ).int
+    )
+    await enqueue_commission_earned(db_conn, cid)
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'inactive' WHERE id = $1",
+        pid,
+    )
+
+    post = AsyncMock()
+    monkeypatch.setattr(emails_mod, "_post_email", post)
+
+    result = await flush_outbox(db_conn)
+
+    assert result == {"sent": 1, "retried": 0, "dlq": 0}
+    post.assert_awaited_once()
+    row = await db_conn.fetchrow(
+        "SELECT status, last_error FROM partner_email_outbox WHERE commission_id = $1",
+        cid,
+    )
+    assert row["status"] == "sent"
+    assert row["last_error"] is None
+    assert (
+        await db_conn.fetchval(
+            "SELECT commission_email_sent_at FROM partner_commissions WHERE id = $1",
+            cid,
+        )
+        is not None
+    )
+
+
+@pytest.mark.asyncio
+async def test_requeued_cancelled_welcome_dead_letters_again_while_partner_not_active(
+    db_conn, partner_factory, monkeypatch
+):
+    """Requeue puts the row back in the queue; a flush while still inactive dead-letters it again."""
+    pid = await _queued(db_conn, partner_factory)
+    await db_conn.execute(
+        "UPDATE partners SET onboarding_status = 'inactive' WHERE id = $1",
+        pid,
+    )
+    post = AsyncMock()
+    monkeypatch.setattr(emails_mod, "_post_email", post)
+
+    assert await flush_outbox(db_conn) == {"sent": 0, "retried": 0, "dlq": 1}
+    row = await _outbox(db_conn, pid)
+    assert row["status"] == "failed_dlq"
+
+    repo = PartnersRepository(db_conn)
+    assert await repo.requeue_failed_outbox(row["id"]) is True
+    requeued = await _outbox(db_conn, pid)
+    assert requeued["status"] == "pending"
+    assert requeued["attempts"] == 0
+
+    assert await flush_outbox(db_conn) == {"sent": 0, "retried": 0, "dlq": 1}
+    post.assert_not_awaited()
+    after = await _outbox(db_conn, pid)
+    assert after["status"] == "failed_dlq"
+    assert after["last_error"] == "cancelled: partner not active at flush"
+    assert after["attempts"] == 0
+    assert after["sent_at"] is None
+    assert (
+        await db_conn.fetchval(
+            "SELECT welcome_email_sent_at FROM partners WHERE id = $1",
+            pid,
+        )
+        is None
     )
 
 
@@ -310,6 +471,7 @@ async def test_status_guards_leave_a_sent_row_alone(db_conn, partner_factory):
     row = await _outbox(db_conn, pid)
     await repo.mark_outbox_sent(row["id"])
     await repo.mark_outbox_retry(row["id"], "late failure")
+    await repo.mark_outbox_dead_letter(row["id"], "cancelled: partner not active at flush")
     after = await _outbox(db_conn, pid)
     assert after["status"] == "sent"
     assert after["attempts"] == 0

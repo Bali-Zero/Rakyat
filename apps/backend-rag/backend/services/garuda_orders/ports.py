@@ -26,7 +26,8 @@ class EligibilityCheckLookup(Protocol):
     async def get_reviewed_check(self, result_id: str) -> ReviewedCheckSnapshot | None:
         """None for malformed/absent/non-owned — the router turns that into
         the contract's non-enumerating RESULT_NOT_FOUND, never a 401/403
-        that would disclose existence."""
+        that would disclose existence. A database or connection fault is not
+        None: it raises `ServiceUnavailable` (retryable 503)."""
         ...
 
 

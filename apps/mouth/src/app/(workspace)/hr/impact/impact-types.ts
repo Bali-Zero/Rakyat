@@ -1,5 +1,6 @@
 export type Step = [number, number];
-export type Action = "submit" | "verify" | "reject" | "dispute" | "sign";
+export type Action =
+  "submit" | "verify" | "reject" | "dispute" | "sign" | "release";
 export type State =
   | "observed"
   | "unavailable"
@@ -25,6 +26,9 @@ export type Reading = {
 };
 
 export type Measure = {
+  correction?: string;
+  moved?: boolean;
+  can_refile?: boolean;
   reading?: Reading;
   provisional?: number | null;
   related?: string | null;
@@ -152,6 +156,7 @@ export const actions: Record<Action, string> = {
   submit: "Add evidence",
   verify: "Check source",
   reject: "Reject",
+  release: "Allow month correction",
   dispute: "Ask for a review",
   sign: "Sign off month",
 };

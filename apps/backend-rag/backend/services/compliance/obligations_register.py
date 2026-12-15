@@ -365,16 +365,19 @@ def _periods(
             for q in range(1, 5):
                 qy, qm = _add_months(y, close, -3 * (4 - q))
                 yield (
-                    f"{prefix}{y}-Q{q}",
+                    f"{prefix}{y:04d}-Q{q}",
                     _on_day(*_add_months(qy, qm, due.months_after_period_end), day),
                 )
         elif due.frequency == "annual":
             if due.month is None:
-                yield f"FY{y}", _on_day(*_add_months(y, fy_end, due.months_after_period_end), day)
+                yield (
+                    f"FY{y:04d}",
+                    _on_day(*_add_months(y, fy_end, due.months_after_period_end), day),
+                )
             else:
                 first = _on_day(y, due.month, day)
                 later = first <= _on_day(y, fy_end, 31)
-                yield f"FY{y}", _on_day(y + 1, due.month, day) if later else first
+                yield f"FY{y:04d}", _on_day(y + 1, due.month, day) if later else first
 
 
 def due_dates(

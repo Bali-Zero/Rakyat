@@ -243,7 +243,7 @@ def test_every_decode_call_site_pins_algorithms_and_uses_the_shared_decoder():
                 "[settings.jwt_algorithm]",
                 "[_settings.jwt_algorithm]",
             }, f"{path}:{call.lineno}: algorithms must be pinned independently of the token"
-    assert checked == 12
+    assert checked == 13
 
 
 def test_shared_options_are_explicit_and_use_pyjwt_spelling():

@@ -98,17 +98,20 @@ def compute_stay(
     """Compute the stay window and Safe Clock for a VOA/extension case.
 
     If ``printed_expiry`` is given it is authoritative (SOP §2); otherwise the
-    expiry is ESTIMATED as ``entry_date + duration_days`` and flagged via
-    ``expiry_is_estimated=True``.
+    expiry is ESTIMATED and flagged via ``expiry_is_estimated=True``.
 
-    ⚠️ The estimate is NOMINAL and may be up to one day OPTIMISTIC: it does not
-    resolve whether Indonesian immigration counts the arrival day as day 1
-    (which would make the last legal day ``entry + duration_days - 1``). The
-    primary source deliberately gives no formula — the last legal day is read
-    off the printed document (VOA/B1 CHATKB Q6). Because the error direction is
-    unsafe (it could imply one extra legal day → overstay risk), an estimated
-    expiry MUST NOT gate a real client's last legal day: pass ``printed_expiry``
-    for any real case. This estimate is for planning/display only.
+    Day-counting rule (owner decision 2026-12-15, be-garuda-finance-48): the
+    arrival day is day 1, so the last legal day of a ``duration_days`` stay is
+    ``entry_date + duration_days - 1`` (arrival 2026-12-22, 30 days: day 1 =
+    2026-12-22, day 30 = 2027-01-20). This matches ``constants`` and
+    ``visa_check.clock``. Every derived date (D-14, D-10, D-7 published
+    deadline, D-3, D-1, ``last_legal_day``) is computed from that expiry, so
+    all follow day 1 = arrival day.
+
+    The estimate is still an estimate: the primary source gives no formula
+    (the last legal day is read off the printed document, VOA/B1 CHATKB Q6),
+    so pass ``printed_expiry`` for any real case. A printed expiry is never
+    adjusted by this rule.
     """
     meta = VISA_META[visa_type]
     ext_count, ext_days = meta.extensions
@@ -117,7 +120,8 @@ def compute_stay(
         expiry = printed_expiry
         estimated = False
     else:
-        expiry = entry_date + timedelta(days=meta.duration_days)
+        # Arrival day is day 1: last legal day = entry + (duration - 1).
+        expiry = entry_date + timedelta(days=max(meta.duration_days - 1, 0))
         estimated = True
 
     max_total_days = meta.duration_days + ext_count * ext_days

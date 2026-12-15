@@ -36,6 +36,11 @@ class PaymentProviderUnavailable(GarudaOrderError):
     """-> 503 PAYMENT_PROVIDER_UNAVAILABLE."""
 
 
+class ServiceUnavailable(GarudaOrderError):
+    """A database or connection fault, never a missing result.
+    -> 503 SERVICE_UNAVAILABLE, retryable."""
+
+
 class InvalidStateTransition(GarudaOrderError):
     """-> 409 INVALID_STATE_TRANSITION."""
 
@@ -75,4 +80,5 @@ __all__ = [
     "PersistencePolicyUnavailable",
     "PriceUnresolvable",
     "ResultNotFound",
+    "ServiceUnavailable",
 ]
