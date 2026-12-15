@@ -13,13 +13,13 @@ const wrongTier =
 const wrongBase =
   /(?:Tax holiday eligible sectors \(PP 55\/2019\)|Settori idonei al tax holiday \(PP 55\/2019\)|Sektor yang memenuhi syarat tax holiday \(PP 55\/2019\)|Secteurs éligibles à l’exonération fiscale \(PP 55\/2019\)|Сектора, имеющие право на налоговые каникулы \(PP 55\/2019\)|pioneer industry classification under PP 78\/2019|berdasarkan PP 78\/2019|Presidential Regulation 10\/2021 \(Tax Holiday\)|Regolamento Presidenziale 10\/2021 \(Ferie Fiscali\)|Règlement présidentiel 10\/2021 \(Tax Holiday\)|Президентским указом 10\/2021 \(Налоговые каникулы\)|PP 7lam\/2019|PP 78\/209|subtitle:\s*"PP 78\/2019 — CIT exemption"|PMK 69\/2024 \(Global Minimum Tax\))/iu;
 const openAvailability =
-  /(?:how to apply via OSS|(?<!label: ")Apply (?:via|through) OSS|Ajukan melalui OSS|(?<!\bla )Domanda tramite OSS|Processo di domanda tramite OSS|Application Process via OSS|Proses Pengajuan melalui OSS|OSS application process|we continue to recommend pursuing the application|remain a live and valuable instrument|full 0% holiday remains viable|fasilitas 0% penuh tetap layak|esenzione totale allo 0% resta pienamente viable|congé de 0 % reste viable|полный 0% каникул остается жизнеспособным|Tax Holiday eligibility \(0% CIT for 5-20 years\)|initiate the tax holiday application process)/iu;
+  /(?:how to apply via OSS|(?<!label: ")Apply (?:via|through) OSS(?![^.\n]{0,100}(?:Tax Allowance|tax allowance|before operations begin))|Ajukan melalui OSS|(?<!\bla )Domanda tramite OSS|Processo di domanda tramite OSS|Application Process via OSS|Proses Pengajuan melalui OSS|OSS application process|we continue to recommend pursuing the application|remain a live and valuable instrument|full 0% holiday remains viable|fasilitas 0% penuh tetap layak|esenzione totale allo 0% resta pienamente viable|congé de 0 % reste viable|полный 0% каникул остается жизнеспособным|Tax Holiday eligibility \(0% CIT for 5-20 years\)|initiate the tax holiday application process)/iu;
 const wrongAllowanceHolidaySubtitle =
   /subtitle:\s*"PP 78\/2019 — CIT exemption"/iu;
 
 // The tax holiday cannot be applied for today: nothing may invite, present as open, or ask the reader to act.
 const openInvitation =
-  /(?:Who Can Apply|Siapa yang Dapat Mengajukan(?! Dahulu)|Chi può presentare domanda|Can a PT PMA apply for the tax holiday|Apakah PT PMA dapat mengajukan tax holiday|Una PT PMA può richiedere il tax holiday|How do I apply for Indonesia's tax holiday|Bagaimana cara mengajukan tax holiday|Come posso richiedere il tax holiday|Engage a tax consultant before submitting|Konsultasikan dengan konsultan pajak sebelum mengajukan|Consultare un consulente fiscale prima|Before applying,\s+verify|Sebelum mengajukan,\s+verifikasi|Prima di presentare la domanda, verificare|before committing to a tax holiday application|You need a\s+completed investment plan|Anda memerlukan rencana investasi|È necessario un piano di investimento|\*\*Create or log into your OSS account|\*\*Submit the Tax Holiday application|\*\*Ajukan permohonan Tax Holiday|\*\*Presentare la domanda di Tax Holiday|Indonesia offers \*{0,2}tax holidays|Indonesia menawarkan \*{0,2}tax holiday|L'Indonesia offre \*{0,2}tax holiday|L’Indonésie offre des \*{0,2}exonérations fiscales|Индонезия предоставляет \*{0,2}налоговые каникулы|with tax holiday eligibility|Tax Holiday availability|Ketersediaan Tax Holiday|Accesso al Tax Holiday|Submit Tax Holiday or Tax Allowance|Ajukan Tax Holiday atau Tax Allowance|Presentare domanda Ferie Fiscali o|Soumettre la demande de Tax Holiday ou|Подайте заявку на Tax Holiday или|\|\s*Tax Holiday\s*\|\s*OSS \/|Tax Holiday provides:|Does my business qualify for tax holiday|Can I apply for tax holiday)/iu;
+  /(?:Who Can Apply(?! for the Tax Allowance)|Siapa yang Dapat Mengajukan(?! Dahulu)|Chi può presentare domanda|Can a PT PMA apply for the tax holiday|Apakah PT PMA dapat mengajukan tax holiday|Una PT PMA può richiedere il tax holiday|How do I apply for Indonesia's tax holiday|Bagaimana cara mengajukan tax holiday|Come posso richiedere il tax holiday|Engage a tax consultant before submitting|Konsultasikan dengan konsultan pajak sebelum mengajukan|Consultare un consulente fiscale prima|Before applying,\s+verify|Sebelum mengajukan,\s+verifikasi|Prima di presentare la domanda, verificare|before committing to a tax holiday application|You need a\s+completed investment plan(?! for the Tax Allowance)|Anda memerlukan rencana investasi|È necessario un piano di investimento|\*\*Create or log into your OSS account|\*\*Submit the Tax Holiday application|\*\*Ajukan permohonan Tax Holiday|\*\*Presentare la domanda di Tax Holiday|Indonesia offers \*{0,2}tax holidays|Indonesia menawarkan \*{0,2}tax holiday|L'Indonesia offre \*{0,2}tax holiday|L’Indonésie offre des \*{0,2}exonérations fiscales|Индонезия предоставляет \*{0,2}налоговые каникулы|with tax holiday eligibility|Tax Holiday availability|Ketersediaan Tax Holiday|Accesso al Tax Holiday|Submit Tax Holiday or Tax Allowance|Ajukan Tax Holiday atau Tax Allowance|Presentare domanda Ferie Fiscali o|Soumettre la demande de Tax Holiday ou|Подайте заявку на Tax Holiday или|\|\s*Tax Holiday\s*\|\s*OSS \/|Tax Holiday provides:|Does my business qualify for tax holiday|Can I apply for tax holiday)/iu;
 // One minimum only: IDR 100 billion. No sector-by-sector minimum, no export commitment the source does not carry.
 const variableMinimum =
   /(?:IDR 100B-500B\+|IDR 100 billion\+ \(some sectors\)|IDR 100 miliar\+ \(beberapa sektor\)|IDR 100 miliardi\+ \(alcuni settori\)|below the sector threshold|di bawah ambang batas sektor|inferiore alla soglia del settore|minimum 30% export commitment|komitmen ekspor minimum 30%|impegno minimo di esportazione del 30%|engagement d’exportation minimum de 30 %|минимальным обязательством по экспорту 30%)/iu;
@@ -29,7 +29,9 @@ const unbandedReduction =
   /(?:100% corporate\s+income tax reductions|Benefit: "100% CIT exemption"|"Core benefit": "100% corporate income tax exemption"|title="Full CIT Exemption"|Mechanism: "Eliminates CIT entirely"|tax holiday eliminates (?:corporate income tax|CIT)(?:\s+entirely)?|gives 100% CIT exemption for 5–20 years|offers 100% corporate income tax exemption|offers 100% corporate tax exemption|100% corporate tax exemption for up to 20 years|100% CIT exemption up to 20 years|tax holiday 0% CIT up to 20 years|memberikan pembebasan PPh Badan sebesar 100%|menawarkan pembebasan pajak penghasilan badan sebesar 100%|tax holiday menghapus CIT sepenuhnya|offre un'esenzione totale \(100%\)|esenzione dall'imposta sul\s+reddito delle società \(CIT\) del 100%|Pembebasan Corporate Income Tax 100%|Esenzione del 100% dalla Corporate Income Tax|tax holiday elimina completamente la CIT|The 50% CIT reduction after the main holiday period|Pengurangan PPh Badan sebesar 50% setelah masa holiday utama|La riduzione della CIT del 50% dopo il periodo principale|After the holiday period: 50% CIT reduction|pengurangan PPh Badan sebesar 50% selama 2 tahun tambahan|riduzione della CIT del 50% per ulteriori 2 anni|Pengurangan 50% selama 2 tahun setelahnya|- 50% reduction for 2 years after)/iu;
 // The holiday is closed: nothing may present it as obtainable today, invite the reader to check eligibility, or leave its card unmarked.
 const stillOpen =
-  /(?:eligible\s+for\s+Indonesia's\s+(?:CIT\s+)?tax\s+holiday|tax holiday[^\n.]{0,40}\bin 2026|tax holiday[^\n.]{0,40}\bpada 2026|tax holiday[^\n.]{0,40}\bnel 2026|Pioneer industries qualify for|Industri pionir memenuhi syarat untuk|Le industrie pioneer possono ottenere|if you are evaluating whether your business qualifies|Jika Anda sedang mengevaluasi apakah bisnis Anda memenuhi syarat|Se stai valutando se la tua azienda sia idonea|eligible investors can ob|name:\s*"Tax Holiday",\s*subtitle:\s*"CIT reduction",|Minimum:\s*"IDR 100B",\s*\},\s*highlight:\s*true|\|\s*Pioneer industries\s*\|\s*(?:Service businesses|Imprese di servizi)|\|\s*Industri pionir\s*\|\s*Bisnis jasa|Cara Kerja Pengajuan melalui OSS|Pengajuan lengkap dilakukan melalui platform OSS|Masa peninjauan secara resmi adalah|The full application is handled through the OSS platform)/iu;
+  /(?:eligible\s+for\s+Indonesia's\s+(?:CIT\s+)?tax\s+holiday|tax holiday[^\n.]{0,40}\bin 2026|tax holiday[^\n.]{0,40}\bpada 2026|tax holiday[^\n.]{0,40}\bnel 2026|Pioneer industries qualify for(?! the Tax Allowance)|Industri pionir memenuhi syarat untuk|Le industrie pioneer possono ottenere|if you are evaluating whether your business qualifies|Jika Anda sedang mengevaluasi apakah bisnis Anda memenuhi syarat|Se stai valutando se la tua azienda sia idonea|eligible investors can ob|name:\s*"Tax Holiday",\s*subtitle:\s*"CIT reduction",|Minimum:\s*"IDR 100B",\s*\},\s*highlight:\s*true|\|\s*Pioneer industries\s*\|\s*(?:Service businesses|Imprese di servizi)|\|\s*Industri pionir\s*\|\s*Bisnis jasa|Cara Kerja Pengajuan melalui OSS|Pengajuan lengkap dilakukan melalui platform OSS|Masa peninjauan secara resmi adalah|The full application is handled through the OSS platform)/iu;
+const offeredToday =
+  /(?:\b(?:can|may)\s+(?:still\s+)?(?:apply\s+for|claim|obtain|request)\s+(?:the\s+|a\s+)?tax\s+holiday|\btax\s+holidays?\s+(?:is|are)\s+(?:still\s+)?(?:available|open)\b|(?<!dahulu\s)(?<!dulu\s)\b(?:dapat|bisa)\s+mengajukan\s+tax\s+holiday|\btax\s+holiday\s+(?:masih\s+)?tersedia\b|tersedia[^.\n]{0,60}\.\s*Penjelasan\s+tax\s+holiday(?!\s*\()|\b(?:può|possono|puoi)\s+(?:ancora\s+)?(?:richiedere|ottenere)\s+(?:il\s+)?tax\s+holiday|\btax\s+holiday\s+è\s+(?:ancora\s+)?disponibile|disponibili[^.\n]{0,60}\.\s*Spiegazione\s+di\s+tax\s+holiday(?!\s*\()|ouvre\s+l['’]éligibilité\s+aux\s+congés\s+fiscaux|(?:peut|peuvent|pouvez)\s+(?:encore\s+)?demander\s+(?:le|un)\s+(?:congé\s+fiscal|tax\s+holiday)|мо(?:жет|гут)\s+подать\s+заявку\s+на\s+налоговые\s+каникулы|\|\s*\*\*(?:Tax Holiday|Ferie Fiscali)\*\*\s*\||22\s?%[^.\n]{0,40}(?:margin|marge|марж)|marg(?:in|ine)\s[^.\n]{0,10}22\s?%|name:\s*"Tax Holiday")/iu;
 const incentivesFiles = withLocales("tax/tax-incentives-indonesia", [
   "",
   "id",
@@ -123,6 +125,11 @@ const windowArticles = [
     "it",
     "fr",
     "ru",
+  ]),
+  ...withLocales("tax/tax-allowance-30-investment-deduction-guide", [
+    "",
+    "id",
+    "it",
   ]),
 ];
 
@@ -243,6 +250,7 @@ describe("tax holiday truth guards", () => {
     "Applied through OSS",
     "Come funzionava la domanda tramite OSS",
     "How the Application via OSS Worked",
+    "Apply through OSS for the Tax Allowance.",
     "Submit the Tax Allowance application via OSS.",
     "the tax holiday window closed on 31 December 2025",
   ])("spares a closed-window wording: %s", (sample) => {
@@ -287,6 +295,8 @@ describe("tax holiday truth guards", () => {
     "Indonesia offered **tax holidays** and offers **super deductions**",
     "gain manufacturer status and API-P import licenses",
     "- [ ] Submit Tax Allowance application to BKPM",
+    "Who Can Apply for the Tax Allowance",
+    "You need a completed investment plan for the Tax Allowance",
     "Siapa yang Dapat Mengajukan Dahulu",
     "Chi poteva presentare domanda",
     "Indonesia offers 4 main tax incentives for investors.",
@@ -390,9 +400,45 @@ describe("tax holiday truth guards", () => {
     "eligible investors could ob",
     '      name: "Tax Holiday (closed)",\n      subtitle: "CIT reduction, closed to new applications since 31 December 2025",',
     "| Tax Allowance sectors | Service businesses        |",
+    "Pioneer industries qualify for the Tax Allowance",
     "Tax Allowance: pioneer sectors eligible for the 30% deduction in 2026",
   ])("spares a tax holiday written as closed: %s", (sample) => {
     expect(stillOpen.test(sample)).toBe(false);
+  });
+
+  it.each([
+    "Your company can still apply for the tax holiday",
+    "Investors may claim a tax holiday",
+    "Tax holidays are still available",
+    "| **Tax Holiday** | New investment |",
+    "The project gains a 22% margin advantage",
+    'name: "Tax Holiday"',
+    "Perusahaan dapat mengajukan tax holiday",
+    "Perusahaan bisa mengajukan tax holiday",
+    "Tax holiday masih tersedia",
+    "Insentif tersedia bagi investor. Penjelasan tax holiday",
+    "La società può richiedere il tax holiday",
+    "Le società possono ancora ottenere il tax holiday",
+    "Il tax holiday è ancora disponibile",
+    "| **Ferie Fiscali** | Nuovo investimento |",
+    "Le statut ouvre l’éligibilité aux congés fiscaux",
+    "La société peut demander le congé fiscal",
+    "Vous pouvez encore demander le tax holiday",
+    "Компания может подать заявку на налоговые каникулы",
+  ])("finds a present-day tax-holiday offer: %s", (sample) => {
+    expect(offeredToday.test(sample)).toBe(true);
+  });
+
+  it.each([
+    "The tax holiday has been closed to new applications",
+    "Companies could apply for the tax holiday",
+    "Pioneer industries qualify for the Tax Allowance",
+    "Perusahaan dahulu dapat mengajukan tax holiday",
+    "Il tax holiday era disponibile fino al 2025",
+    "Le congé fiscal est fermé aux nouvelles demandes",
+    "Компания могла подать заявку на налоговые каникулы",
+  ])("spares a closed or historical tax-holiday mention: %s", (sample) => {
+    expect(offeredToday.test(sample)).toBe(false);
   });
 
   it.each(incentivesFiles)(
@@ -425,6 +471,7 @@ describe("tax holiday truth guards", () => {
       expect(raw).not.toMatch(variableMinimum);
       expect(raw).not.toMatch(unbandedReduction);
       expect(raw).not.toMatch(stillOpen);
+      expect(raw).not.toMatch(offeredToday);
       expect(raw.endsWith("\n")).toBe(true);
       if (
         relativePath.includes("tax-allowance-30-investment-deduction-guide")
@@ -440,7 +487,11 @@ describe("tax holiday truth guards", () => {
     "$relativePath states the closed application window",
     ({ relativePath, locale }) => {
       const raw = readExpected(relativePath);
-      expect(raw).not.toMatch(openAvailability);
+      if (
+        !relativePath.includes("tax-allowance-30-investment-deduction-guide")
+      ) {
+        expect(raw).not.toMatch(openAvailability);
+      }
       const dateByLocale: Record<string, RegExp> = {
         en: /31 December 2025/u,
         id: /31 Desember 2025/u,
@@ -474,6 +525,7 @@ const passingMentions = [
     "",
     "id",
     "it",
+    "fr",
     "ru",
   ]),
   ...withLocales("business/kbli-2025-brand-positioning-strategy", [
@@ -485,16 +537,15 @@ const passingMentions = [
   ]),
 ];
 const namesHoliday =
-  /tax holidays?|exonérations fiscales \(Peraturan|налоговые каникулы/iu;
+  /tax holidays?|congés? fiscaux?|exonérations fiscales \(Peraturan|налоговые каникулы/iu;
 const closedOnTheLine =
   /31 (?:December|Desember|dicembre|décembre|декабря) 2025/u;
 
 describe("a passing mention of the tax holiday says that it is closed", () => {
   it.each(passingMentions)("$relativePath", ({ relativePath }) => {
-    const mentions = fs
-      .readFileSync(path.join(articlesRoot, relativePath), "utf8")
-      .split("\n")
-      .filter((line) => namesHoliday.test(line));
+    const raw = fs.readFileSync(path.join(articlesRoot, relativePath), "utf8");
+    const mentions = raw.split("\n").filter((line) => namesHoliday.test(line));
+    expect(raw).not.toMatch(offeredToday);
     expect(mentions.length).toBeGreaterThan(0);
     expect(mentions.filter((line) => !closedOnTheLine.test(line))).toEqual([]);
   });
