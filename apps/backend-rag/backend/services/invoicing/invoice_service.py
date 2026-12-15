@@ -146,8 +146,9 @@ class InvoiceIssuerDecision:
     routed_at: datetime
     lookup_at: datetime
     source: Literal["new", "stored", "legacy_row", "legacy_documents"]
-    # invoices.invoice_number of this practice as stored when the run started, None when there
-    # is no row or the value is NULL/blank. A regeneration keeps it (what the client quoted).
+    # The number this practice already has when the run starts: invoices.invoice_number, else
+    # practices.documents.invoice.invoice_number, None when neither is a non-empty string.
+    # A regeneration keeps it (what the client quoted).
     existing_invoice_number: str | None = None
 
 
@@ -403,9 +404,36 @@ async def _thread_held_through_cancel(function: Any, *args: Any) -> Any:
         raise
 
 
-def _uncertainty(progress: dict[str, bool]) -> dict[str, bool]:
-    """The flags a failure result carries: only what can no longer be ruled out."""
-    flags: dict[str, bool] = {}
+def _documents_invoice_number(documents: Any) -> str | None:
+    """practices.documents.invoice.invoice_number when it is a non-empty string, else None.
+
+    ``documents`` arrives as a dict or as a JSON string (twice encoded at worst); anything else,
+    a list included, carries no number. Never raises: this only looks for a number.
+    """
+    value = documents
+    try:
+        for _ in range(2):
+            if isinstance(value, str):
+                value = json.loads(value)
+            else:
+                break
+    except (TypeError, json.JSONDecodeError):
+        return None
+    invoice = value.get("invoice") if isinstance(value, dict) else None
+    number = invoice.get("invoice_number") if isinstance(invoice, dict) else None
+    return number if isinstance(number, str) and number.strip() else None
+
+
+def _uncertainty(
+    progress: dict[str, bool], invoice_number: str | None = None
+) -> dict[str, bool | str]:
+    """The flags a failure result carries: only what can no longer be ruled out.
+
+    Once the run has decided its number, a failure carries it too: it may already be in a mail.
+    """
+    flags: dict[str, bool | str] = {}
+    if invoice_number:
+        flags["invoice_number"] = invoice_number
     if progress.get("mail_requested"):
         flags["delivery_may_have_occurred"] = True
     if progress.get("invoice_may_be_persisted"):
@@ -448,6 +476,7 @@ class InvoiceAutomationService:
         invoice_attempt_id = uuid.uuid4().hex
         email_sent = accounting_notified = drive_uploaded = email_attempted = False
         issuer_decision: InvoiceIssuerDecision | None = None
+        invoice_number: str | None = None
         # What a failure can no longer rule out: the client mail request was made, or the
         # invoices write was about to be issued (set inside _persist_invoice, before it).
         progress: dict[str, bool] = {"mail_requested": False, "invoice_may_be_persisted": False}
@@ -723,7 +752,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": str(error),
                 "error_code": error.code,
-                **_uncertainty(progress),
+                **_uncertainty(progress, invoice_number),
             }
         except InvoiceIssuerResolutionError as error:
             logger.error(
@@ -741,7 +770,7 @@ class InvoiceAutomationService:
                 "success": False,
                 "error": f"Invoice issuer resolution failed: {error.reason}",
                 "error_code": "invoice_issuer_resolution_failed",
-                **_uncertainty(progress),
+                **_uncertainty(progress, invoice_number),
             }
         except InvoiceIssuerPersistenceError as error:
             decision = issuer_decision
@@ -759,13 +788,14 @@ class InvoiceAutomationService:
                 "accounting_notified": accounting_notified,
                 "drive_uploaded": drive_uploaded,
                 "delivery_may_have_occurred": True,
+                "invoice_number": invoice_number,
             }
             logger.critical("invoice_issuer_persistence_failed", extra={"context": context})
             return {
                 "success": False,
                 "error": f"Invoice issuer persistence failed: {error.reason}",
                 "error_code": "invoice_issuer_persistence_failed",
-                **_uncertainty(progress),
+                **_uncertainty(progress, invoice_number),
                 "delivery_may_have_occurred": True,
             }
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as error:
@@ -773,10 +803,10 @@ class InvoiceAutomationService:
                 f"Invoice automation failed for practice {practice_id} "
                 f"({type(error).__name__}): {error}",
             )
-            return {"success": False, "error": str(error), **_uncertainty(progress)}
+            return {"success": False, "error": str(error), **_uncertainty(progress, invoice_number)}
         except Exception as error:
             logger.exception("Unexpected error in invoice automation for practice %s", practice_id)
-            return {"success": False, "error": str(error), **_uncertainty(progress)}
+            return {"success": False, "error": str(error), **_uncertainty(progress, invoice_number)}
 
     async def run_automatic_invoice(self, practice_id: int, triggered_by: str) -> dict[str, Any]:
         """Background entry of the automatic run: a failure is never only a returned dict.
@@ -1248,7 +1278,7 @@ class InvoiceAutomationService:
         stored_number = data.get("existing_invoice_number")
         existing_number = (
             stored_number if isinstance(stored_number, str) and stored_number.strip() else None
-        )
+        ) or _documents_invoice_number(data.get("practice_documents"))
         if row_exists:
             if key is None and routed_at is None:
                 entity = ENTITIES.get(DEFAULT_ENTITY_KEY)
@@ -1278,14 +1308,16 @@ class InvoiceAutomationService:
             entity = ENTITIES.get(DEFAULT_ENTITY_KEY)
             if entity is None or entity.missing_fields():
                 raise InvoiceIssuerResolutionError("default_entity_invalid")
-            return InvoiceIssuerDecision(entity, lookup_at, lookup_at, "legacy_documents")
+            return InvoiceIssuerDecision(
+                entity, lookup_at, lookup_at, "legacy_documents", existing_number
+            )
         try:
             entity = resolve_invoice_entity(practice_type_code, lookup_at)
         except TypeError:
             raise InvoiceIssuerResolutionError("invalid_practice_type_code") from None
         except (ValueError, KeyError):
             raise InvoiceIssuerResolutionError("default_entity_invalid") from None
-        return InvoiceIssuerDecision(entity, lookup_at, lookup_at, "new")
+        return InvoiceIssuerDecision(entity, lookup_at, lookup_at, "new", existing_number)
 
     @staticmethod
     def _legacy_invoice_marker(documents: Any) -> Literal["none", "legacy", "orphaned"]:
