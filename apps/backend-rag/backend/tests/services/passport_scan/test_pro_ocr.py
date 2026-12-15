@@ -1373,7 +1373,7 @@ async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     assert fields["passport_number"] == "X1234567"
 
 
-def _card_pdf(*, side=1000):
+def _card_pdf(*, side=1000, text=True):
     """A tax card as it is issued: a small page turned by 90 degrees, text over a background."""
     import pymupdf
     from PIL import Image
@@ -1384,8 +1384,8 @@ def _card_pdf(*, side=1000):
     page = doc.new_page(width=149, height=244)
     page.insert_image(page.rect, stream=out.getvalue())
     rows = ("KPP PRATAMA CONTOH", "00.000.000.1-234.000", "SYNTHETIC HOLDER", "JALAN CONTOH 1")
-    for i, text in enumerate(rows):
-        page.insert_text((30 + 14 * i, 230), text, fontsize=8, rotate=90)
+    for i, row in enumerate(rows if text else ()):
+        page.insert_text((30 + 14 * i, 230), row, fontsize=8, rotate=90)
     page.set_rotation(90)
     return doc.tobytes()
 
@@ -1413,6 +1413,30 @@ async def test_a_turned_tax_card_is_read_by_vision_and_by_its_text(monkeypatch, 
     if expected:
         assert fields["printed_name"] == "SYNTHETIC HOLDER"
         assert recognize.await_count == 1  # the second reading was the text layer
+
+
+@pytest.mark.parametrize("scan", [(_card_pdf(text=False), "application/pdf"), (PHOTO, "image/png")])
+async def test_a_photo_or_a_scan_gives_the_number_and_never_a_name(monkeypatch, scan):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock(return_value=_rows_seen(_CARD))
+    monkeypatch.setattr(av, "recognize", recognize)
+    fields = await pro_ocr.read_document(*scan, "npwp")
+    assert fields == {"npwp_number": "00.000.000.1-234.000", "printed_name": None}
+    assert recognize.await_count == 2
+
+
+@pytest.mark.parametrize(("degrees", "rows"), [(0, 2), (90, 2), (1, 0), (45, 0)])
+async def test_slanted_text_is_not_the_text_of_a_page(degrees, rows):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    pivot = pymupdf.Point(200, 200)
+    turn = (pivot, pymupdf.Matrix(degrees))
+    for y in (200, 240):
+        page.insert_text((200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn)
+    assert len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines"))) == rows
 
 
 async def test_the_size_floor_is_the_one_of_the_kind():

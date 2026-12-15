@@ -460,7 +460,12 @@ async def _second_reading(
         except Exception as exc:  # HEIF: PIL cannot open it
             logger.info("document_ocr no second reading: %s", type(exc).__name__)
             other = None
-    return parse(await _vision_rows(other)) if other else None
+    fields = parse(await _vision_rows(other)) if other else None
+    if fields and "printed_name" in fields:
+        # On a tilted photo the rest of a long name joins the row under it, in both readings alike:
+        # only the straight text of a PDF shows that a name is whole.
+        fields["printed_name"] = None
+    return fields
 
 
 async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, Any] | None:
