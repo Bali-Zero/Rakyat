@@ -17,6 +17,7 @@ import {
   Printer,
   Share2,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import {
   QUESTIONS,
@@ -855,13 +856,14 @@ function CandidateCard({
     return (
       <span
         key={language}
-        className="oracle-tabular-nums oracle-no-print"
+        className="oracle-documents__progress oracle-tabular-nums oracle-no-print"
         aria-live={hasMethods && !method ? "off" : "polite"}
         aria-atomic="true"
       >
         <span aria-hidden="true">
           {done} / {items.length}
         </span>
+        <progress aria-hidden="true" value={done} max={items.length} />
         <span className="oracle-sr-only">
           {translate(language, "outcome.checked", {
             code: candidate.code,
@@ -896,12 +898,46 @@ function CandidateCard({
             localized(candidate.name, language),
           )}
         </h2>
-        {candidate.tagline && (
-          <p className="oracle-question__hint">
-            {localized(candidate.tagline, language)}
-          </p>
-        )}
       </header>
+      {candidate.tagline && (
+        <p className="oracle-question__hint">
+          {localized(candidate.tagline, language)}
+        </p>
+      )}
+
+      {candidate.notes && candidate.notes.length > 0 && (
+        <div className="oracle-candidate-card__notes">
+          <ReasonList
+            language={language}
+            reasons={candidate.notes}
+            causeFacts={facts}
+            onEditMissingInput={onEditMissingInput}
+          />
+        </div>
+      )}
+
+      <div className="oracle-candidate-card__details">
+        <section>
+          {candidate.price.status === "AVAILABLE" && (
+            <h3 className="oracle-outcome__section-title">
+              <Wallet aria-hidden="true" size={18} />
+              {translate(language, "outcome.price_label")}
+            </h3>
+          )}
+          <Price
+            language={language}
+            price={candidate.price}
+            duration={candidate.duration}
+          />
+        </section>
+        <section>
+          <h3 className="oracle-outcome__section-title">
+            <CalendarClock aria-hidden="true" size={18} />
+            {translate(language, "outcome.timeline_title")}
+          </h3>
+          <Timeline language={language} timeline={candidate.timeline} />
+        </section>
+      </div>
 
       {/* ENDING-ROUND E4: axis badges + support reasons behind ONE closed
           disclosure — the prototype ending never showed a provenance wall
@@ -935,39 +971,6 @@ function CandidateCard({
           variant="support"
         />
       </details>
-
-      {candidate.notes && candidate.notes.length > 0 && (
-        <div className="oracle-candidate-card__notes">
-          <ReasonList
-            language={language}
-            reasons={candidate.notes}
-            causeFacts={facts}
-            onEditMissingInput={onEditMissingInput}
-          />
-        </div>
-      )}
-
-      <div className="oracle-candidate-card__details">
-        <section>
-          <h3 className="oracle-outcome__section-title">
-            <CalendarClock aria-hidden="true" size={18} />
-            {translate(language, "outcome.timeline_title")}
-          </h3>
-          <Timeline language={language} timeline={candidate.timeline} />
-        </section>
-        <section>
-          {candidate.price.status === "AVAILABLE" && (
-            <h3 className="oracle-outcome__section-title">
-              {translate(language, "outcome.price_label")}
-            </h3>
-          )}
-          <Price
-            language={language}
-            price={candidate.price}
-            duration={candidate.duration}
-          />
-        </section>
-      </div>
 
       {candidate.documents.length === 0 &&
         (candidate.code === "E31E" || candidate.code === "E31H") && (
@@ -1085,6 +1088,7 @@ function CandidateCard({
       {candidate.prohibitedActivities.length > 0 && (
         <section className="oracle-candidate__prohibited">
           <h3 className="oracle-outcome__section-title">
+            <CircleAlert aria-hidden="true" size={18} />
             {translate(language, "outcome.prohibited_title")}
           </h3>
           <ul className="oracle-reason-list">
