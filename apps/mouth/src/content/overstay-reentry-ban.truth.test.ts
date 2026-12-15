@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 //   penalty, a different claim.)
 // - Re-entry ban (penangkalan): UU 6/2011 art. 102(1) as amended by UU 63/2024 (in force
 //   17 October 2024): at most 10 years, extendable by at most 10 years; for life for a
-//   foreigner considered a threat to security and public order (art. 102(3)). The old
+//   foreigner considered capable of disturbing security and public order (art. 102(3)). The old
 //   "6 months renewable" is the 2011 text, and "1-5 years" or fixed tables of years by
 //   offence are not in any text.
 // ARTICLES_TEST_DIR lets a run point at a copy of the content (the RED check on the
@@ -210,9 +210,48 @@ const narrowedLife = new RegExp(
 // capable of disturbing security and public order"; it is not a ban for deportees,
 // repeat offenders or "serious cases", and it is not a Law 63/2024 invention.
 const lifeBanWrong = (line: string) =>
-  (lifeBan.test(line) && !art1023.test(line)) ||
-  (lifeStrict.test(line) && !art1023.test(line) && /102|63\/2024/u.test(line)) ||
-  (lifeStrict.test(line) && narrowedLife.test(line));
+  !/^#{1,6}\s/u.test(line) &&
+  ((lifeBan.test(line) && !art1023.test(line)) ||
+    (lifeStrict.test(line) && !art1023.test(line) && /102|63\/2024/u.test(line)) ||
+    (lifeStrict.test(line) && narrowedLife.test(line)));
+
+const thirdCountryTail = new RegExp(
+  [
+    `\\b10\\s*${yearsW}`,
+    "\\b102(?:\\s*\\(\\d\\))?",
+    "extendable|dapat diperpanjang|prorog|prolonge|продл",
+    lifeStrict.source,
+  ].join("|"),
+  "iu",
+);
+const thirdCountrySection = (raw: string) => {
+  const start = raw.search(/^#### 4\./mu);
+  if (start < 0) return "";
+  const section = raw.slice(start);
+  const end = section.search(/^### /mu);
+  return end < 0 ? section : section.slice(0, end);
+};
+const thirdCountryWrong = (line: string) => thirdCountryTail.test(line);
+
+describe("third-country visa applications carry no Indonesian-ban tail", () => {
+  it.each([
+    "Lying and getting caught = automatic denial + possible re-entry ban (max 10 years)",
+    "Lying and getting caught = automatic denial under Law 6/2011 art. 102(1)",
+    "Lying and getting caught = automatic denial + extendable re-entry ban",
+    "Lying and getting caught = automatic denial + possible lifetime ban",
+  ])("rejects: %s", (s) => expect(thirdCountryWrong(s)).toBe(true));
+  it("spares the tail-free line", () => {
+    expect(thirdCountryWrong("Lying and getting caught = automatic denial")).toBe(false);
+  });
+
+  it.each(locales)("blacklist guide%s keeps that section tail-free", (locale) => {
+    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
+    if (raw === null) return;
+    const section = thirdCountrySection(raw);
+    expect(section).not.toBe("");
+    expect(lines(section).filter(thirdCountryWrong)).toEqual([]);
+  });
+});
 
 const perDay300 = new RegExp(
   "(?:(?:IDR|Rp)\\s?300(?:[.,\\s]000|\\s?K\\b|\\s?(?:ribu|thousand|mila|mille))|\\b300[.,\\s]000\\s*(?:IDR|Rp)?\\s*(?:per day|/day|per hari|/hari|al giorno|/giorno|par jour|/jour|в день|/день))",
@@ -258,6 +297,13 @@ const banMaybe = new RegExp(
 );
 const banForPaidShort =
   /^\|[^|]*(?:fines paid|amendes payées|multe pagate|denda dibayar|штрафы оплачены)[^|]*\|/iu;
+const minorOverstay =
+  /minor overstay|overstay ringan|overstay (?:lieve|minore)|dépassement de séjour mineur|незначительн\p{L}* просроч/iu;
+const shortOverstayBan = (line: string) =>
+  /minor overstay bans|larangan overstay ringan|divieti per overstay minori/iu.test(line) ||
+  (/(?:IDR|Rp)\s*12(?:[.,\s]000[.,\s]000|\s*(?:million|juta|milioni|millions|миллион\p{L}*))/iu.test(
+    line,
+  ) && new RegExp(banEntity, "iu").test(line));
 const invents = (line: string) =>
   day60Inference.test(line) ||
   row61Cap.test(line) ||
@@ -310,6 +356,29 @@ describe("what the law text does not say is not said: life ban, day 60, old fine
   });
 });
 
+describe("a short overstay is not assigned a re-entry ban", () => {
+  it.each([
+    "IDR 12 million fine, re-entry ban",
+    "Minor overstay bans have 70%+ success rates",
+  ])("rejects: %s", (s) => expect(shortOverstayBan(s)).toBe(true));
+  it.each([
+    "IDR 12 million fine",
+    "Minor overstay fines are paid before departure",
+  ])("spares: %s", (s) => expect(shortOverstayBan(s)).toBe(false));
+
+  it.each(cases)("%s%s assigns no ban to a short overstay", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(shortOverstayBan)).toEqual([]);
+  });
+
+  it.each(locales)("blacklist guide%s has no minor-overstay case", (locale) => {
+    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
+    if (raw === null) return;
+    expect(lines(raw).filter((line) => minorOverstay.test(line))).toEqual([]);
+  });
+});
+
 // The fine in Q5 is IDR 1,000,000 a day for an overstay of "Tidak Lebih dari 60 Hari"; beyond it
 // the law gives deportation and a ban, no amount. So an amount on a line about an overstay of
 // more than 60 days, a "repeat offender" row with no fine, and "(с продлением)" read as "10 years
@@ -329,7 +398,7 @@ const amountOnLongOverstay = (line: string) => {
 };
 const repeatNoFine =
   /^\|\s*(?:repeat offenders?|recidiv\p{L}*|récidiviste|pelanggar berulang|residivis|повторн\p{L}* нарушени\p{L}*)[^|]*\|\s*-\s*\|\s*-\s*\|/iu;
-const ruExtensionIncluded = /10 лет(?:\s*\(|,\s*)с продлением\)/u;
+const ruExtensionIncluded = /10 лет[^)\n]{0,40}с продлением(?:\s+ещё)?(?:\s+максимум на 10 лет)?\)?/u;
 const unsourcedPenaltyClaim = (line: string) =>
   amountOnLongOverstay(line) || repeatNoFine.test(line) || ruExtensionIncluded.test(line);
 
@@ -344,6 +413,7 @@ describe("the overstay text keeps no amount past day 60, no fineless repeat-offe
     "| Повторное нарушение (любая длительность) | - | - | Депортация + запрет на повторный въезд            |",
     "| Серьёзное превышение срока (61+ дней) | Определяется по делу, макс. 10 лет (с продлением) |",
     "Запрет на повторный въезд (до 10 лет, с продлением)",
+    "запрет до 10 лет с продлением ещё максимум на 10 лет (Закон 6/2011, ст. 102(1))",
   ])("rejects: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(true));
   it.each([
     "| 3    | Overstay confirmed: 180 days                          | Fine calculated |",
@@ -352,7 +422,7 @@ describe("the overstay text keeps no amount past day 60, no fineless repeat-offe
     "**Maximum fine period:** 60 days (IDR 60,000,000 total)",
     "| Repeat offenders        | Criminal prosecution possible                                 |",
     "| Повторное нарушение (вторая депортация) | Определяется по делу, макс. 10 лет (с возможностью продления) |",
-    "запрет до 10 лет с продлением ещё максимум на 10 лет (Закон 6/2011, ст. 102(1))",
+    "запрет до 10 лет с возможностью продления ещё максимум на 10 лет (Закон 6/2011, ст. 102(1))",
   ])("spares: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(false));
 
   it.each(cases)("%s%s carries none of those claims", (slug, locale) => {
