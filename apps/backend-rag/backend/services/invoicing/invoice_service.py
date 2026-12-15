@@ -308,8 +308,9 @@ def _write_failure_file(root: str, run_id: str, payload: str) -> None:
     """Store one failure record atomically (runs in a thread, never on the event loop).
 
     Temp file in ``pending/``, whole payload (short writes completed), fsync, rename to
-    ``<run_id>.json``, fsync of the directory. Any step failing leaves at most a ``.tmp-*``
-    file, which replay ignores; it is never removed here.
+    ``<run_id>.json``, fsync of the directory. A step failing before the rename leaves at most a
+    ``.tmp-*`` file, which replay ignores; a directory-fsync failure after the rename leaves a
+    whole pending ``<run_id>.json``, which replay reads. Nothing is removed here.
     """
     pending = os.path.join(root, "pending")
     os.makedirs(pending, exist_ok=True)
@@ -961,7 +962,9 @@ class InvoiceAutomationService:
         )
         mail = bool(result.get("delivery_may_have_occurred"))
         stored = bool(result.get("invoice_may_be_persisted"))
-        # Only the generator's refusal text is kept: it names scripts, never the buyer.
+        # Only the generator's refusal text is kept, cut to 300 characters and only for a PDF
+        # failure with nothing sent or stored. It is the exception message as the generator
+        # produced it and is not scrubbed: it is not guaranteed free of the buyer's details.
         detail = (
             f" ({error[:300]})" if code == "invoice_pdf_failed" and not (mail or stored) else ""
         )
