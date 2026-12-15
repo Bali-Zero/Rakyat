@@ -653,7 +653,9 @@ async def shadow_schema(db_pool: asyncpg.Pool, visa_schema: None) -> AsyncIterat
                     "part of 264 down without restoring it. Recreate this worker's clone from a "
                     "full-head template."
                 )
-            unwound_281 = await unwind_garuda_voa_retention_fk(conn)
+            unwound_281 = await unwind_garuda_voa_retention_fk(
+                conn, keep_garuda_checks_columns=True
+            )
             await conn.execute(rollback_264)
         await conn.execute(rollback_255)
         await conn.execute(rollback_252)

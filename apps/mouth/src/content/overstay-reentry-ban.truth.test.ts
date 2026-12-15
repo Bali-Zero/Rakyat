@@ -57,6 +57,7 @@ const slugs = [
   "lifestyle/tougher-citizenship-rules-in-bali-what-tourists-and-expats-need-to-know",
   "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation",
   "tax-legal/bali-cracks-down-foreign-nationals-caught-in-prostitution-rings-and-investment-fraud",
+  "immigration/who-pays-you-decides-whether-youre-legal-in-bali",
 ];
 
 const yearsW = "(?:years?|yrs?|tahun|thn|anni|ans|лет|года|год)";
@@ -107,6 +108,13 @@ const wordRangeBan = (line: string) =>
   line
     .split(/(?<=[.!?;])\s+/u)
     .some((s) => wordRange.test(s) && permBanE.test(s));
+// The ban word stands right before the maximum; a prison term does not.
+const wordMaxBan = new RegExp(
+  "(?:\\bbans?|larangan masuk(?: kembali)?|penangkalan|(?:divieti?|banni|bando)(?: d['’]| di )(?:ingresso|reingresso)|interdictions?(?: d['’]entrée| de retour)?|запрет\\p{L}*(?: на въезд)?)" +
+    "\\s+(?:of |selama |de |на срок )?(?:up to five|hingga lima|paling lama lima|fino a cinque|jusqu['’]à cinq|до пяти)\\s+" +
+    yearsW,
+  "iu",
+);
 const sponsorLine = /(?:sponsor|parrain|sponsoriz|mensponsori|спонсир)/iu;
 const banLine = (line: string) =>
   sponsorLine.test(line)
@@ -148,6 +156,8 @@ const cases = slugs.flatMap((slug) =>
 // Articles that have no fr/ru twin at all; any other missing file is a failure, so a
 // rename or a deleted twin cannot silently take an article out of the scan.
 const noTwin = new Set([
+  "immigration/who-pays-you-decides-whether-youre-legal-in-bali.fr",
+  "immigration/who-pays-you-decides-whether-youre-legal-in-bali.ru",
   "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation.fr",
   "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation.ru",
   "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park.fr",
@@ -204,6 +214,33 @@ const permanentBanSamples = [
     "Постоянный KITAP не является запретом на въезд.",
   ],
 ] as const;
+const wordMaxBanSamples = [
+  [
+    "en",
+    "It can result in detention, deportation, and re-entry bans of up to five years.",
+    "Illegal work can bring a re-entry ban and up to five years in prison.",
+  ],
+  [
+    "id",
+    "Akibatnya deportasi dan larangan masuk kembali hingga lima tahun.",
+    "Akibatnya larangan masuk kembali dan pidana penjara paling lama lima tahun.",
+  ],
+  [
+    "it",
+    "Può portare a deportazione e banni di reingresso fino a cinque anni.",
+    "Può portare a un divieto d'ingresso e al carcere fino a cinque anni.",
+  ],
+  [
+    "fr",
+    "Il risque une interdiction d'entrée jusqu'à cinq ans.",
+    "Il risque une interdiction d'entrée et la prison jusqu'à cinq ans.",
+  ],
+  [
+    "ru",
+    "Ему грозит запрет на въезд до пяти лет.",
+    "Ему грозит запрет на въезд и лишение свободы до пяти лет.",
+  ],
+];
 const wordRangeBanSamples = [
   [
     "en",
@@ -264,6 +301,19 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
       expect(permBan(innocent)).toBe(false);
     },
   );
+  it.each(wordMaxBanSamples)(
+    "rejects the %s written maximum and spares the prison term",
+    (_locale, guilty, innocent) => {
+      expect(wordMaxBan.test(guilty)).toBe(true);
+      expect(wordMaxBan.test(innocent)).toBe(false);
+    },
+  );
+  it.each(cases)("%s%s carries no five-year maximum ban", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter((l) => wordMaxBan.test(l))).toEqual([]);
+  });
+
   it.each(wordRangeBanSamples)(
     "rejects the %s written range and spares its control",
     (_locale, guilty, innocent) => {
