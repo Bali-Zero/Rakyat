@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+} from "@testing-library/react";
 import React from "react";
 import { MAX_SIZE_BYTES } from "@/lib/vault/uploadLimits";
 
@@ -33,7 +39,7 @@ vi.mock("@/lib/api", () => ({
   api: { portal: { listMatters } },
 }));
 
-import FileSendFlow from "./FileSendFlow";
+import FileSendFlow, { uploadPhase } from "./FileSendFlow";
 
 function pickFile(file: File) {
   fireEvent.change(screen.getByTestId("chat-attach-input"), {
@@ -41,7 +47,8 @@ function pickFile(file: File) {
   });
 }
 
-const pdf = () => new File(["%PDF"], "passport.pdf", { type: "application/pdf" });
+const pdf = () =>
+  new File(["%PDF"], "passport.pdf", { type: "application/pdf" });
 
 beforeEach(() => {
   hook.state = { status: "idle" };
@@ -64,7 +71,9 @@ describe("FileSendFlow", () => {
 
   it("with an active thread: skips the service step, uploads with the thread id, posts one bubble, closes", async () => {
     const onSubmit = vi.fn();
-    const { rerender } = render(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+    const { rerender } = render(
+      <FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />,
+    );
     pickFile(pdf());
 
     expect(screen.getByTestId("step-indicator").textContent).toContain("1 / 2");
@@ -89,7 +98,9 @@ describe("FileSendFlow", () => {
     hook.state = { status: "done", file: {} };
     rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
 
-    await waitFor(() => expect(screen.queryByTestId("file-send-flow")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByTestId("file-send-flow")).toBeNull(),
+    );
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(
       "📎 Passport: passport.pdf\nfor KITAS\n(Saved to Vault)",
@@ -123,7 +134,9 @@ describe("FileSendFlow", () => {
   });
 
   it("without a thread and one service: picks it and skips the service step", async () => {
-    listMatters.mockResolvedValue({ matters: [{ id: 11, title: "KITAS renewal" }] });
+    listMatters.mockResolvedValue({
+      matters: [{ id: 11, title: "KITAS renewal" }],
+    });
     render(<FileSendFlow onSubmitMessage={vi.fn()} />);
     pickFile(pdf());
     await waitFor(() => expect(listMatters).toHaveBeenCalled());
@@ -149,7 +162,9 @@ describe("FileSendFlow", () => {
     expect(screen.getByText(/File too large/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
     expect(screen.getByTestId("step-type")).toBeTruthy();
-    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByTestId("flow-next") as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(hook.upload).not.toHaveBeenCalled();
   });
 
@@ -164,15 +179,21 @@ describe("FileSendFlow", () => {
   it("'Other' stays on the type step; Next is disabled until a type is chosen", () => {
     render(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
     pickFile(pdf());
-    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByTestId("flow-next") as HTMLButtonElement).disabled,
+    ).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Other/ }));
     expect(screen.getByTestId("step-type")).toBeTruthy();
-    expect((screen.getByTestId("flow-next") as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (screen.getByTestId("flow-next") as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 
   it("shows the upload error with Retry and does not post a bubble", () => {
     const onSubmit = vi.fn();
-    const { rerender } = render(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
+    const { rerender } = render(
+      <FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />,
+    );
     pickFile(pdf());
     fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
     fireEvent.click(screen.getByTestId("flow-next"));
@@ -180,7 +201,9 @@ describe("FileSendFlow", () => {
     hook.state = { status: "error", message: "Network error" };
     rerender(<FileSendFlow practiceId={7} onSubmitMessage={onSubmit} />);
 
-    expect(screen.getByTestId("upload-error").textContent).toBe("Network error");
+    expect(screen.getByTestId("upload-error").textContent).toBe(
+      "Network error",
+    );
     fireEvent.click(screen.getByTestId("flow-retry"));
     expect(hook.retry).toHaveBeenCalledTimes(1);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -192,5 +215,71 @@ describe("FileSendFlow", () => {
     fireEvent.keyDown(screen.getByTestId("file-send-flow"), { key: "Escape" });
     expect(screen.queryByTestId("file-send-flow")).toBeNull();
     expect(hook.upload).not.toHaveBeenCalled();
+  });
+
+  it("upload phases: preparing, uploading with a number, then saving after the bytes are out", () => {
+    expect(uploadPhase("idle", 0)).toBe("preparing");
+    expect(uploadPhase("validating", 0)).toBe("preparing");
+    expect(uploadPhase("uploading", 42)).toBe("uploading");
+    expect(uploadPhase("uploading", 100)).toBe("saving");
+    expect(uploadPhase("done", 100)).toBe("done");
+    expect(uploadPhase("error", 30)).toBe("error");
+  });
+
+  it("shows a progress bar with a value while uploading, and a moving step once the server is saving", () => {
+    const { rerender } = render(
+      <FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />,
+    );
+    pickFile(pdf());
+    fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+    fireEvent.click(screen.getByTestId("flow-next"));
+
+    hook.state = { status: "uploading", progress: 40 };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar.getAttribute("aria-valuenow")).toBe("40");
+    expect(screen.getByTestId("upload-progress").dataset.phase).toBe(
+      "uploading",
+    );
+    expect(screen.getByTestId("upload-bytes")).toBeTruthy();
+
+    hook.state = { status: "uploading", progress: 100 };
+    rerender(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+    expect(screen.getByTestId("upload-progress").dataset.phase).toBe("saving");
+    expect(
+      screen.getByRole("progressbar").getAttribute("aria-valuenow"),
+    ).toBeNull();
+    const steps = screen.getByTestId("upload-steps").querySelectorAll("li");
+    expect(Array.from(steps).map((li) => li.dataset.state)).toEqual([
+      "done",
+      "done",
+      "active",
+    ]);
+    // Still working: the flow cannot be closed mid-save.
+    expect(
+      (screen.getByRole("button", { name: "Close" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("shows elapsed seconds when the upload takes a while", () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(
+        <FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />,
+      );
+      pickFile(pdf());
+      fireEvent.click(screen.getByRole("button", { name: /Passport/ }));
+      fireEvent.click(screen.getByTestId("flow-next"));
+      hook.state = { status: "uploading", progress: 100 };
+      rerender(<FileSendFlow practiceId={7} onSubmitMessage={vi.fn()} />);
+      expect(screen.queryByTestId("upload-elapsed")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(screen.getByTestId("upload-elapsed")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -27,7 +27,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { PortalMatter } from "@/lib/api/portal/portal.types";
-import { useVaultUpload } from "@/hooks/useVaultUpload";
+import { useVaultUpload, type UploadState } from "@/hooks/useVaultUpload";
 import {
   MAX_SIZE_BYTES,
   MAX_SIZE_MB_LABEL,
@@ -58,7 +58,10 @@ const MORE_TYPES = [
   { value: "sk_kemenkumham", label: "SK Kemenkumham" },
 ];
 
-const ALL_TYPES: { value: string; label: string }[] = [...PRIMARY_TYPES, ...MORE_TYPES];
+const ALL_TYPES: { value: string; label: string }[] = [
+  ...PRIMARY_TYPES,
+  ...MORE_TYPES,
+];
 
 type Step = "type" | "matter" | "note" | "sending";
 
@@ -66,12 +69,21 @@ interface Props {
   /** Active chat thread. When set, the "which service" step is skipped. */
   practiceId?: number;
   /** Sends the confirmation bubble through the page's existing message path. */
-  onSubmitMessage: (content: string, practiceId?: number) => void | Promise<void>;
+  onSubmitMessage: (
+    content: string,
+    practiceId?: number,
+  ) => void | Promise<void>;
 }
 
 export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const { state, upload, reset: resetUpload, retry, canRetry } = useVaultUpload();
+  const {
+    state,
+    upload,
+    reset: resetUpload,
+    retry,
+    canRetry,
+  } = useVaultUpload();
 
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -83,6 +95,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   const [matterId, setMatterId] = useState<number | undefined>(practiceId);
   const [note, setNote] = useState("");
   const sentRef = useRef(false);
+  const [elapsed, setElapsed] = useState(0);
 
   const open = file !== null;
 
@@ -111,11 +124,26 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  // Seconds since Send, so a slow line never looks frozen.
+  const working =
+    step === "sending" && state.status !== "done" && state.status !== "error";
+  useEffect(() => {
+    if (!working) return;
+    setElapsed(0);
+    const started = Date.now();
+    const id = setInterval(
+      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    );
+    return () => clearInterval(id);
+  }, [working]);
+
   // After upload succeeds, post the chat bubble once, then close.
   useEffect(() => {
     if (state.status !== "done" || !file || sentRef.current) return;
     sentRef.current = true;
-    const label = ALL_TYPES.find((t) => t.value === docType)?.label ?? "Document";
+    const label =
+      ALL_TYPES.find((t) => t.value === docType)?.label ?? "Document";
     const content = `📎 ${label}: ${file.name}${note.trim() ? `\n${note.trim()}` : ""}\n(Saved to Vault)`;
     void Promise.resolve(onSubmitMessage(content, matterId)).finally(close);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,18 +174,26 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
   }
 
   const needsMatter = practiceId === undefined && matters.length > 1;
-  const steps: Step[] = needsMatter ? ["type", "matter", "note"] : ["type", "note"];
+  const steps: Step[] = needsMatter
+    ? ["type", "matter", "note"]
+    : ["type", "note"];
   const idx = steps.indexOf(step);
   const isLast = idx === steps.length - 1;
   const canNext =
     !fileError &&
-    ((step === "type" && !!docType) || (step === "matter" && matterId !== undefined) || step === "note");
+    ((step === "type" && !!docType) ||
+      (step === "matter" && matterId !== undefined) ||
+      step === "note");
 
   function next() {
     if (!canNext) return;
     if (!isLast) return setStep(steps[idx + 1]);
     setStep("sending");
-    upload(file!, { documentType: docType, practiceId: matterId ?? null, purpose: note.trim() || null });
+    upload(file!, {
+      documentType: docType,
+      practiceId: matterId ?? null,
+      purpose: note.trim() || null,
+    });
   }
 
   function back() {
@@ -213,10 +249,17 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
         >
           <div className="w-full max-w-lg rounded-t-2xl bg-white p-6 shadow-xl sm:rounded-2xl dark:bg-neutral-900">
             {/* Preview, WhatsApp-style */}
-            <div className="mb-5 flex items-center gap-3" data-testid="file-preview">
+            <div
+              className="mb-5 flex items-center gap-3"
+              data-testid="file-preview"
+            >
               {preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={preview} alt="" className="h-16 w-16 rounded-lg object-cover" />
+                <img
+                  src={preview}
+                  alt=""
+                  className="h-16 w-16 rounded-lg object-cover"
+                />
               ) : (
                 <div className="flex h-16 w-16 items-center justify-center rounded-lg bg-neutral-100 text-2xl dark:bg-neutral-800">
                   📄
@@ -224,20 +267,29 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
               )}
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{file!.name}</p>
-                <p className="text-xs text-neutral-500">{(file!.size / 1024 / 1024).toFixed(1)} MB</p>
-                {fileError && <p className="text-xs text-red-600">{fileError}</p>}
+                <p className="text-xs text-neutral-500">
+                  {(file!.size / 1024 / 1024).toFixed(1)} MB
+                </p>
+                {fileError && (
+                  <p className="text-xs text-red-600">{fileError}</p>
+                )}
               </div>
             </div>
 
             {step !== "sending" && (
-              <p className="mb-2 text-xs text-neutral-500" data-testid="step-indicator">
+              <p
+                className="mb-2 text-xs text-neutral-500"
+                data-testid="step-indicator"
+              >
                 {idx + 1} / {steps.length}
               </p>
             )}
 
             {step === "type" && (
               <section data-testid="step-type">
-                <h2 className="mb-4 text-xl font-semibold">What document is this?</h2>
+                <h2 className="mb-4 text-xl font-semibold">
+                  What document is this?
+                </h2>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {PRIMARY_TYPES.map((t) => (
                     <button
@@ -246,7 +298,8 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
                       aria-pressed={docType === t.value}
                       onClick={() => {
                         setDocType(t.value);
-                        if (t.value !== "other" && !fileError) setStep(steps[1]);
+                        if (t.value !== "other" && !fileError)
+                          setStep(steps[1]);
                       }}
                       className={cardCls(docType === t.value)}
                     >
@@ -266,7 +319,9 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
                   <select
                     aria-label="More document types"
                     className="mt-2 w-full rounded-lg border p-2 dark:bg-neutral-800"
-                    value={MORE_TYPES.some((m) => m.value === docType) ? docType : ""}
+                    value={
+                      MORE_TYPES.some((m) => m.value === docType) ? docType : ""
+                    }
                     onChange={(e) => setDocType(e.target.value)}
                   >
                     <option value="" disabled>
@@ -284,7 +339,9 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
 
             {step === "matter" && (
               <section data-testid="step-matter">
-                <h2 className="mb-4 text-xl font-semibold">Which service is it for?</h2>
+                <h2 className="mb-4 text-xl font-semibold">
+                  Which service is it for?
+                </h2>
                 <div className="flex flex-col gap-2">
                   {matters.map((m) => (
                     <button
@@ -306,8 +363,12 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
 
             {step === "note" && (
               <section data-testid="step-note">
-                <h2 className="mb-1 text-xl font-semibold">Any note for the team?</h2>
-                <p className="mb-3 text-sm text-neutral-500">Optional. Press Enter to send.</p>
+                <h2 className="mb-1 text-xl font-semibold">
+                  Any note for the team?
+                </h2>
+                <p className="mb-3 text-sm text-neutral-500">
+                  Optional. Press Enter to send.
+                </p>
                 <input
                   autoFocus
                   type="text"
@@ -321,24 +382,18 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
             )}
 
             {step === "sending" && (
-              <section className="text-center" data-testid="step-sending">
-                {state.status === "uploading" && (
-                  <>
-                    <div className="mb-2 h-2 w-full overflow-hidden rounded-full bg-neutral-200">
-                      <div
-                        className="h-full bg-blue-600 transition-all"
-                        style={{ width: `${Math.round(state.progress)}%` }}
-                      />
-                    </div>
-                    <p className="text-sm text-neutral-600">Sending… {Math.round(state.progress)}%</p>
-                  </>
-                )}
-                {(state.status === "idle" || state.status === "validating") && (
-                  <p className="text-sm text-neutral-600">Preparing…</p>
-                )}
-                {state.status === "done" && <p className="text-sm text-green-600">Sent ✓</p>}
+              <section data-testid="step-sending">
+                <UploadProgress
+                  status={state.status}
+                  progress={state.status === "uploading" ? state.progress : 0}
+                  fileSize={file!.size}
+                  elapsed={elapsed}
+                />
                 {state.status === "error" && (
-                  <p className="text-sm text-red-600" data-testid="upload-error">
+                  <p
+                    className="mt-2 text-sm text-red-600"
+                    data-testid="upload-error"
+                  >
                     {state.message}
                   </p>
                 )}
@@ -380,5 +435,121 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
         </div>
       )}
     </>
+  );
+}
+
+type Phase = "preparing" | "uploading" | "saving" | "done" | "error";
+
+/**
+ * Where the upload is. XHR progress only covers the bytes leaving the
+ * browser: at 100% the server is still checking the file and saving it to
+ * the Vault, which can take longer than the transfer. That wait used to show
+ * a full bar with "Sending… 100%" and nothing moving.
+ */
+export function uploadPhase(
+  status: UploadState["status"],
+  progress: number,
+): Phase {
+  if (status === "done") return "done";
+  if (status === "error") return "error";
+  if (status === "uploading") return progress >= 100 ? "saving" : "uploading";
+  return "preparing";
+}
+
+const PHASES: { key: Exclude<Phase, "done" | "error">; label: string }[] = [
+  { key: "preparing", label: "Preparing file" },
+  { key: "uploading", label: "Uploading" },
+  { key: "saving", label: "Saving to your Vault" },
+];
+
+function mb(bytes: number) {
+  return (bytes / 1024 / 1024).toFixed(1);
+}
+
+function UploadProgress({
+  status,
+  progress,
+  fileSize,
+  elapsed,
+}: {
+  status: UploadState["status"];
+  progress: number;
+  fileSize: number;
+  elapsed: number;
+}) {
+  const phase = uploadPhase(status, progress);
+  const pct = Math.min(100, Math.max(0, Math.round(progress)));
+  const determinate = phase === "uploading";
+  const current = PHASES.findIndex((p) => p.key === phase);
+  const reached = (i: number) =>
+    phase === "done" || (current >= 0 && i < current);
+
+  return (
+    <div data-testid="upload-progress" data-phase={phase}>
+      <div
+        role="progressbar"
+        aria-label="Upload progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={determinate ? pct : phase === "done" ? 100 : undefined}
+        className="mb-3 h-3 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700"
+      >
+        <div
+          className={`h-full rounded-full transition-all ${
+            phase === "error"
+              ? "bg-red-500"
+              : phase === "done"
+                ? "bg-green-600"
+                : "bg-blue-600"
+          } ${phase === "preparing" || phase === "saving" ? "animate-pulse" : ""}`}
+          style={{ width: determinate ? `${Math.max(pct, 3)}%` : "100%" }}
+        />
+      </div>
+
+      {phase === "uploading" && (
+        <p className="text-sm font-medium" data-testid="upload-bytes">
+          {pct}% · {mb((fileSize * pct) / 100)} of {mb(fileSize)} MB
+        </p>
+      )}
+      {phase === "done" && (
+        <p className="text-sm font-medium text-green-700">Sent ✓</p>
+      )}
+
+      {phase !== "error" && (
+        <ol className="mt-3 space-y-1 text-sm" data-testid="upload-steps">
+          {PHASES.map((p, i) => {
+            const isNow = p.key === phase;
+            return (
+              <li
+                key={p.key}
+                data-state={reached(i) ? "done" : isNow ? "active" : "todo"}
+                className={
+                  isNow
+                    ? "font-medium"
+                    : reached(i)
+                      ? "text-green-700"
+                      : "text-neutral-400"
+                }
+              >
+                <span aria-hidden="true">
+                  {reached(i) ? "✓" : isNow ? "●" : "○"}
+                </span>{" "}
+                {p.label}
+                {isNow && "…"}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {phase !== "done" && phase !== "error" && elapsed >= 3 && (
+        <p
+          className="mt-3 text-xs text-neutral-500"
+          data-testid="upload-elapsed"
+        >
+          {elapsed}s · Please keep this window open.
+        </p>
+      )}
+    </div>
   );
 }
