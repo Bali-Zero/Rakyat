@@ -51,12 +51,16 @@ const familyNoWait =
   /KITAP.*(?:without a waiting period|tanpa masa tunggu|senza periodo di attesa|sans période d['’]attente|без периода ожидания)/iu;
 const childAfterParent =
   /(?:After parent obtains KITAP, children|Setelah orang tua memperoleh KITAP, anak|Dopo che il genitore ottiene il KITAP, anche i figli|Après que le parent ait obtenu le KITAP, les enfants|После получения родителями KITAP, дети)/iu;
+// The KITAS of a spouse asked by any KITAP holder, without arts. 33(7) and 101(6).
+const everyHolderSponsors =
+  /(?:(?:all|every|any) KITAP holders?|semua pemegang KITAP|tutti i titolari di KITAP|tous les titulaires de KITAP|все держатели KITAP)(?!\p{L}).{0,60}(?:sponsor|mensponsori|sponsorizzare|parrainer|спонсировать)/iu;
 const missesException = (lines: string[], i: number) =>
-  (familyRoute.test(lines[i]) ||
+  everyHolderSponsors.test(lines[i].replace(/\*\*/g, "")) ||
+  ((familyRoute.test(lines[i]) ||
     familyNoWait.test(lines[i]) ||
     childAfterParent.test(lines[i])) &&
-  !exception.test(lines[i]) &&
-  !exception.test(lines[i + 1] ?? "");
+    !exception.test(lines[i]) &&
+    !exception.test(lines[i + 1] ?? ""));
 
 const tenBillion =
   /(?<![\d.,])10(?:\s*[-–]?\s*(?:billion|miliar|miliardi|milliards|млрд|миллиард\p{L}*)|\s*B(?![\p{L}])|[.,]000[.,]000[.,]000)/iu;
@@ -137,6 +141,9 @@ describe("conditions of the KITAP and of a document check", () => {
     "   - Le mari ou l'enfant d'un parrain titulaire d'un KITAP peuvent demander sans période d'attente",
     "4. **Family KITAP:** After parent obtains KITAP, children can also apply",
     "4. **KITAP keluarga:** Setelah orang tua memperoleh KITAP, anak juga dapat mengajukan",
+    "- **All KITAP holders** can sponsor spouse dependent KITAS",
+    "- **Tous les titulaires de KITAP** peuvent parrainer un KITAS de conjoint dépendant",
+    "- **Все держатели KITAP** могут спонсировать зависимую KITAS для супругов",
   ])("catches the family route without its exception: %s", (line) => {
     expect(missesException([line, "- Next item"], 0)).toBe(true);
   });
@@ -151,6 +158,10 @@ describe("conditions of the KITAP and of a document check", () => {
     ],
     ["- 2 years of marriage (Permenkumham 22/2023, art. 179(3))", ""],
     ["- The KITAS of a child is issued without a waiting period", ""],
+    [
+      "- KITAP holders can sponsor a spouse dependent KITAS, unless their own stay permit is a family-reunification permit",
+      "",
+    ],
   ])("spares: %s", (line, next) => {
     expect(missesException([line, next], 0)).toBe(false);
   });
