@@ -11,9 +11,13 @@ paid per-token API: do NOT use it), never changes a vector and never deletes a p
 
 Points are not hard-coded: each code is found by a read-only scroll on ``metadata.code`` (the field
 the enrich script uses). A code with 0 or more than 1 point, or a payload whose code differs: refuse.
-The KITAP-conversion concept note is found the same way and must carry its deterministic uuid5; only its
-``text`` is written, and only when the live text is the new text or the new text with exactly the six
-lines of ``OLD_CONCEPT_LINES`` put back. Any other text is drift: refuse.
+
+Scope of the refusals. For a visa row the fixer replaces the stay block and its metadata, refuses when
+the block or a known old claim (``OLD_CAPS``, ``OLD_CLAIMS``) is not what it expects, and leaves the rest
+of the text as it is: a foreign line outside the stay block is kept, not refused. The KITAP-conversion
+concept note is stricter: it must carry its deterministic uuid5, only its ``text`` is written, and only
+when the live text is the new text or the new text with exactly the six lines of ``OLD_CONCEPT_LINES``
+put back; any foreign line is refused.
 
 Modes
   default       dry-run: print per code the before/after of every changed field, change nothing.
@@ -125,7 +129,7 @@ OLD_CONCEPT_LINES = {
         "- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)"
     ),
     "## Not in the Pasal 173 list, or not confirmed": "## Who is NOT eligible",
-    "- E29 Research \u2014 no official source on file; confirm before advising": (
+    "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising": (
         "- E29 Research \u2014 research does not qualify for permanent residence"
     ),
     "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
@@ -134,7 +138,7 @@ OLD_CONCEPT_LINES = {
     "The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category": (
         "- E33G Remote Worker \u2014 max 2-year cumulative cap prevents reaching 3-year requirement"
     ),
-    "- E35 Working Holiday \u2014 no official source on file; confirm before advising": (
+    "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising": (
         "- E35 Working Holiday \u2014 not a permanent residence category"
     ),
 }

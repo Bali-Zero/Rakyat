@@ -386,9 +386,13 @@ def test_the_kitap_concept_note_no_longer_states_what_no_source_states():
         "Retirees age 55+" in text
     )  # E33F.json owner_rulings (55), Permenkumham 11/2024 Pasal 173 f(4)
     assert "## Not in the Pasal 173 list, or not confirmed" in text
-    assert "- E29 Research \u2014 no official source on file; confirm before advising" in text
     assert (
-        "- E35 Working Holiday \u2014 no official source on file; confirm before advising" in text
+        "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising"
+        in text
+    )
+    assert (
+        "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising"
+        in text
     )
     assert (
         "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
@@ -398,3 +402,113 @@ def test_the_kitap_concept_note_no_longer_states_what_no_source_states():
         "- E33G Remote Worker \u2014 no direct conversion: remote worker is not in the Pasal 173 list."
         in text
     )
+
+
+def _e33f_sheet_text() -> str:
+    return json.dumps(_sheet("E33/E33F.json"), ensure_ascii=False)
+
+
+def test_e33f_legal_basis_cites_the_articles_the_sheet_quotes():
+    # E33F.json itap_verbatim[1]: "Pasal 173 huruf f angka 4 (Pasal 173 as amended by Permenkumham 11/2024 ...)";
+    # itap_verbatim[2]: "Pasal 178 ... Pasal 179 (1) ... paling singkat 3 (tiga) tahun berturut-turut";
+    # supplementary_stay_evidence.extension_verbatim: the ITAS extension table (Pasal 113(1) per catalogue).
+    sheet = _e33f_sheet_text()
+    assert "Pasal 173 huruf f angka 4" in sheet and "as amended by Permenkumham 11/2024" in sheet
+    assert "Pasal 178:" in sheet and "Pasal 179 (1)" in sheet
+    basis = ENRICH.RULES["E33F"].legal_basis
+    assert "Permenkumham 22/2023 Pasal 113(1)" in basis
+    assert "Pasal 173 letter f item 4 (as amended by Permenkumham 11/2024)" in basis
+    assert "Pasal 178" in basis and "Pasal 179(1)" in basis
+    assert basis.endswith(
+        "for the ITAP"
+    )  # Pasal 178/179 govern alih status to the ITAP (itap_verbatim[2])
+    metadata = ENRICH.build_metadata({}, ENRICH.RULES["E33F"])
+    assert metadata["stay_legal_basis"] == basis
+    assert f"**Legal basis**: {basis}" in ENRICH.build_stay_section(ENRICH.RULES["E33F"])
+
+
+def test_e33f_validation_stamp_names_the_page_and_the_extension_table_it_read():
+    # E33F.json supplementary_stay_evidence.scope: "ITAS duration/extension table"; the saved page is E33F_PAGE.
+    evidence = _sheet("E33/E33F.json")["supplementary_stay_evidence"]
+    assert "extension table" in evidence["scope"]
+    stamp = ENRICH.RULES["E33F"].validated_by
+    assert stamp == "official E33F page and ITAS extension table + Permenkumham 22/2023, 2026-12-15"
+    assert ENRICH.build_metadata({}, ENRICH.RULES["E33F"])["stay_rules_validated"] == stamp
+
+
+def test_e33f_notes_say_age_income_or_allowance_and_the_two_prohibitions_of_the_sheet():
+    sheet = _sheet("E33/E33F.json")
+    notes = ENRICH.RULES["E33F"].notes
+    # age: E33F.json owner_rulings[0].ruling "55 per owner ruling + Pasal 173 f angka 4".
+    assert sheet["owner_rulings"][0]["ruling"].startswith("55 per owner ruling")
+    assert "Age 55+." in notes and "Age 54" not in notes and "60+" not in notes
+    # income: requirements_verbatim[6] "Bukti penghasilan atau tunjangan ... US$3.000 ... per bulan".
+    assert "Bukti penghasilan atau tunjangan" in sheet["requirements_verbatim"][6]["text"]
+    assert (
+        "Proof of income or allowance of at least USD 3,000 a month (official page E33F)." in notes
+    )
+    # prohibitions: prohibited_or_conditions_verbatim[0].
+    prohibited = sheet["prohibited_or_conditions_verbatim"][0]
+    assert "pekerjaan yang tidak sesuai dengan izin tinggal" in prohibited
+    assert "penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya" in prohibited
+    assert "Not allowed: work that does not match the stay permit;" in notes
+    assert "selling goods or services unless the work requires it." in notes
+    assert "Second Home for seniors (Lansia), 1 year." in notes  # stay_days[0]: "selama 1 tahun"
+
+
+def test_the_generic_kitap_line_cites_the_amendment_and_does_not_promise_a_kitap():
+    # E33G.json itap_verbatim[3]: "Permenkumham 11/2024 angka 36, Pasal 173 huruf f (no remote worker)";
+    # itap_verbatim[0]: "dapat dialihkan menjadi izin tinggal lainnya";
+    # E30/ITAP.json notes[0]: no per-code conversion eligibility is inferred from a family/category label.
+    sheet = _sheet("E33/E33G.json")
+    assert "Permenkumham 11/2024 angka 36" in json.dumps(sheet["itap_verbatim"])
+    assert CHANGE_SENTENCE in sheet["itap_verbatim"][0]["text"]
+    assert "No per-code conversion eligibility is inferred" in _sheet("E30/ITAP.json")["notes"][0]
+    line = (
+        "- **KITAP conversion**: no direct conversion: this activity is not in the list of "
+        "Permenkumham 22/2023 Pasal 173 (as amended by 11/2024). The stay permit can be changed to "
+        "another stay permit; a KITAP then follows the rules of that category"
+    )
+    assert line in ENRICH.build_stay_section(ENRICH.RULES["E33G"])
+    assert "automatic" not in line
+
+
+def test_the_concept_note_keeps_the_amendment_and_the_category_rule_on_the_e33g_line():
+    # Same sources as the generic line above (E33G.json itap_verbatim, E30/ITAP.json notes[0]).
+    line = next(x for x in _concept().splitlines() if x.startswith("- E33G Remote Worker"))
+    assert "remote worker is not in the Pasal 173 list." in line
+    assert "The stay permit can be changed to another stay permit;" in line
+    assert line.endswith("a KITAP then follows the rules of that category")
+
+
+def test_e33f_extension_text_is_the_sheets_extension_rule_without_an_invented_count():
+    # E33F.json supplementary_stay_evidence.extension_verbatim: "Dapat diberikan perpanjangan ITAS untuk jangka
+    # waktu tidak melebihi jangka waktu pemberian ITAS pertama dengan ketentuan keseluruhan ITAS tidak lebih
+    # dari 6 tahun." The first grant is 1 year (stay_days[0]).
+    extension = _sheet("E33/E33F.json")["supplementary_stay_evidence"]["extension_verbatim"]
+    assert "tidak melebihi jangka waktu pemberian ITAS pertama" in extension
+    assert "keseluruhan ITAS tidak lebih dari 6 tahun" in extension
+    assert ENRICH.RULES["E33F"].max_extensions == (
+        "each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; "
+        "the regulation sets no number of extensions"
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "note"),
+    (
+        ("E29", "Research visa."),
+        ("E30A", "Student visa (school). The official page says this stay permit can be changed"),
+        (
+            "E30B",
+            "Education visa (general/university). The official page says this stay permit can be changed",
+        ),
+        ("E35", "Working Holiday Visa. Age 18-30."),
+    ),
+)
+def test_the_notes_of_the_four_rows_start_with_their_description_and_hold_no_kitap_denial(
+    code, note
+):
+    # Saved page titles: E29 "Visa Kerja Peneliti", E35 "Visa Kemudahan Bekerja Saat Berlibur"
+    # (research/visa/2026-12-15-e29-e35-pages); E30A/E30B jenis_visa_verbatim: "dapat dialihkan".
+    assert ENRICH.RULES[code].notes.startswith(note)

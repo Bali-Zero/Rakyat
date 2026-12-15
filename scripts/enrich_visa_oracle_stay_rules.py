@@ -1074,10 +1074,10 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 - Standard Retirees (E33F)
 
 ## Not in the Pasal 173 list, or not confirmed
-- E29 Research — no official source on file; confirm before advising
+- E29 Research — the official page says nothing about KITAP; confirm before advising
 - E30A/E30B Students — education is not named in the reviewed conversion activity list; that is not an express prohibition, confirm before advising
 - E33G Remote Worker — no direct conversion: remote worker is not in the Pasal 173 list. The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category
-- E35 Working Holiday — no official source on file; confirm before advising
+- E35 Working Holiday — the official page says nothing about KITAP; confirm before advising
 
 ## Standard requirement
 3 consecutive years on the same KITAS. Application submitted max 30 days before KITAS expiry (Pasal 174(2)).

@@ -49,6 +49,7 @@ research/visa/2026-10-15-e28-family-audit.md
 research/visa/2026-10-13-organ-reattest-seq29/
 research/visa/2026-10-11-organ-reattest-seq28/
 research/visa/2026-10-14-e33-documents/
+research/visa/2026-12-15-e29-e35-pages/
 research/visa/2026-10-14-v05-a1-page/
 research/legal/2026-05-26-kepmen-visa-taxonomy/
 scripts/fix_visa_oracle_e28_points.py

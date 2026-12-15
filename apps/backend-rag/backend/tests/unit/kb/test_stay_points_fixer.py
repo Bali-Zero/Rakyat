@@ -125,11 +125,11 @@ def _old_concept(src) -> str:
     new_lines = [
         "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)",
         "## Not in the Pasal 173 list, or not confirmed",
-        "- E29 Research \u2014 no official source on file; confirm before advising",
+        "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising",
         "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
         "that is not an express prohibition, confirm before advising",
         next(ln for ln in _new_concept(src).splitlines() if ln.startswith("- E33G Remote Worker")),
-        "- E35 Working Holiday \u2014 no official source on file; confirm before advising",
+        "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising",
     ]
     text = _new_concept(src)
     for new, old in zip(new_lines, MAIN_LINES, strict=True):
