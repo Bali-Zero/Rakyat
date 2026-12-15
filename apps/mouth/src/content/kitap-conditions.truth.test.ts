@@ -67,6 +67,23 @@ const tenBillion =
 const investorToKitap =
   /^\s*[-*]\s+(?:\*\*)?(?:Investor KITAS|KITAS Investor|KITAS per investitori|KITAS d['’]investisseur|Инвесторский KITAS).*(?<!\d)3\s+(?:years|tahun|anni|ans|года)|^\s*[-*]\s+(?:Investment maintained|Investasi tetap dipertahankan|Investimento mantenuto|Investissement maintenu|Сохранение инвестиций)/iu;
 
+// A KITAP on the ground of work is only for the highest leadership position of the
+// company, or the head of a foreign representative office (art. 120(5)).
+const workKitas =
+  /(?:work(?:ing)? KITAS|KITAS (?:untuk )?(?:kerja|bekerja)|KITAS (?:di |per )?lavoro|KITAS de travail|рабоч\p{L}* KITAS|(?<!\p{L})E2(?:3|5B)(?!\p{L}|\d))/iu;
+const threeYears =
+  /(?<!\d)3\s+(?:(?:consecutive|continuous|full)\s+)?(?:years|tahun|anni|ans|années|года|лет)|three (?:consecutive )?years/iu;
+const topPosition =
+  /120(?:\(5\)|, (?:comma|paragraphe) 5| ayat \(5\)|, ч\. 5)|highest|pimpinan tertinggi|posisi tertinggi|jabatan tertinggi|vertice|plus haut|plus élevé|высш/iu;
+const wantsKitapByWork =
+  /^\s*[-*✅]\s*(?:You want (?:a )?path to KITAP|Anda (?:ingin|menginginkan) jalur (?:ke|menuju) KITAP|Vuoi un percorso verso (?:il )?KITAP|Vous (?:voulez|souhaitez) (?:un parcours|une voie|un chemin) vers (?:le |un )?KITAP|Вам нужен путь к KITAP|Вы хотите (?:получить )?путь к KITAP)/iu;
+const workWithoutPosition = (line: string) =>
+  !topPosition.test(line) &&
+  ((/KITAP|^\s*[-*] \*\*[^*]*KITAS[^*]*\*\*/u.test(line) &&
+    workKitas.test(line) &&
+    threeYears.test(line)) ||
+    wantsKitapByWork.test(line));
+
 // A step to the KITAP that asks an investment and gives no amount: the reader
 // takes the IDR 10 billion of the E28A for it.
 const investmentWithoutAmount =
@@ -285,6 +302,8 @@ describe("conditions of the KITAP and of a document check", () => {
           offenders.push(`${rel}:${i + 1} investor figure`);
         if (investmentWithoutAmount.test(line))
           offenders.push(`${rel}:${i + 1} investment without amount`);
+        if (workWithoutPosition(line))
+          offenders.push(`${rel}:${i + 1} work without position`);
         if (schoolForKitap.test(line)) offenders.push(`${rel}:${i + 1} school`);
         if (checkPage && asksSixMonths(line))
           offenders.push(`${rel}:${i + 1} six months`);
