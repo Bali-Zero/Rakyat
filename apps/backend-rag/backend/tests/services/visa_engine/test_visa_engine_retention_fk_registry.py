@@ -27,7 +27,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from backend.tests.services.visa_engine.conftest import _GARUDA_VOA_RETENTION_FK_DEPENDENTS
+from backend.tests.services.visa_engine.conftest import (
+    _GARUDA_VOA_RETENTION_FK_DEPENDENTS,
+    _remember_retention_guard,
+)
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "db" / "migrations_v2"
 
@@ -169,6 +172,8 @@ async def test_restore_only_reapplies_the_entry_that_was_actually_unwound(db_poo
 
         # Manually unwind ONLY 285 -- deliberately bypassing
         # unwind_garuda_voa_retention_fk (which would also unwind 281).
+        # 285 carries its own older body of the policy guard: keep the live one for restore.
+        await _remember_retention_guard(conn)
         sql_285 = (
             _MIGRATIONS_DIR / filename_285
         ).read_text(encoding="utf-8")
