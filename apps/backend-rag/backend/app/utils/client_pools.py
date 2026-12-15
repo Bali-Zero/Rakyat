@@ -125,9 +125,10 @@ def can_edit_company(
     CRM admins: any identity ``is_crm_admin`` accepts, unchanged from before this rule. The
     human-only rule below applies to everyone else.
 
-    Managing = the company's ``created_by``, or any linked client's ``assigned_to`` /
-    ``created_by`` / ``tax_consultant``, is the caller or one of the caller's pool peers.
-    Machine principals never edit.
+    Managing = the company's ``created_by``, or any ACTIVE-linked client's
+    ``assigned_to`` / ``created_by`` / ``tax_consultant`` (see
+    ``ACTIVE_LINK_SQL``: a link that ended counts on no surface), is the
+    caller or one of the caller's pool peers. Machine principals never edit.
     """
     from backend.app.utils.crm_utils import is_crm_admin
 

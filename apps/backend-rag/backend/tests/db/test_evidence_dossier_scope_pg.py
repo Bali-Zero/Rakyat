@@ -2,9 +2,13 @@
 
 Q28 (be-crm-h55 F2, 2026-12-15): for a scoped collaborator, ended links must not open a
 company's dossier, must not list its people, and must not admit an editor; admins and active
-tax-department members keep full dossier access with every link. ``ACTIVE_LINK_SQL`` from
-``services/crm/practice_subject_company.py`` is the one definition of an active link; every
-assertion here exercises the real SQL against a disposable local schema.
+tax-department members keep full dossier access with every link. Q29 (be-crm-h55 F3, owed
+condition C2 of the #2424 gate, same dossier rule): the scoped collaborator with an ACTIVE
+link to only one of two companies sees and may edit only that company, and the Workspace AI
+review queue is filtered on the snapshot's ``company_id`` with the same active-link
+predicate. ``ACTIVE_LINK_SQL`` from ``services/crm/practice_subject_company.py`` is the one
+definition of an active link; every assertion here exercises the real SQL against a
+disposable local schema.
 
 Skips without a local disposable test database (TEST_DATABASE_URL), same gate as
 ``test_payment_proofs_attach_pg.py``.
@@ -28,6 +32,10 @@ from backend.app.utils import client_pools
 from backend.services.crm import evidence_dossier
 from backend.services.crm.evidence_dossier import _COMPANY_SQL, build_evidence_dossiers
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+from backend.services.crm.workspace_ai_snapshots import (
+    _SCOPED_REVIEW_QUEUE_SQL,
+    fetch_workspace_ai_review_queue,
+)
 
 _SCHEMA_SQL = """
 CREATE TABLE clients (
@@ -79,6 +87,23 @@ CREATE TABLE crm_kg_edges (
     source_entity_id TEXT, target_entity_id TEXT,
     relationship_type TEXT, edge_tier TEXT, confidence DOUBLE PRECISION,
     deleted_at TIMESTAMPTZ
+);
+CREATE TABLE crm_workspace_ai_snapshots (
+    id UUID PRIMARY KEY,
+    company_id BIGINT REFERENCES companies(id) ON DELETE SET NULL,
+    client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+    company_name TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'notebooklm',
+    notebook_id TEXT,
+    note_id TEXT,
+    source_file_ids TEXT[] NOT NULL DEFAULT '{}',
+    facts JSONB NOT NULL DEFAULT '[]'::jsonb,
+    status TEXT NOT NULL DEFAULT 'draft',
+    created_by TEXT,
+    approved_by TEXT,
+    approved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 """
 
@@ -337,3 +362,89 @@ def test_scope_sql_reuses_the_one_active_link_predicate() -> None:
 
 def test_editor_owners_sql_reuses_the_one_active_link_predicate() -> None:
     assert ACTIVE_LINK_SQL in company_router._COMPANY_OWNERS_SQL
+
+
+def test_scoped_review_queue_sql_reuses_the_one_active_link_predicate() -> None:
+    assert _SCOPED_REVIEW_QUEUE_SQL.count(ACTIVE_LINK_SQL) == 1
+
+
+async def _snapshot(pool: asyncpg.Pool, *, company_id: int | None, company_name: str) -> str:
+    return str(
+        await pool.fetchval(
+            "INSERT INTO crm_workspace_ai_snapshots (id, company_id, company_name, provider)"
+            " VALUES ($1, $2, $3, 'notebooklm') RETURNING id",
+            str(uuid4()),
+            company_id,
+            company_name,
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_scoped_review_queue_returns_only_active_linked_companies_snapshots(
+    pool: asyncpg.Pool,
+) -> None:
+    """Q29: the review queue follows the dossier rule on the snapshot company key."""
+    linked = await _company(pool, "PT REVIEW LINKED SYNTHETIC")
+    other = await _company(pool, "PT REVIEW OTHER SYNTHETIC")
+    collab = await _client(pool, "Review Collab", "review-collab@example.test")
+    await _link(pool, collab, linked, status=None)
+    other_owner = await _client(pool, "Review Other", "review-other@example.test")
+    await _link(pool, other_owner, other, status="active")
+    visible = await _snapshot(pool, company_id=linked, company_name="PT REVIEW LINKED SYNTHETIC")
+    hidden = await _snapshot(pool, company_id=other, company_name="PT REVIEW OTHER SYNTHETIC")
+    # A snapshot that carries no resolvable company: admin/tax-only.
+    orphan = await _snapshot(pool, company_id=None, company_name="UNRESOLVED SYNTHETIC")
+
+    scoped = await fetch_workspace_ai_review_queue(
+        pool,
+        status="draft",
+        limit=25,
+        full_access=False,
+        assignees=["review-collab@example.test"],
+    )
+    assert [item.id for item in scoped] == [visible]
+
+    full = await fetch_workspace_ai_review_queue(pool, status="draft", limit=25)
+    assert {item.id for item in full} == {visible, hidden, orphan}
+
+
+@pytest.mark.asyncio
+async def test_scoped_collaborator_with_active_link_to_one_company_only(
+    pool: asyncpg.Pool,
+) -> None:
+    """Q29/C2: one ACTIVE link opens exactly that company's dossier and edit."""
+    mine = await _company(pool, "PT TWO COMPANY MINE SYNTHETIC")
+    theirs = await _company(pool, "PT TWO COMPANY THEIRS SYNTHETIC")
+    collab = await _client(pool, "Two Company Collab", "two-co-collab@example.test")
+    await _link(pool, collab, mine, status=None)
+    ghost = await _client(pool, "Two Company Deleted", "two-co-deleted@example.test", deleted=True)
+    await _link(pool, ghost, mine, status=None)
+    other_owner = await _client(pool, "Two Company Other", "two-co-other@example.test")
+    await _link(pool, other_owner, theirs, status="active")
+
+    caller = {"email": "two-co-collab@example.test", "role": "team"}
+    dossiers = await build_evidence_dossiers(pool, current_user=caller, limit=5)
+    assert [dossier.company.name for dossier in dossiers] == ["PT TWO COMPANY MINE SYNTHETIC"]
+    # The deleted linked client never shows among the dossier's people.
+    assert [person.name for person in dossiers[0].persons] == ["Two Company Collab"]
+
+    await _editor_check(pool, mine, caller)
+    with pytest.raises(HTTPException) as excinfo:
+        await _editor_check(pool, theirs, caller)
+    assert excinfo.value.status_code == 403
+    assert excinfo.value.detail == "Not allowed to edit this company"
+
+
+@pytest.mark.asyncio
+async def test_inactive_link_with_end_date_grants_nothing(pool: asyncpg.Pool) -> None:
+    """Q29/C2: a link both 'inactive' and ended is not pinned active by any reading."""
+    company = await _company(pool, "PT INACTIVE DATED SYNTHETIC")
+    collab = await _client(pool, "Inactive Dated Collab", "inactive-dated@example.test")
+    await _link(pool, collab, company, status="inactive", end_date="2026-01-01")
+
+    assert await _scope(pool, False, ["inactive-dated@example.test"]) == []
+    with pytest.raises(HTTPException) as excinfo:
+        await _editor_check(pool, company, {"email": "inactive-dated@example.test", "role": "team"})
+    assert excinfo.value.status_code == 403
+    assert excinfo.value.detail == "Not allowed to edit this company"
