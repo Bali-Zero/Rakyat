@@ -63,21 +63,22 @@ def _read_token(token: str) -> tuple[int, str] | None:
         return None
 
 
-async def confirm_reminders(*, pool: Any, token: str) -> bool:
-    """True when the token is genuine and names a live subscription of its address.
+async def confirm_reminders(*, pool: Any, token: str) -> int | None:
+    """Rows released (0 when none is left to send), or None for a token that is not valid.
+
+    A valid token names a live subscription of its address.
 
     Every other case (tampered, expired, wrong type, unknown or opted-out
-    subscription, other address) is the same False: nothing is released.
+    subscription, other address) is the same None: nothing is released.
     """
     parsed = _read_token(token)
     if parsed is None:
-        return False
+        return None
     sub_id, digest = parsed
     repo = EmailSubscriptionRepository(pool)
     sub = await repo.get_by_id(sub_id)
     if sub is None or sub.unsubscribed or sub.app != "visa_clock":
-        return False
+        return None
     if not hmac.compare_digest(digest, _address_digest(sub.email)):
-        return False
-    await repo.confirm_pending(sub.id)
-    return True
+        return None
+    return await repo.confirm_pending(sub.id)

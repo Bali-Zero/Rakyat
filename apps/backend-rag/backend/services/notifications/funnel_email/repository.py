@@ -158,29 +158,46 @@ class EmailSubscriptionRepository:
     async def claim_confirmation(
         self, subscription_id: int, *, now: datetime, not_before: datetime
     ) -> bool:
-        """Atomically take the right to send ONE confirmation e-mail.
+        """Atomically take the right to send ONE confirmation e-mail per address.
 
-        True only when the row is still pending and no confirmation went out
-        since ``not_before``; concurrent callers cannot both win.
+        The limit is per address and app, across every held row and every
+        result hash: True only when this row is still held and no row of the
+        same address+app carries a claim newer than ``not_before``. Callers
+        for one address serialize behind an advisory lock.
         """
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                UPDATE email_subscriptions
-                   SET payload = payload || jsonb_build_object($2::text, $3::text)
-                 WHERE id = $1
-                   AND unsubscribed = FALSE
-                   AND payload ? $4
-                   AND (NOT (payload ? $2)
-                        OR (payload->>$2)::timestamptz < $5)
-                RETURNING id
-                """,
-                subscription_id,
-                CONFIRMATION_SENT_KEY,
-                now.isoformat(),
-                PENDING_KEY,
-                not_before,
-            )
+            async with conn.transaction():
+                who = await conn.fetchrow(
+                    "SELECT email, app FROM email_subscriptions WHERE id = $1",
+                    subscription_id,
+                )
+                if who is None:
+                    return False
+                await conn.fetchrow(
+                    "SELECT pg_advisory_xact_lock(hashtext($1 || '|' || $2))",
+                    who["email"],
+                    who["app"],
+                )
+                row = await conn.fetchrow(
+                    """
+                    UPDATE email_subscriptions t
+                       SET payload = t.payload || jsonb_build_object($2::text, $3::text)
+                     WHERE t.id = $1
+                       AND t.unsubscribed = FALSE
+                       AND t.payload ? $4
+                       AND NOT EXISTS (
+                           SELECT 1 FROM email_subscriptions o
+                            WHERE o.email = t.email AND o.app = t.app
+                              AND o.payload ? $2
+                              AND (o.payload->>$2)::timestamptz >= $5)
+                    RETURNING t.id
+                    """,
+                    subscription_id,
+                    CONFIRMATION_SENT_KEY,
+                    now.isoformat(),
+                    PENDING_KEY,
+                    not_before,
+                )
         return row is not None
 
     async def release_confirmation(self, subscription_id: int) -> None:
