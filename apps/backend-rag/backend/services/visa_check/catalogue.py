@@ -103,6 +103,10 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
     SEED_NB2 = "seed+NB2"
     C_RULES = "MEMORY.md reference_visa_c_duration_rules.md"
     NB2 = "NB-2 NotebookLM immigration notebook"
+    E33F_SOURCE = (
+        "imigrasi.go.id E33F page (1 year; online extension) + Permenkumham 22/2023 Pasal 113(1) "
+        "(extensions not above the first grant, ITAS total not above 6 years)"
+    )
 
     return {
         # ── B-series (Visa on Arrival) ───────────────────────
@@ -381,11 +385,11 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.RETIREMENT}),
             duration_days=365,
-            extensions=(1, 365),
+            extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
             min_budget_idr=None,
             notes="Standard 55+ retirement (sponsor required). >= USD 3,000/mo income or allowance.",
             seed_source=SEED,
-            duration_source=NB2,
+            duration_source=E33F_SOURCE,
         ),
         VisaType.E33G: VisaMeta(
             name_en="Second Home Visa Remote Worker / Digital Nomad Golden Visa",
