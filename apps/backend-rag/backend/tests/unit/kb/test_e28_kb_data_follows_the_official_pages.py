@@ -590,7 +590,7 @@ def test_no_rule_writes_zero_for_an_unknown_stay_value(src):
     assert violations == []
 
 
-@pytest.mark.parametrize("code", ["C4", "E29", "E31A", "E33F"])
+@pytest.mark.parametrize("code", ["C4", "E29", "E31A"])
 def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
     """GUILT: a known per-extension length or total cap does not state an extension count."""
     rule = src.RULES[code]

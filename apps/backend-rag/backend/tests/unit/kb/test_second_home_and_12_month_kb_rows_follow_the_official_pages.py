@@ -9,6 +9,7 @@ cap. D12 and C22 are 180 + 180 days, not 365 days.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -27,6 +28,12 @@ def _repo_root() -> Path:
 ROOT = _repo_root()
 ENRICH_PATH = ROOT / "scripts/enrich_visa_oracle_stay_rules.py"
 PAGES = ROOT / "research/visa/2026-10-14-e33-documents/text"
+LAW = ROOT / "apps/backend-rag/backend/services/visa_engine/families/law"
+E29_E35_PAGES = ROOT / "research/visa/2026-12-15-e29-e35-pages/text"
+E33F_PAGE = "429f10c0-20261013T231106Z.txt"
+E29_PAGE = "feeead94-20261215T111936Z.txt"
+E35_PAGE = "4558c74f-20261215T111936Z.txt"
+CHANGE_SENTENCE = "dapat dialihkan menjadi izin tinggal lainnya"
 
 
 def _load(path: Path, name: str):
@@ -236,3 +243,158 @@ def test_e33g_metadata_omits_an_invented_zero_extension_count():
 
     assert metadata["stay_max_total_days"] == 2190
     assert "stay_max_extensions" not in metadata
+
+
+# ---- E33F, KITAP line (x-e33f-stale-texts, x-kitap-line) -------------------------------------
+
+
+def _sheet(relative: str) -> dict:
+    return json.loads((LAW / relative).read_text(encoding="utf-8"))
+
+
+def _kitas_blocks() -> dict[str, str]:
+    return {
+        c: ENRICH.build_stay_section(r) for c, r in ENRICH.RULES.items() if r.visa_family == "kitas"
+    }
+
+
+def test_e33f_saved_page_and_sheet_state_one_year_six_year_total_and_ninety_days():
+    # Saved page 2026-10-14-e33-documents/text/429f10c0...txt: "selama 1 tahun" (line 73).
+    page = (PAGES / E33F_PAGE).read_text(encoding="utf-8")
+    sheet = _sheet("E33/E33F.json")
+
+    assert "Anda dapat tinggal di Indonesia selama 1 tahun" in page
+    assert sheet["stay_days"] == ["Anda dapat tinggal di Indonesia selama 1 tahun."]
+    # E33F.json supplementary_stay_evidence.extension_verbatim (the official extension table).
+    assert "tidak lebih dari 6 tahun" in sheet["supplementary_stay_evidence"]["extension_verbatim"]
+    # E33F.json ketentuan_lain_verbatim[0] and requirements_verbatim[6].
+    assert sheet["ketentuan_lain_verbatim"][0].startswith(
+        "Masa berlaku visa adalah 90 hari sejak diterbitkan"
+    )
+    assert "US$3.000" in sheet["requirements_verbatim"][6]["text"]
+    # E33F.json sponsor_required.
+    assert sheet["sponsor_required"]["as_stated_boolean"] is True
+
+
+def test_e33f_row_renders_what_the_sheet_says_and_none_of_the_old_claims():
+    rule = ENRICH.RULES["E33F"]
+    block = ENRICH.build_stay_section(rule)
+    metadata = ENRICH.build_metadata(
+        {"stay_extension_days": 365, "stay_max_total_days": 1825}, rule
+    )
+
+    assert rule.initial_days == 365 and rule.max_total_days == 2190
+    assert "2190 days (6 years)" in block
+    assert "- **Visa validity (entry window)**: 90 days from issuance" in block
+    assert "USD 3,000" in block and "Pasal 113(1)" in block
+    assert "Sponsor (penjamin) required" in block
+    assert "the regulation sets no number of extensions" in block
+    for old in ("1825", "5 years", "1,500", "Pasal 33", "agency REQUIRED", "NO work allowed"):
+        assert old not in block
+    assert metadata["stay_max_total_days"] == 2190
+    assert "stay_extension_days" not in metadata and "stay_max_extensions" not in metadata
+
+
+def test_e33f_still_says_kitap_after_three_consecutive_years():
+    # E33F.json itap_verbatim / dasar_hukum: Pasal 179(1), 3 consecutive years.
+    assert _sheet("E33/E33F.json")["itap_eligibility_as_stated_boolean"] is True
+    block = ENRICH.build_stay_section(ENRICH.RULES["E33F"])
+    assert "eligible after 3 consecutive years" in block
+
+
+def test_no_kitas_row_says_a_category_cannot_lead_to_permanent_residence():
+    for code, block in _kitas_blocks().items():
+        assert "cannot lead to permanent residence" not in block, code
+        assert "NOT eligible for KITAP" not in block and "NOT ELIGIBLE" not in block, code
+
+
+def test_a_kitas_row_is_false_only_if_its_sheet_says_false_and_the_change_sentence():
+    false_rows = [
+        c for c, r in ENRICH.RULES.items() if r.visa_family == "kitas" and r.kitap_eligible is False
+    ]
+    assert false_rows == ["E33G"]
+    for code in false_rows:
+        sheet = _sheet(f"E33/{code}.json")
+        # E33G.json itap_eligibility_as_stated_boolean (false) and jenis_visa_verbatim.
+        assert sheet["itap_eligibility_as_stated_boolean"] is False
+        assert CHANGE_SENTENCE in sheet["jenis_visa_verbatim"]
+        assert "(no remote worker)" in json.dumps(sheet["itap_verbatim"])
+
+
+def test_e33g_says_no_direct_conversion_and_that_the_permit_can_be_changed():
+    block = ENRICH.build_stay_section(ENRICH.RULES["E33G"])
+
+    assert (
+        "no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173"
+        in block
+    )
+    assert "The stay permit can be changed to another stay permit" in block
+
+
+@pytest.mark.parametrize("code", ("E30A", "E30B"))
+def test_e30_rows_are_not_false_and_carry_the_change_sentence_of_their_sheet(code):
+    # E30A.json / E30B.json jenis_visa_verbatim; E30/ITAP.json: null + TO_VERIFY, "not an express per-code prohibition".
+    sheet = _sheet(f"E30/{code}.json")
+    itap = _sheet("E30/ITAP.json")
+    rule = ENRICH.RULES[code]
+    block = ENRICH.build_stay_section(rule)
+
+    assert CHANGE_SENTENCE in sheet["jenis_visa_verbatim"]
+    assert {m["code"]: m["itas_to_itap_eligible_as_stated"] for m in itap["code_mapping"]}[
+        code
+    ] is None
+    assert any("not an express per-code prohibition" in n for n in itap["notes"])
+    assert rule.kitap_eligible is None
+    assert (
+        "The official page says this stay permit can be changed to another stay permit."
+        in rule.notes
+    )
+    assert "not stated on the official Imigrasi page (confirm before advising)" in block
+
+
+@pytest.mark.parametrize(("code", "page"), (("E29", E29_PAGE), ("E35", E35_PAGE)))
+def test_e29_and_e35_say_nothing_about_kitap_because_their_saved_page_says_nothing(code, page):
+    # Saved page research/visa/2026-12-15-e29-e35-pages/text/<page>: only the title line "<code> Visa ..." at
+    # line 117-118 under "Detail Visa", no KITAP, no permanent residence, no "dapat dialihkan".
+    text = (E29_E35_PAGES / page).read_text(encoding="utf-8")
+    assert f"Detail Visa\n{code} Visa" in text
+    for word in ("KITAP", "Izin Tinggal Tetap", "dialihkan", "alih status"):
+        assert word.lower() not in text.lower()
+    rule = ENRICH.RULES[code]
+    block = ENRICH.build_stay_section(rule)
+    assert rule.kitap_eligible is None
+    assert "NOT eligible" not in rule.notes and "KITAP" not in rule.notes
+    assert "not stated on the official Imigrasi page (confirm before advising)" in block
+
+
+def _concept() -> str:
+    return next(d["text"] for d in ENRICH.CONCEPT_DOCS if d["concept_id"] == "nb2-kitap-conversion")
+
+
+def test_the_kitap_concept_note_no_longer_states_what_no_source_states():
+    text = _concept()
+
+    for old in (
+        "2-year cumulative cap",
+        "Retirees age 60+",
+        "Who is NOT eligible",
+        "does not qualify",
+        "not a permanent residence category",
+    ):
+        assert old not in text
+    assert (
+        "Retirees age 55+" in text
+    )  # E33F.json owner_rulings (55), Permenkumham 11/2024 Pasal 173 f(4)
+    assert "## Not in the Pasal 173 list, or not confirmed" in text
+    assert "- E29 Research \u2014 no official source on file; confirm before advising" in text
+    assert (
+        "- E35 Working Holiday \u2014 no official source on file; confirm before advising" in text
+    )
+    assert (
+        "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
+        "that is not an express prohibition, confirm before advising"
+    ) in text
+    assert (
+        "- E33G Remote Worker \u2014 no direct conversion: remote worker is not in the Pasal 173 list."
+        in text
+    )

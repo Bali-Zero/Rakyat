@@ -56,7 +56,34 @@ def test_a_second_pass_keeps_the_footer_and_changes_nothing(src):
 
 # ---- the payload-only fixer against a fake Qdrant ----------------------------------
 
-CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E33G", "E32D", "D12", "C22")
+CODES = (
+    "E33",
+    "E33A",
+    "E33B",
+    "E33C",
+    "E33E",
+    "E33F",
+    "E33G",
+    "E29",
+    "E30A",
+    "E30B",
+    "E35",
+    "E32D",
+    "D12",
+    "C22",
+)
+POINTS = len(CODES) + 1  # the stay points and the KITAP-conversion concept note
+CONCEPT_CODE = "NB2-KITAP-CONVERSION"
+CONCEPT_ID = "b50440ec-a48a-54b5-95b4-2ffe9695dbf5"
+# The six lines the concept note had on Rakyat main before this change (the lines the fixer must replace).
+MAIN_LINES = (
+    "- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)",
+    "## Who is NOT eligible",
+    "- E29 Research \u2014 research does not qualify for permanent residence",
+    "- E30A/E30B Students \u2014 education does not qualify",
+    "- E33G Remote Worker \u2014 max 2-year cumulative cap prevents reaching 3-year requirement",
+    "- E35 Working Holiday \u2014 not a permanent residence category",
+)
 SECRET = "sk-test-qdrant-key-DO-NOT-PRINT"  # pragma: allowlist secret
 URL = "https://qdrant.invalid:6333"
 FOOTER = "\n---\nSource: imigrasi.go.id\nContact: kanim\n"
@@ -84,9 +111,48 @@ def _old_point(code, n):
     }
 
 
+_SRC = _load(ENRICH_PATH, "_enrich_for_the_fake_concept")
+
+
+def _new_concept(src) -> str:
+    return next(
+        d["text"] for d in src.CONCEPT_DOCS if d["concept_id"] == "nb2-kitap-conversion"
+    ).strip()
+
+
+def _old_concept(src) -> str:
+    """The new note with the six lines of main put back, one by one, by position in the new text."""
+    new_lines = [
+        "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)",
+        "## Not in the Pasal 173 list, or not confirmed",
+        "- E29 Research \u2014 no official source on file; confirm before advising",
+        "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
+        "that is not an express prohibition, confirm before advising",
+        next(ln for ln in _new_concept(src).splitlines() if ln.startswith("- E33G Remote Worker")),
+        "- E35 Working Holiday \u2014 no official source on file; confirm before advising",
+    ]
+    text = _new_concept(src)
+    for new, old in zip(new_lines, MAIN_LINES, strict=True):
+        assert text.count(new) == 1, new
+        text = text.replace(new, old)
+    return text
+
+
+def _concept_point(text: str, pid: str = CONCEPT_ID) -> dict:
+    return {
+        "id": pid,
+        "vector": {"dense": [0.5]},
+        "payload": {"text": text, "metadata": {"code": CONCEPT_CODE, "keep": "me"}},
+    }
+
+
 class FakeQdrant:
-    def __init__(self, extra=(), skip=()):
+    def __init__(self, extra=(), skip=(), concept_text="old"):
         self.points = [_old_point(c, i + 1) for i, c in enumerate(CODES) if c not in skip]
+        if concept_text == "old":
+            concept_text = _old_concept(_SRC)
+        if concept_text is not None:  # None: the concept point is absent
+            self.points.append(_concept_point(concept_text))
         self.points += list(extra)
         self.log: list[tuple[str, str, dict]] = []
         self.scrolls_before_failure: int | None = None  # after this many scrolls, scroll returns 2 points
@@ -148,7 +214,7 @@ def _found(fake):
 def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     changes = fx.plan_changes(src, _found(FakeQdrant()))
     by = {c.label: c.payload for c in changes}
-    assert set(by) == set(CODES)
+    assert set(by) == {*CODES, "concept"}
     e33 = by["E33"]["metadata"]
     assert e33["stay_max_total_days"] == 3650 and "stay_extension_days" not in e33
     assert e33["unrelated"] == "kept"
@@ -162,20 +228,29 @@ def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     assert e32d["visa_validity"] == "90 days from issuance"
     assert "stay_extension_days" not in e32d
     assert "stay_max_total_days" not in e32d
+    e33f = by["E33F"]["metadata"]
+    assert e33f["stay_max_total_days"] == 2190 and e33f["stay_initial_days"] == 365
+    assert "stay_extension_days" not in e33f and "stay_max_extensions" not in e33f
+    assert by["E29"]["metadata"].get("kitap_eligible") is None  # a stale True/False is dropped
     e33g = by["E33G"]["metadata"]
     assert e33g["stay_max_total_days"] == 2190
     assert "stay_max_extensions" not in e33g
     assert by["D12"]["metadata"]["stay_max_total_days"] == 360
-    for payload in by.values():
+    for label, payload in by.items():
+        if label == "concept":
+            continue
         assert "- old claim" not in payload["text"]
         assert payload["text"].endswith(FOOTER)
+    assert set(by["concept"]) == {"text"}  # the concept: text only, no metadata, no vector
 
 
 def test_e33g_old_cap_block_plans_one_replacement_without_the_old_cap(fx, src):
     fake = FakeQdrant()
     for point in fake.points:
         code = point["payload"]["metadata"]["code"]
-        if code != "E33G":
+        if code == CONCEPT_CODE:
+            point["payload"]["text"] = _new_concept(src)
+        elif code != "E33G":
             rule = src.RULES[code]
             point["payload"]["text"] = src.replace_stay_block(point["payload"]["text"], rule)
             point["payload"]["metadata"] = src.build_metadata(point["payload"]["metadata"], rule)
@@ -190,7 +265,11 @@ def test_e33g_old_cap_block_plans_one_replacement_without_the_old_cap(fx, src):
 def test_a_second_plan_on_the_planned_payloads_is_empty(fx, src):
     fake = FakeQdrant()
     for c in fx.plan_changes(src, _found(fake)):
-        next(p for p in fake.points if p["id"] == c.point_id)["payload"] = c.payload
+        target = next(p for p in fake.points if p["id"] == c.point_id)
+        target["payload"] = {
+            **target["payload"],
+            **c.payload,
+        }  # set_payload merges the keys it carries
     assert fx.plan_changes(src, _found(fake)) == []
 
 
@@ -212,9 +291,9 @@ def test_a_payload_whose_code_differs_refuses(fx, src):
 def test_dry_run_writes_nothing_and_apply_without_backup_refuses(fx, capsys):
     fake = FakeQdrant()
     code, out, _ = _run(fx, fake, [], capsys)
-    assert code == 0 and f"{len(CODES)} change(s) planned (dry-run)" in out and fake.writes() == []
+    assert code == 0 and f"{POINTS} change(s) planned (dry-run)" in out and fake.writes() == []
     code, _, err = _run(fx, fake, ["--apply"], capsys)
-    assert code == 2 and "requires --backup" in err and len(fake.log) == len(CODES)  # no new request
+    assert code == 2 and "requires --backup" in err and len(fake.log) == POINTS  # no new request
 
 
 def test_apply_writes_payload_only_with_a_0600_backup_then_verifies_and_is_idempotent(fx, capsys, tmp_path):
@@ -225,9 +304,11 @@ def test_apply_writes_payload_only_with_a_0600_backup_then_verifies_and_is_idemp
     assert SECRET not in out + err
     assert stat.S_IMODE(bk.stat().st_mode) == 0o600
     saved = json.loads(bk.read_text())["points"]
-    assert len(saved) == len(CODES) and all("vector" in p for p in saved)
+    assert len(saved) == POINTS and all("vector" in p for p in saved)
     writes = fake.writes()
-    assert len(writes) == len(CODES) and all(m == "POST" and set(b) == {"payload", "points"} for m, _, b in writes)
+    assert len(writes) == POINTS and all(
+        m == "POST" and set(b) == {"payload", "points"} for m, _, b in writes
+    )
     assert all("vector" not in b["payload"] for _, _, b in writes)
     code, out, _ = _run(fx, fake, [], capsys)
     assert code == 0 and "0 change(s) planned" in out
@@ -243,7 +324,9 @@ def test_an_existing_backup_is_never_overwritten(fx, capsys, tmp_path):
 
 def test_a_refusal_during_the_verify_prints_the_restore_command_and_exits_non_zero(fx, capsys, tmp_path):
     fake = FakeQdrant()
-    fake.scrolls_before_failure = len(CODES)  # the planning scrolls are fine, the verify sees a duplicate
+    fake.scrolls_before_failure = (
+        POINTS  # the planning scrolls are fine, the verify sees a duplicate
+    )
     bk = tmp_path / "bk.json"
     code, out, err = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)
     assert code == 4 and "Traceback" not in err
@@ -267,7 +350,16 @@ def test_missing_credentials_refuse_without_a_request(fx, capsys):
 
 @pytest.mark.parametrize(
     "code,cap",
-    [("E33", 1825), ("E33C", 1825), ("E33E", 1825), ("E33G", 730), ("E32D", 1825), ("D12", 365), ("C22", 365)],
+    [
+        ("E33", 1825),
+        ("E33C", 1825),
+        ("E33E", 1825),
+        ("E33F", 1825),
+        ("E33G", 730),
+        ("E32D", 1825),
+        ("D12", 365),
+        ("C22", 365),
+    ],
 )
 def test_an_old_cap_surviving_outside_the_stay_block_refuses(fx, src, code, cap):
     found = _found(FakeQdrant())
@@ -284,4 +376,96 @@ def test_a_second_stay_heading_refuses(fx, src):
 
 
 def test_the_normal_case_still_plans_every_change(fx, src):
-    assert {c.label for c in fx.plan_changes(src, _found(FakeQdrant()))} == set(CODES)
+    assert {c.label for c in fx.plan_changes(src, _found(FakeQdrant()))} == {*CODES, "concept"}
+
+
+# ---- E33F, the KITAP line and the concept note: refusals, scope, idempotence ----------------
+
+
+@pytest.mark.parametrize(
+    ("code", "claim"),
+    [
+        ("E33F", "~USD 1,500/month"),
+        ("E33F", "up to 5 years total"),
+        ("E33G", "cannot lead to permanent residence"),
+        ("E29", "cannot lead to permanent residence"),
+        ("E30A", "cannot lead to permanent residence"),
+        ("E30B", "cannot lead to permanent residence"),
+        ("E35", "cannot lead to permanent residence"),
+    ],
+)
+def test_an_old_claim_surviving_outside_the_stay_block_refuses(fx, src, code, claim):
+    found = _found(FakeQdrant())
+    found[code]["payload"]["text"] += f"\n- {claim}\n"
+    with pytest.raises(fx.RefusedError, match=rf"{code}.*old claim.*survives"):
+        fx.plan_changes(src, found)
+
+
+def test_a_concept_with_one_foreign_line_is_refused_and_nothing_is_written(fx, capsys):
+    fake = FakeQdrant(concept_text=_old_concept(_SRC) + "\n- a line nobody planned\n")
+    code, out, err = _run(fx, fake, [], capsys)
+    assert code == 3 and "unexpected drift" in err and "Traceback" not in err
+    code, _, err = _run(fx, fake, ["--backup", "/nonexistent-dir/bk.json", "--apply"], capsys)
+    assert code == 3 and fake.writes() == []
+
+
+def test_a_concept_with_one_changed_old_line_is_refused(fx, src):
+    drifted = _old_concept(_SRC).replace(
+        "- E35 Working Holiday \u2014 not a permanent residence category", "- E35 something else"
+    )
+    with pytest.raises(fx.RefusedError, match="unexpected drift"):
+        fx.plan_changes(src, _found(FakeQdrant(concept_text=drifted)))
+
+
+def test_a_missing_concept_point_refuses(fx, src, capsys):
+    code, _, err = _run(fx, FakeQdrant(concept_text=None), [], capsys)
+    assert code == 3 and "code NB2-KITAP-CONVERSION: 0 point(s)" in err
+
+
+def test_a_concept_under_another_id_refuses(fx, src):
+    found = _found(FakeQdrant())
+    found[CONCEPT_CODE]["id"] = "00000000-0000-0000-0000-00000000dead"
+    with pytest.raises(fx.RefusedError, match="deterministic uuid5"):
+        fx.plan_changes(src, found)
+
+
+def test_a_concept_whose_code_differs_refuses(fx, src):
+    found = _found(FakeQdrant())
+    found[CONCEPT_CODE]["payload"]["metadata"]["code"] = "NB2-ALIH-STATUS"
+    with pytest.raises(fx.RefusedError, match="metadata.code is 'NB2-ALIH-STATUS'"):
+        fx.plan_changes(src, found)
+
+
+def test_a_concept_that_already_holds_the_new_text_plans_nothing(fx, src):
+    found = _found(FakeQdrant(concept_text=_new_concept(src)))
+    assert CONCEPT_CODE not in {c.label for c in fx.plan_changes(src, found)}
+    assert "concept" not in {c.label for c in fx.plan_changes(src, found)}
+
+
+def test_an_old_e33f_point_plans_exactly_one_change_for_it(fx, src):
+    changes = [c for c in fx.plan_changes(src, _found(FakeQdrant())) if c.label == "E33F"]
+    assert len(changes) == 1
+    assert "Max total stay (cumulative)**: 1825 days" not in changes[0].payload["text"]
+    assert "2190 days (6 years)" in changes[0].payload["text"]
+
+
+def test_apply_writes_the_concept_text_only_and_never_deletes_and_a_second_run_plans_nothing(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    code, out, err = _run(fx, fake, ["--backup", str(tmp_path / "bk.json"), "--apply"], capsys)
+    assert code == 0 and "verified: re-read shows 0 pending changes" in out
+    concept_writes = [b for _, _, b in fake.writes() if b["points"] == [CONCEPT_ID]]
+    assert len(concept_writes) == 1 and set(concept_writes[0]["payload"]) == {"text"}
+    assert all(m != "DELETE" and "delete" not in p for m, p, _ in fake.log)
+    point = next(p for p in fake.points if p["id"] == CONCEPT_ID)
+    assert point["vector"] == {"dense": [0.5]} and point["payload"]["metadata"]["keep"] == "me"
+    code, out, _ = _run(fx, fake, [], capsys)
+    assert code == 0 and "0 change(s) planned" in out
+
+
+def test_a_plan_without_the_concept_point_refuses(fx, src):
+    found = _found(FakeQdrant())
+    del found[CONCEPT_CODE]
+    with pytest.raises(fx.RefusedError, match="concept point NB2-KITAP-CONVERSION not found"):
+        fx.plan_changes(src, found)
