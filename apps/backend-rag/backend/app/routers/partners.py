@@ -817,8 +817,10 @@ async def reactivate_partner(
     try:
         async with pool.acquire() as conn:
             svc = PartnersService(conn)
-            # CATA-5: actor_user is team_members.id string — no UUID wrapping
-            await svc.reactivate_partner(partner_id, actor_user=str(user["user_id"]))
+            # The status flip and its audit row commit together or not at all.
+            async with conn.transaction():
+                # CATA-5: actor_user is team_members.id string — no UUID wrapping
+                await svc.reactivate_partner(partner_id, actor_user=str(user["user_id"]))
             return Response(status_code=204)
     except HTTPException:
         raise
