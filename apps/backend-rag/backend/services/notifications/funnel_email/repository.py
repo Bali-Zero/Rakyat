@@ -170,15 +170,15 @@ class EmailSubscriptionRepository:
                    SET payload = payload || jsonb_build_object($2::text, $3::text)
                  WHERE id = $1
                    AND unsubscribed = FALSE
-                   AND payload ? $2
-                   AND (NOT (payload ? $4)
-                        OR (payload->>$4)::timestamptz < $5)
+                   AND payload ? $4
+                   AND (NOT (payload ? $2)
+                        OR (payload->>$2)::timestamptz < $5)
                 RETURNING id
                 """,
                 subscription_id,
                 CONFIRMATION_SENT_KEY,
                 now.isoformat(),
-                CONFIRMATION_SENT_KEY,
+                PENDING_KEY,
                 not_before,
             )
         return row is not None
