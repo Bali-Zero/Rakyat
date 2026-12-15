@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -165,3 +165,222 @@ def test_an_unknown_item_is_404(rig) -> None:
 
     assert response.status_code == 404
     rig["ingest"].assert_not_awaited()
+
+
+# --- round 2: the REAL ingest, only the Qdrant client and the embedder are replaced -------------
+
+
+@pytest.fixture
+def real(tmp_path: Path):
+    """Same rig, but ``ingest_intel_to_qdrant`` is the real function."""
+    from backend.app.dependencies import get_current_user
+    from backend.app.routers import intel as intel_module
+    from backend.app.routers import intel_scraper as scraper_module
+    from backend.services.intel.intel_staging_service import IntelStagingService
+
+    staging = IntelStagingService()
+    staging.base_staging_dir = tmp_path
+    staging.visa_staging_dir = tmp_path / "visa"
+    staging.news_staging_dir = tmp_path / "news"
+    staging.visa_staging_dir.mkdir()
+    staging.news_staging_dir.mkdir()
+    live = staging.visa_staging_dir / f"{ITEM_ID}.json"
+    live.write_text(
+        json.dumps({"title": "Contoh visa update", "content": "Contoh body", "status": "pending"})
+    )
+
+    app = FastAPI()
+    app.include_router(intel_module.router)
+    app.dependency_overrides[get_current_user] = lambda: ADMIN
+
+    embedder = MagicMock()
+    embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 8)
+    qdrant = MagicMock()
+    qdrant.upsert_documents = AsyncMock(return_value={"success": True, "documents_added": 1})
+    qdrant_cls = MagicMock(return_value=qdrant)
+    with (
+        patch.object(intel_module, "staging_service", staging),
+        patch.object(scraper_module, "staging_service", staging),
+        patch.object(
+            intel_module,
+            "settings",
+            SimpleNamespace(admin_emails_set=frozenset({"admin.one@example.test"})),
+        ),
+        patch.object(scraper_module, "get_embedder", return_value=embedder),
+        patch.object(scraper_module, "QdrantClient", qdrant_cls),
+    ):
+        yield {
+            "client": TestClient(app),
+            "upsert": qdrant.upsert_documents,
+            "qdrant_cls": qdrant_cls,
+            "staging": staging,
+            "live": live,
+            "archived": staging.visa_staging_dir / "archived" / "approved" / f"{ITEM_ID}.json",
+        }
+
+
+def test_the_real_ingest_sends_a_valid_point_id_and_keeps_the_item_id_in_the_payload(real) -> None:
+    import uuid
+
+    from backend.app.routers.intel_scraper import intel_point_id
+
+    response = real["client"].post(URL)
+
+    assert response.status_code == 200
+    real["upsert"].assert_awaited_once()
+    kwargs = real["upsert"].await_args.kwargs
+    assert kwargs["ids"] == [intel_point_id(ITEM_ID)]
+    assert kwargs["ids"][0] != ITEM_ID
+    assert str(uuid.UUID(kwargs["ids"][0])) == kwargs["ids"][0]
+    assert kwargs["metadatas"][0]["item_id"] == ITEM_ID
+    assert real["qdrant_cls"].call_args.kwargs["collection_name"] == "visa_oracle"
+    record = json.loads(real["archived"].read_text())
+    assert record["approved_by"] == "admin.one@example.test"
+    assert record["ingested_collection"] == "visa_oracle"
+
+
+def test_the_point_id_is_deterministic_and_differs_per_item() -> None:
+    from backend.app.routers.intel_scraper import intel_point_id
+
+    assert intel_point_id(ITEM_ID) == intel_point_id(ITEM_ID)
+    assert intel_point_id(ITEM_ID) != intel_point_id("visa_20261215_120000_ffffffff")
+
+
+def test_a_refused_upsert_answers_502_and_leaves_the_item_pending(real) -> None:
+    real["upsert"].return_value = {"success": False, "error": "Some batches failed: HTTP 400"}
+
+    response = real["client"].post(URL)
+
+    assert response.status_code == 502
+    assert "still unapproved" in response.json()["detail"]
+    live = json.loads(real["live"].read_text())
+    assert live["status"] == "pending"
+    assert "approved_by" not in live
+    assert "ingested_at" not in live
+    assert not real["archived"].exists()
+
+
+def test_a_second_approve_after_a_real_ingest_does_not_upsert_again(real) -> None:
+    first = real["client"].post(URL)
+    second = real["client"].post(URL)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["already_approved"] is True
+    real["upsert"].assert_awaited_once()
+
+
+def test_a_guarded_phrase_in_the_knowledge_base_text_blocks_the_approve(rig) -> None:
+    rig["live"].write_text(
+        json.dumps(
+            {
+                "title": "Contoh visa update",
+                "content": "The Second Home Visa is valid for 5-10 years.",
+                "status": "pending",
+            }
+        )
+    )
+
+    response = rig["client"].post(URL)
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["guard"]
+    rig["ingest"].assert_not_awaited()
+    assert json.loads(rig["live"].read_text())["status"] == "pending"
+    assert not rig["archived"].exists()
+
+
+def test_a_reject_during_an_approve_is_refused(rig) -> None:
+    data = json.loads(rig["live"].read_text())
+    data["status"] = "approving"
+    rig["live"].write_text(json.dumps(data))
+
+    single = rig["client"].post(f"/api/intel/staging/reject/visa/{ITEM_ID}")
+    bulk = rig["client"].post("/api/intel/staging/bulk-reject/visa", json=[ITEM_ID])
+
+    assert single.status_code == 409
+    assert bulk.status_code == 200
+    assert bulk.json()["failed"] == 1
+    assert bulk.json()["success"] == 0
+    assert rig["live"].exists()
+    rejected = rig["staging"].visa_staging_dir / "archived" / "rejected" / f"{ITEM_ID}.json"
+    assert not rejected.exists()
+
+
+def test_a_reject_of_a_pending_item_still_works(rig) -> None:
+    response = rig["client"].post(f"/api/intel/staging/reject/visa/{ITEM_ID}")
+
+    assert response.status_code == 200
+    assert not rig["live"].exists()
+    assert (rig["staging"].visa_staging_dir / "archived" / "rejected" / f"{ITEM_ID}.json").exists()
+
+
+def test_two_concurrent_approves_of_a_staged_approved_item_do_not_500(rig) -> None:
+    data = json.loads(rig["live"].read_text())
+    data.update({"status": "approved", "approved_by": "admin.one@example.test"})
+    rig["live"].write_text(json.dumps(data))
+    staging = rig["staging"]
+    original = staging.archive_item
+
+    def racing(*args, **kwargs):
+        # The winner archives the item; the loser then finds the file gone.
+        original(*args, **kwargs)
+        return original(*args, **kwargs)
+
+    with patch.object(staging, "archive_item", side_effect=racing):
+        response = rig["client"].post(URL)
+
+    assert response.status_code == 200
+    assert response.json()["already_approved"] is True
+    rig["ingest"].assert_not_awaited()
+
+
+def test_a_failed_approved_move_answers_409_and_says_so(rig) -> None:
+    staging = rig["staging"]
+    original = staging.compare_and_set_status
+
+    def cas(intel_type, item_id, **kwargs):
+        if kwargs.get("new_status") == "approved":
+            return False, {"status": "rejected"}
+        return original(intel_type, item_id, **kwargs)
+
+    with patch.object(staging, "compare_and_set_status", side_effect=cas):
+        response = rig["client"].post(URL)
+
+    assert response.status_code == 409
+    assert "could not be recorded" in response.json()["detail"]
+    assert not rig["archived"].exists()
+
+
+def test_the_legacy_bulk_approve_refuses_visa_items(rig) -> None:
+    response = rig["client"].post("/api/intel/staging/bulk-approve/visa", json=[ITEM_ID])
+
+    assert response.status_code == 409
+    assert "single approve" in response.json()["detail"]
+    assert rig["live"].exists()
+    assert not rig["archived"].exists()
+
+
+def test_publish_answers_500_when_qdrant_refuses_the_write(real) -> None:
+    """The publish route's own rule for a False ingest, now reachable with the real ingest."""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from backend.app.routers import intel_scraper as scraper_module
+
+    real["live"].write_text(
+        json.dumps({"title": "Contoh visa update", "content": "Contoh body", "status": "pending"})
+    )
+    real["upsert"].return_value = {"success": False, "error": "HTTP 400"}
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(
+            scraper_module._publish_staging_item(
+                type="visa", item_id=ITEM_ID, body=None, request=None, actor="test"
+            )
+        )
+
+    assert caught.value.status_code == 500
+    assert caught.value.detail == "Failed to ingest article to knowledge base"
+    real["upsert"].assert_awaited_once()

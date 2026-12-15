@@ -38,7 +38,7 @@ from backend.services.intel import (
     IntelClassificationService,
     IntelStagingService,
 )
-from backend.services.intel.intel_staging_service import assert_valid_item_id
+from backend.services.intel.intel_staging_service import StagingItemBusy, assert_valid_item_id
 
 # Add scraper scripts to path for ClaudeValidator import
 scraper_scripts_path = (
@@ -995,6 +995,16 @@ async def bulk_approve_items(
 ) -> Any:
     """Bulk approve multiple items (admin only — feeds the public-site publish pipeline)."""
     _require_intel_admin(user)
+    if type == "visa":
+        # This route only archives items; it never ingests and records no approver.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Bulk approve does not ingest visa items. Use the single approve "
+                "(POST /api/intel/staging/approve/visa/{item_id}), which ingests the item "
+                "and records the approver."
+            ),
+        )
     logger.info(
         "Bulk approval requested",
         extra={"type": type, "count": len(item_ids), "endpoint": "/api/intel/staging/bulk-approve"},
@@ -1050,11 +1060,16 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
                 continue
 
             # Archive item
-            staging_service.archive_item(type, item_id, "rejected")
+            staging_service.archive_item(
+                type, item_id, "rejected", refuse_statuses=_REJECT_REFUSED_STATUSES
+            )
             results["success"] += 1
             intel_items_rejected.labels(intel_type=type).inc()
             intel_user_actions_total.labels(intel_type=type, action="reject").inc()
 
+        except StagingItemBusy as busy:
+            results["failed"] += 1
+            results["errors"].append(f"{item_id}: {busy}")
         except Exception as e:
             results["failed"] += 1
             results["errors"].append(f"{item_id}: {e!s}")
@@ -1062,6 +1077,10 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
 
     staging_service.update_staging_queue_metrics()
     return results
+
+
+# A reject must not take an item away while an approve is ingesting it.
+_REJECT_REFUSED_STATUSES = frozenset({"approving"})
 
 
 def _approved_archive_record(intel_type: str, item_id: str) -> dict[str, Any] | None:
@@ -1097,7 +1116,8 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
     per-item lock) -> approved. A failed ingest puts it back to pending with nothing
     recorded as approved. An item that is already approved is never ingested again.
     """
-    from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+    from backend.app.routers.intel_scraper import enforce_staging_guards, ingest_intel_to_qdrant
+    from backend.services.content_guards import ArticleGuardViolation
 
     approver = (user.get("email") or "").lower()
     approver_id = str(user.get("user_id") or user.get("id") or approver)
@@ -1110,9 +1130,26 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         raise HTTPException(status_code=404, detail="Item not found")
 
     if data.get("status") == "approved":
-        # Ingest finished earlier but the archive move did not: finish the move only.
-        staging_service.archive_item("visa", item_id, "approved")
+        # Ingest finished earlier but the archive move did not: finish the move only. The
+        # move runs under the per-item lock; a concurrent call that lost the race finds the
+        # archived record instead of a 500.
+        try:
+            staging_service.archive_item("visa", item_id, "approved")
+        except FileNotFoundError:
+            record = _approved_archive_record("visa", item_id)
+            if record is None:
+                raise HTTPException(status_code=409, detail="Item moved while approving") from None
+            return _already_approved_response(item_id, record)
         return _already_approved_response(item_id, data)
+
+    try:
+        enforce_staging_guards(data, item_id)
+    except ArticleGuardViolation as exc:
+        logger.warning(
+            "article_guard block on visa approve",
+            extra={"item_id": item_id, **exc.log_extra()},
+        )
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc
 
     moved, current = staging_service.compare_and_set_status(
         "visa",
@@ -1151,7 +1188,7 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         )
 
     ingested_at = datetime.now(timezone.utc).isoformat()
-    staging_service.compare_and_set_status(
+    recorded, now_state = staging_service.compare_and_set_status(
         "visa",
         item_id,
         expected={"approving"},
@@ -1164,7 +1201,20 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
             "ingested_collection": INTEL_COLLECTIONS.get("visa"),
         },
     )
-    staging_service.archive_item("visa", item_id, "approved")
+    if not recorded:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The item was ingested but its approval could not be recorded; it is now "
+                f"{(now_state or {}).get('status', 'missing')}. An operator must check it."
+            ),
+        )
+    try:
+        staging_service.archive_item("visa", item_id, "approved")
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=409, detail="The item moved while it was being approved"
+        ) from None
     intel_items_approved.labels(intel_type="visa").inc()
     intel_user_actions_total.labels(intel_type="visa", action="approve").inc()
     staging_service.update_staging_queue_metrics()
@@ -1489,7 +1539,9 @@ async def reject_staging_item(type: str, item_id: str) -> dict[str, Any]:
         title = data.get("title", "Untitled")
 
         # Archive item using service
-        archive_path = staging_service.archive_item(type, item_id, "rejected")
+        archive_path = staging_service.archive_item(
+            type, item_id, "rejected", refuse_statuses=_REJECT_REFUSED_STATUSES
+        )
 
         logger.info(
             "Rejection completed successfully",
@@ -1502,6 +1554,11 @@ async def reject_staging_item(type: str, item_id: str) -> dict[str, Any]:
         )
 
         return {"success": True, "message": "Item rejected and archived", "id": item_id}
+    except StagingItemBusy as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Item is {busy.status}; it cannot be rejected until that finishes.",
+        ) from busy
     except Exception as e:
         logger.error(
             "Rejection failed: %s",

@@ -29,6 +29,7 @@ export async function POST(
 
   const auth = await authorizeInternalBffRequest(request, {
     allowedRoles: EDITORIAL_APPROVER_ROLES,
+    requireInternalApiKey: false,
   });
   if (auth instanceof NextResponse) {
     return auth;
