@@ -15,8 +15,8 @@ import pytest
 from backend.services.garuda_flow import freshness
 from backend.services.garuda_flow.constants import (
     EVOA_USABILITY_WINDOW_DAYS,
-    MIN_PASSPORT_VALIDITY_DAYS,
     PUBLISHED_FILING_DEADLINE_DAYS,
+    earliest_accepted_passport_expiry,
 )
 from backend.services.garuda_flow.eligibility import Decision
 from backend.services.garuda_flow.intake import (
@@ -73,16 +73,57 @@ class TestPassportValidityDerivation:
 
     def test_passport_exactly_at_threshold_accepts(self) -> None:
         entry = _TODAY + timedelta(days=5)
-        req = _issuance(passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS))
+        req = _issuance(passport_expiry_date=earliest_accepted_passport_expiry(entry))
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.accepted is True
 
     def test_passport_one_day_short_declines(self) -> None:
         entry = _TODAY + timedelta(days=5)
-        req = _issuance(passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS - 1))
+        req = _issuance(
+            passport_expiry_date=earliest_accepted_passport_expiry(entry) - timedelta(days=1)
+        )
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.decision is Decision.DECLINE
         assert any("6 mont" in r for r in verdict.decline_reasons)
+
+    def test_180_days_is_declined_when_six_calendar_months_are_longer(self) -> None:
+        # 2026-08-05 + 6 months = 2027-02-05 = 184 days: a 180-day passport is short.
+        entry = date(2026, 8, 5)
+        assert (earliest_accepted_passport_expiry(entry) - entry).days == 184
+        req = _issuance(entry_date=entry, passport_expiry_date=entry + timedelta(days=180))
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decision is Decision.DECLINE
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
+
+    @pytest.mark.parametrize(
+        ("entry", "accepted_expiry", "declined_expiry"),
+        [
+            (date(2026, 8, 29), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2026, 8, 30), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2026, 8, 31), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2027, 8, 31), date(2028, 2, 29), date(2028, 2, 28)),
+            (date(2026, 8, 5), date(2027, 2, 5), date(2027, 2, 4)),
+        ],
+    )
+    def test_boundary_day_accepted_and_the_day_before_declined(
+        self, entry: date, accepted_expiry: date, declined_expiry: date
+    ) -> None:
+        today = entry - timedelta(days=5)
+        ok = build_verdict(
+            _issuance(entry_date=entry, passport_expiry_date=accepted_expiry), today=today
+        )
+        short = build_verdict(
+            _issuance(entry_date=entry, passport_expiry_date=declined_expiry), today=today
+        )
+        assert "PASSPORT_VALIDITY" not in ok.decline_codes
+        assert "PASSPORT_VALIDITY" in short.decline_codes
+
+    def test_an_entry_so_late_that_no_passport_can_reach_six_months_is_declined(self) -> None:
+        entry = date(9999, 8, 1)  # six months later is year 10000: not representable
+        req = _issuance(entry_date=entry, passport_expiry_date=date.max)
+        verdict = build_verdict(req, today=date(9999, 7, 1))
+        assert verdict.decision is Decision.DECLINE
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
 
     def test_passport_already_expired_by_entry_declines(self) -> None:
         entry = _TODAY + timedelta(days=5)

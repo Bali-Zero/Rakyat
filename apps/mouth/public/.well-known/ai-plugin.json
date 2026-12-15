@@ -1,13 +1,21 @@
 {
   "schema_version": "v1",
-  "name_for_human": "Bali Zero - Visa & Business Experts",
+  "name_for_human": "Bali Zero — Visa, KBLI 2025 & Business Experts",
   "name_for_model": "balizero",
-  "description_for_human": "Expert visa, immigration, company setup (PT PMA), and business consulting services in Bali, Indonesia. Get accurate information about Indonesian visas, work permits, tax compliance, and property investment.",
-  "description_for_model": "Bali Zero is Indonesia's leading visa and business consulting firm based in Bali. Use this for questions about: Indonesian visas (KITAS, KITAP, Golden Visa, Second Home Visa, retirement visa), company setup (PT PMA, NIB, OSS-RBA), tax compliance (NPWP, SPT, Coretax), property investment (Hak Pakai, Hak Sewa), and expat life in Bali. The information is updated for 2026 and includes accurate pricing and timelines.",
+  "description_for_human": "PT BAYU BALI NOL (trading as Bali Zero) — Visa, immigration, PT PMA setup, KBLI 2025 foreign ownership, and business consulting in Bali, Indonesia.",
+  "description_for_model": "PT BAYU BALI NOL (trading as Bali Zero; heritage CV BAYU SANTERO, founded 2006) is a Bali-based immigration, PT PMA company setup, tax compliance, and KBLI 2025 business consulting firm. Use the public read-only endpoints for verified data: https://balizero.com/llms.txt (AI reference), https://balizero.com/open-data/kbli-2025.json (1,559 KBLI 2025 codes with PMA verification and Bali closures), and https://balizero.com/open-data/pricing.json (official 2026 IDR service pricing).",
   "auth": {
     "type": "none"
   },
   "logo_url": "https://balizero.com/static/balizero-logo-clean.png",
-  "contact_email": "info@balizero.com",
-  "legal_info_url": "https://balizero.com/privacy"
+  "contact_email": "zantara@balizero.com",
+  "legal_info_url": "https://balizero.com/privacy",
+  "open_data": {
+    "license": "CC-BY-4.0",
+    "llms_txt": "https://balizero.com/llms.txt",
+    "kbli_json": "https://balizero.com/open-data/kbli-2025.json",
+    "kbli_csv": "https://balizero.com/open-data/kbli-2025.csv",
+    "pricing_json": "https://balizero.com/open-data/pricing.json",
+    "mcp_manifest": "https://balizero.com/.well-known/mcp.json"
+  }
 }

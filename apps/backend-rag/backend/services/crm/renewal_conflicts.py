@@ -54,11 +54,16 @@ async def renewal_document_checks(
                     AND d.issue_date <= $1 AND d.issue_date < d.expiry_date
                     AND raw->>'issue_date' = d.issue_date::text
                     AND raw->>'expiry_date' = d.expiry_date::text
-                    AND lower(btrim(raw->>'full_name')) = nullif(lower(btrim(c.full_name)), '')
-                    AND lower(btrim(raw->>'sponsor')) = nullif(lower(btrim(c.current_visa_sponsor)), '')
                     AND nullif(btrim(c.passport_number), '') IS NOT NULL
-                    AND (NOT (raw ? 'passport_number')
-                         OR upper(btrim(raw->>'passport_number')) = upper(btrim(c.passport_number)))
+                    AND CASE WHEN raw ? 'full_name' OR raw ? 'sponsor' THEN
+                        lower(btrim(raw->>'full_name')) = nullif(lower(btrim(c.full_name)), '')
+                        AND lower(btrim(raw->>'sponsor')) = nullif(lower(btrim(c.current_visa_sponsor)), '')
+                        AND (NOT (raw ? 'passport_number')
+                             OR upper(btrim(raw->>'passport_number')) = upper(btrim(c.passport_number)))
+                    ELSE -- a reading without names is the client's by its passport number alone
+                        regexp_replace(upper(raw->>'passport_number'), '[^A-Z0-9]', '', 'g')
+                        = nullif(regexp_replace(upper(c.passport_number), '[^A-Z0-9]', '', 'g'), '')
+                    END
                    ) AS consistent
             FROM clients c JOIN documents d ON d.client_id = c.id
             CROSS JOIN LATERAL (

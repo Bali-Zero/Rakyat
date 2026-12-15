@@ -41,7 +41,7 @@ _SEARCH_HINTS: dict[VisaType, tuple[str, ...]] = {
     VisaType.C7A: ("C7A&B Music/Art", "C7A"),
     VisaType.C7B: ("C7A&B Music/Art", "C7B"),
     VisaType.C18: ("C18 Work Trial",),
-    VisaType.C22A: ("C22A&B Internship (60 Days)", "C22A&B Internship"),
+    VisaType.C22A: ("C22A&B Internship (180 Days)", "C22A&B Internship"),
     # D2 has its own catalogue row; quoting the D12 row first priced D2 at
     # 7.500.000 instead of 6.500.000 (audit 2026-10-12).
     VisaType.D2: ("D2 Business (1 Year)", "D2"),

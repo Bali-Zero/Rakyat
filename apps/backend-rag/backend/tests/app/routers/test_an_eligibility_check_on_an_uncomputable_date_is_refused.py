@@ -17,6 +17,7 @@ the column's maximum, and its own test pins that.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -78,8 +79,12 @@ class _Store:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
+        # Like the real store: a factory is evaluated for a new key before anything
+        # is stored, so whatever it raises leaves nothing behind.
+        if callable(outcome):
+            outcome = outcome()
         self.stored.append(canonical_request)
         return StoredCheck(
             result_id="r" * 22,
@@ -212,6 +217,20 @@ def test_a_passport_that_expires_on_the_last_day_of_the_calendar_is_still_accept
 
     assert answer.status_code == 201
     assert answer.json()["verdict"] == "ACCEPT"
+    assert len(store.stored) == 1
+
+
+def test_an_arrival_whose_sixth_month_is_past_the_last_year_is_declined_not_a_500(
+    api: TestClient, store: _Store
+) -> None:
+    """The passport rule adds six calendar months; year 10000 must not become a 500."""
+    arrival = date(9999, 7, 1)  # stay computable, six months later is not
+
+    answer = _post(api, _issuance(entry_date=arrival.isoformat()))
+
+    assert answer.status_code == 201
+    assert answer.json()["verdict"] == "DECLINE"
+    assert "ARRIVAL_TOO_FAR" in answer.json()["reason_codes"]
     assert len(store.stored) == 1
 
 

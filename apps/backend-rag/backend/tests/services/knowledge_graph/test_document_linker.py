@@ -433,3 +433,29 @@ def _make_pool_mock(conn):
     pool.acquire = lambda: _Acquire()
     conn.transaction = lambda: _Tx()
     return pool
+
+
+@pytest.mark.asyncio
+async def test_a_page_read_without_a_name_never_touches_the_person_node(monkeypatch):
+    """A visa gives a passport number and no name: no upsert may rename that person."""
+    from backend.services.knowledge_graph import document_linker
+
+    kinds: list[str] = []
+
+    async def fake_upsert(conn, **kwargs):
+        kinds.append(kwargs["entity_type"])
+        return uuid.uuid4()
+
+    monkeypatch.setattr(document_linker, "_upsert_node", fake_upsert)
+    monkeypatch.setattr(document_linker, "_insert_edge", AsyncMock(return_value=1))
+    monkeypatch.setattr(document_linker, "_client_full_name", AsyncMock(return_value="Jane Tester"))
+    monkeypatch.setattr(document_linker, "_practice_name", AsyncMock(return_value=None))
+    await document_linker.kg_link_document(
+        _make_pool_mock(AsyncMock()),
+        file_id="drive123",
+        client_id=42,
+        document_type="visa",
+        extracted_fields={"passport_number": "X1234567", "expiry_date": "2027-06-08"},
+    )
+    assert "crm_person" not in kinds
+    assert "crm_client" in kinds

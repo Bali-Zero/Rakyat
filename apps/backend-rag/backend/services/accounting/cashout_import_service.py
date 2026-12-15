@@ -198,6 +198,11 @@ def parse_cashout_pdf_with_weeks(pdf_path: str | Path) -> list[dict[str, Any]]:
 # so the idempotent delete can scope to exactly the rows this importer owns.
 _IMPORT_SOURCE = "cashout-pdf-import"
 
+# Second key of the per-week advisory lock. The key text is prefixed with "weekly_cashout:",
+# a shape no other hashtextextended lock in the backend uses (account numbers, sha256 hex,
+# request ids, e-mails, names), and the seed is not one of theirs either.
+_WEEK_LOCK_SEED = 1215
+
 
 async def persist_cashout_rows(
     conn: Any,
@@ -222,6 +227,16 @@ async def persist_cashout_rows(
     inserted = 0
 
     async with conn.transaction():
+        # Serialize concurrent re-imports of the same week: without this, two uploads both
+        # DELETE (neither sees the other's uncommitted inserts) and both INSERT, doubling
+        # the week. One lock per week, taken in sorted order (deadlock-free) BEFORE the first
+        # DELETE; released at commit/rollback.
+        for week in weeks:
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))",
+                f"weekly_cashout:{week}",
+                _WEEK_LOCK_SEED,
+            )
         for week in weeks:
             # delete only this importer's prior rows for the week (never a
             # reconciliation-linked row).

@@ -68,6 +68,11 @@ async def _resolve_dossier_scope(
     return False, sorted(caller_pool_peers(current_user) - {""})
 
 
+# Public name for routers that must follow the same evidence-dossier rule
+# (Q29: the Workspace AI review queue). One scope decision, no re-derivation.
+resolve_dossier_scope = _resolve_dossier_scope
+
+
 def _assignee_scope_exists_sql(company_id_expr: str, assignees_param: str) -> str:
     return f"""EXISTS (
         -- Inner l shadows the outer link alias on purpose (ACTIVE_LINK_SQL is written for l).
