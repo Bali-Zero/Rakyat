@@ -154,7 +154,8 @@ async def check_existing_renewal_practice(
     Check if a renewal practice already exists for this visa or client.
 
     Duplicate when any of:
-    (a) any practice (any status, cancelled included) references visa_record_id;
+    (a) any practice references visa_record_id: any status, cancelled included, any
+        practice type or none, and whoever the practice belongs to now;
     (b) the client has an open practice of the same practice type (any age);
     (c) the client has a completed practice of the same type created in the last 120 days.
 
@@ -184,20 +185,19 @@ async def _check_existing_renewal_practice(
         SELECT EXISTS (
             SELECT 1
             FROM practices p
-            JOIN practice_types pt ON p.practice_type_id = pt.id
-            WHERE p.client_id = $1
-              AND (
-                  p.custom_fields->>'source_visa_record_id' = $2::text
-                  OR (
-                      pt.code = $3
-                      AND COALESCE(p.status, 'inquiry') NOT IN ('cancelled','completed')
-                  )
-                  OR (
-                      pt.code = $3
-                      AND p.status = 'completed'
-                      AND p.created_at >= NOW() - INTERVAL '120 days'
-                  )
-              )
+            LEFT JOIN practice_types pt ON p.practice_type_id = pt.id
+            WHERE p.custom_fields->>'source_visa_record_id' = $2::text
+               OR (
+                   p.client_id = $1
+                   AND pt.code = $3
+                   AND (
+                       COALESCE(p.status, 'inquiry') NOT IN ('cancelled','completed')
+                       OR (
+                           p.status = 'completed'
+                           AND p.created_at >= NOW() - INTERVAL '120 days'
+                       )
+                   )
+               )
         ) AS exists
         """,
         client_id,

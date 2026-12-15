@@ -408,6 +408,36 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["on_process", "cancelled", "completed"])
+@pytest.mark.parametrize("change", ["no_type", "other_type", "other_client"])
+async def test_a_practice_born_from_the_visa_always_blocks_a_second_one(
+    pool: asyncpg.Pool, change: str, status: str
+):
+    client_id = await _insert_client(pool, "Synthetic Same Visa")
+    other_client = await _insert_client(pool, "Synthetic Other")
+    visa_id = await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=10))
+    practice_id = await _insert_practice(
+        pool,
+        other_client if change == "other_client" else client_id,
+        "kitas_investor_2yr_extend" if change == "other_type" else "kitas_remote_worker_extend",
+        status=status,
+        created_at=await pool.fetchval("SELECT NOW() - INTERVAL '400 days'"),
+        source_visa_record_id=visa_id,
+    )
+    if change == "no_type":
+        await pool.execute(
+            "UPDATE practices SET practice_type_id = NULL WHERE id = $1", practice_id
+        )
+
+    stats = await run_auto_practice_creator(pool)
+
+    assert (stats["practices_created"], stats["practices_skipped"]) == (0, 1)
+    assert stats["errors"] == 0
+    assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 1
+    assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 0
+
+
+@pytest.mark.asyncio
 async def test_concurrent_runs_create_only_one_practice_and_timeline(pool: asyncpg.Pool):
     runs, clients = 10, 4
     for n in range(clients):
