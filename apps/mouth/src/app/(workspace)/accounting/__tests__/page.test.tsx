@@ -751,6 +751,57 @@ describe("Cash book, Load more past the row limit", () => {
     expect(document.activeElement).toBe(screen.getByText("CONTOH KLIEN 201").closest("tr"));
   });
 
+  it("a final page with no new row leaves focus on the cash book table, not the body", async () => {
+    api.countCashout.mockResolvedValue(201);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? [] : rows(1, 200)) as never,
+    );
+    await openBook();
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("table").parentElement),
+    );
+  });
+
+  it("a page of rows already held leaves focus on the Load more button", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(1, 5) : rows(1, 200)) as never,
+    );
+    await openBook();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await vi.waitFor(() => expect(api.getCashout.mock.calls.some((c) => c[0]?.offset === 200)).toBe(true));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load more" })),
+    );
+  });
+
+  it("focus the person put elsewhere is not taken by the new rows", async () => {
+    api.countCashout.mockResolvedValue(250);
+    let release!: (v: never) => void;
+    api.getCashout.mockImplementation((opts) =>
+      opts?.offset
+        ? (new Promise((resolve) => {
+            release = resolve as never;
+          }) as never)
+        : (Promise.resolve(rows(1, 200)) as never),
+    );
+    await openBook();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    const elsewhere = screen.getByRole("combobox", { name: "Period" });
+    elsewhere.focus();
+    await act(async () => {
+      release(rows(195, 56) as never);
+    });
+    await screen.findByText("CONTOH KLIEN 249");
+    await act(async () => {});
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("a page that fails after a reload in place says nothing on the reloaded list", async () => {
     api.countCashout.mockResolvedValue(250);
     api.getCashout.mockResolvedValue(rows(1, 200) as never);

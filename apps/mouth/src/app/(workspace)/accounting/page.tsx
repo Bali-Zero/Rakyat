@@ -57,7 +57,7 @@ import {
   hasMore,
   LOAD_MORE,
   pageIsCurrent,
-  takeFocus,
+  useLoadMoreFocus,
 } from "./_components/pagedList";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
 import {
@@ -166,11 +166,11 @@ function processOf(r: CashoutRow): string {
 
 function CashoutTable({
   rows,
-  focusId,
+  focus,
 }: {
   rows: CashoutRow[];
-  /** The row that takes focus once when it mounts (the first one a Load more brought). */
-  focusId: { current: number | null };
+  /** Where focus goes after a Load more: a new row, else the table itself. */
+  focus: ReturnType<typeof useLoadMoreFocus>;
 }) {
   if (rows.length === 0) {
     return (
@@ -180,7 +180,11 @@ function CashoutTable({
     );
   }
   return (
-    <div className="overflow-x-auto rounded-lg border max-sm:relative">
+    <div
+      ref={focus.fallbackRef}
+      tabIndex={-1}
+      className="overflow-x-auto rounded-lg border max-sm:relative"
+    >
       <table className="w-full text-sm">
         <thead className="bg-[var(--bz-surface)]/50 text-left text-xs uppercase text-[var(--bz-text-2)]">
           <tr>
@@ -200,7 +204,7 @@ function CashoutTable({
             <tr
               key={r.id}
               tabIndex={-1}
-              ref={(el) => takeFocus(el, r.id, focusId)}
+              ref={focus.rowRef(r.id)}
               className="hover:bg-[var(--bz-card-hover)]/30"
             >
               <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]">
@@ -309,9 +313,9 @@ function AccountingWorkspace({
   const [moreFailed, setMoreFailed] = useState(false);
   // Token of the latest load of the cash book: an older answer never replaces the list.
   const cashReq = useRef(0);
-  // How many rows the cash book holds now, and the first newly loaded row that should take focus.
+  // How many rows the cash book holds now; and where focus goes once a Load more has added its page.
   const cashHeld = useRef(0);
-  const cashFocus = useRef<number | null>(null);
+  const cashFocus = useLoadMoreFocus();
   useEffect(() => {
     cashHeld.current = cashout.length;
   }, [cashout]);
@@ -368,7 +372,7 @@ function AccountingWorkspace({
       if (!pageIsCurrent(sent, { token: cashReq.current, offset: cashHeld.current })) return;
       const held = new Set(cashout.map((r) => r.id));
       const merged = appendUnique(cashout, next);
-      cashFocus.current = merged.find((r) => !held.has(r.id))?.id ?? null;
+      cashFocus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
       setCashout(merged);
       setCashFull(next.length >= CASH_BOOK_LIMIT);
       // an empty page ends the list, whatever the count said
@@ -600,7 +604,7 @@ function AccountingWorkspace({
             </div>
           ) : (
             <>
-              <CashoutTable rows={cashout} focusId={cashFocus} />
+              <CashoutTable rows={cashout} focus={cashFocus} />
               {hasMore(cashout.length, cashTotal, cashFull) && (
                 <div className="-mt-3">
                   <p
@@ -621,6 +625,7 @@ function AccountingWorkspace({
                   )}
                   <Button
                     className="mt-1"
+                    ref={cashFocus.buttonRef}
                     size="sm"
                     variant="outline"
                     disabled={loadingMore}

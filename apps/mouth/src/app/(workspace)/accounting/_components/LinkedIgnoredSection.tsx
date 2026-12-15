@@ -29,7 +29,7 @@ import {
   hasMore,
   LOAD_MORE,
   pageIsCurrent,
-  takeFocus,
+  useLoadMoreFocus,
 } from "./pagedList";
 import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
@@ -196,9 +196,9 @@ export function LinkedIgnoredSection({
 
   // Token of the latest refresh: an older one answering late never replaces the list.
   const loadReq = useRef(0);
-  // How many rows the list holds now, and the first newly loaded row that should take focus.
+  // How many rows the list holds now; and where focus goes once a Load more has added its page.
   const heldRef = useRef(0);
-  const focusId = useRef<number | null>(null);
+  const focus = useLoadMoreFocus();
   useEffect(() => {
     heldRef.current = rows.length;
   }, [rows]);
@@ -281,9 +281,8 @@ export function LinkedIgnoredSection({
         ...(linked ?? []),
         ...(ignored ?? []),
       ]).sort(newestFirst);
-      // the first new row the search still shows takes focus: the button may be gone
-      focusId.current =
-        merged.find((r) => !held.has(r.id) && matches(r, find))?.id ?? null;
+      // focus is placed after the commit, against the search as it is then
+      focus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
       setRows(merged);
       // an empty page ends that kind, whatever the count said
       setCut((c) => ({
@@ -393,7 +392,7 @@ export function LinkedIgnoredSection({
         key={r.id}
         data-testid={`linked-row-${r.id}`}
         tabIndex={-1}
-        ref={(el) => takeFocus(el, r.id, focusId)}
+        ref={focus.rowRef(r.id)}
         className="rounded-md border p-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -547,6 +546,7 @@ export function LinkedIgnoredSection({
                 <input
                   type="search"
                   data-testid="linked-find"
+                  ref={focus.fallbackRef}
                   // Not the "border" class: inside .cc-done that class is given the page's
                   // hairline colour, which is no boundary for a field.
                   className="mt-1 block h-10 w-full rounded-[10px] border-[1px] border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3"
@@ -603,6 +603,7 @@ export function LinkedIgnoredSection({
                   )}
                   <Button
                     className="mt-1"
+                    ref={focus.buttonRef}
                     size="sm"
                     variant="outline"
                     disabled={loadingMore || loadStatus === "loading"}

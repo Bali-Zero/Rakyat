@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 // The server pages a list by `offset` and counts it apart (`.../count`). These three small
 // pieces are what every screen that loads "more" shares.
 
@@ -43,17 +45,54 @@ export const pageIsCurrent = (
 ): boolean => sent.token === now.token && sent.offset === now.offset;
 
 /**
- * Ref callback of a row: the row `want` names takes focus once, when it mounts. A Load more
- * button that disappears with the last page would otherwise leave focus on the page body.
- * The row carries tabIndex -1, so it can take focus without joining the tab order.
+ * Where focus goes after a Load more. A click creates ONE intent (the ids the page brought);
+ * it is resolved in the commit that appends the page and is never kept for a later render.
+ * Target: the first new row that is on screen NOW (a row the current search hides is not
+ * mounted, so it is not in `rows`). Else the Load more button if it still exists, else
+ * `fallback` (the search field, or the list's heading or container). Focus moves only when it
+ * was on the button, on the page body or nowhere: a person who moved it elsewhere keeps it.
+ * Rows and the heading carry tabIndex -1, so they can take focus without joining the tab order.
  */
-export function takeFocus(
-  el: HTMLElement | null,
-  id: number,
-  want: { current: number | null },
-): void {
-  if (el && want.current === id) {
-    want.current = null;
-    el.focus();
-  }
+export function useLoadMoreFocus() {
+  const intent = useRef<number[] | null>(null);
+  const rows = useRef(new Map<number, HTMLElement>());
+  const button = useRef<HTMLElement | null>(null);
+  const fallback = useRef<HTMLElement | null>(null);
+
+  // runs after every commit; the intent is cleared the first time it is seen
+  useEffect(() => {
+    const ids = intent.current;
+    if (ids === null) return;
+    intent.current = null;
+    const active = document.activeElement;
+    const free =
+      active === null ||
+      active === document.body ||
+      (button.current !== null && active === button.current);
+    if (!free) return;
+    const id = ids.find((one) => rows.current.has(one));
+    const target =
+      (id !== undefined ? rows.current.get(id) : undefined) ??
+      button.current ??
+      fallback.current;
+    target?.focus();
+  });
+
+  return {
+    /** Called right before the page is appended: the ids it brought, in list order. */
+    request: (ids: number[]) => {
+      intent.current = ids;
+    },
+    /** Ref callback of a row that is on screen. */
+    rowRef: (id: number) => (el: HTMLElement | null) => {
+      if (el) rows.current.set(id, el);
+      else rows.current.delete(id);
+    },
+    buttonRef: (el: HTMLElement | null) => {
+      button.current = el;
+    },
+    fallbackRef: (el: HTMLElement | null) => {
+      fallback.current = el;
+    },
+  };
 }

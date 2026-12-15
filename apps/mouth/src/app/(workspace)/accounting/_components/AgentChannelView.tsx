@@ -26,7 +26,7 @@ import {
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
 import { TRANSFER_LIST_LIMIT } from "./listLimits";
-import { appendUnique, countOrNull, hasMore, LOAD_MORE, pageIsCurrent, takeFocus } from "./pagedList";
+import { appendUnique, countOrNull, hasMore, LOAD_MORE, pageIsCurrent, useLoadMoreFocus } from "./pagedList";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
 const WRAP = "min-w-0 [overflow-wrap:anywhere]";
@@ -135,9 +135,9 @@ export function AgentChannelView({
   } | null>(null);
   const [rowsSeen, setRowsSeen] = useState(false);
   const loadReq = useRef(0);
-  // How many rows the list holds now, and the first newly loaded row that should take focus.
+  // How many rows the list holds now; and where focus goes once a Load more has added its page.
   const heldRef = useRef(0);
-  const focusId = useRef<number | null>(null);
+  const focus = useLoadMoreFocus();
   useEffect(() => {
     heldRef.current = rows.length;
   }, [rows]);
@@ -192,7 +192,7 @@ export function AgentChannelView({
       if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
       const held = new Set(rows.map((r) => r.id));
       const merged = appendUnique(rows, next).sort((a, b) => b.id - a.id);
-      focusId.current = merged.find((r) => !held.has(r.id))?.id ?? null;
+      focus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
       setRows(merged);
       setRowsCut(next.length >= TRANSFER_LIST_LIMIT);
       // an empty page ends the list, whatever the count said
@@ -288,7 +288,13 @@ export function AgentChannelView({
           </ul>
         )}
 
-        <h3 className="mt-6 text-base font-semibold">Transfers set aside</h3>
+        <h3
+          ref={focus.fallbackRef}
+          tabIndex={-1}
+          className="mt-6 text-base font-semibold"
+        >
+          Transfers set aside
+        </h3>
         {rows.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--cc-tx-2)]">
             No transfer set aside in this period.
@@ -300,7 +306,7 @@ export function AgentChannelView({
                 key={r.id}
                 data-testid={`linked-row-${r.id}`}
                 tabIndex={-1}
-                ref={(el) => takeFocus(el, r.id, focusId)}
+                ref={focus.rowRef(r.id)}
                 className="rounded-md border p-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -355,6 +361,7 @@ export function AgentChannelView({
             )}
             <Button
               className="mt-1"
+              ref={focus.buttonRef}
               size="sm"
               variant="outline"
               disabled={loadingMore || rowsStatus === "loading"}

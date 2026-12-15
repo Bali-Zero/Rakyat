@@ -557,6 +557,63 @@ describe("AgentChannelView, Load more past the server limit", () => {
     expect(document.activeElement).toBe(screen.getByTestId("linked-row-1199"));
   });
 
+  it("a final page with no new row leaves focus on the list heading, not the body", async () => {
+    api.countBankTransactions.mockResolvedValue(1001);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset ? [] : rowsFrom(100, 1000)) as never,
+    );
+    show();
+    await screen.findByTestId("set-aside-cut");
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Transfers set aside" }),
+      ),
+    );
+  });
+
+  it("a page of rows already held leaves focus on the Load more button", async () => {
+    api.countBankTransactions.mockResolvedValue(1100);
+    api.getBankTransactions.mockImplementation(async (opts) =>
+      (opts?.offset ? rowsFrom(100, 5) : rowsFrom(100, 1000)) as never,
+    );
+    show();
+    await screen.findByTestId("set-aside-cut");
+    const button = screen.getByRole("button", { name: "Load more" });
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(api.getBankTransactions.mock.calls.some((c) => c[0]?.offset === 1000)).toBe(true));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load more" })),
+    );
+  });
+
+  it("focus the person put elsewhere is not taken by the new rows", async () => {
+    api.countBankTransactions.mockResolvedValue(1100);
+    let release!: (v: never) => void;
+    api.getBankTransactions.mockImplementation((opts) =>
+      opts?.offset
+        ? (new Promise((resolve) => {
+            release = resolve as never;
+          }) as never)
+        : (Promise.resolve(rowsFrom(100, 1000)) as never),
+    );
+    show();
+    await screen.findByTestId("set-aside-cut");
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    const elsewhere = screen.getAllByRole("button", { name: "Undo" })[0];
+    elsewhere.focus();
+    await act(async () => {
+      release(rowsFrom(1090, 110) as never);
+    });
+    await screen.findByText("ROW 1199");
+    await act(async () => {});
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("a page that fails after the list reloaded says nothing on the new list", async () => {
     api.countBankTransactions.mockResolvedValue(1003);
     api.getBankTransactions.mockResolvedValueOnce(rowsFrom(100, 1000) as never);

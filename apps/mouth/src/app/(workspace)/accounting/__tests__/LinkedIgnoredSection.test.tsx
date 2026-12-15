@@ -1116,6 +1116,139 @@ describe("LinkedIgnoredSection, Load more past the server limit", () => {
     expect(document.activeElement).toBe(screen.getByTestId("linked-row-7000"));
   });
 
+  describe("where focus goes after Load more", () => {
+    const setup = () => {
+      api.countBankTransactions.mockImplementation(
+        async (opts) => (opts?.reconciledStatus === "ignored" ? 1002 : 0) as never,
+      );
+    };
+    const first = (opts?: { reconciledStatus?: string }) =>
+      (opts?.reconciledStatus === "manual" ? [] : kind("ignored", 5000, 1000)) as never;
+
+    it("a final page the search hides leaves focus on the search field, not the body", async () => {
+      setup();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 5" } });
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+      expect(screen.queryByTestId("linked-row-7000")).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-find")));
+    });
+
+    it("a page the search hides leaves focus on the Load more button while there is one", async () => {
+      api.countBankTransactions.mockImplementation(
+        async (opts) => (opts?.reconciledStatus === "ignored" ? 1500 : 0) as never,
+      );
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 5" } });
+      // focus is on the page body, as after a tap that moved it nowhere
+      const button = screen.getByRole("button", { name: "Load more" });
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toBeEnabled());
+      await waitFor(() => expect(document.activeElement).toBe(button));
+    });
+
+    it("a search changed while the page was on its way keeps focus in the search field", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      const { view, props } = open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      // at the click the search shows the rows the page will bring
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      find.focus();
+      fireEvent.change(find, { target: { value: "row 5" } });
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+      // clearing the search shows the new rows; focus stays where the person has it
+      fireEvent.change(find, { target: { value: "" } });
+      await screen.findByTestId("linked-row-7001");
+      expect(document.activeElement).toBe(find);
+      // a refresh that brings the rows again does not move it either
+      view.rerender(<LinkedIgnoredSection version={1} {...props} />);
+      await waitFor(() => expect(api.getBankTransactions.mock.calls.length).toBeGreaterThan(4));
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+    });
+
+    it("a new row the search shows does not take focus from the search field", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      find.focus();
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await screen.findByTestId("linked-row-7001");
+      await act(async () => {});
+      expect(document.activeElement).toBe(find);
+    });
+
+    it("the target is picked under the search as it is when the page lands", async () => {
+      setup();
+      const gate = deferred<never>();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? gate.promise : first(opts),
+      );
+      open();
+      await screen.findByTestId("linked-cut");
+      const find = screen.getByTestId("linked-find");
+      // at the click the search hides both new rows
+      fireEvent.change(find, { target: { value: "row 5" } });
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      fireEvent.change(find, { target: { value: "row 7000" } });
+      await act(async () => {
+        gate.resolve(kind("ignored", 7000, 2) as never);
+      });
+      await screen.findByTestId("linked-row-7000");
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-row-7000")));
+    });
+
+    it("focus is placed once: a later render or search change does not move it again", async () => {
+      setup();
+      api.getBankTransactions.mockImplementation(async (opts) =>
+        opts?.offset ? (kind("ignored", 7000, 2) as never) : first(opts),
+      );
+      const { view, props } = open();
+      await screen.findByTestId("linked-cut");
+      const button = screen.getByRole("button", { name: "Load more" });
+      button.focus();
+      fireEvent.click(button);
+      await screen.findByTestId("linked-row-7001");
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("linked-row-7001")));
+      (document.activeElement as HTMLElement).blur();
+      fireEvent.change(screen.getByTestId("linked-find"), { target: { value: "row 7" } });
+      view.rerender(<LinkedIgnoredSection version={0} {...props} locked />);
+      await act(async () => {});
+      expect(document.activeElement).toBe(document.body);
+    });
+  });
+
   it("a page that fails after the list reloaded says nothing on the new list", async () => {
     api.countBankTransactions.mockResolvedValue(1002 as never);
     api.getBankTransactions.mockImplementation(async (opts) =>
