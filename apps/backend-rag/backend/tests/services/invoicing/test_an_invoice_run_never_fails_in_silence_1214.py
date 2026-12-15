@@ -1222,20 +1222,32 @@ async def _close_pool(pool) -> None:
         pool.terminate()
 
 
-async def _reap(task: asyncio.Task, *terminable) -> None:
-    """Cancel the task and leave it finished and observed on every path.
+async def _reap(
+    task: asyncio.Task,
+    *terminable,
+    bounds: tuple[float, float, float] = (_PG_CLEANUP_TIMEOUT,) * 3,
+) -> None:
+    """Cancel the task and leave it finished and observed, with every wait bounded.
 
-    The task is cancelled and waited for with a bound. If the bound expires, the resources it can
-    be blocked on (pool first, then the side connection) are terminated, which makes every pending
-    database call fail, and the task is awaited to completion. Only then is its outcome retrieved.
+    Sequence: cancel; bounded wait; if pending, terminate the resources it can be blocked on (pool
+    first, then the side connection); bounded wait; if pending, cancel a SECOND time; bounded
+    wait; if still pending, fail naming the task as unfinished. The second cancel is needed with
+    asyncpg 0.31: a cancelled query leaves its cancel_waiter unresolved after terminate(), so
+    only another cancel finishes a task that sits in ROLLBACK. Never an unbounded await.
     """
+    first, second, third = bounds
     if not task.done():
         task.cancel()
-        done, _pending = await asyncio.wait({task}, timeout=_PG_CLEANUP_TIMEOUT)
+        done, _pending = await asyncio.wait({task}, timeout=first)
         if not done:
             for resource in terminable:
                 resource.terminate()
-            await asyncio.gather(task, return_exceptions=True)
+            done, _pending = await asyncio.wait({task}, timeout=second)
+            if not done:
+                task.cancel()
+                done, _pending = await asyncio.wait({task}, timeout=third)
+                if not done:
+                    raise AssertionError(f"the recording task is still unfinished: {task!r}")
     if not task.cancelled():
         task.exception()
 
@@ -1263,8 +1275,9 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
     without it the task finishes at once on a snapshot that cannot see the side row, and two rows
     remain. Cleanup: the schema drop is registered before CREATE SCHEMA is sent and runs last, on
     a fresh connection of its own; the recording task is cancelled and, if it does not finish
-    within a bound, the pool and the side connection are terminated and the task is awaited to
-    completion and its outcome retrieved, before any connection is closed normally.
+    within a bound, the pool and the side connection are terminated, then the task is cancelled a
+    second time, every wait bounded, and its outcome is retrieved, before any connection is
+    closed normally.
     """
     schema = f"inv_run_lock_{os.getpid()}"
     waiting = False
