@@ -448,24 +448,51 @@ async def test_p12_a_caller_who_may_not_see_the_practice_never_reaches_the_log(
 
 
 @pytest.mark.asyncio
-async def test_p13_the_nationality_follows_the_client_name(pool) -> None:
+async def test_p13_the_detail_keeps_nationality_to_creator_client_lead_and_full_viewers(
+    pool,
+) -> None:
     by_grant = await make_practice(pool)
     by_creator = await make_practice(pool, assigned=CREATOR["email"], created_by=CREATOR["email"])
+    by_client_lead = await make_practice(
+        pool, assigned=LEAD_EMAIL, created_by=STAFF["email"], lead=LEAD_EMAIL
+    )
     hidden = await make_practice(pool, assigned=OTHER["email"], created_by=CREATOR["email"])
-    for practice_id in (by_grant, by_creator, hidden):
+    for practice_id in (by_grant, by_creator, by_client_lead, hidden):
         await add_log(pool, practice_id, "a", "b", BASE, OTHER["email"])
     await add_member(pool, CREATOR["email"], active=True, full_name="Cleo Creator", name=None)
 
-    for practice_id, viewer in ((by_grant, ADMIN), (by_creator, CREATOR)):
+    contacts = {
+        "client_name": "Synthetic Person",
+        "client_email": "p@example.test",
+        "client_phone": None,
+        "client_lead": LEAD_EMAIL,
+    }
+    for practice_id, viewer in (
+        (by_grant, ADMIN),
+        (by_creator, CREATOR),
+        (by_client_lead, {"email": LEAD_EMAIL, "role": "consultant"}),
+    ):
         seen = await read(pool, practice_id, user=viewer)
         assert seen["client_nationality"] == "Examplandian"
-        assert seen["client_name"] == "Synthetic Person"
+        for field, value in contacts.items():
+            assert seen[field] == value
         assert len(seen["status_history"]) == 1
 
     restricted = await read(pool, hidden, user=OTHER)
+    for field, value in contacts.items():
+        assert restricted[field] == value
     assert "client_nationality" not in restricted
-    assert "client_name" not in restricted
     assert [e["by"] for e in restricted["status_history"]] == ["Olive Colleague"]
+
+    await pool.execute(
+        "CREATE TABLE client_family_members"
+        " (id BIGINT PRIMARY KEY, client_id INTEGER, full_name VARCHAR, relationship VARCHAR)"
+    )
+    listed = await crm_practices.list_practices(db_pool=pool, current_user=OTHER)
+    assert [item["id"] for item in listed] == [hidden]
+    for field, value in contacts.items():
+        assert listed[0][field] == value
+    assert "client_nationality" not in listed[0]
 
 
 # --- cases the final gate of #1117 asked for (its conditions and its surviving mutants) ---------
@@ -511,8 +538,13 @@ async def test_p17_a_member_address_stored_with_spaces_still_gives_the_name(pool
 
 @pytest.mark.asyncio
 async def test_p18_a_restricted_editors_patch_answer_has_no_nationality(pool) -> None:
-    # assigned to OTHER, created by someone else, lead someone else: OTHER may edit, not see the client
+    # assigned to OTHER, created by someone else, lead someone else: OTHER may edit and
+    # receives the client contacts, as in the list, but never the nationality.
     practice_id = await make_practice(pool, assigned=OTHER["email"], created_by=CREATOR["email"])
     answer = await patch(pool, practice_id, user=OTHER, notes="a note")
-    assert "client_name" not in answer and "client_nationality" not in answer
+    assert answer["client_name"] == "Synthetic Person"
+    assert answer["client_email"] == "p@example.test"
+    assert answer["client_phone"] is None
+    assert answer["client_lead"] == LEAD_EMAIL
+    assert "client_nationality" not in answer
     assert "status_history" in answer
