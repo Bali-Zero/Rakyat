@@ -135,15 +135,18 @@ async def test_failed_insert_log_carries_index_and_error_word_only(caplog):
 
 
 @pytest.mark.asyncio
-async def test_invalid_expiry_log_carries_no_typed_value(caplog):
+async def test_invalid_expiry_fails_the_item_and_logs_no_typed_value(caplog):
     conn = _BulkFakeConn(failing_file_name=None)
     documents = [_doc(file_name=DATE_MARKER, expiry_date=DATE_MARKER)]
 
     with caplog.at_level(logging.DEBUG, ROUTER_LOGGER):
         result = await _run_bulk(conn, documents)
 
-    assert result["inserted"] == 1
-    assert result["failed"] == 0
+    assert result["inserted"] == 0
+    assert result["failed"] == 1
+    assert result["failures"] == [
+        {"index": 0, "error_type": "invalid_expiry_date", "reason": "invalid_expiry_date"}
+    ]
 
     records = _router_records(caplog)
     _assert_no_markers(records)
