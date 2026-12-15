@@ -76,7 +76,9 @@ const banWrong = new RegExp(
 );
 const sponsorLine = /(?:sponsor|parrain|sponsoriz|mensponsori|спонсир)/iu;
 const banLine = (line: string) =>
-  sponsorLine.test(line) ? "" : line.replace(prisonParen, "").replace(prisonRange, "");
+  sponsorLine.test(line)
+    ? ""
+    : line.replace(prisonParen, "").replace(prisonRange, "");
 
 const overstayWord =
   "(?:overstay|over-stay|dépassement de séjour|sconfinament|превышени\\p{L}* срок|просроч\\p{L}*)";
@@ -100,9 +102,10 @@ const capWrong = new RegExp(
   "iu",
 );
 const overstayCapLine = (line: string) =>
-  new RegExp(overstayWord + "|per day|/day|per hari|al giorno|par jour|в день", "iu").test(
-    line,
-  ) &&
+  new RegExp(
+    overstayWord + "|per day|/day|per hari|al giorno|par jour|в день",
+    "iu",
+  ).test(line) &&
   !criminal.test(line) &&
   capWrong.test(line);
 
@@ -182,12 +185,15 @@ describe("the overstay fine is IDR 1,000,000 per day up to 60 days, then deporta
     "Overstay: IDR 1M per day, 30 days = IDR 30,000,000",
   ])("spares: %s", (s) => expect(overstayCapLine(s)).toBe(false));
 
-  it.each(cases)("%s%s states no cap beyond the 60-day fine", (slug, locale) => {
-    const raw = read(slug, locale);
-    if (raw === null) return;
-    const hits = lines(raw).filter(overstayCapLine);
-    expect(hits).toEqual([]);
-  });
+  it.each(cases)(
+    "%s%s states no cap beyond the 60-day fine",
+    (slug, locale) => {
+      const raw = read(slug, locale);
+      if (raw === null) return;
+      const hits = lines(raw).filter(overstayCapLine);
+      expect(hits).toEqual([]);
+    },
+  );
 });
 
 const lifeWord =
@@ -195,15 +201,32 @@ const lifeWord =
 const near = "(?:\\s+\\S+){0,2}\\s+";
 const nearBefore = "(?:\\s+\\S+){0,1}\\s+";
 const lifeBan = new RegExp(
-  "(?:" + banEntity + ")" + near + lifeWord + "|" + lifeWord + nearBefore + "(?:" + banEntity + ")",
+  "(?:" +
+    banEntity +
+    ")" +
+    near +
+    lifeWord +
+    "|" +
+    lifeWord +
+    nearBefore +
+    "(?:" +
+    banEntity +
+    ")",
   "iu",
 );
 const lifeStrict =
   /(?:for life|lifetime|life ban|\ba vita\b|\bà vie\b|seumur hidup|пожизненн\p{L}*)/iu;
 const art1023 = /102\s*\(3\)/u;
-const narrow = "(?:threat|ancaman|minacc|menace|угроз|serious|gravi\\b|graves|berat|тяжёл|тяжел)";
+const narrow =
+  "(?:threat|ancaman|minacc|menace|угроз|serious|gravi\\b|graves|berat|тяжёл|тяжел)";
 const narrowedLife = new RegExp(
-  narrow + "[^\\n]{0,80}?" + lifeStrict.source + "|" + lifeStrict.source + "[^\\n]{0,80}?" + narrow,
+  narrow +
+    "[^\\n]{0,80}?" +
+    lifeStrict.source +
+    "|" +
+    lifeStrict.source +
+    "[^\\n]{0,80}?" +
+    narrow,
   "iu",
 );
 // A life ban exists only under art. 102(3), whose formula is "a foreigner considered
@@ -212,7 +235,9 @@ const narrowedLife = new RegExp(
 const lifeBanWrong = (line: string) =>
   !/^#{1,6}\s/u.test(line) &&
   ((lifeBan.test(line) && !art1023.test(line)) ||
-    (lifeStrict.test(line) && !art1023.test(line) && /102|63\/2024/u.test(line)) ||
+    (lifeStrict.test(line) &&
+      !art1023.test(line) &&
+      /102|63\/2024/u.test(line)) ||
     (lifeStrict.test(line) && narrowedLife.test(line)));
 
 const thirdCountryTail = new RegExp(
@@ -241,16 +266,24 @@ describe("third-country visa applications carry no Indonesian-ban tail", () => {
     "Lying and getting caught = automatic denial + possible lifetime ban",
   ])("rejects: %s", (s) => expect(thirdCountryWrong(s)).toBe(true));
   it("spares the tail-free line", () => {
-    expect(thirdCountryWrong("Lying and getting caught = automatic denial")).toBe(false);
+    expect(
+      thirdCountryWrong("Lying and getting caught = automatic denial"),
+    ).toBe(false);
   });
 
-  it.each(locales)("blacklist guide%s keeps that section tail-free", (locale) => {
-    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
-    if (raw === null) return;
-    const section = thirdCountrySection(raw);
-    expect(section).not.toBe("");
-    expect(lines(section).filter(thirdCountryWrong)).toEqual([]);
-  });
+  it.each(locales)(
+    "blacklist guide%s keeps that section tail-free",
+    (locale) => {
+      const raw = read(
+        "immigration/indonesia-immigration-blacklist-guide",
+        locale,
+      );
+      if (raw === null) return;
+      const section = thirdCountrySection(raw);
+      expect(section).not.toBe("");
+      expect(lines(section).filter(thirdCountryWrong)).toEqual([]);
+    },
+  );
 });
 
 const perDay300 = new RegExp(
@@ -300,10 +333,13 @@ const banForPaidShort =
 const minorOverstay =
   /minor overstay|overstay ringan|overstay (?:lieve|minore)|dépassement de séjour mineur|незначительн\p{L}* просроч/iu;
 const shortOverstayBan = (line: string) =>
-  /minor overstay bans|larangan overstay ringan|divieti per overstay minori/iu.test(line) ||
+  /minor overstay bans|larangan overstay ringan|divieti per overstay minori/iu.test(
+    line,
+  ) ||
   (/(?:IDR|Rp)\s*12(?:[.,\s]000[.,\s]000|\s*(?:million|juta|milioni|millions|миллион\p{L}*))/iu.test(
     line,
-  ) && new RegExp(banEntity, "iu").test(line));
+  ) &&
+    new RegExp(banEntity, "iu").test(line));
 const invents = (line: string) =>
   day60Inference.test(line) ||
   row61Cap.test(line) ||
@@ -373,7 +409,10 @@ describe("a short overstay is not assigned a re-entry ban", () => {
   });
 
   it.each(locales)("blacklist guide%s has no minor-overstay case", (locale) => {
-    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
+    const raw = read(
+      "immigration/indonesia-immigration-blacklist-guide",
+      locale,
+    );
     if (raw === null) return;
     expect(lines(raw).filter((line) => minorOverstay.test(line))).toEqual([]);
   });
@@ -387,7 +426,9 @@ const amountW =
   "(?:(?:IDR|Rp)\\s?(?:60|180)(?:[.,\\s]000[.,\\s]000|\\s?M\\b|\\s?(?:million|juta|milioni|millions|млн|jt))|\\b(?:60|180)[.,\\s]000[.,\\s]000)";
 const dayUnit = "(?:days?|jours?|giorni|hari|дн\\p{L}*|день)";
 const longOverstay = new RegExp(
-  "(?:\\b(?:6[1-9]|[7-9]\\d|\\d{3,})\\s*(?:[-–]\\s*\\d+\\s*)?" + dayUnit + "|\\b(?:61|91)\\s*\\+)",
+  "(?:\\b(?:6[1-9]|[7-9]\\d|\\d{3,})\\s*(?:[-–]\\s*\\d+\\s*)?" +
+    dayUnit +
+    "|\\b(?:61|91)\\s*\\+)",
   "iu",
 );
 const amountOnLongOverstay = (line: string) => {
@@ -398,9 +439,12 @@ const amountOnLongOverstay = (line: string) => {
 };
 const repeatNoFine =
   /^\|\s*(?:repeat offenders?|recidiv\p{L}*|récidiviste|pelanggar berulang|residivis|повторн\p{L}* нарушени\p{L}*)[^|]*\|\s*-\s*\|\s*-\s*\|/iu;
-const ruExtensionIncluded = /10 лет[^)\n]{0,40}с продлением(?:\s+ещё)?(?:\s+максимум на 10 лет)?\)?/u;
+const ruExtensionIncluded =
+  /10 лет[^)\n]{0,40}с продлением(?:\s+ещё)?(?:\s+максимум на 10 лет)?\)?/u;
 const unsourcedPenaltyClaim = (line: string) =>
-  amountOnLongOverstay(line) || repeatNoFine.test(line) || ruExtensionIncluded.test(line);
+  amountOnLongOverstay(line) ||
+  repeatNoFine.test(line) ||
+  ruExtensionIncluded.test(line);
 
 describe("the overstay text keeps no amount past day 60, no fineless repeat-offender row, no ambiguous extension", () => {
   it.each([
@@ -433,12 +477,21 @@ describe("the overstay text keeps no amount past day 60, no fineless repeat-offe
 });
 
 describe("the blacklist guide states the art. 102 rule in every language", () => {
-  it.each(locales)("blacklist guide%s names Law 63/2024 and 10 years", (locale) => {
-    const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
-    if (raw === null) return;
-    expect(raw).toMatch(/63\/2024/u);
-    expect(raw).toMatch(
-      new RegExp(`\\b10\\s*${yearsW}|\\bdix ans|dieci anni|sepuluh tahun|десят\\p{L}* лет`, "iu"),
-    );
-  });
+  it.each(locales)(
+    "blacklist guide%s names Law 63/2024 and 10 years",
+    (locale) => {
+      const raw = read(
+        "immigration/indonesia-immigration-blacklist-guide",
+        locale,
+      );
+      if (raw === null) return;
+      expect(raw).toMatch(/63\/2024/u);
+      expect(raw).toMatch(
+        new RegExp(
+          `\\b10\\s*${yearsW}|\\bdix ans|dieci anni|sepuluh tahun|десят\\p{L}* лет`,
+          "iu",
+        ),
+      );
+    },
+  );
 });
