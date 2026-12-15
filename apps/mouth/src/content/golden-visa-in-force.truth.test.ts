@@ -51,8 +51,10 @@ describe("the Golden Visa is in force", () => {
   });
 
   it("no page about the Golden Visa says it is still to come", () => {
-    const pages = files.filter((rel) => golden.test(rel));
-    expect(pages.length).toBeGreaterThan(60);
+    const pages = files.filter(
+      (rel) => golden.test(rel) || golden.test(read(rel)),
+    );
+    expect(pages.length).toBeGreaterThan(120);
     const offenders = pages.flatMap((rel) =>
       read(rel)
         .split("\n")
