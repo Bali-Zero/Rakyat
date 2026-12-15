@@ -20,6 +20,7 @@ const group = (slug: string, locales: Locale[] = LOCALES): Article[] =>
   locales.map((locale) => ({ locale, file: fileOf(slug, locale) }));
 const read = (file: string) => fs.readFileSync(file, "utf8");
 const withoutStamp = (text: string) => text.replace(/^source_sha256:.*$/m, "");
+const bare = (file: string) => withoutStamp(read(file)).replace(/\*/g, "");
 const flat = (file: string) =>
   withoutStamp(read(file)).replace(/\*/g, "").replace(/\s+/g, " ");
 
@@ -39,6 +40,18 @@ const E31B = group(
   "indonesias-golden-visa-now-covers-spouses-what-e31b-means-for-expat-families",
 );
 const COMPLETE_GUIDE = group("golden-visa-indonesia-complete-guide");
+const INVESTMENT_VEHICLES = group("golden-visa-investment-vehicles");
+const LMI = group(
+  "indonesia-golden-visa-for-foreign-investments-global-talents-lmi-consultancy",
+);
+const GCI: Article[] = (["en", "id", "it"] as Locale[]).map((locale) => ({
+  locale,
+  file: path.join(
+    ARTICLES_DIR,
+    "tax-legal",
+    `indonesia-draws-the-line-gci-is-for-diaspora-golden-visa-is-for-investors${locale === "en" ? "" : `.${locale}`}.mdx`,
+  ),
+}));
 const ALL_TARGETS = [
   ...UPDATES,
   ...CASE_STUDIES,
@@ -50,20 +63,32 @@ const ALL_TARGETS = [
 ];
 
 const GV = String.raw`(?:golden visa|visa emas|visa d['’]or|золот\S+ виз\S*)`;
-const CITE = String.raw`(?:PP|Peraturan Pemerintah|Government Regulation|Regolamento (?:del Governo|Governativo)|R[eè]glement du Gouvernement|Правительственного регламента)\s*(?:No\.?|Nomor|n\.|№)?\s*(?:42\s*(?:\/|Tahun\s*|of\s*|del\s*)2024|(?:39|37)\s*(?:\/|Tahun\s*|of\s*|del\s*)2021)`;
+const CITE = String.raw`(?:PP|GR|Peraturan Pemerintah(?:\s*\(PP\))?|Government Regulation|Regolamento (?:del Governo|Governativo)|R[eè]glement (?:du Gouvernement|gouvernemental)|Правительственного регламента|Постановлени[ея] Правительства)\s*(?:No\.?|Nomor|n\.|№)?\s*(?:42\s*(?:\/|Tahun\s*|of\s*|del\s*)2024|(?:39|37)\s*(?:\/|Tahun\s*|of\s*|del\s*)2021)`;
 const WRONG_BASIS = new RegExp(
   `${CITE}[^|]{0,60}${GV}|${GV}[^|]{0,200}${CITE}`,
   "i",
 );
 
-const TIME = String.raw`(?:3\s*[-–]\s*6|2\s*[-–]\s*4|4\s*[-–]\s*8|90\s*(?:[-–]|à)\s*120|14\s*(?:to|[-–]|hingga)\s*30|3 (?:à|a|to) 6|2 (?:à|a) 4|two to eight|due a otto|dua hingga delapan|up to 9 months)`;
-const UNIT = String.raw`\s*(?:months?|weeks?|working days|bulan|minggu|hari kerja|mesi|settimane|giorni lavorativi|mois|semaines|jours ouvrables|месяц\S*|недел\S+|рабочих дн\S+)`;
-const UNSOURCED_TIME = new RegExp(`${TIME}${UNIT}`, "i");
+const NUM = String.raw`(?:\d+(?:[.,]\d+)?|two|three|four|six|eight|nine|dua|tiga|empat|enam|delapan|due|tre|quattro|sei|otto|deux|trois|quatre|huit|дву[а-яё]*|тр[её][а-яё]*|четыр[а-яё]*|шести|восьми)`;
+const UNIT = String.raw`\s*(?:months?|weeks?|working days|bulan|minggu|hari kerja|mesi|settimane|giorni lavorativi|mois|semaines|jours ouvrables|месяц|недел|рабочих дн)`;
+const UNSOURCED_TIME = new RegExp(
+  String.raw`(?<![\w.,-])` +
+    NUM +
+    String.raw`\s*(?:[-–—]|to|à|a|hingga|sampai|до)\s*` +
+    NUM +
+    UNIT +
+    "|up to 9 months",
+  "i",
+);
 const TOTAL_TIMELINE =
   /^\*\*(?:Total timeline|Total waktu|Tempistica totale|Délai total|Общий срок)/m;
 
+// Run on bare(file): no stamp, no asterisks, not flat(file).
+const MONTH_COLUMN = /^\|\s*(?:Month|Bulan|Mese|Mois|Месяц)(?=[\s|])/im;
+const LAUNCH_YEAR =
+  /(?:launch|diluncurkan|meluncurkan|lanciat|lanc[ée]|запу[сщ])[^.|]{0,80}\b20(?:21|22|23|24)\b/i;
 const WRONG_PASSPORT =
-  /(passport|paspor|passaporto|passeport|паспорт)[^.|;]{0,80}?\b(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)|(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)[^.|;]{0,40}(passport|paspor|passaporto|passeport|паспорт)|\b6\+ (months?|bulan|mois|мес\.?) min[^|]{0,40}\b(24|60)/i;
+  /(?:passport|paspor|passaporto|passeport|паспорт)[^|\n]{0,80}?\b(?:18|24|36|60|120)\+?\s?(?:months?|bulan|mesi|mois|мес)|(18|24|60|120)\+? ?(months?|bulan|mesi|mois|месяц|мес)[^.|;]{0,40}(passport|paspor|passaporto|passeport|паспорт)|\b6\+ (months?|bulan|mois|мес\.?) min[^|]{0,40}\b(24|60)/i;
 const WRONG_GOLDEN_LINE =
   /golden visa[^\n]{0,70}90\s*(?:[-–]|à)\s*120|120[- ](?:day|дней|hari|giorni)[^\n]{0,30}golden visa|golden visa[^\n]{0,35}\b120[- ]?(?:day|дней|hari|giorni)/i;
 const WRONG_GOLDEN_STAGE =
@@ -79,8 +104,10 @@ function goldenSection(file: string): string {
     `Golden Visa section missing in ${file}`,
   ).toBeGreaterThanOrEqual(0);
   const tail = raw.slice(start);
-  const next = tail.slice(1).search(/^##\s/m);
-  return next < 0 ? tail : tail.slice(0, next + 1);
+  const next = tail.slice(4).search(/^##\s/m);
+  const section = next < 0 ? tail : tail.slice(0, next + 4);
+  expect(section, "Golden Visa section is empty in " + file).toContain("|");
+  return section;
 }
 
 const SAMPLES: Record<
@@ -229,6 +256,9 @@ describe("Golden Visa articles use the sourced legal basis", () => {
     expect(ALL_TARGETS.filter(({ file }) => fs.existsSync(file))).toHaveLength(
       31,
     );
+    for (const { file } of [...INVESTMENT_VEHICLES, ...LMI, ...GCI]) {
+      expect(fs.existsSync(file), file).toBe(true);
+    }
   });
 
   it.each(ALL_TARGETS)("$locale: $file has no false PP basis", ({ file }) => {
@@ -261,6 +291,13 @@ describe("Golden Visa articles carry no unsupported total duration", () => {
   );
 
   it.each(CASE_STUDIES)(
+    "$locale: $file has no month-by-month column",
+    ({ file }) => {
+      expect(bare(file)).not.toMatch(MONTH_COLUMN);
+    },
+  );
+
+  it.each(CASE_STUDIES)(
     "$locale: $file has no total journey line",
     ({ file }) => {
       expect(withoutStamp(read(file))).not.toMatch(TOTAL_TIMELINE);
@@ -286,7 +323,7 @@ describe("Golden Visa passport requirement is six months", () => {
   it.each([...UPDATES, ...TICKET_350K])(
     "$locale: $file has no inflated passport validity",
     ({ file }) => {
-      expect(flat(file)).not.toMatch(WRONG_PASSPORT);
+      expect(bare(file)).not.toMatch(WRONG_PASSPORT);
     },
   );
 
@@ -300,7 +337,109 @@ describe("Golden Visa passport requirement is six months", () => {
   );
 });
 
+describe("Golden Visa launch year is not stated", () => {
+  it.each([
+    ...UPDATES,
+    ...TICKET_350K,
+    ...RULES_2026,
+    ...E31B,
+    ...INVESTMENT_VEHICLES,
+    ...LMI,
+    ...GCI,
+  ])("$locale: $file has no launch year", ({ file }) => {
+    expect(bare(file)).not.toMatch(LAUNCH_YEAR);
+  });
+});
+
+describe("reviewed guilt is caught and innocence spared", () => {
+  const cases: [string, RegExp, string[], string[]][] = [
+    [
+      "time",
+      UNSOURCED_TIME,
+      [
+        "Corporate applications: 4-6 months (not 1-2 months)",
+        "Combined investments: 3-5 months",
+        "Single vehicle (bonds): 3-4 months",
+        "Wait 1-2 weeks",
+        "Wait 1-3 weeks",
+        "three to six months",
+        "da tre a sei mesi",
+        "tiga hingga enam bulan",
+        "trois à six mois",
+        "от трёх до шести месяцев",
+      ],
+      [
+        "The visa stage takes five working days after the visa fee is paid",
+        "Investment valid for 5-10 years",
+      ],
+    ],
+    [
+      "month column",
+      MONTH_COLUMN,
+      [
+        "| Month 1-2 | Preparation |",
+        "| Bulan 1-2 | Persiapan |",
+        "| Mese 1-2 | Preparazione |",
+        "| Mois 1-2 | Préparation |",
+        "| Месяц 1-2 | Подготовка |",
+      ],
+      ["| Step | Preparation |", "| Langkah | Persiapan |"],
+    ],
+    [
+      "passport",
+      WRONG_PASSPORT,
+      [
+        "Paspor berlaku (min. 6+ bulan; 24+ bulan disarankan)",
+        "Паспорт действителен (мин. 6+ мес.; 24+ мес. рекомендуется)",
+        "Passport valid for 36 months",
+      ],
+      ["Passport: minimum 6 months (Imigrasi requirement)"],
+    ],
+    [
+      "launch year",
+      LAUNCH_YEAR,
+      [
+        "Indonesia launched its Golden Visa program in late 2024",
+        "Indonesia meluncurkan program Golden Visa pada akhir 2024",
+        "Indonesia ha lanciato il programma Golden Visa nel 2023",
+        "L'Indonésie a lancé son Golden Visa en 2023",
+        "Индонезия запустила программу в 2023 году",
+      ],
+      ["Indonesia's Golden Visa program grants long-term residence"],
+    ],
+    [
+      "basis",
+      WRONG_BASIS,
+      [
+        "Golden Visa Règlement gouvernemental 39/2021",
+        "Золотая виза Постановление Правительства 39/2021",
+        "Golden Visa under GR 39/2021",
+        "Golden Visa Peraturan Pemerintah (PP) Nomor 39 Tahun 2021",
+      ],
+      ["Golden Visa rests on Permenkumham 22/2023"],
+    ],
+  ];
+  for (const [name, pattern, guilty, innocent] of cases) {
+    it.each(guilty)(`${name} catches: %s`, (text) => {
+      expect(text).toMatch(pattern);
+    });
+    it.each(innocent)(`${name} spares: %s`, (text) => {
+      expect(text).not.toMatch(pattern);
+    });
+  }
+});
+
 describe("official five-day visa stage remains present", () => {
+  it.each([
+    ...CASE_STUDIES,
+    ...TIMELINE,
+    ...VISA_AGENT,
+    ...TICKET_350K,
+    ...RULES_2026,
+  ])("$locale: $file keeps the visa stage", ({ file }) => {
+    expect(flat(file)).toMatch(VISA_STAGE);
+  });
+
   it.each(UPDATES)(
     "$locale: updates article has the official stage",
     ({ file }) => {
