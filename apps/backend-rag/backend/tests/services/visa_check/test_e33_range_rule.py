@@ -230,11 +230,22 @@ def test_a_name_decides_by_its_sentence_then_by_its_distance() -> None:
         "- 5 ",
         "(lima) ",
         "E33 5-10 years ",
+        "E33 next 5-10 years ban lasts horizon ",
     ],
-    ids=["prose", "dense-matches", "digits", "spaces", "marks", "signs", "parens", "dense-names"],
+    ids=[
+        "prose",
+        "dense-matches",
+        "digits",
+        "spaces",
+        "marks",
+        "signs",
+        "parens",
+        "dense-names",
+        "dense-words",
+    ],
 )
 @pytest.mark.parametrize("guard", [_find_second_home_predicated_5_10_offenders, check_e33_claims])
-def test_a_200_kb_text_is_scanned_in_under_a_second(unit: str, guard) -> None:
+def test_a_200_kb_text_is_scanned_within_the_time_budget(unit: str, guard) -> None:
     text = ("E33 " + unit * (200_000 // len(unit)))[:200_000]
     began = time.perf_counter()
     guard(text)
@@ -271,6 +282,42 @@ def test_runtime_old_regex_keeps_a_range_whose_cleared_name_is_in_another_senten
 # --- one sentence per word, sign and name the rule keeps: take one away and a test goes red ---
 _G = "The Second Home visa"
 _FLAGGED: list[str] = (
+    # a horizon word clears the range only when no E33 name stands before it: with one, the range is the visa's
+    [f"The Second Home visa lets you stay for the {w} 5-10 years." for w in ("next",)]
+    + ["The Second Home visa means a 5 to 10 year horizon on the island."]
+    + [
+        "Visa Rumah Kedua untuk 5-10 tahun ke depan.",
+        "Visa E33 menjamin tinggal 5-10 tahun mendatang.",
+    ]
+    + ["Visa Rumah Kedua: horizon 5-10 tahun."]
+    + ["Il visto Second Home ti permette di vivere a Bali per i prossimi 5-10 anni."]
+    + ["Il visto E33 offre un orizzonte da 5 a 10 anni."]
+    + ["Виза E33 позволяет жить на Бали в ближайшие 5-10 лет.", "Виза E33 на 5-10 лет горизонт."]
+    + ["Виза второго дома даёт горизонт 5-10 лет проживания."]
+    # a passport, a lease, a loan and an age never govern a range through a lasting verb or a noun
+    + [
+        "With a passport the Second Home visa lasts 5-10 years.",
+        "The E33 passport holder gets a visa that lasts 5-10 years.",
+    ]
+    + ["The Second Home visa is ban-free and lasts 5-10 years."]
+    + [
+        "Passport lasts 5-10 years on the E33.",
+        "The E33 lease lasts 5-10 years.",
+        "The E33 loan can last 5-10 years.",
+    ]
+    # an age clears only the age itself
+    + ["Visa Rumah Kedua Lanjut Usia 5-10 tahun."]
+    + ["The Second Home visa is for people of retirement age with a validity of 5-10 years."]
+    + ["The E33 visa is for people of age 55 with a validity of 5 to 10 years."]
+    + ["Il Second Home, per l'et\u00e0 pensionabile, con una validit\u00e0 di 5-10 anni."]
+    + [
+        "Le visa Second Home pour l'\u00e2ge de la retraite, avec une validit\u00e9 de 5 \u00e0 10 ans."
+    ]
+    + [
+        "\u0412\u0438\u0437\u0430 \u0432\u0442\u043e\u0440\u043e\u0433\u043e \u0434\u043e\u043c\u0430 \u0434\u043b\u044f \u043f\u0435\u043d\u0441\u0438\u043e\u043d\u043d\u043e\u0433\u043e \u0432\u043e\u0437\u0440\u0430\u0441\u0442\u0430 \u0441 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435\u043c 5-10 \u043b\u0435\u0442."
+    ]
+    + ["Visa Rumah Kedua untuk usia 55 tahun dengan masa berlaku 5-10 tahun."]
+    +
     # a not-a-grant word that does not govern the range clears nothing: it is another clause
     [
         "The Second Home visa for applicants aged 55 gives 5-10 years.",
@@ -281,7 +328,6 @@ _FLAGGED: list[str] = (
         "Le visa Second Home pour les personnes d'\u00e2ge m\u00fbr donne 5 \u00e0 10 ans.",
         "\u0412\u0438\u0437\u0430 E33 \u0434\u043b\u044f \u0432\u043e\u0437\u0440\u0430\u0441\u0442\u0430 55+ \u0434\u0430\u0451\u0442 5-10 \u043b\u0435\u0442.",
         "The E33 lease terms are good and the visa runs 5-10 years.",
-        "The Second Home visa ban lasts 5/10 years.",
         "The Second Home Visa (Perpres No. 37) lasts 5-10 years, less than the Golden Visa.",
         "Visa Rumah Kedua: 5 s.d. 10 tahun, lebih sedikit dari Golden Visa.",
     ]
@@ -341,6 +387,80 @@ _FLAGGED: list[str] = (
     ]
 )
 _SILENT: list[str] = (
+    # a ban lasts 5 to 10 years: a lasting verb, its modal, a relative pronoun and what the ban is of
+    [
+        f"With an E33 visa, a serious overstay ban {w} 5 to 10 years."
+        for w in ("can last", "may last", "lasts", "runs", "is", "can be")
+    ]
+    + ["An E33 holder who is deported faces a ban that lasts 5-10 years."]
+    + [
+        "An E33 holder faces a ban which lasts 5-10 years.",
+        "Overstay bans are 5-10 years for E33 holders.",
+    ]
+    + [
+        "E33 holders: a ban of re-entry lasts 5-10 years.",
+        "E33 holders: a ban of entry lasts 5-10 years.",
+    ]
+    + [
+        "Second Home: divieto di ingresso 5-10 anni.",
+        "Visa E33 : interdiction de retour 5 \u00e0 10 ans.",
+    ]
+    + ["Visa Rumah Kedua: cekal bisa berlaku 5-10 tahun.", "Visa E33: cekal masuk 5-10 tahun."]
+    + [
+        "\u0414\u043b\u044f \u0432\u0438\u0437\u044b E33 \u0437\u0430\u043f\u0440\u0435\u0442 \u043d\u0430 \u043f\u043e\u0432\u0442\u043e\u0440\u043d\u044b\u0439 \u0432\u044a\u0435\u0437\u0434 \u0434\u043b\u0438\u0442\u0441\u044f 5-10 \u043b\u0435\u0442."
+    ]
+    + [
+        "On the Second Home visa, a re-entry ban lasts 5 to 10 years.",
+        "The Second Home visa ban lasts 5/10 years.",
+    ]
+    + [
+        f"Con il Second Home, un divieto di reingresso {w} 5-10 anni."
+        for w in ("dura", "pu\u00f2 durare")
+    ]
+    + ["Chi ha il Second Home subisce un divieto che dura 5-10 anni."]
+    + ["Avec le visa E33, une interdiction de territoire dure 5 \u00e0 10 ans."]
+    + [
+        "Avec le visa Second Home, l'interdiction d'entr\u00e9e peut durer 5 \u00e0 10 ans.",
+        "Le visa E33 : l'interdiction qui dure 5 \u00e0 10 ans.",
+    ]
+    + [
+        f"Visa Rumah Kedua: pencekalan {w} 5-10 tahun."
+        for w in ("berlaku", "dapat berlaku", "berlangsung", "yang berlangsung")
+    ]
+    + ["Pemegang Visa E33 yang dideportasi terkena cekal selama 5-10 tahun."]
+    + [
+        f"\u0414\u043b\u044f \u0432\u0438\u0437\u044b E33 \u0437\u0430\u043f\u0440\u0435\u0442 \u043d\u0430 \u0432\u044a\u0435\u0437\u0434 {w} 5-10 \u043b\u0435\u0442."
+        for w in (
+            "\u0434\u043b\u0438\u0442\u0441\u044f",
+            "\u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442",
+            "\u043c\u043e\u0436\u0435\u0442 \u0434\u0435\u0439\u0441\u0442\u0432\u043e\u0432\u0430\u0442\u044c",
+        )
+    ]
+    + ["Per il visto E33 il divieto di rientro pu\u00f2 durare da cinque a dieci anni."]
+    # a horizon word before the range, or after it, with no E33 name before: not the visa's duration
+    + [
+        "Dalam 5-10 tahun ke depan permintaan Second Home naik.",
+        "Dalam 5-10 tahun mendatang, Visa E33 makin populer.",
+    ]
+    + [
+        "\u041d\u0430 \u0433\u043e\u0440\u0438\u0437\u043e\u043d\u0442\u0435 5-10 \u043b\u0435\u0442 \u0432\u0438\u0437\u0430 E33 \u0441\u0442\u0430\u043d\u0435\u0442 \u043f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u0435\u0435."
+    ]
+    + ["5 to 10 year horizon: the Second Home visa will grow."]
+    # an age: the age itself
+    + [f"E33 holders' children {w} 5-10 years need a school." for w in ("aged", "age")]
+    + [
+        "Anak berusia 5-10 tahun pemegang Visa Rumah Kedua perlu sekolah.",
+        "Anak usia 5-10 tahun pemegang Visa E33 perlu sekolah.",
+    ]
+    + ["Con il visto E33 i bambini di et\u00e0 5-10 anni possono iscriversi."]
+    + [
+        "Avec le visa E33 les enfants \u00e2g\u00e9s de 5 \u00e0 10 ans sont admis.",
+        "Avec le visa Second Home, les enfants d'\u00e2ge 5 \u00e0 10 ans vont \u00e0 l'\u00e9cole.",
+    ]
+    + [
+        "\u0421 \u0432\u0438\u0437\u043e\u0439 E33 \u0434\u0435\u0442\u0438 \u0432\u043e\u0437\u0440\u0430\u0441\u0442\u0430 5-10 \u043b\u0435\u0442 \u0438\u0434\u0443\u0442 \u0432 \u0448\u043a\u043e\u043b\u0443."
+    ]
+    +
     # each connector of the closed list, alone between the word and the range
     [
         f"The Second Home visa: ban {w} 5-10 years."
@@ -368,9 +488,6 @@ _SILENT: list[str] = (
         for w in ("pour", "d'une dur\u00e9e", "au moins")
     ]
     + [f"Виза E33: запрет {w} 5-10 лет." for w in ("на", "действительный", "от")]
-    + ["Виза E33 на 5-10 лет горизонт."]
-    + ["Visa Rumah Kedua untuk 5-10 tahun ke depan."]
-    + ["Visa Rumah Kedua: horizon 5-10 tahun."]
     + (
         # a time horizon is not a grant (before the range, or after it)
         [
@@ -390,8 +507,6 @@ _SILENT: list[str] = (
         + [
             "\u0413\u043e\u0440\u0438\u0437\u043e\u043d\u0442 5-10 \u043b\u0435\u0442 \u0434\u043b\u044f \u0432\u0438\u0437\u044b E33 \u043f\u043e\u0434\u0445\u043e\u0434\u0438\u0442 \u0438\u043d\u0432\u0435\u0441\u0442\u043e\u0440\u0430\u043c."
         ]
-        + ["Permintaan Second Home naik dalam 5-10 tahun ke depan."]
-        + ["Permintaan Second Home naik dalam 5-10 tahun mendatang."]
         + ["Over a five to ten year horizon the Second Home visa will grow."]
         + ["E33B \u2013 Second Home for investors: five to ten years."]
         + ["Le Visa d'Or dure 5 \u00e0 10 ans, le Second Home cinq ans au plus."]
