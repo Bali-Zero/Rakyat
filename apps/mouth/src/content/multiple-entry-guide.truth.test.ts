@@ -129,7 +129,11 @@ const grid: [RegExp, number[]][] = [
   [/^\| \*\*D1 /u, [6_000_000, 8_000_000, 12_900_000]],
   [/^\| \*\*D2 /u, [6_500_000, 9_000_000, 13_000_000]],
   [/^\| \*\*D12 /u, [7_500_000, 10_000_000]],
+  [/^\s+- [^\n:]+: C1 IDR/u, [2_300_000, 2_000_000]],
 ];
+// Pasal 81(4)-(5): the 60-day limit excepts pre-investment AND internships.
+const sixtyDayRule = /Pasal 81\(3\)-\(5\)|Pasal 81\(5\)\);/u;
+const internship = /internships?|pemagangan|tirocini|stages|стажиров/iu;
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -201,7 +205,24 @@ describe("multiple-entry guide follows the 2026 price list", () => {
     }
   });
 
+  it.each(locales)(
+    "%s names the internship exception beside the 60-day limit",
+    (locale) => {
+      const lines = fs
+        .readFileSync(path.join(immigration, `${slug}${locale}.mdx`), "utf8")
+        .split("\n")
+        .filter(
+          (line) => sixtyDayRule.test(line) && !line.includes("answerSnippet"),
+        );
+      expect(lines).toHaveLength(2);
+      for (const line of lines) expect(line).toMatch(internship);
+    },
+  );
+
   it("rejects the guilty mutations reported by PRICE-3", () => {
+    expect(
+      amounts("   - Price: C1 IDR 2,000,000; C6 IDR 2,300,000"),
+    ).not.toEqual(grid[3][1]);
     expect(
       amounts(
         "| **D1 Tourism** | IDR 6,000,000 | IDR 8,000,000 | IDR 13,900,000 |",
