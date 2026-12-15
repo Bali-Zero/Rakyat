@@ -14,6 +14,12 @@ import { describe, expect, it } from "vitest";
 //   child. The word "sekolah" is not in either text.
 // - Law 6/2011 arts. 8(1) and 71(b): the passport must be valid and is shown to
 //   the officer on request. The law sets no six months for a check.
+// - The KITAP page of the immigration directorate and Permenkumham 22/2023 art. 179(1)
+//   as amended by 11/2024 (art. 120(5)): the 3 consecutive years apply to work,
+//   religious work, investment and second home; a worker qualifies only in the top
+//   position of a company or as head of a foreign representative office. Family
+//   reunification and repatriation have no 3-year wait (art. 179(2)). A sentence that
+//   gives the 3-year wait to every KITAS holder is false.
 // ARTICLES_TEST_DIR points a run at a copy of the articles (the RED check).
 const articlesDir = path.resolve(
   process.env.ARTICLES_TEST_DIR ??
@@ -71,6 +77,54 @@ const validityWord =
   /validity|valid|masa berlaku|validità|valido|validité|valide|срок действия/iu;
 const asksSixMonths = (line: string) =>
   sixMonths.test(line) && (passportWord.test(line) || validityWord.test(line));
+
+// The 3-year wait is not for every KITAS: a sentence that gives it must, on the
+// same line or the next, name the top position or the activity it speaks of.
+const threeYears =
+  /(?<![\d.,])3[\s-]*(?:\+\s*)?(?:consecutive|années consécutives|ans consécutifs|anni consecutivi|tahun berturut|лет подряд|года подряд|год подряд)|(?:after|dopo|après|setelah|через|после)\s+3\s+(?:years?|anni|ans|tahun|года|лет)/iu;
+const aboutResidence = /KITA[SP]|permanent|permanen|permanente|постоянн/iu;
+// Family reunification and repatriation are not here: they have no 3-year wait, so naming
+// them next to it does not make the sentence true.
+const namesActivity =
+  /top position|top-level|representative office|posizione apicale|poste le plus élevé|jabatan (?:pimpinan )?tertinggi|высш\p{L}+ должност|представительств|invest|retire|pension|pensiun|retraite|пенсион|second[- ]home|seconda casa|rumah kedua|seconde résidence|втор\p{L}+ дом|religio|rohaniwan|религиоз|E33[EF]?\b|E28A?\b|\b55\b|lanjut usia/iu;
+const promisesToEveryone = (lines: string[], i: number) =>
+  threeYears.test(lines[i]) &&
+  aboutResidence.test(lines[i]) &&
+  !namesActivity.test(lines[i]) &&
+  !namesActivity.test(lines[i + 1] ?? "");
+
+// The page asks 3 consecutive years AND no exit-only permit or deportation: the years do
+// not go on through a lapsed KITAS, so "broken only by" is wrong.
+const brokenOnlyBy =
+  /(?:broken only by|si interrompono solo|hanya terputus oleh|ne sont interrompues que|прерываются только)/iu;
+// Family reunification and repatriation have no 3-year wait: no evidence of 3 years is
+// asked of every application.
+const everyApplication =
+  /(?:KITAP applications require|domande KITAP richiedono|Permohonan KITAP memerlukan bukti selama|demandes de KITAP exigent|заявления на KITAP требуется)\s+3(?!\d)/iu;
+// The long rule must also give the two rules on marriage, art. 179(3) and (4).
+const longRule =
+  /(?:six activities: work|sei attività: lavoro|enam kegiatan: bekerja|six activités : travail|шести видам деятельности: работа)/iu;
+const marriageRules =
+  /179(?:\(3\)|, comma 3| ayat \(3\)|, paragraphe 3|, ч\. 3).*179(?:\(4\)|, comma 4| ayat \(4\)|, paragraphe 4|, ч\. 4)/u;
+
+// Dated to-do set (2026-12-16): families of the other parts of the KITAP correction
+// that still carry a sentence the guard above refuses. It may only SHRINK: delete a
+// slug when its articles are corrected (the test below fails if a listed slug is
+// already clean) and never add one (a new offender outside the set fails the test).
+const pendingFamilies = new Set<string>([
+  "e31e-child-dependent-kitas-guide",
+  "family-reunification-indonesia",
+  "global-citizenship-indonesia",
+  "indonesia-builds-legal-defense-as-us-trade-probe-escalates",
+  "kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
+  "kitas-extension-renewal-guide",
+  "kitas-upgrade-downgrade-conversion",
+  "retirement-visa-indonesia",
+  "shareholder-kitas-requirements",
+  "visa-agent-vs-diy-indonesia",
+]);
+const familyOf = (rel: string) =>
+  rel.replace(/^[^/]+\//, "").replace(/\.(?:id|it|fr|ru)\.mdx$|\.mdx$/u, "");
 
 describe("conditions of the KITAP and of a document check", () => {
   it.each([
@@ -161,6 +215,50 @@ describe("conditions of the KITAP and of a document check", () => {
     },
   );
 
+  it.each([
+    "| **Pathway to KITAP**           | ❌ No                         | ✅ Yes (after 3 consecutive years) | ✅ Yes (after 3 consecutive years) |",
+    "KITAP can be granted after at least 3 consecutive years on the KITAS, plus an Integration Statement; approval is at immigration's discretion.",
+    "- At least 3 consecutive years on the KITAS",
+    "✅ **Pathway to permanent residence** after 3 consecutive years",
+    "- Path to KITAP (permanent residence) after 3 years",
+    "| **Jalur menuju KITAP**           | ❌ Tidak                         | ✅ Ya (setelah 3 tahun berturut-turut) | ✅ Ya (setelah 3 tahun berturut-turut) |",
+    "Il KITAP può essere concesso dopo almeno 3 anni consecutivi con il KITAS, più la Dichiarazione di integrazione.",
+    "Le KITAP peut être accordé après au moins 3 années consécutives avec le KITAS, plus la Déclaration d’intégration.",
+    "- 3 года подряд по E25B KITAS (без перерывов)",
+    "| **Путь к KITAP** | Да (после 3 лет подряд) | Ограниченный |",
+    "- The spouse of an Indonesian can apply for a KITAP after 3 consecutive years on the KITAS",
+    "- Il coniuge di un WNI ottiene il KITAP dopo 3 anni consecutivi con il KITAS",
+  ])("catches a 3-year wait given to every KITAS: %s", (line) => {
+    expect(promisesToEveryone([line, "- Next item"], 0)).toBe(true);
+  });
+  it.each([
+    [
+      "- 3 consecutive years on the qualifying Retirement KITAS (E33E/E33F), plus an Integration Statement",
+      "",
+    ],
+    ["- 3 consecutive years on the Investor KITAS (E28A)", ""],
+    [
+      "- Top position of the company (or head of a foreign representative office) and 3 consecutive years on the Work KITAS (E312)",
+      "",
+    ],
+    [
+      "- **Pathway to permanence:** KITAP only for the top position of the company, after 3 consecutive years",
+      "",
+    ],
+    [
+      "| **Path to KITAP** | Only top position, after 3 consecutive years |",
+      "",
+    ],
+    [
+      "A KITAP needs at least 3 consecutive years on the KITAS for a worker (top position only), religious figure, investor or second-home holder.",
+      "",
+    ],
+    ["KITAP: 3 tahun berturut-turut untuk pemegang rumah kedua", ""],
+    ["- Per il KITAP servono 3 anni consecutivi", "per un investitore"],
+  ])("spares the sentence that names its activity: %s", (line, next) => {
+    expect(promisesToEveryone([line, next], 0)).toBe(false);
+  });
+
   it("no article keeps one of the four", () => {
     const offenders: string[] = [];
     let routes = 0;
@@ -184,5 +282,55 @@ describe("conditions of the KITAP and of a document check", () => {
     expect(files.length).toBeGreaterThan(1000);
     expect(routes).toBeGreaterThan(20);
     expect(offenders).toEqual([]);
+  });
+  it.each([
+    "The 3 years count from the first KITAS and are broken only by an exit-only permit (EPO) or a deportation.",
+    "I 3 anni si contano dal primo KITAS e si interrompono solo con un EPO o un'espulsione.",
+    "Tiga tahun dihitung sejak KITAS pertama dan hanya terputus oleh EPO atau deportasi.",
+    "Les 3 années ne sont interrompues que par un EPO ou une expulsion.",
+    "3 года считаются с первого KITAS и прерываются только EPO или депортацией.",
+  ])("catches years that only an EPO or a deportation breaks: %s", (line) => {
+    expect(brokenOnlyBy.test(line)).toBe(true);
+  });
+  it.each([
+    "**Why:** KITAP applications require 3 years of evidence.",
+    "**Perché:** le domande KITAP richiedono 3 anni di prove.",
+    "**Mengapa:** Permohonan KITAP memerlukan bukti selama 3 tahun.",
+    "**Pourquoi :** Les demandes de KITAP exigent 3 années de preuves.",
+    "**Почему:** Для заявления на KITAP требуется 3 года доказательств.",
+  ])("catches 3 years of evidence asked of everyone: %s", (line) => {
+    expect(everyApplication.test(line)).toBe(true);
+  });
+  it("the long rule is complete and no article keeps the two sentences", () => {
+    const offenders: string[] = [];
+    let rules = 0;
+    for (const rel of files)
+      linesOf(rel).forEach((line, i) => {
+        if (brokenOnlyBy.test(line)) offenders.push(`${rel}:${i + 1} only`);
+        if (everyApplication.test(line))
+          offenders.push(`${rel}:${i + 1} evidence of everyone`);
+        if (!longRule.test(line)) return;
+        rules += 1;
+        if (!marriageRules.test(line))
+          offenders.push(`${rel}:${i + 1} art. 179(3) and (4)`);
+      });
+    expect(offenders).toEqual([]);
+    expect(rules).toBe(20); // four guides, five languages
+  });
+  it("no article gives the 3-year wait to every KITAS holder", () => {
+    const offenders: string[] = [];
+    const dirty = new Set<string>();
+    for (const rel of files) {
+      const lines = linesOf(rel);
+      lines.forEach((_, i) => {
+        if (!promisesToEveryone(lines, i)) return;
+        dirty.add(familyOf(rel));
+        if (!pendingFamilies.has(familyOf(rel)))
+          offenders.push(`${rel}:${i + 1} 3 years for every KITAS`);
+      });
+    }
+    expect(offenders).toEqual([]);
+    // A family that is clean leaves the set: the set can only shrink.
+    expect([...pendingFamilies].filter((slug) => !dirty.has(slug))).toEqual([]);
   });
 });

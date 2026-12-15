@@ -18,8 +18,9 @@ Scope of the refusals. For a visa row the fixer overwrites the stay block (from 
 ``## `` heading or ``---`` footer) and rewrites its metadata. It refuses when the heading line or a line of the OLD block is neither
 a line of the new block nor a label line (``- **Label**:``) that ``build_stay_section`` writes, so an operator's
 line or a ``###`` part inside the block is never lost silently, and when an old claim (``OLD_CAPS``,
-``OLD_CLAIMS``) is left outside the block. The rest of the text is kept as it is, and a foreign line outside the
-block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
+``OLD_CLAIMS``) is left outside the block. Two whole lines OUTSIDE the block are taken off (``WRONG_LINES``): on
+E32A the line of the spouse visa names, on E32B the line of the company of US$2,500,000. The rest of the text is kept
+as it is, and a foreign line outside the block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
 only its ``text`` is written, and only when the live text is the new text or its sha256 is one of the pinned
 ``OLD_CONCEPT_SHA256`` hashes of the known old texts; any other text is refused as drift.
 
