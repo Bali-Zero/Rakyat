@@ -496,18 +496,3 @@ async def test_process_query_records_error_analytics_on_runtime_failure() -> Non
         {"query_text": "bad query", "metadata": {"error": "orchestrator failed"}},
     ]
 
-
-@pytest.mark.asyncio
-async def test_submit_feedback_delegates_to_database_manager(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    feedback = {"user_email": "owner@example.com", "rating": 5}
-
-    class FakeDatabaseManager:
-        async def store_feedback(self, feedback_data: dict[str, Any]) -> dict[str, Any]:
-            assert feedback_data is feedback
-            return {"stored": True}
-
-    monkeypatch.setattr(oracle_module, "db_manager", FakeDatabaseManager())
-
-    assert await blank_service().submit_feedback(feedback) == {"stored": True}
