@@ -666,35 +666,20 @@ class TestExtractNpwpRBAC:
 
         dummy_b64 = base64.b64encode(b"fake-image-data").decode()
 
-        # Mock genai client to return a valid NPWP OCR response
-        mock_genai_instance = MagicMock()
-        mock_genai_instance.is_available = True
-        mock_genai_instance.generate_content = AsyncMock(
+        read_document = AsyncMock(
             return_value={
-                "text": '{"npwp": "123456789012345", "address": "Jl. Raya No. 1", "city": "Denpasar", "confidence": 0.95}',
-            },
+                "npwp_number": "123456789012345",
+                "address": "Jl. Raya No. 1",
+                "city": "Denpasar",
+            }
         )
-
-        # Mock the httpx call that hits Ollama directly in the router
-        mock_ollama_resp = MagicMock()
-        mock_ollama_resp.status_code = 200
-        mock_ollama_resp.json.return_value = {
-            "response": '{"npwp": "123456789012345", "address": "Jl. Raya No. 1", "city": "Denpasar", "confidence": 0.95}',
-        }
-        mock_http_client = AsyncMock()
-        mock_http_client.post = AsyncMock(return_value=mock_ollama_resp)
-        mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
-        mock_http_client.__aexit__ = AsyncMock(return_value=False)
 
         with (
             patch(
                 "backend.app.routers.crm_clients_documents.verify_client_access",
                 new=AsyncMock(return_value=None),
             ),
-            patch(
-                "httpx.AsyncClient",
-                return_value=mock_http_client,
-            ),
+            patch("backend.app.routers.crm_clients_documents.read_document", new=read_document),
         ):
             response = test_client.post(
                 "/api/crm/clients/extract-npwp",
@@ -711,6 +696,7 @@ class TestExtractNpwpRBAC:
         data = response.json()
         assert data["success"] is True
         assert data["npwp"] == "123456789012345"
+        assert read_document.await_args.args[0] == "npwp"
 
         # Verify DB update was called with the extracted NPWP
         conn.execute.assert_called_once()
@@ -800,35 +786,20 @@ class TestExtractNibRBAC:
 
         dummy_b64 = base64.b64encode(b"fake-image-data").decode()
 
-        # Mock genai client to return a valid NIB OCR response
-        mock_genai_instance = MagicMock()
-        mock_genai_instance.is_available = True
-        mock_genai_instance.generate_content = AsyncMock(
+        read_document = AsyncMock(
             return_value={
-                "text": '{"nib": "1234567890123", "company_name": "PT Test Indo", "kbli_code": "56101", "confidence": 0.95}',
-            },
+                "nib_number": "1234567890123",
+                "company_name": "PT Test Indo",
+                "kbli_codes": ["56101"],
+            }
         )
-
-        # Mock the httpx call that hits Ollama directly in the router
-        mock_ollama_resp_nib = MagicMock()
-        mock_ollama_resp_nib.status_code = 200
-        mock_ollama_resp_nib.json.return_value = {
-            "response": '{"nib": "1234567890123", "company_name": "PT Test Indo", "kbli_code": "56101", "confidence": 0.95}',
-        }
-        mock_http_client_nib = AsyncMock()
-        mock_http_client_nib.post = AsyncMock(return_value=mock_ollama_resp_nib)
-        mock_http_client_nib.__aenter__ = AsyncMock(return_value=mock_http_client_nib)
-        mock_http_client_nib.__aexit__ = AsyncMock(return_value=False)
 
         with (
             patch(
                 "backend.app.routers.crm_clients_documents.verify_client_access",
                 new=AsyncMock(return_value=None),
             ),
-            patch(
-                "httpx.AsyncClient",
-                return_value=mock_http_client_nib,
-            ),
+            patch("backend.app.routers.crm_clients_documents.read_document", new=read_document),
         ):
             response = test_client.post(
                 "/api/crm/clients/extract-nib",
@@ -845,6 +816,8 @@ class TestExtractNibRBAC:
         data = response.json()
         assert data["success"] is True
         assert data["nib"] == "1234567890123"
+        assert data["kbli_code"] == "56101"
+        assert read_document.await_args.args[0] == "nib"
 
         # Verify DB update was called with the extracted NIB
         conn.execute.assert_called_once()

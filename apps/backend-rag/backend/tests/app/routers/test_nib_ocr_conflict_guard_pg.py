@@ -83,8 +83,7 @@ async def _run(pool: asyncpg.Pool, stored: str | None, extracted: dict[str, Any]
     await pool.execute("UPDATE companies SET nib = $1 WHERE id = $2", stored, COMPANY)
     with (
         patch(f"{ROUTER}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value="{}")),
-        patch(f"{ROUTER}.extract_json_from_llm_response", return_value=extracted),
+        patch(f"{ROUTER}.read_document", new=AsyncMock(return_value=extracted)),
     ):
         return await _auto_ocr_nib(pool, CLIENT, "synthetic-file", DOC)
 

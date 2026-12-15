@@ -20,7 +20,7 @@ _OCR = {
     "expiry_date": "2027-12-31",
     "issue_date": "2026-11-01",
     "sponsor": "PT Synthetic Sponsor",
-    "confidence": 0.9,
+    "full_name": "Synthetic Holder",
 }
 
 
@@ -30,15 +30,17 @@ async def _client_sync_call(
     from backend.app.routers.crm_enhanced import _auto_ocr_visa
 
     mock_db_conn.execute = AsyncMock(return_value="UPDATE 1")
+    mock_db_conn.fetchrow = AsyncMock(
+        return_value={"passport_number": None, "full_name": "Holder Synthetic"}
+    )
     with (
         patch(
             "backend.app.routers.crm_enhanced._download_drive_file",
             new=AsyncMock(return_value=(b"x", "image/jpeg")),
         ),
-        patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
         patch(
-            "backend.app.routers.crm_enhanced.extract_json_from_llm_response",
-            return_value=dict(_OCR),
+            "backend.app.routers.crm_enhanced.read_document",
+            new=AsyncMock(return_value=dict(_OCR)),
         ),
         patch("backend.app.routers.crm_enhanced.to_jsonb", return_value="{}"),
     ):

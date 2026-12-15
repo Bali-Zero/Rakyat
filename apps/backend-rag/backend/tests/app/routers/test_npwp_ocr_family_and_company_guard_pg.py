@@ -121,10 +121,9 @@ async def _run_ocr(
             "backend.app.routers.crm_enhanced._download_drive_file",
             new=AsyncMock(return_value=(b"x", "image/jpeg")),
         ),
-        patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
         patch(
-            "backend.app.routers.crm_enhanced.extract_json_from_llm_response",
-            return_value={"npwp_number": npwp, "kpp_name": "KPP Synthetic", "confidence": 0.9},
+            "backend.app.routers.crm_enhanced.read_document",
+            new=AsyncMock(return_value={"npwp_number": npwp, "kpp_name": "KPP Synthetic"}),
         ),
     ):
         return await _auto_ocr_npwp(pool, client_id, "synthetic-file", doc_id)

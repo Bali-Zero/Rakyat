@@ -6,7 +6,7 @@ import base64
 import logging
 from decimal import Decimal
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -21,22 +21,15 @@ async def _extract(nib: Any, mock_db_pool, mock_current_user):
     request = NibExtractRequest(
         client_id=1, file=base64.b64encode(b"synthetic nib").decode(), file_name="nib.pdf"
     )
-    response = MagicMock()
-    response.status_code = 200
-    response.json.return_value = {"response": "{}"}
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value={"nib": nib, "company_name": "PT Synthetic", "confidence": 0.5},
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(
+                return_value={"nib_number": nib, "company_name": "PT Synthetic", "kbli_codes": []}
+            ),
         ),
-        patch("httpx.AsyncClient") as client_cls,
     ):
-        client = AsyncMock()
-        client.post = AsyncMock(return_value=response)
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-        client_cls.return_value = client
         return await extract_nib(
             request=request, current_user=mock_current_user, db_pool=mock_db_pool
         )

@@ -16,6 +16,7 @@ from fastapi import HTTPException
 # because the module uses os.environ.get() inside function bodies
 # but doesn't import os at the top level.
 import backend.app.routers.crm_clients_documents as _ccd_module
+from backend.services.passport_scan.pro_client import ProOcrUnavailable, ProOcrUnreadable
 
 if not hasattr(_ccd_module, "os"):
     _ccd_module.os = os
@@ -589,22 +590,16 @@ async def test_extract_npwp_success(mock_db_pool, mock_current_user):
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value={
-                "npwp": "123456789012345",
-                "address": "Jl Test",
-                "city": "Denpasar",
-                "confidence": 0.9,
-            },
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(
+                return_value={
+                    "npwp_number": "123456789012345",
+                    "address": "Jl Test",
+                    "city": "Denpasar",
+                }
+            ),
         ),
-        patch("httpx.AsyncClient") as mock_cls,
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_ollama_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_npwp(
             request=request,
             current_user=mock_current_user,
@@ -643,14 +638,11 @@ async def test_extract_npwp_ollama_error(mock_db_pool, mock_current_user):
 
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
-        patch("httpx.AsyncClient") as mock_cls,
+        patch(
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(side_effect=ProOcrUnavailable("http 500")),
+        ),
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_npwp(
             request=request,
             current_user=mock_current_user,
@@ -675,17 +667,10 @@ async def test_extract_npwp_json_parse_fail(mock_db_pool, mock_current_user):
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value=None,
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(side_effect=ProOcrUnreadable("x")),
         ),
-        patch("httpx.AsyncClient") as mock_cls,
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_npwp(
             request=request,
             current_user=mock_current_user,
@@ -693,7 +678,7 @@ async def test_extract_npwp_json_parse_fail(mock_db_pool, mock_current_user):
         )
 
     assert result.success is False
-    assert "parse" in result.message.lower()
+    assert "could not be read" in result.message.lower()
 
 
 @pytest.mark.asyncio
@@ -710,22 +695,16 @@ async def test_extract_npwp_wrong_digit_count(mock_db_pool, mock_current_user):
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value={
-                "npwp": "123",
-                "address": None,
-                "city": None,
-                "confidence": 0.5,
-            },
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(
+                return_value={
+                    "npwp_number": "123",
+                    "address": None,
+                    "city": None,
+                }
+            ),
         ),
-        patch("httpx.AsyncClient") as mock_cls,
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_npwp(
             request=request,
             current_user=mock_current_user,
@@ -754,22 +733,16 @@ async def test_extract_nib_success(mock_db_pool, mock_current_user):
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value={
-                "nib": "1234567890123",
-                "company_name": "PT Test",
-                "kbli_code": "56101",
-                "confidence": 0.9,
-            },
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(
+                return_value={
+                    "nib_number": "1234567890123",
+                    "company_name": "PT Test",
+                    "kbli_code": "56101",
+                }
+            ),
         ),
-        patch("httpx.AsyncClient") as mock_cls,
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_nib(
             request=request,
             current_user=mock_current_user,
@@ -808,14 +781,11 @@ async def test_extract_nib_ollama_error(mock_db_pool, mock_current_user):
 
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
-        patch("httpx.AsyncClient") as mock_cls,
+        patch(
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(side_effect=ProOcrUnavailable("http 500")),
+        ),
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_nib(
             request=request,
             current_user=mock_current_user,
@@ -839,22 +809,16 @@ async def test_extract_nib_wrong_digit_count(mock_db_pool, mock_current_user):
     with (
         patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
         patch(
-            "backend.app.routers.crm_clients_documents.extract_json_from_llm_response",
-            return_value={
-                "nib": "12345",
-                "company_name": None,
-                "kbli_code": None,
-                "confidence": 0.5,
-            },
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(
+                return_value={
+                    "nib_number": "12345",
+                    "company_name": None,
+                    "kbli_codes": [],
+                }
+            ),
         ),
-        patch("httpx.AsyncClient") as mock_cls,
     ):
-        mock_client = AsyncMock()
-        mock_client.post = AsyncMock(return_value=mock_resp)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_cls.return_value = mock_client
-
         result = await extract_nib(
             request=request,
             current_user=mock_current_user,

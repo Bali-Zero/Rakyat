@@ -28,6 +28,11 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender_lenient
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
 from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
 
 logger = get_logger(__name__)
@@ -640,6 +645,16 @@ async def delete_client_document(
 # ================================================
 
 
+_OCR_UNREADABLE = "The page could not be read: type the fields by hand or upload a sharper page"
+_OCR_UNAVAILABLE = "Document reading is unavailable right now: try again later"
+
+
+def _mime_of(data: bytes) -> str:
+    if data[:4] == b"%PDF":
+        return "application/pdf"
+    return "image/png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+
+
 class NpwpExtractRequest(BaseModel):
     client_id: int
     file: str  # base64 encoded file
@@ -669,10 +684,7 @@ async def extract_npwp(
     - City
     """
     import base64
-    import os
     import re
-
-    import httpx
 
     try:
         # RBAC check: verify caller has access to this client
@@ -688,60 +700,20 @@ async def extract_npwp(
         except Exception:
             return NpwpExtractResponse(success=False, message="Invalid base64 data")
 
-        # OCR Prompt for NPWP
-        ocr_prompt = """Extract NPWP (Indonesian Tax ID) information from this image.
+        try:
+            extracted = await read_document("npwp", file_data, _mime_of(file_data))
+        except ProOcrUnreadable:
+            return NpwpExtractResponse(success=False, message=_OCR_UNREADABLE)
+        except ProOcrUnavailable:
+            return NpwpExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
-Return ONLY this JSON format:
-{
-  "npwp": "12.345.678.9-012.345" or "123456789012345",
-  "address": "Full street address",
-  "city": "City name",
-  "confidence": 0.95
-}
-
-Rules:
-- NPWP is a 15-digit number, usually formatted as XX.XXX.XXX.X-XXX.XXX
-- Address should be the complete registered address
-- City should be just the city name (e.g., "Denpasar", "Jakarta", "Surabaya")
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NPWP OCR: Ollama HTTP %d", resp.status_code)
-            return NpwpExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NPWP OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NPWP OCR: JSON parsing failed")
-            return NpwpExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NPWP — ASCII-only projection, same class as the intake strong-id
+            # Clean NPWP — ASCII-only projection, same class as the intake strong-id
         # matcher (m248: Unicode-aware \D would let non-ASCII digits survive).
         # A valid NPWP is EXACTLY 15 (legacy) or 16 (NIK-format) digits; anything
         # else is an incomplete/garbled OCR read: still RETURNED for the human to
         # see, but NEVER written to the card — clients.npwp is a strong-id key the
         # intake matcher corroborates against, and a stored fragment poisons it.
-        npwp = extracted.get("npwp", "")
+        npwp = extracted.get("npwp_number") or ""
         npwp_to_save: str | None = None
         if npwp:
             npwp_clean = re.sub(r"[^0-9]", "", npwp)
@@ -770,14 +742,14 @@ Rules:
             npwp=npwp if npwp else None,
             address=extracted.get("address"),
             city=extracted.get("city"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
+            message="OCR completed",
         )
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("NPWP extraction failed: %s", e, exc_info=True)
-        return NpwpExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+        logger.error("NPWP extraction failed: %s", type(e).__name__)
+        return NpwpExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
 
 # ================================================
@@ -854,9 +826,6 @@ async def extract_nib(
     - KBLI code
     """
     import base64
-    import os
-
-    import httpx
 
     try:
         # RBAC check: verify caller has access to this client
@@ -872,58 +841,18 @@ async def extract_nib(
         except Exception:
             return NibExtractResponse(success=False, message="Invalid base64 data")
 
-        # OCR Prompt for NIB
-        ocr_prompt = """Extract NIB (Nomor Induk Berusaha) information from this Indonesian business document.
+        try:
+            extracted = await read_document("nib", file_data, _mime_of(file_data))
+        except ProOcrUnreadable:
+            return NibExtractResponse(success=False, message=_OCR_UNREADABLE)
+        except ProOcrUnavailable:
+            return NibExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
-Return ONLY this JSON format:
-{
-  "nib": "13 digit NIB number",
-  "company_name": "Full company name as written",
-  "kbli_code": "5 digit KBLI code",
-  "confidence": 0.95
-}
-
-Rules:
-- NIB is a 13-digit number
-- Company name should be the full legal name
-- KBLI code is usually a 5-digit number representing business classification
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NIB OCR: Ollama HTTP %d", resp.status_code)
-            return NibExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NIB OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NIB OCR: JSON parsing failed")
-            return NibExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
+            # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
         # EXACTLY 13 digits; anything else is an incomplete/garbled OCR read: still
         # RETURNED for the human to see, but NEVER written to the card — clients.nib
         # is matched against companies and read by the smart search key.
-        nib = extracted.get("nib", "")
+        nib = extracted.get("nib_number") or ""
         nib_to_save: str | None = None
         if nib:
             # Only a read whose digits are the document's own is shown or saved:
@@ -953,15 +882,15 @@ Rules:
             success=True,
             nib=nib if nib else None,
             company_name=extracted.get("company_name"),
-            kbli_code=extracted.get("kbli_code"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
+            kbli_code=(extracted.get("kbli_codes") or [None])[0],
+            message="OCR completed",
         )
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("NIB extraction failed: %s", e, exc_info=True)
-        return NibExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+        logger.error("NIB extraction failed: %s", type(e).__name__)
+        return NibExtractResponse(success=False, message=_OCR_UNAVAILABLE)
 
 
 # ================================================

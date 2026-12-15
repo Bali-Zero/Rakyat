@@ -34,8 +34,7 @@ async def _run(conn: MagicMock, doc_id: int | None = 5) -> dict[str, Any]:
 
     with (
         patch(f"{ROUTER}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value="{}")),
-        patch(f"{ROUTER}.extract_json_from_llm_response", return_value=dict(_OCR)),
+        patch(f"{ROUTER}.read_document", new=AsyncMock(return_value=dict(_OCR))),
     ):
         return await _auto_ocr_npwp(_pool(conn), 42, "synthetic-file", doc_id)
 
