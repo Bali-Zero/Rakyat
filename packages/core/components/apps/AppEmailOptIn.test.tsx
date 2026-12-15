@@ -87,4 +87,57 @@ describe("AppEmailOptIn", () => {
     expect(fetch).toHaveBeenCalledWith("/custom-subscribe", expect.any(Object));
     expect(getByRole("button", { name: "Email me" })).not.toBeDisabled();
   });
+
+  it("tells the truth when a confirmation link was already sent", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, confirmation: "confirmation_already_sent" }),
+    } as Response);
+    const { getByPlaceholderText, getByRole, getByText, queryByText } = render(
+      <AppEmailOptIn
+        app="visa_clock"
+        resultHash="result-3"
+        promise="Send me reminders"
+      />,
+    );
+
+    fireEvent.change(getByPlaceholderText("you@example.com"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.click(getByRole("button", { name: "Email me" }));
+
+    await waitFor(() =>
+      expect(
+        getByText(/We already sent a confirmation link to this address in the last 7 days/),
+      ).toBeInTheDocument(),
+    );
+    expect(queryByText(/we sent you a confirmation email/)).toBeNull();
+    expect(getByText(/Every reminder carries an unsubscribe link/)).toBeInTheDocument();
+  });
+
+  it("says there is nothing to confirm without claiming an e-mail was sent", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, confirmation: "nothing_to_confirm" }),
+    } as Response);
+    const { getByPlaceholderText, getByRole, getByText, queryByText } = render(
+      <AppEmailOptIn
+        app="visa_clock"
+        resultHash="result-4"
+        promise="Send me reminders"
+      />,
+    );
+
+    fireEvent.change(getByPlaceholderText("you@example.com"), {
+      target: { value: "owner@example.com" },
+    });
+    fireEvent.click(getByRole("button", { name: "Email me" }));
+
+    await waitFor(() =>
+      expect(
+        getByText(/There is nothing new to confirm for this address\./),
+      ).toBeInTheDocument(),
+    );
+    expect(queryByText(/we sent you a confirmation email/)).toBeNull();
+  });
 });

@@ -90,6 +90,8 @@ export const TOKEN_PATH_RULES: readonly TokenPathRule[] = [
   { prefix: "/api/auth/verify-magic/", staticChildren: [] },
   // backend funnel e-mail unsubscribe link, reached through the /api/[...path] proxy
   { prefix: "/api/funnel_email/unsubscribe/", staticChildren: [] },
+  // backend Visa Clock double opt-in link (signed token), same proxy
+  { prefix: "/api/funnel_email/confirm/", staticChildren: [] },
   // apps/mouth/src/app/visa/clock/[hash] and match/[hash]: the hash grants the result
   { prefix: "/visa/clock/", staticChildren: [] },
   { prefix: "/visa/match/", staticChildren: [] },

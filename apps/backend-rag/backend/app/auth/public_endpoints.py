@@ -947,6 +947,17 @@ _VISA_ORACLE = (
         methods=("GET",),
     ),
     PublicEndpoint(
+        "/api/funnel_email/confirm/{token}",
+        Category.FUNNEL,
+        "Double opt-in link carried by the Visa Clock confirmation e-mail; anonymous by "
+        "design, the signed token is verified in the handler (address digest and app, 7-day "
+        "expiry; it releases every held future row of that address and app), every bad "
+        "token gets the same page, and the token is "
+        "redacted from logs, metrics and Sentry. GET shows a button only, POST confirms",
+        match="template",
+        methods=("GET", "POST"),
+    ),
+    PublicEndpoint(
         "/api/visa/match",
         Category.VISA_ORACLE,
         "Visa Check Match submission — anonymous visa recommendation, no PII",

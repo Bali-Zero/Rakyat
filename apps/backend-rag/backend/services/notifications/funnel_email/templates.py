@@ -160,6 +160,32 @@ def render_clock(
 
 
 # ----------------------------------------------------------------------
+# Visa Clock double opt-in confirmation (neutral: no promotional content)
+# ----------------------------------------------------------------------
+
+
+def render_clock_confirmation(*, confirm_url: str) -> RenderedEmail:
+    subject = "Please confirm your Visa Clock reminders"
+    body = (
+        "This address was entered on Bali Zero's Visa Clock page to receive "
+        "reminder e-mails about a visa expiry date. Nothing will be sent until you "
+        "confirm. If it was not you, ignore this message and nothing will be sent. "
+        "The link is valid for 7 days."
+    )
+    # No unsubscribe link here: it acts on GET, so a mail scanner opening it would cancel
+    # the opt-in before the person confirms. Nothing is sent until they do.
+    html = _wrap_html(
+        title=subject,
+        body=body,
+        primary_cta=("Confirm reminders", confirm_url),
+        unsubscribe_url=None,
+    )
+    return RenderedEmail(
+        subject=subject, html=html, preheader="Confirm to start your Visa Clock reminders."
+    )
+
+
+# ----------------------------------------------------------------------
 # Visa Match pre-arrival (D-7 before expected_arrival_date)
 # ----------------------------------------------------------------------
 
@@ -199,9 +225,10 @@ def _wrap_html(
     title: str,
     body: str,
     primary_cta: tuple[str, str],  # (label, url)
-    unsubscribe_url: str,
+    unsubscribe_url: str | None,
 ) -> str:
     cta_label, cta_url = primary_cta
+    unsubscribe_html = f' · <a href="{unsubscribe_url}">unsubscribe</a>' if unsubscribe_url else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -230,8 +257,7 @@ def _wrap_html(
     <p>{body}</p>
     <p><a class="cta" href="{cta_url}">{cta_label}</a></p>
     <div class="footer">
-      Bali Zero · Jl. Hanoman, Ubud ·
-      <a href="{unsubscribe_url}">unsubscribe</a>
+      Bali Zero · Jl. Hanoman, Ubud{unsubscribe_html}
     </div>
   </div>
 </body>

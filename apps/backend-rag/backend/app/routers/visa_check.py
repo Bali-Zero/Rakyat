@@ -2,7 +2,7 @@
 
 POST /api/visa/check/start    → returns which branch the UI should show
 POST /api/visa/clock          → persist Clock submission, return hash + timeline
-POST /api/visa/clock/email    → schedule up to 5 checkpoint drip reminder emails for a Clock result
+POST /api/visa/clock/email    → hold up to 5 checkpoint reminders + send one confirmation e-mail (double opt-in)
 POST /api/visa/match          → persist Match submission, return hash + recommendation
 GET  /api/visa/clock/{hash}   → render Clock result
 GET  /api/visa/match/{hash}   → render Match result
@@ -27,7 +27,10 @@ from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger
 from backend.services.lead_capture.source import LeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
-from backend.services.notifications.funnel_email.scheduler import subscribe_visa_clock
+from backend.services.notifications.funnel_email.scheduler import (
+    ConfirmationNotSent,
+    subscribe_visa_clock,
+)
 from backend.services.pricing.pricing_service import PricingService
 from backend.services.visa_check import (
     VisaCheckRepository,
@@ -123,7 +126,11 @@ class ClockEmailOptInRequest(BaseModel):
 
 class ClockEmailOptInResponse(BaseModel):
     ok: bool = True
+    # Reminder rows THIS request newly holds for confirmation. Rows already confirmed,
+    # unsubscribed or past are not counted, so every nothing_to_confirm case answers 0.
     scheduled_count: int
+    # "confirmation_sent", "confirmation_already_sent" or "nothing_to_confirm".
+    confirmation: str = "nothing_to_confirm"
 
 
 class ClockCheckpointPayload(BaseModel):
@@ -351,7 +358,10 @@ async def subscribe_clock_email(
     payload: ClockEmailOptInRequest,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> ClockEmailOptInResponse:
-    """Schedule up to 5 checkpoint drip reminders (D-60/30/14/7/1) for an existing Clock result."""
+    """Hold up to 5 checkpoint reminders (D-60/30/14/7/1) and send one confirmation e-mail.
+
+    Nothing is sent until the address owner confirms through the signed link (double opt-in).
+    """
     repo = VisaCheckRepository(db_pool)
     try:
         saved = await repo.load_clock(payload.result_hash)
@@ -387,12 +397,19 @@ async def subscribe_clock_email(
             whatsapp_url=whatsapp_url,
             pool=db_pool,
         )
+    except ConfirmationNotSent:
+        # The reminders stay held and the claim is given back, so the form can retry.
+        raise HTTPException(status_code=502, detail="Could not send the confirmation email")
     except (asyncpg.PostgresError, asyncpg.InterfaceError):
         # Law 2: never log email or request payload values.
         logger.exception("visa_clock_email: DB upsert failed")
         raise HTTPException(status_code=500, detail="Could not schedule reminders")
 
-    return ClockEmailOptInResponse(ok=True, scheduled_count=len(scheduled))
+    return ClockEmailOptInResponse(
+        ok=True,
+        scheduled_count=getattr(scheduled, "held_count", len(scheduled)),
+        confirmation=getattr(scheduled, "confirmation", "nothing_to_confirm"),
+    )
 
 
 @router.get("/clock/{hash}", response_model=ClockResponse)
