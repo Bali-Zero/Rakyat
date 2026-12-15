@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from backend.app.dependencies import get_current_user
 from backend.app.utils.crm_utils import is_crm_admin
+from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
 
 logger = logging.getLogger(__name__)
@@ -445,6 +446,22 @@ async def drive_poll_status(request: Request) -> dict[str, Any]:
         "mode": "worker",
         "worker_owned": True,
         "result": worker_status,
+    }
+
+
+@router.get("/poll/forbidden-files")
+async def drive_poll_forbidden_files(request: Request) -> dict[str, Any]:
+    """Read the durable register of Drive files skipped after a permanent 403."""
+    await require_drive_admin(request)
+    pool = _get_request_pool(request)
+    if pool is None:
+        raise HTTPException(status_code=503, detail={"status": "unavailable"})
+    async with pool.acquire() as conn:
+        state = await read_forbidden_files(conn)
+    return {
+        "count": len(state["files"]),
+        "files": state["files"],
+        "dropped": state["dropped"],
     }
 
 
