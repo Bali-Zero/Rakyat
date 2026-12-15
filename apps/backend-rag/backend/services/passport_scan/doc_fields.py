@@ -1,12 +1,13 @@
-"""Deterministic label reading of a visa or stay permit page from Apple Vision rows.
+"""Deterministic label reading of a permit, a tax card (NPWP) or a NIB from Apple Vision rows.
 
 Input is `apple_vision_ocr.group_rows` text (one visual row per line). No model. A row is cut at
 its printed captions (English and Indonesian, the fields we never return included) and a value is
 the text between a caption and the next one, accepted only when the WHOLE segment has the shape of
 its field. Captions that touch with only spaces, "/" or ":" between them are one field when they
 translate each other, otherwise the row is ambiguous and the value goes to none of them. Two
-different values for one field leave that field None. Names are never returned: the name and
-guarantor captions only end the value before them. Nothing read here is ever logged.
+different values for one field leave that field None. The names on a permit are never returned:
+the name and guarantor captions only end the value before them. What may be the name on a tax card or
+a NIB is returned to be compared with the CRM card, never stored or shown. Nothing read here is ever logged.
 """
 
 from __future__ import annotations
@@ -14,7 +15,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import date, timedelta
+from itertools import pairwise
 from typing import Any
+
+from backend.company_names import fold_dotted_pt
 
 _MAX_TEXT = 20_000
 _MAX_ROW = 400
@@ -344,3 +348,92 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     if titles or "" in types:  # "": one reading saw two titles
         both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
     return both
+
+
+# ---- Tax card (NPWP) and NIB ------------------------------------------------------------
+# Only the two documents themselves. A receipt, a tax return or a letter that quotes the same
+# number is not read: one of them can be the request to cancel it.
+_DOTTED = r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}\.[0-9]-[0-9]{3}\.[0-9]{3}"
+_TAX_OFFICE = re.compile(r"\b(?:KANTOR PELAYANAN PAJAK|KPP)\b", re.I)
+_CARD_NUMBER = re.compile(rf"((?:[0-9]{{4}} ){{3}}[0-9]{{4}}|{_DOTTED})(?: npwp\.?)?", re.I)
+_TAX_HEAD = re.compile(r"DIREKTORAT JENDERAL PAJAK", re.I)  # the older card, number captioned
+_OLD_NUMBER = re.compile(rf"NPWP ?: ?({_DOTTED})", re.I)
+_NIB_NUMBER = re.compile(r"NOMOR INDUK BERUSAHA(?: \(NIB\))? ?: ?([0-9]{13})", re.I)
+_NIB_NAME = re.compile(r"1 ?\. ?Nama Pelaku Usaha ?: ?(.+)", re.I)
+# The caption whole up to its colon: on a tilted photo the second row of a long name lands inside.
+_NIB_NEXT = re.compile(
+    r"2 ?\. ?(?:Nomor Pokok Wajib Pajak(?: ?\(NPWP\))?|Alamat Kantor(?: Pusat)?) ?:", re.I
+)
+
+
+# What ends the holder's name on a tax card: a row that is only the next caption with its number,
+# or one that starts as a street and has a number. On a tilted photo the last row of a long name
+# joins the row under it, so any other row may hold a piece of the name and ends nothing.
+_NAME_END = re.compile(r"NPWP16 ?: ?[0-9 ]{15,}|NIK ?: ?[A-Z0-9]+|(?:JALAN|JLN?)\b.*[0-9].*", re.I)
+_LEGAL_FORMS = {"PT", "CV", "UD", "FIRMA", "YAYASAN", "KOPERASI", "PERKUMPULAN"}
+
+
+def _name_parts(value: Any) -> tuple[str, list[str]]:
+    """The legal form ("" when there is none) and the words of a name; accents, case and
+    punctuation do not count. No words when it has letters of another script: dropping them would
+    leave a different, shorter name."""
+    folded = unicodedata.normalize("NFKD", fold_dotted_pt(str(value or "")))
+    plain = "".join(c for c in folded if not unicodedata.combining(c)).upper()
+    words = re.findall(r"[A-Z0-9]+", plain)
+    if any(c.isalpha() and not c.isascii() for c in plain):
+        return "", []
+    for n in (0, -1):  # "PT. NAME" or "NAME, PT"
+        if words and words[n] in _LEGAL_FORMS:
+            return words.pop(n), words
+    return "", words
+
+
+def names_company(printed: Any, company: Any) -> bool:
+    """The printed name is this company's: the same legal form and the same words in the same
+    order. A name printed without its form may be a person's, so it is no company's."""
+    form, words = _name_parts(printed)
+    return bool(form and words) and (form, words) == _name_parts(company)
+
+
+def parse_npwp(text: str) -> dict[str, Any] | None:
+    """The number as printed under the tax office, and the whole name under it: up to three rows
+    (a long name wraps), None when what ends it is not recognised, since its beginning alone can
+    be the name of another company."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    hits = [
+        (i, m[1])
+        for i, (above, row) in enumerate(pairwise(rows), 1)
+        for head, number in ((_TAX_OFFICE, _CARD_NUMBER), (_TAX_HEAD, _OLD_NUMBER))
+        if head.search(above) and (m := number.fullmatch(row))
+    ]
+    if len(hits) != 1:
+        return None
+    i, number = hits[0]
+    under = rows[i + 1 : i + 5]
+    ends = [n for n, row in enumerate(under) if n and _NAME_END.fullmatch(row)]
+    return {"npwp_number": number, "printed_name": " ".join(under[: ends[0]]) if ends else None}
+
+
+def parse_nib(text: str) -> dict[str, Any] | None:
+    """The 13 digits of the title row and the name of field 1, when field 2 is right under it."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    numbers = [m[1] for r in rows if (m := _NIB_NUMBER.fullmatch(r))]
+    if len(numbers) != 1:
+        return None
+    names = [
+        m[1]
+        for r, under in pairwise(rows)
+        if (m := _NIB_NAME.fullmatch(r)) and _NIB_NEXT.match(under)
+    ]
+    return {"nib_number": numbers[0], "printed_name": names[0] if len(names) == 1 else None}
+
+
+def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The number when two readings give the same one, with the name when they agree on it too (a
+    photo or a scan has none: see _second_reading in pro_ocr)."""
+    number = next(k for k in first if k != "printed_name")
+    if not second or first[number] != second[number]:
+        return None
+    name = _name_parts(first["printed_name"])
+    same = name[1] and name == _name_parts(second["printed_name"])
+    return {**first, "printed_name": first["printed_name"] if same else None}
