@@ -212,7 +212,10 @@ function usePaged(rows: ProofRow[], pinned: ReadonlySet<number>) {
   };
   useEffect(() => {
     if (focusId.current === null) return;
-    list.current?.querySelector<HTMLElement>(`[data-proof-id="${focusId.current}"]`)?.focus();
+    const card = list.current?.querySelector<HTMLElement>(`[data-proof-id="${focusId.current}"]`);
+    // A press while the list is still mounting runs this effect once before the new cards are there.
+    if (!card) return;
+    card.focus();
     focusId.current = null;
   }, [shown]);
   return { visible, left, list, more };
