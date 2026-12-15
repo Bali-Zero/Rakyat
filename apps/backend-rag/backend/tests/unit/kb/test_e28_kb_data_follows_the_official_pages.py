@@ -514,17 +514,20 @@ def test_the_enrichment_source_has_no_e28g_and_no_unsourced_e28_claim(src):
     assert "Golden Visa" not in kitap_concept["text"]
 
 
-FORBIDDEN_CONCEPT = [r"15 miliar", r"15 billion", r"E28[^\n]*all variants", r"Pasal 176\(2\)\(c\)", r"E28A requires"]
+FORBIDDEN_CONCEPT = [r"15 miliar", r"E28[^\n]*all variants", r"Pasal 176\(2\)\(c\)", r"E28A requires"]
 
 
 def test_the_kitap_concept_makes_no_e28_kitap_claim_the_sources_do_not_support(src):
     text = next(d for d in src.CONCEPT_DOCS if d["concept_id"] == "nb2-kitap-conversion")["text"]
     assert not [p for p in FORBIDDEN_CONCEPT if re.search(p, text)]
-    # innocence: the unrelated E31 line and the neutral E28 line survive
-    assert "E31 series, all variants" in text and "Investors (E28 series): KITAP eligibility is NOT stated" in text
+    # innocence: no per-code investor claim — the note states only the sourced PMA condition
+    assert "E28" not in text and "Golden Visa" not in text
+    assert "Investor: shares of at least Rp 15 billion." in text  # official ITAP page, Khusus PMA
     # guilt: the PROD old text trips the matcher
-    old = text.replace("Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising",
-                       "Investors (E28 series, all variants)") + "\n- KITAP E28A requires: **Rp 15 billion** in shares (Pasal 176(2)(c))"
+    old = text + (
+        "\n- Investors (E28 series, all variants)"
+        "\n- KITAP E28A requires: **Rp 15 billion** in shares (Pasal 176(2)(c))"
+    )
     assert len([p for p in FORBIDDEN_CONCEPT if re.search(p, old)]) >= 3
 
 
@@ -665,22 +668,17 @@ def _old_point(fx, code):
     return {"id": fx.CODE_POINTS[code], "payload": {"text": text, "metadata": meta}, "vector": {"dense": [0.1, 0.2]}}
 
 
-OLD_SECTION = (
-    "## E28A KITAS vs KITAP threshold (IMPORTANT)\n- KITAS E28A requires: Rp 10 billion in shares\n"
-    "- KITAP E28A requires: **Rp 15 billion** in shares (Permenkumham 11/2024 Pasal 176(2)(c))\n\n"
-)
-NEUTRAL = "- Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising"
-
-
 def _old_concept_text(fx, src):
+    """A synthetic pre-cure concept text: the source note plus one line of E28 claims, so that the
+    e28 fixer's drift guard (every changed line must be an E28 line) still accepts it."""
     new = next(d for d in src.CONCEPT_DOCS if d["concept_id"] == fx.CONCEPT_ID)["text"].strip()
-    anchor = "## Document checklist (Pasal 176)"
-    b = "- NB-2 has no documented age-based exemption"
-    c = "- **E31A spouse of WNI**"
-    assert NEUTRAL in new and anchor in new and b in new and c in new
-    old = new.replace(NEUTRAL, "- Investors (E28 series, all variants)").replace(anchor, OLD_SECTION + anchor)
-    old = old.replace(c, "- **E28B/E28G Golden Visa**: direct KITAP-INV after 5 years (skip language test, maintain investment)\n" + c)
-    return old.replace(b, "- Exemption: Golden Visa investors (E28B, E28G)\n" + b)
+    old_line = (
+        "- **E28B/E28G Golden Visa** (E28 series, all variants): direct KITAP-INV after 5 years "
+        "(skip language test), **Rp 15 billion** in shares (Permenkumham 11/2024 Pasal 176(2)(c))"
+    )
+    assert all(a in old_line for a in fx.OLD_CONCEPT_ANCHORS)
+    assert "E28G" not in new
+    return new + "\n" + old_line
 
 
 def _old_concept(fx, src):

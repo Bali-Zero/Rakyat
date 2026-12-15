@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import stat
@@ -75,15 +76,77 @@ CODES = (
 POINTS = len(CODES) + 1  # the stay points and the KITAP-conversion concept note
 CONCEPT_CODE = "NB2-KITAP-CONVERSION"
 CONCEPT_ID = "b50440ec-a48a-54b5-95b4-2ffe9695dbf5"
-# The six lines the concept note had on Rakyat main before this change (the lines the fixer must replace).
-MAIN_LINES = (
-    "- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)",
-    "## Who is NOT eligible",
-    "- E29 Research \u2014 research does not qualify for permanent residence",
-    "- E30A/E30B Students \u2014 education does not qualify",
-    "- E33G Remote Worker \u2014 max 2-year cumulative cap prevents reaching 3-year requirement",
-    "- E35 Working Holiday \u2014 not a permanent residence category",
-)
+# The concept text PROD served before the cure (read back from the live point, 2026-12-16; byte-identical
+# to the note of Rakyat main at 5f6650e01..95a722fac^). The fixer accepts it by its sha256 only.
+OLD_CONCEPT_TEXT = """[CONTEXT: Indonesia Immigration 2024-2026 — Concept: KITAS to KITAP Alih Status]
+
+# KITAS → KITAP Conversion (Permanent Residence)
+
+## Who is eligible (Permenkumham 11/2024 Pasal 173)
+- Workers (E23)
+- Religious figures (rohaniwan)
+- Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising
+- Family reunification (E31 series, all variants)
+- Repatriation / ex-WNI (E32 series)
+- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)
+- Standard Retirees (E33F)
+
+## Who is NOT eligible
+- E29 Research — research does not qualify for permanent residence
+- E30A/E30B Students — education does not qualify
+- E33G Remote Worker — max 2-year cumulative cap prevents reaching 3-year requirement
+- E35 Working Holiday — not a permanent residence category
+
+## Standard requirement
+3 consecutive years on the same KITAS. Application submitted max 30 days before KITAS expiry (Pasal 174(2)).
+
+## Special exceptions
+- **E31A spouse of WNI**: 3 years KITAS PLUS marriage must be ≥2 years officially registered (Pasal 179(3))
+- **Ex-WNI direct KITAP without KITAS**: only if citizenship was lost WHILE physically in Indonesia (Pasal 120(2)+(4))
+
+## Document checklist (Pasal 176)
+- Valid KITAS (current, not expired)
+- Passport — NO 6-month minimum residual required (exception for alih status)
+- Pernyataan Integrasi (integration declaration, mandatory)
+- Sponsor declaration (Jaminan Keimigrasian) if applicable
+- Marriage certificate for E31A spouse cases
+- NO biaya hidup (living funds) proof required (exception)
+
+## SKK / SKLD / SKTT at Bali
+These police/anagraphic documents (Surat Keterangan Kepolisian, Surat Lapor Diri, Surat Keterangan Tempat Tinggal) are NOT listed in Permen 11/2024 or Permen 29/2021 as central-law requirements. Where requested at Bali Kanim, they are LOCAL PRACTICE ("surat pengantar") and not derived from national immigration regulation.
+
+## Processing timeline (~14 working days)
+1. Kanim receives: 3 working days
+2. Kanwil regional review: 3 working days
+3. Dirjen Imigrasi approval: 5 working days
+4. Kanim issues e-KITAP: 3 working days
+
+## PNBP fees (PP 45/2024)
+- KITAP 5 years: Rp 7,000,000
+- KITAP 10 years: Rp 12,000,000
+- KITAP unlimited (tidak terbatas): Rp 15,000,000
+
+## Language and integration test
+- Bahasa Indonesia at B1 level + Pancasila/UUD 1945 knowledge REQUIRED
+- NB-2 has no documented age-based exemption (e.g., no special rule for age 60+/65+)
+
+## KITAP duration and maintenance
+- First KITAP: 5 years validity
+- Subsequent renewals: unlimited (tidak terbatas)
+- Lapor Diri obligation: every 5 years (FREE, Permen 29/2021 Pasal 144(1))
+
+## KITAP revocation (Pasal 141)
+- Crime against state or security
+- Violation of Pernyataan Integrasi
+- Hiring illegal foreign workers
+- False data in application
+- Divorce from WNI spouse — UNLESS marriage is already ≥10 years old (then KITAP protected)
+- Absence from Indonesia >12 months continuously (automatic expiry)
+
+## Path to citizenship
+After 5 consecutive years on KITAP (or 10 years total legal residence including KITAS). Requirements:
+- Bahasa Indonesia + Pancasila + UUD 1945 knowledge test
+- Must renounce original citizenship (Indonesia does NOT allow dual citizenship for adults)"""
 SECRET = "sk-test-qdrant-key-DO-NOT-PRINT"  # pragma: allowlist secret
 URL = "https://qdrant.invalid:6333"
 FOOTER = "\n---\nSource: imigrasi.go.id\nContact: kanim\n"
@@ -112,31 +175,10 @@ def _old_point(code, n):
     }
 
 
-_SRC = _load(ENRICH_PATH, "_enrich_for_the_fake_concept")
-
-
 def _new_concept(src) -> str:
     return next(
         d["text"] for d in src.CONCEPT_DOCS if d["concept_id"] == "nb2-kitap-conversion"
     ).strip()
-
-
-def _old_concept(src) -> str:
-    """The new note with the six lines of main put back, one by one, by position in the new text."""
-    new_lines = [
-        "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)",
-        "## Not in the Pasal 173 list, or not confirmed",
-        "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising",
-        "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
-        "that is not an express prohibition, confirm before advising",
-        next(ln for ln in _new_concept(src).splitlines() if ln.startswith("- E33G Remote Worker")),
-        "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising",
-    ]
-    text = _new_concept(src)
-    for new, old in zip(new_lines, MAIN_LINES, strict=True):
-        assert text.count(new) == 1, new
-        text = text.replace(new, old)
-    return text
 
 
 def _concept_point(text: str, pid: str = CONCEPT_ID) -> dict:
@@ -151,7 +193,7 @@ class FakeQdrant:
     def __init__(self, extra=(), skip=(), concept_text="old"):
         self.points = [_old_point(c, i + 1) for i, c in enumerate(CODES) if c not in skip]
         if concept_text == "old":
-            concept_text = _old_concept(_SRC)
+            concept_text = OLD_CONCEPT_TEXT
         if concept_text is not None:  # None: the concept point is absent
             self.points.append(_concept_point(concept_text))
         self.points += list(extra)
@@ -415,19 +457,59 @@ def test_an_old_claim_surviving_outside_the_stay_block_refuses(fx, src, code, cl
 
 
 def test_a_concept_with_one_foreign_line_is_refused_and_nothing_is_written(fx, capsys):
-    fake = FakeQdrant(concept_text=_old_concept(_SRC) + "\n- a line nobody planned\n")
+    fake = FakeQdrant(concept_text=OLD_CONCEPT_TEXT + "\n- a line nobody planned\n")
     code, out, err = _run(fx, fake, [], capsys)
     assert code == 3 and "unexpected drift" in err and "Traceback" not in err
     code, _, err = _run(fx, fake, ["--backup", "/nonexistent-dir/bk.json", "--apply"], capsys)
     assert code == 3 and fake.writes() == []
 
 
-def test_a_concept_with_one_changed_old_line_is_refused(fx, src):
-    drifted = _old_concept(_SRC).replace(
-        "- E35 Working Holiday \u2014 not a permanent residence category", "- E35 something else"
-    )
+def test_a_concept_with_one_word_changed_is_refused(fx, src):
+    drifted = OLD_CONCEPT_TEXT.replace(
+        "research does not qualify", "research does qualify"
+    )  # one word dropped
+    assert drifted != OLD_CONCEPT_TEXT
     with pytest.raises(fx.RefusedError, match="unexpected drift"):
         fx.plan_changes(src, _found(FakeQdrant(concept_text=drifted)))
+
+
+def test_the_live_old_text_is_the_pinned_text_and_plans_exactly_one_concept_change(fx, src):
+    assert (
+        hashlib.sha256(OLD_CONCEPT_TEXT.encode()).hexdigest() in fx.OLD_CONCEPT_SHA256
+    )  # the fixer recognises the text PROD serves today, and nothing else
+    changes = [
+        c
+        for c in fx.plan_changes(src, _found(FakeQdrant(concept_text=OLD_CONCEPT_TEXT)))
+        if c.label == "concept"
+    ]
+    assert len(changes) == 1 and set(changes[0].payload) == {"text"}
+    assert changes[0].payload["text"] == _new_concept(src)
+
+
+def test_concept_only_writes_the_concept_point_and_leaves_e33g_alone(fx, capsys, tmp_path):
+    fake = FakeQdrant()  # every point holds an old payload, E33G included
+    before = {p["id"]: copy.deepcopy(p["payload"]) for p in fake.points}
+    bk = tmp_path / "bk.json"
+    code, out, err = _run(fx, fake, ["--concept-only", "--backup", str(bk), "--apply"], capsys)
+    assert code == 0 and "1 change(s) planned" in out and "verified" in out
+    writes = fake.writes()
+    assert len(writes) == 1 and writes[0][2]["points"] == [CONCEPT_ID]
+    after = {p["id"]: p["payload"] for p in fake.points}
+    assert [pid for pid in before if after[pid] != before[pid]] == [CONCEPT_ID]
+    assert len(json.loads(bk.read_text())["points"]) == 1  # the backup holds the concept point only
+    code, out, _ = _run(fx, fake, ["--concept-only"], capsys)
+    assert code == 0 and "0 change(s) planned" in out
+
+
+def test_concept_only_with_restore_is_refused_and_writes_nothing(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    bk = tmp_path / "full.json"
+    code, _, _ = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)  # a backup of every point
+    assert code == 0
+    done = len(fake.writes())
+    code, _, err = _run(fx, fake, ["--concept-only", "--restore", str(bk), "--apply"], capsys)
+    assert code == 2 and "--concept-only does not limit --restore" in err
+    assert len(fake.writes()) == done
 
 
 def test_a_missing_concept_point_refuses(fx, src, capsys):
@@ -635,21 +717,6 @@ def test_a_concept_missing_from_the_source_module_refuses(fx, src, monkeypatch):
         [d for d in src.CONCEPT_DOCS if d["concept_id"] != "nb2-kitap-conversion"],
     )
     with pytest.raises(fx.RefusedError, match="missing from the enrichment source"):
-        fx.plan_changes(src, _found(FakeQdrant()))
-
-
-@pytest.mark.parametrize("how", ["duplicated", "absent"])
-def test_a_new_concept_line_that_is_not_in_the_source_exactly_once_refuses(
-    fx, src, monkeypatch, how
-):
-    docs = [dict(d) for d in src.CONCEPT_DOCS]
-    doc = next(d for d in docs if d["concept_id"] == "nb2-kitap-conversion")
-    line = "## Not in the Pasal 173 list, or not confirmed"
-    doc["text"] = doc["text"].replace(
-        line, line + "\n" + line if how == "duplicated" else "## something else"
-    )
-    monkeypatch.setattr(src, "CONCEPT_DOCS", docs)
-    with pytest.raises(fx.RefusedError, match="does not hold exactly one"):
         fx.plan_changes(src, _found(FakeQdrant()))
 
 
@@ -868,7 +935,7 @@ def _store_with(src, changed):
     fake.points = [
         _old_point(c, i + 1) if c in changed else _current_point(src, c, i + 1)
         for i, c in enumerate(CODES)
-    ] + [_concept_point(_old_concept(_SRC))]
+    ] + [_concept_point(OLD_CONCEPT_TEXT)]
     return fake
 
 

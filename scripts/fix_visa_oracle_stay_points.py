@@ -18,11 +18,13 @@ a line of the new block nor a label line (``- **Label**:``) that ``build_stay_se
 line or a ``###`` part inside the block is never lost silently, and when an old claim (``OLD_CAPS``,
 ``OLD_CLAIMS``) is left outside the block. The rest of the text is kept as it is, and a foreign line outside the
 block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
-only its ``text`` is written, and only when the live text is the new text or the new text with exactly the six
-lines of ``OLD_CONCEPT_LINES`` put back; any foreign line is refused.
+only its ``text`` is written, and only when the live text is the new text or its sha256 is one of the pinned
+``OLD_CONCEPT_SHA256`` hashes of the known old texts; any other text is refused as drift.
 
 Modes
   default       dry-run: print per code the before/after of every changed field, change nothing.
+  --concept-only  plan and write the KITAP-conversion concept point alone (no visa row is read or
+                touched; the backup holds the concept point only). Refused together with --restore.
   --backup P    write the full current points (payload + vector) to P (0600, refuses to overwrite)
                 BEFORE any write.
   --apply       perform the writes. Refuses to run without --backup.
@@ -38,12 +40,14 @@ Environment: QDRANT_URL, QDRANT_API_KEY (never printed).
     python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
     python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
     python3 scripts/fix_visa_oracle_stay_points.py --restore ~/visa_oracle_stay_backup.json --apply   # undo
+    python3 scripts/fix_visa_oracle_stay_points.py --concept-only --backup ~/kitap_concept_backup.json --apply
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import importlib.util
 import json
 import logging
@@ -181,25 +185,11 @@ def surviving_claims(code: str, text: str) -> list[str]:
     return found
 
 
-# new line of the concept note -> the line it replaced (Rakyat main before this change).
-OLD_CONCEPT_LINES = {
-    "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)": (
-        "- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)"
-    ),
-    "## Not in the Pasal 173 list, or not confirmed": "## Who is NOT eligible",
-    "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising": (
-        "- E29 Research \u2014 research does not qualify for permanent residence"
-    ),
-    "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
-    "that is not an express prohibition, confirm before advising": "- E30A/E30B Students \u2014 education does not qualify",
-    "- E33G Remote Worker \u2014 no direct conversion: remote worker is not in the Pasal 173 list. "
-    "The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category": (
-        "- E33G Remote Worker \u2014 max 2-year cumulative cap prevents reaching 3-year requirement"
-    ),
-    "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising": (
-        "- E35 Working Holiday \u2014 not a permanent residence category"
-    ),
-}
+# sha256 of the old concept texts a live point may still hold. One is known: the note PROD serves today
+# (the note of Rakyat main before its first correction; the corrected one was never written to PROD).
+OLD_CONCEPT_SHA256 = (
+    "aa4bc1600b68153e9367907f744d342787558daa0859ea47323b0f024a822ded",  # pragma: allowlist secret (digest of a public text)
+)
 # The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
 STAY_HEADINGS = (
     "## Stay Permit & Extensions",
@@ -250,10 +240,12 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
     ]
 
 
-def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
+def plan_changes(
+    src: Any, found: dict[str, dict[str, Any]], only_concept: bool = False
+) -> list[Change]:
     """Pure: code -> its point ({"id", "payload"}) -> the writes still needed."""
     changes: list[Change] = []
-    for code in CODES:
+    for code in () if only_concept else CODES:
         point = found[code]
         pid, payload = str(point["id"]), point["payload"]
         _expect_code(pid, payload, code)
@@ -286,16 +278,6 @@ def concept_text(src: Any) -> str:
     raise RefusedError(f"concept {CONCEPT_ID} missing from the enrichment source")
 
 
-def old_concept_text(new_text: str) -> str:
-    """The new text with exactly the lines of OLD_CONCEPT_LINES put back."""
-    old = new_text
-    for new_line, old_line in OLD_CONCEPT_LINES.items():
-        if new_text.count(new_line) != 1:
-            raise RefusedError(f"concept: the source does not hold exactly one {new_line[:60]!r}")
-        old = old.replace(new_line, old_line)
-    return old
-
-
 def plan_concept(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
     point = found.get(CONCEPT_CODE)
     if point is None:
@@ -310,9 +292,9 @@ def plan_concept(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
     new_text = concept_text(src)
     if payload["text"] == new_text:
         return []
-    if payload["text"] != old_concept_text(new_text):
+    if hashlib.sha256(payload["text"].encode()).hexdigest() not in OLD_CONCEPT_SHA256:
         raise RefusedError(
-            f"concept point {pid}: unexpected drift, the text is neither the old nor the new note"
+            f"concept point {pid}: unexpected drift, the text is neither the new note nor a known old one"
         )
     return [Change(pid, "concept", {"text": new_text}, payload)]
 
@@ -338,10 +320,12 @@ def describe(change: Change) -> str:
 # ---- Qdrant I/O (httpx, injectable client) ---------------------------------------
 
 
-def find_points(client: httpx.Client, with_vector: bool) -> dict[str, dict[str, Any]]:
+def find_points(
+    client: httpx.Client, with_vector: bool, only_concept: bool = False
+) -> dict[str, dict[str, Any]]:
     """Read-only scroll per code on metadata.code; exactly one point per code or refuse."""
     found: dict[str, dict[str, Any]] = {}
-    for code in (*CODES, CONCEPT_CODE):
+    for code in (CONCEPT_CODE,) if only_concept else (*CODES, CONCEPT_CODE):
         r = client.post(
             f"/collections/{COLLECTION}/points/scroll",
             json={
@@ -410,6 +394,11 @@ def main(
 ) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--apply", action="store_true", help="perform the writes (needs --backup, or --restore)")
+    ap.add_argument(
+        "--concept-only",
+        action="store_true",
+        help="plan and write the KITAP-conversion concept point alone",
+    )
     ap.add_argument("--backup", metavar="PATH", help="write the full current points here (0600) first")
     ap.add_argument("--restore", metavar="PATH", help="put the payloads back from a backup")
     args = ap.parse_args(argv)
@@ -417,6 +406,10 @@ def main(
 
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
+        return 2
+    if args.concept_only and args.restore:
+        # A restore puts back every point of its file: the flag could not keep its promise.
+        print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
     url, key = env.get("QDRANT_URL"), env.get("QDRANT_API_KEY")
     if not url or not key:
@@ -438,8 +431,8 @@ def main(
     src = _load_source()
     with factory(url, key) as client:
         try:
-            found = find_points(client, with_vector=True)
-            changes = plan_changes(src, found)
+            found = find_points(client, with_vector=True, only_concept=args.concept_only)
+            changes = plan_changes(src, found, only_concept=args.concept_only)
         except RefusedError as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 3
@@ -467,7 +460,11 @@ def main(
             print(f"applied set_payload {change.label} {change.point_id}")
 
         try:
-            verify = plan_changes(src, find_points(client, with_vector=False))
+            verify = plan_changes(
+                src,
+                find_points(client, with_vector=False, only_concept=args.concept_only),
+                only_concept=args.concept_only,
+            )
         except Exception as exc:  # a refusal here must still hand the operator the undo command
             print(
                 f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}",
