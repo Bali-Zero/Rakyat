@@ -358,6 +358,33 @@ describe("AgentChannelView", () => {
   });
 });
 
+describe("AgentChannelView, an invoice list cut at the server cap", () => {
+  it("a truncated list says the newest N of M and that the figures cover all of them", async () => {
+    show({ data: channel({ truncated: true, invoices_count: 1342 }) });
+    expect(await screen.findByTestId("agent-invoices-cut")).toHaveTextContent(
+      "Showing the newest 3 of 1342 invoices. The figures above cover all of them.",
+    );
+  });
+
+  it("a list the server did not cut says nothing", async () => {
+    show({ data: channel({ truncated: false, invoices_count: 3 }) });
+    await screen.findByTestId("agent-invoice-1");
+    expect(screen.queryByTestId("agent-invoices-cut")).toBeNull();
+  });
+
+  it("an older backend, which sends neither field, shows no notice", async () => {
+    show(); // channel() carries neither truncated nor invoices_count
+    await screen.findByTestId("agent-invoice-1");
+    expect(screen.queryByTestId("agent-invoices-cut")).toBeNull();
+  });
+
+  it("a backend that says cut but sends no count gets no notice: its figures cover the list only", async () => {
+    show({ data: channel({ truncated: true }) });
+    await screen.findByTestId("agent-invoice-1");
+    expect(screen.queryByTestId("agent-invoices-cut")).toBeNull();
+  });
+});
+
 describe("AgentChannelView, a set-aside list cut at the server limit", () => {
   const many = (count: number) =>
     Array.from({ length: count }, (_, i) => aside(100 + i, `ROW ${i}`));

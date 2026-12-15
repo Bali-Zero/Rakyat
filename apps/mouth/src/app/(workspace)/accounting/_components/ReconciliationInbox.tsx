@@ -719,7 +719,8 @@ export function ReconciliationInbox({
           agentLabel={setAsideLabel}
           agentCount={
             agent.data
-              ? agent.data.totals.set_aside_count + agent.data.invoices.length
+              ? agent.data.totals.set_aside_count +
+                (agent.data.invoices_count ?? agent.data.invoices.length)
               : null
           }
           onSelect={(tab) => {

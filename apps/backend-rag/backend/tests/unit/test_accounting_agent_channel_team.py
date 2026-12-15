@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from backend.services.accounting import agent_channel_service
 from backend.services.accounting.agent_channel_service import parse_team_emails, payment_status
+
+
+def test_the_invoice_query_has_no_limit_the_cap_is_cut_in_python() -> None:
+    # The totals must be exactly the sums of an uncapped list, so the SQL fetches every
+    # invoice of the window and load_agent_channel cuts the list to CAP itself.
+    assert "LIMIT" not in agent_channel_service.CHANNEL_INVOICES_SQL.upper()
 
 
 @pytest.mark.parametrize("raw", [None, "", "   ", " , ,\n"])

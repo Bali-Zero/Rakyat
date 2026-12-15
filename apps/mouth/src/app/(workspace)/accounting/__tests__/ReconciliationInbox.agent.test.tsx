@@ -119,6 +119,25 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.queryByTestId("cc-count-agent")).toBeNull();
   });
 
+  it("the badge counts every invoice of the window when the backend sends invoices_count", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    // the list was cut at the cap: 1 invoice is listed, 7 belong to the window
+    api.getAgentChannel.mockResolvedValue({
+      ...channel(),
+      invoices_count: 7,
+      truncated: true,
+    });
+    renderInbox();
+    expect(await screen.findByTestId("cc-count-agent")).toHaveTextContent(/^11$/);
+  });
+
+  it("the badge falls back to the listed invoices when invoices_count is absent", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    renderInbox();
+    // 4 set aside + the 1 listed invoice, as before the field existed
+    expect(await screen.findByTestId("cc-count-agent")).toHaveTextContent(/^5$/);
+  });
+
   it("selecting it renders the view", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
     renderInbox();

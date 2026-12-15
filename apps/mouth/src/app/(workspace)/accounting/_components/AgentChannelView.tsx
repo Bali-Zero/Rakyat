@@ -281,11 +281,21 @@ export function AgentChannelView({
             No invoice in this period.
           </p>
         ) : (
-          <ul className="mt-2 space-y-2">
-            {data.invoices.map((invoice) => (
-              <InvoiceRow key={invoice.invoice_id} invoice={invoice} />
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 space-y-2">
+              {data.invoices.map((invoice) => (
+                <InvoiceRow key={invoice.invoice_id} invoice={invoice} />
+              ))}
+            </ul>
+            {data.truncated === true && data.invoices_count !== undefined && (
+              <p
+                data-testid="agent-invoices-cut"
+                className="mt-2 text-sm text-[var(--cc-tx-2)]"
+              >
+                {`Showing the newest ${data.invoices.length} of ${data.invoices_count} invoices. The figures above cover all of them.`}
+              </p>
+            )}
+          </>
         )}
 
         <h3

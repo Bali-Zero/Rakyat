@@ -209,7 +209,14 @@ export interface AgentChannelResponse {
   label: string | null;
   configured: boolean;
   clients_count: number;
+  /**
+   * Every invoice of the window, also the ones the list cut away; absent from an older
+   * backend (the tab count then falls back to the length of the list).
+   */
+  invoices_count?: number;
   invoices: AgentChannelInvoice[];
+  /** True when the invoice list holds only the newest rows; absent from an older backend. */
+  truncated?: boolean;
   totals: {
     invoiced_idr: number;
     paid_idr: number;
