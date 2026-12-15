@@ -126,6 +126,7 @@ export function VisaCard({
         },
       )) as {
         success: boolean;
+        error?: string;
         extracted?: {
           expiry_date?: string;
           issue_date?: string;
@@ -146,6 +147,8 @@ export function VisaCard({
           });
         }
         await onRefresh();
+      } else if (!response.success) {
+        toast.error("Dates not read", { description: response.error });
       }
     } catch (err) {
       logger.error("Visa OCR failed", { metadata: { error: String(err) } });

@@ -1604,6 +1604,77 @@ class TestAutoOCRProRead:
             reader.assert_awaited_once_with(name, b"bytes", "application/pdf")
 
 
+class TestParserToHandler:
+    """The page text goes through the real parser, then the real Fly handler."""
+
+    R = "backend.app.routers.crm_enhanced"
+
+    @staticmethod
+    def _reader(parser, text):
+        from backend.services.passport_scan.pro_client import ProOcrUnreadable
+
+        async def read(kind, data, mime):
+            fields = parser(text)
+            if fields is None:
+                raise ProOcrUnreadable(kind)
+            return fields
+
+        return read
+
+    @pytest.mark.asyncio
+    async def test_a_guarantor_name_never_unlocks_the_client_visa_write(
+        self, mock_db_pool, mock_db_conn
+    ) -> None:
+        from backend.app.routers.crm_enhanced import _auto_ocr_visa
+        from backend.services.passport_scan.doc_fields import parse_visa
+
+        text = (
+            "LIMITED STAY PERMIT\nJOHN SAMPLE\n"
+            "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027\n"
+            "Guarantor / Name : JANE TESTER\nPassport Number : P7654321\n"
+            "Kab. Badung, 11 December 2026\n"
+        )
+        mock_db_conn.execute = AsyncMock()
+        mock_db_conn.fetchrow = AsyncMock(
+            return_value={"passport_number": "Z9999999", "full_name": "Jane Tester"}
+        )
+        with (
+            patch(
+                f"{self.R}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/png"))
+            ),
+            patch(f"{self.R}.read_document", new=self._reader(parse_visa, text)),
+            patch(f"{self.R}.to_jsonb", return_value="{}"),
+        ):
+            result = await _auto_ocr_visa(mock_db_pool, 42, "f1", doc_id=5)
+        statements = [c.args[0] for c in mock_db_conn.execute.await_args_list]
+        assert result["success"]
+        assert result["extracted"]["full_name"] == "JOHN SAMPLE"
+        assert any("UPDATE documents SET" in s for s in statements)
+        assert not any("UPDATE clients" in s for s in statements)
+
+    @pytest.mark.asyncio
+    async def test_a_damaged_npwp_is_not_shortened_and_nothing_is_saved(
+        self, mock_db_pool, mock_db_conn
+    ) -> None:
+        from backend.app.routers.crm_enhanced import _auto_ocr_npwp
+        from backend.services.passport_scan.doc_fields import parse_npwp
+
+        mock_db_conn.execute = AsyncMock()
+        mock_db_conn.fetchrow = AsyncMock(return_value=None)
+        with (
+            patch(
+                f"{self.R}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/png"))
+            ),
+            patch(
+                f"{self.R}.read_document",
+                new=self._reader(parse_npwp, "NPWP : 100000000000000O\nJANE TESTER"),
+            ),
+        ):
+            result = await _auto_ocr_npwp(mock_db_pool, 42, "f1", doc_id=5)
+        assert result["success"] is False
+        mock_db_conn.execute.assert_not_awaited()
+
+
 class TestAutoOCRCompanyProfile:
     @pytest.mark.asyncio
     async def test_parse_fail(self, mock_db_pool: MagicMock) -> None:

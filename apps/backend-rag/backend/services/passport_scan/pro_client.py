@@ -15,7 +15,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT_SECONDS = 60.0
+_TIMEOUT_SECONDS = 25.0  # the kita request budget is 30 s
 
 
 class ProOcrUnavailable(RuntimeError):

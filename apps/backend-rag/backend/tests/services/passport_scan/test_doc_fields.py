@@ -271,3 +271,187 @@ def test_nib_two_company_names_leave_the_name_empty():
 def test_a_page_without_a_nib_is_none():
     assert parse_nib(NPWP_CARD) is None
     assert parse_nib("") is None
+
+
+# --- round 2: every reproduction of the review, and the generated caption-pair check ---
+
+import time  # noqa: E402
+
+from backend.services.passport_scan import doc_fields  # noqa: E402
+
+BASE = "PERMIT NUMBER : D12ZZ500ZZ260500001\nKab. Badung, 11 December 2026\n"
+
+
+def test_guarantor_name_is_never_the_holder():
+    text = (
+        "LIMITED STAY PERMIT\nJOHN SAMPLE\n"
+        "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027\n"
+        "Guarantor / Name : JANE TESTER\nPassport Number : P7654321\n"
+    )
+    out = parse_visa(text)
+    assert out["full_name"] == "JOHN SAMPLE"
+    assert out["passport_number"] == "P7654321"
+
+
+@pytest.mark.parametrize(
+    ("guarantor", "sponsor"),
+    [
+        ("Guarantor Name : ALEX PARTNER", "ALEX PARTNER"),
+        ("Nama Penjamin : ALEX PARTNER", "ALEX PARTNER"),
+        ("Sponsor / Name : ALEX PARTNER", None),  # touching captions of two fields: ambiguous
+    ],
+)
+def test_guarantor_captions_never_give_the_holder(guarantor, sponsor):
+    out = parse_visa(ITAS.replace("Guarantor Penjamin : PT SYNTHETIC SAMPLE", guarantor))
+    assert out["full_name"] == "JANE TESTER" and out["sponsor"] == sponsor
+    no_holder = ITAS.replace("JANE TESTER\n", "").replace(
+        "Guarantor Penjamin : PT SYNTHETIC SAMPLE", guarantor
+    )
+    assert parse_visa(no_holder)["full_name"] is None
+
+
+def test_guarantor_header_row_then_name_row_is_not_the_holder():
+    text = BASE.replace(
+        "D12ZZ500ZZ260500001", "D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027"
+    )
+    out = parse_visa("JOHN SAMPLE\n" + text + "Guarantor\nName : JANE TESTER\n")
+    assert out["full_name"] == "JOHN SAMPLE"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "STAY PERMIT EXPIRY Passport Expiry : 23-02-2036",
+        "STAY PERMIT EXPIRY Place / Date of Birth : 12-11-1998",
+        "STAY PERMIT EXPIRY Date of Birth : 12-11-1998",
+        "STAY PERMIT EXPIRY Nationality : 12-11-1998",
+    ],
+)
+def test_a_missing_expiry_value_never_takes_another_fields_date(row):
+    out = parse_visa(BASE + row + "\n")
+    assert out["expiry_date"] is None
+    assert out["issue_date"] == "2026-12-11"
+
+
+def test_a_missing_issue_value_never_takes_the_birth_date():
+    text = "Visa No. : EV2026120100001\nDate of issue Place / Date of Birth : 12-11-1998\n"
+    assert parse_visa(text) is None
+
+
+def test_prefix_of_a_longer_value_is_not_salvaged():
+    assert parse_visa(BASE.replace("11 December 2026", "11 December 2026 extra") + "x") is None
+    out = parse_visa(ITAS.replace("08/06/2027", "08/06/2027 PASSPORT"))
+    assert out["expiry_date"] is None
+
+
+def test_two_different_values_for_any_field_leave_it_empty():
+    out = parse_visa(ITAS + "Passport Number : P0000001\nGuarantor : PT OTHER\n")
+    assert out["passport_number"] is None and out["sponsor"] is None
+
+
+def test_npwp_letter_in_the_number_is_not_repaired_or_shortened():
+    assert parse_npwp("NPWP : 100000000000000O\nJANE TESTER") is None
+    assert parse_npwp("NPWP : 1000000000000001O\nJANE TESTER") is None
+    assert parse_npwp("NPWP : 10000000000000O1\nJANE TESTER") is None
+
+
+def test_npwp_16_digit_form_of_the_15_digit_number_is_one_number():
+    out = parse_npwp("NPWP : 12.345.678.9-012.345\nNPWP : 0123456789012345\nNama : PT X\n")
+    assert out["npwp_number"] == "0123456789012345"
+    assert parse_npwp("NPWP : 12.345.678.9-012.345\nNPWP : 1123456789012345\n") is None
+
+
+def test_npwp_conflicting_addresses_are_none():
+    out = parse_npwp("NPWP: 1000000000000001\nAlamat : JL ONE\nAlamat : JL TWO\n")
+    assert out["address"] is None
+
+
+def test_nib_merged_labels_do_not_contaminate_a_value():
+    text = (
+        "Nomor Induk Berusaha: 1234567890123\n"
+        "1. Nama Pelaku Usaha : PT SAMPLE Alamat Kantor : JL TEST NO 1\n"
+    )
+    out = parse_nib(text)
+    assert out["company_name"] == "PT SAMPLE"
+    assert out["address"] == "JL TEST NO 1"
+
+
+def test_nib_sink_captions_are_not_the_office_address():
+    text = NIB_PAGE + "Alamat Usaha : JL LAIN\nNPWP : 1000000000000001\n"
+    out = parse_nib(text)
+    assert out["address"] == "JL TEST NO 3 JAKARTA"
+
+
+@pytest.mark.parametrize("parser", [parse_visa, parse_npwp, parse_nib])
+def test_oversized_text_is_refused_and_long_rows_ignored(parser):
+    assert parser("x" * 20_001) is None
+    assert parser("Nomor Induk Berusaha: 1234567890123\n" + "a" * 500 + "\n") in (
+        None,
+        parser("Nomor Induk Berusaha: 1234567890123"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("parser", "unit", "head"),
+    [
+        (parse_nib, "Diterbitkan di A ", "Nomor Induk Berusaha: 1234567890123\n"),
+        (parse_nib, "Nama Pelaku Usaha : A ", "Nomor Induk Berusaha: 1234567890123\n"),
+        (parse_visa, "PERMIT NUMBER : A ", BASE),
+        (parse_visa, "STAY PERMIT EXPIRY : 1 ", BASE),
+        (parse_npwp, "NPWP : 1 ", "KPP X\n"),
+        (parse_npwp, "Alamat : 1 ", "KPP X\n"),
+    ],
+)
+def test_parsing_cost_stays_linear(parser, unit, head):
+    start = time.monotonic()
+    parser(head + unit * 4000)
+    parser(head + (unit.strip() + "\n") * 4000)
+    assert time.monotonic() - start < 0.2
+
+
+def _sample(field: str) -> str:
+    if field in {"stay_expiry", "issue_date", "passport_expiry", "other_expiry", "reentry_expiry"}:
+        return "17/03/2026"
+    if field in {"permit_number", "passport_number", "index"}:
+        return "QQ99887766"
+    return "SENTINEL TEXT"
+
+
+def _all_captions():
+    for field, captions in doc_fields._VISA_CAPTIONS.items():
+        for caption in captions:
+            yield field, caption
+
+
+def test_every_pair_of_visa_captions_merged_on_one_row_fails_closed():
+    pairs = 0
+    known = {c.lower() for _, c in _all_captions()}
+    for field_a, a in _all_captions():
+        for field_b, b in _all_captions():
+            if field_a == field_b:
+                continue
+            for joiner in (" ", " / ", " : "):
+                if f"{a}{joiner}{b}".lower() in known:
+                    continue  # the pair spells one real caption
+                value = _sample(field_b)
+                out = parse_visa(BASE + f"{a}{joiner}{b} : {value}\n")
+                pairs += 1
+                if out is None:
+                    continue
+                seen = " | ".join(str(v) for v in out.values())
+                assert value not in seen and "2026-03-17" not in seen, (a, b, joiner, out)
+    assert pairs > 2000
+
+
+@pytest.mark.parametrize(
+    "guarantor", ["Guarantor : SYNTHETIC SPONSOR", "Guarantor Penjamin : ACME NAME INDEX LTD"]
+)
+def test_a_caption_word_inside_a_value_does_not_cut_it(guarantor):
+    out = parse_visa(ITAS.replace("Guarantor Penjamin : PT SYNTHETIC SAMPLE", guarantor))
+    assert out["sponsor"] == guarantor.split(": ")[1]
+    assert out["visa_type"] == "ITAS"
+
+
+def test_a_company_name_with_a_caption_word_is_kept_whole():
+    out = parse_nib(NIB_PAGE.replace("PT CONTOH SAMPEL", "PT NAMA ALAMAT KBLI SAMPEL"))
+    assert out["company_name"] == "PT NAMA ALAMAT KBLI SAMPEL"

@@ -37,7 +37,7 @@ async def test_posts_kind_and_image_to_the_document_route(monkeypatch):
     )
     out = await pro_client.read_document("visa", b"bytes", "application/pdf")
     assert out == {"a": 1}
-    assert cls.call_args.kwargs["timeout"] == 60.0
+    assert cls.call_args.kwargs["timeout"] == 25.0
     args, kwargs = http.post.await_args
     assert args[0] == "https://ocr.example.test/v1/document-ocr"
     assert kwargs["headers"] == {"Authorization": "Bearer tok-synthetic"}

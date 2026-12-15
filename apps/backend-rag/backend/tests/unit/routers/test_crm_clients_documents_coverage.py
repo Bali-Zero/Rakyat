@@ -714,6 +714,29 @@ async def test_extract_npwp_wrong_digit_count(mock_db_pool, mock_current_user):
     assert result.success is True  # Still returns success with cleaned digits
 
 
+@pytest.mark.asyncio
+async def test_extract_npwp_damaged_number_saves_nothing(mock_db_pool, mock_current_user):
+    from backend.app.routers.crm_clients_documents import NpwpExtractRequest, extract_npwp
+    from backend.services.passport_scan.doc_fields import parse_npwp
+
+    assert parse_npwp("NPWP : 100000000000000O\nJANE TESTER") is None  # the Pro answers 422
+    request = NpwpExtractRequest(
+        client_id=1, file=base64.b64encode(b"img").decode(), file_name="npwp.jpg"
+    )
+    with (
+        patch("backend.app.routers.crm_clients_documents.verify_client_access", new=AsyncMock()),
+        patch(
+            "backend.app.routers.crm_clients_documents.read_document",
+            new=AsyncMock(side_effect=ProOcrUnreadable("npwp")),
+        ),
+    ):
+        result = await extract_npwp(
+            request=request, current_user=mock_current_user, db_pool=mock_db_pool
+        )
+    assert result.success is False and result.npwp is None
+    mock_db_pool._mock_conn.execute.assert_not_awaited()
+
+
 # ============================================================
 # extract_nib
 # ============================================================
