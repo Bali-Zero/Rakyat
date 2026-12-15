@@ -536,8 +536,9 @@ const nextConfig: NextConfig = {
         destination: "/living/cost-of-living-bali",
         statusCode: 301,
       },
-      // Placeholder article removed (FIX-1212): its public URL and the legacy
-      // folder URL go to the complete digital nomad guide.
+      // Placeholder article removed (FIX-1212): its public URL in every language
+      // and the legacy folder URL go to the complete digital nomad guide. The
+      // guide has no French version, so /fr goes to the English page.
       {
         source: "/taxes/living-in-bali-as-a-digital-nomad",
         destination: "/living/bali-digital-nomad-complete-guide",
@@ -545,6 +546,26 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/tax-legal/living-in-bali-as-a-digital-nomad",
+        destination: "/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/id/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/id/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/it/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/it/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/ru/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/ru/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/fr/taxes/living-in-bali-as-a-digital-nomad",
         destination: "/living/bali-digital-nomad-complete-guide",
         statusCode: 301,
       },

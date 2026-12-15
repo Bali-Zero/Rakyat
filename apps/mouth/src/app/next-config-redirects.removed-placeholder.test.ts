@@ -16,15 +16,31 @@ const SLUG = "living-in-bali-as-a-digital-nomad";
 const TARGET = "/living/bali-digital-nomad-complete-guide";
 
 describe("the removed digital nomad placeholder sends readers to the complete guide", () => {
-  it.each([`/taxes/${SLUG}`, `/tax-legal/${SLUG}`])(
-    "%s answers 301 to the guide",
-    async (source) => {
-      const redirects = (await nextConfig.redirects!()) as Redirect[];
-      const hits = redirects.filter((r) => r.source === source);
-      expect(hits).toHaveLength(1);
-      expect(hits[0]).toMatchObject({ destination: TARGET, statusCode: 301 });
-    },
-  );
+  it.each([
+    [`/taxes/${SLUG}`, TARGET],
+    [`/tax-legal/${SLUG}`, TARGET],
+    [`/id/taxes/${SLUG}`, `/id${TARGET}`],
+    [`/it/taxes/${SLUG}`, `/it${TARGET}`],
+    [`/ru/taxes/${SLUG}`, `/ru${TARGET}`],
+    // The guide has no French version: /fr goes to the English page.
+    [`/fr/taxes/${SLUG}`, TARGET],
+  ])("%s answers 301 to %s", async (source, destination) => {
+    const redirects = (await nextConfig.redirects!()) as Redirect[];
+    const hits = redirects.filter((r) => r.source === source);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ destination, statusCode: 301 });
+  });
+
+  it("the guide exists in every language a redirect sends to", () => {
+    const base = join(
+      ROOT,
+      "src/content/articles/digital-nomad/bali-digital-nomad-complete-guide",
+    );
+    for (const ext of [".mdx", ".id.mdx", ".it.mdx", ".ru.mdx"]) {
+      expect(existsSync(base + ext)).toBe(true);
+    }
+    expect(existsSync(base + ".fr.mdx")).toBe(false);
+  });
 
   it("keeps no file of the placeholder, and the target article exists", () => {
     const articles = join(ROOT, "src/content/articles");
