@@ -302,16 +302,17 @@ const en = {
   "decline.FASTLANE_REQUEST.alternative":
     "A consultant can set up both for you together.",
   "decline.EXPIRY_UNKNOWN.mirror":
-    "We didn't get a clear passport expiry date from your answer.",
+    "We didn't get the expiry date of your Visa on Arrival.",
   "decline.EXPIRY_UNKNOWN.forbids":
-    "We can't confirm eligibility without that date.",
+    "We can't confirm the extension without that date.",
   "decline.EXPIRY_UNKNOWN.alternative":
-    "Check your passport's data page and try again, or send it to a consultant.",
-  "decline.EXPIRES_TOO_SOON.mirror": "You told us your passport's expiry date.",
+    "Check the expiry date printed on your Visa on Arrival and try again, or send it to a consultant.",
+  "decline.EXPIRES_TOO_SOON.mirror":
+    "You told us when your Visa on Arrival expires.",
   "decline.EXPIRES_TOO_SOON.forbids":
-    "It expires too soon for the Visa on Arrival to be issued against it.",
+    "There isn't enough time left on it to file the extension through this online form.",
   "decline.EXPIRES_TOO_SOON.alternative":
-    "Renew the passport and this same online check will clear.",
+    "Don't wait: contact a consultant now, and they can look at your case by hand.",
   "decline.ARRIVAL_TOO_SOON.mirror": "You told us your arrival date.",
   "decline.ARRIVAL_TOO_SOON.forbids":
     "It's too close for this online check to confirm eligibility yet.",
@@ -649,17 +650,17 @@ const id: Record<VoaCopyKey, string> = {
   "decline.FASTLANE_REQUEST.alternative":
     "Konsultan dapat mengurus keduanya sekaligus untuk Anda.",
   "decline.EXPIRY_UNKNOWN.mirror":
-    "Kami tidak mendapatkan masa berlaku paspor yang jelas dari jawaban Anda.",
+    "Kami tidak mendapatkan masa berlaku Visa on Arrival Anda dari jawaban Anda.",
   "decline.EXPIRY_UNKNOWN.forbids":
-    "Kami tidak dapat memastikan kelayakan tanpa tanggal itu.",
+    "Kami tidak dapat memastikan perpanjangannya tanpa tanggal itu.",
   "decline.EXPIRY_UNKNOWN.alternative":
-    "Periksa halaman data paspor Anda lalu coba lagi, atau kirimkan ke konsultan.",
+    "Periksa masa berlaku yang tercetak pada Visa on Arrival Anda lalu coba lagi, atau kirimkan ke konsultan.",
   "decline.EXPIRES_TOO_SOON.mirror":
-    "Anda memberi tahu kami masa berlaku paspor Anda.",
+    "Anda memberi tahu kami kapan Visa on Arrival Anda berakhir.",
   "decline.EXPIRES_TOO_SOON.forbids":
-    "Masa berlakunya habis terlalu cepat untuk diterbitkannya Visa on Arrival atas paspor itu.",
+    "Sisa waktunya tidak cukup untuk mengajukan perpanjangan melalui formulir online ini.",
   "decline.EXPIRES_TOO_SOON.alternative":
-    "Perpanjang paspornya dan pengecekan online yang sama ini akan lolos.",
+    "Jangan menunggu: hubungi konsultan sekarang, dan kasus Anda dapat ditinjau secara langsung.",
   "decline.ARRIVAL_TOO_SOON.mirror":
     "Anda memberi tahu kami tanggal kedatangan Anda.",
   "decline.ARRIVAL_TOO_SOON.forbids":

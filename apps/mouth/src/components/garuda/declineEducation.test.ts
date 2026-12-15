@@ -1,3 +1,4 @@
+import { voaCopy } from "../../app/visa/voa/voa-copy";
 import {
   buildDeclineEducation,
   primaryDeclineCode,
@@ -111,6 +112,25 @@ describe("buildDeclineEducation — never names a specific alternative visa prod
       expect(edu.alternative).not.toMatch(banned);
     }
   });
+});
+
+describe("buildDeclineEducation — an extension's expiry date is the visa's, not the passport's", () => {
+  it.each(["en", "id"] as const)(
+    "%s: the two visa-expiry reasons name the Visa on Arrival and never the passport",
+    (locale) => {
+      for (const code of ["EXPIRES_TOO_SOON", "EXPIRY_UNKNOWN"] as const) {
+        const edu = buildDeclineEducation(
+          code,
+          { ...baseAnswers, case_type: "extension" },
+          voaCopy(locale),
+        );
+        const text = [edu.mirror, edu.forbids, edu.alternative].join(" ");
+        expect(text).toContain("Visa on Arrival");
+        expect(text).not.toMatch(/passport|paspor/i);
+        expect(edu.alternative).toMatch(/consultant|konsultan/);
+      }
+    },
+  );
 });
 
 describe("primaryDeclineCode", () => {

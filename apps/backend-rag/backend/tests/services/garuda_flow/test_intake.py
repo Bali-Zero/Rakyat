@@ -139,6 +139,27 @@ class TestPassportValidityDerivation:
         )
         assert verdict.decline_codes == (["PASSPORT_VALIDITY"] if declined else [])
 
+    @pytest.mark.parametrize(
+        ("overrides", "first"),
+        [
+            ({"extension_already_used": True}, "EXTENSION_ALREADY_USED"),
+            ({"voa_expiry_date": _TODAY + timedelta(days=3)}, "EXPIRES_TOO_SOON"),
+            ({"self_pay": False}, "NOT_SELF_PAY"),
+        ],
+    )
+    def test_a_short_passport_is_the_last_reason(
+        self, overrides: dict[str, object], first: str
+    ) -> None:
+        # The page shows the first reason only, and the passport text promises
+        # that renewing clears the check.
+        verdict = build_verdict(
+            _extension(passport_expiry_date=_TODAY + timedelta(days=90), **overrides),
+            today=_TODAY,
+        )
+        assert verdict.decline_codes == [first, "PASSPORT_VALIDITY"]
+        assert len(verdict.decline_reasons) == 2
+        assert "passport" in verdict.decline_reasons[-1]
+
     def test_an_issuance_still_counts_the_six_months_from_the_entry(self) -> None:
         # Counted from the request (22 December) this passport would pass.
         request = _issuance(entry_date=date(2027, 1, 5), passport_expiry_date=date(2027, 7, 4))
