@@ -39,16 +39,16 @@ seoTitle: "Withholding Tax Indonesia 2026 | Complete PPh Guide"
 seoDescription: "Complete guide to Indonesian withholding taxes. PPh 21 (employment), PPh 23 (services), PPh 26 (foreign), PPh 4(2) (final tax) rates, compliance, and..."
 aiOptimization:
   primaryQuestion: "What are the withholding tax rates in Indonesia?"
-  answerSnippet: "Indonesia has multiple withholding taxes: PPh 21 (5-35% progressive on employment), PPh 23 (2% services, 15% dividends/interest to residents), PPh 26 (20% to non-residents), PPh 4(2) (final taxes on rent 10%, construction 2-6%). Withholders must remit by 15th and report by 20th monthly."
+  answerSnippet: "Indonesia has multiple withholding taxes: PPh 21 (5-35% progressive on employment), PPh 23 (2% services, 15% interest to residents; no PPh 23 on dividends to resident shareholders), PPh 26 (20% to non-residents), PPh 4(2) (final taxes on rent 10%, construction 1.75%-6%, PP 9/2022). Withholders must remit by 15th and report by 20th monthly."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
 faq:
   - question: "What is the difference between PPh 21, PPh 23, and PPh 26?"
-    answer: "PPh 21 applies to employment income (progressive 5-35%). PPh 23 applies to payments to Indonesian residents for services (2%), dividends, interest, royalties (15%). PPh 26 applies to payments to non-residents (20% or treaty rate). The distinction depends on recipient's status and payment type."
+    answer: "PPh 21 applies to employment income (progressive 5-35%). PPh 23 applies to payments to Indonesian residents for services (2%), interest, royalties (15%); dividends to resident shareholders are not withheld. PPh 26 applies to payments to non-residents (20% or treaty rate). The distinction depends on recipient's status and payment type."
   - question: "What are the PPh 4(2) final withholding tax rates?"
-    answer: "PPh 4(2) final rates include: property rental (10%), construction services (2-6% depending on qualification), land/building sales (2.5%), lottery prizes (25%), and PP 55 MSME final tax (0.5%). These are final taxes - no further calculation needed at year end."
+    answer: "PPh 4(2) final rates include: property rental (10%), construction services (1.75%-6% according to PP 9/2022 and qualification), land/building sales (2.5%), lottery prizes (25%), and PP 55 MSME final tax (0.5%). These are final taxes - no further calculation needed at year end."
   - question: "When must withholding tax be remitted in Indonesia?"
     answer: "Withholding taxes must be paid to the state treasury by the 15th of the following month. SPT Masa (monthly return) must be filed by the 20th. Use e-Bupot system for generating withholding certificates and e-Billing for payment."
 contentStructure:
@@ -105,7 +105,7 @@ Indonesia uses an extensive withholding tax system. As a business, you're often 
       name: "PPh 23",
       subtitle: "Services & royalties",
       values: {
-        On: "Services, dividends, interest",
+        On: "Services, interest",
         Rate: "2-15%",
         Remit: "Monthly",
         Deadline: "15th of following month",
@@ -266,7 +266,6 @@ The employer withholds and remits to the tax office.
 
 | Payment Type        | Rate |
 | ------------------- | ---- |
-| Dividends           | 15%  |
 | Interest            | 15%  |
 | Royalties           | 15%  |
 | Technical services  | 2%   |
@@ -287,13 +286,6 @@ The employer withholds and remits to the tax office.
       description: "To Indonesian companies/individuals",
       required: false,
       category: "services",
-    },
-    {
-      id: "dividends",
-      label: "Dividend payments",
-      description: "To Indonesian shareholders",
-      required: false,
-      category: "passive",
     },
     {
       id: "interest",
@@ -351,7 +343,7 @@ The employer withholds and remits to the tax office.
 
 | Country   | Services | Dividends | Interest | Royalties |
 | --------- | -------- | --------- | -------- | --------- |
-| Singapore | 15%      | 10/15%    | 10%      | 15%       |
+| Singapore | 15%      | 10/15%    | 10%      | 10% / 8%  |
 | USA       | 15%      | 10/15%    | 10%      | 10%       |
 | UK        | 15%      | 10/15%    | 10%      | 15%       |
 | Australia | 15%      | 15%       | 10%      | 15%       |
@@ -376,9 +368,9 @@ To apply treaty rates, the foreign recipient must provide:
 | Transaction              | Rate | Notes                  |
 | ------------------------ | ---- | ---------------------- |
 | Land/building rent       | 10%  | Final                  |
-| Construction services    | 2-4% | Based on certification |
+| Construction services    | 1.75%-6% | Based on certification |
 | Land/building sale       | 2.5% | Final                  |
-| Dividends to individuals | 10%  | Final                  |
+| Dividends to resident individuals | up to 10% | Final, self-paid by the shareholder (exempt if reinvested in Indonesia) |
 | Bank interest            | 20%  | Final                  |
 | Lottery prizes           | 25%  | Final                  |
 
@@ -474,7 +466,7 @@ Recipients use these to:
 
 | Violation                | Penalty                |
 | ------------------------ | ---------------------- |
-| Late payment             | 2% per month           |
+| Late payment             | Variable monthly rate set by KMK (max 24 months)           |
 | Late filing              | IDR 100K-1M per return |
 | Not withholding          | Tax + 100% penalty     |
 | Late issuing certificate | Administrative penalty |

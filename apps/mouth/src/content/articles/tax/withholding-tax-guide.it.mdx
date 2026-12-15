@@ -38,16 +38,16 @@ seoTitle: "Withholding Tax Indonesia 2026 | Complete PPh Guide"
 seoDescription: "Complete guide to Indonesian withholding taxes. PPh 21 (employment), PPh 23 (services), PPh 26 (foreign), PPh 4(2) (final tax) rates, compliance, and reporting."
 aiOptimization:
   primaryQuestion: "What are the withholding tax rates in Indonesia?"
-  answerSnippet: "Indonesia has multiple withholding taxes: PPh 21 (5-35% progressive on employment), PPh 23 (2% services, 15% dividends/interest to residents), PPh 26 (20% to non-residents), PPh 4(2) (final taxes on rent 10%, construction 2-6%). Withholders must remit by 15th and report by 20th monthly."
+  answerSnippet: "Indonesia has multiple withholding taxes: PPh 21 (5-35% progressive on employment), PPh 23 (2% services, 15% interest to residents; no PPh 23 on dividends to resident shareholders), PPh 26 (20% to non-residents), PPh 4(2) (final taxes on rent 10%, construction 1.75%-6%, PP 9/2022). Withholders must remit by 15th and report by 20th monthly."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
 faq:
   - question: "What is the difference between PPh 21, PPh 23, and PPh 26?"
-    answer: "PPh 21 applies to employment income (progressive 5-35%). PPh 23 applies to payments to Indonesian residents for services (2%), dividends, interest, royalties (15%). PPh 26 applies to payments to non-residents (20% or treaty rate). The distinction depends on recipient's status and payment type."
+    answer: "PPh 21 applies to employment income (progressive 5-35%). PPh 23 applies to payments to Indonesian residents for services (2%), interest, royalties (15%); dividends to resident shareholders are not withheld. PPh 26 applies to payments to non-residents (20% or treaty rate). The distinction depends on recipient's status and payment type."
   - question: "What are the PPh 4(2) final withholding tax rates?"
-    answer: "PPh 4(2) final rates include: property rental (10%), construction services (2-6% depending on qualification), land/building sales (2.5%), lottery prizes (25%), and PP 55 MSME final tax (0.5%). These are final taxes - no further calculation needed at year end."
+    answer: "PPh 4(2) final rates include: property rental (10%), construction services (1.75%-6% according to PP 9/2022 and qualification), land/building sales (2.5%), lottery prizes (25%), and PP 55 MSME final tax (0.5%). These are final taxes - no further calculation needed at year end."
   - question: "When must withholding tax be remitted in Indonesia?"
     answer: "Withholding taxes must be paid to the state treasury by the 15th of the following month. SPT Masa (monthly return) must be filed by the 20th. Use e-Bupot system for generating withholding certificates and e-Billing for payment."
 contentStructure:
@@ -70,7 +70,7 @@ canonicalUrl: "https://balizero.com/tax/withholding-tax-guide"
 ogImage: "/static/insights/tax/withholding-tax.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "86ca5fc8099223b8933cb8cb2272c4367c29e58cadbcb4d4f184a3f3648cf4b6"
+source_sha256: "13ae8a63e1cfb84cba0f49602ad65507a21b210a780822e84e48467abf109229"
 ---
 
 import {
@@ -106,7 +106,7 @@ L’Indonesia utilizza un articolato sistema di ritenute d’acconto. In qualit�
       name: "PPh 23",
       subtitle: "Services & royalties",
       values: {
-        On: "Services, dividends, interest",
+        On: "Services, interest",
         Rate: "2-15%",
         Remit: "Monthly",
         Deadline: "15th of following month",
@@ -267,7 +267,6 @@ Il datore di lavoro trattiene e versa l’imposta all’ufficio delle imposte.
 
 | Tipologia di pagamento      | Aliquota |
 | --------------------------- | -------- |
-| Dividendi                   | 15%      |
 | Interessi                   | 15%      |
 | Royalties                   | 15%      |
 | Servizi tecnici             | 2%       |
@@ -288,13 +287,6 @@ Il datore di lavoro trattiene e versa l’imposta all’ufficio delle imposte.
       description: "To Indonesian companies/individuals",
       required: false,
       category: "services",
-    },
-    {
-      id: "dividends",
-      label: "Dividend payments",
-      description: "To Indonesian shareholders",
-      required: false,
-      category: "passive",
     },
     {
       id: "interest",
@@ -352,7 +344,7 @@ Il datore di lavoro trattiene e versa l’imposta all’ufficio delle imposte.
 
 | Paese      | Servizi | Dividendi | Interessi | Royalties |
 | ---------- | ------- | --------- | --------- | --------- |
-| Singapore  | 15%     | 10/15%    | 10%       | 15%       |
+| Singapore  | 15%     | 10/15%    | 10%       | 10% / 8%  |
 | USA        | 15%     | 10/15%    | 10%       | 10%       |
 | Regno Unito | 15%    | 10/15%    | 10%       | 15%       |
 | Australia  | 15%     | 15%       | 10%       | 15%       |
@@ -377,9 +369,9 @@ Per applicare le aliquote convenzionali, il destinatario estero deve fornire:
 | Operazione                   | Aliquota | Note                              |
 | ---------------------------- | -------- | --------------------------------- |
 | Locazione di terreni/edifici | 10%      | Finale                            |
-| Servizi di costruzione       | 2-4%     | In base alla certificazione       |
+| Servizi di costruzione       | 1,75%-6% | In base alla certificazione       |
 | Vendita di terreni/edifici   | 2,5%     | Finale                            |
-| Dividendi a persone fisiche  | 10%      | Finale                            |
+| Dividendi a persone fisiche residenti | fino al 10% | Finale, versata dal socio (esenti se reinvestiti in Indonesia) |
 | Interessi bancari            | 20%      | Finale                            |
 | Premi della lotteria         | 25%      | Finale                            |
 
@@ -475,7 +467,7 @@ I destinatari li utilizzano per:
 
 | Violazione                     | Sanzione                       |
 | ------------------------------ | ------------------------------ |
-| Ritardato pagamento            | 2% al mese                     |
+| Ritardato pagamento            | Tasso mensile variabile fissato con KMK (max 24 mesi)                     |
 | Dichiarazione tardiva          | IDR 100K-1M per dichiarazione  |
 | Mancata ritenuta               | Imposta + sanzione del 100%    |
 | Emissione tardiva del certificato | Sanzione amministrativa     |

@@ -58,7 +58,7 @@ contentStructure:
   hasFAQ: true
   hasTable: true
 locale: "id"
-source_sha256: "b840f25cc97b51a61cbb70b8e67996a46869e8d3a23cea3d904b285ba55cd6f1"
+source_sha256: "b57995bc87139911f50b235527480001c977f5b548d5950cd523e04e1b7fb132"
 ---
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
@@ -225,7 +225,7 @@ Ini bagian yang paling kritis untuk dipahami. Kesalahan klasifikasi — profesio
 
 Jika Wajib Pajak sendiri yang menyadari dan melaporkan sebelum ada pemeriksaan:
 
-- Bayar kekurangan pajak + sanksi bunga 2% per bulan (dihitung dari tanggal jatuh tempo asli)
+- Bayar kekurangan pajak + sanksi bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan), dihitung dari tanggal jatuh tempo asli)
 - Tidak ada sanksi pidana, selama ini bukan fraud yang disengaja dan sistemik
 
 ### Skenario Audit (Pemeriksaan DJP)
@@ -238,7 +238,7 @@ CoreTax sekarang memiliki kemampuan cross-referencing otomatis. Jika data DJP me
 Maka risiko meningkat ke **Surat Pemberitahuan Pemeriksaan** (SP2). Konsekuensi:
 
 - Kekurangan pajak + sanksi 50% (kenaikan) dari jumlah yang kurang dibayar
-- Bunga 2% per bulan
+- Bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan)
 - Dalam kasus fraud yang dibuktikan: sanksi pidana Pasal 39 UU KUP
 
 <InfoCard variant="warning" title="CoreTax + Coretax = Deteksi Makin Akurat">
