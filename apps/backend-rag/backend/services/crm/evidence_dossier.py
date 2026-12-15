@@ -68,6 +68,11 @@ async def _resolve_dossier_scope(
     return False, sorted(caller_pool_peers(current_user) - {""})
 
 
+# Public name for routers that must follow the same evidence-dossier rule
+# (Q29: the Workspace AI review queue). One scope decision, no re-derivation.
+resolve_dossier_scope = _resolve_dossier_scope
+
+
 async def _build_dynamic_maps(
     pool: asyncpg.Pool,
     requested: list[str],
