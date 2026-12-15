@@ -67,6 +67,10 @@ const residentDividendFamilies: ArticleFamily[] = [
     section: "tax-legal",
     slug: "indonesia-tax-authority-settles-cv-debate-22-corporate-rate-is-final",
   },
+  {
+    section: "immigration",
+    slug: "indonesia-plans-zero-tax-financial-zone-with-golden-visa-non-resident-status",
+  },
 ];
 const singaporeRoyaltyFamilies: ArticleFamily[] = [
   "double-tax-agreement-claiming-benefits",
@@ -120,6 +124,7 @@ const staleResidentDividend = (line: string) => {
     /(?:Dividend tax|Pajak dividen|Imposta sui dividendi|Impôt sur les dividendes|Налог на дивиденды) \(10 ?%\)/iu,
     /^(?=.*(?:dividende|дивиденд)).*(?:Retenue à la source de 10 ?%|Удержание 10 ?%)/iu,
     /shareholder[^.\n]{0,80}himself/i,
+    /dividen[^\n]*(?:levied at 10 ?% for residents|sebesar 10 ?% bagi penduduk|al 10 ?% per i residenti)/i,
   ].some((pattern) => pattern.test(line));
 };
 
@@ -202,6 +207,18 @@ describe("tax-rate claims match the confirmed primary sources", () => {
     ["ru", "Дивиденды физлицам облагаются по ставке 15%"],
     ["en", "Dividends taxed at 10% if they are not reinvested"],
     ["en", "Dividends must be reinvested within 3 months"],
+    [
+      "en",
+      "Withholding tax on dividends — currently levied at 10% for residents",
+    ],
+    [
+      "id",
+      "Pajak pemotongan atas dividen — saat ini sebesar 10% bagi penduduk",
+    ],
+    [
+      "it",
+      "L'imposta di ritenuta sui dividendi — applicata al 10% per i residenti",
+    ],
     ["en", "Dividends attract a 10% final withholding tax"],
   ])("resident-dividend culprit %s: %s", (_language, sample) => {
     expect(staleResidentDividend(sample)).toBe(true);
@@ -228,6 +245,7 @@ describe("tax-rate claims match the confirmed primary sources", () => {
     ["fr", "Les dividendes réinvestis ne subissent aucune retenue de PPh 23"],
     ["ru", "С дивидендов резидентов налог PPh 23 не удерживается"],
     ["fr", "| Intérêts | Retenue à la source de 10 % |"],
+    ["en", "Resident individuals pay a final tax of up to 10% on dividends"],
     ["ru", "| Проценты | Удержание 10% |"],
   ])("resident-dividend innocent %s: %s", (_language, sample) => {
     expect(staleResidentDividend(sample)).toBe(false);
