@@ -12,10 +12,15 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from backend.app.modules.notifications.router import _enforce_balizero_cc
 from backend.services.crm.automation import ProcessAutomationService, team_address
 from backend.services.crm.completed_process_service import team_recipient
 from backend.services.crm.practice_status_listener import PracticeStatusListener
 from backend.services.crm.waiting_documents_service import WaitingDocumentsService
+from backend.services.notifications.recipient_redirects import (
+    RECIPIENT_REDIRECTS,
+    redirect_recipients,
+)
 
 CLIENT = "client@example.invalid"
 TEAM = "team@example.invalid"
@@ -206,3 +211,25 @@ async def test_the_hidden_milestone_notice_never_goes_to_the_client(listener, st
 def test_a_visible_practice_keeps_its_team_address(flag):
     filed = _practice(flag, assigned_to=CLIENT_AGAIN)
     assert team_address(filed, CLIENT) == CLIENT_AGAIN
+
+
+COMPANY = "@balizero.com"
+TEAM_TYPES = [
+    "payment_team",
+    "process_start_team",
+    "waiting_docs_team",
+    "completion_team",
+    "milestone_hidden_team",
+]
+
+
+@pytest.mark.parametrize("email_type", TEAM_TYPES)
+@pytest.mark.parametrize("to", [TEAM, *RECIPIENT_REDIRECTS])
+def test_what_the_send_endpoint_adds_to_a_team_mail_is_a_company_mailbox(to, email_type):
+    """The endpoint adds a company copy to every mail (owner's rule) and redirects retired
+    addresses. Both stay inside the company, so neither can reach a client's own mailbox."""
+    cc, bcc = _enforce_balizero_cc(to, None, None, email_type, None)
+    final_to, cc, bcc = redirect_recipients(to, cc, bcc)
+    added = [a for a in [final_to, *(cc or []), *(bcc or [])] if a != TEAM]
+    assert added
+    assert all(a.lower().endswith(COMPANY) for a in added)

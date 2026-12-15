@@ -56,7 +56,11 @@ def same_mailbox(left: object, right: object) -> bool:
 
 
 def team_contact_other_than(practice_data: Mapping[str, Any], client_email: object) -> str | None:
-    """The assignee, else the creator's address, skipping the one that is the client's own."""
+    """The assignee, else the creator's address, skipping the one that is the client's own.
+
+    This is the address the sender chooses. What the send endpoint adds or redirects is always
+    a company mailbox, and a company mailbox is read by the staff, whoever the client row names.
+    """
     for candidate in (practice_data.get("assigned_to"), creator_address(practice_data)):
         if candidate and not same_mailbox(candidate, client_email):
             return candidate
