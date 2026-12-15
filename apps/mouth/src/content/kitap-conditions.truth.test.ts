@@ -93,6 +93,20 @@ const promisesToEveryone = (lines: string[], i: number) =>
   !namesActivity.test(lines[i]) &&
   !namesActivity.test(lines[i + 1] ?? "");
 
+// The page asks 3 consecutive years AND no exit-only permit or deportation: the years do
+// not go on through a lapsed KITAS, so "broken only by" is wrong.
+const brokenOnlyBy =
+  /(?:broken only by|si interrompono solo|hanya terputus oleh|ne sont interrompues que|прерываются только)/iu;
+// Family reunification and repatriation have no 3-year wait: no evidence of 3 years is
+// asked of every application.
+const everyApplication =
+  /(?:KITAP applications require|domande KITAP richiedono|Permohonan KITAP memerlukan bukti selama|demandes de KITAP exigent|заявления на KITAP требуется)\s+3(?!\d)/iu;
+// The long rule must also give the two rules on marriage, art. 179(3) and (4).
+const longRule =
+  /(?:six activities: work|sei attività: lavoro|enam kegiatan: bekerja|six activités : travail|шести видам деятельности: работа)/iu;
+const marriageRules =
+  /179(?:\(3\)|, comma 3| ayat \(3\)|, paragraphe 3|, ч\. 3).*179(?:\(4\)|, comma 4| ayat \(4\)|, paragraphe 4|, ч\. 4)/u;
+
 // Dated to-do set (2026-12-16): families of the other parts of the KITAP correction
 // that still carry a sentence the guard above refuses. It may only SHRINK: delete a
 // slug when its articles are corrected (the test below fails if a listed slug is
@@ -268,6 +282,40 @@ describe("conditions of the KITAP and of a document check", () => {
     expect(files.length).toBeGreaterThan(1000);
     expect(routes).toBeGreaterThan(20);
     expect(offenders).toEqual([]);
+  });
+  it.each([
+    "The 3 years count from the first KITAS and are broken only by an exit-only permit (EPO) or a deportation.",
+    "I 3 anni si contano dal primo KITAS e si interrompono solo con un EPO o un'espulsione.",
+    "Tiga tahun dihitung sejak KITAS pertama dan hanya terputus oleh EPO atau deportasi.",
+    "Les 3 années ne sont interrompues que par un EPO ou une expulsion.",
+    "3 года считаются с первого KITAS и прерываются только EPO или депортацией.",
+  ])("catches years that only an EPO or a deportation breaks: %s", (line) => {
+    expect(brokenOnlyBy.test(line)).toBe(true);
+  });
+  it.each([
+    "**Why:** KITAP applications require 3 years of evidence.",
+    "**Perché:** le domande KITAP richiedono 3 anni di prove.",
+    "**Mengapa:** Permohonan KITAP memerlukan bukti selama 3 tahun.",
+    "**Pourquoi :** Les demandes de KITAP exigent 3 années de preuves.",
+    "**Почему:** Для заявления на KITAP требуется 3 года доказательств.",
+  ])("catches 3 years of evidence asked of everyone: %s", (line) => {
+    expect(everyApplication.test(line)).toBe(true);
+  });
+  it("the long rule is complete and no article keeps the two sentences", () => {
+    const offenders: string[] = [];
+    let rules = 0;
+    for (const rel of files)
+      linesOf(rel).forEach((line, i) => {
+        if (brokenOnlyBy.test(line)) offenders.push(`${rel}:${i + 1} only`);
+        if (everyApplication.test(line))
+          offenders.push(`${rel}:${i + 1} evidence of everyone`);
+        if (!longRule.test(line)) return;
+        rules += 1;
+        if (!marriageRules.test(line))
+          offenders.push(`${rel}:${i + 1} art. 179(3) and (4)`);
+      });
+    expect(offenders).toEqual([]);
+    expect(rules).toBe(20); // four guides, five languages
   });
   it("no article gives the 3-year wait to every KITAS holder", () => {
     const offenders: string[] = [];
