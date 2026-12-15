@@ -708,6 +708,13 @@ def _price_log_entries(
     return entries
 
 
+def _paid_and_invoiced(payment_status: Any, invoiced: Any) -> bool:
+    """Decision Q36 (be-crm-6c, 2026-12-15): the practice is 'settled' when it is
+    BOTH paid (payment_status 'paid' exactly — partial is NOT paid) AND invoiced
+    (an invoices row exists for it)."""
+    return payment_status == "paid" and bool(invoiced)
+
+
 def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
     """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
 
@@ -2109,7 +2116,8 @@ async def update_practice(
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
                            p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
-                           p.actual_price,
+                           p.actual_price, p.payment_status,
+                           EXISTS(SELECT 1 FROM invoices i WHERE i.practice_id = p.id) AS invoiced,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
                     FROM practices p
@@ -2221,6 +2229,22 @@ async def update_practice(
                         status_code=400,
                         detail=f"Invalid status transition: {e}",
                     ) from e
+
+            # Decision Q36 (be-crm-6c, 2026-12-15): stepping a paid AND invoiced
+            # practice back to Documents is an admin correction. A non-admin's
+            # corrections before payment (unpaid or partial) are unchanged.
+            if (
+                updates.status
+                and updates.status != old_status
+                and normalize_state(updates.status) == "waiting_documents"
+                and normalize_state(old_status or "") != "waiting_documents"
+                and not user_is_admin
+                and _paid_and_invoiced(old_row.get("payment_status"), old_row.get("invoiced"))
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Only an admin can move a paid and invoiced practice back to Documents.",
+                )
 
             # Build update query dynamically
             update_fields: list[str] = []
@@ -2807,8 +2831,11 @@ async def update_practice(
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
                 # Decision Q21 (be-crm-6, 2026-12-15): a practice moved BACK from on_process
                 # does not send its invoice again when it is already paid or an invoice
-                # exists. The move itself succeeds. From waiting_documents the automation
-                # always runs: it is the first invoice, or a corrected one after a step back.
+                # exists. The move itself succeeds. Decision Q36 (be-crm-6c, 2026-12-15):
+                # from waiting_documents the automation stays silent only when the practice
+                # is BOTH paid and invoiced — the step back was an admin correction and the
+                # invoice must not go out again. A paid-but-never-invoiced practice still
+                # gets its first invoice; an unpaid one gets its invoice or a corrected one.
                 already_settled = old_status == "on_process" and (
                     updated_practice.get("payment_status") == "paid"
                     or await conn.fetchval(
@@ -2816,6 +2843,15 @@ async def update_practice(
                         practice_id,
                     )
                 )
+                if not already_settled and normalize_state(old_status or "") == "waiting_documents":
+                    payment_status = updated_practice.get("payment_status")
+                    # The EXISTS runs only when the practice is paid, so a first
+                    # invoice for an advance-paid client costs no extra query.
+                    invoiced = payment_status == "paid" and await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
+                    already_settled = _paid_and_invoiced(payment_status, invoiced)
                 if not already_settled:
                     invoice_service = InvoiceAutomationService(db_pool)
                     # Run in background to not block the response
