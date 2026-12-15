@@ -18,7 +18,7 @@ const giuliaMap: TaxCompanyPilotMap = {
     source_folder_url: "https://drive.google.com/drive/folders/dewa",
   },
   drive_folders: {
-    operational: "https://drive.google.com/drive/folders/bimala",
+    operational: "https://drive.google.com/drive/folders/zz-test-company",
   },
   persons: [
     {
@@ -68,7 +68,7 @@ const giuliaMap: TaxCompanyPilotMap = {
       company_name: "ZZ TEST COMPANY / zz-test-company",
       tax_owner: "Dewa Ayu",
       recap:
-        "Start from Wefize, then follow the Bimala company record, LKPM evidence, and tax owner.",
+        "Start from Wefize, then follow the ZZ Test Company company record, LKPM evidence, and tax owner.",
       relationship_path: [
         "Wefize Cej Cejuliv",
         "ZZ TEST COMPANY / zz-test-company",
@@ -109,22 +109,22 @@ const giuliaMap: TaxCompanyPilotMap = {
     ],
   },
   business_story: [
-    "Bimala is visible through a person-first path, not a company-only archive.",
+    "ZZ Test Company is visible through a person-first path, not a company-only archive.",
   ],
   duplicate_candidates: [],
   gaps: [],
   evidence_links: [
     {
-      label: "Bimala working folder",
-      url: "https://drive.google.com/drive/folders/bimala",
+      label: "ZZ Test Company working folder",
+      url: "https://drive.google.com/drive/folders/zz-test-company",
       kind: "folder",
     },
   ],
-  ai_recap: ["Bimala has LKPM and company evidence."],
+  ai_recap: ["ZZ Test Company has LKPM and company evidence."],
   workspace_ai: {
     provider: "notebooklm",
-    notebook_id: "notebook_bimala",
-    note_id: "note_bimala",
+    notebook_id: "notebook_zz_test",
+    note_id: "note_zz_test",
     source_file_ids: ["drive_profile"],
     facts: [
       {
@@ -257,7 +257,7 @@ describe("BusinessStoryPanel", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.getByText(
-        "Start from Wefize, then follow the Bimala company record, LKPM documents, and tax owner.",
+        "Start from Wefize, then follow the ZZ Test Company company record, LKPM documents, and tax owner.",
       ),
     ).toBeInTheDocument();
     // Closed state shows only the summary paragraph — the fuller per-company
