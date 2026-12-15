@@ -3,7 +3,7 @@
 The engine (`eligibility.py` / `safe_clock.py`) does not close its own
 inputs: ``screen()`` takes ``days_until_expiry`` as a caller-supplied int
 and ``passport_valid_6mo_from_entry`` as a caller-supplied bool, and
-``MIN_PASSPORT_VALIDITY_DAYS`` (constants.py) was consumed by nothing
+``MIN_PASSPORT_VALIDITY_MONTHS`` (constants.py) was consumed by nothing
 (BUILD-SPEC-SLICE-A-2026-07-27.md §2 trap 3). This module closes that gap
 and orchestrates the verdict for the stateless owner preview: derive the two
 missing facts from raw dates → ``screen()`` → ``compute_stay()`` → one
@@ -73,8 +73,8 @@ from enum import Enum
 from backend.services.garuda_flow import freshness, operating_calendar
 from backend.services.garuda_flow.constants import (
     EVOA_USABILITY_WINDOW_DAYS,
-    MIN_PASSPORT_VALIDITY_DAYS,
     b1_max_total_stay_exceeded,
+    earliest_accepted_passport_expiry,
 )
 from backend.services.garuda_flow.eligibility import (
     Decision,
@@ -283,7 +283,7 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
     Two derivations close the gap the engine leaves open (spec §2 trap 3):
 
     - ``passport_valid_6mo_from_entry`` from ``passport_expiry_date`` vs
-      ``entry_date`` + ``MIN_PASSPORT_VALIDITY_DAYS``.
+      ``entry_date`` + ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months.
     - ``days_until_expiry`` from ``voa_expiry_date`` vs ``today``,
       extension-only (``screen()`` itself already declines a missing value
       on an extension case — see eligibility.py).
@@ -300,9 +300,13 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
     if request.case_type is CaseType.EXTENSION and request.voa_expiry_date is not None:
         days_left = days_until_expiry(expiry_date=request.voa_expiry_date, today=today)
 
-    passport_valid = (
-        request.passport_expiry_date - request.entry_date
-    ).days >= MIN_PASSPORT_VALIDITY_DAYS
+    try:
+        passport_valid = request.passport_expiry_date >= earliest_accepted_passport_expiry(
+            request.entry_date
+        )
+    except OverflowError:
+        # Six months past the last supported year: no passport date can reach it.
+        passport_valid = False
 
     return EligibilityInput(
         nationality_entry_eligible=is_voa_eligible_nationality(request.nationality),
