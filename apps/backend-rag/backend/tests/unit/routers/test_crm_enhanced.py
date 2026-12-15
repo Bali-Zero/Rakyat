@@ -28,6 +28,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.passport_scan.pro_client import ProOcrUnreadable
+
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -1260,10 +1262,8 @@ class TestAutoOCRVisa:
                 new=AsyncMock(return_value=(b"x", "image/jpeg")),
             ),
             patch(
-                "backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="bad")
-            ),
-            patch(
-                "backend.app.routers.crm_enhanced.extract_json_from_llm_response", return_value=None
+                "backend.app.routers.crm_enhanced.read_document",
+                new=AsyncMock(side_effect=ProOcrUnreadable("x")),
             ),
         ):
             result = await _auto_ocr_visa(mock_db_pool, 42, "f1")
@@ -1287,9 +1287,8 @@ class TestAutoOCRVisa:
                 "backend.app.routers.crm_enhanced._download_drive_file",
                 new=AsyncMock(return_value=(b"x", "image/jpeg")),
             ),
-            patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
             patch(
-                "backend.app.routers.crm_enhanced.extract_json_from_llm_response", return_value=ext
+                "backend.app.routers.crm_enhanced.read_document", new=AsyncMock(return_value=ext)
             ),
             patch("backend.app.routers.crm_enhanced.to_jsonb", return_value="{}"),
         ):
@@ -1304,6 +1303,7 @@ class TestAutoOCRVisa:
         from backend.app.routers.crm_enhanced import _auto_ocr_visa
 
         mock_db_conn.execute = AsyncMock()
+        mock_db_conn.fetchrow = AsyncMock(return_value={"passport_number": "P1", "full_name": "X"})
         ext = {
             "visa_type": "KITAS",
             "visa_number": "V1",
@@ -1311,15 +1311,15 @@ class TestAutoOCRVisa:
             "issue_date": "2026-01-01",
             "sponsor": "PT T",
             "confidence": 0.9,
+            "passport_number": "P1",
         }
         with (
             patch(
                 "backend.app.routers.crm_enhanced._download_drive_file",
                 new=AsyncMock(return_value=(b"x", "image/jpeg")),
             ),
-            patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
             patch(
-                "backend.app.routers.crm_enhanced.extract_json_from_llm_response", return_value=ext
+                "backend.app.routers.crm_enhanced.read_document", new=AsyncMock(return_value=ext)
             ),
             patch("backend.app.routers.crm_enhanced.to_jsonb", return_value="{}"),
         ):
@@ -1327,6 +1327,8 @@ class TestAutoOCRVisa:
 
         written = [call.args for call in mock_db_conn.execute.await_args_list]
         assert written, "the OCR sync must still run its UPDATE"
+        # No usable expiry, so no visa field of the card is touched, the type included.
+        assert not any("UPDATE clients" in str(args[0]) for args in written)
         assert not any("visa_expiry_date" in str(args[0]) for args in written)
         assert not any(
             isinstance(arg, date) and arg.year in (1, 9999) for args in written for arg in args[1:]
@@ -1458,6 +1460,112 @@ class TestAutoOCRNPWP:
         ):
             result = await _auto_ocr_npwp(mock_db_pool, 42, "f1")
         assert result["success"]
+
+
+class TestAutoOCRProRead:
+    """Visa pages are read on the Pro; the passport number gates the client write."""
+
+    R = "backend.app.routers.crm_enhanced"
+
+    async def _visa(self, pool, conn, ext, status="UPDATE 1"):
+        from backend.app.routers.crm_enhanced import _auto_ocr_visa
+
+        conn.execute = AsyncMock(return_value=status)
+        with (
+            patch(
+                f"{self.R}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))
+            ),
+            patch(f"{self.R}.read_document", new=AsyncMock(return_value=ext)),
+            patch(f"{self.R}.to_jsonb", return_value="{}"),
+        ):
+            result = await _auto_ocr_visa(pool, 42, "f1", doc_id=5)
+        return result, [call.args for call in conn.execute.await_args_list]
+
+    EXT = {
+        "visa_type": "ITAS",
+        "visa_number": "D12ZZ500ZZ260500001",
+        "expiry_date": "2027-06-08",
+        "issue_date": "2026-12-11",
+        "passport_number": "AB 123456",
+    }
+
+    @pytest.mark.asyncio
+    async def test_the_passport_read_is_bound_in_the_client_update(
+        self, mock_db_pool, mock_db_conn
+    ) -> None:
+        result, calls = await self._visa(mock_db_pool, mock_db_conn, dict(self.EXT))
+        assert result["success"] and result["client_updated"] is True
+        (sync,) = [c for c in calls if "UPDATE clients" in c[0]]
+        assert "regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3" in sync[0]
+        assert sync[1:] == (date(2027, 6, 8), "ITAS", "AB123456", 42, 5)
+        assert "current_visa_sponsor" not in sync[0]
+
+    @pytest.mark.asyncio
+    async def test_a_client_the_statement_does_not_match_is_reported(
+        self, mock_db_pool, mock_db_conn
+    ) -> None:
+        result, calls = await self._visa(mock_db_pool, mock_db_conn, dict(self.EXT), "UPDATE 0")
+        assert result["success"] and result["client_updated"] is False
+        assert any("UPDATE documents SET" in c[0] and "expiry_date" in c[0] for c in calls)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("read", [None, "", " - "])
+    async def test_no_passport_read_never_touches_the_client(
+        self, mock_db_pool, mock_db_conn, read
+    ) -> None:
+        ext = {**self.EXT, "passport_number": read}
+        result, calls = await self._visa(mock_db_pool, mock_db_conn, ext)
+        assert result["success"] and result["client_updated"] is False
+        assert any("UPDATE documents SET" in c[0] for c in calls)
+        assert not any("UPDATE clients" in c[0] for c in calls)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("error", "hint"),
+        [
+            ("unreadable", "sharper page"),
+            ("unavailable", "try again later"),
+            ("boom", "try again later"),
+        ],
+    )
+    async def test_failures_tell_staff_what_to_do_never_the_exception(
+        self, mock_db_pool, error, hint
+    ) -> None:
+        from backend.app.routers import crm_enhanced
+        from backend.services.passport_scan.pro_client import ProOcrUnavailable
+
+        exc = {
+            "unreadable": ProOcrUnreadable("QQ-secret"),
+            "unavailable": ProOcrUnavailable("QQ-secret"),
+            "boom": RuntimeError("QQ-secret"),
+        }[error]
+        handler = crm_enhanced._auto_ocr_visa
+        with (
+            patch(
+                f"{self.R}._download_drive_file", new=AsyncMock(return_value=(b"x", "image/jpeg"))
+            ),
+            patch(f"{self.R}.read_document", new=AsyncMock(side_effect=exc)),
+        ):
+            result = await handler(mock_db_pool, 42, "f1", doc_id=5)
+        assert result["success"] is False
+        assert hint in result["error"]
+        assert "QQ-secret" not in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_the_kind_sent_to_the_pro_is_the_handlers_own(self, mock_db_pool) -> None:
+        from backend.app.routers import crm_enhanced
+
+        for name in ("visa",):
+            reader = AsyncMock(side_effect=ProOcrUnreadable(name))
+            with (
+                patch(
+                    f"{self.R}._download_drive_file",
+                    new=AsyncMock(return_value=(b"bytes", "application/pdf")),
+                ),
+                patch(f"{self.R}.read_document", new=reader),
+            ):
+                await getattr(crm_enhanced, f"_auto_ocr_{name}")(mock_db_pool, 42, "f1")
+            reader.assert_awaited_once_with(name, b"bytes", "application/pdf")
 
 
 class TestAutoOCRCompanyProfile:

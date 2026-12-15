@@ -1010,3 +1010,276 @@ async def test_read_birthplace_never_logs_the_value(monkeypatch, caplog):
         assert await pro_ocr.read_birthplace(IMG, "image/jpeg") == "ZENITH SYNTHETIC PLACE"
     assert "passport_ocr birthplace found=True" in caplog.text
     assert "ZENITH" not in caplog.text
+
+
+# --- /v1/document-ocr: visa, NPWP and NIB read by Apple Vision labels only ---
+
+DOC_BODY = {**BODY, "kind": "visa"}
+AUTH = {"Authorization": "Bearer secret"}
+
+
+def test_document_ocr_requires_the_token(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_document", read)
+    assert client.post("/v1/document-ocr", json=DOC_BODY).status_code == 401
+    r = client.post("/v1/document-ocr", json=DOC_BODY, headers={"Authorization": "Bearer no"})
+    assert r.status_code == 401
+    monkeypatch.delenv("PASSPORT_OCR_TOKEN")
+    assert client.post("/v1/document-ocr", json=DOC_BODY, headers=AUTH).status_code == 503
+    read.assert_not_called()
+
+
+def test_document_ocr_oversize_413_before_the_body(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    monkeypatch.setattr(pro_ocr, "_MAX_BODY_BYTES", 10_000)
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_document", read)
+    r = client.post(
+        "/v1/document-ocr", content=b"x", headers={**AUTH, "Content-Length": "15000001"}
+    )
+    assert r.status_code == 413
+    r = client.post("/v1/document-ocr", content=_chunks(50_000), headers=AUTH)
+    assert r.status_code == 413 and r.json() == {"ok": False, "error": "too_large"}
+    read.assert_not_called()
+
+
+def test_document_ocr_unknown_kind_is_422_validation(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    read = AsyncMock()
+    monkeypatch.setattr(pro_ocr, "read_document", read)
+    r = client.post("/v1/document-ocr", json={**BODY, "kind": "passport"}, headers=AUTH)
+    assert r.status_code == 422
+    read.assert_not_called()
+
+
+def test_document_ocr_invalid_base64_400(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    r = client.post("/v1/document-ocr", json={**DOC_BODY, "image_base64": "@@@"}, headers=AUTH)
+    assert r.status_code == 400
+
+
+def test_document_ocr_200_422_503(client, monkeypatch):
+    monkeypatch.setenv("PASSPORT_OCR_TOKEN", "secret")
+    read = AsyncMock(return_value={"visa_number": "D12ZZ500ZZ260500001"})
+    monkeypatch.setattr(pro_ocr, "read_document", read)
+    r = client.post("/v1/document-ocr", json=DOC_BODY, headers=AUTH)
+    assert r.status_code == 200
+    assert r.json() == {
+        "ok": True,
+        "engine": "apple_vision_labels",
+        "fields": {"visa_number": "D12ZZ500ZZ260500001"},
+    }
+    assert read.await_args.args[2] == "visa"
+    read.return_value = None
+    r = client.post("/v1/document-ocr", json=DOC_BODY, headers=AUTH)
+    assert r.status_code == 422 and r.json() == {"ok": False, "error": "unreadable"}
+    read.side_effect = pro_ocr.DocumentOcrUnavailable("x")
+    r = client.post("/v1/document-ocr", json=DOC_BODY, headers=AUTH)
+    assert r.status_code == 503 and r.json() == {"ok": False, "error": "ocr_unavailable"}
+
+
+def _vision(monkeypatch, *, available=True, text="", error=None):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: available)
+    recognize = AsyncMock(side_effect=error, return_value={"observations": []})
+    monkeypatch.setattr(av, "recognize", recognize)
+    monkeypatch.setattr(av, "group_rows", lambda obs: text)
+    client_cls = MagicMock(side_effect=AssertionError("no Qwen, no httpx"))
+    monkeypatch.setattr(pro_ocr.httpx, "AsyncClient", client_cls)
+    return recognize
+
+
+VISA_TEXT = (
+    "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027\n"
+    "Guarantor : PT CONTOH SAMPEL\n"
+)
+
+
+async def test_read_document_uses_apple_vision_labels_only(monkeypatch):
+    _vision(monkeypatch, text=VISA_TEXT)
+    fields = await pro_ocr.read_document(PHOTO, "image/png", "visa")
+    assert fields["visa_number"] == "D12ZZ500ZZ260500001"
+    assert fields["expiry_date"] == "2027-06-08"
+    assert "PT CONTOH SAMPEL" not in fields.values()
+
+
+async def test_read_document_text_the_parser_refuses_is_unreadable(monkeypatch):
+    _vision(monkeypatch, text="nothing of a permit here")
+    assert await pro_ocr.read_document(IMG, "image/png", "visa") is None
+
+
+async def test_read_document_corrupt_image_is_unreadable(monkeypatch):
+    recognize = _vision(monkeypatch, text=VISA_TEXT)
+    assert await pro_ocr.read_document(b"not an image", "image/png", "visa") is None
+    recognize.assert_not_called()
+
+
+async def test_read_document_vision_absent_is_unavailable(monkeypatch):
+    _vision(monkeypatch, available=False, text=VISA_TEXT)
+    with pytest.raises(pro_ocr.DocumentOcrUnavailable):
+        await pro_ocr.read_document(IMG, "image/png", "visa")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pro_ocr.apple_vision_ocr.AppleVisionUnavailable("warming"),
+        pro_ocr.apple_vision_ocr.AppleVisionError("timeout"),
+        RuntimeError("boom"),
+    ],
+)
+async def test_read_document_vision_failure_is_unavailable(monkeypatch, error):
+    _vision(monkeypatch, error=error)
+    with pytest.raises(pro_ocr.DocumentOcrUnavailable):
+        await pro_ocr.read_document(IMG, "image/png", "visa")
+
+
+async def test_read_document_never_logs_a_value(monkeypatch, caplog):
+    _vision(monkeypatch, text=VISA_TEXT)
+    with caplog.at_level("DEBUG"):
+        await pro_ocr.read_document(IMG, "image/png", "visa")
+    assert "document_ocr kind=visa" in caplog.text
+    assert "CONTOH" not in caplog.text and "D12ZZ500ZZ260500001" not in caplog.text
+
+
+_PERMIT = [
+    (60, 100, "PERMIT NUMBER : D12ZZ500ZZ260500001"),
+    (330, 100, "STAY PERMIT EXPIRY : 08/06/2027"),
+    (60, 140, "Passport Number : X1234567"),
+]
+
+
+def _photo(width=1200, height=900):
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+PHOTO = _photo()
+
+
+def _permit_pdf(*, text_layer=True, dpi=200):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for x, y, t in _PERMIT:
+        page.insert_text((x, y), t, fontsize=9)
+    if text_layer:
+        return doc.tobytes()
+    picture = page.get_pixmap(dpi=dpi).tobytes("png")
+    scan = pymupdf.open()
+    scan.new_page().insert_image(page.rect, stream=picture)
+    return scan.tobytes()
+
+
+def _seen(*expiries):
+    """What Vision answers, reading after reading."""
+    return [
+        {
+            "observations": [
+                {"text": t.replace("08/06/2027", e), "x": x, "y": y, "w": 200, "h": 10}
+                for x, y, t in _PERMIT
+            ]
+        }
+        for e in expiries
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text_layer", "expiries", "expected"),
+    [
+        (True, ["08/06/2027"], "2027-06-08"),
+        (True, ["03/06/2027"], None),  # the printed characters say otherwise
+        (False, ["08/06/2027", "08/06/2027"], "2027-06-08"),
+        (False, ["03/06/2027", "08/06/2027"], None),
+        (False, ["08/06/2027", "03/06/2027"], None),
+    ],
+)
+async def test_a_permit_date_needs_two_readings_that_agree(
+    monkeypatch, text_layer, expiries, expected
+):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock(side_effect=_seen(*expiries))
+    monkeypatch.setattr(av, "recognize", recognize)
+    pdf = _permit_pdf(text_layer=text_layer)
+    fields = await pro_ocr.read_document(pdf, "application/pdf", "visa")
+    assert (fields or {}).get("expiry_date") == expected
+    assert recognize.await_count == len(expiries)
+    pictures = [c.args[0] for c in recognize.await_args_list]
+    assert len(set(pictures)) == len(pictures)  # never the same picture twice
+
+
+async def test_a_photo_is_read_again_at_another_resolution(monkeypatch):
+    recognize = _vision(monkeypatch, text=VISA_TEXT)
+    fields = await pro_ocr.read_document(PHOTO, "image/png", "visa")
+    assert fields["expiry_date"] == "2027-06-08"
+    first, second = (c.args[0] for c in recognize.await_args_list)
+    assert first == PHOTO and second != PHOTO and second.startswith(b"\x89PNG")
+
+
+async def test_a_page_with_no_second_reading_is_unreadable(monkeypatch):
+    _vision(monkeypatch, text=VISA_TEXT)
+    heif = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 32
+    assert await pro_ocr.read_document(heif, "image/heic", "visa") is None
+
+
+async def test_the_lines_of_a_pdf_come_back_as_observations():
+    lines = json.loads(await pro_ocr._pdf_child(_permit_pdf(), "lines"))
+    assert {"text", "x", "y", "w", "h"} == set(lines[0])
+    assert "PERMIT NUMBER : D12ZZ500ZZ260500001" in pro_ocr.apple_vision_ocr.group_rows(lines)
+    assert json.loads(await pro_ocr._pdf_child(_permit_pdf(text_layer=False), "lines")) == []
+    plain, fine = [
+        await pro_ocr._pdf_first_page_png(_permit_pdf(), *mode) for mode in ((), ("fine",))
+    ]
+    assert len(fine) > len(plain)
+
+
+async def test_a_picture_too_small_to_be_read_twice_is_unreadable(monkeypatch):
+    recognize = _vision(monkeypatch, text=VISA_TEXT)
+    for small in (_photo(1199, 900), _photo(700, 1199)):
+        assert await pro_ocr.read_document(small, "image/png", "visa") is None
+    assert recognize.await_count == 2  # the second reading never ran
+
+
+async def test_a_coarse_scan_in_a_pdf_is_unreadable(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    monkeypatch.setattr(av, "recognize", AsyncMock(side_effect=_seen(*["08/06/2027"] * 3)))
+    scan, coarse = (_permit_pdf(text_layer=False, dpi=dpi) for dpi in (150, 90))
+    assert (await pro_ocr.read_document(scan, "application/pdf", "visa"))["expiry_date"]
+    assert await pro_ocr.read_document(coarse, "application/pdf", "visa") is None
+    # The passport reading keeps its render: it renders the same coarse scan.
+    assert (await pro_ocr._pdf_first_page_png(coarse)).startswith(b"\x89PNG")
+
+
+async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
+    """A real permit prints "Passport Number" over "Nomor Paspor", half a line apart, with the
+    value between the two: taken word by word they read "Nomor Passport Paspor Number"."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for x, y, t in (
+        (60, 100, "PERMIT NUMBER : D12ZZ500ZZ260500001"),
+        (330, 100, "STAY PERMIT EXPIRY : 08/06/2027"),
+        (60, 140, "Passport Number"),
+        (60, 144, "Nomor Paspor"),
+        (200, 142, ": X1234567"),
+    ):
+        page.insert_text((x, y), t, fontsize=9)
+    words = [
+        {"text": w[4], "x": w[0], "y": w[1], "w": w[2] - w[0], "h": w[3] - w[1]}
+        for w in page.get_text("words")
+    ]
+    by_word = pro_ocr.doc_fields.parse_visa(pro_ocr.apple_vision_ocr.group_rows(words))
+    assert by_word["passport_number"] is None  # what this test is about
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    monkeypatch.setattr(av, "recognize", AsyncMock(side_effect=_seen("08/06/2027")))
+    fields = await pro_ocr.read_document(doc.tobytes(), "application/pdf", "visa")
+    assert fields["passport_number"] == "X1234567"

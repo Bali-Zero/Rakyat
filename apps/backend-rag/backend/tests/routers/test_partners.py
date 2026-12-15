@@ -1166,15 +1166,12 @@ class TestCreateReferralCata3:
         )
 
     @pytest.mark.integration
-    def test_create_referral_team_own_partner_no_practice_client_passes(
+    def test_create_referral_team_own_partner_no_practice_client_forbidden(
         self, team_app, fake_team
     ) -> None:
-        """Team member can create referral when they own the partner and practice has no client."""
+        """Q12: a practice with no client is unassigned, so only an admin may attach a referral."""
         _, client, pool, conn = team_app
-        # Partner is owned by the team member
-        # CATA-5: assigned_to is str (team_members.id VARCHAR), not UUID
         partner_owned_by_team = _make_partner(assigned_to=fake_team["user_id"])
-        # practice_row has no client_id → skip client ownership check
         practice_row = {"id": _PROCESS_ID, "client_id": None}
         with patch("backend.app.routers.partners.PartnersService") as MockSvc:
             svc_instance = MockSvc.return_value
@@ -1186,8 +1183,9 @@ class TestCreateReferralCata3:
                 f"/api/partners/{_PARTNER_ID}/referrals",
                 json={"practice_id": 1},
             )
-        assert resp.status_code == 201
-        assert resp.json()["id"] == str(_REFERRAL_ID)
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "practices of unassigned clients are admin-only"
+        svc_instance.repo.insert_referral.assert_not_awaited()
 
     @pytest.mark.integration
     def test_create_referral_admin_bypasses_ownership_check(self, admin_app) -> None:
@@ -1260,7 +1258,7 @@ class TestCreateReferralJobTitleStaff:
         conn.fetchrow = AsyncMock(
             side_effect=[
                 {"id": 1, "client_id": 7},
-                {"assigned_to": staff["user_id"]},
+                {"assigned_to": f"  {staff['email'].upper()}  "},
             ]
         )
         with patch("backend.app.routers.partners.PartnersService") as MockSvc:
@@ -1270,6 +1268,121 @@ class TestCreateReferralJobTitleStaff:
             svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
             resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
         assert resp.status_code == 201
+
+
+class TestCreateReferralPositiveOwnership:
+    """Q12 (2026-12-15): non-admins attach referrals only to clients assigned to their e-mail."""
+
+    @pytest.mark.integration
+    def test_team_owner_client_assigned_to_their_email_passes(self, team_app, fake_team) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "  TEAM@BALIZERO.COM  "},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 201
+        assert resp.json()["id"] == str(_REFERRAL_ID)
+        svc_instance.repo.insert_referral.assert_awaited_once()
+
+    @pytest.mark.integration
+    def test_team_owner_client_assigned_to_another_email_forbidden(
+        self, team_app, fake_team
+    ) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "other.consultant@test.invalid"},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == (
+            "team members may only attach referrals to practices they own"
+        )
+        svc_instance.repo.insert_referral.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("assigned_to", [None, "   "])
+    def test_team_owner_unassigned_client_forbidden(self, team_app, fake_team, assigned_to) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": assigned_to},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "practices of unassigned clients are admin-only"
+        svc_instance.repo.insert_referral.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_admin_unassigned_client_passes(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        partner = _make_partner(assigned_to=_TEAM_ID)
+        conn.fetchrow = AsyncMock(return_value={"id": 1, "client_id": 7})
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 201
+        svc_instance.repo.insert_referral.assert_awaited_once()
+        conn.fetchrow.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("email", [None, "", "   "])
+    def test_caller_without_email_forbidden(self, mock_db_pool, email) -> None:
+        pool, conn = mock_db_pool
+        caller: dict[str, Any] = {
+            "user_id": str(_TEAM_ID),
+            "role": "team",
+            "permissions": [],
+        }
+        if email is not None:
+            caller["email"] = email
+        client = TestClient(_make_app(caller, pool), raise_server_exceptions=False)
+        own_partner = _make_partner(assigned_to=caller["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "other.consultant@test.invalid"},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == (
+            "team members may only attach referrals to practices they own"
+        )
+        svc_instance.repo.insert_referral.assert_not_awaited()
 
 
 # ── 8. commissions ────────────────────────────────────────────────────────────
