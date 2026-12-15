@@ -527,9 +527,6 @@ const spared: Record<string, string[]> = {
     "Processing takes 2-4 weeks with in-person verification required.",
     "L'elaborazione richiede 2-4 settimane con verifica di persona richiesta.\"",
   ],
-  "permits that follow the NIB": [
-    'Post-NIB permits (Sertifikat Standar, Izin) take additional 1-8 weeks depending on risk level."',
-  ],
   "the deemed approval period of a permit": [
     "Если соответствующее министерство или местное правительственное учреждение не рассмотрит вашу заявку в течение определенного срока (обычно 10-15 рабочих дней для среднего риска, 20-30 для высокого риска), одобрение предоставляется по умолчанию.",
   ],
