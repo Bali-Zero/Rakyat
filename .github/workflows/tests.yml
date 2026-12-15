@@ -1631,7 +1631,9 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           QDRANT_URL: ${{ secrets.QDRANT_URL }}
           QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # A run without secrets (a Dependabot PR, an editorial verdict) gets a word that opens nothing: with an
+          # empty key the search service is never built and the worker answers 503 for ever.
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY || 'no-key-in-this-run' }}
           # ANTHROPIC_API_KEY intentionally NOT set — project policy forbids
           # pay-as-you-go API keys (Max plan OAuth only, see
           # memory/feedback_claude_oauth_only.md). Backend Claude paths use

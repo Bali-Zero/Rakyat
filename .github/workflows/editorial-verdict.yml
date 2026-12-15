@@ -90,8 +90,13 @@ jobs:
         run: |
           set -euo pipefail
           # NUL separated: git quotes an unusual name otherwise and the scan would skip that file in silence.
-          git diff -z --no-renames --name-only --diff-filter=d "$GITHUB_SHA" HEAD \
-            | xargs -0 -r detect-secrets scan --baseline .secrets.baseline
+          # One call for all of them: every call rewrites the baseline with its own files only.
+          git diff -z --no-renames --name-only --diff-filter=d "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/changed"
+          FILES=()
+          while IFS= read -r -d '' file; do FILES+=("$file"); done < "$RUNNER_TEMP/changed"
+          if [ "${#FILES[@]}" -gt 0 ]; then
+            detect-secrets scan --baseline .secrets.baseline "${FILES[@]}"
+          fi
           python3 scripts/detect_secrets_check_unaudited.py
 
   result:

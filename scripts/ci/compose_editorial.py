@@ -49,7 +49,8 @@ def allowed(path: str, listed: list[str]) -> bool:
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    # surrogateescape: a file name that is not UTF-8 is judged like any other, not a traceback
+    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="surrogateescape", check=False)
 
 
 def editorial_only(old: str, new: str, listed: list[str]) -> int | None:
@@ -87,9 +88,12 @@ def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
         if not editorial_only(base, head, listed):  # an empty diff proves nothing
             raise Refused(pr, "path")
         before = git("rev-parse", "HEAD").stdout.strip()
-        if git(*IDENT, "merge", "--no-ff", "-q", "-m", f"verdict: PR {pr}", head).returncode:
-            git("merge", "--abort")
+        # A squash, like the real merge on GitHub: a commit that two PRs share must not become an ancestor here.
+        if git("merge", "--squash", "-q", head).returncode:
+            git("reset", "--merge")
             raise Refused(pr, "conflict")
+        if git(*IDENT, "commit", "--allow-empty", "-q", "-m", f"verdict: PR {pr}").returncode:
+            raise RuntimeError("git commit failed")
         if editorial_only(before, "HEAD", listed) is None or git("ls-tree", "HEAD", "--", *listed).stdout.count("\n") != len(listed):
             raise Refused(pr, "path")
     print(f"EDITORIAL-COMPOSE ok merged={len(items)}")

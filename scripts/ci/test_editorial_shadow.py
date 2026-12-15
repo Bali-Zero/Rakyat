@@ -572,6 +572,8 @@ def test_the_required_names_are_unchanged_and_a_verdict_has_its_shards():
         assert conditions[name] == once
     assert conditions["Run tests (with coverage)"] == "matrix.coverage && steps.decide.outputs.run == 'true'"
     assert conditions["Run tests (no coverage gate)"] == "${{ !matrix.coverage && steps.decide.outputs.run == 'true' }}"
+    topology = step(jobs["e2e-tests"], "Start backend topology (API on :8000, RAG on :8081)")
+    assert topology["env"]["OPENAI_API_KEY"] == "${{ secrets.OPENAI_API_KEY || 'no-key-in-this-run' }}"
     assert step(front, "Decide whether to run")["run"].startswith('echo "run=true"')
     # The spec selection stays whole: only an extra argument that is empty outside a verdict.
     run = step(e2e, "Run E2E tests")
@@ -697,16 +699,17 @@ def test_the_secrets_scan_of_a_verdict_reads_files_with_unusual_names(tmp_path):
     git(tmp_path, "init", "-q")
     base = commit(tmp_path, {"a.txt": "x\n", ".secrets.baseline": "{}\n", "gone.txt": "x\n"})
     names = ["apps/mouth/public/static/news/caff\u00e8 \"uno\".txt", "apps/mouth/public/static/news/two words.txt"]
+    names += [f"apps/mouth/public/static/news/{i:04d}-{'long' * 45}.txt" for i in range(900)]  # more than 128 KiB of names
     commit(tmp_path, {**{n: "x\n" for n in names}, "gone.txt": None})
     (tmp_path / "bin").mkdir()
     fake = tmp_path / "bin/detect-secrets"
-    fake.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$SEEN"\n')
+    fake.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >> "$SEEN"\n')  # a second call would leave its words too
     fake.chmod(0o755)
     (tmp_path / "bin/python3").write_text("#!/bin/bash\nexit 0\n")
     (tmp_path / "bin/python3").chmod(0o755)
     run = step(verdict_workflow()["jobs"]["secrets-scan"], "Scan the files the PRs changed")["run"]
     seen = tmp_path / "seen"
-    env = {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "GITHUB_SHA": base, "SEEN": str(seen)}
+    env = {"PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "GITHUB_SHA": base, "SEEN": str(seen), "RUNNER_TEMP": str(tmp_path)}
     subprocess.run(["bash", "-c", run], cwd=tmp_path, env=env, check=True)
     assert sorted(seen.read_text().splitlines()) == sorted(["scan", "--baseline", ".secrets.baseline", *names])
     seen.unlink()
@@ -835,6 +838,38 @@ def test_compose_a_head_cannot_change_how_the_next_one_merges(prs):
     assert refusal(f"{first} {second}") == "EDITORIAL-COMPOSE refused pr=1 reason=path"
     plain = prs(3, {ARTICLE: "a\nONE\nc\n"})
     assert refusal(f"{plain} {second}") == "EDITORIAL-COMPOSE refused pr=2 reason=conflict"
+
+
+@pytest.mark.parametrize(
+    ("shared", "undone"),
+    [({OTHER.replace("other", "withdrawn"): "x\n"}, {OTHER.replace("other", "withdrawn"): None}), ({OTHER: "wrong\n"}, {OTHER: "x\n"})],
+)
+def test_compose_two_prs_that_share_a_commit_give_what_two_squashes_give(prs, shared, undone):
+    """PR 1 undoes a commit that PR 2 still carries: on main, squash after squash, the second brings it back."""
+    work = prs.work
+    git(work, "checkout", "-q", "-b", "shared", "main")
+    common = commit(work, shared)
+    items = []
+    for number, files in ((1, {**undone, COVER: "cover"}), (2, {ARTICLE: "a\nb\nc\nd\n"})):
+        git(work, "checkout", "-q", "-b", f"pr{number}", common)
+        items.append(f"{number}:{commit(work, files)[:12]}")
+        git(work, "push", "-q", "origin", f"HEAD:refs/pull/{number}/head")
+    git(work, "checkout", "-q", "main")
+    assert compose_editorial.compose(" ".join(items), LIST) == 0
+    ((path, value),) = shared.items()
+    assert (work / path).read_text() == value
+    assert git(work, "rev-list", "--count", "--merges", "HEAD") == "0"
+
+
+def test_compose_a_name_that_is_not_utf8_is_refused_like_any_other(prs):
+    blob = git(prs.work, "rev-parse", f"HEAD:{OTHER}")
+    git(prs.work, "checkout", "-q", "-b", "bytes", "main")
+    git(prs.work, "update-index", "--add", "--cacheinfo", f"100644,{blob}," + os.fsdecode(b"apps/elsewhere/caf\xe9.txt"))
+    git(prs.work, "-c", "user.name=f", "-c", "user.email=f@example.invalid", "commit", "-qm", "bytes")
+    sha = git(prs.work, "rev-parse", "HEAD")
+    git(prs.work, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+    git(prs.work, "checkout", "-q", "-f", "main")
+    assert refusal(f"7:{sha[:12]}") == "EDITORIAL-COMPOSE refused pr=7 reason=path"
 
 
 def test_compose_a_listed_path_that_disappears_is_refused(prs):
