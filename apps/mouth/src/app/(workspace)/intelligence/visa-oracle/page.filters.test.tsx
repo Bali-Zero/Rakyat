@@ -183,8 +183,8 @@ describe("Visa Oracle bulk actions", () => {
 
     expect(h.success).not.toHaveBeenCalled();
     expect(h.error).toHaveBeenCalledWith(
-      "Bulk send to vote failed",
-      expect.stringContaining("0 sent to team vote, 2 failed."),
+      "Bulk approval failed",
+      expect.stringContaining("0 approved and added, 2 failed."),
     );
     expect(screen.getByText("2 selected")).toBeInTheDocument();
   });
@@ -330,8 +330,8 @@ describe("Visa Oracle selection and bulk outcomes", () => {
 
     expect(h.success).not.toHaveBeenCalled();
     expect(h.error).toHaveBeenCalledWith(
-      "Bulk send to vote partly failed",
-      expect.stringContaining("1 sent to team vote, 1 failed."),
+      "Bulk approval partly failed",
+      expect.stringContaining("1 approved and added, 1 failed."),
     );
     expect(screen.getByText("1 selected")).toBeInTheDocument();
   });
@@ -346,8 +346,8 @@ describe("Visa Oracle selection and bulk outcomes", () => {
 
     expect(h.error).not.toHaveBeenCalled();
     expect(h.success).toHaveBeenCalledWith(
-      "Bulk send to vote completed",
-      "2 sent to team vote, 0 failed.",
+      "Bulk approval completed",
+      "2 approved and added, 0 failed.",
     );
   });
 

@@ -1,6 +1,7 @@
 /**
- * Approving only starts a team vote and adds nothing to the Knowledge Base, so
- * the page must not promise an ingest. Invented rows only.
+ * Owner decision 2026-12-15 (Q2): Approve ingests the item into the Knowledge Base
+ * with one admin approver and records who approved. The page says exactly that and
+ * no longer says a team vote runs on Telegram. Invented rows only.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -37,9 +38,6 @@ const ITEMS = ["Alpha notice", "Beta notice"].map(
     }) as StagingItem,
 );
 
-const UNAVAILABLE =
-  "The team vote ran on Telegram, which is retired, so nothing can be approved from this page for now.";
-
 async function open() {
   vi.mocked(intelligenceApi.getPendingItems).mockResolvedValue({
     items: ITEMS,
@@ -51,7 +49,7 @@ async function open() {
 
 const approveOne = () =>
   userEvent.click(
-    screen.getAllByRole("button", { name: "Approve for Vote" })[0]!,
+    screen.getAllByRole("button", { name: "Approve & Ingest" })[0]!,
   );
 
 async function approveBoth() {
@@ -76,13 +74,15 @@ beforeEach(() => {
   });
 });
 
+const NOT_ADDED = "Nothing was added; the item is still waiting for approval.";
+
 describe("Visa Oracle approve copy", () => {
-  it("never mentions an ingest on the page", async () => {
+  it("never mentions a vote or Telegram on the page", async () => {
     await open();
-    expect(document.body.textContent).not.toMatch(/ingest/i);
+    expect(document.body.textContent).not.toMatch(/vote|telegram/i);
   });
 
-  it("says a vote is starting while the request is pending", async () => {
+  it("says the item is being ingested while the request is pending", async () => {
     vi.mocked(intelligenceApi.approveItem).mockReturnValue(
       new Promise(() => {}),
     );
@@ -90,66 +90,115 @@ describe("Visa Oracle approve copy", () => {
     await approveOne();
     await confirm();
     await waitFor(() =>
-      expect(screen.getByText("Starting vote...")).toBeInTheDocument(),
+      expect(screen.getByText("Ingesting...")).toBeInTheDocument(),
     );
-    expect(document.body.textContent).not.toMatch(/ingest/i);
   });
 
-  it("asks to send one item to the team vote", async () => {
+  it("asks to add one item to the Knowledge Base and says the approver is recorded", async () => {
     await open();
     await approveOne();
     expect(confirmText()).toBe(
-      "Send to the team vote? Nothing is added to the Knowledge Base by this click.",
+      "Approve and add this item to the Knowledge Base? Your name is recorded as the approver.",
     );
   });
 
-  it("reports one item as sent to the vote, not as added", async () => {
+  it("calls approve for the item and reports who approved", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockResolvedValue({
+      success: true,
+      message: "ok",
+      id: "v-0",
+      already_approved: false,
+      approved_by: "admin.one@example.test",
+    });
+    await open();
+    await approveOne();
+    await confirm();
+    expect(intelligenceApi.approveItem).toHaveBeenCalledWith("visa", "v-0");
+    expect(h.success).toHaveBeenCalledWith(
+      "Approved and added",
+      "Added to the Knowledge Base. Approved by admin.one@example.test.",
+    );
+    expect(screen.queryByText("Alpha notice")).not.toBeInTheDocument();
+  });
+
+  it("says nothing was added again when the item was already approved", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockResolvedValue({
+      success: true,
+      message: "ok",
+      id: "v-0",
+      already_approved: true,
+      approved_by: "admin.one@example.test",
+    });
     await open();
     await approveOne();
     await confirm();
     expect(h.success).toHaveBeenCalledWith(
-      "Sent to team vote",
-      "Nothing is added to the Knowledge Base by this click.",
+      "Already approved",
+      "Nothing was added again. Approved by admin.one@example.test.",
     );
   });
 
-  it("says the vote could not start when one approve fails", async () => {
+  it("says nothing was added and the item still waits when one approve fails", async () => {
     vi.mocked(intelligenceApi.approveItem).mockRejectedValue(new Error("boom"));
     await open();
     await approveOne();
     await confirm();
+    expect(h.error).toHaveBeenCalledWith("Approval failed", NOT_ADDED);
+    expect(screen.getByText("Alpha notice")).toBeInTheDocument();
+  });
+
+  it("tells a non-admin that only an admin can approve", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      Object.assign(new Error("Forbidden"), { status: 403 }),
+    );
+    await open();
+    await approveOne();
+    await confirm();
     expect(h.error).toHaveBeenCalledWith(
-      "Vote could not start",
-      `Nothing was added. ${UNAVAILABLE}`,
+      "Admin only",
+      "Only an admin can approve an item. Nothing was added.",
     );
   });
 
-  it("asks to send the selection to the team vote", async () => {
+  it("asks to add the selection to the Knowledge Base", async () => {
     await open();
     await approveBoth();
     expect(confirmText()).toBe(
-      "Approve 2 item(s)? This sends them to the team vote; nothing is added to the Knowledge Base by this click.",
+      "Approve 2 item(s)? Each one is added to the Knowledge Base and your name is recorded as the approver.",
     );
   });
 
-  it("counts bulk successes as sent to the vote", async () => {
+  it("counts bulk successes as approved and added", async () => {
     await open();
     await approveBoth();
     await confirm();
     expect(h.success).toHaveBeenCalledWith(
-      "Bulk send to vote completed",
-      "2 sent to team vote, 0 failed.",
+      "Bulk approval completed",
+      "2 approved and added, 0 failed.",
     );
   });
 
-  it("says why nothing can be approved when the bulk send fails", async () => {
+  it("says the failed items were not added when the bulk approve fails", async () => {
     vi.mocked(intelligenceApi.approveItem).mockRejectedValue(new Error("boom"));
     await open();
     await approveBoth();
     await confirm();
     expect(h.error).toHaveBeenCalledWith(
-      "Bulk send to vote failed",
-      `0 sent to team vote, 2 failed. Nothing was added. ${UNAVAILABLE}`,
+      "Bulk approval failed",
+      "0 approved and added, 2 failed. The failed items were not added and are still waiting for approval.",
+    );
+  });
+
+  it("says only an admin can approve when the bulk approve is refused", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(
+      Object.assign(new Error("Forbidden"), { status: 403 }),
+    );
+    await open();
+    await approveBoth();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk approval failed",
+      "0 approved and added, 2 failed. Only an admin can approve an item.",
     );
   });
 });

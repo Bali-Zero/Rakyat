@@ -37,9 +37,12 @@ type SortType = "date-desc" | "date-asc" | "title-asc" | "title-desc";
 // archive). They are no longer in the queue: nothing can approve or reject them.
 const isInQueue = (item: StagingItem) => item.status !== "published";
 
-// Approving only starts a team vote, and that vote ran on Telegram (retired).
-const VOTE_UNAVAILABLE =
-  "The team vote ran on Telegram, which is retired, so nothing can be approved from this page for now.";
+// Approve ingests the item into the Knowledge Base with one admin approver and
+// records who approved (owner decision 2026-12-15). Only an admin can approve.
+const NOT_ADDED = "Nothing was added; the item is still waiting for approval.";
+const ADMIN_ONLY = "Only an admin can approve an item. Nothing was added.";
+const isForbidden = (error: unknown) =>
+  (error as { status?: number } | null)?.status === 403;
 
 // A source is offered as a link only when it is a web address.
 const webAddress = (value: string | null | undefined): string | null =>
@@ -202,7 +205,7 @@ export default function VisaOraclePage() {
     });
 
     sonnerToast(
-      "Send to the team vote? Nothing is added to the Knowledge Base by this click.",
+      "Approve and add this item to the Knowledge Base? Your name is recorded as the approver.",
       {
         action: {
           label: "Approve",
@@ -233,11 +236,18 @@ export default function VisaOraclePage() {
 
     setProcessing(id);
     try {
-      await intelligenceApi.approveItem("visa", id);
-      toast.success(
-        "Sent to team vote",
-        "Nothing is added to the Knowledge Base by this click.",
-      );
+      const result = await intelligenceApi.approveItem("visa", id);
+      const by = result.approved_by
+        ? ` Approved by ${result.approved_by}.`
+        : "";
+      if (result.already_approved) {
+        toast.success("Already approved", `Nothing was added again.${by}`);
+      } else {
+        toast.success(
+          "Approved and added",
+          `Added to the Knowledge Base.${by}`,
+        );
+      }
       setItems((prev) => prev.filter((i) => i.id !== id));
       dropSelection(new Set([id]));
       if (previewId === id) {
@@ -261,10 +271,8 @@ export default function VisaOraclePage() {
         },
         error as Error,
       );
-      toast.error(
-        "Vote could not start",
-        `Nothing was added. ${VOTE_UNAVAILABLE}`,
-      );
+      if (isForbidden(error)) toast.error("Admin only", ADMIN_ONLY);
+      else toast.error("Approval failed", NOT_ADDED);
     } finally {
       setProcessing(null);
     }
@@ -309,7 +317,7 @@ export default function VisaOraclePage() {
       return;
     }
     sonnerToast(
-      `Approve ${ids.length} item(s)? This sends them to the team vote; nothing is added to the Knowledge Base by this click.`,
+      `Approve ${ids.length} item(s)? Each one is added to the Knowledge Base and your name is recorded as the approver.`,
       {
         action: { label: "Approve", onClick: () => void doBulkApprove(ids) },
         cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
@@ -325,6 +333,7 @@ export default function VisaOraclePage() {
     });
 
     const results = { success: 0, failed: 0 };
+    let forbidden = false;
     const done = new Set<string>();
 
     for (const id of ids) {
@@ -336,6 +345,7 @@ export default function VisaOraclePage() {
         setItems((prev) => prev.filter((i) => i.id !== id));
       } catch (error) {
         results.failed++;
+        if (isForbidden(error)) forbidden = true;
         logger.error(
           "Bulk approval failed for item",
           {
@@ -351,15 +361,18 @@ export default function VisaOraclePage() {
     }
 
     dropSelection(done);
-    const summary = `${results.success} sent to team vote, ${results.failed} failed.`;
-    if (results.failed === 0)
-      toast.success("Bulk send to vote completed", summary);
+    const summary = `${results.success} approved and added, ${results.failed} failed.`;
+    if (results.failed === 0) toast.success("Bulk approval completed", summary);
     else
       toast.error(
         results.success === 0
-          ? "Bulk send to vote failed"
-          : "Bulk send to vote partly failed",
-        `${summary} Nothing was added. ${VOTE_UNAVAILABLE}`,
+          ? "Bulk approval failed"
+          : "Bulk approval partly failed",
+        `${summary} ${
+          forbidden
+            ? "Only an admin can approve an item."
+            : "The failed items were not added and are still waiting for approval."
+        }`,
       );
 
     logger.info("Bulk approval completed", {
@@ -1015,12 +1028,12 @@ export default function VisaOraclePage() {
               >
                 {processing === item.id ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Starting
-                    vote...
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />{" "}
+                    Ingesting...
                   </>
                 ) : (
                   <>
-                    <Check className="w-3.5 h-3.5" /> Approve for Vote
+                    <Check className="w-3.5 h-3.5" /> Approve &amp; Ingest
                   </>
                 )}
               </button>

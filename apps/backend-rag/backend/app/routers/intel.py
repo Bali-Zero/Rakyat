@@ -7,6 +7,7 @@ Refactored router using service layer architecture.
 import base64
 import hmac
 import importlib.util
+import json
 import logging
 import os
 import re
@@ -29,7 +30,6 @@ from backend.app.metrics import (
     intel_items_rejected,
     intel_user_actions_total,
 )
-from backend.app.utils.internal_api_auth import verify_internal_api_key
 from backend.core.embeddings import create_embeddings_generator
 from backend.services.content_guards import GUARD_IDS
 from backend.services.intel import (
@@ -1064,20 +1064,136 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
     return results
 
 
+def _approved_archive_record(intel_type: str, item_id: str) -> dict[str, Any] | None:
+    """Return the archived record of an item that an earlier approve already finished."""
+    try:
+        assert_valid_item_id(item_id)
+    except ValueError:
+        return None
+    path = staging_service.get_staging_dir(intel_type) / "archived" / "approved" / f"{item_id}.json"
+    try:
+        with open(path) as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _already_approved_response(item_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "success": True,
+        "message": "Item was already approved and ingested; nothing was ingested again.",
+        "id": item_id,
+        "already_approved": True,
+        "approved_by": record.get("approved_by"),
+        "approved_at": record.get("approved_at"),
+    }
+
+
+async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    """Admin approve of a visa item: ingest into the knowledge base, then record the approver.
+
+    One admin approver is enough. The item moves pending -> approving (under the
+    per-item lock) -> approved. A failed ingest puts it back to pending with nothing
+    recorded as approved. An item that is already approved is never ingested again.
+    """
+    from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+    approver = (user.get("email") or "").lower()
+    approver_id = str(user.get("user_id") or user.get("id") or approver)
+
+    data = staging_service.load_staging_item("visa", item_id)
+    if not data:
+        record = _approved_archive_record("visa", item_id)
+        if record is not None:
+            return _already_approved_response(item_id, record)
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    if data.get("status") == "approved":
+        # Ingest finished earlier but the archive move did not: finish the move only.
+        staging_service.archive_item("visa", item_id, "approved")
+        return _already_approved_response(item_id, data)
+
+    moved, current = staging_service.compare_and_set_status(
+        "visa",
+        item_id,
+        expected={"pending"},
+        new_status="approving",
+        updates={"approval_started_at": datetime.now(timezone.utc).isoformat()},
+    )
+    if not moved:
+        if current is None:
+            record = _approved_archive_record("visa", item_id)
+            if record is not None:
+                return _already_approved_response(item_id, record)
+            raise HTTPException(status_code=404, detail="Item not found")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Item cannot be approved from state {current.get('status')}",
+        )
+
+    ingested = False
+    try:
+        ingested = await ingest_intel_to_qdrant(item_id, "visa")
+    except Exception:
+        logger.error("Visa approve ingest raised", exc_info=True, extra={"item_id": item_id})
+    if not ingested:
+        staging_service.compare_and_set_status(
+            "visa",
+            item_id,
+            expected={"approving"},
+            new_status="pending",
+            updates={"approval_failed_at": datetime.now(timezone.utc).isoformat()},
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Ingest into the knowledge base failed. The item is still unapproved.",
+        )
+
+    ingested_at = datetime.now(timezone.utc).isoformat()
+    staging_service.compare_and_set_status(
+        "visa",
+        item_id,
+        expected={"approving"},
+        new_status="approved",
+        updates={
+            "approved_by": approver,
+            "approved_by_id": approver_id,
+            "approved_at": ingested_at,
+            "ingested_at": ingested_at,
+            "ingested_collection": INTEL_COLLECTIONS.get("visa"),
+        },
+    )
+    staging_service.archive_item("visa", item_id, "approved")
+    intel_items_approved.labels(intel_type="visa").inc()
+    intel_user_actions_total.labels(intel_type="visa", action="approve").inc()
+    staging_service.update_staging_queue_metrics()
+    logger.info("Visa item approved and ingested", extra={"item_id": item_id})
+    return {
+        "success": True,
+        "message": "Item approved and ingested into the knowledge base.",
+        "id": item_id,
+        "already_approved": False,
+        "approved_by": approver,
+        "approved_at": ingested_at,
+    }
+
+
 @router.post("/api/intel/staging/approve/{type}/{item_id}")
 async def approve_staging_item(
     type: str,
     item_id: str,
     request: ApprovalRequest | None = None,
-    _api_key_verified=Depends(verify_internal_api_key),
+    user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """
-    Initiate approval process by sending Telegram notification to team.
+    Approve a staging item (admin only).
 
-    Now supports ENRICHED content with AI-generated images!
+    visa: one admin approver ingests the item into the knowledge base directly and the
+    approver is recorded on the item (approved_by, approved_by_id, approved_at,
+    ingested_at). A second approve of an ingested item ingests nothing again.
 
-    This endpoint triggers the voting process. The actual ingestion happens
-    when the team reaches majority (2/3) via Telegram callback.
+    other types: unchanged, starts the team notification flow.
 
     Request body (optional):
     {
@@ -1085,8 +1201,9 @@ async def approve_staging_item(
         "image_path": "/path/to/image.jpg"  # From Gemini image generation
     }
     """
+    _require_intel_admin(user)
     logger.info(
-        "Approval request received - initiating Telegram voting",
+        "Approval request received",
         extra={
             "type": type,
             "item_id": item_id,
@@ -1095,6 +1212,9 @@ async def approve_staging_item(
             "has_image": bool(request and request.image_path),
         },
     )
+
+    if type == "visa":
+        return await _approve_visa_item(item_id, user)
 
     data = staging_service.load_staging_item(type, item_id)
     if not data:

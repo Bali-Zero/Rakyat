@@ -35,8 +35,10 @@ export async function POST(
   }
 
   const rawBody = await request.text().catch(() => "");
+  // The backend records WHO approved from the staff session, so it gets the session
+  // token and no X-API-Key: with an API key the backend would see a service caller.
   const headers: Record<string, string> = {
-    "X-API-Key": auth.internalApiKey,
+    Authorization: `Bearer ${auth.sessionToken}`,
   };
   if (rawBody) {
     headers["Content-Type"] =
