@@ -32,7 +32,10 @@ from backend.services.notifications.email_audit import (
     raise_if_not_delivered,
     record_email_result,
 )
-from backend.services.notifications.practice_contact import team_contact
+from backend.services.notifications.practice_contact import (
+    company_contact,
+    team_contact,
+)
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -47,6 +50,25 @@ logger = get_logger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # Shared helpers (deduplicated from all three services)
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def hidden_from_client(practice_data: dict | None) -> bool:
+    """True only for client_visible = false; NULL or an absent key counts as visible."""
+    return bool(practice_data) and practice_data.get("client_visible") is False
+
+
+def team_address(practice_data: dict) -> str | None:
+    """Who gets the team's mail.
+
+    For a practice hidden from the client only company mailboxes, and accounting when the
+    practice names none: an outside address, the client's above all, is never written to.
+    """
+    if hidden_from_client(practice_data):
+        # imported here: the invoicing package imports this one while it loads
+        from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
+
+        return company_contact(practice_data) or ACCOUNTING_EMAIL
+    return team_contact(practice_data)
 
 
 async def _fetch_practice_data(db_pool: asyncpg.Pool, practice_id: int) -> dict | None:
@@ -339,7 +361,10 @@ class ProcessAutomationService:
                     practice_id,
                     triggered_by,
                     "process_started",
-                    "Process started - no start emails (the payment emails already covered it)",
+                    "Process started - no start emails (client not notified: practice hidden "
+                    "from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - no start emails (the payment emails already covered it)",
                 )
                 return {
                     "success": True,
@@ -348,7 +373,7 @@ class ProcessAutomationService:
                     "skipped": "payment_emails_cover_start",
                 }
 
-            team_leader_email = team_contact(practice_data)
+            team_leader_email = team_address(practice_data)
             if not team_leader_email:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
@@ -357,7 +382,12 @@ class ProcessAutomationService:
                 "team_leader_notified": False,
             }
 
-            if client_data.get("email"):
+            if hidden_from_client(practice_data):
+                logger.info(
+                    "Process start client email skipped for practice %s: hidden from the client",
+                    practice_id,
+                )
+            elif client_data.get("email"):
                 try:
                     await self._send_client_process_start_email(
                         client_email=client_data["email"],
@@ -420,7 +450,13 @@ class ProcessAutomationService:
                 practice_id,
                 triggered_by,
                 "process_started",
-                "Process started - notifications sent to client and team leader",
+                (
+                    "Process started - "
+                    + ("notification sent" if results["team_leader_notified"] else "nothing sent")
+                    + " to team leader (client not notified: practice hidden from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - notifications sent to client and team leader"
+                ),
             )
 
             logger.info("Process start automation completed for practice %s", practice_id)

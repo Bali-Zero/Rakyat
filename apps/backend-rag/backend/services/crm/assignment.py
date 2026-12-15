@@ -451,7 +451,7 @@ async def check_duplicates(
 # Routing constants live in the light module (services/crm_assignment_routing)
 # so non-CRM consumers do not execute this package's __init__ (LangGraph +
 # app config). Re-exported here for every existing importer.
-from backend.services.crm_assignment_routing import (  # noqa: E402,F401
+from backend.services.crm_assignment_routing import (  # noqa: E402
     ASSIGNABLE_ROLES,
     PRACTICE_DEPARTMENT_MAP,
 )
