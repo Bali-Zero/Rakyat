@@ -1637,8 +1637,16 @@ class TestParserToHandler:
         return read
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("row", "passport", "holder"),
+        [
+            ("Guarantor / Name : JANE TESTER", "Z9999999", "JOHN SAMPLE"),
+            ("Guarantor Name : JANE TESTER", None, "JOHN SAMPLE"),
+            ("Name : JANE TESTER", None, None),  # the word "Guarantor" was not read
+        ],
+    )
     async def test_a_guarantor_name_never_unlocks_the_client_visa_write(
-        self, mock_db_pool, mock_db_conn
+        self, mock_db_pool, mock_db_conn, row, passport, holder
     ) -> None:
         from backend.app.routers.crm_enhanced import _auto_ocr_visa
         from backend.services.passport_scan.doc_fields import parse_visa
@@ -1646,12 +1654,12 @@ class TestParserToHandler:
         text = (
             "LIMITED STAY PERMIT\nJOHN SAMPLE\n"
             "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027\n"
-            "Guarantor / Name : JANE TESTER\nPassport Number : P7654321\n"
-            "Kab. Badung, 11 December 2026\n"
+            f"Passport Number : P7654321\n{row}\n"
+            "DISCLAIMER:\nKab. Badung, 11 December 2026\n"
         )
         mock_db_conn.execute = AsyncMock()
         mock_db_conn.fetchrow = AsyncMock(
-            return_value={"passport_number": "Z9999999", "full_name": "Jane Tester"}
+            return_value={"passport_number": passport, "full_name": "Jane Tester"}
         )
         with (
             patch(
@@ -1663,7 +1671,7 @@ class TestParserToHandler:
             result = await _auto_ocr_visa(mock_db_pool, 42, "f1", doc_id=5)
         statements = [c.args[0] for c in mock_db_conn.execute.await_args_list]
         assert result["success"]
-        assert result["extracted"]["full_name"] == "JOHN SAMPLE"
+        assert result["extracted"]["full_name"] == holder
         assert any("UPDATE documents SET" in s for s in statements)
         assert not any("UPDATE clients" in s for s in statements)
 

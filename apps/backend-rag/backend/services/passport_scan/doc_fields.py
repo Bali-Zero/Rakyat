@@ -302,28 +302,27 @@ def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str |
 
 
 def _holder(rows: list[str], scans: list[list[Group]]) -> str | None:
-    """The holder's name: under a name caption, else alone on the row above the permit number.
-    Only what is printed before the first guarantor caption counts: any later name may be theirs."""
-    names: list[str] = []
+    """The holder's name: under a name caption, or alone on the row above the permit number; two
+    different candidates give none. Only what is printed before the first guarantor caption
+    counts: any later name may be theirs."""
+    names: list[str | None] = []
     number_row = None
     for i, groups in enumerate(scans):
         for fields, v in groups:
             if "guarantor" in fields:
                 break
             if fields == {"name"} and v:
-                names.append(v)
+                names.append(_person(v))
             if number_row is None and "permit_number" in fields:
                 number_row = i
         else:
             continue
         break
-    if names:
-        return _one([_person(v) for v in names])
-    if not number_row or scans[number_row - 1] or _continues(scans, number_row - 1):
-        return None
-    above = rows[number_row - 1]
-    ok = re.fullmatch(r"[A-Z][A-Z '.,-]{2,80}", above) and not _NOT_A_NAME.search(above)
-    return above if ok else None
+    if number_row and not scans[number_row - 1] and not _continues(scans, number_row - 1):
+        above = rows[number_row - 1]
+        if re.fullmatch(r"[A-Z][A-Z '.,-]{2,80}", above) and not _NOT_A_NAME.search(above):
+            names.append(above)
+    return _one(names)
 
 
 def parse_visa(text: str) -> dict[str, Any] | None:
@@ -351,7 +350,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
     kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
     index = _one(
         [
-            v.upper() if re.fullmatch(r"[A-Za-z0-9]{1,16}( [A-Za-z0-9]{1,8})?", v) else None
+            v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None
             for v in _values(scans, "index")
         ]
     )
