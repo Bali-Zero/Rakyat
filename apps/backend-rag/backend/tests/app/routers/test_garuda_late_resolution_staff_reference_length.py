@@ -1,10 +1,14 @@
 """`staff_reference` of the late-resolution route is held to the contract's
 1..200 characters (`LateOrderResolutionRequest`) before the repository, and so
-the refund call, is reached. Length only: no charset rule (staff write free
-text there), and a whitespace-only value is as long as `minLength` counts it.
+the refund call, is reached. No charset rule (staff write free text there), and
+a whitespace-only value is as long as `minLength` counts it. What the database
+cannot store (a NUL, a lone surrogate) is refused at the same point: found at
+the UPDATE, it would fail the request after the refund was made.
 """
 
 from __future__ import annotations
+
+import json
 
 import pytest
 from fastapi import FastAPI
@@ -45,8 +49,12 @@ async def _post(staff_reference: object) -> tuple[int, _RecordingRepository]:
             headers={
                 "Authorization": "Bearer synthetic",
                 "Idempotency-Key": "staff-late-resolution-key-0001",
+                "Content-Type": "application/json",
             },
-            json={"resolution": "refunded_in_full", "staff_reference": staff_reference},
+            # Escaped by hand: the client's own encoder cannot send a lone surrogate.
+            content=json.dumps(
+                {"resolution": "refunded_in_full", "staff_reference": staff_reference}
+            ),
         )
     return resp.status_code, repo
 
@@ -62,6 +70,17 @@ async def test_out_of_range_reference_is_422_and_repository_not_called(value: st
     assert repo.calls == []
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["TKT-1\x00", "\x00", "TKT-1 \ud800", "\udc00 TKT-1"],
+    ids=["nul-at-the-end", "nul-alone", "lone-high-surrogate", "lone-low-surrogate"],
+)
+async def test_unstorable_reference_is_422_and_repository_not_called(value: str) -> None:
+    status, repo = await _post(value)
+    assert status == 422
+    assert repo.calls == []
+
+
 @pytest.mark.parametrize("value", [None, 7, ["ref"]], ids=["null", "int", "list"])
 async def test_non_string_reference_is_422_and_repository_not_called(value: object) -> None:
     status, repo = await _post(value)
@@ -71,8 +90,16 @@ async def test_non_string_reference_is_422_and_repository_not_called(value: obje
 
 @pytest.mark.parametrize(
     "value",
-    ["x", "x" * 200, "é" * 200, "日" * 200, "   "],
-    ids=["one", "two-hundred", "two-hundred-2byte", "two-hundred-3byte", "whitespace-only"],
+    ["x", "x" * 200, "é" * 200, "日" * 200, "😀" * 200, "   ", "TKT-1\nsecond line\t+62"],
+    ids=[
+        "one",
+        "two-hundred",
+        "two-hundred-2byte",
+        "two-hundred-3byte",
+        "two-hundred-4byte",
+        "whitespace-only",
+        "line-break-and-tab",
+    ],
 )
 async def test_in_range_reference_reaches_the_repository(value: str) -> None:
     status, repo = await _post(value)

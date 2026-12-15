@@ -220,7 +220,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
           "Restaurant/bar alcohol permit",
           "Golongan A (≤5%), B (5-20%), C (>20%)",
           "Bea Cukai registration",
-          "45-60 days processing",
+          "Bea Cukai decision within 3 working days after the business-process presentation; total confirmed in the quote",
           "Renewal guidance",
         ],
         popular: false,

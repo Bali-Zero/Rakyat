@@ -289,7 +289,7 @@ const phase = new RegExp(
 const phaseAfter =
   /^\s*\**\s*(?:for|per|untuk|pour|на|для)\s+(?:(?:the|second|secondo|deuxième|del|du|di|le|la|l['’]|approval|approbation|approvazione|одобрения|второго|persetujuan|kedua)\s*)*RPTKA/iu;
 const noCompanyNeeded =
-  /\((?:no company establishment needed|tidak perlu mendirikan perusahaan|non è necessaria la costituzione di una società|aucune création de société nécessaire|учреждение компании не требуется)\)/iu;
+  /[(;]\s?(?:no company establishment needed|tidak perlu mendirikan perusahaan|non è necessaria la costituzione di una società|aucune création de société nécessaire|учреждение компании не требуется)\)/iu;
 const nonConstitutionDuration =
   /(?:passport|paspor|passaporto|passeport|паспорт).*(?:months?|bulan|mesi|mois|месяц)|(?:lease|sewa|locazione|bail|аренд).*(?:months?|bulan|mesi|mois|месяц)|BPJS|LKPM|(?:paid-up capital|modal disetor|capitale(?:\s+versato)?|capital(?:\s+versé)?|оплаченный капитал).*(?:stays|dikunci|dibatasi|resta|vincolato|bloqué|заблокирован)|(?:closing|penutupan|chiusura|fermeture|закрытие).*(?:PT\s+PMA)/iu;
 const vagueMonths =
@@ -383,7 +383,7 @@ const wrongLine = (
       if (phase.test(ownerOf(clause, d.start).replace(/^[^\p{L}]+/u, "")))
         return false;
       if (phaseAfter.test(clause.slice(d.end))) return false;
-      return !noCompanyNeeded.test(clause);
+      return !noCompanyNeeded.test(line);
     });
   });
 };
@@ -454,7 +454,21 @@ const spared: Record<string, string[]> = {
   ],
   "amending the deed of a company that already exists": [
     "**Обновление учредительного акта компании** (2-3 недели) - назначение вас директором через нотариуса",
-    "**Сроки**: 2-4 недели (после завершения изменения учредительного акта)",
+  ],
+  "the official Kemnaker ceiling for the RPTKA, not the company": [
+    "**Timeline:** official Kemnaker ceiling of 2 working days per step for the second RPTKA approval",
+    "**Timeline:** 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS) for company setup, official Kemnaker ceiling of 2 working days per step for the RPTKA",
+    "**Tempistica:** termine massimo ufficiale Kemnaker di 2 giorni lavorativi per fase per l'approvazione del secondo RPTKA",
+    "**Tempistica:** 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS) per la costituzione della società, termine massimo ufficiale Kemnaker di 2 giorni lavorativi per fase per RPTKA",
+    "**Délai :** délai maximal officiel de Kemnaker de 2 jours ouvrables par étape pour l'approbation du deuxième RPTKA",
+    "**Délai :** 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS) pour la création de l'entreprise, délai maximal officiel de Kemnaker de 2 jours ouvrables par étape pour le RPTKA",
+    "**Срок:** официальный предельный срок Kemnaker 2 рабочих дня на этап для одобрения второго RPTKA",
+    "**Срок:** 4–8 недель (оценка Bali Zero, без банковского счёта и KITAS) на создание компании, официальный предельный срок Kemnaker 2 рабочих дня на этап для RPTKA",
+    "| 2    | Submit RPTKA to Ministry of Manpower                              | Official Kemnaker ceiling: 2 working days per step |",
+    "| 2       | Mengajukan RPTKA ke Kementerian Ketenagakerjaan                  | Batas waktu resmi Kemnaker: 2 hari kerja per tahap |",
+    "| 2         | Presentare l'RPTKA al Ministero della Manodopera                  | Termine massimo ufficiale Kemnaker: 2 giorni lavorativi per fase |",
+    "| 2    | Soumettre le RPTKA au Ministry of Manpower                        | Délai maximal officiel de Kemnaker : 2 jours ouvrables par étape |",
+    "| 2   | Подать RPTKA в Ministry of Manpower                              | Официальный предельный срок Kemnaker: 2 рабочих дня на этап |",
   ],
   "the stay a visa on arrival grants": [
     "Berbeda dengan visa-on-arrival turis, yang memberikan masa tinggal maksimum 60 hari, KITAS memberikan masa tinggal yang dapat diperpanjang selama enam bulan hingga lima tahun tergantung kategorinya, serta menjadi dasar untuk mengakses perbankan Indonesia, sewa properti, dan aktivitas bisnis.",
