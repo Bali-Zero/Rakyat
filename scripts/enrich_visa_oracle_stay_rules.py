@@ -135,9 +135,13 @@ _KITAP_NO_WAIT = "no 3-year wait: the request can be made as soon as the KITAS i
 # when the permit they join is itself a family reunification one. The law names a relative
 # with KITAS or KITAP; the official page (line 148 and the family cases) names only KITAP, and it
 # never names brothers or sisters: for E31J the right comes from the law alone (number 9).
-_KITAP_BAR = "; not possible if the relative joined holds a family reunification permit (Permenkumham 11/2024 Pasal 120(6))"
-_KITAP_FAMILY_BAR = _KITAP_BAR + "; the law names a relative with KITAS or KITAP, the official page a relative with KITAP: confirm with the immigration office"
-_KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 120(1)(d) number 9), the official page does not: confirm with the immigration office"
+# Pasal 33(7) puts the same bar on the visa itself, for the same four cases.
+_KITAP_BAR = "; not possible if the relative joined holds a family reunification permit, and in that case the visa itself cannot be asked either (Permenkumham 11/2024 Pasal 120(6) and 33(7))"
+_KITAP_FAMILY_BAR = _KITAP_BAR + "; the law names a relative with KITAS or KITAP, the official KITAP page a relative with KITAP: confirm with the immigration office"
+_KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not: confirm with the immigration office"
+# Permenkumham 22/2023 Pasal 178 (official KITAP page, "Pemenuhan Komitmen"): a KITAS given on a commitment
+# cannot convert before the commitment is fulfilled. The repatriation pages ask one within 90 days.
+_KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
 
 # NB-2 validated 2026-04-16. All 86 visa codes.
 RULES: dict[str, StayRule] = {
@@ -541,7 +545,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="renewable",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
         notes="Ex-Indonesian citizen (self) with penjamin. Proof required: old Indonesian passport/KTP/birth cert.",
     ),
     "E32B": StayRule(
@@ -550,7 +554,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="renewable",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
         notes="2nd-degree descendants of ex-WNI (children, grandchildren).",
     ),
     "E32C": StayRule(
@@ -559,7 +563,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="renewable",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
         notes="Ex-WNI without penjamin — longer duration option (5 years).",
     ),
     "E32D": StayRule(
@@ -568,7 +572,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=None, max_extensions="renewable",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
         notes="Repatriation visa (ex-WNI), stay up to 1 year; extendable and convertible to another stay permit (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
@@ -642,7 +646,7 @@ RULES: dict[str, StayRule] = {
         kitap_eligible=False,
         kitap_note="remote worker is not in the list of activities that can convert to KITAP (Permenkumham 22/2023 Pasal 173, as amended by 11/2024); confirm with the immigration office",
         validated_by="Permenkumham 22/2023 + official E33G page and ITAS extension table, 2026-12-14",
-        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); confirm with the immigration office. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
+        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). The official page says this stay permit can be converted into another one. KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); confirm with the immigration office. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
     ),
     # E35 — Working Holiday
     "E35": StayRule(
