@@ -69,6 +69,18 @@ const PINNED_NATIONALITY_LABEL_KEYS: Partial<Record<string, VoaCopyKey>> = {
   SGP: "nationality.SGP",
 };
 
+// The API also returns an extension date for new arrivals. An unrelated
+// draft or a different tab cannot establish that this check is an extension.
+function isExtensionCheck(hash: string | null): boolean {
+  if (!hash) return false;
+  try {
+    const raw = window.sessionStorage.getItem(SUBMITTED_CHECK_PREFIX + hash);
+    return !!raw && JSON.parse(raw)?.case_type === "extension";
+  } catch {
+    return false;
+  }
+}
+
 /** Answers the wizard persisted client-side before submitting (per-hash sessionStorage, with localStorage fallback). */
 function readSubmittedAnswers(hash: string | null): EligibilitySubmission {
   const fallback: EligibilitySubmission = {
@@ -145,6 +157,9 @@ export default function VoaResultPage({
   const [data, setData] = useState<VoaResult | null>(null);
   const [err, setErr] = useState<VoaCopyKey | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [confirmedOfficeFor, setConfirmedOfficeFor] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     void params.then((p) => setHash(p.hash));
@@ -269,12 +284,8 @@ export default function VoaResultPage({
             paddingTop: "var(--space-4, 1.5rem)",
           }}
         >
-          <EmptyStampReveal />
+          <EmptyStampReveal ariaLabel={t("verdict.decline.stamp")} />
         </div>
-        <DeleteCheckControl
-          resultId={hash ?? ""}
-          onDeleted={() => setDeleted(true)}
-        />
         {edu ? (
           <section
             style={{
@@ -329,8 +340,7 @@ export default function VoaResultPage({
                   textAlign: "center",
                   padding: "0.9rem 1.4rem",
                   borderRadius: 8,
-                  background: "#25D366",
-                  color: "#0a0a0a",
+                  ...VOA_PRIMARY_ACTION_STYLE,
                   textDecoration: "none",
                   fontWeight: 600,
                 }}
@@ -340,6 +350,13 @@ export default function VoaResultPage({
             </div>
           </section>
         ) : null}
+        <Link className="voa-restart" href="/visa/voa">
+          {t("verdict.startAgain")}
+        </Link>
+        <DeleteCheckControl
+          resultId={hash ?? ""}
+          onDeleted={() => setDeleted(true)}
+        />
         <AppShareBar
           url={publicUrl}
           title={t("verdict.decline.share.title")}
@@ -349,30 +366,25 @@ export default function VoaResultPage({
     );
   }
 
-  // ACCEPT
+  // ACCEPT. This civil date applies only to extensions at this office.
+  const extension = isExtensionCheck(hash);
+  const date =
+    extension && confirmedOfficeFor === hash
+      ? data.published_filing_deadline
+      : undefined;
+  const deadlineHelp = buildWhatsAppLink("visa", t("verdict.wa.deadlineMsg"));
   return (
     <AppFrame
       funnel="visa"
       title={t("verdict.accept.title")}
       subtitle={
-        data.published_filing_deadline
-          ? // Deliberately NOT "your filing window": the clock below has a
-            // `passed` branch, reachable because this result page is a
-            // shareable URL over a stored check, and a header promising a live
-            // window above a hero saying the day is gone is a page arguing
-            // with itself. This sentence is true in every branch.
-            t("verdict.accept.subtitle")
-          : t("verdict.accept.subtitleNoDeadline")
+        extension && !date
+          ? t("verdict.accept.subtitleNoDeadline")
+          : t("verdict.accept.subtitle")
       }
       footer={t("verdict.accept.priceFooter")}
     >
       <ContentLangSync locale={locale} />
-      {data.published_filing_deadline ? (
-        <SafeClockHero
-          deadline={data.published_filing_deadline}
-          handoffHref={buildWhatsAppLink("visa", t("verdict.wa.deadlineMsg"))}
-        />
-      ) : null}
       <div className="voa-offer">
         <section className="voa-fare" ref={stampRef}>
           <h2>{t("quote.total")}</h2>
@@ -383,6 +395,25 @@ export default function VoaResultPage({
             })}
           />
           <p>{t("quote.about")}</p>
+          {extension && data.published_filing_deadline && (
+            <label className="voa-office">
+              <input
+                type="checkbox"
+                checked={confirmedOfficeFor === hash}
+                onChange={(event) =>
+                  setConfirmedOfficeFor(event.target.checked ? hash : null)
+                }
+              />
+              {t("verdict.office.confirm")}
+            </label>
+          )}
+          {date ? (
+            <SafeClockHero deadline={date} handoffHref={deadlineHelp} />
+          ) : extension ? (
+            <a href={deadlineHelp} target="_blank" rel="noopener noreferrer">
+              {t("verdict.office.help")}
+            </a>
+          ) : null}
         </section>
         <div className="voa-options">
           {paymentsLive && <MagicLinkRequestForm resultId={hash ?? ""} />}
@@ -414,7 +445,8 @@ export default function VoaResultPage({
       </div>
       <NextSteps
         handoffHref={buildWhatsAppLink("visa", t("verdict.wa.beforePayMsg"))}
-        hasDeadline={Boolean(data.published_filing_deadline)}
+        hasDeadline={Boolean(date)}
+        application={!extension}
       />
       <DeleteCheckControl
         resultId={hash ?? ""}
@@ -632,6 +664,7 @@ function DeleteCheckControl({
             background: "none",
             border: "none",
             padding: 0,
+            minHeight: 44,
             font: "inherit",
             fontSize: "0.85rem",
             color: "var(--bz-copper-text, var(--color-text-muted))",

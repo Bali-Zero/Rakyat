@@ -379,6 +379,38 @@
   }
 }
 
+.voa-office {
+  display: flex;
+  min-height: 44px;
+  gap: 0.7rem;
+  text-align: left;
+  align-items: center;
+  cursor: pointer;
+}
+
+.voa-offer .voa-office input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  accent-color: var(--bz-green);
+}
+
+.voa-fare .voa-clock {
+  text-align: left;
+  width: 100%;
+}
+.voa-restart,
+[data-garuda-voa="r19"] [aria-label="Share"] > * {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--tx-pure) !important;
+}
+.voa-restart {
+  width: fit-content;
+  text-decoration: underline;
+}
+
 /* The quote stays next to the way forward. On a phone it comes first. */
 .voa-offer {
   display: grid;

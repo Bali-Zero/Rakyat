@@ -117,6 +117,17 @@ const en = {
   "wizard.finish": "See result",
 
   // --- verdict leg (ACCEPT path, Safe Clock, what happens next) -------------
+  "verdict.office.confirm":
+    "I’m filing my extension at Ngurah Rai Immigration.",
+  "verdict.office.help":
+    "Filing elsewhere or unsure? Ask our visa team to confirm your deadline.",
+  "verdict.decline.stamp": "This check did not start a visa application.",
+  "next.application.file":
+    "We review the details and submit your application to Immigration.",
+  "next.application.timing":
+    "We cannot promise a processing time. Check your travel dates with our team before paying.",
+  "next.application.check":
+    "Make sure the details match your passport. Tell us about any corrections before we submit.",
   "verdict.title": "Visa on Arrival",
   "verdict.notFound":
     "We couldn't find this check. It may have expired, or the link is wrong.",
@@ -146,7 +157,7 @@ const en = {
     "Hi Bali Zero, I have a question about my Visa on Arrival before I pay.",
 
   "verdict.decline.subtitle":
-    "This isn't a wall — here's what we found and what to do next.",
+    "We can help you choose a different way to apply.",
   "verdict.decline.oracle": "Try Visa Match →",
   "verdict.decline.wa": "Continue on WhatsApp →",
   "verdict.decline.wa.message":
@@ -478,6 +489,17 @@ const id: Record<VoaCopyKey, string> = {
   "wizard.finish": "Lihat hasil",
 
   // --- verdict leg ----------------------------------------------------------
+  "verdict.office.confirm":
+    "Saya mengajukan perpanjangan di Kantor Imigrasi Ngurah Rai.",
+  "verdict.office.help":
+    "Mengajukan di tempat lain atau belum yakin? Tanyakan batas waktu Anda kepada tim visa kami.",
+  "verdict.decline.stamp": "Pengecekan ini belum memulai permohonan visa.",
+  "next.application.file":
+    "Kami memeriksa data Anda dan mengajukan permohonan ke Imigrasi.",
+  "next.application.timing":
+    "Kami tidak dapat menjanjikan waktu pemrosesan. Konfirmasikan tanggal perjalanan Anda dengan tim kami sebelum membayar.",
+  "next.application.check":
+    "Pastikan data sesuai dengan paspor Anda. Beri tahu kami jika ada koreksi sebelum permohonan diajukan.",
   "verdict.title": "Visa on Arrival",
   "verdict.notFound":
     "Kami tidak dapat menemukan pengecekan ini. Mungkin sudah kedaluwarsa, atau tautannya keliru.",
@@ -510,7 +532,7 @@ const id: Record<VoaCopyKey, string> = {
     "Halo Bali Zero, saya ada pertanyaan tentang Visa on Arrival saya sebelum membayar.",
 
   "verdict.decline.subtitle":
-    "Ini bukan jalan buntu — berikut yang kami temukan dan apa langkah berikutnya.",
+    "Kami dapat membantu Anda memilih cara lain untuk mengajukan permohonan.",
   "verdict.decline.oracle": "Coba Visa Match →",
   "verdict.decline.wa": "Lanjut di WhatsApp →",
   "verdict.decline.wa.message":

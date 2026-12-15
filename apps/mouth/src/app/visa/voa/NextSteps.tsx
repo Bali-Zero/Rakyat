@@ -43,16 +43,28 @@ import { voaCopy, type VoaCopyKey } from "./voa-copy";
  * quietest way a funnel starts lying, so the two date-bearing sentences have a
  * second form and the caller passes which one is true.
  */
-function stepKeys(hasDeadline: boolean): { n: string; key: VoaCopyKey }[] {
+function stepKeys(
+  hasDeadline: boolean,
+  application: boolean,
+): { n: string; key: VoaCopyKey }[] {
   return [
     { n: "1", key: "next.step1" },
     { n: "2", key: "next.step2" },
-    { n: "3", key: hasDeadline ? "next.step3" : "next.step3.noDeadline" },
+    {
+      n: "3",
+      key: application
+        ? "next.application.file"
+        : hasDeadline
+          ? "next.step3"
+          : "next.step3.noDeadline",
+    },
     { n: "4", key: "next.step4" },
   ];
 }
 
-function limitKeys(hasDeadline: boolean): VoaCopyKey[] {
+function limitKeys(hasDeadline: boolean, application: boolean): VoaCopyKey[] {
+  if (application)
+    return ["next.limit1", "next.application.timing", "next.application.check"];
   return [
     "next.limit1",
     hasDeadline ? "next.limit2" : "next.limit2.noDeadline",
@@ -63,9 +75,11 @@ function limitKeys(hasDeadline: boolean): VoaCopyKey[] {
 export function NextSteps({
   handoffHref,
   hasDeadline,
+  application = false,
 }: {
   handoffHref: string;
   hasDeadline: boolean;
+  application?: boolean;
 }) {
   const t = voaCopy(useVoaLocale());
 
@@ -78,7 +92,7 @@ export function NextSteps({
         {t("next.heading")}
       </h2>
       <ol aria-labelledby="voa-next-heading" className="voa-next__steps">
-        {stepKeys(hasDeadline).map((s) => (
+        {stepKeys(hasDeadline, application).map((s) => (
           <li className="voa-next__step" key={s.n}>
             <span className="voa-next__n" aria-hidden="true">
               {s.n}
@@ -98,7 +112,7 @@ export function NextSteps({
         aria-labelledby="voa-next-limits-heading"
         className="voa-next__limits"
       >
-        {limitKeys(hasDeadline).map((key) => (
+        {limitKeys(hasDeadline, application).map((key) => (
           <li className="voa-next__limit" key={key}>
             {t(key)}
           </li>
