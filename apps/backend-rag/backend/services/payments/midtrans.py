@@ -254,7 +254,11 @@ class MidtransPaymentProvider:
         if (
             not isinstance(token, str)
             or not re.fullmatch(r"[A-Za-z0-9_-]+", token)
-            or redirect_url != f"{self._snap_base_url}/snap/v2/vtweb/{token}"
+            or redirect_url not in (
+                f"{self._snap_base_url}/snap/v2/vtweb/{token}",
+                f"{self._snap_base_url}/snap/v3/redirection/{token}",
+                f"{self._snap_base_url}/snap/v4/redirection/{token}",
+            )
         ):
             raise WebhookUnparseable("Midtrans Snap response has an invalid redirect_url")
         return CheckoutSession(

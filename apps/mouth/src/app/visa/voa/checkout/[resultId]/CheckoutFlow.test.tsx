@@ -245,6 +245,8 @@ describe("CheckoutFlow", () => {
   it.each([
     "https://checkout.xendit.co/web/abc",
     "https://app.midtrans.com/snap/v2/vtweb/example-id",
+    "https://app.midtrans.com/snap/v3/redirection/example-id",
+    "https://app.midtrans.com/snap/v4/redirection/example-id",
   ])(
     "hands a fresh awaiting_payment order to %s without declaring success",
     async (target) => {
@@ -279,6 +281,8 @@ describe("CheckoutFlow", () => {
   it.each([
     "https://app.sandbox.midtrans.com/snap/v2/vtweb/example-id",
     "https://app.midtrans.com/account",
+    "https://app.sandbox.midtrans.com/snap/v4/redirection/example-id",
+    "https://app.midtrans.com/snap/v3/redirection/example-id/extra",
     "https://evil.example/s",
     "https://checkout.xendit.co.evil.example/web/abc",
     "https://checkout.xendit.co:8443/web/abc",
@@ -482,6 +486,16 @@ describe("CheckoutFlow — paymentsLive=false (payment activating panel)", () =>
   beforeEach(() => {
     fetchMock.mockReset();
     window.sessionStorage.clear();
+  });
+
+  it("announces the assisted checkout in the language of the journey", async () => {
+    window.sessionStorage.setItem("bz.garuda_voa.preview-locale", "id");
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { verdict: "ACCEPT", price_idr: 850000 }),
+    );
+    render(<CheckoutFlow resultId="result-12345678" paymentsLive={false} />);
+    await screen.findByText("Rincian biaya Visa on Arrival Anda");
+    expect(document.documentElement.lang).toBe("id");
   });
 
   it("renders no order form and never calls createOrder", () => {

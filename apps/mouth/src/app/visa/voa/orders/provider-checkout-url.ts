@@ -32,7 +32,7 @@ export function isNewCheckoutUrl(url: unknown): url is string {
   return (
     isProviderCheckoutUrl(url) ||
     (typeof url === "string" &&
-      /^https:\/\/app\.midtrans\.com\/snap\/v2\/vtweb\/[A-Za-z0-9_-]+$/.test(
+      /^https:\/\/app\.midtrans\.com\/snap\/(?:v2\/vtweb|v[34]\/redirection)\/[A-Za-z0-9_-]+$/.test(
         url,
       ))
   );

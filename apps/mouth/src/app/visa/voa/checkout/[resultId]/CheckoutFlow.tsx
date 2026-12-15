@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppFrame, AppWhatsAppCTA, useFunnelApp } from "@balizero/core";
 import { formatIDR } from "@balizero/core/utils";
+import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import {
   clearCheckoutHandoff,
@@ -294,7 +295,8 @@ function OnlineCheckout({ resultId }: { resultId: string }) {
 
 function AssistedCheckout({ resultId }: { resultId: string }) {
   const tracker = useFunnelApp("visa_voa");
-  const t = voaCopy(useVoaLocale());
+  const locale = useVoaLocale();
+  const t = voaCopy(locale);
   const [quote, setQuote] = useState<number | "loading" | "unavailable">(
     "loading",
   );
@@ -340,6 +342,7 @@ function AssistedCheckout({ resultId }: { resultId: string }) {
   const total = typeof quote === "number" ? formatIDR(quote) : null;
   return (
     <main className="voa-review" data-funnel="visa">
+      <ContentLangSync locale={locale} />
       <h1>{t("quote.title")}</h1>
       <div className="voa-offer">
         <section className="voa-fare" role="status" aria-live="polite">
