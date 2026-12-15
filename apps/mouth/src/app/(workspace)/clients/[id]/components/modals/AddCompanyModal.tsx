@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
 import {
+  companyIdentifierInUse,
   duplicateCompanyIds,
   duplicateCompanyNameWarning,
 } from "@/lib/api/crm/duplicate-company-name";
@@ -111,6 +112,13 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     Array<{ id: number; name?: string }>
   >([]);
   const [linkingId, setLinkingId] = useState<number | null>(null);
+  // The company that already holds the NIB/NPWP the form sent, and that value.
+  const [inUse, setInUse] = useState<{
+    id: number;
+    name?: string;
+    field: "nib" | "npwp_company";
+    value: string;
+  } | null>(null);
 
   const updateField = useCallback(
     <K extends keyof CompanyFormData>(field: K, value: CompanyFormData[K]) => {
@@ -369,6 +377,23 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
       onSuccess();
       return true;
     } catch (err) {
+      const identifier = companyIdentifierInUse(err);
+      if (identifier) {
+        const { companyId, field, message } = identifier;
+        setInUse({ id: companyId, field, value: formData[field] });
+        setDuplicates([]);
+        setSaveError({ message });
+        toast.warning("Already registered", { description: message });
+        // Best effort: the button falls back to the id alone.
+        void api.crm.getCompany(companyId).then(
+          (c) =>
+            setInUse((prev) =>
+              prev?.id === companyId ? { ...prev, name: c.company_name } : prev,
+            ),
+          () => undefined,
+        );
+        return false;
+      }
       const nameWarning = duplicateCompanyNameWarning(err);
       if (nameWarning) {
         const ids = duplicateCompanyIds(err).slice(0, 5);
@@ -450,6 +475,7 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     setSaveError(null);
     setWarnedName(null);
     setDuplicates([]);
+    setInUse(null);
   }, []);
 
   return {
@@ -463,6 +489,8 @@ function useCompanyForm(clientId: number, onSuccess: () => void) {
     isExtractingNib,
     // The choice holds only while the name is the one the warning was for.
     duplicates: warnedName === formData.company_name ? duplicates : [],
+    // The choice holds only while the field still has the refused value.
+    inUse: inUse && formData[inUse.field] === inUse.value ? inUse : null,
     linkingId,
     linkExisting,
     updateField,
@@ -499,6 +527,7 @@ export function AddCompanyModal({
     isExtractingNpwp,
     isExtractingNib,
     duplicates,
+    inUse,
     linkingId,
     linkExisting,
     updateField,
@@ -569,6 +598,38 @@ export function AddCompanyModal({
                 </p>
               )}
             </div>
+          </div>
+        )}
+
+        {inUse && (
+          <div className="mb-4 space-y-2 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-surface)] px-3 py-3 text-sm">
+            <p className="text-[var(--bz-text-1)]">
+              This {inUse.field === "nib" ? "NIB" : "NPWP"} belongs to company #
+              {inUse.id}
+              {inUse.name ? ` ${inUse.name}` : ""}. Link this client to it with
+              the role and ownership set under Client Association.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isBusy}
+              onClick={() => void linkExisting(inUse.id)}
+              className="border-[var(--state-success)] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)] hover:opacity-90"
+            >
+              {linkingId === inUse.id ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Link2 className="w-4 h-4 mr-2" />
+              )}
+              Link that company instead
+            </Button>
+            {pendingDocuments > 0 && (
+              <p className="text-xs text-[var(--bz-text-2)]">
+                Linking does not upload the {pendingDocuments} selected
+                document(s): upload them again from the Company tab.
+              </p>
+            )}
           </div>
         )}
 
