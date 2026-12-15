@@ -89,13 +89,71 @@ _ROW_ID = re.compile(rb"[0-9a-f]{1,8}:")
 _TEXT_ROW = re.compile(rb"T([0-9a-f]{1,10}),")
 
 
-def _flight_chunks(raw_html: str) -> list[str | None]:
-    """The string payloads of every ``self.__next_f.push([1,"..."])`` script, decoded as JSON.
+_FLIGHT_NAME = "__next_f"
+#: ``self.__next_f.push(`` and the bootstrap ``(self.__next_f=self.__next_f||[]).push(``.
+_PUSH_HEAD = re.compile(
+    r"\s*(?:\(\s*self\.__next_f\s*=\s*self\.__next_f\s*\|\|\s*\[\]\s*\)|self\.__next_f)"
+    r"\s*\.\s*push\s*\("
+)
+_AFTER_PUSH = re.compile(r"\s*\)[\s;]*")
 
-    A push that cannot be read (invalid JSON, a ``[1, <not a string>]`` shape, or a script cut
-    before its closer) is a HOLE: ``None`` in the list. The rows around a hole are read apart
-    (see ``_flight_markup_rows``) and ``flight_unreadable`` counts the holes. Pushes of other
-    types (``[0]``, ``[2, ...]``) are readable and carry no page text: not holes.
+
+def _script_pushes(body: str) -> list[str | None]:
+    """What one inline script that mentions ``__next_f`` contributes: chunks and holes.
+
+    Every push in the script is read in turn (a script may hold several). A push is
+    ``[1, "<text>"]`` (a chunk), ``[0]`` or ``[2, ...]`` (the bootstrap and a form-state
+    push: no page text, not holes), or an empty list. Anything else is a HOLE (``None``):
+    ``[3, "<base64>"]`` (bytes of the stream that this reader does not decode), an unknown
+    type, a ``[1, <not a string>]``, invalid JSON, and any text that mentions ``__next_f``
+    but is not a push (``window.__next_f``, a comment before the push, a mention inside a
+    string): the page cannot be proven whole, so it is refused, never read shorter.
+    """
+    out: list[str | None] = []
+    i = 0
+    while True:
+        head = _PUSH_HEAD.match(body, i)
+        if head is None:
+            break
+        try:
+            value, end = _JSON.raw_decode(body, head.end())
+        except (ValueError, RecursionError):
+            out.append(None)
+            return out
+        close = _AFTER_PUSH.match(body, end)
+        if close is None:
+            out.append(None)
+            return out
+        i = close.end()
+        if not isinstance(value, list):
+            out.append(None)
+        elif not value:
+            continue
+        elif type(value[0]) is int and value[0] in (0, 2):
+            continue
+        elif (
+            value[0] == 1
+            and type(value[0]) is int
+            and len(value) == 2
+            and isinstance(value[1], str)
+        ):
+            out.append(value[1])
+        else:
+            out.append(None)
+    if _FLIGHT_NAME in body[i:]:
+        out.append(None)
+    return out
+
+
+def _flight_chunks(raw_html: str) -> list[str | None]:
+    """The string payloads of every flight push of the page, decoded as JSON, and its holes.
+
+    A piece of flight data this reader cannot place is a HOLE: ``None`` in the list (see
+    ``_script_pushes``; a script cut before its closer is one too). The rows around a hole
+    are read apart (see ``_flight_markup_rows``) and ``flight_unreadable`` counts the holes.
+    An external script (``src=``) or any script that does not mention ``__next_f`` is not
+    looked at: the four saved pages and Next.js's own output carry the name only in the
+    bootstrap and in the pushes.
     """
     chunks: list[str | None] = []
     next_gt = _NextGt(raw_html)
@@ -107,30 +165,19 @@ def _flight_chunks(raw_html: str) -> list[str | None]:
         tag_end = next_gt(opener.end())
         closer = _SCRIPT_CLOSE.search(raw_html, tag_end + 1) if tag_end >= 0 else None
         if closer is None:
-            if tag_end >= 0 and raw_html.startswith(_FLIGHT_PUSH, tag_end + 1):
+            if tag_end >= 0 and raw_html.find(_FLIGHT_NAME, tag_end + 1) >= 0:
                 chunks.append(None)  # a push cut off before its closer
             break
-        body = raw_html[tag_end + 1 : closer.start()].lstrip()
+        body = raw_html[tag_end + 1 : closer.start()]
         pos = closer.end()
-        if not body.startswith(_FLIGHT_PUSH):
-            continue
-        try:
-            value, _end = _JSON.raw_decode(body, len(_FLIGHT_PUSH))
-        except (ValueError, RecursionError):
-            chunks.append(None)
-            continue
-        if not isinstance(value, list) or not value or value[0] != 1:
-            continue
-        if len(value) == 2 and isinstance(value[1], str):
-            chunks.append(value[1])
-        else:
-            chunks.append(None)
+        if _FLIGHT_NAME in body:
+            chunks.extend(_script_pushes(body))
     return chunks
 
 
 def flight_unreadable(raw_html: str) -> int:
-    """How many flight pushes of the page could not be read (0 for a server-rendered page)."""
-    if _FLIGHT_PUSH not in raw_html:
+    """How many pieces of flight data of the page could not be read (0 for a plain page)."""
+    if _FLIGHT_NAME not in raw_html:
         return 0
     try:
         return _flight_chunks(raw_html).count(None)
