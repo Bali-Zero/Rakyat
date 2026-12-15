@@ -211,6 +211,21 @@ def test_no_retired_wording_is_written_in_a_new_value():
                     assert "Variant" not in item, code
 
 
+def test_e31d_still_asks_for_the_marriage_of_the_parents():
+    """The sheet of E31D asks for it and no other served field of the row says it."""
+    assert "Proof of the marriage of the parents is required" in _items(
+        _data(FORWARD["E31D"])["restrictions"]
+    )
+
+
+def test_e33_keeps_both_ways_with_their_conditions():
+    """A deposit OR a property, each "or equivalent", the property in Indonesia."""
+    way = _items(_data(FORWARD["E33"])["allowed_activities"])[0]
+    deposit, house = way.split(", atau ")
+    assert "US$130.000 atau setara" in deposit and "bank milik negara" in deposit
+    assert "di Indonesia" in house and "US$1.000.000 atau setara" in house
+
+
 #: Processing time is the owner's: no wording of it in any new or restored value.
 PROCESSING = re.compile(
     r"processing|pemrosesan|proses penerbitan|turnaround|express|hari kerja|working days?|business days?",

@@ -61,7 +61,7 @@ BEGIN
     UPDATE visa_types SET
         name = 'E31D - Dependent KITAS (Child of a Foreigner Married to an Indonesian Citizen)',
         allowed_activities = ARRAY['Doing work-related activities or attending education, as long as it has been reported to Immigration', 'Entering and leaving Indonesia while the Re-entry Permit is valid', 'Tourism and visiting friends or family']::text[],
-        restrictions = ARRAY['Must not stay in Indonesia beyond the period of the stay permit', 'Must not do work that does not match the stay permit', 'Must not sell goods or services, unless the work requires it']::text[],
+        restrictions = ARRAY['Must not stay in Indonesia beyond the period of the stay permit', 'Must not do work that does not match the stay permit', 'Must not sell goods or services, unless the work requires it', 'Proof of the marriage of the parents is required']::text[],
         last_updated = now()
     WHERE code = 'E31D'
       AND name IS NOT DISTINCT FROM 'E31D - Spouse KITAS (KITAS Holder Spouse)'
@@ -83,7 +83,7 @@ BEGIN
     total := total + n;
     -- E33
     UPDATE visa_types SET
-        allowed_activities = ARRAY['Second Home tanpa penjamin, dengan Jaminan Keimigrasian: komitmen menyimpan dana paling sedikit US$130.000 pada rekening atas nama sendiri di bank milik negara, atau membeli rumah susun atau apartemen senilai paling sedikit US$1.000.000', 'Tinggal 5-10 tahun']::text[],
+        allowed_activities = ARRAY['Second Home tanpa penjamin, dengan Jaminan Keimigrasian: komitmen menyimpan dana paling sedikit US$130.000 atau setara pada rekening atas nama sendiri di bank milik negara, atau membeli properti berupa rumah susun atau apartemen di Indonesia senilai paling sedikit US$1.000.000 atau setara', 'Tinggal 5-10 tahun']::text[],
         last_updated = now()
     WHERE code = 'E33'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Second Home USD 130k deposit/properti', 'Tinggal 5-10 tahun']::text[];
@@ -291,7 +291,7 @@ BEGIN
     WHERE code = 'E31D'
       AND name IS NOT DISTINCT FROM 'E31D - Dependent KITAS (Child of a Foreigner Married to an Indonesian Citizen)'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Doing work-related activities or attending education, as long as it has been reported to Immigration', 'Entering and leaving Indonesia while the Re-entry Permit is valid', 'Tourism and visiting friends or family']::text[]
-      AND restrictions IS NOT DISTINCT FROM ARRAY['Must not stay in Indonesia beyond the period of the stay permit', 'Must not do work that does not match the stay permit', 'Must not sell goods or services, unless the work requires it']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Must not stay in Indonesia beyond the period of the stay permit', 'Must not do work that does not match the stay permit', 'Must not sell goods or services, unless the work requires it', 'Proof of the marriage of the parents is required']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     total := total + n;
     -- E31H
@@ -311,7 +311,7 @@ BEGIN
         allowed_activities = ARRAY['Second Home USD 130k deposit/properti', 'Tinggal 5-10 tahun']::text[],
         last_updated = now()
     WHERE code = 'E33'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Second Home tanpa penjamin, dengan Jaminan Keimigrasian: komitmen menyimpan dana paling sedikit US$130.000 pada rekening atas nama sendiri di bank milik negara, atau membeli rumah susun atau apartemen senilai paling sedikit US$1.000.000', 'Tinggal 5-10 tahun']::text[];
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Second Home tanpa penjamin, dengan Jaminan Keimigrasian: komitmen menyimpan dana paling sedikit US$130.000 atau setara pada rekening atas nama sendiri di bank milik negara, atau membeli properti berupa rumah susun atau apartemen di Indonesia senilai paling sedikit US$1.000.000 atau setara', 'Tinggal 5-10 tahun']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     total := total + n;
     -- E33A
