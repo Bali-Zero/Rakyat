@@ -67,7 +67,9 @@ export function Measurement({
         </b>
         {item.state === "unconfigured"
           ? "An agreed target is needed first."
-          : "No automatic result for this measure. Add evidence if you can document the individual effect."}
+          : item.actions.includes("submit")
+            ? "No automatic result for this measure. Add evidence only for a documented individual contribution."
+            : "No automatic result for this measure. Check the source and the individual contribution before review."}
       </p>
     );
   }

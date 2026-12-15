@@ -8,7 +8,7 @@ export interface BonusRow {
   amount_idr: number;
 }
 
-export type BonusSource = "delivery" | "editorial" | "manual";
+export type BonusSource = "delivery" | "editorial" | "manual" | "impact";
 export type BonusMonthState =
   "paid" | "pending_review" | "waiting_payment" | "none";
 
@@ -33,10 +33,16 @@ export interface BonusMonth {
 
 // Same rule as the server (EXCLUDED_BONUS_STATUSES): never summed.
 const EXCLUDED = new Set(["rejected", "reversed", "cancelled"]);
-const SOURCE_ORDER: BonusSource[] = ["delivery", "editorial", "manual"];
+const SOURCE_ORDER: BonusSource[] = [
+  "delivery",
+  "editorial",
+  "manual",
+  "impact",
+];
 const WITA_OFFSET_MS = 8 * 60 * 60 * 1000; // Asia/Makassar, UTC+8, no daylight saving
 
 export function bonusSource(code: string | null | undefined): BonusSource {
+  if (code === "my_impact") return "impact";
   if (code === "manual") return "manual";
   return (code ?? "").startsWith("editorial_") ? "editorial" : "delivery";
 }

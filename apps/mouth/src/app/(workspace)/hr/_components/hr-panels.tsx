@@ -474,6 +474,7 @@ const SOURCE_LABEL: Record<BonusSource, string> = {
   delivery: "Deliveries",
   editorial: "Editorial",
   manual: "Manual",
+  impact: "My impact",
 };
 const MONTH_STATE_LABEL: Record<BonusMonthState, string> = {
   paid: "Paid",
@@ -498,8 +499,10 @@ function BonusRows({
             <Row
               key={b.id}
               left={
-                editorialCodeLabel(b.practice_type_code) ??
-                (b.practice_type_code || "Practice")
+                b.practice_type_code === "my_impact"
+                  ? "My impact"
+                  : (editorialCodeLabel(b.practice_type_code) ??
+                    (b.practice_type_code || "Practice"))
               }
               sub={
                 day.startsWith(thisMonth)
@@ -614,7 +617,7 @@ export function PayDetail({
             className={`rounded-2xl border border-dashed ${HAIR} px-4 py-6 text-center text-[14px] ${SOFT}`}
           >
             {you
-              ? "No bonuses yet this year — they appear here as soon as a practice is awarded."
+              ? "No bonuses yet this year. New bonuses appear here when recorded."
               : "No bonuses yet this year."}
           </p>
         ) : (

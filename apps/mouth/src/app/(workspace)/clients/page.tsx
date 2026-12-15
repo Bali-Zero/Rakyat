@@ -777,6 +777,17 @@ function ClientsListContent() {
       tone: stats?.revenue ? "success" : "muted",
       copy: "settled",
     },
+    ...(stats?.revenue && stats.revenue.collectedOnCancelled > 0
+      ? [
+          {
+            key: "collected-cancelled",
+            label: "Collected on cancelled",
+            value: formatIDRCompact(stats.revenue.collectedOnCancelled),
+            tone: "muted" as const,
+            copy: "not in revenue",
+          },
+        ]
+      : []),
   ];
 
   return (

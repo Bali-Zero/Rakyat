@@ -162,6 +162,115 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  it("shows a read-only summary with no evidence or sign-off actions", async () => {
+    const info = { ...fixture(draft), observer: true, can_sign: true };
+    await show(info);
+    expect(screen.getByText("Read-only summary")).toBeInTheDocument();
+    expect(screen.getByLabelText("Month")).toBeEnabled();
+    expect(
+      screen.queryByText(/Add evidence|Sign off month|Ask for a review/),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps live source details out of the read-only summary", async () => {
+    const info = { ...observed(20), observer: true };
+    const item = info.groups[0].items[0];
+    item.source = "PRIVATE-EXAMPLE";
+    item.history = verified.history;
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    expect(await screen.findByText("Read-only summary")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText("Net hours saved")).toBeVisible();
+    expect(
+      screen.queryByText(
+        /PRIVATE-EXAMPLE|Timed work|Review history|What was measured|Ask for a review/,
+      ),
+    ).toBeNull();
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("reserves progress for actual totals, including a measured zero", async () => {
+    const initial = fixture(draft);
+    const hero = await show(initial);
+    expect(hero.querySelector("progress")).toBeNull();
+    expect(hero).toHaveTextContent("Not verified yet");
+    const month = screen.getByRole("combobox", { name: "Month" });
+    const zero = { ...fixture({ ...verified, amount: 0 }), month: "2027-01" };
+    get.mockResolvedValueOnce(zero);
+    fireEvent.change(month, { target: { value: zero.month } });
+    const bar = await screen.findByRole("progressbar", {
+      name: /verified share/i,
+    });
+    expect(bar).toHaveAttribute("value", "0");
+    expect(bar).toHaveAttribute("max", String(zero.cap));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("compares all monthly measures without opening the award, context or evidence history", async () => {
+    get.mockResolvedValueOnce(fixture(verified, true));
+    render(<Page />);
+    const region = await screen.findByRole("region", {
+      name: "Six monthly areas",
+    });
+    const toggle = within(region).getByRole("button", { name: "Expand all" });
+    fireEvent.click(toggle);
+    expect(within(region).getByText("Measure 5")).toBeVisible();
+    expect(region.querySelectorAll("details[open]")).toHaveLength(6);
+    expect(document.querySelectorAll("details[open]")).toHaveLength(6);
+    fireEvent.click(
+      within(region).getByRole("button", { name: "Collapse all" }),
+    );
+    expect(region.querySelectorAll("details[open]")).toHaveLength(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("updates the bulk action when a single section is closed", async () => {
+    await show(fixture(verified, true));
+    const region = screen.getByRole("region", { name: "Six monthly areas" });
+    fireEvent.click(within(region).getByRole("button", { name: "Expand all" }));
+    const first = region.querySelector("details[open]")!;
+    fireEvent.click(first.querySelector("summary")!);
+    fireEvent(first, new Event("toggle"));
+    expect(
+      within(region).getByRole("button", { name: "Expand all" }),
+    ).toBeVisible();
+    expect(region.querySelectorAll("details[open]")).toHaveLength(5);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("only prompts someone who can submit to add individual evidence", async () => {
+    const info = fixture(
+      { ...draft, actions: [], source_name: "Timed work" },
+      true,
+    );
+    await show(info);
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText(/no automatic result/i)).toBeVisible();
+    expect(screen.queryByText(/add evidence/i)).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reviewed amount distinct from the live estimate and annual award", async () => {
+    const data = fixture(verified, true);
+    get.mockResolvedValueOnce({
+      ...data,
+      checked_at: "2027-03-02T14:18:00Z",
+      provisional: 30,
+    });
+    render(<Page />);
+    const hero = await screen.findByRole("region", { name: "Estimate so far" });
+    expect(within(hero).getByRole("progressbar")).toHaveAttribute(
+      "value",
+      "30",
+    );
+    expect(hero).toHaveTextContent(/Owner-confirmed.*Rp 20/);
+    expect(hero).not.toHaveTextContent("Rp 300");
+  });
+
   it.each([false, true])(
     "shows rules without write controls in view-only mode (owner %s)",
     async (owner) => {
@@ -224,6 +333,49 @@ describe("Private simulation", () => {
     return info;
   }
 
+  it("separates unlinked measures from evidence and flags unconfirmed live totals", async () => {
+    const info = observed(21);
+    info.pending = 1;
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    const hero = await screen.findByRole("region", { name: "Estimate so far" });
+    expect(hero).toHaveTextContent("1 automatic · 1 not linked");
+    expect(hero).not.toHaveTextContent(/need(s)? evidence/);
+    expect(hero).toHaveTextContent("Awaiting owner confirmation");
+    expect(hero).toHaveTextContent("1 awaiting review");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 20])(
+    "gives a signable non-live statement a status for a verified %i",
+    async (amount) => {
+      const info = fixture({ ...verified, amount, actions: [] }, true);
+      info.unconfigured = info.missing = info.pending = 0;
+      info.can_sign = true;
+      const hero = await show(info);
+      expect(hero).toHaveTextContent("Ready for sign-off");
+      expect(
+        within(hero).getByRole("button", { name: "Sign off month" }),
+      ).toBeVisible();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it("identifies one-off monetary values and separates evidence labels in plain text", async () => {
+    await show(fixture(verified));
+    const summary = screen.getByText("Innovation award").closest("summary")!;
+    expect(summary.querySelector('[data-amount="true"]')).toHaveTextContent(
+      "Rp 300",
+    );
+    const article = screen
+      .getByRole("heading", { name: "Net hours saved" })
+      .closest("article")!;
+    expect(article).toHaveTextContent(
+      "Evidence needed Check the original sample.",
+    );
+    expect(article).toHaveTextContent("Example Compare matching records.");
+  });
+
   it("keeps manual evidence discoverable when a checked statement has no automatic cohorts", async () => {
     const info = fixture({ ...draft, source_name: "Timed work" });
     info.automatic = 0;
@@ -241,7 +393,7 @@ describe("Private simulation", () => {
         /only for an exception|measurements update automatically/i,
       ),
     ).not.toBeInTheDocument();
-    expect(within(hero).getByText(/need evidence/)).toBeVisible();
+    expect(within(hero).getByText(/1 needs evidence/)).toBeVisible();
   });
 
   it("crosses a threshold on a visible minute, serialises requests and sleeps in the background", async () => {
@@ -685,6 +837,173 @@ describe("Private simulation", () => {
       );
     },
   );
+  it("does not prompt a member for proof or a review once the month is locked", async () => {
+    const info = fixture({ ...draft, actions: [] });
+    info.signed_at = "2027-03-01T00:02:00Z";
+    info.award = { ...info.award, state: "missing", amount: null, actions: [] };
+    await show(info);
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(
+      screen.queryByText(/ask for a review before/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryAllByText("Needs evidence")).toHaveLength(0);
+    expect(screen.getAllByText("No evidence recorded").length).toBeGreaterThan(
+      1,
+    );
+    expect(
+      screen.getByRole("region", { name: "Verified estimate" }),
+    ).toHaveTextContent("No verified amount");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh owner approval for the amount and actual bonus month", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+      bonus: { month: "2027-03", amount_idr: 20, status: "ready" as const },
+    };
+    await show(data);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review and add bonus" }),
+    );
+    const box = within(screen.getByRole("dialog"));
+    const check = box.getByRole("checkbox", {
+      name: /I approve Rp 20 for the March 2027 bonus run/,
+    });
+    expect(box.getByText(/Bonus approval/)).toBeInTheDocument();
+    expect(box.getByText(/Verified monthly bonus/)).toBeInTheDocument();
+    expect(
+      box.getByText(/February 2027 bonus run is closed.*March 2027/),
+    ).toBeInTheDocument();
+    expect(box.queryByText(/Simulation/)).not.toBeInTheDocument();
+    const sign = box.getByRole("button", { name: "Sign and add bonus" });
+    fireEvent.click(sign);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    get.mockResolvedValueOnce({
+      ...data,
+      can_sign: false,
+      signed_at: "2027-03-02T05:00:00Z",
+      bonus: { ...data.bonus, status: "approved" },
+    });
+    fireEvent.click(sign);
+    expect(
+      await screen.findByText(/Approved, awaiting payment/),
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        action: "sign",
+        attested: true,
+        bonus: { month: "2027-03", amount_idr: 20 },
+      }),
+    );
+  });
+
+  it("locks an award-only month without proposing a bonus", async () => {
+    const data = {
+      ...fixture({ ...draft, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+    };
+    await show(data);
+    fireEvent.click(screen.getByRole("button", { name: "Sign off month" }));
+    const box = within(screen.getByRole("dialog"));
+    expect(box.queryByText(/Sign and add bonus|Simulation/)).toBeNull();
+    fireEvent.click(
+      box.getByRole("checkbox", {
+        name: /Lock this month without adding a bonus/,
+      }),
+    );
+    get.mockResolvedValueOnce({
+      ...data,
+      signed_at: "2027-03-01T00:02:00Z",
+      checked_at: "2027-03-01T00:02:01Z",
+      can_sign: false,
+    });
+    fireEvent.click(
+      box.getByRole("button", { name: "Confirm and lock month" }),
+    );
+    expect(await screen.findByText("Month signed off")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "No monthly bonus" }),
+    ).toBeInTheDocument();
+    expect(post.mock.calls[0][1]).not.toHaveProperty("bonus");
+  });
+
+  it.each(["amount", "month", "closed", "revoked"])(
+    "cancels an owner sign behind a changed %s",
+    async (kind) => {
+      const data = {
+        ...fixture({ ...verified, actions: [] }, true),
+        can_sign: true,
+        bonus_enabled: true,
+        bonus: { month: "2027-02", amount_idr: 20, status: "ready" as const },
+      };
+      await show(data);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review and add bonus" }),
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.click(dialog.getByRole("checkbox"));
+      let finish!: (info: unknown) => void;
+      get.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Sign and add bonus" }),
+      );
+      expect(post).not.toHaveBeenCalled();
+      const fresh = {
+        ...data,
+        can_sign: kind !== "closed",
+        bonus_enabled: kind !== "revoked",
+        bonus:
+          kind === "closed" || kind === "revoked"
+            ? undefined
+            : {
+                ...data.bonus,
+                month: kind === "month" ? "2027-03" : "2027-02",
+                amount_idr: kind === "amount" ? 10 : 20,
+              },
+      };
+      await act(async () => finish(fresh));
+      expect(post).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      if (kind === "month" || kind === "amount") {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Review and add bonus" }),
+        );
+        expect(
+          within(screen.getByRole("dialog")).getByRole("checkbox"),
+        ).not.toBeChecked();
+      }
+    },
+  );
+  it("reports reversal to the member without offering a second signature", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, false),
+      signed_at: "2027-03-01T00:00:00Z",
+      checked_at: "2027-03-02T00:00:00Z",
+      bonus: { month: "2027-02", status: "reversed", amount_idr: 20 },
+    };
+    get.mockResolvedValueOnce(data);
+    render(<Page />);
+    expect(
+      await screen.findByText(/My impact.*February 2027 bonus.*Reversed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Sign off|add bonus/ }),
+    ).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("shows the signature only for a signable month, and locks a signed month", async () => {
     const data = {
       ...fixture({ ...verified, actions: [] }, true),

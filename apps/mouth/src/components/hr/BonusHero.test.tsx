@@ -66,6 +66,23 @@ const reload = async () => {
 };
 
 describe("BonusHero", () => {
+  it("keeps all four source totals visible in a mixed month", () => {
+    const rows = [
+      bonus(1, 50000),
+      bonus(2, 50000, "manual"),
+      bonus(3, 50000, "editorial_article"),
+      bonus(4, 700000, "my_impact"),
+    ];
+    const summary = summarizeBonuses(rows, Date.now());
+    const { container } = render(
+      <BonusHeroPlate summary={summary} name="Sample" />,
+    );
+    expect(summary.total).toBe(850000);
+    for (const label of ["My impact", "Manual", "Editorial", "Deliveries"]) {
+      expect(container.textContent).toContain(label);
+    }
+  });
+
   it("shows the month's figure, the fixed state and source grids and the live region", async () => {
     reply = () => ({
       status: 200,

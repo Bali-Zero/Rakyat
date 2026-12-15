@@ -45,7 +45,7 @@ seoTitle: "Guida Fiscale Indonesia per Stranieri 2026 | Completa"
 seoDescription: "Guida completa alle tasse in Indonesia per gli stranieri. Regole sulla residenza fiscale, aliquote PPh 21 (5-35%), registrazione NPWP, benefici dei trattati, dichiarazione annuale e pianificazione fiscale per espatriati."
 aiOptimization:
   primaryQuestion: "Quali tasse pagano gli stranieri in Indonesia?"
-  answerSnippet: "Gli stranieri in Indonesia pagano l'imposta sul reddito progressiva (PPh 21) dal 5% al 35% sul reddito da lavoro. La residenza fiscale scatta dopo 183 giorni. I residenti necessitano della registrazione NPWP, presentano l'SPT annuale entro il 31 marzo e possono beneficiare dei trattati fiscali. Il reddito di fonte estera può beneficiare dello 0% secondo le regole territoriali della PMK 18/2021."
+  answerSnippet: "Gli stranieri in Indonesia pagano l'imposta sul reddito progressiva (PPh 21) dal 5% al 35% sul reddito da lavoro. La residenza fiscale scatta dopo più di 183 giorni in un qualsiasi periodo di 12 mesi. I residenti necessitano della registrazione NPWP, presentano l'SPT annuale entro il 31 marzo e possono beneficiare dei trattati fiscali. Il reddito di fonte estera può beneficiare dello 0% secondo le regole territoriali della PMK 18/2021."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -55,12 +55,12 @@ aiOptimization:
       sameAs: "https://pajak.go.id/id/uu-hpp"
 faq:
   - question: "Quando un cittadino straniero diventa residente fiscale in Indonesia?"
-    answer: "Si diventa residenti fiscali indonesiani dopo aver soggiornato 183 giorni in un periodo di 12 mesi, o se si ha l'intenzione di risiedere in Indonesia (dimostrata da KITAS/permesso di lavoro). I residenti fiscali pagano aliquote progressive sul reddito mondiale e devono registrarsi per l'NPWP."
+    answer: "La residenza fiscale scatta dopo più di 183 giorni in un qualsiasi periodo di 12 mesi, o se si ha l'intenzione di risiedere in Indonesia (dimostrata da KITAS/permesso di lavoro). I residenti fiscali pagano aliquote progressive sul reddito mondiale e devono registrarsi per l'NPWP."
   - question: "Quali sono le aliquote dell'imposta sul reddito per gli stranieri in Indonesia?"
     answer: "Si applicano aliquote progressive: 5% sul reddito fino a 60 milioni di IDR, 15% su 60-250 milioni di IDR, 25% su 250-500 milioni di IDR, 30% su 500 milioni - 5 miliardi di IDR e 35% oltre i 5 miliardi di IDR. I non residenti pagano una ritenuta d'acconto fissa del 20% sui redditi di fonte indonesiana."
   - question: "Gli espatriati in Indonesia pagano le tasse sul reddito estero?"
     answer: "Secondo la PMK 18/2021, il reddito di fonte estera è tassato allo 0% se non rimesso in Indonesia, a condizione che si soddisfino specifiche condizioni. Ciò crea un sistema fiscale territoriale a beneficio degli espatriati che guadagnano da clienti o datori di lavoro all'estero."
-source_sha256: "ba2033e133dec057de7d0443c700818f7074e81d0c4433895ed161bbecf91723"
+source_sha256: "ab03203dd5acd09389103d7542319c63fdc37f46f727d5c0dde119aa20dd1706"
 ---
 
 import {
@@ -124,7 +124,7 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
           label: "Yes, more than 183 days",
           nextNodeId: "result-resident-days",
         },
-        { label: "No, less than 183 days", nextNodeId: "check-intent" },
+        { label: "No, 183 days or fewer", nextNodeId: "check-intent" },
         { label: "I'm not sure", nextNodeId: "count-days" },
       ],
     },
@@ -181,8 +181,8 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
         "Let's count your days. In the past 12 months, approximately how many days in Indonesia?",
       options: [
         { label: "0-90 days", nextNodeId: "result-short-stay" },
-        { label: "91-182 days", nextNodeId: "result-approaching" },
-        { label: "183+ days", nextNodeId: "result-resident-days" },
+        { label: "91-183 days", nextNodeId: "result-approaching" },
+        { label: "More than 183 days", nextNodeId: "result-resident-days" },
       ],
     },
     {
@@ -291,7 +291,7 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
       title: "Approaching Residency Threshold",
       description: "You're close to becoming a tax resident.",
       recommendation:
-        "91-182 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
+        "91-183 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
       nextSteps: [
         "Track days precisely",
         "Plan exit strategy if needed",
@@ -305,7 +305,7 @@ La domanda più importante per ogni straniero in Indonesia: **sei un residente f
 <InfoCard variant="important" title="The 183-Day Rule">
 I 183 giorni non devono essere consecutivi. Indonesia conta i giorni in qualsiasi **periodo di 12 mesi**, che può estendersi su più anni solari. Sia il giorno di ingresso sia quello di uscita vengono conteggiati come giorni interi.
 
-Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 settembre 2026, il totale dei giorni trascorsi in Indonesia durante questo periodo determina la residenza.
+Esempio: se arrivi il 1° ottobre 2024 e conti 12 mesi in avanti fino al 30 settembre 2025, il totale dei giorni trascorsi in Indonesia durante questo periodo determina la residenza.
 
 </InfoCard>
 
@@ -980,7 +980,7 @@ Pagamento tardivo: interessi mensili a tasso variabile fissato con KMK (max 24 m
 Indonesia non dispone di un regime fiscale specifico per i “nomadi digitali”. Tecnicamente:
 
 - Lavoro svolto in Indonesia = potenzialmente reddito di fonte indonesiana
-- 183+ giorni = residente fiscale, reddito mondiale imponibile
+- Più di 183 giorni = residente fiscale, reddito mondiale imponibile
 - I visti turistici non modificano gli obblighi fiscali
 
 **Nella pratica**: molti nomadi digitali non si registrano. Questo comporta un rischio. L'ufficio delle imposte è sempre più consapevole della presenza di lavoratori da remoto.
@@ -993,7 +993,7 @@ Indonesia non dispone di un regime fiscale specifico per i “nomadi digitali”
 
 Il nuovo **Second Home Visa** (prima concessione di 5 anni, rinnovabile fino a un massimo cumulativo di 10 anni) non crea automaticamente la residenza fiscale, ma:
 
-- 183+ giorni fanno comunque scattare la residenza
+- Più di 183 giorni fanno comunque scattare la residenza
 - Potrebbe essere necessario dimostrare che il reddito non proviene da Indonesia
 - Valuta la registrazione volontaria NPWP per operazioni bancarie o immobiliari
 

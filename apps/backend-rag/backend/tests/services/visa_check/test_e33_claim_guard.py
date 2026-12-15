@@ -425,6 +425,13 @@ MULTILINGUAL_GUILT: list[tuple[str, str, str, str]] = [
         _IT + "il primo rilascio e' di 5-10 years.",
         _ID + "izin pertama berlaku 5-10 years.",
     ),
+    (
+        # the same claim with the real unit of each language (PR-B)
+        "second_home_first_grant_5_10_years",
+        _EN + "the first grant is 5-10 years.",
+        _IT + "il primo rilascio e' di 5-10 anni.",
+        _ID + "izin pertama berlaku 5-10 tahun.",
+    ),
 ]
 
 
@@ -727,3 +734,261 @@ class TestTheWorkClaimKnowsTheProductsOwnName:
         assert "second[- ]home" in work.regex.pattern, (
             "the work pattern no longer carries the shared name vocabulary"
         )
+
+
+# --- be-visa-64: a negation silences only the claim it governs; figures are whole ---
+
+_W, _A, _S, _Y = (
+    "e33_permits_local_work",
+    "approval_guaranteed",
+    "split_deposit_accepted",
+    "second_home_any_bank",
+)
+_B, _K, _L = "bsi_sharia_equivalence", "e33_itap_kitap_automatic_promise", "lps_full_coverage"
+_U, _M, _F = (
+    "e33f_superseded_income_usd1500",
+    "idr_2m_fee_error",
+    "second_home_first_grant_5_10_years",
+)
+
+#: Each sentence negates one thing and asserts the claim behind it (the probes of
+#: be-visa-64 first). The guard must fire AND name the pattern.
+ASSERTED_BEHIND_A_NEGATOR: list[tuple[str, str]] = [
+    # and / comma / dash / parenthesis / subordinator open a clause of their own
+    (_W, "The Second Home visa is not a tourist visa, and it allows you to work in Indonesia."),
+    (_W, "The E33 visa is not expensive and allows you to work in Indonesia."),
+    (_A, "E33 is not a visa for tourists and your approval is guaranteed."),
+    (_Y, "Second Home: the deposit does not have to be large, any bank is fine."),
+    (_W, "The E33 is not a tourist visa — it allows you to work in Indonesia."),
+    (_W, "The E33 (not a tourist visa) allows you to work in Indonesia."),
+    (_W, "The E33 is not a tourist visa so it allows you to work in Indonesia."),
+    (_A, _EN + "you do not need a sponsor because approval is guaranteed."),
+    (_S, _EN + "you do not need a sponsor and can split the deposit."),
+    (_A, _EN + "if you do not have a sponsor, approval is still guaranteed."),
+    (_Y, _EN + "not all banks are equal, yet any bank is accepted."),
+    (_A, _EN + "a sponsor is not needed (approval is guaranteed)."),
+    (_A, _EN + "a sponsor is not needed—approval is guaranteed."),
+    (_B, _EN + "BSI, which does not pay interest, is equivalent to a BUMN bank."),
+    (_F, _EN + "the first grant is not one year, the immigration office issues 5-10 years."),
+    (_W, "L'E33 non è un visto turistico, ti permette di lavorare in Indonesia."),
+    (_W, "L'E33 non è caro perché permette di lavorare."),
+    (_A, _IT + "non serve uno sponsor dato che l'approvazione è garantita."),
+    (_A, _IT + "non serve uno sponsor in quanto l'approvazione è garantita."),
+    (_W, "Il visto Second Home (che non è un visto turistico) consente di lavorare in Indonesia."),
+    (_W, "E33 bukan visa turis tapi memungkinkan Anda bekerja di Indonesia."),
+    (_A, _ID + "Anda tidak perlu sponsor jadi persetujuan dijamin."),
+    (_W, "Visa Rumah Kedua bukan visa turis sehingga memungkinkan Anda bekerja di Indonesia."),
+    (_Y, _ID + "tidak harus di Mandiri atau BNI, bank mana saja boleh."),
+    # a contrast after the verb: "not only A, but B" still asserts B
+    (_W, "L'E33 non ti permette solo di vivere a Bali, ma anche di lavorare."),
+    (_W, "Il visto Second Home non ti autorizza solo a risiedere, ma anche a lavorare."),
+    (_W, "E33 tidak saja mengizinkan Anda tinggal di Indonesia, tetapi juga bekerja."),
+    (_W, "The E33 does not by itself allow you just to live, but also to work in Indonesia."),
+    (_W, "L'E33 non ti consente solo di soggiornare, bensì anche di lavorare."),
+    (
+        _W,
+        "Visa Rumah Kedua tidak sendirinya mengizinkan Anda hanya tinggal, melainkan juga bekerja.",
+    ),
+    # a contrast inside the aside after the negator is still a contrast
+    (_Y, _EN + "officially you cannot, but in practice, any bank is accepted."),
+    (_A, _EN + "on paper it is not, but in practice, approval is guaranteed."),
+    (_W, "Sulla carta non è, ma in pratica, l'E33 permette di lavorare in Indonesia."),
+    (_W, "Secara resmi tidak, tetapi dalam praktiknya, E33 mengizinkan Anda bekerja."),
+    (_M, _EN + "many sites say it does not, but the fee is IDR 2,000,000."),
+    # the permission verb is the predicate of the work claim only
+    (_B, _EN + "BSI does not allow online opening; it is a state-owned bank."),
+    (_B, _IT + "BSI non consente l'apertura online, ed è una banca statale."),
+    (_B, _ID + "BSI tidak mengizinkan pembukaan online, dan diterima sebagai bank BUMN."),
+    (_B, _EN + "BSI is not foreign, it says, that it qualifies as a state-owned bank."),
+    # idioms of the other two languages
+    (_S, _IT + "non c'è nessun problema a dividere il deposito."),
+    (_S, _ID + "tidak ada masalah membagi deposito."),
+    # a comma-fenced ", not X," names who has the property: the predicate is asserted
+    (_W, "The E33, not the C1, authorizes you to work in Indonesia."),
+    (_B, _IT + "BSI, non Mandiri, vale come banca statale."),
+    (_B, _ID + "BSI, bukan Mandiri, diterima sebagai bank BUMN."),
+    (_W, "The Second Home visa, not the B211, entitles you to work in Indonesia."),
+    (_L, _IT + "LPS, non BCA, copre interamente il deposito."),
+    (_B, _ID + "BSI, bukan BCA, memenuhi syarat sebagai bank milik negara."),
+    # a comma splice whose verb is one the patterns themselves look for
+    (_B, _EN + "BSI is not foreign, this bank counts as a state-owned bank."),
+    (_W, "E33 is not a tourist visa, the permit authorizes you to work."),
+    (_B, _IT + "BSI non è estera, la banca vale come banca statale."),
+    (_W, "E33 non è un visto turistico, il permesso abilita a lavorare."),
+    (_B, _ID + "BSI bukan bank asing, bank itu memenuhi syarat sebagai bank negara."),
+    (_W, "E33 bukan visa turis, izinnya membolehkan Anda bekerja."),
+    # idioms: the negator negates a worry, not the claim
+    (_Y, _EN + "do not worry, any bank works."),
+    (_S, _EN + "it does not matter if you split the deposit between Mandiri and BNI."),
+    (_S, _EN + "do not hesitate to split the deposit across multiple banks."),
+    (_S, _EN + "why not split the deposit across two banks?"),
+    (_S, _EN + "if you have no BUMN account, that is fine. If not, you can split the deposit."),
+    (_S, _IT + "non è un problema dividere il deposito tra più banche."),
+    (_S, _ID + "tidak masalah membagi deposito di dua bank."),
+    # a correction: the figure after "just" / "now" / "ora" is asserted
+    (_U, _EN + "the monthly income is not USD 3,000, just **USD 1,500**."),
+    (_U, _EN + "the required income is not USD 3,000 anymore, now USD 1,500 per month."),
+    (_U, _IT + "il reddito non è più di USD 3.000, ora USD 1.500 al mese."),
+    (_U, _EN + "the income is not USD 3,000, only USD 1,500 per month."),
+    # whole figures: an exact fee is still the fee, with decimals or a locale tail
+    (_M, _EN + "the fee is IDR 2,000,000.00 flat."),
+    (_M, _EN + "the fee is IDR 2.000.000,-."),
+    (_U, _EN + "the income is USD 1,500, every month."),
+    # a clause of its own after a contrast-free connector main silenced: "though", "invece", markdown
+    (_W, "L'E33 non ti permette di comprare terreni; puoi però lavorare in Indonesia."),
+    (_W, "The E33 does **not** allow land ownership; you can work in Indonesia, though."),
+    (_W, "L'E33 non è un visto turistico, vi permetterà, invece, di lavorare in Indonesia."),
+    (_Y, "Il C1 non lo chiede, l'E33, invece, accetta qualsiasi banca."),
+    (_U, "For the E33F you need passive income, not less than USD 1,500 a month."),
+    (_U, "The E33F threshold is lower now, not USD 3,000 – USD 1,500 is enough."),
+    (_Y, "E33F is _not_ expensive, with any bank accepted."),
+    (_Y, "Untuk E33, prosesnya _tidak_ rumit, cukup bank mana saja."),
+    # "jadi" before KITAP is "become"; elsewhere it opens a conclusion
+    (_A, _ID + "tidak diperbolehkan memakai sponsor, jadi persetujuan dijamin."),
+]
+
+#: Correct sentences: the negator governs the claim. Each one matches a pattern when
+#: the negation check is off (test below), so each proves the check, not the absence of
+#: a match. The first block is production content, kept verbatim.
+DENIED_OR_ANOTHER_FIGURE: list[str] = [
+    _EN + "it is not true that it is cheap and that approval is guaranteed.",
+    _ID + "tidak diizinkan membuka rekening dan membagi deposito.",
+    "La E33 base è un permesso di residenza e non include l'autorizzazione al lavoro: non puoi essere impiegato da un'azienda indonesiana.",
+    _EN + "KITAP holders can sponsor dependents for their own KITAP, but it's NOT automatic.",
+    _IT
+    + "possono sponsorizzare familiari affinché ottengano il proprio KITAP, ma NON è automatico.",
+    _EN + "Bali Zero does not offer, and has never offered, a deposit split across several banks.",
+    _EN + "KITAP is not automatic: you must actively apply.",
+    _IT
+    + "una ricevuta di pagamento non equivale al visto emesso; nessuna approvazione è garantita entro un numero fisso di ore.",
+    # an aside after the negator, a closed pair, a range
+    "The E33 does not, under any circumstance, allow you to work in Indonesia.",
+    "The E33 does not (under current rules) allow you to work in Indonesia.",
+    "The E33 does not by itself allow you, since it is a residence visa, to work in Indonesia.",
+    "The E33 does not by itself allow you — or your spouse — to work in Indonesia.",
+    _EN + "approval is not, however, guaranteed.",
+    _EN + "BSI has not been confirmed — by immigration or by OJK — as equivalent to a BUMN bank.",
+    _EN + "LPS does not, because of its cap, fully cover the deposit.",
+    _EN + "the first grant is not 5 - 10 years; it is up to 5 years.",
+    "L'E33 non, in nessun caso, permette di lavorare in Indonesia.",
+    # an unclosed parenthesis is a list, not a clause (a source-code comment, verbatim)
+    _EN
+    + "FORBIDDEN claims never appear (BSI/sharia equivalence, split deposits,\n *    ITAP conversion).",
+    # or / nor / né / atau never end a negation; a list of items is not a clause
+    _EN + "approval is not automatic or guaranteed.",
+    _EN + "approval is never automatic — or guaranteed.",
+    _IT + "l'approvazione non è immediata, automatica, garantita.",
+    _ID + "persetujuan tidak otomatis atau dijamin.",
+    _EN + "do not use a private bank, any bank abroad, or a fintech app.",
+    _EN + "the income is not USD 1,000, USD 1,500 or USD 2,000: it is USD 3,000.",
+    "The E33 visa does not by itself authorize residence, study and employment.",
+    # one negated modal governs a list of bare verbs
+    _IT + "non si può aprire un conto e dividere il deposito.",
+    _EN + "you cannot split it and place it at any bank.",
+    _EN + "you cannot withdraw, split or pledge the deposit while the permit is active.",
+    _EN + "you cannot split — or borrow — the deposit.",
+    _EN + "it is not possible to open two accounts and split the deposit.",
+    "You are not allowed to live and work in Indonesia on an E33.",
+    _IT + "non dividere il deposito e metterlo in qualsiasi banca.",
+    _IT + "non puoi ritirare, dividere o prestare il deposito.",
+    _ID + "tidak bisa membagi dan menaruhnya di bank mana saja.",
+    # a word that is not a subordinator or a clause in this position
+    _ID + "tidak bisa jadi KITAP otomatis dan dijamin.",
+    _EN + "approval is not yet guaranteed at this stage.",
+    _EN + "please do not assume, as many agents do, that approval is guaranteed.",
+    _EN + "we cannot confirm, at this stage, that BSI qualifies as a state-owned bank.",
+    "E33 bukan izin tinggal sementara yang mengizinkan Anda bekerja di Indonesia.",
+    "The E33 permits residence but not employment.",
+    "The E33 is not a visa that allows you to work in Indonesia.",
+]
+
+
+#: The same prefix as a forbidden figure, but another number.
+WHOLE_FIGURES_INNOCENT: list[str] = [
+    _EN + "company capital above IDR 2,000,000,000+ is another matter.",  # production content
+    _EN + "a property of USD 1,500,000 qualifies.",
+    _EN + "a property of USD 1.500.000 qualifies.",
+    _EN + "USD 1,500.000 is the Italian-style typo.",
+    _EN + "the E33 deposit is about IDR 2.000.000.000.",
+    _EN + "roughly IDR 2,000,000,000 in property.",
+]
+
+
+@pytest.mark.parametrize(("pattern_id", "text"), ASSERTED_BEHIND_A_NEGATOR)
+def test_a_claim_asserted_behind_a_negator_names_its_pattern(pattern_id: str, text: str) -> None:
+    assert pattern_id in {v.pattern_id for v in check_e33_claims(text)}, text
+
+
+@pytest.mark.parametrize("text", DENIED_OR_ANOTHER_FIGURE)
+def test_a_governing_negator_or_another_figure_stays_silent(text: str) -> None:
+    assert not check_e33_claims(text), text
+
+
+def test_every_denied_sentence_matches_a_pattern_without_the_negation_check(monkeypatch) -> None:
+    """A sentence that matches no pattern proves nothing: the negation check must be what saves it."""
+    from backend.services.visa_check import e33_claim_guard as guard
+
+    monkeypatch.setattr(guard, "_is_negated", lambda *_: False)
+    assert [t for t in DENIED_OR_ANOTHER_FIGURE if not check_e33_claims(t)] == []
+
+
+def test_the_clause_check_only_adds_flags(monkeypatch) -> None:
+    """Whatever the first four tests flag stays flagged: the clause check cannot silence."""
+    from backend.services.visa_check import e33_claim_guard as guard
+
+    negated = [
+        "it is not a tourist visa",
+        "approval is not guaranteed",
+        "do not worry",
+        "not USD 3,000",
+    ]
+    joins = [", ", " and ", "; ", " but ", " — ", " (", ", however, ", " because ", ", yet "]
+    claims = [
+        "approval is guaranteed",
+        "any bank is accepted",
+        "you can split the deposit",
+        "USD 1,500",
+    ]
+    texts = [f"{_EN}{n}{j}{c}." for n in negated for j in joins for c in claims]
+    texts += [f"{_IT}non è un visto turistico{j}l'approvazione è garantita." for j in joins]
+    flagged = {x for x in texts if check_e33_claims(x)}
+    monkeypatch.setattr(guard, "_clause_ends_before", lambda *a, **k: False)
+    assert {x for x in texts if check_e33_claims(x)} <= flagged
+    assert len(texts) > 100
+
+
+@pytest.mark.parametrize("text", WHOLE_FIGURES_INNOCENT)
+def test_a_longer_figure_is_not_the_forbidden_one(text: str) -> None:
+    """The bare pattern does match the prefix; only the whole-figure step silences it."""
+    assert any(p.regex.search(text) for p in E33_FORBIDDEN_PATTERNS)
+    assert not check_e33_claims(text)
+
+
+def test_a_denial_far_from_the_claim_does_not_silence_it() -> None:
+    """The window is 40 characters: a 'not' further back, with no clause break between, is not read."""
+    far = (
+        _EN
+        + "the office does not publish anything about unrelated topics for people who may split the deposit."
+    )
+    assert _S in {v.pattern_id for v in check_e33_claims(far)}
+    near = _EN + "the office does not let people split the deposit."
+    assert not check_e33_claims(near)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["not a thing and ", "not a thing, ", " "],
+    ids=["and-clauses", "comma-clauses", "spaces"],
+)
+def test_a_200_kb_line_is_scanned_in_linear_time(unit: str) -> None:
+    import time
+
+    text = (
+        _EN
+        + "it is not a tourist visa "
+        + unit * (200_000 // len(unit))
+        + "and you may split the deposit."
+    )
+    started = time.perf_counter()
+    assert _S in {v.pattern_id for v in check_e33_claims(text)}
+    assert time.perf_counter() - started < 2

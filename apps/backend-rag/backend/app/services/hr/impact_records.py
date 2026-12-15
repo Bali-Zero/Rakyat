@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.services.hr import impact, impact_live
+from backend.app.services.hr import impact, impact_bonus, impact_live
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
 from backend.app.services.hr.impact_live import RETURNED, move_reference
 from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
@@ -44,6 +44,7 @@ Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{10,32}$")]
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["submit", "verify", "reject", "dispute", "sign", "release"]
+    bonus: impact_bonus.Approval | None = None
     revision: int = Field(ge=0, le=2**31 - 2)
     metric: str = Field(default="", max_length=24)
     reason: str = Field(default="", max_length=24)
@@ -83,6 +84,10 @@ def current(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {r["metric"]: r for r in rows if r["metric"]}
 
 
+def _evidence_hash(latest: dict[str, dict[str, Any]]) -> str:
+    return digest([[r["revision"], r["action"], r["evidence_hash"]] for r in latest.values()])
+
+
 def pilot(who: Viewer) -> str:
     return digest([VERSION, who.owner, who.member, who.unit, who.launch.isoformat()])
 
@@ -114,7 +119,12 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
         r["facts"] = json.loads(r["facts"])
         if r["source_ref"] == impact_live.AUTO:
             impact_live.validate_history(who, month, r)
-        elif r["action"] != "sign":
+        elif r["action"] == "sign":
+            base = _evidence_hash(current(records))
+            signed_hash = digest([base, r["facts"]]) if r["facts"] else base
+            if r["evidence_hash"] != signed_hash:
+                raise fail(409, "Check the signed bonus confirmation.")
+        else:
             key = r["metric"]
             try:
                 expected, progress = calculate(
@@ -196,9 +206,13 @@ def event(
     readings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     action, metric = body.action, body.metric
+    if not who.can_write:
+        raise fail()
     if who.is_owner != (action in {"verify", "reject", "sign", "release"}):
         raise fail(403, "Action not permitted.")
     readings = readings or {}
+    if body.bonus is not None and action != "sign":
+        raise fail(422, "Only an owner signature can confirm a bonus.")
     if metric not in readings and body.reading is not None:
         raise fail(422, "Unexpected measurement reference.")
     if not body.attested and not (action == "dispute" and metric in readings):
@@ -230,7 +244,6 @@ def event(
         ):
             raise fail(409, "Resolve all submitted evidence before signing.")
         # Bind each decision, including any separate award, without adding it to the month.
-        fingerprints = [[r["revision"], r["action"], r["evidence_hash"]] for r in latest.values()]
         return {
             "source_ref": "",
             "facts": {},
@@ -240,7 +253,7 @@ def event(
                 if k != "innovation" and r["action"] == "verify"
             ),
             "benefit_hashes": [],
-            "evidence_hash": digest(fingerprints),
+            "evidence_hash": _evidence_hash(latest),
         }
     if action == "release":
         if metric in readings or not returnable(rows, metric):
@@ -315,7 +328,7 @@ async def append(
     conn: asyncpg.Connection, who: Viewer, month: str, now: date, body: Submission
 ) -> int:
     """One transaction orders all changes, including competing claims in different months."""
-    if who.view_only:
+    if not who.can_write:
         raise fail()
     _, stop = who.interval(month, now)
     period = bounds(month)[1]
@@ -330,6 +343,13 @@ async def append(
             raise fail(409, "The date changed. Reload this statement.")
         readings = await impact_live.measure(conn, who, month, checked)
         value = event(body, who, month, stop <= now, rows, readings)
+        if body.action == "sign":
+            posting = await impact_bonus.book(
+                conn, who, period, stop, now, value["estimate"], body.bonus
+            )
+            if posting is not None:
+                value["facts"] = posting
+                value["evidence_hash"] = digest([value["evidence_hash"], posting])
         # Preserve the rejection and append an owner-only authorization. There
         # is no new credit, signature, or window in which another claim can win.
         action, reason = body.action, body.reason

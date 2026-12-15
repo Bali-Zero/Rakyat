@@ -670,6 +670,66 @@ def _require_pph_role(current_user: dict) -> None:
     raise HTTPException(status_code=403, detail="Only the tax team can set PPh on a process")
 
 
+_PRICE_EDIT_FIELDS = ("quoted_price", "discount_amount", "discount_reason", "actual_price")
+_PRICE_LOCKED_STATUSES = frozenset({"sending_invoice", "on_process", "completed"})
+
+
+def _same_price_value(field: str, new: Any, old: Any) -> bool:
+    """A PATCH resending the stored value is not a change; amounts compare as Decimal."""
+    if field == "discount_reason":
+        return (new or "") == (old or "")
+    if new is None or old is None:
+        return new is old
+    return Decimal(new) == Decimal(old)
+
+
+def _price_log_entries(
+    updates: "PracticeUpdate", locked: Any, actor: str, status: str
+) -> list[dict[str, Any]]:
+    """One metadata.price_log entry per price field whose value actually changes."""
+    entries: list[dict[str, Any]] = []
+    for field in _PRICE_EDIT_FIELDS:
+        if field not in updates.model_fields_set:
+            continue
+        new_value = getattr(updates, field)
+        old_value = locked.get(field)
+        if _same_price_value(field, new_value, old_value):
+            continue
+        entries.append(
+            {
+                "field": field,
+                "previous": str(old_value) if old_value is not None else None,
+                "value": str(new_value) if new_value is not None else None,
+                "changed_by": actor,
+                "changed_at": datetime.now(tz=timezone.utc).isoformat(),
+                "status_at_change": status,
+            }
+        )
+    return entries
+
+
+def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
+    """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
+
+    "Admin and administration" is the accounting gate ``is_crm_admin``. update_practice
+    calls this twice: on the early read before any work, and again inside the transaction
+    on the FOR UPDATE row, so a concurrent move into a locked status is refused too.
+    A PATCH that resends the stored value is not a change and passes.
+    """
+    if is_crm_admin(current_user):
+        return
+    if normalize_state(row.get("status") or "") not in _PRICE_LOCKED_STATUSES:
+        return
+    for field in _PRICE_EDIT_FIELDS:
+        if field in updates.model_fields_set and not _same_price_value(
+            field, getattr(updates, field), row.get(field)
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="From invoice sending onward only admin and administration can change prices.",
+            )
+
+
 def _pph_log_entry(old: dict | None, new: dict | None, actor: str, event: str) -> dict[str, Any]:
     return {
         "previous": old,
@@ -2048,7 +2108,8 @@ async def update_practice(
                     f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
-                           p.discount_amount, p.metadata, p.quoted_price,
+                           p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
+                           p.actual_price,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
                     FROM practices p
@@ -2127,6 +2188,7 @@ async def update_practice(
                     )
             if not user_is_admin and normalize_state(old_status or "") == "completed":
                 _refuse_completed_anchor_edit(updates, old_row)
+            _refuse_price_edit_after_invoice(updates, old_row, current_user)
             pph_touched = "pph" in updates.model_fields_set
             if pph_touched:
                 _require_pph_role(current_user)
@@ -2400,6 +2462,28 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                price_entries: list[dict[str, Any]] = []
+                if any(field in updates.model_fields_set for field in _PRICE_EDIT_FIELDS):
+                    # Lock the practice row first and re-check on the LOCKED values: a
+                    # concurrent move to sending_invoice (or a concurrent price edit)
+                    # between the early read and this transaction cannot slip through.
+                    locked_price = await conn.fetchrow(
+                        "SELECT status, quoted_price, discount_amount, discount_reason,"
+                        " actual_price FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    if locked_price:
+                        _refuse_price_edit_after_invoice(updates, locked_price, current_user)
+                        price_entries = _price_log_entries(
+                            updates,
+                            locked_price,
+                            (
+                                current_user.get("email", "system")
+                                if isinstance(current_user, dict)
+                                else "system"
+                            ).lower(),
+                            normalize_state(locked_price["status"] or ""),
+                        )
                 anchor_gate = not user_is_admin and bool(
                     _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
                 )
@@ -2568,6 +2652,29 @@ async def update_practice(
                         type(audit_exc).__name__,
                     )
 
+                # Price audit log (owner decision Q22, 2026-12-15): append in SQL on top of
+                # whatever metadata holds now (including a discount_log write just above),
+                # in the same transaction and with no try/except — a price never changes
+                # without its history row. Pass the list directly: the pool's jsonb codec
+                # encodes once; json.dumps here would store a JSONB string scalar.
+                if price_entries:
+                    logged_row = await conn.fetchrow(
+                        """
+                        UPDATE practices SET metadata = jsonb_set(
+                            CASE WHEN jsonb_typeof(metadata) = 'object'
+                                THEN metadata ELSE '{}'::jsonb END,
+                            '{price_log}',
+                            CASE WHEN jsonb_typeof(metadata->'price_log') = 'array'
+                                THEN metadata->'price_log' ELSE '[]'::jsonb END || $1::jsonb)
+                        WHERE id = $2 RETURNING metadata
+                        """,
+                        price_entries,
+                        practice_id,
+                    )
+                    if logged_row is not None:
+                        updated_practice["metadata"] = logged_row["metadata"]
+                        response_practice["metadata"] = logged_row["metadata"]
+
                 # Create timeline event for client-visible status changes (optional)
                 if (
                     updates.status is not None
@@ -2698,15 +2805,27 @@ async def update_practice(
 
             # 🚀 Invoice Automation: Trigger when status changes to 'sending_invoice'
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
-                invoice_service = InvoiceAutomationService(db_pool)
-                # Run in background to not block the response
-                spawn(
-                    invoice_service.run_automatic_invoice(
-                        practice_id=practice_id,
-                        triggered_by=user_email,
-                    ),
+                # Decision Q21 (be-crm-6, 2026-12-15): a practice moved BACK from on_process
+                # does not send its invoice again when it is already paid or an invoice
+                # exists. The move itself succeeds. From waiting_documents the automation
+                # always runs: it is the first invoice, or a corrected one after a step back.
+                already_settled = old_status == "on_process" and (
+                    updated_practice.get("payment_status") == "paid"
+                    or await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
                 )
-                logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
+                if not already_settled:
+                    invoice_service = InvoiceAutomationService(db_pool)
+                    # Run in background to not block the response
+                    spawn(
+                        invoice_service.run_automatic_invoice(
+                            practice_id=practice_id,
+                            triggered_by=user_email,
+                        ),
+                    )
+                    logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
 
             # NOTE: on_process automation handled by PracticeStatusListener (M5)
             # via PG NOTIFY trigger — no need to duplicate here.
@@ -2809,6 +2928,7 @@ async def delete_practice(
                 practice_id=practice_id,
             )
             await invalidate_cache("zantara:crm_practices_stats:*")
+            await invalidate_cache(f"zantara:{REVENUE_GROWTH_CACHE_NAMESPACE}:*")
             await invalidate_cache("zantara:crm_clients_stats:*")
             return {"success": True, "message": "Practice marked as cancelled"}
 
@@ -2995,7 +3115,15 @@ async def _scoped_practices_stats(
                     SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END) as paid_revenue,
                     SUM(CASE WHEN payment_status IN ('unpaid', 'partial') THEN actual_price - COALESCE(paid_amount, 0) ELSE 0 END) as outstanding_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
+                """,
+                *rbac_params,
+            )
+            collected_on_cancelled_row = await conn.fetchrow(
+                f"""
+                SELECT COALESCE(SUM(COALESCE(paid_amount, 0)), 0) as collected_on_cancelled
+                FROM practices
+                WHERE status = 'cancelled'{rbac_where}
                 """,
                 *rbac_params,
             )
@@ -3013,6 +3141,11 @@ async def _scoped_practices_stats(
             by_status = {row["status"]: row["count"] for row in by_status_rows}
             by_type = [dict(row) for row in by_type_rows]
             revenue = dict(revenue_row) if revenue_row else {}
+            revenue["collected_on_cancelled"] = (
+                collected_on_cancelled_row["collected_on_cancelled"]
+                if collected_on_cancelled_row
+                else 0
+            )
             active_count = active_row["count"] if active_row else 0
 
             return {
@@ -3080,7 +3213,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${cur_start_idx}
                   AND created_at < ${cur_end_idx}
                 """,
@@ -3096,7 +3229,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${prev_start_idx}
                   AND created_at < ${prev_end_idx}
                 """,
@@ -3113,7 +3246,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                     date_trunc('month', created_at) AS month,
                     SUM(actual_price) AS total_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${bd_start_idx}
                 GROUP BY date_trunc('month', created_at)
                 ORDER BY month ASC

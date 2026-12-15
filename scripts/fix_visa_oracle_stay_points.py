@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Payload-only cure of the stay-rule points in the Qdrant ``visa_oracle`` collection.
 
-Why: the rows E33, E33A, E33B, E33C, E33E, E33G, E32D, D12 and C22 of ``scripts/enrich_visa_oracle_stay_rules.py``
-were corrected to follow the official Imigrasi pages, but the corrected values only reach clients
+Why: the rows E33, E33A, E33B, E33C, E33E, E33F, E33G, E29, E30A, E30B, E35, E32D, D12 and C22 of
+``scripts/enrich_visa_oracle_stay_rules.py`` (and the KITAP-conversion concept note) were corrected to follow the official Imigrasi pages, but the corrected values only reach clients
 through the points the v1 Visa Oracle reads. Every new value is derived from THAT module (RULES via
 ``replace_stay_block`` and ``build_metadata``), so source and fixer cannot diverge.
 
@@ -11,6 +11,15 @@ paid per-token API: do NOT use it), never changes a vector and never deletes a p
 
 Points are not hard-coded: each code is found by a read-only scroll on ``metadata.code`` (the field
 the enrich script uses). A code with 0 or more than 1 point, or a payload whose code differs: refuse.
+
+Scope of the refusals. For a visa row the fixer overwrites the stay block (from its heading to the next
+``## `` heading or ``---`` footer) and rewrites its metadata. It refuses when the heading line or a line of the OLD block is neither
+a line of the new block nor a label line (``- **Label**:``) that ``build_stay_section`` writes, so an operator's
+line or a ``###`` part inside the block is never lost silently, and when an old claim (``OLD_CAPS``,
+``OLD_CLAIMS``) is left outside the block. The rest of the text is kept as it is, and a foreign line outside the
+block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
+only its ``text`` is written, and only when the live text is the new text or the new text with exactly the six
+lines of ``OLD_CONCEPT_LINES`` put back; any foreign line is refused.
 
 Modes
   default       dry-run: print per code the before/after of every changed field, change nothing.
@@ -39,7 +48,9 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import sys
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,7 +59,25 @@ from typing import Any
 import httpx
 
 COLLECTION = "visa_oracle"
-CODES = ("E33", "E33A", "E33B", "E33C", "E33E", "E33G", "E32D", "D12", "C22")
+CODES = (
+    "E33",
+    "E33A",
+    "E33B",
+    "E33C",
+    "E33E",
+    "E33F",
+    "E33G",
+    "E29",
+    "E30A",
+    "E30B",
+    "E35",
+    "E32D",
+    "D12",
+    "C22",
+)
+CONCEPT_ID = "nb2-kitap-conversion"
+CONCEPT_CODE = CONCEPT_ID.upper()
+CONCEPT_POINT_ID = "b50440ec-a48a-54b5-95b4-2ffe9695dbf5"
 SCRIPT = "scripts/fix_visa_oracle_stay_points.py"
 
 
@@ -85,10 +114,89 @@ def _expect_code(point_id: str, payload: Any, code: str) -> None:
         raise RefusedError(f"point {point_id}: metadata.code is {got!r}, expected {code!r}")
 
 
+_NO_PERMANENT = r"cannot lead to permanent residence"
+_NOT_ELIGIBLE = r"NOT eligible for KITAP"
+# Old claims that must not survive OUTSIDE the stay block this fixer replaces: writing would leave them served.
 OLD_CAPS = {
     **dict.fromkeys(("E33", "E33A", "E33B", "E33C", "E33E", "E32D"), "Max total stay (cumulative)**: 1825 days"),
+    "E33F": "Max total stay (cumulative)**: 1825 days",
     "E33G": "Max total stay (cumulative)**: 730 days",
+    "E35": "Max total stay (cumulative)**: 365 days",
     **dict.fromkeys(("D12", "C22"), "Max total stay (cumulative)**: 365 days"),
+}
+# Every clause the enrich script dropped, per code, as a regex in its shortest unmistakable form. Matching is
+# case-insensitive on the text with whitespace collapsed, so a wrapped line does not hide a claim.
+OLD_CLAIMS = {
+    "E33F": (
+        r"1 year renewable up to 5 years cumulative",
+        r"up to 5 years total",
+        r"Permenkumham 11/2024 Pasal 33(?![\d(])(?!\s+ayat)",  # not "Pasal 33 ayat", not "Pasal 331"
+        r"Standard Retiree",
+        r"sponsor agency REQUIRED",
+        r"Monthly income/pension proof",
+        r"~?USD 1,500/month",
+        r"NO work allowed",
+    ),
+    "E29": (
+        _NOT_ELIGIBLE,
+        r"Pasal 173 does not include research",
+        _NO_PERMANENT,
+        r"max 1 year per cycle",
+        r"renewable annually for project duration",
+    ),
+    "E30A": (
+        _NOT_ELIGIBLE,
+        _NO_PERMANENT,
+        r"1, 2, or 4 years based on program",
+        r"until graduation",
+    ),
+    "E30B": (_NOT_ELIGIBLE, _NO_PERMANENT, r"1, 2, or 4 years", r"until graduation"),
+    "E33G": (_NO_PERMANENT,),
+    "E35": (
+        _NOT_ELIGIBLE,
+        _NO_PERMANENT,
+        r"not renewable",
+        r"Age 18-30",
+        r"bilateral Working Holiday agreement",
+        r"Australia E35A",
+    ),
+}
+
+
+def _squash(text: str) -> str:
+    """Collapse whitespace and drop markdown emphasis (``*`` and ``_``), so a reworded old claim is still seen."""
+    return re.sub(r"\s+", " ", re.sub(r"[*_]", "", text))
+
+
+def surviving_claims(code: str, text: str) -> list[str]:
+    """The old caps and old claims of ``code`` still present in ``text`` (case and line breaks ignored)."""
+    flat = _squash(text)
+    found = []
+    cap = OLD_CAPS.get(code)
+    if cap and _squash(cap).lower() in flat.lower():
+        found.append(cap)
+    found += [c for c in OLD_CLAIMS.get(code, ()) if re.search(c, flat, re.I)]
+    return found
+
+
+# new line of the concept note -> the line it replaced (Rakyat main before this change).
+OLD_CONCEPT_LINES = {
+    "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)": (
+        "- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)"
+    ),
+    "## Not in the Pasal 173 list, or not confirmed": "## Who is NOT eligible",
+    "- E29 Research \u2014 the official page says nothing about KITAP; confirm before advising": (
+        "- E29 Research \u2014 research does not qualify for permanent residence"
+    ),
+    "- E30A/E30B Students \u2014 education is not named in the reviewed conversion activity list; "
+    "that is not an express prohibition, confirm before advising": "- E30A/E30B Students \u2014 education does not qualify",
+    "- E33G Remote Worker \u2014 no direct conversion: remote worker is not in the Pasal 173 list. "
+    "The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category": (
+        "- E33G Remote Worker \u2014 max 2-year cumulative cap prevents reaching 3-year requirement"
+    ),
+    "- E35 Working Holiday \u2014 the official page says nothing about KITAP; confirm before advising": (
+        "- E35 Working Holiday \u2014 not a permanent residence category"
+    ),
 }
 # The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
 STAY_HEADINGS = (
@@ -97,6 +205,47 @@ STAY_HEADINGS = (
     "## KITAS Duration, Renewal",
     "## Stay Duration (Visa-Free",
 )
+
+
+def _labels(src: Any) -> set[str]:
+    """The label of every ``**Label**:`` line any row's stay block can hold, read from build_stay_section."""
+    out = set()
+    for rule in src.RULES.values():
+        for line in src.build_stay_section(rule).splitlines():
+            m = re.match(r"^(- )?\*\*[^*]+\*\*:", line)
+            if m:
+                out.add(m.group(0))
+    return out
+
+
+def _headings(src: Any) -> set[str]:
+    """The ``## `` heading line of every family, read from build_stay_section."""
+    return {
+        ln
+        for rule in src.RULES.values()
+        for ln in src.build_stay_section(rule).splitlines()
+        if ln.startswith("## ")
+    }
+
+
+def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
+    """Lines of the old stay block (the span replace_stay_block overwrites) that the script did not write."""
+    heading = next((h for h in STAY_HEADINGS if h in text), None)
+    if heading is None:
+        return []
+    rest = text.split(heading, 1)[1]
+    ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
+    old = (heading + (rest[: min(ends)] if ends else rest)).splitlines()
+    mine = set(src.build_stay_section(rule).splitlines())
+    labels = _labels(src)
+    return [
+        ln
+        for i, ln in enumerate(old)
+        if ln.strip()
+        and ln not in mine
+        and not any(ln.startswith(lab) for lab in labels)
+        and not (i == 0 and ln in _headings(src))
+    ]
 
 
 def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
@@ -109,16 +258,61 @@ def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
         rule = src.RULES[code]
         meta = payload["metadata"]
         new_text = src.replace_stay_block(payload["text"], rule)
-        if OLD_CAPS[code] in new_text:
+        for claim in surviving_claims(code, new_text):
+            kind = "cap" if claim == OLD_CAPS.get(code) else "claim"
             raise RefusedError(
-                f"point {pid} ({code}): the old cap {OLD_CAPS[code]!r} survives outside the stay block"
+                f"point {pid} ({code}): the old {kind} {claim!r} survives outside the stay block"
+            )
+        foreign = foreign_block_lines(src, payload["text"], rule)
+        if foreign:
+            raise RefusedError(
+                f"point {pid} ({code}): the old stay block holds a line the script did not write: {foreign[0]!r}"
             )
         if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
             raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")
         new_meta = src.build_metadata(meta, rule)
         if new_text != payload["text"] or new_meta != meta:
             changes.append(Change(pid, code, {"text": new_text, "metadata": new_meta}, payload))
+    changes.extend(plan_concept(src, found))
     return changes
+
+
+def concept_text(src: Any) -> str:
+    for doc in src.CONCEPT_DOCS:
+        if doc["concept_id"] == CONCEPT_ID:
+            return doc["text"].strip()
+    raise RefusedError(f"concept {CONCEPT_ID} missing from the enrichment source")
+
+
+def old_concept_text(new_text: str) -> str:
+    """The new text with exactly the lines of OLD_CONCEPT_LINES put back."""
+    old = new_text
+    for new_line, old_line in OLD_CONCEPT_LINES.items():
+        if new_text.count(new_line) != 1:
+            raise RefusedError(f"concept: the source does not hold exactly one {new_line[:60]!r}")
+        old = old.replace(new_line, old_line)
+    return old
+
+
+def plan_concept(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
+    point = found.get(CONCEPT_CODE)
+    if point is None:
+        raise RefusedError(f"concept point {CONCEPT_CODE} not found")
+    pid, payload = str(point["id"]), point["payload"]
+    if (
+        str(uuid.uuid5(uuid.NAMESPACE_URL, f"nb2-concept:{CONCEPT_ID}")) != CONCEPT_POINT_ID
+        or pid != CONCEPT_POINT_ID
+    ):
+        raise RefusedError(f"concept point {pid}: id does not match its deterministic uuid5")
+    _expect_code(pid, payload, CONCEPT_CODE)
+    new_text = concept_text(src)
+    if payload["text"] == new_text:
+        return []
+    if payload["text"] != old_concept_text(new_text):
+        raise RefusedError(
+            f"concept point {pid}: unexpected drift, the text is neither the old nor the new note"
+        )
+    return [Change(pid, "concept", {"text": new_text}, payload)]
 
 
 def describe(change: Change) -> str:
@@ -145,7 +339,7 @@ def describe(change: Change) -> str:
 def find_points(client: httpx.Client, with_vector: bool) -> dict[str, dict[str, Any]]:
     """Read-only scroll per code on metadata.code; exactly one point per code or refuse."""
     found: dict[str, dict[str, Any]] = {}
-    for code in CODES:
+    for code in (*CODES, CONCEPT_CODE):
         r = client.post(
             f"/collections/{COLLECTION}/points/scroll",
             json={

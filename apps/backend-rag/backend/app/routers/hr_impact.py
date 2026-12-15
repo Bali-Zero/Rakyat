@@ -1,4 +1,4 @@
-"""Small, private statement API. No HR payout integration or automatic delivery."""
+"""Private monthly statements and optional owner-approved bonus entries."""
 
 from __future__ import annotations
 
@@ -10,8 +10,15 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from backend.app.dependencies import get_current_user, get_database_pool
-from backend.app.services.hr import impact, impact_live, impact_records, impact_statement
+from backend.app.services.hr import (
+    impact,
+    impact_bonus,
+    impact_live,
+    impact_records,
+    impact_statement,
+)
 from backend.app.utils.cookie_auth import validate_csrf
+from backend.core.cache import invalidate_cache
 
 router = APIRouter(prefix="/api/hr/impact", tags=["hr-impact"], include_in_schema=False)
 MAX_BODY = 12_288
@@ -23,7 +30,7 @@ async def audience(
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> impact.Viewer:
     who = await impact.viewer(user, pool)
-    if not who or (who.view_only and request.method != "GET"):
+    if not who or (not who.can_write and request.method != "GET"):
         raise impact.fail()
     if request.method != "GET":
         if request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or (
@@ -74,15 +81,17 @@ async def statement(
                 readings = {} if signed else await impact_live.measure(conn, who, month, checked)
                 related = (
                     {}
-                    if signed
+                    if signed or who.observer
                     else await impact_live.availability(
                         conn, begin, end, checked, set(impact_live.SOURCES) - set(readings)
                     )
                 )
-        data = impact_statement.statement(who, month, now, rows, readings)
-        for group in data["groups"]:
-            for item in group["items"]:
-                item["related"] = related.get(item["key"])
+                data = impact_statement.statement(who, month, now, rows, readings)
+                await impact_bonus.describe(conn, who, begin.replace(day=1), now, rows, data)
+        if not who.observer:
+            for group in data["groups"]:
+                for item in group["items"]:
+                    item["related"] = related.get(item["key"])
         data["checked_at"] = checked.isoformat()
         if who.is_owner and not signed:
             data["context"] = await impact.context(pool, begin, end, now)
@@ -110,4 +119,6 @@ async def decide(
                 revision = await impact_records.append(conn, who, month, impact.today(), body)
     except (asyncpg.PostgresError, TimeoutError):
         raise impact.fail(503, "Could not confirm this change. Reload the statement.") from None
+    if body.action == "sign" and body.bonus is not None:
+        await invalidate_cache("zantara:hr_bonuses:*")
     return JSONResponse({"revision": revision}, headers=impact.PRIVATE)

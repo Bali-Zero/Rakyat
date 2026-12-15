@@ -23,6 +23,7 @@ import pytest_asyncio
 from fastapi import BackgroundTasks, HTTPException
 from pypdf import PdfReader
 
+from backend.app.core.database import init_asyncpg_connection
 from backend.app.routers import crm_practices
 from backend.app.routers.crm_practices import PracticeCreate, PracticeUpdate
 from backend.db.migration_base import split_migration_sql
@@ -91,6 +92,28 @@ CREATE TABLE activity_log (
     id SERIAL PRIMARY KEY, entity_type TEXT, entity_id INTEGER, action TEXT,
     performed_by TEXT, description TEXT, changes JSONB, performed_at TIMESTAMPTZ DEFAULT now()
 );
+-- Keyed by practice_id (UNIQUE, migration 125): the invoice-not-resent guard
+-- (Q21, be-crm-6) looks the practice's row up with EXISTS on practice_id.
+CREATE TABLE invoices (
+    id SERIAL PRIMARY KEY,
+    practice_id INTEGER NOT NULL UNIQUE,
+    client_id INTEGER,
+    invoice_number VARCHAR,
+    invoice_source VARCHAR,
+    amount_idr NUMERIC,
+    generated_at TIMESTAMPTZ DEFAULT now(),
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+-- Read by the service-pick guard (crm_practices.py): a type change refuses when
+-- delivery records already exist.
+CREATE TABLE practice_delivery_slots (
+    id SERIAL PRIMARY KEY,
+    practice_id INTEGER NOT NULL
+);
+CREATE TABLE practice_delivery_titles (
+    id SERIAL PRIMARY KEY,
+    practice_id INTEGER NOT NULL
+);
 """
 # The practice read names the status log: take it, and its trigger, from the migration's own file.
 _SCHEMA_SQL += split_migration_sql(
@@ -118,7 +141,11 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[asyncpg.Pool]:
             pytest.fail("Refusing a database outside this disposable test cluster")
         await admin.execute(f'CREATE SCHEMA "{schema}"')
         created = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+            dsn,
+            min_size=1,
+            max_size=4,
+            server_settings={"search_path": schema},
+            init=init_asyncpg_connection,  # the production jsonb codec: a dict/list in, a dict/list out
         )
         async with created.acquire() as conn:
             await conn.execute(_SCHEMA_SQL)

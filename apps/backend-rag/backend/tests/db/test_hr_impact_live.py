@@ -255,6 +255,381 @@ async def post(http, payload, status=200):
     return response.json()
 
 
+@pytest_asyncio.fixture
+async def bonus_db(live_db, monkeypatch):
+    """Private schema for the calendar function. The ledger and cards are temporary."""
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    db = live_db
+    schema = "test_impact_" + uuid4().hex
+    await db.execute(f"CREATE SCHEMA {schema}")
+    try:
+        await db.execute(f"SET search_path TO {schema},pg_temp,pg_catalog")
+        await db.execute("""
+            CREATE TEMP TABLE hr_employees(id int PRIMARY KEY, team_member_id varchar(36),
+                profile jsonb DEFAULT '{}', is_active bool DEFAULT true);
+            INSERT INTO hr_employees (id,team_member_id) VALUES (1,'owner'),(2,'member');
+            CREATE TEMP TABLE hr_bonus_ledger(id bigserial PRIMARY KEY, employee_id integer NOT NULL,
+                practice_type_code varchar(64) NOT NULL, amount_idr bigint NOT NULL,
+                status varchar(24) NOT NULL, awarded_at timestamptz NOT NULL,
+                awarded_by varchar(36), approved_by varchar(36), approved_at timestamptz,
+                source text NOT NULL, reason text, created_by text, practice_id int,
+                payroll_period_id int, bonus_run_id date, client_request_id uuid, deferred_from date);
+            CREATE TEMP TABLE hr_bonus_runs(bonus_month date PRIMARY KEY);
+            CREATE FUNCTION hr_bonus_month_closed(date) RETURNS boolean LANGUAGE sql STABLE AS
+                $$SELECT EXISTS (SELECT 1 FROM hr_bonus_runs WHERE bonus_month=$1)$$;
+        """)
+        path = Path(__file__).parents[2] / "db/migrations_v2/487_hr_impact_bonus.sql"
+        sql = path.read_text().split("-- === ROLLBACK ===")[0]
+        async with db.transaction():
+            await db.execute(sql)
+        assert await db.fetchval("SELECT hr_bonus_month_closed($1)", START) is False
+        monkeypatch.setattr(api, "invalidate_cache", AsyncMock())
+        yield db
+    finally:
+        await db.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@asynccontextmanager
+async def monthly_result(db, monkeypatch, *, monthly=True):
+    from backend.app.services.hr import impact_records
+
+    async with clients(db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        clock[0] = STAMP.replace(month=2)
+        viewer = await impact.viewer(user, db)
+        monkeypatch.setenv("KITA_IMPACT_BONUS_PILOT", impact_records.pilot(viewer))
+        for key, facts in [
+            ("innovation", {"gross": 3500, "delivery": 0, "upkeep": 0}),
+            ("initiative", {"n": 7, "benefited": 1}),
+        ]:
+            if key == "initiative" and not monthly:
+                continue
+            member(user)
+            proof = {
+                "metric": key,
+                "source": f"Source{key}",
+                "benefits": [f"Result{key}"],
+                "values": facts,
+            }
+            await post(http, decision(await read(http), "submit", **proof))
+            owner(user)
+            await post(http, decision(await read(http), "verify", **proof))
+        yield http, user, await read(http)
+
+
+@pytest.mark.asyncio
+async def test_owner_confirmation_books_the_month_in_the_normal_ledger_once(bonus_db, monkeypatch):
+    db = bonus_db
+    async with monthly_result(db, monkeypatch) as (http, user, verified):
+        quote = {"month": MONTH, "amount_idr": 70}
+        assert verified["bonus"] == {**quote, "status": "ready"}
+        assert verified["amount"] == 70 and verified["award"]["amount"] == 140
+        sign = decision(verified, "sign", bonus=quote)
+        member(user)
+        assert "bonus" not in await read(http)
+        await post(http, sign, 403)
+        owner(user)
+        await post(http, decision(verified, "sign"), 409)
+        await post(http, {**sign, "bonus": {**quote, "amount_idr": 210}}, 409)
+        await post(http, {**sign, "bonus": {**quote, "employee_id": 1}}, 422)
+        assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 0
+        await post(http, sign)
+        await post(http, sign, 409)
+        api.invalidate_cache.assert_awaited_once_with("zantara:hr_bonuses:*")
+        [row] = await db.fetch("SELECT * FROM hr_bonus_ledger")
+        assert row["employee_id"] == 2 and row["amount_idr"] == 70
+        assert row["source"] == "impact" and row["practice_type_code"] == "my_impact"
+        assert row["impact_period"] == START and row["approved_by"] == "owner"
+        assert (
+            row["status"] == "approved" and row["bonus_run_id"] is row["payroll_period_id"] is None
+        )
+        assert row["awarded_at"].astimezone(BALI).date() == date(2027, 1, 31)
+        member(user)
+        assert (await read(http))["bonus"] == {**quote, "status": "approved", "run": None}
+        await db.execute("UPDATE hr_bonus_ledger SET status='paid',bonus_run_id='2027-02-01'")
+        assert (await read(http))["bonus"] == {**quote, "status": "paid", "run": "2027-02"}
+        await db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','admin',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="admin")
+        summary = await read(http)
+        assert summary["observer"] and summary["amount"] == 70 and summary["bonus_enabled"]
+        assert "bonus" not in summary and "bonus_id" not in json.dumps(summary)
+        await post(http, sign, 404)
+
+
+@pytest.mark.asyncio
+async def test_stale_grant_does_not_substitute_a_simulation_for_an_approval(bonus_db, monkeypatch):
+    async with monthly_result(bonus_db, monkeypatch) as (http, user, verified):
+        monkeypatch.setenv("KITA_IMPACT_BONUS_PILOT", "different-pilot")
+        quote = {"month": MONTH, "amount_idr": 70}
+        await post(http, decision(verified, "sign", bonus=quote), 409)
+        statement = await read(http)
+        assert "bonus" not in statement and statement["can_sign"]
+        assert await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 0
+
+
+@pytest.mark.asyncio
+async def test_impact_reaches_member_and_bonus_run_but_never_salary(bonus_db, monkeypatch):
+    from pathlib import Path
+
+    from backend.app.services.hr import hr_service as hr
+
+    db = bonus_db
+    await db.execute("""
+        ALTER TABLE hr_bonus_runs ADD status text, ADD approved_by text, ADD paid_by text;
+        INSERT INTO hr_bonus_runs(bonus_month,status) VALUES ('2026-11-01','paid'),('2026-12-01','paid');
+        CREATE TEMP TABLE practice_visa_followups(practice_id int, due_on date);
+        CREATE TEMP TABLE hr_delivery_bonus_events(practice_id int);
+        CREATE TEMP TABLE hr_visa_bonus_hold_periods(practice_id int PRIMARY KEY,bonus_run_id date);
+        CREATE TEMP TABLE hr_visa_bonus_obligations(practice_id int, employee_id int, due_on date,
+            bound_period_id int,bound_run_month date,payout_from_month date);
+        CREATE TEMP TABLE hr_bonus_deferral_causes(bonus_id bigint, practice_id int);
+        CREATE TEMP TABLE hr_editorial_entries(decision text,published_on date);
+        CREATE TEMP TABLE hr_payroll_periods(status text,period_start date);
+        CREATE FUNCTION hr_bonus_run_first_month() RETURNS date LANGUAGE sql IMMUTABLE
+        AS $$SELECT '2026-11-01'::date$$;
+    """)
+    path = Path(__file__).parents[2] / "db/migrations_v2/399_bonus_run_payment.sql"
+    functions = path.read_text().split("-- === ROLLBACK ===")[0]
+    await db.execute(
+        functions[functions.index("CREATE OR REPLACE FUNCTION hr_visa_holds_for_period") :]
+    )
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield db
+
+    service = hr.HRService(Pool())
+    monkeypatch.setattr(hr, "business_today", lambda: date(2027, 2, 8))
+    async with monthly_result(db, monkeypatch) as (http, user, data):
+        await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}))
+        from backend.app.routers import hr as hr_routes
+
+        await db.execute("""
+            ALTER TABLE team_members ADD full_name text, ADD department text;
+            CREATE TEMP TABLE practices(id int, status text, client_id int);
+            CREATE TEMP TABLE clients(id int, full_name text);
+        """)
+        result = await hr_routes.list_bonuses(2, "approved", 1, 2027, user, Pool())
+        assert result["count"] == 1 and result["bonuses"][0]["source"] == "impact"
+        [slip] = await db.fetch(service._MY_BONUSES_SQL, 2, 2027)
+        assert slip["practice_type_code"] == "my_impact" and slip["amount_idr"] == 70
+        assert not await db.fetch("SELECT * FROM hr_payroll_bonus_inputs($1,1,$2)", START, START)
+        with pytest.raises(hr.BonusRunRefusedError, match="changed"):
+            await service.approve_bonus_run(
+                START, "owner", expected_approved_idr=0, expected_pending=0
+            )
+        run = await service.approve_bonus_run(
+            START, "owner", expected_approved_idr=70, expected_pending=0
+        )
+        assert (run["reserved_count"], run["reserved_idr"]) == (1, 70)
+        paid = await service.mark_bonus_run_paid(START, "owner")
+        assert (paid["paid_count"], paid["paid_idr"]) == (1, 70)
+        member(user)
+        assert (await read(http))["bonus"]["status"] == "paid"
+        assert not await db.fetch("SELECT * FROM hr_bonus_run_inputs($1,$2)", START, START)
+        assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 1
+
+
+@pytest.mark.asyncio
+async def test_closed_run_requotes_and_ineligible_card_cannot_be_signed(bonus_db, monkeypatch):
+    db = bonus_db
+    async with monthly_result(db, monkeypatch) as (http, _, data):
+        quote = {"month": MONTH, "amount_idr": 70}
+        await db.execute("INSERT INTO hr_bonus_runs VALUES ('2027-01-01')")
+        await post(http, decision(data, "sign", bonus=quote), 409)
+        assert (await read(http))["bonus"]["month"] == "2027-02"
+        updated = decision(data, "sign", bonus={**quote, "month": "2027-02"})
+        await db.execute("UPDATE hr_employees SET profile = '{\"on_payroll\":false}' WHERE id=2")
+        await post(http, updated, 409)
+        assert await db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 0
+        await db.execute("UPDATE hr_employees SET profile='{}'")
+        await post(http, updated)
+        row = await db.fetchrow("SELECT * FROM hr_bonus_ledger")
+        assert row["impact_period"] == START
+        assert row["awarded_at"].astimezone(BALI).date() == date(2027, 2, 1)
+
+
+@pytest.mark.asyncio
+async def test_impact_rollback_preserves_history_and_refuses_posted_results(bonus_db, monkeypatch):
+    from pathlib import Path
+
+    db = bonus_db
+    migration = Path(__file__).parents[2] / "db/migrations_v2/487_hr_impact_bonus.sql"
+    forward, rollback = migration.read_text().split("-- === ROLLBACK ===")
+    await db.execute("""INSERT INTO hr_bonus_ledger
+        (employee_id, practice_type_code, amount_idr, status, awarded_at, source, reason)
+        VALUES (1, 'manual', 15, 'approved', now(), 'manual', 'other')""")
+    for sql in (rollback, forward):
+        async with db.transaction():
+            await db.execute(sql)
+        assert await db.fetchval("SELECT sum(amount_idr) FROM hr_bonus_ledger") == 15
+
+    async with monthly_result(db, monkeypatch) as (http, user, data):
+        await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}))
+        with pytest.raises(asyncpg.RaiseError, match="Preserve posted"):
+            async with db.transaction():
+                await db.execute(rollback)
+        for sql in (
+            "UPDATE hr_bonus_ledger SET status='pending' WHERE source='impact'",
+            "UPDATE hr_bonus_ledger SET payroll_period_id=1 WHERE source='impact'",
+            "UPDATE hr_bonus_ledger SET impact_period=NULL WHERE source='impact'",
+            "UPDATE hr_bonus_ledger SET amount_idr=0 WHERE source='impact'",
+        ):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await db.execute(sql)
+        member(user)
+        assert (await read(http))["bonus"]["amount_idr"] == 70
+        await db.execute("UPDATE hr_bonus_ledger SET awarded_at=awarded_at+interval '1 month'")
+        assert (await http.get(MONTH)).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_signed_bonus_does_not_turn_into_a_simulation_if_its_link_changes(
+    bonus_db, monkeypatch
+):
+    async with monthly_result(bonus_db, monkeypatch) as (http, user, data):
+        await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}))
+        member(user)
+        for facts in ({"bonus_id": 123, "month": "2027-02", "amount_idr": 70}, {}):
+            await bonus_db.execute(
+                "UPDATE hr_impact_proofs SET facts=$1::jsonb WHERE action='sign'", json.dumps(facts)
+            )
+            assert (await http.get(MONTH)).status_code == 409
+        assert await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger") == 1
+
+
+@pytest.mark.asyncio
+async def test_award_is_outside_the_monthly_ledger(bonus_db, monkeypatch):
+    async with monthly_result(bonus_db, monkeypatch, monthly=False) as (http, _, data):
+        assert data["award"]["amount"] == 140 and "bonus" not in data
+        await post(http, decision(data, "sign"))
+        signed = await read(http)
+        assert signed["signed_at"] and signed["bonus_enabled"] and "bonus" not in signed
+        assert not await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger")
+
+
+@pytest.mark.asyncio
+async def test_no_ledger_entry_survives_a_signature_failure(bonus_db, monkeypatch):
+    async with monthly_result(bonus_db, monkeypatch) as (http, _, data):
+        await bonus_db.execute("ALTER TABLE hr_impact_proofs ADD CHECK (action <> 'sign')")
+        await post(http, decision(data, "sign", bonus={"month": MONTH, "amount_idr": 70}), 503)
+        assert not await bonus_db.fetchval("SELECT count(*) FROM hr_bonus_ledger")
+        assert not (await read(http))["signed_at"]
+
+
+@pytest.mark.asyncio
+async def test_observer_sees_live_amount_without_automatic_source_or_token(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, _):
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        await timing(live_db, PRE, 300)
+        await timing(live_db, STAMP, 100)
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        data = await read(http)
+        assert data["provisional"] == 35 and data["automatic"] == 1
+        entry = item(data, "speed")
+        assert not entry["actions"] and not entry["values"] and "reading" not in entry
+        for patch in (
+            {"allowed_boundaries": []},
+            {"auth_method": "internal_key"},
+            {"role": "client"},
+        ):
+            assert await impact.viewer({**user, **patch}, live_db) is None
+        assert await impact.viewer(user, live_db, lock_accounts=True) is None
+        await live_db.execute("UPDATE team_members SET role='client' WHERE id='reader'")
+        assert (await http.get(MONTH)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_bound_observer_reads_summaries_only(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        clock[0] = STAMP.replace(month=2)
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','admin',true)"
+        )
+        claim = {
+            "metric": "initiative",
+            "source": "Source00001",
+            "benefits": ["Result00001"],
+            "values": {"n": 7, "benefited": 1},
+        }
+        await post(http, decision(await read(http), "submit", **claim))
+        plan = (await read(http))["plan"]
+        user.update(user_id="reader", email="reader@example.test", role="admin")
+        for grant in (
+            "",
+            "reader",
+            "other,member,reader",
+            "member,owner,reader",
+            "owner,member,reader,x",
+        ):
+            monkeypatch.setenv("KITA_IMPACT_OBSERVER", grant)
+            assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        reader = user.copy()
+        data = await read(http)
+        assert data["observer"] and not data["owner"] and not data["can_sign"]
+        assert not data["plan"] and "context" not in data and "Source00001" not in json.dumps(data)
+        for entry in [data["award"], *(i for g in data["groups"] for i in g["items"])]:
+            assert not entry["actions"] and not entry["history"] and not entry["source"]
+            assert entry["values"] is None and "reading" not in entry and "related" not in entry
+        for action in ("submit", "verify", "release", "sign", "reject", "dispute"):
+            await post(http, decision(data, action, plan=plan, **claim), 404)
+        assert (await http.post(MONTH, content=b"not json")).status_code == 404
+        owner(user)
+        before = await read(http)
+        assert before["plan"] == plan and before["revision"] == 1
+        await post(http, decision(before, "verify", **claim))
+        await post(http, decision(await read(http), "sign"))
+        user.update(reader)
+        signed = await read(http)
+        assert signed["signed_at"] and signed["amount"] == 70
+        assert item(signed, "initiative")["amount"] == 70
+        assert item(signed, "initiative")["values"] is None
+        user["email"] = MEMBER
+        assert (await http.get(MONTH)).status_code == 404
+        user.update(reader)
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='reader'")
+        assert (await http.get(MONTH)).status_code == 404
+        member(user)
+        assert (await read(http))["amount"] == 70
+        await live_db.execute("UPDATE team_members SET active=true WHERE id='reader'")
+        user.update(reader)
+        monkeypatch.delenv("KITA_IMPACT_OBSERVER")
+        assert (await http.get(MONTH)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_observer_cannot_follow_a_disabled_pilot_or_inactive_member(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"speed": SPEED}) as (http, user, _):
+        await live_db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        assert (await read(http))["observer"]
+        await live_db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        assert (await http.get(MONTH)).status_code == 404
+        await live_db.execute("UPDATE team_members SET active=true WHERE id='member'")
+        for setting in ("PAIR", "START", "TARGETS", "COHORTS"):
+            monkeypatch.delenv("KITA_IMPACT_" + setting)
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        assert (await http.get(MONTH)).status_code == 404
+        member(user)
+        assert (await read(http))["view_only"]
+
+
 @pytest.mark.asyncio
 async def test_only_the_owner_can_return_unused_evidence_for_another_month(live_db, monkeypatch):
     async with clients(live_db, monkeypatch, {}) as (http, user, clock):

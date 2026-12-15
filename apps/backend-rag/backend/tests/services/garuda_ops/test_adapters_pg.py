@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import inspect
 import logging
 import os
@@ -799,26 +800,102 @@ async def test_the_practice_is_reachable_by_a_non_admin_team_member(pool):
         ), "the assigned team member must be able to see their own practice"
 
 
-async def test_an_unassigned_order_inherits_the_clients_owner(pool):
-    """Same fallback the canonical writer uses, so GARUDA rows are not special."""
+@contextlib.asynccontextmanager
+async def _team(pool, members: list[tuple[str, str, bool]]):
+    """Put `members` (email, role, active) in team_members, and take them out again."""
+    async with pool.acquire() as conn:
+        for address, role, active in members:
+            await conn.execute("DELETE FROM team_members WHERE email = $1", address)
+            await conn.execute(
+                "INSERT INTO team_members "
+                "(id, full_name, email, pin_hash, role, department, active) "
+                "VALUES ($1, 'SPECIMEN MEMBER', $2, 'x', $3, 'setup', $4)",
+                f"tm-{uuid.uuid4().hex[:24]}",
+                address,
+                role,
+                active,
+            )
+    try:
+        yield
+    finally:
+        async with pool.acquire() as conn:
+            for address, _, _ in members:
+                await conn.execute("DELETE FROM team_members WHERE email = $1", address)
 
+
+async def _handoff_for_a_client_owned_by(
+    pool, *, stored_owner: str, members: list[tuple[str, str, bool]]
+) -> tuple[str | None, str | None]:
+    """Pay an order of a returning client; give back (practice owner, client owner).
+
+    `members` is the whole team the routing may pick from.
+    """
+    email = f"returning-{uuid.uuid4().hex[:8]}@example.invalid"
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO clients (full_name, email, assigned_to) "
-            "VALUES ('SPECIMEN TRAVELLER', 'owned@example.invalid', 'sahira@balizero.com')"
+            "VALUES ('SPECIMEN TRAVELLER', $1, $2)",
+            email,
+            stored_owner,
         )
-
-    practice_id = await PostgresCrmWriter(pool).create_client_and_practice(
-        _snapshot(customer_email="owned@example.invalid", assigned_to=None),
-        source_idempotency_key=f"evt_{uuid.uuid4().hex}",
-        practice_type_code=PRACTICE_TYPE,
-    )
-
+    async with _team(pool, members):
+        practice_id = await PostgresCrmWriter(pool).create_client_and_practice(
+            _snapshot(customer_email=email, assigned_to=None),
+            source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+            practice_type_code=PRACTICE_TYPE,
+        )
     async with pool.acquire() as conn:
-        assert (
-            await conn.fetchval("SELECT assigned_to FROM practices WHERE id = $1", practice_id)
-            == "sahira@balizero.com"
+        row = await conn.fetchrow(
+            "SELECT p.assigned_to AS practice_owner, c.assigned_to AS client_owner "
+            "FROM practices p JOIN clients c ON c.id = p.client_id WHERE p.id = $1",
+            practice_id,
         )
+    return row["practice_owner"], row["client_owner"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "role"),
+    [
+        ("owner@example.invalid", "Executive Consultant"),
+        (" Owner@Example.invalid ", "Executive Consultant"),
+        ("owner@example.invalid", "Accounting"),
+    ],
+    ids=["plain", "stored-with-case-and-spaces", "active-but-not-in-the-routing-roles"],
+)
+async def test_an_unassigned_order_inherits_the_clients_active_owner(pool, stored, role):
+    """Same fallback the canonical writer uses, so GARUDA rows are not special.
+
+    Being active is the only condition: an active owner can open the case
+    whatever their role is, so the routing has no reason to take it from them.
+    """
+    practice_owner, client_owner = await _handoff_for_a_client_owned_by(
+        pool,
+        stored_owner=stored,
+        members=[
+            ("owner@example.invalid", role, True),
+            ("aaa-idle@example.invalid", "Executive Consultant", True),
+        ],
+    )
+    assert practice_owner == stored
+    assert client_owner == stored
+
+
+@pytest.mark.parametrize("has_row", [True, False], ids=["deactivated", "no-team-row"])
+async def test_an_owner_who_left_does_not_get_the_new_practice(pool, has_row):
+    """A paid case must land on someone who can still log in.
+
+    The practice goes through the routing a brand-new customer gets. The
+    client row keeps its stored owner: moving a whole client is not this
+    adapter's decision.
+    """
+    members = [("idle@example.invalid", "Executive Consultant", True)]
+    if has_row:
+        members.append(("left@example.invalid", "Executive Consultant", False))
+    practice_owner, client_owner = await _handoff_for_a_client_owned_by(
+        pool, stored_owner="left@example.invalid", members=members
+    )
+    assert practice_owner == "idle@example.invalid"
+    assert client_owner == "left@example.invalid"
 
 
 async def test_a_brand_new_customer_is_routed_to_a_team_member(pool):
@@ -1032,15 +1109,16 @@ async def test_an_existing_client_without_a_session_gets_no_milestone(pool, capl
     writer = PostgresCrmWriter(pool)
     key = f"evt_{uuid.uuid4().hex}"
 
-    practice_id = await writer.create_client_and_practice(
-        _snapshot(
-            customer_email="owned.nostep@example.invalid",
-            assigned_to=None,
-            result_id_ref=f"chk_{uuid.uuid4().hex}",
-        ),
-        source_idempotency_key=key,
-        practice_type_code=PRACTICE_TYPE,
-    )
+    async with _team(pool, [("sahira@balizero.com", "Executive Consultant", True)]):
+        practice_id = await writer.create_client_and_practice(
+            _snapshot(
+                customer_email="owned.nostep@example.invalid",
+                assigned_to=None,
+                result_id_ref=f"chk_{uuid.uuid4().hex}",
+            ),
+            source_idempotency_key=key,
+            practice_type_code=PRACTICE_TYPE,
+        )
 
     async with pool.acquire() as conn:
         row = await conn.fetchrow(

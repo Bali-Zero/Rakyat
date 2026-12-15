@@ -250,7 +250,10 @@ class TestRoleMetricsMoneyFollowsBankMovements:
             paid_practices={101, 102},
         )
         result = await get_role_metrics(
-            role="accounting", user_id="", _current_user={}, db_pool=_make_pool(conn)
+            role="accounting",
+            user_id="",
+            _current_user={"email": "admin@example.test", "role": "admin"},
+            db_pool=_make_pool(conn),
         )
         metrics = result["metrics"]
         assert metrics["ricavi_mtd"] == 1250.0  # 500 + 700 + 50, bank rows only
@@ -277,7 +280,10 @@ class TestRoleMetricsMoneyFollowsBankMovements:
             ],
         )
         result = await get_role_metrics(
-            role="accounting", user_id="", _current_user={}, db_pool=_make_pool(conn)
+            role="accounting",
+            user_id="",
+            _current_user={"email": "admin@example.test", "role": "admin"},
+            db_pool=_make_pool(conn),
         )
         assert result["metrics"]["fatture_pagate_mtd"] == 2  # 201 via the log, 202 via the match
         _assert_shared_predicate(conn)
@@ -293,7 +299,10 @@ class TestRoleMetricsMoneyFollowsBankMovements:
             ]
         )
         result = await get_role_metrics(
-            role="zero", user_id="", _current_user={}, db_pool=_make_pool(conn)
+            role="zero",
+            user_id="",
+            _current_user={"email": "admin@example.test", "role": "admin"},
+            db_pool=_make_pool(conn),
         )
         assert result["metrics"]["revenue_mtd"] == 300.0
         _assert_shared_predicate(conn)

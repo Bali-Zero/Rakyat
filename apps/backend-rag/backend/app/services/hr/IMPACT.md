@@ -1,12 +1,42 @@
-# Private impact simulation
+# Private impact pilot
 
-Kita shows an estimate for one member. The simulation cannot grant entitlement, write to payroll or a bonus ledger, send a message or initiate a payment. The separate innovation estimate never uses the monthly limit.
+Kita estimates one member's results. The default simulation creates no ledger entry.
+With a separate owner grant, signing a verified monthly result can approve a bonus.
+Salary, payment and staff notifications remain separate. The innovation award is excluded.
+
+## Monthly bonus posting
+
+Apply migration 487 and deploy both services before opting in. Set the private
+`KITA_IMPACT_BONUS_PILOT` to the current `impact_records.pilot` digest for the authorised
+owner, member, plan version, unit and launch. Removing it stops new postings. Existing
+signatures keep their original meaning. There is no backfill.
+
+A positive verified monthly result requires the owner's explicit confirmation of its amount
+and bonus month. Check for overlap with previous awards, including manual entries. The
+server computes the amount and resolves the member's active payroll card. It proposes the
+earliest open bonus month from the earned period through today in Bali. If a run closes,
+reload and confirm the new month. A stale quote or missing payroll card leaves the period
+unsigned. Zero and award-only signatures create no bonus.
+
+The signature records the confirmed month, amount and ledger ID with the evidence.
+The signature and approved ledger row commit together. The row identifies its earned
+month by `impact_period` and retains the normal run, hold and payment lifecycle. The
+member summary, administrative totals and exports use that same row. Never add the
+amount separately to salary or post another manual bonus for the same result.
 
 ## Availability
 
 Apply migrations 479, 481 and 482 with the feature disabled. The server checks both active human accounts on each request and again inside the write transaction. The first account must also be an existing owner. A different administrator, an assistant or a service account cannot participate.
 
 Keep all settings private. Leave them unset by default.
+
+### Optional observer during an active pilot
+
+The owner can grant one further active human team account read access. Set the private
+`KITA_IMPACT_OBSERVER` to the exact owner, member and observer IDs in that order, comma-separated.
+Removing that setting revokes access. It does not change the pair, plan or proof history.
+The grant does not apply to a different pair or to the pre-pilot view. The observer sees rules,
+statuses and amounts. Evidence, team comparisons, review notes and all decisions stay private.
 
 ### View access before a pilot
 
