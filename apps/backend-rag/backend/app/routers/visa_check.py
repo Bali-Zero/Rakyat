@@ -127,8 +127,8 @@ class ClockEmailOptInRequest(BaseModel):
 class ClockEmailOptInResponse(BaseModel):
     ok: bool = True
     scheduled_count: int
-    # "confirmation_sent", "confirmation_already_sent", or None when nothing is held.
-    confirmation: str | None = None
+    # "confirmation_sent", "confirmation_already_sent" or "nothing_to_confirm".
+    confirmation: str = "nothing_to_confirm"
 
 
 class ClockCheckpointPayload(BaseModel):
@@ -406,7 +406,7 @@ async def subscribe_clock_email(
     return ClockEmailOptInResponse(
         ok=True,
         scheduled_count=len(scheduled),
-        confirmation=getattr(scheduled, "confirmation", None),
+        confirmation=getattr(scheduled, "confirmation", "nothing_to_confirm"),
     )
 
 

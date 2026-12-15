@@ -263,7 +263,9 @@ def test_unsubscribe_and_dedup_keep_the_sent_stamp(env):
     for r in env.rows:
         r["unsub"] = True  # what unsubscribe_by_token does to the address
     again = _subscribe(result_hash="h1")  # dedup returns the unsubscribed rows
-    assert len(env.mails) == 1 and again == [] and again.confirmation is None
+    assert (
+        len(env.mails) == 1 and again == [] and again.confirmation == scheduler.NOTHING_TO_CONFIRM
+    )
     assert any(CONFIRMATION_SENT_KEY in r["payload"] for r in env.rows)
     assert asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env))) is None
 
@@ -441,3 +443,32 @@ def test_the_subscribe_answer_says_which_confirmation_case_it_is(env, monkeypatc
     )
     again = asyncio.run(router_mod.subscribe_clock_email(payload2, db_pool=None))
     assert again.confirmation == "confirmation_already_sent" and len(env.mails) == 1
+
+
+def test_nothing_to_confirm_is_one_answer_for_confirmed_opted_out_and_past(env):
+    # same hash, already confirmed
+    _subscribe(result_hash="h1")
+    asyncio.run(confirmation.confirm_reminders(pool=None, token=_token_of(env)))
+    confirmed = _subscribe(result_hash="h1")
+    assert confirmed.confirmation == scheduler.NOTHING_TO_CONFIRM and len(env.mails) == 1
+    # opted-out address
+    _subscribe(email=OTHER)
+    for r in env.rows:
+        if r["email"] == OTHER:
+            r["unsub"] = True
+    opted_out = _subscribe(email=OTHER)
+    assert opted_out.confirmation == scheduler.NOTHING_TO_CONFIRM and len(env.mails) == 2
+    # every date already past
+    past = asyncio.run(
+        scheduler.subscribe_visa_clock(
+            email="late@example.test",
+            visa_type="C1",
+            entry_date=date.today() - timedelta(days=400),
+            expiry_date=date.today() - timedelta(days=1),
+            result_hash="h9",
+            whatsapp_url="https://example.test/wa",
+            pool=None,
+        )  # fmt: skip
+    )
+    assert past == [] and past.confirmation == scheduler.NOTHING_TO_CONFIRM
+    assert len(env.mails) == 2  # none of the three sent anything

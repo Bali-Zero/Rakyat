@@ -41,6 +41,7 @@ _PUBLIC_HOST = os.getenv("PUBLIC_HOST", "https://balizero.com").rstrip("/")
 
 CONFIRMATION_SENT = "confirmation_sent"
 CONFIRMATION_ALREADY_SENT = "confirmation_already_sent"
+NOTHING_TO_CONFIRM = "nothing_to_confirm"
 
 
 class ClockSubscribed(list):  # type: ignore[type-arg]
@@ -48,10 +49,11 @@ class ClockSubscribed(list):  # type: ignore[type-arg]
 
     ``confirmation`` is CONFIRMATION_SENT, CONFIRMATION_ALREADY_SENT (one went to
     this address in the last 7 days and its link also confirms this request), or
-    None when no row is held (opted out, already confirmed, or all dates past).
+    NOTHING_TO_CONFIRM when no held future row was stored (already confirmed,
+    opted out, or every date past) - one value, so no case is revealed.
     """
 
-    confirmation: str | None = None
+    confirmation: str = NOTHING_TO_CONFIRM
 
 
 async def subscribe_visa_clock(

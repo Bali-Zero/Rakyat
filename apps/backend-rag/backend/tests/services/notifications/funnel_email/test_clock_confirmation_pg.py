@@ -217,3 +217,27 @@ async def test_release_removes_only_its_own_stamp_and_unsubscribe_keeps_it(pool)
     assert again.id == a.id and CONFIRMATION_SENT_KEY in again.payload
     await repo.release_confirmation(a.id, stamp=now)
     assert CONFIRMATION_SENT_KEY not in (await repo.get_by_id(a.id)).payload
+
+
+async def test_nothing_to_confirm_end_to_end_on_real_rows(pool, monkeypatch):
+    """A confirmed address re-subscribing the same result stores no held row."""
+    from backend.services.notifications.funnel_email import scheduler
+
+    sent = []
+
+    async def _send(**kw):
+        sent.append(kw)
+        return True
+
+    monkeypatch.setattr(scheduler, "send_internal_email", _send)
+    kw = {
+        "email": ADDR, "visa_type": "C1", "entry_date": date.today(),
+        "expiry_date": date.today() + timedelta(days=400), "result_hash": "h1",
+        "whatsapp_url": "https://example.test/wa", "pool": pool,
+    }  # fmt: skip
+    first = await scheduler.subscribe_visa_clock(**kw)
+    assert first.confirmation == scheduler.CONFIRMATION_SENT and len(sent) == 1
+    repo = EmailSubscriptionRepository(pool)
+    assert await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 5
+    again = await scheduler.subscribe_visa_clock(**kw)
+    assert again.confirmation == scheduler.NOTHING_TO_CONFIRM and len(sent) == 1
