@@ -30,13 +30,8 @@ export function isGarudaVoaPublicEnabled(): boolean {
 }
 
 /**
- * GARUDA VOA payment switch. Card payment (Xendit) is awaiting provider approval;
- * production still runs a sandbox key. Unset or anything but "true" means payments are
- * NOT live — the checkout step must show the "payment activating" panel instead of
- * creating a real order. Flip this together with the backend's own
- * `GARUDA_PAYMENTS_LIVE` on Fly and a Xendit production key — a Vercel env change needs a
- * redeploy to take effect (same call-time-read, fail-closed rule as
- * `isGarudaVoaPublicEnabled` above; see that function's docblock for why).
+ * Online checkout stays off unless explicitly enabled at request time.
+ * Provider selection and credential mode are checked separately by the API.
  */
 export function isGarudaPaymentsLive(): boolean {
   return (

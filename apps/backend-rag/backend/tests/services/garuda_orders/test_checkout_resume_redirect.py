@@ -26,9 +26,19 @@ from backend.services.garuda_orders.repository import GarudaOrderRepository
 from backend.services.payments.port import ChargeConfirmation, CheckoutSession
 
 
+@pytest.fixture(autouse=True)
+def fixed_quote(monkeypatch):
+    # Neither the order nor its recovery should depend on the current retail catalogue.
+    monkeypatch.setattr(
+        "backend.services.garuda_orders.repository.pricing.price_for_case",
+        lambda case_type, *, today: (790_000, "test-issuance"),
+    )
+
+
 class _FakeLookup:
     async def get_reviewed_check(self, result_id: str) -> ReviewedCheckSnapshot | None:
         return ReviewedCheckSnapshot(
+            price_idr=790_000,
             result_id=result_id,
             case_type=CaseType.ISSUANCE,
             review_confirmed=True,
@@ -204,7 +214,7 @@ def _synthetic_applicant() -> Applicant:
 
 
 @pytest.mark.asyncio
-async def test_fresh_key_resume_never_returns_pending_resume_scheme() -> None:
+async def test_fresh_key_resume_never_returns_pending_resume_scheme(monkeypatch) -> None:
     state = _InMemoryState()
     provider = _FakeProvider()
     repo = GarudaOrderRepository(
@@ -234,6 +244,12 @@ async def test_fresh_key_resume_never_returns_pending_resume_scheme() -> None:
     assert str(body_initial["checkout_url"]).startswith("https://")
     assert len(provider.create_calls) == 1
     order_id = body_initial["order_id"]
+
+    # A catalogue change cannot alter an existing purchase or prevent recovery.
+    monkeypatch.setattr(
+        "backend.services.garuda_orders.repository.pricing.price_for_case",
+        lambda case_type, *, today: (810_000, "test-issuance"),
+    )
 
     # First checkout sends the provider URL only to the browser.
     assert state.outbox == [("checkout_ready_email", {})]

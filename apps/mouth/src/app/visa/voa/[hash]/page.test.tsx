@@ -223,6 +223,17 @@ describe("VoaResultPage — ACCEPT", () => {
     expect(trackerMocks.resultViewed).toHaveBeenCalledWith("opaque-test-hash");
   });
 
+  it("does not open checkout for a malformed positive verdict", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ verdict: "ACCEPT", reason_codes: [], price_idr: 0 }),
+    });
+    renderWithHash();
+    await screen.findByRole("link", { name: /start again/i });
+    expect(screen.queryByTestId("bz-stamp")).toBeNull();
+    expect(screen.queryByLabelText(/your email/i)).toBeNull();
+  });
+
   it("copying the share link fires shareClicked('copy'), never the applicant's data", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

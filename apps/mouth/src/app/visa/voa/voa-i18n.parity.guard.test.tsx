@@ -66,9 +66,17 @@ const CONSUMER_SRC: Record<string, string> = Object.fromEntries(
  */
 const TRACKER_FILE = "orders/OrderTracker.tsx";
 const TRACKER_SRC = readFileSync(join(VOA_DIR, TRACKER_FILE), "utf8");
-const ALL_CONSUMER_SRC = [...Object.values(CONSUMER_SRC), TRACKER_SRC].join(
-  "\n",
+// The assisted checkout uses the journey dictionary. The legacy online
+// form still has its own English labels, like the open order tracker.
+const CHECKOUT_SRC = readFileSync(
+  join(VOA_DIR, "checkout/[resultId]/CheckoutFlow.tsx"),
+  "utf8",
 );
+const ALL_CONSUMER_SRC = [
+  ...Object.values(CONSUMER_SRC),
+  TRACKER_SRC,
+  CHECKOUT_SRC,
+].join("\n");
 
 const DECLINE_SRC =
   CONSUMER_SRC["../../../components/garuda/declineEducation.ts"];
@@ -404,9 +412,11 @@ describe("voa-i18n — the banned-claims guard followed the copy", () => {
   );
 
   it("the claims guard scans the tracker by name", () => {
-    expect(claimsGuardScannedFiles(CLAIMS_GUARD_SRC).has(
-      join(VOA_DIR, TRACKER_FILE),
-    )).toBe(true);
+    expect(
+      claimsGuardScannedFiles(CLAIMS_GUARD_SRC).has(
+        join(VOA_DIR, TRACKER_FILE),
+      ),
+    ).toBe(true);
   });
 
   it("every consumer this file scans is scanned by the claims guard too", () => {

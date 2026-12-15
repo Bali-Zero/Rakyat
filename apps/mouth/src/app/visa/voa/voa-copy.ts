@@ -27,14 +27,30 @@ import type { VoaLocale } from "./voa-locale";
 const en = {
   "frame.title": "Visa on Arrival",
   "frame.subtitle":
-    "Know in 10 seconds, buy in 5 minutes, follow it like a parcel.",
-
-  "trust.questions.label": "quick questions",
-  "trust.price.label": "all-inclusive price",
-  "trust.government.label": "extra to pay the government after",
-
-  "hero.wa.line":
-    "Rather ask a person first? Our visa desk answers on WhatsApp.",
+    "Check your eligibility for Indonesia and see your all-inclusive price before you apply.",
+  "hero.wa.line": "Need help?",
+  "payment.assisted":
+    "Online payment is currently unavailable. Our team can help you finish on WhatsApp.",
+  "payment.online": "Review your details and price before you pay.",
+  "quote.total": "Total for your application",
+  "quote.title": "Your Visa on Arrival quote",
+  "quote.about":
+    "Bali Zero service and applicable government fees are included.",
+  "quote.loading": "Checking your quote…",
+  "quote.missing":
+    "We couldn’t load your quote. Open your original browser or check again.",
+  "quote.restart": "Check again",
+  "quote.help": "Ask about your application",
+  "quote.contact":
+    "We can help you find the next step. Keep your passport details private.",
+  "quote.noCharge": "No payment was taken here.",
+  "quote.inclusive": "All-inclusive.",
+  "quote.ref": "Reference",
+  "quote.assist": "Finish with our team",
+  "quote.message":
+    "Hi Bali Zero, please help me with my Visa on Arrival check.",
+  "validate.travellers": "Enter a whole number of travellers, starting at 1.",
+  "dates.entryPast": "When did you enter Indonesia?",
   "hero.wa.cta": "Talk to us on WhatsApp",
   "hero.wa.message": "Hi Bali Zero, I'd like help with a Visa on Arrival.",
 
@@ -68,11 +84,12 @@ const en = {
   "trip.travellers.question": "How many travellers on this application?",
   "trip.travellers.aria": "Number of travellers",
   "trip.selfPay": "I am paying for this application myself",
-  "trip.summary": "{nationality} · {travellers} traveller(s)",
+  "trip.single": "{nationality} · 1 traveller",
+  "trip.summary": "{nationality} · {travellers} travellers",
 
   "step.dates.title": "Dates",
   "step.dates.summary": "Confirmed",
-  "dates.entry.question": "When do you arrive (or did you arrive)?",
+  "dates.entry.question": "When will you arrive in Indonesia?",
   "dates.entry.aria": "Entry date",
   "dates.passport.question": "Passport expiry date",
   "dates.passport.aria": "Passport expiry date",
@@ -116,11 +133,11 @@ const en = {
     "We'll confirm your exact filing deadline before you pay.",
   "verdict.accept.priceFooter":
     "One all-inclusive price. Government fees, where they apply, are never billed separately from this figure.",
-  "verdict.stamp.aria": "Approved — {price}",
+  "verdict.stamp.aria": "Eligible to apply — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
-  "verdict.human.headline": "Prefer a human to walk you through it?",
+  "verdict.human.headline": "Have a question before you apply?",
   "verdict.human.description":
-    "Same practice, same portal, same price — a consultant drives the same steps with you.",
+    "Talk through your dates and documents with our visa team.",
   "verdict.human.cta": "Continue on WhatsApp →",
   "verdict.wa.priceLabel": "Price",
   "verdict.wa.deadlineMsg":
@@ -252,7 +269,7 @@ const en = {
   "decline.NOT_SELF_PAY.mirror":
     "You told us someone else is paying for this application.",
   "decline.NOT_SELF_PAY.forbids":
-    "The online checkout only accepts payment from the traveller's own card.",
+    "The traveller needs to pay for their own application online.",
   "decline.NOT_SELF_PAY.alternative":
     "A consultant can take a third-party payment for you.",
   "decline.EXTENSION_ALREADY_USED.mirror": "You told us you want to {case}.",
@@ -363,14 +380,31 @@ export type VoaCopyKey = keyof typeof en;
 const id: Record<VoaCopyKey, string> = {
   "frame.title": "Visa on Arrival",
   "frame.subtitle":
-    "Tahu hasilnya dalam 10 detik, beli dalam 5 menit, pantau seperti paket kiriman.",
-
-  "trust.questions.label": "pertanyaan singkat",
-  "trust.price.label": "harga sudah termasuk semua biaya",
-  "trust.government.label": "biaya tambahan ke pemerintah setelahnya",
-
-  "hero.wa.line":
-    "Ingin bertanya kepada orang dulu? Tim visa kami menjawab di WhatsApp.",
+    "Cek kelayakan Anda untuk masuk ke Indonesia dan lihat harga lengkap sebelum mengajukan permohonan.",
+  "hero.wa.line": "Perlu bantuan?",
+  "payment.assisted":
+    "Pembayaran online belum tersedia. Tim kami dapat membantu Anda menyelesaikan permohonan melalui WhatsApp.",
+  "payment.online": "Periksa data dan harga Anda sebelum membayar.",
+  "quote.total": "Total biaya permohonan Anda",
+  "quote.title": "Rincian biaya Visa on Arrival Anda",
+  "quote.about":
+    "Sudah termasuk layanan Bali Zero dan biaya pemerintah yang berlaku.",
+  "quote.loading": "Memeriksa rincian biaya Anda…",
+  "quote.missing":
+    "Rincian biaya tidak dapat dimuat. Buka peramban semula atau periksa kembali.",
+  "quote.restart": "Periksa kembali",
+  "quote.help": "Tanyakan tentang permohonan Anda",
+  "quote.contact":
+    "Kami dapat membantu menentukan langkah berikutnya. Jaga kerahasiaan data paspor Anda.",
+  "quote.noCharge": "Belum ada pembayaran di halaman ini.",
+  "quote.inclusive": "Semua biaya sudah termasuk.",
+  "quote.ref": "Referensi",
+  "quote.assist": "Lanjutkan bersama tim kami",
+  "quote.message":
+    "Halo Bali Zero, mohon bantu saya dengan pengecekan Visa on Arrival.",
+  "validate.travellers":
+    "Masukkan jumlah pelancong dalam bilangan bulat, minimal 1.",
+  "dates.entryPast": "Kapan Anda masuk ke Indonesia?",
   "hero.wa.cta": "Hubungi kami di WhatsApp",
   "hero.wa.message":
     "Halo Bali Zero, saya ingin dibantu untuk Visa on Arrival.",
@@ -406,11 +440,12 @@ const id: Record<VoaCopyKey, string> = {
   "trip.travellers.question": "Berapa orang dalam permohonan ini?",
   "trip.travellers.aria": "Jumlah pemohon",
   "trip.selfPay": "Saya membayar permohonan ini sendiri",
+  "trip.single": "{nationality} · 1 orang",
   "trip.summary": "{nationality} · {travellers} orang",
 
   "step.dates.title": "Tanggal",
   "step.dates.summary": "Terkonfirmasi",
-  "dates.entry.question": "Kapan Anda tiba (atau sudah tiba)?",
+  "dates.entry.question": "Kapan Anda akan tiba di Indonesia?",
   "dates.entry.aria": "Tanggal kedatangan",
   "dates.passport.question": "Masa berlaku paspor",
   "dates.passport.aria": "Masa berlaku paspor",
@@ -464,9 +499,9 @@ const id: Record<VoaCopyKey, string> = {
   // job is to say Immigration decides — so the stamp says "memenuhi syarat".
   "verdict.stamp.aria": "Memenuhi syarat — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
-  "verdict.human.headline": "Lebih suka ada orang yang memandu Anda?",
+  "verdict.human.headline": "Ada pertanyaan sebelum mengajukan permohonan?",
   "verdict.human.description":
-    "Praktik yang sama, portal yang sama, harga yang sama — konsultan menjalankan langkah yang sama bersama Anda.",
+    "Diskusikan tanggal perjalanan dan dokumen Anda dengan tim visa kami.",
   "verdict.human.cta": "Lanjut di WhatsApp →",
   "verdict.wa.priceLabel": "Price",
   "verdict.wa.deadlineMsg":
@@ -597,7 +632,7 @@ const id: Record<VoaCopyKey, string> = {
   "decline.NOT_SELF_PAY.mirror":
     "Anda memberi tahu kami bahwa orang lain yang membayar permohonan ini.",
   "decline.NOT_SELF_PAY.forbids":
-    "Pembayaran online hanya menerima kartu milik pelancong itu sendiri.",
+    "Untuk pembayaran online, pelancong harus membayar permohonannya sendiri.",
   "decline.NOT_SELF_PAY.alternative":
     "Konsultan dapat memproses pembayaran dari pihak ketiga untuk Anda.",
   "decline.EXTENSION_ALREADY_USED.mirror":

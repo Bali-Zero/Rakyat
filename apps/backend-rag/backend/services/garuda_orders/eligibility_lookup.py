@@ -84,7 +84,7 @@ class PostgresEligibilityCheckLookup:
             return None
         try:
             row = await self._pool.fetchrow(
-                "SELECT case_type, decision FROM garuda_voa_check_results WHERE result_id = $1",
+                "SELECT case_type, decision, price_idr FROM garuda_voa_check_results WHERE result_id = $1",
                 result_id,
             )
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as exc:
@@ -103,4 +103,5 @@ class PostgresEligibilityCheckLookup:
             result_id=result_id,
             case_type=CaseType(row["case_type"]),
             review_confirmed=row["decision"] == "ACCEPT",
+            price_idr=row["price_idr"],
         )

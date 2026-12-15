@@ -26,6 +26,18 @@ export function isProviderCheckoutUrl(url: unknown): url is string {
   }
 }
 
+/** Only a fresh, live checkout can hand off to Snap. Order resumption
+ * remains limited to the providers the backend can actually resume. */
+export function isNewCheckoutUrl(url: unknown): url is string {
+  return (
+    isProviderCheckoutUrl(url) ||
+    (typeof url === "string" &&
+      /^https:\/\/app\.midtrans\.com\/snap\/v2\/vtweb\/[A-Za-z0-9_-]+$/.test(
+        url,
+      ))
+  );
+}
+
 /** Indirection so tests can observe the hand-off without navigating jsdom. */
 export const checkoutNavigation = {
   assign(url: string): void {

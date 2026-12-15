@@ -7,7 +7,11 @@ import {
   createOrder,
 } from "../../orders/api-client";
 import { messageFor, messageForUnknownCode } from "../../orders/messages";
-import type { Applicant, OrderCheckout } from "../../orders/types";
+import type {
+  Applicant,
+  OrderCheckout,
+  OrderErrorCode,
+} from "../../orders/types";
 
 export type CheckoutState =
   | { step: "idle" }
@@ -16,6 +20,7 @@ export type CheckoutState =
   | {
       step: "error";
       message: string;
+      code?: OrderErrorCode;
       retryable: boolean;
       httpStatus: number | null;
     };
@@ -35,11 +40,13 @@ function stableKeyFor(resultId: string, applicant: Applicant): string {
  */
 export function useCheckout(resultId: string) {
   const [state, setState] = useState<CheckoutState>({ step: "idle" });
+  const inFlight = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const lastPayloadKeyRef = useRef<string | null>(null);
 
   const submit = useCallback(
     async (typed: Applicant) => {
+      if (inFlight.current) return;
       const applicant: Applicant = {
         ...typed,
         full_name: typed.full_name.trim(),
@@ -55,6 +62,7 @@ export function useCheckout(resultId: string) {
       }
       const idempotencyKey = idempotencyKeyRef.current!;
 
+      inFlight.current = true;
       setState({ step: "submitting" });
       try {
         const order = await createOrder({
@@ -66,6 +74,7 @@ export function useCheckout(resultId: string) {
         if (err instanceof GarudaOrderError) {
           setState({
             step: "error",
+            code: err.code,
             message: messageFor(err.code),
             retryable: err.retryable,
             httpStatus: err.httpStatus,
@@ -90,6 +99,8 @@ export function useCheckout(resultId: string) {
           retryable: true,
           httpStatus: null,
         });
+      } finally {
+        inFlight.current = false;
       }
     },
     [resultId],

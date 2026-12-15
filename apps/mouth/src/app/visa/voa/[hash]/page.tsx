@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   AppFrame,
   AppShareBar,
@@ -22,6 +24,7 @@ import { VOA_PRIMARY_ACTION_STYLE } from "../voa-action-style";
 import { NextSteps } from "../NextSteps";
 import { SafeClockHero } from "../SafeClock";
 import { clearCheckoutHandoff } from "../checkoutHandoff";
+import { PaymentAvailability } from "../PaymentAvailability";
 import { useVoaLocale } from "../useVoaLocale";
 import {
   SUBMITTED_CHECK_PREFIX,
@@ -135,6 +138,7 @@ export default function VoaResultPage({
 }) {
   const tracker = useFunnelApp("visa_voa", { trackView: false });
   const locale = useVoaLocale();
+  const paymentsLive = useContext(PaymentAvailability);
   const t = voaCopy(locale);
   const stampRef = useRef<HTMLDivElement | null>(null);
   const [hash, setHash] = useState<string | null>(null);
@@ -158,6 +162,14 @@ export default function VoaResultPage({
           return;
         }
         const result = (await res.json()) as VoaResult;
+        if (
+          (result.verdict !== "DECLINE" && result.verdict !== "ACCEPT") ||
+          (result.verdict === "ACCEPT" &&
+            (!Number.isSafeInteger(result.price_idr) || result.price_idr <= 0))
+        ) {
+          setErr("quote.missing");
+          return;
+        }
         setData(result);
         // Verdict + price shown together (they render on the same screen) —
         // one event covers both funnel steps the mandate names.
@@ -178,7 +190,7 @@ export default function VoaResultPage({
       >
         <ContentLangSync locale={locale} />
         <p>
-          <a href="/visa/voa">{t("verdict.startAgain")}</a>
+          <Link href="/visa/voa">{t("verdict.startAgain")}</Link>
         </p>
       </AppFrame>
     );
@@ -189,7 +201,8 @@ export default function VoaResultPage({
       <AppFrame funnel="visa" title={t("verdict.title")} subtitle={t(err)}>
         <ContentLangSync locale={locale} />
         <p>
-          <a href="/visa/voa">{t("verdict.startAgain")}</a> {t("verdict.or")}{" "}
+          <Link href="/visa/voa">{t("verdict.startAgain")}</Link>{" "}
+          {t("verdict.or")}{" "}
           <a
             href={buildWhatsAppLink("visa", t("hero.wa.message"))}
             target="_blank"
@@ -283,7 +296,7 @@ export default function VoaResultPage({
               }}
             >
               {edu.routeKind === "oracle" ? (
-                <a
+                <Link
                   href="/visa/match"
                   onClick={() =>
                     tracker.ctaClicked("try_visa_match", "/visa/match")
@@ -299,7 +312,7 @@ export default function VoaResultPage({
                   }}
                 >
                   {t("verdict.decline.oracle")}
-                </a>
+                </Link>
               ) : null}
               <a
                 href={buildWhatsAppLink(
@@ -360,51 +373,52 @@ export default function VoaResultPage({
           handoffHref={buildWhatsAppLink("visa", t("verdict.wa.deadlineMsg"))}
         />
       ) : null}
-      <div
-        ref={stampRef}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: "var(--space-2, 0.5rem)",
-          paddingTop: "var(--space-4, 1.5rem)",
-        }}
-      >
-        <AppStampReveal
-          code={formatIDR(data.price_idr)}
-          ariaLabel={t("verdict.stamp.aria", {
-            price: formatIDR(data.price_idr),
-          })}
-        />
+      <div className="voa-offer">
+        <section className="voa-fare" ref={stampRef}>
+          <h2>{t("quote.total")}</h2>
+          <AppStampReveal
+            code={formatIDR(data.price_idr)}
+            ariaLabel={t("verdict.stamp.aria", {
+              price: formatIDR(data.price_idr),
+            })}
+          />
+          <p>{t("quote.about")}</p>
+        </section>
+        <div className="voa-options">
+          {paymentsLive && <MagicLinkRequestForm resultId={hash ?? ""} />}
+          <div className="voa-concierge">
+            <AppWhatsAppCTA
+              source="garuda_voa"
+              headline={
+                paymentsLive ? t("verdict.human.headline") : t("quote.assist")
+              }
+              description={
+                paymentsLive
+                  ? t("verdict.human.description")
+                  : t("payment.assisted")
+              }
+              whatsappContext={[
+                {
+                  label: t("verdict.wa.priceLabel"),
+                  value: formatIDR(data.price_idr),
+                },
+              ]}
+              defaultLabel={t("verdict.human.cta")}
+              onCaptured={({ leadIntentId }) =>
+                tracker.whatsappHandoff(leadIntentId)
+              }
+            />
+          </div>
+          {!paymentsLive && <MagicLinkRequestForm resultId={hash ?? ""} />}
+        </div>
       </div>
-      {/* ORDER IS THE POINT, and it was backwards. The step that OPENS the
-          application used to render BELOW "delete this check" — a destructive
-          control ahead of the only forward path on the screen. Reachable only
-          once `data` is set, which itself requires `hash` (see the two effects
-          above), so this is never actually empty at render time. */}
-      <MagicLinkRequestForm resultId={hash ?? ""} />
-      <DeleteCheckControl
-        resultId={hash ?? ""}
-        onDeleted={() => setDeleted(true)}
-      />
-      <AppWhatsAppCTA
-        source="garuda_voa"
-        headline={t("verdict.human.headline")}
-        description={t("verdict.human.description")}
-        whatsappContext={[
-          {
-            label: t("verdict.wa.priceLabel"),
-            value: formatIDR(data.price_idr),
-          },
-        ]}
-        defaultLabel={t("verdict.human.cta")}
-        postScrollLabel={t("verdict.human.cta")}
-        stampRef={stampRef}
-        onCaptured={({ leadIntentId }) => tracker.whatsappHandoff(leadIntentId)}
-      />
       <NextSteps
         handoffHref={buildWhatsAppLink("visa", t("verdict.wa.beforePayMsg"))}
         hasDeadline={Boolean(data.published_filing_deadline)}
+      />
+      <DeleteCheckControl
+        resultId={hash ?? ""}
+        onDeleted={() => setDeleted(true)}
       />
       <AppShareBar
         url={publicUrl}
@@ -509,6 +523,7 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
         <input
           className="voa-entry__input"
           id="voa-email"
+          autoComplete="email"
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t("entry.emailPlaceholder")}
           required
