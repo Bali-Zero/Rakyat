@@ -5,6 +5,10 @@ import { describe, expect, it } from "vitest";
 import { GET as getKbliJson } from "./kbli-2025.json/route";
 import { GET as getKbliCsv } from "./kbli-2025.csv/route";
 import { GET as getPricingJson } from "./pricing.json/route";
+import {
+  CSV_FORMULA_PREFIX_RE,
+  formatKbliCsv,
+} from "@/lib/kbli-open-data-csv";
 
 interface KbliFlatRow {
   code: string;
@@ -236,17 +240,49 @@ describe("/open-data public endpoints & discovery manifests", () => {
     for (const row of rows.slice(1)) {
       expect(row).toHaveLength(11);
       for (const cell of row) {
-        expect(cell).not.toMatch(/^[=+\-@\t\r]/);
+        expect(cell).not.toMatch(CSV_FORMULA_PREFIX_RE);
       }
     }
 
-    // Source guard confirming CSV formula-injection neutralization rules exist
-    const csvRouteSource = fs.readFileSync(
-      path.join(process.cwd(), "src/app/open-data/kbli-2025.csv/route.ts"),
-      "utf8",
+    // Adversarial OWASP CSV-injection check executed against serializer + RFC-4180 parser
+    const hostilePayloads = [
+      "=1+1",
+      "+cmd|' /C calc'!A0",
+      "-2+3",
+      "@SUM(1+1)*cmd",
+      "\t=1+1",
+      "\r=1+1",
+      "\n=1+1",
+      " =1+1",
+      "\uFF1D1+1",
+      "\uFF0B1+1",
+      "\uFF0D1+1",
+      "\uFF20SUM(1,2)",
+    ];
+    const hostileCsv = formatKbliCsv(
+      hostilePayloads.map((payload, idx) => ({
+        code: `9900${idx}`,
+        title_en: payload,
+        title_id: payload,
+        section: "M",
+        pma_status: "TERBUKA",
+        pma_max_foreign: 100,
+        pma_verification_status: "located",
+        risk_tiers: ["Rendah"],
+        bali_posture: "open_or_higher_risk",
+        official_basis: payload,
+        url: "https://balizero.com/kbli/99000",
+      })),
     );
-    expect(csvRouteSource).toContain("/^[=+\\-@\\t\\r]/");
-    expect(csvRouteSource).toContain("str = `'${str}`;");
+    const parsedHostile = parseRfc4180Csv(hostileCsv);
+    expect(parsedHostile).toHaveLength(hostilePayloads.length + 1);
+    for (let i = 0; i < hostilePayloads.length; i++) {
+      const parsedRow = parsedHostile[i + 1];
+      expect(parsedRow[1]).toBe(`'${hostilePayloads[i]}`);
+      expect(parsedRow[2]).toBe(`'${hostilePayloads[i]}`);
+      expect(parsedRow[9]).toBe(`'${hostilePayloads[i]}`);
+      expect(parsedRow[1]).not.toMatch(CSV_FORMULA_PREFIX_RE);
+    }
   });
 
   it("supports ?bali_restricted=1 on CSV matching JSON count", async () => {
@@ -341,12 +377,12 @@ describe("/open-data public endpoints & discovery manifests", () => {
       expect.arrayContaining([
         "/llms.txt",
         "/llms-kbli.txt",
-        "/kbli/foreign-ownership-index",
         "/open-data/kbli-2025.json",
         "/open-data/kbli-2025.csv",
         "/open-data/pricing.json",
       ]),
     );
+    expect(resourcePaths).not.toContain("/kbli/foreign-ownership-index");
 
     const aiPluginRaw = fs.readFileSync(
       path.join(process.cwd(), "public/.well-known/ai-plugin.json"),
@@ -379,6 +415,5 @@ describe("/open-data public endpoints & discovery manifests", () => {
     expect(llmsTxt).toContain("https://balizero.com/open-data/pricing.json");
     expect(llmsTxt).toContain("https://balizero.com/.well-known/mcp.json");
     expect(llmsTxt).toContain("https://balizero.com/.well-known/ai-plugin.json");
-    expect(llmsTxt).toContain("https://balizero.com/kbli/foreign-ownership-index");
   });
 });

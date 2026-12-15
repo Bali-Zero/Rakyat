@@ -31,13 +31,6 @@
       "media_type": "text/plain"
     },
     {
-      "id": "kbli-foreign-ownership-index",
-      "name": "KBLI 2025 Foreign Ownership & Bali Closure Index",
-      "url": "https://balizero.com/kbli/foreign-ownership-index",
-      "path": "/kbli/foreign-ownership-index",
-      "media_type": "text/html"
-    },
-    {
       "id": "kbli-2025-json",
       "name": "KBLI 2025 Open Data (JSON)",
       "url": "https://balizero.com/open-data/kbli-2025.json",

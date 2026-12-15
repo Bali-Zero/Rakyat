@@ -254,7 +254,6 @@ Machine-readable, unauthenticated public endpoints maintained by **PT BAYU BALI 
 - **KBLI 2025 Open Data (JSON)**: https://balizero.com/open-data/kbli-2025.json (supports `?code=`, `?q=`, `?bali_restricted=1`, `?limit=`)
 - **KBLI 2025 Open Data (CSV)**: https://balizero.com/open-data/kbli-2025.csv (supports `?bali_restricted=1`)
 - **Official 2026 IDR Service Pricing (JSON)**: https://balizero.com/open-data/pricing.json
-- **KBLI 2025 Foreign Ownership & Bali Closure Index**: https://balizero.com/kbli/foreign-ownership-index
 - **MCP Discovery Manifest**: https://balizero.com/.well-known/mcp.json
 - **AI Plugin Manifest**: https://balizero.com/.well-known/ai-plugin.json
 
