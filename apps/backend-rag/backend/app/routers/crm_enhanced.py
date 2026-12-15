@@ -281,7 +281,8 @@ async def _auto_ocr_visa(
             "document_type": "visa",
         }
 
-        async with db_pool.acquire() as conn:
+        # One transaction: the document and the client card are both written or neither.
+        async with db_pool.acquire() as conn, conn.transaction():
             # Update document with OCR data and expiry
             update_parts = [
                 "ocr_status = 'completed'",

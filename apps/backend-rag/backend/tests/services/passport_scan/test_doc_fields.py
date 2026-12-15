@@ -416,3 +416,34 @@ def test_only_ascii_digits_are_digits(digit):
 def test_a_caption_without_its_colon_still_ends_the_value_before_it():
     out = parse_visa(f"{_PERMIT_ROW}\nGuarantor : PT SAMPLE Passport Number X1234567")
     assert out["passport_number"] == "X1234567"
+
+
+@pytest.mark.parametrize(
+    ("printed", "misread", "field"),
+    [
+        ("08/06/2027", "03/06/2027", "expiry_date"),
+        ("11 December 2026", "10 December 2026", "issue_date"),
+        ("X1234567", "X1284567", "passport_number"),
+    ],
+)
+def test_a_character_misread_in_one_reading_leaves_the_field_empty(printed, misread, field):
+    right, wrong = parse_visa(ITAS), parse_visa(ITAS.replace(printed, misread))
+    assert wrong[field] not in (None, right[field])  # a valid value, only not the printed one
+    for a, b in ((right, wrong), (wrong, right)):
+        assert doc_fields.agree_visa(a, b) == {**right, field: None}
+
+
+def test_two_readings_must_agree_on_the_minimum():
+    right = parse_visa(ITAS)
+    assert doc_fields.agree_visa(right, dict(right)) == right
+    assert doc_fields.agree_visa(right, None) is None
+    other_number = parse_visa(ITAS.replace("D12ZZ500ZZ260500001", "D12ZZ500ZZ260500007"))
+    assert doc_fields.agree_visa(right, other_number) is None
+    no_dates = {**right, "expiry_date": "2027-06-03", "issue_date": None}
+    assert doc_fields.agree_visa(right, no_dates) is None
+
+
+def test_accented_letters_glued_to_a_number_are_dropped_but_never_digits():
+    assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027\u015a\u017a")) == parse_visa(ITAS)
+    for tail in ("\uff11", "\u0661", "7", "A", "\u0410"):
+        assert parse_visa(ITAS.replace("08/06/2027", "08/06/2027" + tail)) is None

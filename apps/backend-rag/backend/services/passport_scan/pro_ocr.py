@@ -12,6 +12,7 @@ import base64
 import binascii
 import hmac
 import io
+import json
 import logging
 import os
 import re
@@ -117,14 +118,15 @@ _CHILD_ENV_KEYS = ("PATH", "LANG", "LC_ALL", "TMPDIR")  # no token, no OLLAMA_UR
 _render_slots = asyncio.Semaphore(2)
 
 
-async def _pdf_first_page_png(data: bytes) -> bytes | None:
-    """Render page 1 in a child process under a wall-clock timeout; None if refused."""
+async def _pdf_child(data: bytes, *mode: str) -> bytes | None:
+    """What the child process made of page 1 under a wall-clock timeout; None if refused."""
     timeout = float(os.environ.get("PASSPORT_OCR_PDF_TIMEOUT", "10"))
     async with _render_slots:
         proc = await asyncio.create_subprocess_exec(
             sys.executable,
             "-I",
             str(_PDF_CHILD),
+            *mode,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -140,9 +142,13 @@ async def _pdf_first_page_png(data: bytes) -> bytes | None:
                 logger.warning("passport_ocr pdf render timed out")
                 return None
             raise
-    if proc.returncode != 0 or len(out) > _MAX_PNG_BYTES or not out.startswith(_PNG_MAGIC):
-        return None
-    return out
+    return out if proc.returncode == 0 and len(out) <= _MAX_PNG_BYTES else None
+
+
+async def _pdf_first_page_png(data: bytes, *mode: str) -> bytes | None:
+    """Render page 1 in a child process; None if refused."""
+    out = await _pdf_child(data, *mode)
+    return out if out and out.startswith(_PNG_MAGIC) else None
 
 
 class QwenUnavailable(RuntimeError):
@@ -404,11 +410,51 @@ class DocumentOcrUnavailable(RuntimeError):
     """Apple Vision is absent, warming, timed out or failed (not 'nothing readable')."""
 
 
-_DOC_PARSERS = {"visa": doc_fields.parse_visa}
+# kind -> (parse one reading, keep what two readings agree on)
+_DOC_PARSERS = {"visa": (doc_fields.parse_visa, doc_fields.agree_visa)}
+_VISION_SECONDS = 10.0  # each of the two readings; Fly waits 25 s for both
+
+
+def _rescaled_png(data: bytes) -> bytes | None:
+    """The picture upright and half as large again (three quarters when it is already big)."""
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(data)) as im:
+        if im.width * im.height > 60_000_000:
+            return None
+        upright = ImageOps.exif_transpose(im).convert("RGB")
+    scale = 1.5 if max(upright.size) * 1.5 <= 4000 else 0.75
+    size = (max(1, round(upright.width * scale)), max(1, round(upright.height * scale)))
+    out = io.BytesIO()
+    upright.resize(size, Image.Resampling.LANCZOS).save(out, "PNG")
+    return out.getvalue()
+
+
+async def _vision_rows(img: bytes) -> str:
+    result = await apple_vision_ocr.recognize(img, timeout=_VISION_SECONDS)
+    return apple_vision_ocr.group_rows(result["observations"])
+
+
+async def _second_reading(image: bytes, mime_type: str, parse: Any) -> dict[str, Any] | None:
+    """The same page read another way: the text layer of a PDF when it holds the document (the
+    printed characters themselves), else Vision at another resolution. None when it cannot be."""
+    if mime_type == "application/pdf" or image[:4] == b"%PDF":
+        words = await _pdf_child(image, "words")
+        fields = parse(apple_vision_ocr.group_rows(json.loads(words))) if words else None
+        if fields is not None:
+            return fields
+        other = await _pdf_first_page_png(image, "fine")
+    else:
+        try:
+            other = await asyncio.to_thread(_rescaled_png, image)
+        except Exception as exc:  # HEIF: PIL cannot open it
+            logger.info("document_ocr no second reading: %s", type(exc).__name__)
+            other = None
+    return parse(await _vision_rows(other)) if other else None
 
 
 async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, Any] | None:
-    """Fields of a visa or stay permit page read by Apple Vision alone; None when unreadable.
+    """Fields of a visa or stay permit page on which two readings agree; None when unreadable.
 
     Raises DocumentOcrUnavailable when Vision could not run. Only kind, counts and timing are
     logged, never a recognised value.
@@ -420,8 +466,10 @@ async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, An
     if img is None:
         return None
     try:
-        result = await apple_vision_ocr.recognize(img, timeout=20)
-        fields = _DOC_PARSERS[kind](apple_vision_ocr.group_rows(result["observations"]))
+        parse, agree = _DOC_PARSERS[kind]
+        fields = parse(await _vision_rows(img))
+        if fields is not None:
+            fields = agree(fields, await _second_reading(image, mime_type, parse))
     except Exception as exc:  # AppleVisionUnavailable / AppleVisionError / bad output
         logger.warning("document_ocr kind=%s apple_vision failed: %s", kind, type(exc).__name__)
         raise DocumentOcrUnavailable(type(exc).__name__) from exc

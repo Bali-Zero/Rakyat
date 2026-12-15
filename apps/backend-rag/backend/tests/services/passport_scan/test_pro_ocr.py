@@ -1141,3 +1141,88 @@ async def test_read_document_never_logs_a_value(monkeypatch, caplog):
         await pro_ocr.read_document(IMG, "image/png", "visa")
     assert "document_ocr kind=visa" in caplog.text
     assert "CONTOH" not in caplog.text and "D12ZZ500ZZ260500001" not in caplog.text
+
+
+_PERMIT = [
+    (60, 100, "PERMIT NUMBER : D12ZZ500ZZ260500001"),
+    (330, 100, "STAY PERMIT EXPIRY : 08/06/2027"),
+    (60, 140, "Passport Number : X1234567"),
+]
+
+
+def _permit_pdf(*, text_layer=True):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for x, y, t in _PERMIT:
+        page.insert_text((x, y), t, fontsize=9)
+    if text_layer:
+        return doc.tobytes()
+    picture = page.get_pixmap(dpi=200).tobytes("png")
+    scan = pymupdf.open()
+    scan.new_page().insert_image(page.rect, stream=picture)
+    return scan.tobytes()
+
+
+def _seen(*expiries):
+    """What Vision answers, reading after reading."""
+    return [
+        {
+            "observations": [
+                {"text": t.replace("08/06/2027", e), "x": x, "y": y, "w": 200, "h": 10}
+                for x, y, t in _PERMIT
+            ]
+        }
+        for e in expiries
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text_layer", "expiries", "expected"),
+    [
+        (True, ["08/06/2027"], "2027-06-08"),
+        (True, ["03/06/2027"], None),  # the printed characters say otherwise
+        (False, ["08/06/2027", "08/06/2027"], "2027-06-08"),
+        (False, ["03/06/2027", "08/06/2027"], None),
+        (False, ["08/06/2027", "03/06/2027"], None),
+    ],
+)
+async def test_a_permit_date_needs_two_readings_that_agree(
+    monkeypatch, text_layer, expiries, expected
+):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock(side_effect=_seen(*expiries))
+    monkeypatch.setattr(av, "recognize", recognize)
+    pdf = _permit_pdf(text_layer=text_layer)
+    fields = await pro_ocr.read_document(pdf, "application/pdf", "visa")
+    assert (fields or {}).get("expiry_date") == expected
+    assert recognize.await_count == len(expiries)
+    pictures = [c.args[0] for c in recognize.await_args_list]
+    assert len(set(pictures)) == len(pictures)  # never the same picture twice
+
+
+async def test_a_photo_is_read_again_at_another_resolution(monkeypatch):
+    recognize = _vision(monkeypatch, text=VISA_TEXT)
+    fields = await pro_ocr.read_document(IMG, "image/png", "visa")
+    assert fields["expiry_date"] == "2027-06-08"
+    first, second = (c.args[0] for c in recognize.await_args_list)
+    assert first == IMG and second != IMG and second.startswith(b"\x89PNG")
+
+
+async def test_a_page_with_no_second_reading_is_unreadable(monkeypatch):
+    _vision(monkeypatch, text=VISA_TEXT)
+    heif = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 32
+    assert await pro_ocr.read_document(heif, "image/heic", "visa") is None
+
+
+async def test_the_words_of_a_pdf_come_back_as_observations():
+    words = json.loads(await pro_ocr._pdf_child(_permit_pdf(), "words"))
+    assert {"text", "x", "y", "w", "h"} == set(words[0])
+    assert "PERMIT NUMBER : D12ZZ500ZZ260500001" in pro_ocr.apple_vision_ocr.group_rows(words)
+    assert json.loads(await pro_ocr._pdf_child(_permit_pdf(text_layer=False), "words")) == []
+    plain, fine = [
+        await pro_ocr._pdf_first_page_png(_permit_pdf(), *mode) for mode in ((), ("fine",))
+    ]
+    assert len(fine) > len(plain)

@@ -52,6 +52,10 @@ _LATIN = {
     )
 }
 
+# ... and sometimes glues accented letters nobody printed to the end of a number ("04/03/2028\u015a").
+# Only letters go: a digit of another script stays, and the value fails as a whole.
+_STRAY = re.compile(r"(?<=[0-9])[^\x00-\x7f\W\d_]+(?=\s|$)")
+
 
 def _iso(raw: str) -> str | None:
     """An ISO date when the WHOLE value is a date, else None."""
@@ -80,6 +84,7 @@ def _rows(text: str) -> list[str]:
     rows: list[str] = []
     for line in text.splitlines():
         line = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
+        line = _STRAY.sub("", line)
         if not line or len(line) > _MAX_ROW:
             continue
         if line.startswith(":") and rows:
@@ -255,11 +260,11 @@ _TITLES = {
     "RESIDENCE PERMIT": "ITAS",
     "IZIN TINGGAL TERBATAS": "ITAS",
     "IZIN TINGGAL TERBATAS ELEKTRONIK": "ITAS",
-    "VISIT STAY PERMIT": "ITK",
-    "IZIN TINGGAL KUNJUNGAN": "ITK",
-    "RE-ENTRY PERMIT": "IMK",
-    "MULTIPLE RE-ENTRY PERMIT": "IMK",
-    "IZIN MASUK KEMBALI": "IMK",
+    "VISIT STAY PERMIT": "VISIT STAY PERMIT",
+    "IZIN TINGGAL KUNJUNGAN": "VISIT STAY PERMIT",
+    "RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "MULTIPLE RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "IZIN MASUK KEMBALI": "RE-ENTRY PERMIT",
     "PERMANENT STAY PERMIT": "ITAP",
     "IZIN TINGGAL TETAP": "ITAP",
 }
@@ -300,7 +305,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
     issue = _one(issued)
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
-        return None
+        return None  # the minimum, also asked of two readings by agree_visa
     kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
     index = _one(
         [
@@ -320,3 +325,12 @@ def parse_visa(text: str) -> dict[str, Any] | None:
             ]
         ),
     }
+
+
+def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The fields that two readings of the same page agree on, the others None; None when the
+    number or both dates are not among them. One misread digit is a valid date, so a single
+    reading is never trusted."""
+    both = {k: v if second and second.get(k) == v else None for k, v in first.items()}
+    ok = both["visa_number"] and (both["expiry_date"] or both["issue_date"])
+    return both if ok else None
