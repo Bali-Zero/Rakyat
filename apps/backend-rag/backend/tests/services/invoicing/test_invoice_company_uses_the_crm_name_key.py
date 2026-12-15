@@ -173,3 +173,21 @@ async def test_search_keeps_a_match_only_the_plain_normaliser_makes() -> None:
     conn = FakeConn([(7, "P.T. Example Nusa", None)])
     found = await search_companies(conn, 1, "example pt")  # type: ignore[arg-type]
     assert [row["id"] for row in found] == [7]
+
+
+async def test_a_bare_dotted_legal_form_has_an_empty_key_but_is_still_a_name() -> None:
+    # Empty CRM key, non-empty plain form: accepted as on main, never refused with 422.
+    assert company_name_key("P.T.") == ""
+    conn = FakeConn([(7, "PT Example Nusa", None)])
+    created = await resolve(conn, "P.T.")
+    assert created != 7
+    assert conn.inserted == ["P.T."]
+
+
+async def test_two_empty_keys_are_not_a_match() -> None:
+    # Stored "PT" and typed "P.T." both have an empty key and different plain forms.
+    assert company_name_key("PT") == company_name_key("P.T.") == ""
+    conn = FakeConn([(7, "PT", None)])
+    created = await resolve(conn, "P.T.")
+    assert created != 7
+    assert conn.inserted == ["P.T."]
