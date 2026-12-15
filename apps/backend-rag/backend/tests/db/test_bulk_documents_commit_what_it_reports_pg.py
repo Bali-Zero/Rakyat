@@ -9,6 +9,7 @@ OCR scheduling must name exactly those ids. Invented names only; the outer
 ``db_tx`` transaction rolls everything back at teardown.
 """
 
+from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -93,3 +94,70 @@ async def test_bulk_documents_commit_exactly_what_the_response_reports(db_tx):
     # OCR is scheduled only for the ids that really committed.
     scheduled = {call.args[6] for call in schedule_ocr.call_args_list}
     assert scheduled == set(reported)
+
+
+@pytest.mark.asyncio
+async def test_bulk_invalid_expiry_fails_only_that_item_pg(db_tx):
+    # Migration 061 shape; the local scratch DBs that predate it lack the column.
+    await db_tx.execute(
+        "ALTER TABLE documents ADD COLUMN IF NOT EXISTS ocr_status VARCHAR(20) DEFAULT NULL"
+    )
+    client_id = await db_tx.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('zz bulk expiry docs') RETURNING id"
+    )
+    documents = [
+        DocumentCreate(
+            document_type="passport",
+            file_name="zz-bulk-exp-a.pdf",
+            file_id="zz-bulk-exp-file-a",
+            expiry_date="2027-12-31",
+        ),
+        DocumentCreate(
+            document_type="passport",
+            file_name="zz-bulk-exp-b.pdf",
+            file_id="zz-bulk-exp-file-b",
+            expiry_date="31/12/2027",
+        ),
+        DocumentCreate(
+            document_type="passport",
+            file_name="zz-bulk-exp-c.pdf",
+            file_id="zz-bulk-exp-file-c",
+            expiry_date=None,
+        ),
+    ]
+
+    with (
+        patch(f"{MODULE}.verify_client_access", new=AsyncMock()),
+        patch(
+            f"{MODULE}.assert_drive_file_belongs_to_client",
+            new=AsyncMock(),
+        ),
+        patch(f"{MODULE}.invalidate_cache", new=AsyncMock()),
+        patch(f"{MODULE}._schedule_upload_ocr") as schedule_ocr,
+    ):
+        result = await create_documents_bulk(
+            client_id=client_id,
+            documents=documents,
+            background_tasks=BackgroundTasks(),
+            pool=_Pool(db_tx),
+            current_user={"email": "staff@example.test", "role": "admin"},
+        )
+
+    assert result["success"] is True
+    assert result["inserted"] == 2
+    assert result["failed"] == 1
+    assert result["failures"] == [
+        {"index": 1, "error_type": "invalid_expiry_date", "reason": "invalid_expiry_date"}
+    ]
+    assert "31/12/2027" not in str(result)
+
+    rows = await db_tx.fetch(
+        "SELECT file_name, expiry_date FROM documents WHERE client_id = $1 ORDER BY id",
+        client_id,
+    )
+    assert [r["file_name"] for r in rows] == ["zz-bulk-exp-a.pdf", "zz-bulk-exp-c.pdf"]
+    assert rows[0]["expiry_date"] == date(2027, 12, 31)
+    assert rows[1]["expiry_date"] is None
+
+    scheduled = {call.args[6] for call in schedule_ocr.call_args_list}
+    assert scheduled == set(result["document_ids"])

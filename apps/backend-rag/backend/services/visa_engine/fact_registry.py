@@ -33,10 +33,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
+from backend.services.garuda_flow.civil_clock import GARUDA_CIVIL_TIMEZONE
 from backend.services.visa_engine.ast import FactSnapshot, KnownFact, UnknownFact
 from backend.services.visa_engine.enums import (
     COMMERCIAL_FACT_PATHS,
@@ -732,7 +733,7 @@ class FactRegistry:
             return UnknownFact(reason=birth.reason)
 
         birth_date = date.fromisoformat(str(birth.value))
-        reference_date = effective_at.astimezone(timezone.utc).date()
+        reference_date = effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).date()
         if birth_date > reference_date:
             # A birth date after the evaluation instant is logically impossible;
             # never turn contradictory evidence into a definite legal age/minor
@@ -929,7 +930,7 @@ class FactRegistry:
             return UnknownFact(reason=expiry.reason)
 
         expiry_date = date.fromisoformat(str(expiry.value))
-        reference_date = effective_at.astimezone(timezone.utc).date()
+        reference_date = effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).date()
         return KnownFact(value=expiry_date >= reference_date)
 
 

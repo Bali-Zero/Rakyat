@@ -11,10 +11,15 @@ import {
   type SessionIdentity,
 } from "@/lib/auth/session-identity";
 
-function ReviewList({ identity }: { identity: SessionIdentity }) {
-  const [review, setReview] = useState<RenewalReview | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+function ReviewList({
+  review,
+  failed,
+  retry,
+}: {
+  review: RenewalReview | null;
+  failed: boolean;
+  retry: () => void;
+}) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [showFiles, setShowFiles] = useState(false);
@@ -26,23 +31,6 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
     setShowFiles(Boolean(value.trim()));
   }
 
-  useEffect(() => {
-    let active = true;
-    const current = () =>
-      active && isSameIdentity(readSessionIdentity(), identity);
-    api.crm.getRenewalReview(identity).then(
-      (result) => {
-        if (current()) setReview(result);
-      },
-      () => {
-        if (current()) setFailed(true);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [identity, attempt]);
-
   if (failed) {
     return (
       <div role="alert" className="flex gap-3 p-3 text-sm">
@@ -50,10 +38,7 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
         <button
           type="button"
           className="text-[var(--bz-accent)] underline"
-          onClick={() => {
-            setFailed(false);
-            setAttempt((n) => n + 1);
-          }}
+          onClick={retry}
         >
           Retry renewal review
         </button>
@@ -289,12 +274,63 @@ function ReviewList({ identity }: { identity: SessionIdentity }) {
   );
 }
 
+function HeaderSummary({ review }: { review: RenewalReview }) {
+  const groups = [
+    [review.document_conflicts?.length ?? 0, "date check", "date checks"],
+    [review.undated_permits?.length ?? 0, "undated ITK", "undated ITKs"],
+    [review.rows.length, "case", "cases"],
+  ] as const;
+  const total = groups.reduce((sum, [count]) => sum + count, 0);
+  if (!total)
+    return (
+      <span className="text-xs font-normal text-[var(--bz-text-2)]">
+        Nothing due in the next 30 days
+      </span>
+    );
+  return (
+    <>
+      <span className="rounded-full border border-[color:color-mix(in_srgb,var(--bz-accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--bz-accent)_15%,transparent)] px-2 py-0.5 text-xs font-semibold tabular-nums text-[var(--bz-text-1)]">
+        {total}
+      </span>
+      <span className="text-xs font-normal text-[var(--bz-text-2)]">
+        {groups
+          .filter(([count]) => count > 0)
+          .map(([count, one, many]) => `${count} ${count === 1 ? one : many}`)
+          .join(" · ")}
+      </span>
+    </>
+  );
+}
+
 export function RenewalReviewPanel({
   identity,
 }: {
   identity: SessionIdentity;
 }) {
   const [open, setOpen] = useState(false);
+  const [review, setReview] = useState<RenewalReview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const current = () =>
+      active && isSameIdentity(readSessionIdentity(), identity);
+    api.crm.getRenewalReview(identity).then(
+      (result) => {
+        if (!current()) return;
+        if (Array.isArray(result?.rows)) setReview(result);
+        else setFailed(true);
+      },
+      () => {
+        if (current()) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [identity, attempt]);
+
   return (
     <section className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] text-[var(--bz-text-1)]">
       <button
@@ -308,11 +344,24 @@ export function RenewalReviewPanel({
           className={`h-4 w-4 ${open ? "" : "-rotate-90"}`}
         />
         Renewal review
-        <span className="text-xs font-normal text-[var(--bz-text-2)]">
-          Next 30 days · Recent ITK uploads
-        </span>
+        {review ? (
+          <HeaderSummary review={review} />
+        ) : (
+          <span className="text-xs font-normal text-[var(--bz-text-2)]">
+            Next 30 days · Recent ITK uploads
+          </span>
+        )}
       </button>
-      {open && <ReviewList identity={identity} />}
+      {open && (
+        <ReviewList
+          review={review}
+          failed={failed}
+          retry={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
     </section>
   );
 }

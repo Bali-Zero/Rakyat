@@ -58,7 +58,9 @@ async def test_outbound_reply_is_refused_and_nothing_is_written(channel) -> None
 
     assert result is None
     assert error is not None and error.status_code == 409
-    assert "not delivered" in error.detail
+    assert error.detail["code"] == "inbox_reply_not_sent"
+    assert "not sent from this inbox" in error.detail["message"]
+    assert "original channel" in error.detail["message"]
     pool.fetchval.assert_not_awaited()  # the INSERT ... RETURNING id
     pool.execute.assert_not_awaited()
     manager.add_message_to_thread.assert_not_awaited()
@@ -82,3 +84,25 @@ async def test_internal_note_is_stored_as_before() -> None:
     assert manager.add_message_to_thread.await_args.kwargs["direction"] == "internal"
     emit.assert_awaited_once()
     invalidate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unknown_thread_is_still_404_before_the_refusal() -> None:
+    pool = _pool()
+    pool.fetchrow = AsyncMock(return_value=None)
+    body = omnichannel.SendMessageRequest(content="reply probe", channel="whatsapp")
+    result, error, *_ = await _post(body, pool)
+
+    assert result is None
+    assert error is not None and error.status_code == 404
+
+
+def test_send_route_still_requires_a_signed_in_user() -> None:
+    route = next(
+        r
+        for r in omnichannel.router.routes
+        if getattr(r, "path", "").endswith("/threads/{thread_id}/messages")
+        and "POST" in getattr(r, "methods", set())
+    )
+    calls = [d.call for d in route.dependant.dependencies]
+    assert omnichannel.get_current_user in calls

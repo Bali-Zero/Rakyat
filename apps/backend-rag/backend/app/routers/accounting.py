@@ -162,6 +162,7 @@ async def get_cashout(
     week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
     type_filter: str | None = Query(None, alias="type", description="Filter by movement type"),
     limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
@@ -172,8 +173,37 @@ async def get_cashout(
     _one_period(month, since)
     async with db_pool.acquire() as conn:
         return await cashout_service.list_cashout(
-            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month, since=since
+            conn,
+            week_label=week_label,
+            type_filter=type_filter,
+            limit=limit,
+            month=month,
+            since=since,
+            offset=offset,
         )
+
+
+@router.get("/cashout/count")
+async def get_cashout_count(
+    week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
+    type_filter: str | None = Query(None, alias="type", description="Filter by movement type"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+    since: date | None = None,
+) -> dict[str, int]:
+    """How many cashout rows the same filters reach in all pages."""
+    _require_accounting_access(current_user)
+    _one_period(month, since)
+    async with db_pool.acquire() as conn:
+        return {
+            "count": await cashout_service.count_cashout(
+                conn, week_label=week_label, type_filter=type_filter, month=month, since=since
+            )
+        }
+
+
+_BANK_STATUSES = ("unmatched", "matched", "manual", "ignored", "set_aside")
 
 
 @router.get("/bank-transactions")
@@ -182,6 +212,7 @@ async def get_bank_transactions(
         None, description="unmatched | matched | manual | ignored | set_aside"
     ),
     limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
@@ -190,18 +221,40 @@ async def get_bank_transactions(
     """Parsed bank statement transactions, newest first."""
     _require_accounting_access(current_user)
     _one_period(month, since)
-    if reconciled_status is not None and reconciled_status not in (
-        "unmatched",
-        "matched",
-        "manual",
-        "ignored",
-        "set_aside",
-    ):
+    if reconciled_status is not None and reconciled_status not in _BANK_STATUSES:
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
         return await cashout_service.list_bank_transactions(
-            conn, reconciled_status=reconciled_status, limit=limit, month=month, since=since
+            conn,
+            reconciled_status=reconciled_status,
+            limit=limit,
+            month=month,
+            since=since,
+            offset=offset,
         )
+
+
+@router.get("/bank-transactions/count")
+async def get_bank_transactions_count(
+    reconciled_status: str | None = Query(
+        None, description="unmatched | matched | manual | ignored | set_aside"
+    ),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+    since: date | None = None,
+) -> dict[str, int]:
+    """How many bank transactions the same filters reach in all pages."""
+    _require_accounting_access(current_user)
+    _one_period(month, since)
+    if reconciled_status is not None and reconciled_status not in _BANK_STATUSES:
+        raise HTTPException(status_code=422, detail="invalid reconciled_status")
+    async with db_pool.acquire() as conn:
+        return {
+            "count": await cashout_service.count_bank_transactions(
+                conn, reconciled_status=reconciled_status, month=month, since=since
+            )
+        }
 
 
 @router.get("/summary")

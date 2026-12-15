@@ -3,7 +3,7 @@
  * and the inbox carries the bank statement card. Data is invented.
  */
 
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
 import {
@@ -20,6 +20,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getSummary: vi.fn(),
     getCashout: vi.fn(),
+    countCashout: vi.fn(),
     getBankTransactions: vi.fn(),
     getReconciliationInbox: vi.fn(),
     getDoneToday: vi.fn(),
@@ -624,5 +625,207 @@ describe("Cash book, a table cut at the row limit", () => {
     });
     await screen.findByText("CONTOH KLIEN BARU");
     expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+});
+
+describe("Cash book, Load more past the row limit", () => {
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => cashoutRow(from + i, { client_name: `CONTOH KLIEN ${from + i}` }));
+  const openBook = async () => {
+    render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+  };
+
+  it("fetches the next page by offset, appends it once and says N of TOTAL", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(195, 56) : rows(1, 200)) as never,
+    );
+    await openBook();
+    expect(screen.getByTestId("cashout-cut")).toHaveTextContent("Showing 200 of 250 rows.");
+    expect(api.countCashout).toHaveBeenCalledWith({ period: { since: "2026-11-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("CONTOH KLIEN 249");
+    expect(api.getCashout).toHaveBeenLastCalledWith({
+      limit: 200,
+      offset: 200,
+      period: { since: "2026-11-01" },
+    });
+    // rows 195..200 came again: they are kept once
+    expect(screen.getAllByText("CONTOH KLIEN 200")).toHaveLength(1);
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("keeps the old notice, and the button, when the count cannot be read", async () => {
+    api.countCashout.mockRejectedValue(new Error("down"));
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(900, 2) : rows(1, 200)) as never,
+    );
+    await openBook();
+    expect(screen.getByTestId("cashout-cut")).toHaveTextContent(
+      "Showing the newest 200 rows. Older rows may not be listed here",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("CONTOH KLIEN 901");
+    expect(screen.queryByTestId("cashout-cut")).toBeNull();
+  });
+
+  it("a page that answers after the period changed is dropped", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockResolvedValue(rows(1, 200) as never);
+    await openBook();
+    let late!: (v: never) => void;
+    api.getCashout.mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve as never;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.countCashout.mockResolvedValue(1);
+    api.getCashout.mockResolvedValue([cashoutRow(900, { client_name: "CONTOH KLIEN BARU" })] as never);
+    fireEvent.change(screen.getByLabelText("Period"), { target: { value: "october" } });
+    await screen.findByText("CONTOH KLIEN BARU");
+    late(rows(300, 2) as never);
+    // let the late answer land: a dropped page changes nothing, a kept one would show
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByText("CONTOH KLIEN 300")).toBeNull();
+    expect(screen.queryByText("CONTOH KLIEN 1")).toBeNull();
+  });
+
+  it("a reload in place hides Load more and drops a page that was already on its way", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockResolvedValue(rows(1, 200) as never);
+    const { container } = render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+    let late!: (v: never) => void;
+    api.getCashout.mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve as never;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    // an import reloads the book on the same screen; its first page is held back
+    api.importCashout.mockResolvedValue({ source_filename: "contoh.pdf", imported: 1, weeks: [], replaced: 0 });
+    let reloaded!: (v: never) => void;
+    api.getCashout.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reloaded = resolve as never;
+      }),
+    );
+    const pdf = new File(["x"], "contoh.pdf", { type: "application/pdf" });
+    fireEvent.change(container.querySelector('input[accept="application/pdf,.pdf"]') as HTMLInputElement, {
+      target: { files: [pdf] },
+    });
+    await screen.findByText(/Loading the cash book…/);
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    await act(async () => {
+      reloaded(rows(1, 200) as never);
+    });
+    await screen.findByText("CONTOH KLIEN 1");
+    await act(async () => {
+      late(rows(300, 2) as never);
+    });
+    // the page asked before the reload did not land on the reloaded list
+    expect(screen.queryByText("CONTOH KLIEN 300")).toBeNull();
+    expect(screen.getAllByRole("row")).toHaveLength(201);
+  });
+
+  it("focus goes to the first row the last Load more brought, never to the body", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(195, 56) : rows(1, 200)) as never,
+    );
+    await openBook();
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByText("CONTOH KLIEN 249");
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    // the book is listed as the server sends it: the first new row is the first one after the 200 held
+    expect(document.activeElement).toBe(screen.getByText("CONTOH KLIEN 201").closest("tr"));
+  });
+
+  it("a final page with no new row leaves focus on the cash book table, not the body", async () => {
+    api.countCashout.mockResolvedValue(201);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? [] : rows(1, 200)) as never,
+    );
+    await openBook();
+    const button = screen.getByRole("button", { name: "Load more" });
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^(Load more|Loading…)$/ })).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("table").parentElement),
+    );
+  });
+
+  it("a page of rows already held leaves focus on the Load more button", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockImplementation(async (opts) =>
+      (opts?.offset ? rows(1, 5) : rows(1, 200)) as never,
+    );
+    await openBook();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await vi.waitFor(() => expect(api.getCashout.mock.calls.some((c) => c[0]?.offset === 200)).toBe(true));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Load more" })),
+    );
+  });
+
+  it("focus the person put elsewhere is not taken by the new rows", async () => {
+    api.countCashout.mockResolvedValue(250);
+    let release!: (v: never) => void;
+    api.getCashout.mockImplementation((opts) =>
+      opts?.offset
+        ? (new Promise((resolve) => {
+            release = resolve as never;
+          }) as never)
+        : (Promise.resolve(rows(1, 200)) as never),
+    );
+    await openBook();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    const elsewhere = screen.getByRole("combobox", { name: "Period" });
+    elsewhere.focus();
+    await act(async () => {
+      release(rows(195, 56) as never);
+    });
+    await screen.findByText("CONTOH KLIEN 249");
+    await act(async () => {});
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("a page that fails after a reload in place says nothing on the reloaded list", async () => {
+    api.countCashout.mockResolvedValue(250);
+    api.getCashout.mockResolvedValue(rows(1, 200) as never);
+    const { container } = render(<AccountingPage />);
+    await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText("CONTOH KLIEN 1");
+    let fail!: (e: Error) => void;
+    api.getCashout.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    api.importCashout.mockResolvedValue({ source_filename: "contoh.pdf", imported: 1, weeks: [], replaced: 0 });
+    const pdf = new File(["x"], "contoh.pdf", { type: "application/pdf" });
+    fireEvent.change(container.querySelector('input[accept="application/pdf,.pdf"]') as HTMLInputElement, {
+      target: { files: [pdf] },
+    });
+    await vi.waitFor(() => expect(api.importCashout).toHaveBeenCalled());
+    await screen.findByText("CONTOH KLIEN 1");
+    await act(async () => {
+      fail(new Error("down"));
+    });
+    expect(screen.queryByText("Could not load more. Try again.")).toBeNull();
   });
 });

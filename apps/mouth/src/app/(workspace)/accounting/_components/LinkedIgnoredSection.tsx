@@ -23,6 +23,14 @@ import {
 } from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
 import { TRANSFER_LIST_LIMIT } from "./listLimits";
+import {
+  appendUnique,
+  countOrNull,
+  hasMore,
+  LOAD_MORE,
+  pageIsCurrent,
+  useLoadMoreFocus,
+} from "./pagedList";
 import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
 import {
@@ -170,6 +178,13 @@ export function LinkedIgnoredSection({
   const [rows, setRows] = useState<BankTransaction[]>([]);
   // Which of the two answers came back full: older rows of that kind were not sent.
   const [cut, setCut] = useState({ linked: false, ignored: false });
+  // How many of each the period holds; null when that count could not be read.
+  const [totals, setTotals] = useState<{
+    linked: number | null;
+    ignored: number | null;
+  }>({ linked: null, ignored: null });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   // Status of the LATEST STARTED refresh; with no rows it picks loading / empty / failure.
   const [loadStatus, setLoadStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
@@ -181,6 +196,12 @@ export function LinkedIgnoredSection({
 
   // Token of the latest refresh: an older one answering late never replaces the list.
   const loadReq = useRef(0);
+  // How many rows the list holds now; and where focus goes once a Load more has added its page.
+  const heldRef = useRef(0);
+  const focus = useLoadMoreFocus();
+  useEffect(() => {
+    heldRef.current = rows.length;
+  }, [rows]);
 
   const [movedTo, setMovedTo] = useState<string | null>(null);
 
@@ -188,7 +209,11 @@ export function LinkedIgnoredSection({
     const token = ++loadReq.current;
     setLoadStatus("loading");
     try {
-      const [linked, ignored] = await Promise.all([
+      const count = (reconciledStatus: "manual" | "ignored") =>
+        countOrNull(() =>
+          accountingApi.countBankTransactions({ reconciledStatus, period }),
+        );
+      const [linked, ignored, linkedTotal, ignoredTotal] = await Promise.all([
         accountingApi.getBankTransactions({
           reconciledStatus: "manual",
           period,
@@ -199,9 +224,13 @@ export function LinkedIgnoredSection({
           period,
           limit: TRANSFER_LIST_LIMIT,
         }),
+        count("manual"),
+        count("ignored"),
       ]);
       if (loadReq.current !== token) return;
       setRows([...linked, ...ignored].sort(newestFirst));
+      setTotals({ linked: linkedTotal, ignored: ignoredTotal });
+      setMoreFailed(false);
       setCut({
         linked: linked.length >= TRANSFER_LIST_LIMIT,
         ignored: ignored.length >= TRANSFER_LIST_LIMIT,
@@ -219,13 +248,75 @@ export function LinkedIgnoredSection({
     void load();
   }, [version, load]);
 
+  // The next page of each kind that still has older rows, from the rows already held.
+  const loadMore = async () => {
+    const sent = { token: loadReq.current, offset: rows.length };
+    setLoadingMore(true);
+    setMoreFailed(false);
+    const loaded = (status: "manual" | "ignored") =>
+      rows.filter(
+        (r) => (r.reconciled_status === "ignored") === (status === "ignored"),
+      ).length;
+    const page = (status: "manual" | "ignored", wanted: boolean) =>
+      wanted
+        ? accountingApi.getBankTransactions({
+            reconciledStatus: status,
+            period,
+            limit: TRANSFER_LIST_LIMIT,
+            offset: loaded(status),
+          })
+        : Promise.resolve(null);
+    try {
+      const [linked, ignored] = await Promise.all([
+        page("manual", hasMore(loaded("manual"), totals.linked, cut.linked)),
+        page(
+          "ignored",
+          hasMore(loaded("ignored"), totals.ignored, cut.ignored),
+        ),
+      ]);
+      // a refresh, another period or a removed row meanwhile: these pages are for a list no longer shown
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      const held = new Set(rows.map((r) => r.id));
+      const merged = appendUnique(rows, [
+        ...(linked ?? []),
+        ...(ignored ?? []),
+      ]).sort(newestFirst);
+      // focus is placed after the commit, against the search as it is then
+      focus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
+      setRows(merged);
+      // an empty page ends that kind, whatever the count said
+      setCut((c) => ({
+        linked: linked ? linked.length >= TRANSFER_LIST_LIMIT : c.linked,
+        ignored: ignored ? ignored.length >= TRANSFER_LIST_LIMIT : c.ignored,
+      }));
+      setTotals((t) => ({
+        linked: linked && linked.length === 0 ? null : t.linked,
+        ignored: ignored && ignored.length === 0 ? null : t.ignored,
+      }));
+    } catch (err) {
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      setMoreFailed(true);
+      logger.error(
+        "accounting linked/ignored load more failed",
+        {},
+        err as Error,
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   // The header says how many rows are ignored, open or closed: an ignored transfer is never
   // out of sight. The number is not part of the button's name; it is its description.
   const ignoredCount = rows.filter(
     (row) => row.reconciled_status === "ignored",
   ).length;
   const linkedCount = rows.length - ignoredCount;
-  const cutKinds = [cut.linked && "linked", cut.ignored && "ignored"].filter(Boolean);
+  const moreLinked = hasMore(linkedCount, totals.linked, cut.linked);
+  const moreIgnored = hasMore(ignoredCount, totals.ignored, cut.ignored);
+  const cutKinds = [moreLinked && "linked", moreIgnored && "ignored"].filter(Boolean);
+  const partOf = (n: number, total: number | null) =>
+    total === null ? `${n}` : `${n} of ${total}`;
   const titleId = useId();
   const linkedId = useId();
   const ignoredId = useId();
@@ -300,6 +391,8 @@ export function LinkedIgnoredSection({
       <div
         key={r.id}
         data-testid={`linked-row-${r.id}`}
+        tabIndex={-1}
+        ref={focus.rowRef(r.id)}
         className="rounded-md border p-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -397,13 +490,13 @@ export function LinkedIgnoredSection({
             <span className="font-normal tabular-nums text-[var(--bz-text-2)]">
               {linkedCount > 0 && (
                 <span className="inline-block" id={linkedId} data-testid="linked-count">
-                  {`${cut.linked ? "newest " : ""}${linkedCount} linked`}
+                  {`${moreLinked && totals.linked === null ? "newest " : ""}${moreLinked ? partOf(linkedCount, totals.linked) : linkedCount} linked`}
                 </span>
               )}
               {linkedCount > 0 && ignoredCount > 0 && ", "}
               {ignoredCount > 0 && (
                 <span className="inline-block" id={ignoredId} data-testid="ignored-count">
-                  {`${cut.ignored ? "newest " : ""}${ignoredCount} ignored`}
+                  {`${moreIgnored && totals.ignored === null ? "newest " : ""}${moreIgnored ? partOf(ignoredCount, totals.ignored) : ignoredCount} ignored`}
                 </span>
               )}
             </span>
@@ -453,6 +546,7 @@ export function LinkedIgnoredSection({
                 <input
                   type="search"
                   data-testid="linked-find"
+                  ref={focus.fallbackRef}
                   // Not the "border" class: inside .cc-done that class is given the page's
                   // hairline colour, which is no boundary for a field.
                   className="mt-1 block h-10 w-full rounded-[10px] border-[1px] border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3"
@@ -475,12 +569,49 @@ export function LinkedIgnoredSection({
               )}
               {shown.map(card)}
               {cutKinds.length > 0 && (
-                <p
-                  data-testid="linked-cut"
-                  className="text-sm text-[var(--bz-text-2)]"
-                >
-                  {`Showing the newest ${cutKinds.map((kind) => `${TRANSFER_LIST_LIMIT} ${kind}`).join(" and the newest ")} transfers. Older ones may not be listed here, and the search does not reach them.`}
-                </p>
+                <div>
+                  <p
+                    data-testid="linked-cut"
+                    className="text-sm text-[var(--bz-text-2)]"
+                  >
+                    {totals.linked !== null && totals.ignored !== null
+                      ? `Showing ${cutKinds
+                          .map((kind) =>
+                            kind === "linked"
+                              ? `${linkedCount} of ${totals.linked} linked`
+                              : `${ignoredCount} of ${totals.ignored} ignored`,
+                          )
+                          .join(
+                            " and ",
+                          )} transfers. The search does not reach the others until they are loaded.`
+                      : `Showing the newest ${cutKinds
+                          .map(
+                            (kind) =>
+                              `${kind === "linked" ? linkedCount : ignoredCount} ${kind}`,
+                          )
+                          .join(
+                            " and the newest ",
+                          )} transfers. Older ones may not be listed here, and the search does not reach them.`}
+                  </p>
+                  {moreFailed && (
+                    <p
+                      role="alert"
+                      className="text-sm text-[var(--state-danger)]"
+                    >
+                      Could not load more. Try again.
+                    </p>
+                  )}
+                  <Button
+                    className="mt-1"
+                    ref={focus.buttonRef}
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingMore || loadStatus === "loading"}
+                    onClick={() => void loadMore()}
+                  >
+                    {loadingMore ? "Loading…" : LOAD_MORE}
+                  </Button>
+                </div>
               )}
             </>
           )}

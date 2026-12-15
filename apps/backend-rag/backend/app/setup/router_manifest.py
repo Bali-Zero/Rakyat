@@ -216,9 +216,8 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # surface at all, so every client-facing price was necessarily a hardcoded
     # literal. Only GET /api/pricing/service is auth-exempt (see
     # backend/app/auth/public_endpoints.py); /all and /search keep requiring
-    # auth on both processes. POST /scenario is split out below: it reads
-    # search_service + cross_oracle_synthesis_service, which only the rag
-    # process init wires, so on the api process it must NOT be a local route —
+    # auth on both processes. POST /scenario is retired (answers 410 Gone) and
+    # split out below as _RAG-only: on the api process it is not a local route,
     # the rag_proxy catch-all (HEAVY_PREFIXES "/api/pricing") forwards it.
     RouterEntry(name="dynamic_pricing", process_groups=_BOTH, tags=("pricing",)),
     RouterEntry(

@@ -436,6 +436,28 @@ class TestDeriveAgeYears:
         )
         assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=26)
 
+    def test_age_at_0130_wita_uses_the_new_local_day(self) -> None:
+        facts = _applicant_facts(
+            {"person.birth_date": {"status": "KNOWN", "value": "2008-03-11"}}
+        )
+        snapshot = DEFAULT_FACT_REGISTRY.derive(
+            facts,
+            effective_at=datetime(2026, 3, 10, 17, 30, 0, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=18)
+        assert snapshot.values[FactPath.DERIVED_IS_MINOR] == KnownFact(value=False)
+
+    def test_age_at_235959_wita_keeps_the_previous_local_day(self) -> None:
+        facts = _applicant_facts(
+            {"person.birth_date": {"status": "KNOWN", "value": "2008-03-11"}}
+        )
+        snapshot = DEFAULT_FACT_REGISTRY.derive(
+            facts,
+            effective_at=datetime(2026, 3, 10, 15, 59, 59, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=17)
+        assert snapshot.values[FactPath.DERIVED_IS_MINOR] == KnownFact(value=True)
+
     @pytest.mark.parametrize(
         ("birth", "effective", "years"),
         [
@@ -751,6 +773,22 @@ class TestDeriveHasActiveStayPermit:
             self._known("E33"),
             self._known("2026-08-23"),
             effective_at=datetime(2026, 8, 23, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=True)
+
+    def test_expiry_at_0130_wita_is_expired_on_the_new_local_day(self) -> None:
+        snapshot = self._snapshot(
+            self._known("E33"),
+            self._known("2026-03-10"),
+            effective_at=datetime(2026, 3, 10, 17, 30, 0, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=False)
+
+    def test_expiry_at_235959_wita_is_still_active_on_the_local_day(self) -> None:
+        snapshot = self._snapshot(
+            self._known("E33"),
+            self._known("2026-03-10"),
+            effective_at=datetime(2026, 3, 10, 15, 59, 59, tzinfo=timezone.utc),
         )
         assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=True)
 

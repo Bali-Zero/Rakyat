@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import io
 import pathlib
+import time
 import tokenize
 from typing import Any
 
@@ -658,7 +659,9 @@ _ADVERSARIAL_SCOPE_CASES: tuple[tuple[str, str, bool], ...] = (
         "     FOR SHARE;\n"
         "    RETURN NEW;\n"
         "END;",
-        True,
+        # Fail closed (be-visa-h12): PostgreSQL cannot store this body, so the
+        # preflight refuses to judge it instead of guessing the tail is code.
+        False,
     ),
     (
         "unclosed_dollar_quote_tail_still_genuinely_unscoped",
@@ -775,6 +778,224 @@ def test_active_lookups_are_scoped_resists_adversarial_bodies(
     body: str, expected: bool
 ) -> None:
     assert operational_preflight._active_lookups_are_scoped(body) is expected
+
+
+_UNSCOPED_LOOKUP = (
+    "    SELECT id INTO STRICT policy\n"
+    "      FROM public.visa_decision_retention_policies\n"
+    "     WHERE environment = NEW.environment\n"
+    "       AND effective_period @> NEW.evaluated_at;\n"
+)
+_SCOPED_LOOKUP = _UNSCOPED_LOOKUP.replace(
+    "WHERE environment = NEW.environment\n",
+    "WHERE environment = NEW.environment\n       AND policy_scope = 'VISA_DECISION'\n",
+)
+
+# Inputs the two failed reviews turned into false greens, each placed before an
+# UNSCOPED lookup. The preflight must refuse to judge every one.
+_FALSE_GREEN_NOISE = {
+    "E-prefix-escaped-quote": "RAISE NOTICE E'can\\'t';",
+    "lowercase-e-prefix": "RAISE NOTICE e'can\\'t';",
+    "quoted-identifier-with-quote": 'PERFORM 1 AS "it\'s";',
+    "continuation-after-newline": "RAISE NOTICE E'a'\n    'b\\'c';",
+    "continuation-after-comment": "RAISE NOTICE E'a' -- one constant\n    'b\\'c';",
+    "continuation-after-vertical-tab": "RAISE NOTICE E'a' \x0b\n 'b\\'c';",
+    "dollar-inside-identifier": "PERFORM a$E'\\';",
+    "non-ascii-in-code": "PERFORM \u20acE'\\';",
+    "nested-block-comment": "/* outer /* inner */ don't */",
+    "non-ascii-dollar-tag": "RAISE NOTICE $\u00e9$ it's $\u00e9$;",
+    "plain-literal-with-backslash": "RAISE NOTICE 'a\\b';",
+    "form-feed": "PERFORM 1;\x0c",
+}
+
+
+def _noisy_unscoped_body(noise: str) -> str:
+    return f"BEGIN\n    {noise}\n{_UNSCOPED_LOOKUP}    RETURN NEW;\nEND;"
+
+
+@pytest.mark.parametrize("noise", list(_FALSE_GREEN_NOISE.values()), ids=list(_FALSE_GREEN_NOISE))
+def test_unjudgeable_body_before_an_unscoped_lookup_is_refused(noise: str) -> None:
+    """GUILT (be-visa-h12). Each construct used to flip the masker's quote
+    parity and hide the unscoped lookup behind it (a false green)."""
+
+    body = _noisy_unscoped_body(noise)
+    assert operational_preflight._unjudgeable_construct(body) is not None
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+_PREFIXED = "a prefixed string literal"
+_QUOTED_IDENT = "a quoted identifier holding"
+# One input per classifier rule, each triggering ONLY that rule: no backslash and
+# no apostrophe glued to a letter unless that is the rule under test.
+_RULE_CASES = {
+    "backslash-in-a-comment": ("-- a\\b", "a backslash"),
+    "carriage-return": ("PERFORM 1;\r", "a carriage return"),
+    "vertical-tab": ("PERFORM 1;\x0b", "a carriage return, vertical tab or form feed"),
+    "form-feed": ("PERFORM 1;\x0c", "a carriage return, vertical tab or form feed"),
+    "non-ascii-in-a-comment": ("-- caf\u00e9", "a non-ASCII character"),
+    "prefix-E": ("RAISE NOTICE E'x';", _PREFIXED),
+    "prefix-lowercase-e": ("RAISE NOTICE e'x';", _PREFIXED),
+    "prefix-unicode-escape": ("RAISE NOTICE U&'x';", _PREFIXED),
+    "prefix-bit": ("RAISE NOTICE B'0';", _PREFIXED),
+    "prefix-hex": ("RAISE NOTICE X'0';", _PREFIXED),
+    "prefix-national": ("RAISE NOTICE N'x';", _PREFIXED),
+    "continuation": ("RAISE NOTICE 'a'\n    'b';", "a string continuation"),
+    "nested-comment": ("/* a /* b */ c */", "a nested block comment"),
+    "comment-reopened-on-shared-star": ("/* a /*/ b */ c */", "a nested block comment"),
+    "comment-opener-slash-star-slash": ("/*/ b */", "a nested block comment"),
+    "comment-reopened-on-double-slash": ("/* a //*/ b */ c */", "a nested block comment"),
+    "dollar-inside-identifier": ("PERFORM x$q$ 1 $q$;", "a dollar sign inside"),
+    "identifier-with-dash-dash": ('PERFORM 1 AS "a--b";', _QUOTED_IDENT),
+    "identifier-with-comment-opener": ('PERFORM 1 AS "a/*b";', _QUOTED_IDENT),
+    "identifier-with-dollar": ('PERFORM 1 AS "a$b";', _QUOTED_IDENT),
+    "identifier-with-doubled-quote": ('PERFORM 1 AS "a""b";', _QUOTED_IDENT),
+    "identifier-with-apostrophe": ('PERFORM 1 AS "a b\'";', _QUOTED_IDENT),
+    "unterminated-literal": ("RAISE NOTICE 'abc;", "an unterminated string literal"),
+    "unterminated-block-comment": ("/* abc", "an unterminated block comment"),
+    "unterminated-dollar-quote": ("RAISE NOTICE $$ abc;", "an unterminated dollar quote"),
+    "unterminated-quoted-identifier": ('PERFORM 1 AS "abc;', "an unterminated quoted identifier"),
+}
+
+
+@pytest.mark.parametrize(
+    "noise, construct",
+    list(_RULE_CASES.values()),
+    ids=list(_RULE_CASES),
+)
+def test_each_classifier_rule_names_itself(noise: str, construct: str) -> None:
+    """GUILT (be-visa-h12). Each rule is pinned by an input no other rule
+    catches, and the construct it names is asserted, not only `is not None`."""
+
+    body = _noisy_unscoped_body(noise)
+    named = operational_preflight._unjudgeable_construct(body)
+    assert named is not None and construct in named
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "noise, construct",
+    list(_RULE_CASES.values()),
+    ids=list(_RULE_CASES),
+)
+async def test_binder_check_detail_carries_the_construct_name(
+    noise: str, construct: str
+) -> None:
+    connection = FakePreflightConnection()
+    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(
+        noise
+    )
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert f"binder body uses {construct}" in check.detail
+
+
+@pytest.mark.parametrize(
+    "hiding_comment",
+    [
+        "/* note /*/ AND policy_scope = 'VISA_DECISION' */ */",
+        "/* note //*/ AND policy_scope = 'VISA_DECISION' */ */",
+    ],
+    ids=["slash-star-slash", "double-slash-star-slash"],
+)
+def test_a_comment_reopened_on_a_shared_asterisk_cannot_hide_the_lookup(
+    hiding_comment: str,
+) -> None:
+    """GUILT (be-visa-h12, gate round 1). PostgreSQL reads `/*/` inside a comment
+    as opening a second level, so the predicate below is still a comment and the
+    lookup after it is unscoped."""
+
+    body = (
+        "BEGIN\n    SELECT id INTO STRICT policy\n"
+        "      FROM public.visa_decision_retention_policies\n"
+        f"     WHERE environment = NEW.environment {hiding_comment}\n"
+        "       AND effective_period @> NEW.evaluated_at;\nEND;"
+    )
+    assert "nested block comment" in (operational_preflight._unjudgeable_construct(body) or "")
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+def test_carriage_return_ending_a_line_comment_is_refused() -> None:
+    """GUILT (be-visa-h12). PostgreSQL ends `--` at CR, the masker at LF."""
+
+    body = (
+        "BEGIN\n    SELECT id INTO STRICT policy FROM public.p\n"
+        "     WHERE environment = NEW.environment -- by env\r"
+        " AND effective_period @> NEW.evaluated_at;\nEND;"
+    )
+    assert operational_preflight._active_lookups_are_scoped(body) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("noise", list(_FALSE_GREEN_NOISE.values()), ids=list(_FALSE_GREEN_NOISE))
+async def test_scoped_binder_check_is_red_and_says_why_for_an_unjudgeable_body(
+    noise: str,
+) -> None:
+    connection = FakePreflightConnection()
+    binder = "bind_visa_decision_retention_policy"
+    connection.binder_bodies[binder] = _noisy_unscoped_body(noise)
+
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert binder in check.detail
+    assert "binder body uses" in check.detail
+    assert "cannot judge" in check.detail
+
+
+@pytest.mark.asyncio
+async def test_unjudgeable_and_unscoped_binders_are_both_reported() -> None:
+    connection = FakePreflightConnection()
+    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(
+        "RAISE NOTICE E'x';"
+    )
+    connection.binder_bodies["bind_visa_evaluate_idempotency_retention_policy"] = (
+        "BEGIN\n" + _UNSCOPED_LOOKUP + "END;"
+    )
+
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert "cannot judge" in check.detail
+    assert "migration 289 is NOT live" in check.detail
+    assert "bind_visa_evaluate_idempotency_retention_policy" in check.detail
+
+
+_PLAIN_NOISE = {
+    "doubled-quote-escape": "RAISE NOTICE 'it''s fine';",
+    "line-comment-with-quote": "-- it's a comment, E' and \"too\"",
+    "block-comment-with-quote": "/* don't E' */",
+    "dollar-quoted-raise": "RAISE NOTICE $$ it's E' $$;",
+    "tagged-dollar-quote": "RAISE NOTICE $msg$ it's -- not a comment $msg$;",
+    "plain-quoted-identifier": 'PERFORM 1 AS "plain_name";',
+    "positional-parameter": "PERFORM $1;",
+}
+
+
+@pytest.mark.parametrize("noise", list(_PLAIN_NOISE.values()), ids=list(_PLAIN_NOISE))
+def test_plain_noise_is_judged_not_refused(noise: str) -> None:
+    """INNOCENCE (be-visa-h12). Quotes inside comments and dollar quotes, doubled
+    quotes and ordinary identifiers stay in the plain subset: the scoped body is
+    green and the unscoped one is still red for the right reason."""
+
+    scoped = f"BEGIN\n    {noise}\n{_SCOPED_LOOKUP}END;"
+    unscoped = f"BEGIN\n    {noise}\n{_UNSCOPED_LOOKUP}END;"
+    assert operational_preflight._unjudgeable_construct(scoped) is None
+    assert operational_preflight._active_lookups_are_scoped(scoped) is True
+    assert operational_preflight._active_lookups_are_scoped(unscoped) is False
+
+
+@pytest.mark.parametrize(
+    "run",
+    [" ", "-", "$", "0$", "/*", "'", "$a$", '"'],
+    ids=["spaces", "dashes", "dollars", "digit-dollar", "comment-openers", "quotes", "tags", "dq"],
+)
+def test_the_preflight_lexing_is_linear_on_adversarial_input(run: str) -> None:
+    body = run * (200_000 // len(run))
+    started = time.perf_counter()
+    assert operational_preflight._active_lookups_are_scoped(body) is not None
+    assert time.perf_counter() - started < 1.0
+    started = time.perf_counter()
+    operational_preflight._noise_mask(body)
+    assert time.perf_counter() - started < 1.0
 
 
 def test_noise_mask_covers_line_comment_but_not_the_newline_or_surrounding_code() -> None:

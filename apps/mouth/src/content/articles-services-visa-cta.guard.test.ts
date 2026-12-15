@@ -196,6 +196,29 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   ["immigration/kitas-photo-biometric-requirements.mdx", "biometric"],
   ["immigration/lost-passport-active-kitas.mdx", "police report"],
   ["immigration/e31-student-visa-indonesia.mdx", "E31"],
+  // Five long dependent, retirement, school-child, working and influencer
+  // guides (15 Dec 2026). A topic word the card itself does not contain. No
+  // test names these files, so only the English files change.
+  [
+    "immigration/indonesias-dependent-kitas-overhauled-what-spouses-and-families-must-know-in-2025.mdx",
+    "TIMPORA",
+  ],
+  [
+    "immigration/indonesias-retirement-kitas-the-definitive-guide-for-expats-over-55.mdx",
+    "pension",
+  ],
+  [
+    "immigration/indonesia-updates-e30a-student-visa-rules-for-expat-school-children-from-june-8.mdx",
+    "kindergarten",
+  ],
+  [
+    "immigration/working-kitas-e23-indonesias-revised-legal-framework-explained.mdx",
+    "RPTKA",
+  ],
+  [
+    "immigration/indonesia-tightens-grip-on-influencers-working-on-tourist-visas.mdx",
+    "B211A",
+  ],
 ];
 const CASES: [file: string, topic: string][] = [
   ...ARTICLES.map((file): [string, string] => [file, "KITAS"]),

@@ -48,6 +48,13 @@ class SendMessageRequest(BaseModel):
     is_internal_note: bool = False
 
 
+INBOX_REPLY_NOT_SENT_CODE = "inbox_reply_not_sent"
+INBOX_REPLY_NOT_SENT_MESSAGE = (
+    "Replies are not sent from this inbox, and nothing was saved. "
+    "Write an internal note, or contact the client on the original channel."
+)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -254,16 +261,16 @@ async def send_thread_message(
     if not thread_row:
         raise HTTPException(status_code=404, detail="Thread not found")
 
-    # No delivery path to the client exists from this inbox yet: storing an outbound
-    # reply would show staff a "sent" answer the client never received. Refuse it
-    # before anything is written; only internal notes are accepted.
+    # Owner decision 2026-12-15: this inbox does not send to clients. Storing an
+    # outbound reply would show staff a "sent" answer the client never received.
+    # Refuse it before anything is written; only internal notes are accepted.
     if not body.is_internal_note:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "Replies from this inbox are not delivered to the client yet; nothing was "
-                "saved. Use an internal note, or answer from the channel itself."
-            ),
+            detail={
+                "code": INBOX_REPLY_NOT_SENT_CODE,
+                "message": INBOX_REPLY_NOT_SENT_MESSAGE,
+            },
         )
 
     channel = body.channel or "internal"

@@ -3,7 +3,7 @@
 import json
 import os
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import asyncpg
 import pytest
@@ -15,6 +15,8 @@ from backend.app.routers import hr_impact as api
 from backend.app.services.hr import impact
 from backend.app.services.hr import impact_observations as feeds
 from backend.app.services.hr.impact import BALI
+from backend.services.lead_capture.source import LeadSource
+from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
 
 MONTH = "2027-01"
 START = date(2027, 1, 1)
@@ -38,6 +40,13 @@ def study(code="PROJECT0001", **details):
     return dict(benefit=code, approved="2026-11-10", max_age_hours=48, minimum=1, **details)
 
 
+_WORKFLOW_TABLE = """
+        CREATE TEMP TABLE workflow_analytics (
+          id bigserial PRIMARY KEY, workflow_id text DEFAULT gen_random_uuid()::text, workflow_type text, source text, steps_count int,
+          execution_time_ms int, timestamp timestamptz DEFAULT clock_timestamp(), query text, user_email text,
+          workflow_name text, steps_json jsonb, confidence float8);
+"""
+
 SPEED = study(baseline="2026-12-01", workflow="journey", engine="server", steps=3)
 
 
@@ -49,12 +58,15 @@ async def clients(db, monkeypatch, sources, targets=None):
         CREATE TEMP TABLE team_members(id varchar(36) PRIMARY KEY, email text, role text, active bool);
         INSERT INTO team_members VALUES
         ('owner','reviewer@example.test','admin',true),('member','participant@example.test','consultant',true);
-        CREATE TEMP TABLE workflow_analytics (
-          id bigserial PRIMARY KEY, workflow_id text DEFAULT gen_random_uuid()::text, workflow_type text, source text, steps_count int,
-          execution_time_ms int, timestamp timestamptz);
+
     """)
     root = Path(__file__).parents[2] / "db/migrations_v2"
-    for name in ("479_hr_impact_proofs.sql", "481_hr_impact_observations.sql"):
+    await db.execute(_WORKFLOW_TABLE)
+    for name in (
+        "479_hr_impact_proofs.sql",
+        "481_hr_impact_observations.sql",
+        "482_workflow_timing_origin.sql",
+    ):
         sql = (root / name).read_text().split("-- === ROLLBACK ===")[0]
         await db.execute(sql.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE"))
     clock = [STAMP]
@@ -97,12 +109,13 @@ async def read(http, month=MONTH):
     return response.json()
 
 
-async def timing(db, stamp, ms):
+async def timing(db, stamp, ms, origin=True):
     await db.execute(
-        "INSERT INTO workflow_analytics(workflow_type,source,steps_count,execution_time_ms,timestamp) "
-        "VALUES ('journey','server',3,$1,$2)",
+        "INSERT INTO workflow_analytics(workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production) "
+        "VALUES ('journey','server',3,$1,$2,$3)",
         ms,
         stamp,
+        origin,
     )
 
 
@@ -167,7 +180,8 @@ async def schemas(db):
     await db.execute("""
       CREATE TEMP TABLE clients(id int PRIMARY KEY,uuid uuid DEFAULT gen_random_uuid(),
         deleted_at timestamptz,created_at timestamptz,first_contact_date timestamptz,
-        status text DEFAULT 'active', phone_normalized text, tags text[]);
+        status text DEFAULT 'active', phone_normalized text, tags text[],
+        lead_source text, lead_metadata jsonb);
       CREATE TEMP TABLE practice_types(id int PRIMARY KEY,code text);
       INSERT INTO practice_types VALUES (1,'example'),(2,'unrelated');
       CREATE TEMP TABLE practices(id int PRIMARY KEY,client_id int,practice_type_id int DEFAULT 1,
@@ -326,8 +340,6 @@ LEADS = study("ENQUIRIES01", **ENTRY)
 
 
 async def matched(db, i, stamp):
-    import hashlib
-
     sid = f"session-{i}"
     await practice(db, i, stamp)
     await db.execute("INSERT INTO funnel_sessions SELECT $2,uuid FROM clients WHERE id=$1", i, sid)
@@ -337,22 +349,49 @@ async def matched(db, i, stamp):
         sid,
         stamp,
     )
+    return await record_handoff(db, i, sid, stamp, f"li_{i:010d}")
+
+
+async def record_handoff(db, i, sid, stamp, intent):
+    import hashlib
+
+    context = {
+        "funnel_session_sha256": hashlib.sha256(sid.encode()).hexdigest(),
+        "slug": "sample-article",
+    }
+    url = build_whatsapp_url(
+        source=LeadSource.ARTICLE,
+        context_lines=[("Example & context", "A/B + #1 — 100%")],
+        result_hash="demo-01",
+        lead_intent_id=intent,
+        wa_number="000",
+    )
     await db.execute(
         """
-        INSERT INTO lead_intents(id,context,source,created_at,matched_client_id,matched_at,expires_at)
-        VALUES ($1,$2::text::jsonb,'article',$3,$4,$3,$3::timestamptz+interval '24 hours')
+        INSERT INTO lead_intents(id,context,source,created_at,matched_client_id,matched_at,expires_at,whatsapp_url)
+        VALUES ($1,$2::text::jsonb,'article',$3,$4,$3,$3::timestamptz+interval '7 days',$5)
     """,
-        f"journey{i}",
-        json.dumps(
-            {
-                "funnel_session_sha256": hashlib.sha256(sid.encode()).hexdigest(),
-                "slug": "sample-article",
-            }
-        ),
+        intent,
+        json.dumps(context),
         stamp,
         str(i),
+        url,
     )
-    return hashlib.sha256(f"visit:journey{i}".encode()).hexdigest()
+    # The matcher merges this receipt into an existing client. Lead source may predate the match.
+    metadata = {
+        "lead_intent_id": intent,
+        "source_app": "article",
+        "context": context,
+        "utm": None,
+        "match_method": "lead_id",
+        "matched_at": stamp.astimezone(UTC).isoformat(),
+    }
+    await db.execute(
+        "UPDATE clients SET lead_source='existing',lead_metadata=$2::text::jsonb WHERE id=$1",
+        i,
+        json.dumps(metadata),
+    )
+    return hashlib.sha256(f"visit:{intent}".encode()).hexdigest()
 
 
 async def receipt(db, i, stamp, delivered=None):
@@ -405,6 +444,155 @@ def observation(i, stamp, **data):
     return {"code": f"MEASURE{i:06}", "at": stamp.isoformat(), "data": data}
 
 
+async def handoff_sample(db, user, clock):
+    await schemas(db)
+    control = await matched(db, 15, PRE)
+    late = CLOSE - timedelta(hours=4)
+    visits = [
+        observation(i, PRE, control=i > 10, handoff=control if i == 15 else None)
+        for i in range(1, 21)
+    ]
+    visits += [observation(i + 20, late, control=True, handoff=None) for i in range(1, 11)]
+    for i in range(1, 11):
+        code = await matched(db, i, late)
+        visits.append(observation(i + 30, late, control=False, handoff=code))
+        if i <= 5:
+            await receipt(db, i, late + timedelta(minutes=30))
+    clock[0] = CLOSE
+    await feeds.publish(db, await impact.viewer(user, db), MONTH, "leads", CLOSE, 40, visits)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [5, 9, 15], ids=["settled", "open", "baseline-control"])
+async def test_handoff_receipt_required_for_both_windows(live_db, monkeypatch, person):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+        assert (await read(http))["provisional"] == 168
+        valid = json.loads(
+            await db.fetchval("SELECT lead_metadata FROM clients WHERE id=$1", person)
+        )
+
+        async def held(reason):
+            data = await read(http)
+            for key in ("paid", "leads"):
+                row = item(data, key)
+                assert row["reading"]["status"] == "handoff", (key, reason)
+                assert "WhatsApp" in row["reading"]["detail"]
+                assert row["observed"] is None
+            assert data["provisional"] is None
+
+        for reason, value in {
+            "time only": dict(valid, match_method="phone_window"),
+            "absent": None,
+            "wrong structure": [valid],
+            "boolean": True,
+            "empty": {},
+            "scalar": 123,
+            "text": "lead_id",
+            "no method": {k: v for k, v in valid.items() if k != "match_method"},
+            "no identifier": {k: v for k, v in valid.items() if k != "lead_intent_id"},
+            "wrong identifier": dict(valid, lead_intent_id="li_xxxxxxxxxx"),
+            "wrong origin": dict(valid, source_app="other"),
+            "wrong context": dict(valid, context={"slug": "sample-article"}),
+        }.items():
+            await db.execute(
+                "UPDATE clients SET lead_metadata=$2::text::jsonb WHERE id=$1",
+                person,
+                json.dumps(value) if value is not None else None,
+            )
+            await held(reason)
+        await db.execute("UPDATE clients SET lead_metadata='null'::jsonb WHERE id=$1", person)
+        await held("JSON null")
+        await db.execute(
+            "UPDATE clients SET lead_metadata=$2::text::jsonb WHERE id=$1",
+            person,
+            json.dumps(valid),
+        )
+        assert (await read(http))["provisional"] == 168
+        real_url = await db.fetchval(
+            "SELECT whatsapp_url FROM lead_intents WHERE id=$1", valid["lead_intent_id"]
+        )
+        for url in (
+            None,
+            "",
+            "opaque",
+            "https://wa.me/000?text=%0ALead%20ID%3A%20li_xxxxxxxxxx",
+            real_url + "&extra=1",
+            real_url.replace("wa.me", "other.invalid"),
+            "https://wa.me/000?text=%0ALead%20ID%3A%20" + valid["lead_intent_id"],
+        ):
+            await db.execute(
+                "UPDATE lead_intents SET whatsapp_url=$2 WHERE matched_client_id=$1",
+                str(person),
+                url,
+            )
+            await held("missing or unrelated WhatsApp link")
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_missing_evidence_preserves_independent_timings(live_db, monkeypatch):
+    db = live_db
+    config = {
+        "time": study("TASKSAMPLE1", baseline=BASE),
+        "paid": BUYERS,
+        "leads": LEADS,
+        "speed": SPEED,
+    }
+    async with clients(db, monkeypatch, config) as (http, user, clock):
+        await schemas(db)
+        await timing(db, PRE, 120)
+        await timing(db, CLOSE - timedelta(hours=1), 90)
+        await matched(db, 15, PRE)
+        await matched(db, 5, CLOSE - timedelta(hours=3))
+        await receipt(db, 5, CLOSE - timedelta(hours=2))
+        await db.execute("""
+            UPDATE clients SET lead_metadata=lead_metadata-'match_method' WHERE id=5;
+            CREATE TEMP TABLE team_work_sessions(duration_minutes int);
+            INSERT INTO team_work_sessions VALUES (480);
+        """)
+        clock[0] = CLOSE
+        data = await read(http)
+        assert item(data, "time")["reading"]["status"] == "unlinked"
+        assert "comparison group" in item(data, "leads")["reading"]["detail"]
+        assert item(data, "paid")["reading"]["status"] == "handoff"
+        assert item(data, "speed")["reading"]["status"] == "ready"
+        assert data["provisional"] == item(data, "speed")["provisional"] > 0
+        assert all(item(data, k)["observed"] is None for k in ("time", "paid", "leads"))
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed", [False, True])
+async def test_handoff_overwrite_after_review(live_db, monkeypatch, signed):
+    db = live_db
+    async with clients(db, monkeypatch, {"paid": BUYERS, "leads": LEADS}) as (http, user, clock):
+        await handoff_sample(db, user, clock)
+        owner(user)
+        for key in ("paid", "leads"):
+            await post(http, decision(await read(http), "verify", key))
+        checked = await read(http)
+        assert checked["can_sign"] and checked["amount"] == 168
+        if signed:
+            await post(http, decision(checked, "sign"))
+            closed = await read(http)
+        # A later inbound enquiry replaces the client's one mutable receipt,
+        # while both matched intents still point to the same client.
+        clock[0] += timedelta(hours=1)
+        await record_handoff(db, 5, "session-5", clock[0], "li_2027000005")
+        assert (
+            await db.fetchval("SELECT count(*) FROM lead_intents WHERE matched_client_id='5'") == 2
+        )
+        current = await read(http)
+        if signed:
+            assert current["groups"] == closed["groups"] and current["amount"] == 168
+        else:
+            assert current["amount"] is None and not current["can_sign"]
+            assert all(item(current, k)["state"] == "changed" for k in ("paid", "leads"))
+            await post(http, decision(checked, "sign"), 409)
+
+
 @pytest.mark.asyncio
 async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
     db = live_db
@@ -419,7 +607,9 @@ async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
         assert item(await read(http), "leads")["reading"]["status"] == "unlinked"
         who = await impact.viewer(user, db)
         await feeds.publish(db, who, MONTH, "leads", STAMP, 40, [*exposures, exposures[0]])
-        assert item(await read(http), "leads")["reading"]["status"] == "attribution"
+        incomplete = item(await read(http), "leads")["reading"]
+        assert incomplete["status"] == "attribution"
+        assert "visit records" in incomplete["detail"] and "WhatsApp" not in incomplete["detail"]
         exposures[14] = observation(15, PRE, control=True, handoff=baseline_visit)
         clock[0] += timedelta(seconds=1)
         await feeds.publish(db, who, MONTH, "leads", clock[0], 40, exposures)
@@ -428,7 +618,14 @@ async def test_unique_first_payments_and_controlled_leads(live_db, monkeypatch):
         assert initial["provisional"] == 42
         assert not any(
             x in json.dumps(initial)
-            for x in ("journey1", "session-1", "sample-article", "contact-1")
+            for x in (
+                "li_0000000001",
+                "session-1",
+                "sample-article",
+                "contact-1",
+                "match_method",
+                "wa.me",
+            )
         )
         clock[0] += timedelta(hours=2)
         for i in range(1, 5):
@@ -469,8 +666,8 @@ async def test_bali_edges_and_duplicate_samples(live_db, monkeypatch):
         clock[0] = CLOSE
         data = await read(http)
         assert item(data, "speed")["values"] == {"n": 2, "base_n": 2, "before": 120, "after": 90}
-        await db.execute("""INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-                SELECT workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp FROM workflow_analytics""")
+        await db.execute("""INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+                SELECT workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production FROM workflow_analytics""")
         assert item(await read(http), "speed")["values"]["n"] == 2
         await db.execute("""UPDATE workflow_analytics SET execution_time_ms=123
             WHERE ctid=(SELECT ctid FROM workflow_analytics WHERE execution_time_ms=90 LIMIT 1)""")
@@ -502,6 +699,14 @@ async def test_all_independent_event_adapters(live_db, monkeypatch):
     config["innovation"]["annual_end"] = "2027-02-01"
     async with clients(db, monkeypatch, config, {"contacts": [10000, 5000]}) as (http, user, clock):
         who = await impact.viewer(user, db)
+        missing = await read(http)
+        assert missing["provisional"] is None
+        for key in config:
+            row = item(missing, key)
+            assert row["reading"]["status"] == "unlinked"
+            assert row["reading"]["detail"].startswith("No source has supplied")
+            assert row["observed"] is None and row["provisional"] is None
+        assert "Attendance" in item(missing, "time")["reading"]["detail"]
         samples = {
             "time": (
                 [{"minutes": 1200, "overhead": 0, "overlap": 0}],
@@ -692,15 +897,15 @@ async def test_timing_limit_cannot_hide_a_late_conflicting_duplicate(live_db, mo
         await timing(db, PRE, 500)
         await db.execute(
             """
-            INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-            SELECT 'copy','journey','server',3,100,$1 FROM generate_series(1,10020)
+            INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+            SELECT 'copy','journey','server',3,100,$1,true FROM generate_series(1,10020)
         """,
             STAMP,
         )
         assert (await read(http))["provisional"] == 35
         await db.execute(
-            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp)
-               VALUES ('copy','journey','server',3,500,$1)""",
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               VALUES ('copy','journey','server',3,500,$1,true)""",
             STAMP,
         )
         result = await read(http)
@@ -2716,3 +2921,312 @@ async def test_paid_case_guidance_explains_the_proof(live_db, monkeypatch, autom
             assert "delivery and closure" in row["evidence"]
             assert "owner must verify the cause independently" in row["evidence"]
             assert "status alone" in row["example"]
+
+
+async def log_timing(db, key, ms):
+    from backend.db.repositories.workflow_analytics_repository import WorkflowAnalyticsRepository
+
+    class Pool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield db
+
+    repo = WorkflowAnalyticsRepository(Pool())
+    return await repo.log_workflow(
+        workflow_id=key,
+        query="synthetic",
+        source="server",
+        workflow_type="journey",
+        steps_count=3,
+        execution_time_ms=ms,
+    )
+
+
+def timing_runtime(patch, env="production", app="nuzantara-rag", group="rag", machine="sample"):
+    for k, v in (
+        ("ENVIRONMENT", env),
+        ("FLY_APP_NAME", app),
+        ("FLY_PROCESS_GROUP", group),
+        ("FLY_MACHINE_ID", machine),
+    ):
+        if v is None:
+            patch.delenv(k, raising=False)
+        else:
+            patch.setenv(k, v)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env", "app", "group", "machine", "expected"),
+    [
+        ("production", "nuzantara-rag", "api", "sample", True),
+        ("production", "nuzantara-rag", "rag", "sample", True),
+        ("production", "nuzantara-rag", "drive", "sample", None),
+        ("production", "nuzantara-rag", "rag", None, None),
+        ("production", "staging", "rag", "sample", None),
+        ("production", None, None, None, None),
+        ("staging", "nuzantara-rag", "api", "sample", None),
+        ("test", None, None, None, False),
+        ("development", None, None, None, False),
+        ("staging", "staging", "api", "sample", False),
+        (None, None, None, None, None),
+    ],
+)
+async def test_timing_origin_comes_only_from_the_server(
+    live_db, monkeypatch, env, app, group, machine, expected
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}):
+        timing_runtime(monkeypatch, env, app, group, machine)
+        row = await log_timing(db, "event", 150)
+        assert row
+        assert (
+            await db.fetchval(
+                "SELECT served_in_production FROM workflow_analytics WHERE id=$1", row
+            )
+            is expected
+        )
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_migration_keeps_older_writes_unknown(live_db, monkeypatch):
+    from pathlib import Path
+
+    from backend.db.migration_base import split_migration_sql
+
+    db = live_db
+    path = Path(__file__).parents[2] / "db/migrations_v2/482_workflow_timing_origin.sql"
+    forward, rollback = split_migration_sql(path.read_text())
+    await db.execute(forward)  # Optional table absent on this isolated connection.
+    await db.execute(_WORKFLOW_TABLE)
+    timing_runtime(monkeypatch)
+    assert await log_timing(db, "older", 700)
+    await db.execute(forward)
+    await db.execute(forward)
+    assert (
+        await db.fetchval(
+            "SELECT count(*) FROM workflow_analytics WHERE served_in_production IS NULL"
+        )
+        == 1
+    )
+    await db.execute(rollback)
+    await db.execute(rollback)
+    await db.execute(forward)
+    assert await log_timing(db, "newer", 100)
+    with pytest.raises(asyncpg.RaiseError, match="Preserve recorded"):
+        await db.execute(rollback)
+    rows = await db.fetch("SELECT served_in_production FROM workflow_analytics ORDER BY id")
+    assert [r[0] for r in rows] == [None, True]
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_prevents_test_traffic_from_earning(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        timing_runtime(monkeypatch)
+
+        async def record(name, ms, when):
+            row = await log_timing(db, name, ms)
+            assert row
+            await db.execute("UPDATE workflow_analytics SET timestamp=$1 WHERE id=$2", when, row)
+
+        await record("before", 300, PRE)
+        await record("slower", 400, STAMP)
+        before = await read(http)
+        assert before["provisional"] == 0
+        timing_runtime(monkeypatch, "staging", "other")
+        for i in range(3):
+            await record(f"test-{i}", 50, STAMP)
+        assert (await read(http))["groups"] == before["groups"]
+        timing_runtime(monkeypatch)
+        for i in range(3):
+            await record(f"eligible-{i}", 100, STAMP)
+        after = await read(http)
+        row = item(after, "speed")
+        assert row["values"] == {"base_n": 1, "n": 4, "before": 300, "after": 100}
+        assert after["provisional"] == 35 and after["revision"] == 0
+        assert (
+            "production" in row["reading"]["origin"].lower() and "server" in row["evidence"].lower()
+        )
+        assert "page" not in row["example"].lower() and "test-0" not in json.dumps(after)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [STAMP, PRE])
+async def test_timing_origin_conflicting_id_invalidates_review(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        await timing(db, PRE, 300)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE
+        owner(user)
+        await timing(db, CLOSE, 200)
+        await post(http, decision(await read(http), "verify", "speed"))
+        verified = await read(http)
+        assert verified["amount"] == 35 and verified["can_sign"]
+        # Collision inside the current window or across the two periods.
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, execution_time_ms, $1, false
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            when,
+            STAMP,
+        )
+        changed = await read(http)
+        row = item(changed, "speed")
+        assert row["reading"]["status"] == "incomplete" and row["values"] is None
+        assert row["state"] == "changed" and changed["amount"] is None
+        await post(http, decision(verified, "sign"), 409)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [STAMP, PRE])
+async def test_timing_origin_missing_in_either_period_withholds_review(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        await timing(db, PRE, 300)
+        await timing(db, CLOSE - timedelta(minutes=2), 100)
+        clock[0] = CLOSE
+        owner(user)
+        await post(http, decision(await read(http), "verify", "speed"))
+        verified = await read(http)
+        assert verified["amount"] == 35 and verified["can_sign"]
+        await timing(db, when, 50, None)
+        pending = await read(http)
+        row = item(pending, "speed")
+        assert row["reading"]["status"] == "incomplete" and row["values"] is None
+        assert "production" in row["reading"]["detail"].lower()
+        assert row["state"] == "changed" and pending["amount"] is None
+        await post(http, decision(verified, "sign"), 409)
+        await db.execute(
+            "UPDATE workflow_analytics SET served_in_production=false WHERE served_in_production IS NULL"
+        )
+        assert (await read(http))["can_sign"]
+        await post(http, decision(await read(http), "sign"))
+        saved = await read(http)
+        await timing(db, when, 900, None)
+        assert await read(http) == saved
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_only_matching_production_can_refresh_quiet_period(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        for origin in (False, None):
+            await timing(db, CLOSE, 300, origin)
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+           VALUES ('other','another','server',3,400,$1,true),('steps','journey','server',1,400,$1,true),
+                  ('','journey','server',3,400,$1,true)""",
+            CLOSE,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 400)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", [False, None, True])
+async def test_timing_origin_ambiguous_heartbeat_cannot_refresh(live_db, monkeypatch, origin):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        await timing(db, CLOSE, 200)
+        assert (await read(http))["provisional"] == 35
+        # Contradictory origin or value on the only later run.
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, 201, timestamp, $1
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            origin,
+            CLOSE,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 300)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", [PRE, STAMP])
+async def test_timing_origin_replayed_id_cannot_refresh(live_db, monkeypatch, when):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, _, clock):
+        await timing(db, PRE, 150)
+        await timing(db, STAMP, 100)
+        clock[0] = CLOSE + timedelta(hours=1)
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT workflow_id, workflow_type, source, steps_count, execution_time_ms, $1, true
+                 FROM workflow_analytics WHERE timestamp=$2""",
+            CLOSE,
+            when,
+        )
+        assert item(await read(http), "speed")["reading"]["status"] == "stale"
+        await timing(db, CLOSE, 250)
+        assert (await read(http))["provisional"] == 35
+
+
+@pytest.mark.asyncio
+async def test_timing_deterministic_limit_preserves_owner_rejection(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED}) as (http, user, clock):
+        owner(user)
+        clock[0] = CLOSE
+        await db.execute(
+            """INSERT INTO workflow_analytics(workflow_id,workflow_type,source,steps_count,execution_time_ms,timestamp,served_in_production)
+               SELECT i::text, 'journey','server',3,i,CASE WHEN i%2=0 THEN $1::timestamptz ELSE $2::timestamptz END, true
+               FROM generate_series(1,10050) i""",
+            PRE,
+            STAMP,
+        )
+        first = await read(http)
+        assert item(first, "speed")["reading"]["status"] == "incomplete"
+        assert first["provisional"] is None
+        await db.execute("SET enable_hashagg = off")
+        await post(http, decision(first, "reject", "speed"))
+        await db.execute("RESET enable_hashagg")
+        reviewed = await read(http)
+        assert item(reviewed, "speed")["state"] == "rejected" and reviewed["can_sign"]
+        await post(http, decision(reviewed, "sign"))
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_unknown_rows_are_not_activity_hints(live_db, monkeypatch):
+    async with clients(live_db, monkeypatch, {"initiative": study()}) as (http, _, clock):
+        for origin in (None, False):
+            await timing(live_db, STAMP - timedelta(hours=1), 30, origin)
+        assert item(await read(http), "speed")["related"] is None
+
+
+@pytest.mark.asyncio
+async def test_timing_origin_other_sources_survive_older_schema(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"speed": SPEED, "initiative": study("SEPARATE01")}) as (
+        http,
+        user,
+        clock,
+    ):
+        who = await impact.viewer(user, db)
+        await db.execute(
+            "ALTER TABLE pg_temp.workflow_analytics RENAME COLUMN served_in_production TO missing_origin"
+        )
+        await feeds.publish(
+            db,
+            who,
+            MONTH,
+            "initiative",
+            STAMP,
+            1,
+            [observation(8, STAMP, self_initiated=True, used=True, benefited=True)],
+        )
+        after = await read(http)
+        assert item(after, "speed")["reading"]["status"] == "error"
+        assert item(after, "initiative")["reading"]["status"] == "ready"

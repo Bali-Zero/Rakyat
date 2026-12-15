@@ -34,11 +34,24 @@ SOURCES = {
     "usage": "Client uploads to new portal cases",
     "contacts": "Reviewed WhatsApp cases",
     "completion": "First portal invitations and registrations",
-    "speed": "Server workflow time (75th percentile)",
+    "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",
     "initiative": "Adoption and benefit checks",
     "innovation": "Closed annual accounts",
+}
+# A calculation contract can exist without any live producer for this cohort.
+_MISSING = {
+    "time": "comparable task times, extra work and overlap. Attendance alone cannot show time saved",
+    "leads": "all visits, including the comparison group. WhatsApp matches alone cannot show extra enquiries",
+    "duplicates": "a complete set of new records checked for duplicates in both periods",
+    "overwrites": "field checks before and after updates. A document scan cannot confirm accuracy",
+    "integrity": "repeat incident checks before and after the change",
+    "contacts": "answered cases checked for repeated questions in both periods",
+    "workflows": "results for every agreed production journey, including failures",
+    "reporting": "accuracy checks and independent approval for each required report",
+    "initiative": "independent confirmation of the idea, its use and its benefit",
+    "innovation": "closed annual results with delivery and upkeep costs",
 }
 EXPLAIN = {
     "unassigned": "No agreed group yet. Team activity alone does not count.",
@@ -55,7 +68,14 @@ EXPLAIN = {
     "unlinked": "Waiting for an independent record of the effect.",
     "ready": "Measured automatically. The owner decides after the period closes.",
     "uncertain": "The measured sample does not establish the required comparison.",
-    "attribution": "The source link or individual contribution is unconfirmed.",
+    "attribution": (
+        "The visit records do not match the verified enquiries. "
+        "Each enquiry must appear once at its original time."
+    ),
+    "handoff": (
+        "Kita could not verify the WhatsApp enquiry code against the client record. "
+        "Timing alone cannot confirm the enquiry."
+    ),
 }
 
 
@@ -132,6 +152,10 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         detail=EXPLAIN[reading["status"]],
         token=token(who, month, key, reading),
     )
+    if reading["status"] == "unlinked" and key in _MISSING:
+        visible["detail"] = f"No source has supplied {_MISSING[key]}."
+    if key == "speed" and reading["status"] == "incomplete":
+        visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible
 
 
@@ -334,10 +358,11 @@ async def availability(
     for metric, (table, col, label) in _RELATED.items():
         if metric not in keys:
             continue
+        scope = " AND served_in_production AND execution_time_ms>0" if metric == "speed" else ""
         try:
             async with conn.transaction():
                 if await conn.fetchval(
-                    f"SELECT EXISTS (SELECT FROM {table} WHERE {col}>=$1 AND {col}<$2)",
+                    f"SELECT EXISTS (SELECT FROM {table} WHERE {col}>=$1 AND {col}<$2{scope})",
                     lo,
                     hi,
                     timeout=0.2,

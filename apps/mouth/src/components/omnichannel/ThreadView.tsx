@@ -257,8 +257,8 @@ export function ThreadView({
         </div>
         {!isNote && (
           <p className="mt-1 text-xs text-[var(--foreground-muted)]">
-            Replies from this inbox are not delivered to the client yet. Use an
-            internal note, or answer from the channel itself.
+            Replies are not sent from this inbox. Write an internal note, or
+            contact the client on the original channel.
           </p>
         )}
         {sendFailure && (
@@ -275,7 +275,9 @@ export function ThreadView({
         recipientPhone={recipientPhone}
         onInsertClip={(clip: WaVideoClip) => {
           const snippet = `${clip.caption}\n${clip.video_url}`;
-          setInput((prev) => (prev.trim() ? `${prev.trimEnd()}\n${snippet}` : snippet));
+          setInput((prev) =>
+            prev.trim() ? `${prev.trimEnd()}\n${snippet}` : snippet,
+          );
           setSendFailure(null);
         }}
       />

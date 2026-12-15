@@ -1,5 +1,5 @@
 // =============================================================================
-// SEO TITLE TRUNCATION — an English seoTitle must not end in a literal "...".
+// SEO TITLE TRUNCATION — an English seoTitle must not end in a literal "..." or "…".
 //
 // WHY THIS EXISTS. Measured on main d3a1480 (2026-11-24): 326 English articles
 // carried a seoTitle the content generator had cut to ~57 characters and
@@ -64,6 +64,21 @@ describe("seoTitle truncation (English articles)", () => {
     expect(
       offenders,
       `seoTitle reaches <title> verbatim, so Google shows the dots:\n${offenders.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it('no English seoTitle ends with a machine-cut unicode "…"', () => {
+    // The article composer's `_plain_text_snippet` used to close a cut
+    // seoTitle with U+2026; the "..." check above never saw it.
+    const offenders = articles
+      .filter(
+        (a) =>
+          typeof a.seoTitle === "string" && a.seoTitle.trimEnd().endsWith("…"),
+      )
+      .map((a) => `${a.rel} — ${JSON.stringify(a.seoTitle)}`);
+    expect(
+      offenders,
+      `seoTitle reaches <title> verbatim, so Google shows the ellipsis:\n${offenders.join("\n")}`,
     ).toEqual([]);
   });
 });
