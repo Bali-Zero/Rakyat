@@ -25,6 +25,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import get_cache_service
 from backend.core.collection_registry import resolve_collection_name
 from backend.core.qdrant_db import QdrantClient
+from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
 from backend.services.integrations.zoho_email_service import ZohoEmailService
 from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
 from backend.services.memory.collective_memory_service import CollectiveMemoryService
@@ -46,6 +47,48 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 MONEY_RECEIVED_PREDICATE = (
     "bt.direction = 'credit' AND bt.reconciled_status IN ('matched', 'manual')"
 )
+
+
+def _paid_practices_query(months_ago: int = 0) -> str:
+    """Count DISTINCT practices paid `months_ago` months ago, dated by the bank.
+
+    A paid practice counts ONCE, in the month of the LATEST credit applied to
+    it. "Applied to it" is the credit's matched_practice_id, OR a standing
+    confirmation in reconciliation_log linking that credit to the practice:
+    confirm_payment applies ONE transfer in PARTS to several practices and only
+    the part that closes the transfer writes matched_practice_id, so the parts
+    must come from the log or the other practices of a split transfer are lost.
+    Only practices with payment_status = 'paid' count; a 'partial' practice paid
+    by a credit this month is still owed money and counts nowhere.
+    """
+    month_start = "date_trunc('month', CURRENT_DATE)"
+    if months_ago:
+        month_start += f" - INTERVAL '{months_ago} month'"
+    return f"""
+        WITH credit_parts AS (
+            SELECT bt.matched_practice_id AS practice_id, bt.txn_date
+            FROM bank_transactions bt
+            WHERE {MONEY_RECEIVED_PREDICATE}
+              AND bt.matched_practice_id IS NOT NULL
+            UNION
+            SELECT r.practice_id, bt.txn_date
+            FROM bank_transactions bt
+            JOIN reconciliation_log r
+              ON r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
+            WHERE {MONEY_RECEIVED_PREDICATE}
+        ),
+        last_credit AS (
+            SELECT practice_id, MAX(txn_date) AS last_credit_date
+            FROM credit_parts
+            GROUP BY practice_id
+        )
+        SELECT COUNT(*)
+        FROM last_credit
+        JOIN practices p ON p.id = last_credit.practice_id
+        WHERE p.payment_status = 'paid'
+          AND last_credit.last_credit_date >= {month_start}
+          AND last_credit.last_credit_date < {month_start} + INTERVAL '1 month'
+    """
 
 
 def _money_received_query(select_expr: str, months_ago: int = 0) -> str:
@@ -767,12 +810,7 @@ async def get_role_metrics(
             }
         elif role == "accounting":
             async with db_pool.acquire() as conn:
-                paid_mtd = (
-                    await conn.fetchval(
-                        _money_received_query("COUNT(DISTINCT bt.matched_practice_id)")
-                    )
-                    or 0
-                )
+                paid_mtd = await conn.fetchval(_paid_practices_query()) or 0
                 overdue_total = (
                     await conn.fetchval(
                         """SELECT COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)), 0)

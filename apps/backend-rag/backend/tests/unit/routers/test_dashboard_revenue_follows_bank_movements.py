@@ -8,7 +8,9 @@ bank credit last month counts in LAST month; debits, 'unmatched' and 'ignored'
 movements count nowhere. Growth with a zero previous month is n/d (None).
 """
 
+import re
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -36,11 +38,13 @@ def _bank_row(
     amount: int,
     practice_id: int | None,
     day: date | None = None,
+    txn_id: int | None = None,
 ) -> dict[str, Any]:
     """A synthetic bank movement; `month` is 'this' or 'prev'."""
     base = _month_start(day)
     txn = base if month == "this" else _prev_month_start(day) + timedelta(days=5)
     return {
+        "id": txn_id,
         "txn_date": txn,
         "direction": direction,
         "reconciled_status": status,
@@ -49,30 +53,77 @@ def _bank_row(
     }
 
 
+def _standing_log(bank_txn_id: int, practice_id: int | None) -> dict[str, Any]:
+    """A standing confirmation: not reversed, names a practice, note is NULL."""
+    return {
+        "bank_txn_id": bank_txn_id,
+        "practice_id": practice_id,
+        "reversed": False,
+    }
+
+
 class _FakeBankConnection:
     """Answers the dashboard's bank queries by evaluating the shared
     money-received predicate against synthetic bank rows the way Postgres
     would, so the tests pin the SQL semantics, not just the call wiring."""
 
-    def __init__(self, bank_rows: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        bank_rows: list[dict[str, Any]],
+        paid_practices: set[int] | None = None,
+        recon_logs: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.bank_rows = bank_rows
+        self.paid_practices = paid_practices if paid_practices is not None else set()
+        self.recon_logs = recon_logs or []
         self.bank_queries: list[str] = []
 
-    def _answer_bank_query(self, sql: str) -> Any:
-        previous = "- INTERVAL '1 month'" in sql
+    def _in_window(self, row: dict[str, Any], previous: bool) -> bool:
         start = _prev_month_start() if previous else _month_start()
         end = _month_start() if previous else _next_month_start()
+        return start <= row["txn_date"] < end
+
+    def _is_money_received(self, row: dict[str, Any]) -> bool:
+        return row["direction"] == "credit" and row["reconciled_status"] in (
+            "matched",
+            "manual",
+        )
+
+    def _answer_paid_count(self, sql: str) -> int:
+        previous = "- INTERVAL '1 month'" in sql
+        # (practice_id, txn_date) pairs from both sources: the closing part's
+        # matched_practice_id, and every standing confirmation part.
+        pairs: list[tuple[int, Any]] = []
+        for row in self.bank_rows:
+            if not self._is_money_received(row):
+                continue
+            if row["matched_practice_id"] is not None:
+                pairs.append((row["matched_practice_id"], row["txn_date"]))
+            for log in self.recon_logs:
+                if log["bank_txn_id"] == row["id"] and not log["reversed"]:
+                    pairs.append((log["practice_id"], row["txn_date"]))
+        latest: dict[int, Any] = {}
+        for practice_id, txn_date in pairs:
+            if practice_id in latest:
+                latest[practice_id] = max(latest[practice_id], txn_date)
+            else:
+                latest[practice_id] = txn_date
+        return sum(
+            1
+            for practice_id, txn_date in latest.items()
+            if practice_id in self.paid_practices
+            and self._in_window({"txn_date": txn_date}, previous)
+        )
+
+    def _answer_bank_query(self, sql: str) -> Any:
+        if "WITH credit_parts" in sql:
+            return self._answer_paid_count(sql)
+        previous = "- INTERVAL '1 month'" in sql
         rows = [
             row
             for row in self.bank_rows
-            if start <= row["txn_date"] < end
-            and row["direction"] == "credit"
-            and row["reconciled_status"] in ("matched", "manual")
+            if self._in_window(row, previous) and self._is_money_received(row)
         ]
-        if "COUNT(DISTINCT" in sql:
-            practices = {row["matched_practice_id"] for row in rows}
-            practices.discard(None)
-            return len(practices)
         return sum(row["amount_idr"] for row in rows)
 
     async def fetchval(self, sql: str, *params: Any) -> Any:
@@ -104,6 +155,9 @@ def _assert_shared_predicate(conn: _FakeBankConnection) -> None:
         assert "bt.direction = 'credit'" in sql
         assert "bt.reconciled_status IN ('matched', 'manual')" in sql
         assert "bt.txn_date" in sql
+        if "WITH credit_parts" in sql:
+            # the paid-practices count joins practices to filter payment_status
+            continue
         assert " from practices" not in sql.lower()
 
 
@@ -190,14 +244,42 @@ class TestRoleMetricsMoneyFollowsBankMovements:
                 _bank_row("prev", "credit", "matched", 200, practice_id=106),
                 # one practice paying twice this month still counts once
                 _bank_row("this", "credit", "matched", 50, practice_id=101),
-            ]
+            ],
+            # the count keeps its unit: only practices whose payment_status is
+            # 'paid' (101 and 102), whatever credits landed on them
+            paid_practices={101, 102},
         )
         result = await get_role_metrics(
             role="accounting", user_id="", _current_user={}, db_pool=_make_pool(conn)
         )
         metrics = result["metrics"]
         assert metrics["ricavi_mtd"] == 1250.0  # 500 + 700 + 50, bank rows only
-        assert metrics["fatture_pagate_mtd"] == 2  # distinct practices 101, 102
+        assert metrics["fatture_pagate_mtd"] == 2  # distinct paid practices 101, 102
+        _assert_shared_predicate(conn)
+
+    @pytest.mark.asyncio
+    async def test_paid_count_includes_every_practice_of_a_split_transfer(self):
+        from backend.app.routers.dashboard_summary import get_role_metrics
+
+        # one transfer applied in parts to two practices: only the part that
+        # closes the transfer carries matched_practice_id, the other part is
+        # carried by its standing confirmation in reconciliation_log
+        conn = _FakeBankConnection(
+            [
+                _bank_row("this", "credit", "matched", 1000, practice_id=202, txn_id=7),
+                # a 'partial' practice paid by a credit this month still counts nowhere
+                _bank_row("this", "credit", "matched", 300, practice_id=203, txn_id=8),
+            ],
+            paid_practices={201, 202},
+            recon_logs=[
+                _standing_log(7, 201),
+                _standing_log(7, 202),
+            ],
+        )
+        result = await get_role_metrics(
+            role="accounting", user_id="", _current_user={}, db_pool=_make_pool(conn)
+        )
+        assert result["metrics"]["fatture_pagate_mtd"] == 2  # 201 via the log, 202 via the match
         _assert_shared_predicate(conn)
 
     @pytest.mark.asyncio
@@ -219,18 +301,36 @@ class TestRoleMetricsMoneyFollowsBankMovements:
 
 # ── parity with crm_analytics.get_revenue_summary ────────────────────────────
 
+CRM_ANALYTICS_PATH = Path(__file__).resolve().parents[3] / "app" / "routers" / "crm_analytics.py"
 
-def test_money_received_predicate_matches_crm_analytics():
-    from pathlib import Path
+# Every money-received credit predicate in a source: from `bt.direction = 'credit'`
+# to the end of its `reconciled_status IN (...)` clause, however it is wrapped.
+_CREDIT_PREDICATE_RE = re.compile(
+    r"bt\.direction\s*=\s*'credit'.*?bt\.reconciled_status\s+IN\s*\('matched',\s*'manual'\)",
+    re.DOTALL,
+)
 
+
+def credit_predicates(source: str) -> list[str]:
+    """Every money-received predicate occurrence in `source`, whitespace-normalised."""
+    return [" ".join(m.group(0).split()) for m in _CREDIT_PREDICATE_RE.finditer(source)]
+
+
+def assert_credit_predicates_match_source(source: str) -> None:
     from backend.app.routers.dashboard_summary import MONEY_RECEIVED_PREDICATE
 
-    source = (
-        Path(__file__).resolve().parents[3] / "app" / "routers" / "crm_analytics.py"
-    ).read_text()
-    normalized_source = " ".join(source.split())
     predicate = " ".join(MONEY_RECEIVED_PREDICATE.split())
-    assert predicate in normalized_source, (
-        "dashboard_summary.MONEY_RECEIVED_PREDICATE diverged from the "
-        "money-received predicate in crm_analytics.py"
+    occurrences = credit_predicates(source)
+    assert len(occurrences) >= 2, (
+        f"expected at least two money-received credit predicates in "
+        f"crm_analytics.py, found {len(occurrences)}"
     )
+    for occurrence in occurrences:
+        assert occurrence == predicate, (
+            "dashboard_summary.MONEY_RECEIVED_PREDICATE diverged from a "
+            f"money-received predicate occurrence in crm_analytics.py: {occurrence!r}"
+        )
+
+
+def test_money_received_predicate_matches_crm_analytics():
+    assert_credit_predicates_match_source(CRM_ANALYTICS_PATH.read_text())
