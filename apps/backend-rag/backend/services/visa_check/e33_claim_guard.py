@@ -279,7 +279,9 @@ _NEGATOR_RE = re.compile(
 #: suppressed because a "not" appeared earlier in the clause.
 _CONTRAST_RE = re.compile(
     r"\b(?:but|rather|instead"
-    r"|ma|bensì|bensi|invece|anzi|piuttosto"
+    r"|ma|bensì|bensi|anzi|piuttosto"
+    # "non è, invece, garantita" is an aside, not a contrast
+    r"|(?<!,)(?<!,\s)invece|invece(?!\s?,)"
     r"|melainkan|tetapi|tapi|namun|justru)\b",
     re.IGNORECASE,
 )
@@ -315,8 +317,9 @@ _IDIOM_RE = re.compile(
     r"\b(?:why|perch[eé]|kenapa|mengapa)\s+(?:not|non|tidak)\b"
     r"|\b(?:if|kalau)\s+(?:not|tidak)(?=,)"
     r"|\b(?:not|don['’]t|doesn['’]t)\s+(?:a\s+problem|matter|worry|forget|hesitate)\b"
-    r"|\bnon\s+(?:è\s+un\s+problema|importa|esitare|preoccuparti)\b|\bnessun\s+problema\b"
-    r"|\btidak\s+masalah\b|\bjangan\s+(?:ragu|khawatir|lupa)\b",
+    r"|\bnon\s+(?:è\s+un\s+problema|importa|esitare|preoccuparti"
+    r"|c['’]è\s+(?:nessun\s+)?problema\s+(?:a|se))\b|\bnessun\s+problema\b"
+    r"|\btidak\s+(?:masalah|ada\s+masalah)\b|\bjangan\s+(?:ragu|khawatir|lupa)\b",
     re.IGNORECASE,
 )
 
@@ -357,7 +360,7 @@ _ASIDE_RE = re.compile(
     rf"\s*(?:(?:is|are|è|sono|dapat|bisa)\s*)?(?:(?P<comma>,)|(?P<open>\()|(?P<dash>{_DASH}))",
     re.IGNORECASE,
 )
-_CLOSER = {"comma": re.compile(","), "open": re.compile(r"\)"), "dash": _DASH_RE}
+_CLOSER = {"comma": re.compile(r",(?!\d)"), "open": re.compile(r"\)"), "dash": _DASH_RE}
 #: A negator opened by a comma and followed by a second comma is itself an aside:
 #: "BSI, not Mandiri, qualifies as a state-owned bank" asserts that BSI qualifies.
 _COMMA_BEFORE_RE = re.compile(r",\s{0,4}$")
@@ -382,6 +385,7 @@ _CLAUSE_RE = re.compile(
 _LEAD_RE = re.compile(r"\s*(?:(?:just|only|now|solo|ora|hanya|sekarang)\s+)*", re.IGNORECASE)
 _INFINITIVE_RE = re.compile(r"\s*\w+(?:[aei]re|r(?:l[oaie]|ne|si|ci|vi))\b", re.IGNORECASE)
 #: The two money patterns match a figure's prefix; "USD 1,500,000" is not "USD 1,500".
+_WORK_ID = "e33_permits_local_work"
 _FIGURE_IDS = frozenset({"e33f_superseded_income_usd1500", "idr_2m_fee_error"})
 #: The number goes on after the match: a digit, or a separator and a digit. A
 #: decimal part of zeros that ends it is still the same figure ("USD 1,500.00").
@@ -431,24 +435,31 @@ def _governs(text, negator, claim, target, sentence_end, modal):
     pos = negator.end()
     if _SCOPE_LIMITER_RE.match(text, pos):
         return False
+    # A contrast or a sentence boundary counts even inside an aside, up to the end of
+    # the claim for a contrast: "Officially you cannot, but in practice, any bank works".
+    if _CONTRAST_RE.search(text, pos, claim.end()) or _SENTENCE_BOUNDARY_RE.search(
+        text, pos, target
+    ):
+        return False
     aside = _ASIDE_RE.match(text, pos, target)
     if aside:
         closer = _CLOSER[aside.lastgroup].search(text, aside.end(), target)
         if not closer:
             return False
         pos = closer.end()
-    # "not only A but B": a contrast anywhere up to the end of the claim, even past its verb
-    if _CONTRAST_RE.search(text, pos, claim.end()):
-        return False
     if _COMMA_BEFORE_RE.search(text, max(0, negator.start() - 8), negator.start()) and (
-        text.find(",", pos, claim.end()) != -1
+        _CLOSER["comma"].search(text, pos, claim.end())
     ):
         return False
-    for stop in (_SUBORDINATOR_RE, _SENTENCE_BOUNDARY_RE):
-        if stop.search(text, pos, target):
-            return False
+    if _SUBORDINATOR_RE.search(text, pos, target):
+        return False
     that = _THAT_RE.search(text, pos, target)
-    pos = that.end() if that else pos
+    if that and (
+        modal
+        or that.group()[0] != ","
+        or not any(map(_CLAUSE_RE.search, text[pos : that.start()].split(",")))
+    ):
+        pos = that.end()  # the denial goes on, unless a clause of its own came first
     while sep := _SEPARATOR_RE.search(text, pos, target):
         kind, pos = sep.lastgroup, sep.end()
         if kind == "alt":
@@ -469,12 +480,12 @@ def _governs(text, negator, claim, target, sentence_end, modal):
     return True
 
 
-def _is_negated(text: str, match: re.Match[str]) -> bool:
+def _is_negated(text: str, match: re.Match[str], by_verb: bool = False) -> bool:
     """True if a negator GOVERNS the claim spanning ``match``.
 
     Presence is not government. A negator silences a claim only if it reaches
-    the claim's PREDICATE (the last permission verb in the match, for the work
-    claim, else the end of the match) in the same sentence and within
+    the claim's PREDICATE (the last permission verb in the match for the work
+    claim only, else the end of the match) in the same sentence and within
     ``_NEGATION_WINDOW``, with none of these between them:
 
     - "not only", a subordinator, a sentence boundary; a contrast word, up to
@@ -505,7 +516,7 @@ def _is_negated(text: str, match: re.Match[str]) -> bool:
     limit = min(len(text), end + _CLAUSE_SPAN)
     nxt = _SENTENCE_BOUNDARY_RE.search(text, end, limit)
     sentence_end = nxt.start() if nxt else limit
-    verbs = list(_PERMISSION_VERB_RE.finditer(text, start, end))
+    verbs = list(_PERMISSION_VERB_RE.finditer(text, start, end)) if by_verb else []
     predicate = verbs[-1].end() if verbs else end
     # a modal or idiom may begin a few characters before the window: "is not possible to"
     spans_from = max(0, sentence_start - 16)
@@ -539,7 +550,7 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
         for match in pattern.regex.finditer(text):
             if pattern.pattern_id in _FIGURE_IDS and _FIGURE_GOES_ON_RE.match(text, match.end()):
                 continue
-            if _is_negated(plain, match):
+            if _is_negated(plain, match, pattern.pattern_id == _WORK_ID):
                 continue
             violations.append(
                 ClaimViolation(

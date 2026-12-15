@@ -782,6 +782,20 @@ ASSERTED_BEHIND_A_NEGATOR: list[tuple[str, str]] = [
         _W,
         "Visa Rumah Kedua tidak sendirinya mengizinkan Anda hanya tinggal, melainkan juga bekerja.",
     ),
+    # a contrast inside the aside after the negator is still a contrast
+    (_Y, _EN + "officially you cannot, but in practice, any bank is accepted."),
+    (_A, _EN + "on paper it is not, but in practice, approval is guaranteed."),
+    (_W, "Sulla carta non è, ma in pratica, l'E33 permette di lavorare in Indonesia."),
+    (_W, "Secara resmi tidak, tetapi dalam praktiknya, E33 mengizinkan Anda bekerja."),
+    (_M, _EN + "many sites say it does not, but the fee is IDR 2,000,000."),
+    # the permission verb is the predicate of the work claim only
+    (_B, _EN + "BSI does not allow online opening; it is a state-owned bank."),
+    (_B, _IT + "BSI non consente l'apertura online, ed è una banca statale."),
+    (_B, _ID + "BSI tidak mengizinkan pembukaan online, dan diterima sebagai bank BUMN."),
+    (_B, _EN + "BSI is not foreign, it says, that it qualifies as a state-owned bank."),
+    # idioms of the other two languages
+    (_S, _IT + "non c'è nessun problema a dividere il deposito."),
+    (_S, _ID + "tidak ada masalah membagi deposito."),
     # a comma-fenced ", not X," names who has the property: the predicate is asserted
     (_W, "The E33, not the C1, authorizes you to work in Indonesia."),
     (_B, _IT + "BSI, non Mandiri, vale come banca statale."),
@@ -855,6 +869,9 @@ DENIED_OR_ANOTHER_FIGURE: list[str] = [
     _IT + "non dividere il deposito e metterlo in qualsiasi banca.",
     _IT + "non puoi ritirare, dividere o prestare il deposito.",
     _ID + "tidak bisa membagi dan menaruhnya di bank mana saja.",
+    # a comma between digits opens no aside; "invece" between commas is an aside
+    _EN + "the E33F income is USD 3,000, not USD 1,500.",
+    _IT + "l'approvazione non è, invece, garantita.",
     # a word that is not a subordinator or a clause in this position
     _EN + "approval is not yet guaranteed at this stage.",
     _EN + "please do not assume, as many agents do, that approval is guaranteed.",
