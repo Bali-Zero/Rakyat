@@ -105,7 +105,7 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
                     "auth.brute_force_record_failed",
                     extra={
                         "error_type": type(exc).__name__,
-                        "client_ip": client_ip or "unknown",
+                        "ip_hash": hash_subject(client_ip),
                     },
                 )
 
@@ -140,7 +140,7 @@ async def team_login(request: LoginRequest, req: Request, response: Response) ->
                     "auth.brute_force_clear_failed",
                     extra={
                         "error_type": type(exc).__name__,
-                        "client_ip": client_ip or "unknown",
+                        "ip_hash": hash_subject(client_ip),
                     },
                 )
 
