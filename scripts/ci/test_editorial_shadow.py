@@ -160,6 +160,14 @@ def test_only_one_required_secrets_name_and_one_core_run():
 
 
 REMOVE = "Remove the editorial files from the backend shard"
+STILL_GONE = """do
+  if [ -e "$GITHUB_WORKSPACE/$path" ]; then
+    echo "::error::$path is back in the shard: no article may be an input of this run"
+    exit 1
+  fi
+done
+
+"""
 
 
 def step(job, name):
@@ -211,15 +219,28 @@ def test_backend_shards_run_without_the_editorial_files():
     ):
         assert any(path == r or path.startswith(r + "/") for r in removed), path
     assert all((ROOT / r).exists() for r in removed)
-    # Nothing brings them back: one checkout, and no git command after it.
-    actions = [s["uses"].split("@")[0] for s in shard["steps"] if "uses" in s]
-    assert actions == [
-        "actions/checkout",
-        "actions/setup-python",
-        "actions/cache",
-        "actions/upload-artifact",
-    ]
-    assert not any(re.search(r"\bgit\b", s.get("run", "")) for s in shard["steps"])
+    # Whatever runs in between, the shard looks again right before pytest starts.
+    run = step(shard, "Run unit tests (sharded)")["run"]
+    before, _, _ = run.partition("PYTHONPATH=.:../crm-cell pytest ")
+    look = "for path in \\\n  " + " \\\n  ".join(removed) + "\n" + STILL_GONE
+    assert before.endswith(look)
+
+
+def test_the_shard_stops_when_an_editorial_file_is_back(tmp_path):
+    def look(path):
+        return subprocess.run(
+            ["bash", "-e", "-c", f"for path in {path}\n{STILL_GONE}echo pytest"],
+            env={"PATH": os.environ["PATH"], "GITHUB_WORKSPACE": str(tmp_path)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert look("content/articles").stdout == "pytest\n"
+    (tmp_path / "content/articles").mkdir(parents=True)
+    back = look("content/articles")
+    assert back.returncode == 1 and "content/articles is back" in back.stdout
+    assert "pytest" not in back.stdout
 
 
 def test_the_scanners_run_what_the_shards_deselect():

@@ -670,6 +670,22 @@ jobs:
             exit 0
           fi
 
+          # The files the removal step deleted must still be gone, whatever ran in between.
+          for path in \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+          do
+            if [ -e "$GITHUB_WORKSPACE/$path" ]; then
+              echo "::error::$path is back in the shard: no article may be an input of this run"
+              exit 1
+            fi
+          done
+
           PYTHONPATH=.:../crm-cell pytest \
             "${CHUNK[@]}" \
             -n auto --dist loadfile \
