@@ -467,3 +467,35 @@ describe("tax holiday truth guards", () => {
     expect(sample).not.toMatch(/31 December 2025/u);
   });
 });
+
+// Two articles of other topics named the tax holiday as an incentive of today: the line that names it carries the closing.
+const passingMentions = [
+  ...withLocales("business/kbli-2025-bali-transformation", [
+    "",
+    "id",
+    "it",
+    "ru",
+  ]),
+  ...withLocales("business/kbli-2025-brand-positioning-strategy", [
+    "",
+    "id",
+    "it",
+    "fr",
+    "ru",
+  ]),
+];
+const namesHoliday =
+  /tax holidays?|exonérations fiscales \(Peraturan|налоговые каникулы/iu;
+const closedOnTheLine =
+  /31 (?:December|Desember|dicembre|décembre|декабря) 2025/u;
+
+describe("a passing mention of the tax holiday says that it is closed", () => {
+  it.each(passingMentions)("$relativePath", ({ relativePath }) => {
+    const mentions = fs
+      .readFileSync(path.join(articlesRoot, relativePath), "utf8")
+      .split("\n")
+      .filter((line) => namesHoliday.test(line));
+    expect(mentions.length).toBeGreaterThan(0);
+    expect(mentions.filter((line) => !closedOnTheLine.test(line))).toEqual([]);
+  });
+});
