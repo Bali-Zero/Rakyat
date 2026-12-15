@@ -187,3 +187,30 @@ def test_mouth_shaped_request_succeeds_with_extra_history_keys(
     }
     assert len(captured_prompts) == 1
     assert "user: Hello\nassistant: Hi! How can I help?" in captured_prompts[0]
+
+
+@pytest.mark.parametrize("key", ["nationality", "purpose", "duration"])
+def test_quiz_answer_over_100_chars_returns_422(
+    client: TestClient, captured_prompts: list[str], key: str
+) -> None:
+    quiz = {"nationality": "German", "purpose": "work", "duration": "long", key: "x" * 101}
+    resp = client.post(CHAT_URL, json=_payload(quiz_answers=quiz))
+    assert resp.status_code == 422
+    assert captured_prompts == []
+
+
+def test_nested_quiz_answer_counts_as_its_text(
+    client: TestClient, captured_prompts: list[str]
+) -> None:
+    resp = client.post(CHAT_URL, json=_payload(quiz_answers={"nationality": {"x": "y" * 200}}))
+    assert resp.status_code == 422
+    assert captured_prompts == []
+
+
+def test_mouth_quiz_answers_at_100_chars_accepted(
+    client: TestClient, captured_prompts: list[str]
+) -> None:
+    quiz = {"nationality": "x" * 100, "purpose": "work", "duration": "long", "family": "solo"}
+    resp = client.post(CHAT_URL, json=_payload(quiz_answers=quiz))
+    assert resp.status_code == 200
+    assert len(captured_prompts) == 1

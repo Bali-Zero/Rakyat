@@ -80,7 +80,7 @@ tags:
 canonicalUrl: "https://balizero.com/tax/indonesia-tax-guide-for-foreigners"
 ogImage: "/static/insights/tax/indonesia-tax-guide.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "a81f633b4ec39eda51dab815dd42e8f0890e89b4f6d9943c28075adce4252f56"
+source_sha256: "ba2033e133dec057de7d0443c700818f7074e81d0c4433895ed161bbecf91723"
 ---
 
 import {
@@ -419,7 +419,7 @@ Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hing
         "Deadline: March 31 for individuals",
         "Reports all income sources",
         "Can claim deductions and credits",
-        "Filed online via DJP Online",
+        "Filed online through Coretax",
       ],
       impact:
         "Late filing = penalties. Even if you owe no additional tax, you must file.",
@@ -732,8 +732,8 @@ Indonesia memiliki <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghi
       values: {
         Dividends: "10%/15%",
         Interest: "10%",
-        Royalties: "10%",
-        "Treaty Year": "1990",
+        Royalties: "10% / 8%",
+        "Treaty Year": "2020",
       },
     },
     {
@@ -856,7 +856,7 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
       documents: ["NPWP card (physical)", "SKT (registration certificate)"],
       tips: [
         "Save your NPWP number immediately",
-        "Register for DJP Online",
+        "Activate your Coretax account",
         "Update bank accounts with NPWP",
       ],
     },
@@ -909,23 +909,23 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
       category: "documents",
     },
     {
-      id: "efin",
-      label: "Get EFIN (Electronic Filing ID)",
-      description: "Required for DJP Online access - one-time registration",
+      id: "coretax",
+      label: "Activate your Coretax account",
+      description: "With an authorization code or electronic certificate; no EFIN needed",
       required: true,
       category: "registration",
     },
     {
       id: "djp-login",
-      label: "Access DJP Online",
-      description: "Login at djponline.pajak.go.id",
+      label: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       required: true,
       category: "registration",
     },
     {
       id: "form-type",
-      label: "Select correct form",
-      description: "1770SS (&lt;60M), 1770S (employee), or 1770 (business/mixed)",
+      label: "Choose PPh Orang Pribadi, then SPT Tahunan",
+      description: "One SPT Tahunan form for every individual; attachments depend on your answers",
       required: true,
       category: "filing",
     },
@@ -953,7 +953,7 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
     {
       id: "submit",
       label: "Submit SPT electronically",
-      description: "E-filing through DJP Online",
+      description: "Filed through Coretax (Bayar dan Lapor)",
       required: true,
       category: "filing",
     },
@@ -984,7 +984,7 @@ Sanksi keterlambatan pelaporan:
 - Orang pribadi: IDR 100.000
 - Badan: IDR 1.000.000
 
-Keterlambatan pembayaran: 2% per bulan atas pajak yang belum dibayar
+Keterlambatan pembayaran: bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas pajak yang belum dibayar
 
 </InfoCard>
 
@@ -1038,8 +1038,8 @@ SPT jatuh tempo pada 31 Maret. Terlambat = sanksi. Pasang pengingat.
 **3. Mengabaikan Penghasilan Luar Negeri**
 Subjek pajak dalam negeri wajib melaporkan penghasilan seluruh dunia. Rekening bank luar negeri, investasi, penghasilan sewa—semuanya dikenai pajak.
 
-**4. Salah Memilih Jenis Formulir**
-Menggunakan 1770SS saat Anda memiliki beberapa sumber penghasilan. Gunakan formulir yang tepat sesuai situasi Anda.
+**4. Lampiran Tidak Lengkap**
+Tidak mengisi lampiran yang diharuskan oleh jawaban Anda pada induk. Lengkapi semua lampiran yang diwajibkan.
 
 **5. Tidak Mengklaim Manfaat Perjanjian Pajak**
 Jika Anda dikenai pajak 20% tetapi negara Anda memiliki perjanjian untuk tarif 10%, berarti Anda membayar terlalu banyak.

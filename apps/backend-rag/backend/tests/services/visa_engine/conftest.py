@@ -556,7 +556,185 @@ async def _drop_policy_rows_without_a_264_shape(conn: asyncpg.Connection) -> Non
         )
 
 
-async def unwind_garuda_voa_retention_fk(conn: asyncpg.Connection) -> bool:
+#: PostgreSQL never reuses the attnum of a dropped column, and a table is capped at
+#: 1600 of them. ``unwind_garuda_voa_retention_fk`` rolls migration 281 back (DROP of
+#: the five ``garuda_voa_checks`` columns) and ``restore_garuda_voa_retention_fk``
+#: replays it (ADD of the same five): every cycle burns five attnums for good, ten per
+#: fixture lifecycle (setup + teardown). CI builds a fresh database per worker and
+#: never notices; a PERSISTENT test database dies after ~157 setups with
+#: ``TooManyColumnsError`` on whatever test runs next. Fail loudly well before that.
+_GARUDA_VOA_CHECKS_ATTNUM_LIMIT = 1500
+
+#: The five columns migration 281 adds to ``garuda_voa_checks``.
+_GARUDA_VOA_281_CHECK_COLUMNS: tuple[str, ...] = (
+    "environment",
+    "legal_hold",
+    "retention_policy_id",
+    "retention_until",
+    "retention_notice_acknowledged_at",
+)
+
+
+async def require_garuda_voa_checks_attnum_budget(
+    conn: asyncpg.Connection, *, limit: int = _GARUDA_VOA_CHECKS_ATTNUM_LIMIT
+) -> None:
+    """``pytest.fail`` (never skip: a skip would hide the guarantee again) when
+    ``garuda_voa_checks`` has already consumed more than ``limit`` attnums.
+
+    Reads ``max(attnum)`` and the dropped-column count from ``pg_attribute`` and
+    does nothing else: no DDL, no DML. Absent table: nothing to burn, passes.
+    """
+    row = await conn.fetchrow(
+        "SELECT COALESCE(max(attnum), 0) AS max_attnum, "
+        "count(*) FILTER (WHERE attisdropped) AS dropped "
+        "FROM pg_attribute "
+        "WHERE attrelid = to_regclass('public.garuda_voa_checks') AND attnum > 0"
+    )
+    max_attnum = int(row["max_attnum"]) if row is not None else 0
+    dropped = int(row["dropped"]) if row is not None else 0
+    if max_attnum > limit:
+        pytest.fail(
+            f"public.garuda_voa_checks has consumed attnum {max_attnum} "
+            f"({dropped} dropped columns), above the guard of {limit} "
+            "(PostgreSQL caps a table at 1600 and never reuses a dropped attnum; "
+            "each unwind/restore of migration 281 burns 5). Recreate the TEST "
+            "database (an operator action; do not drop the shared table)."
+        )
+
+
+async def _garuda_voa_281_check_state(conn: asyncpg.Connection) -> str:
+    """``complete`` when all five 281 columns exist on ``garuda_voa_checks``,
+    ``absent`` when none does, ``partial`` otherwise. The FK and the policy-table
+    side are a separate concern: ``_reattach_garuda_voa_281`` checks them."""
+    present = {
+        record["column_name"]
+        for record in await conn.fetch(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'garuda_voa_checks' "
+            "AND column_name = ANY($1::text[])",
+            list(_GARUDA_VOA_281_CHECK_COLUMNS),
+        )
+    }
+    if not present:
+        return "absent"
+    return "complete" if present == set(_GARUDA_VOA_281_CHECK_COLUMNS) else "partial"
+
+
+#: (table, constraint name) of the FKs 281 puts on the policies table, with the
+#: default names Postgres gave the unnamed ``REFERENCES`` clauses.
+_GARUDA_281_POLICY_FKS: tuple[tuple[str, str], ...] = (
+    ("garuda_voa_checks", "garuda_voa_checks_retention_policy_id_fkey"),
+    (
+        "garuda_voa_check_legal_hold_events",
+        "garuda_voa_check_legal_hold_events_retention_policy_id_fkey",
+    ),
+)
+
+
+async def _garuda_281_policy_fk_present(conn: asyncpg.Connection, table: str) -> bool:
+    return bool(
+        await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM pg_constraint c "
+            "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey) "
+            "WHERE c.contype = 'f' AND c.conrelid = to_regclass($1) "
+            "AND c.confrelid = to_regclass('public.visa_decision_retention_policies') "
+            "AND a.attname = 'retention_policy_id')",
+            f"public.{table}",
+        )
+    )
+
+
+_GARUDA_281_FORWARD_TAIL_MARK = "CREATE INDEX idx_garuda_voa_checks_retention_purge"
+_GARUDA_281_ROLLBACK_COLUMN_MARK = "ALTER TABLE public.garuda_voa_checks\n    DROP CONSTRAINT IF EXISTS garuda_voa_checks_retention_required"
+
+
+def _garuda_281_sql_slices() -> tuple[str, str, str]:
+    """(policy_side, forward_tail, rollback_head) cut out of 281's own SQL.
+
+    * policy_side: forward text before its first ``ALTER TABLE public.garuda_voa_checks``
+      (policy_scope, scope constraints, widened UNIQUE/EXCLUDE, guard function).
+    * forward_tail: forward text from ``CREATE INDEX idx_garuda_voa_checks_retention_purge``
+      on (index, bind trigger, legal-hold events table, guards, purge functions...),
+      i.e. everything after the five-column block.
+    * rollback_head: rollback text before the ``DROP COLUMN`` block (triggers, functions,
+      events table, index), i.e. everything but the column drops and the policy side,
+      which dies with the policies table.
+    """
+    forward_sql, rollback_sql = _read_migration("281_garuda_voa_retention.sql")
+    policy_side, sep, _ = forward_sql.partition("\nALTER TABLE public.garuda_voa_checks")
+    assert sep and "ADD COLUMN policy_scope" in policy_side
+    assert "ADD COLUMN environment" not in policy_side
+    head, mark, tail = forward_sql.partition(_GARUDA_281_FORWARD_TAIL_MARK)
+    assert mark and "ADD COLUMN environment" in head
+    forward_tail = mark + tail
+    rollback_head, sep, _ = rollback_sql.partition(_GARUDA_281_ROLLBACK_COLUMN_MARK)
+    assert sep, "migration 281's rollback no longer has its column-drop block where expected"
+    return policy_side, forward_tail, rollback_head
+
+
+async def _detach_garuda_voa_281(conn: asyncpg.Connection) -> bool:
+    """Column-preserving stand-in for 281's rollback: run everything of it EXCEPT the
+    drop of the five ``garuda_voa_checks`` columns (triggers, functions, the events
+    table, the index), and drop the FK onto ``visa_decision_retention_policies``, so
+    ``rollback_252``/``rollback_264`` find nothing of 281 left depending on them. No
+    attnum is burned; the policy table's 281 side dies with the table itself.
+    Returns True iff the FK was there to detach."""
+    _, _, rollback_head = _garuda_281_sql_slices()
+    detached = False
+    if await conn.fetchval("SELECT to_regclass('public.garuda_voa_checks')") is not None:
+        for record in await conn.fetch(
+            "SELECT c.conname FROM pg_constraint c "
+            "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey) "
+            "WHERE c.contype = 'f' AND c.conrelid = to_regclass('public.garuda_voa_checks') "
+            "AND c.confrelid = to_regclass('public.visa_decision_retention_policies') "
+            "AND a.attname = 'retention_policy_id'"
+        ):
+            await conn.execute(
+                f'ALTER TABLE public.garuda_voa_checks DROP CONSTRAINT "{record["conname"]}"'
+            )
+            detached = True
+    await conn.execute(rollback_head)
+    return detached
+
+
+async def _reattach_garuda_voa_281(conn: asyncpg.Connection) -> None:
+    """Counterpart of ``_detach_garuda_voa_281``, run after ``forward_264``:
+    re-apply 281's policy-table side if the recreated table lacks it, its post-column
+    tail if the events table is gone, and the FK if missing. Idempotent: replays
+    nothing when all is in place."""
+    policy_side, forward_tail, _ = _garuda_281_sql_slices()
+    has_scope = await conn.fetchval(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+        "AND table_name = 'visa_decision_retention_policies' AND column_name = 'policy_scope'"
+    )
+    if not has_scope:
+        await conn.execute(policy_side)
+    if (
+        await conn.fetchval("SELECT to_regclass('public.garuda_voa_check_legal_hold_events')")
+        is None
+    ):
+        await conn.execute(forward_tail)
+    if not await _garuda_281_policy_fk_present(conn, "garuda_voa_checks"):
+        # NOT VALID only when garuda_voa_checks already holds rows bound to the policy
+        # table just recreated (a test left committed bound rows); the FK still guards new rows.
+        dangling = await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM public.garuda_voa_checks t "
+            "WHERE t.retention_policy_id IS NOT NULL AND NOT EXISTS ("
+            "SELECT 1 FROM public.visa_decision_retention_policies p "
+            "WHERE p.id = t.retention_policy_id))"
+        )
+        await conn.execute(
+            "ALTER TABLE public.garuda_voa_checks ADD CONSTRAINT "
+            '"garuda_voa_checks_retention_policy_id_fkey" '
+            "FOREIGN KEY (retention_policy_id) "
+            "REFERENCES public.visa_decision_retention_policies (id)"
+            + (" NOT VALID" if dangling else "")
+        )
+
+
+async def unwind_garuda_voa_retention_fk(
+    conn: asyncpg.Connection, *, keep_garuda_checks_columns: bool = False
+) -> bool:
     """Roll back every registered dependent migration's FK onto
     ``visa_decision_retention_policies`` (264) that is currently applied, in
     REVERSE migration-number order. Call this BEFORE any ``rollback_264`` in
@@ -579,6 +757,7 @@ async def unwind_garuda_voa_retention_fk(conn: asyncpg.Connection) -> bool:
     ``test_visa_engine_retention_fk_registry.py`` fails CI at authoring time
     if that line is missing.
     """
+    await require_garuda_voa_checks_attnum_budget(conn)
     unwound_any = False
     for number, filename, marker_table, marker_column in sorted(
         _GARUDA_VOA_RETENTION_FK_DEPENDENTS, key=lambda entry: entry[0], reverse=True
@@ -589,7 +768,10 @@ async def unwind_garuda_voa_retention_fk(conn: asyncpg.Connection) -> bool:
             marker_table,
             marker_column,
         )
-        if applied:
+        if applied and number == _SCOPE_INTRODUCING_DEPENDENT and keep_garuda_checks_columns:
+            await _detach_garuda_voa_281(conn)
+            unwound_any = True
+        elif applied:
             _, rollback_sql = _read_migration(filename)
             if number == _SCOPE_INTRODUCING_DEPENDENT:
                 await _drop_policy_rows_without_a_264_shape(conn)
@@ -623,9 +805,28 @@ async def restore_garuda_voa_retention_fk(conn: asyncpg.Connection) -> None:
     what unwind actually took away, no more, no less, regardless of how many
     entries the registry grows to.
     """
-    for _number, filename, marker_table, marker_column in sorted(
+    for number, filename, marker_table, marker_column in sorted(
         _GARUDA_VOA_RETENTION_FK_DEPENDENTS, key=lambda entry: entry[0]
     ):
+        if number == _SCOPE_INTRODUCING_DEPENDENT:
+            # 281 adds five columns to an EXISTING table, so replaying it is the
+            # one step that burns attnums for good: a no-op when it is complete,
+            # and never replayed over a half-applied state (the forward would
+            # raise duplicate-column and hide the real cause).
+            state = await _garuda_voa_281_check_state(conn)
+            if state == "partial":
+                pytest.fail(
+                    "garuda_voa_checks carries only some of migration 281's columns "
+                    f"{_GARUDA_VOA_281_CHECK_COLUMNS}: the test database is in a state "
+                    "no fixture produces. Recreate the TEST database (an operator action)."
+                )
+            if state == "complete":
+                await _reattach_garuda_voa_281(conn)
+                continue
+            await require_garuda_voa_checks_attnum_budget(conn)
+            forward_sql, _ = _read_migration(filename)
+            await conn.execute(forward_sql)
+            continue
         already_present = await conn.fetchval(
             "SELECT 1 FROM information_schema.columns "
             "WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2",

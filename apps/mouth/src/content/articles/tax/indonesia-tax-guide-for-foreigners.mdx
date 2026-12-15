@@ -419,7 +419,7 @@ Example: If you arrive October 1, 2024, and count forward 12 months to September
         "Deadline: March 31 for individuals",
         "Reports all income sources",
         "Can claim deductions and credits",
-        "Filed online via DJP Online",
+        "Filed online through Coretax",
       ],
       impact:
         "Late filing = penalties. Even if you owe no additional tax, you must file.",
@@ -733,8 +733,8 @@ Indonesia has <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghindara
       values: {
         Dividends: "10%/15%",
         Interest: "10%",
-        Royalties: "10%",
-        "Treaty Year": "1990",
+        Royalties: "10% / 8%",
+        "Treaty Year": "2020",
       },
     },
     {
@@ -857,7 +857,7 @@ Submit these to the Indonesian payer before payment to ensure correct withholdin
       documents: ["NPWP card (physical)", "SKT (registration certificate)"],
       tips: [
         "Save your NPWP number immediately",
-        "Register for DJP Online",
+        "Activate your Coretax account",
         "Update bank accounts with NPWP",
       ],
     },
@@ -910,23 +910,23 @@ Submit these to the Indonesian payer before payment to ensure correct withholdin
       category: "documents",
     },
     {
-      id: "efin",
-      label: "Get EFIN (Electronic Filing ID)",
-      description: "Required for DJP Online access - one-time registration",
+      id: "coretax",
+      label: "Activate your Coretax account",
+      description: "With an authorization code or electronic certificate; no EFIN needed",
       required: true,
       category: "registration",
     },
     {
       id: "djp-login",
-      label: "Access DJP Online",
-      description: "Login at djponline.pajak.go.id",
+      label: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       required: true,
       category: "registration",
     },
     {
       id: "form-type",
-      label: "Select correct form",
-      description: "1770SS (&lt;60M), 1770S (employee), or 1770 (business/mixed)",
+      label: "Choose PPh Orang Pribadi, then SPT Tahunan",
+      description: "One SPT Tahunan form for every individual; attachments depend on your answers",
       required: true,
       category: "filing",
     },
@@ -954,7 +954,7 @@ Submit these to the Indonesian payer before payment to ensure correct withholdin
     {
       id: "submit",
       label: "Submit SPT electronically",
-      description: "E-filing through DJP Online",
+      description: "Filed through Coretax (Bayar dan Lapor)",
       required: true,
       category: "filing",
     },
@@ -985,7 +985,7 @@ Late filing penalties:
 - Individual: IDR 100,000
 - Corporate: IDR 1,000,000
 
-Late payment: 2% per month on unpaid tax
+Late payment: monthly interest at a variable rate set by the Minister of Finance (KMK) (max 24 months) on unpaid tax
 
 </InfoCard>
 
@@ -1039,8 +1039,8 @@ SPT due March 31. Late = penalties. Set a reminder.
 **3. Ignoring Foreign Income**
 Residents must report worldwide income. Foreign bank accounts, investments, rental income—all taxable.
 
-**4. Wrong Form Type**
-Using 1770SS when you have multiple income sources. Use correct form for your situation.
+**4. Incomplete Attachments**
+Skipping an attachment that your answers in the main form call for. Complete every required attachment.
 
 **5. Not Claiming Treaty Benefits**
 If you're taxed at 20% but your country has a treaty for 10%, you're overpaying.

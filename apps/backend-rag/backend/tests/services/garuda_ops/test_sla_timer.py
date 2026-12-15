@@ -131,3 +131,42 @@ def test_cleared_state_with_no_deadline_stays_ok() -> None:
     )
     assert not verdict.should_page
     assert verdict.status is SlaState.OK
+
+
+@pytest.mark.parametrize("days_ahead", [0, 1, 2])
+def test_a_deadline_still_ahead_is_warning_not_overdue(days_ahead: int) -> None:
+    """D-0..D-2 pages as WARNING: the deadline has not passed yet."""
+    verdict = time_to_filing_deadline(
+        _practice(
+            state="In_review",
+            entered_ago=timedelta(hours=1),
+            filing_deadline=_TODAY + timedelta(days=days_ahead),
+        ),
+        today=_TODAY,
+    )
+    assert verdict.status is SlaState.WARNING
+    assert verdict.should_page
+    assert verdict.days_remaining == days_ahead
+
+
+def test_only_a_passed_deadline_is_overdue_and_a_far_one_is_ok() -> None:
+    passed = time_to_filing_deadline(
+        _practice(
+            state="Blocked",
+            entered_ago=timedelta(hours=1),
+            filing_deadline=_TODAY - timedelta(days=1),
+        ),
+        today=_TODAY,
+    )
+    assert passed.status is SlaState.OVERDUE
+    assert passed.should_page
+    far = time_to_filing_deadline(
+        _practice(
+            state="In_review",
+            entered_ago=timedelta(hours=1),
+            filing_deadline=_TODAY + timedelta(days=3),
+        ),
+        today=_TODAY,
+    )
+    assert far.status is SlaState.OK
+    assert not far.should_page

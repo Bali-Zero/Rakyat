@@ -14,7 +14,7 @@ from pydantic import BaseModel, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.process_access import process_session, require_visible_process
-from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.client_pools import caller_pool_peers, redact_interaction_details
 from backend.app.utils.crm_utils import is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
@@ -397,6 +397,10 @@ async def get_client_timeline(
     try:
         async with db_pool.acquire() as conn:
             await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+            client_row = await conn.fetchrow(
+                "SELECT assigned_to, created_by FROM clients WHERE id = $1",
+                client_id,
+            )
 
             # Get total count for accurate pagination info
             count_row = await conn.fetchrow(
@@ -422,10 +426,17 @@ async def get_client_timeline(
                 limit,
             )
 
+            timeline = redact_interaction_details(
+                rows,
+                current_user,
+                client_row["assigned_to"] if client_row else None,
+                client_row["created_by"] if client_row else None,
+            )
+
             return {
                 "client_id": client_id,
                 "total_interactions": count_row["total"] if count_row else 0,
-                "timeline": [dict(row) for row in rows],
+                "timeline": timeline,
             }
     except HTTPException:
         raise

@@ -46,7 +46,7 @@ faq:
   - question: "Kapan batas waktu pelaporan pajak bulanan di Indonesia?"
     answer: "Pembayaran PPh 21 dan PPh 23 jatuh tempo tanggal 15 bulan berikutnya, dengan pelaporan SPT Masa tanggal 20. Angsuran PPh 25 jatuh tempo tanggal 15 (bayar) dan lapor tanggal 20. Pembayaran PPN dan pelaporan SPT Masa PPN jatuh tempo pada akhir bulan berikutnya. Semua batas waktu bergeser ke hari kerja berikutnya jika jatuh pada akhir pekan atau hari libur."
   - question: "Berapa denda keterlambatan lapor SPT Masa?"
-    answer: "Denda keterlambatan lapor: Rp 100.000 per SPT Masa PPh (21, 23, 25, 4(2)) dan Rp 500.000 per SPT Masa PPN. Keterlambatan pembayaran dikenakan denda bunga 2% per bulan dari jumlah yang belum dibayar. Denda ini berlaku otomatis dan terakumulasi setiap bulan."
+    answer: "Denda keterlambatan lapor: Rp 100.000 per SPT Masa PPh (21, 23, 25, 4(2)) dan Rp 500.000 per SPT Masa PPN. Keterlambatan pembayaran dikenakan bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) dari jumlah yang belum dibayar. Denda ini berlaku otomatis dan terakumulasi setiap bulan."
   - question: "Bagaimana cara lapor SPT Masa melalui Coretax?"
     answer: "Login ke Coretax (coretax.pajak.go.id) dengan NPWP dan kata sandi Anda. Navigasi ke menu SPT Masa, pilih jenis pajak dan masa pajak yang relevan, masukkan detail transaksi, unggah dokumen pendukung, tinjau perhitungan, dan kirim. Anda akan menerima Bukti Penerimaan Elektronik (BPE) sebagai tanda bukti pelaporan."
 contentStructure:
@@ -61,7 +61,7 @@ canonicalUrl: "https://balizero.com/tax-legal/quarterly-tax-reporting-indonesia"
 ogImage: "/static/insights/tax/quarterly-tax-reporting-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "1550d440fdfe6799be4f272676b83d6c0391c97f157e00ab3ec7b0292c4a53d4"
+source_sha256: "f6a9090c4246b7709f4d2ff77aeeaa515e9b9b1167b5bac1389a2ce778720127"
 ---
 
 ## Gambaran Umum Pelaporan Pajak Berkala di Indonesia
@@ -151,11 +151,10 @@ PPh 23 mencakup pajak pemotongan atas pembayaran kepada badan dan individu dalam
 
 | Jenis Pembayaran                           | Tarif PPh 23     |
 | ------------------------------------------ | ---------------- |
-| Dividen (kepada pemegang saham dalam negeri) | 10% (PPh 23)   |
 | Bunga (non-bank)                           | 15%              |
 | Royalti                                    | 15%              |
 | Jasa teknik, manajemen, konsultasi         | 2%               |
-| Jasa konstruksi                            | 2-6% (PPh 4(2))  |
+| Jasa konstruksi                            | 1,75%-6% (PPh 4(2), PP 9/2022)  |
 | Sewa peralatan/kendaraan                   | 2%               |
 
 ### Contoh PPh 23 Bulanan
@@ -307,10 +306,9 @@ Jika tenggat jatuh pada akhir pekan atau hari libur nasional, tenggat bergeser k
 
 | Situasi                              | Sanksi                        |
 | ------------------------------------ | ----------------------------- |
-| Keterlambatan pembayaran PPh 21, 23, 25, 4(2) | 2% per bulan atas jumlah belum dibayar |
-| Keterlambatan pembayaran PPN         | 2% per bulan atas jumlah belum dibayar |
+| Keterlambatan pembayaran PPh 21, 23, 25, 4(2) | bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas jumlah belum dibayar |
+| Keterlambatan pembayaran PPN         | bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas jumlah belum dibayar |
 | Periode sanksi maksimum              | 24 bulan                      |
-| Total sanksi maksimum                | 48% dari pajak awal           |
 
 ### Eskalasi atas Ketidakpatuhan yang Berulang
 
@@ -329,9 +327,9 @@ Sebuah PT PMA terlambat menyampaikan SPT Masa PPh 21 dan PPN selama 3 bulan, den
 | --------------------------------------------- | ---------------------- | ----------------- |
 | Keterlambatan pelaporan PPh 21 (3 bulan)      | 3 x IDR 100,000        | IDR 300,000       |
 | Keterlambatan pelaporan PPN (3 bulan)         | 3 x IDR 500,000        | IDR 1,500,000     |
-| Keterlambatan pembayaran PPh 21 (3 bulan, rata-rata 2%/bulan) | IDR 45M x 2% x 2 (rata-rata) | IDR 1,800,000 |
-| Keterlambatan pembayaran PPN (3 bulan, rata-rata 2%/bulan) | IDR 30M x 2% x 2 (rata-rata) | IDR 1,200,000 |
-| **Total sanksi**                              |                        | **IDR 4,800,000** |
+| Keterlambatan pembayaran PPh 21 (3 bulan) | tarif bulanan KMK x IDR 45M | bunga sesuai tarif KMK |
+| Keterlambatan pembayaran PPN (3 bulan) | tarif bulanan KMK x IDR 30M | bunga sesuai tarif KMK |
+| **Total sanksi**                              |                        | **IDR 1,800,000 ditambah bunga keterlambatan pembayaran** |
 
 ## Pelaporan Melalui Coretax dan DJP Online
 
@@ -444,7 +442,7 @@ Pembayaran PPh 21 dan PPh 23 jatuh tempo paling lambat tanggal 15 bulan berikutn
 
 ### Berapa sanksi untuk keterlambatan penyampaian SPT Masa?
 
-Sanksi keterlambatan pelaporan adalah IDR 100,000 untuk setiap SPT Masa PPh (21, 23, 25, 4(2)) yang terlambat dan IDR 500,000 untuk setiap SPT Masa PPN yang terlambat. Keterlambatan pembayaran dikenai bunga 2% per bulan atas jumlah yang belum dibayar. Sanksi ini berlaku secara otomatis dan terakumulasi setiap bulan.
+Sanksi keterlambatan pelaporan adalah IDR 100,000 untuk setiap SPT Masa PPh (21, 23, 25, 4(2)) yang terlambat dan IDR 500,000 untuk setiap SPT Masa PPN yang terlambat. Keterlambatan pembayaran dikenai bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas jumlah yang belum dibayar. Sanksi ini berlaku secara otomatis dan terakumulasi setiap bulan.
 
 ### Bagaimana cara menyampaikan SPT Masa melalui Coretax?
 
