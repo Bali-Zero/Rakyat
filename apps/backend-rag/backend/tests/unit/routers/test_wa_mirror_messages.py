@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers.wa_mirror_messages import router
 from backend.app.setup.route_walk import iter_leaf_routes
+from backend.app.utils import client_pools
 
 EXPECTED_MESSAGE_KEYS = {
     "id",
@@ -33,6 +34,19 @@ EXPECTED_MESSAGE_KEYS = {
     "attention_reason",
     "attention_resolved",
 }
+
+#: The one refusal text of Q47 (rows 5, 8, 9, 13, 14, 16): it names no client, caller or phone.
+REFUSED = "You do not have access to these WhatsApp messages."
+
+OWNER = "owner@balizero.com"
+LEAD = "lead@balizero.com"
+
+
+@pytest.fixture(autouse=True)
+def _no_client_pools(monkeypatch):
+    """Deterministic default: no shared pools; the lazy validation may still run."""
+    monkeypatch.setattr(client_pools, "_VALIDATED", ())
+    monkeypatch.setattr(client_pools, "_LAST_ATTEMPT", None)
 
 
 @pytest.fixture
@@ -61,6 +75,7 @@ def mock_db_pool() -> MagicMock:
     acquire_cm.__aenter__ = AsyncMock(return_value=conn)
     acquire_cm.__aexit__ = AsyncMock(return_value=False)
     pool.acquire = MagicMock(return_value=acquire_cm)
+    conn.fetchrow = AsyncMock(return_value=None)
     pool._mock_conn = conn
     return pool
 
@@ -225,6 +240,11 @@ def test_member_practice_timeline_requires_assigned_practice(
 ) -> None:
     """Non-admin practice timelines must use the CRM practice ownership filter."""
     mock_db_conn.fetchval.return_value = True
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": "member@balizero.com",
+        "created_by": None,
+        "client_id": 42,
+    }
     mock_db_conn.fetch.return_value = [message_row()]
     client = make_client(member_user, mock_db_pool)
 
@@ -236,6 +256,7 @@ def test_member_practice_timeline_requires_assigned_practice(
     assert "p.created_by" not in visibility_query
     assert "c.assigned_to" not in visibility_query
     assert visibility_params == [88, ["member@balizero.com"]]
+    assert mock_db_conn.fetchval.await_count == 1  # no author-door probe for a follower
 
 
 def test_rejects_member_practice_timeline_when_not_assigned(
@@ -250,6 +271,423 @@ def test_rejects_member_practice_timeline_when_not_assigned(
 
     assert response.status_code == 404
     mock_db_conn.fetch.assert_not_awaited()
+
+
+# --------------------------------------------------------------------------- #
+# Q47: the list follows the client's rule — owner, pool, author and admins.    #
+# --------------------------------------------------------------------------- #
+
+
+def test_assigned_to_owner_reads_all_rows(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": "member@balizero.com",
+        "created_by": OWNER,
+    }
+    mock_db_conn.fetch.return_value = [message_row(), message_row(id=502)]
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42&limit=25")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["id"] for item in data["items"]] == [501, 502]
+    assert data["limit"] == 25 and data["offset"] == 0
+    assert "total" not in data
+    assert set(data["items"][0]) == EXPECTED_MESSAGE_KEYS
+    query, *params = mock_db_conn.fetch.await_args.args
+    assert "team_member_email" not in query  # a follower's SQL is today's SQL
+    assert params == [42, 25, 0]
+    mock_db_conn.fetchval.assert_not_awaited()  # no author-door probe for a follower
+
+
+def test_created_by_owner_reads_all_rows(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": OWNER,
+        "created_by": "member@balizero.com",
+    }
+    mock_db_conn.fetch.return_value = [message_row()]
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    mock_db_conn.fetchval.assert_not_awaited()
+
+
+def test_pool_peer_of_owner_reads_with_a_validated_pool(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        client_pools,
+        "_VALIDATED",
+        (frozenset({"member@balizero.com", LEAD}),),
+    )
+    mock_db_conn.fetchrow.return_value = {"assigned_to": LEAD, "created_by": None}
+    mock_db_conn.fetch.return_value = [message_row()]
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    mock_db_conn.fetchval.assert_not_awaited()
+
+
+def test_pool_peer_reads_after_the_lazy_validation_succeeds(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+    monkeypatch,
+) -> None:
+    """Row 17: a missed startup validation retries on the request connection."""
+    monkeypatch.setenv(
+        "CRM_CLIENT_POOLS_JSON",
+        '[["member@balizero.com", "lead@balizero.com"]]',
+    )
+    monkeypatch.setattr(client_pools, "_VALIDATED", None)
+    monkeypatch.setattr(client_pools, "_LAST_ATTEMPT", None)
+
+    def _fetch(sql: str, *params: object) -> list[dict[str, object]]:
+        if "team_members" in sql:
+            return [
+                {"email": "member@balizero.com", "role": "member"},
+                {"email": LEAD, "role": "team"},
+            ]
+        return [message_row()]
+
+    mock_db_conn.fetch.side_effect = _fetch
+    mock_db_conn.fetchrow.return_value = {"assigned_to": LEAD, "created_by": None}
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    assert client_pools._VALIDATED is not None
+
+
+def test_failed_pool_validation_fails_closed_to_the_owner_rule(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+    monkeypatch,
+) -> None:
+    """Row 17: validation still failing -> the plain owner rule, never a 500."""
+    monkeypatch.setenv(
+        "CRM_CLIENT_POOLS_JSON",
+        '[["member@balizero.com", "lead@balizero.com"]]',
+    )
+    monkeypatch.setattr(client_pools, "_VALIDATED", None)
+    monkeypatch.setattr(client_pools, "_LAST_ATTEMPT", None)
+
+    def _fetch(sql: str, *params: object) -> list[dict[str, object]]:
+        if "team_members" in sql:
+            raise OSError("db down")
+        return [message_row()]
+
+    mock_db_conn.fetch.side_effect = _fetch
+    mock_db_conn.fetchrow.return_value = {"assigned_to": LEAD, "created_by": None}
+    mock_db_conn.fetchval.return_value = False  # author door: no own row
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+
+
+def test_author_door_returns_only_the_author_rows(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 8: an outsider keeps the rows whose team_member_email is the caller."""
+    mock_db_conn.fetchrow.return_value = {"assigned_to": OWNER, "created_by": None}
+    mock_db_conn.fetchval.return_value = True  # the author has rows in this scope
+    own_row = message_row(id=601, body="My own follow-up")
+    mock_db_conn.fetch.return_value = [own_row]
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["id"] for item in data["items"]] == [601]
+    assert "total" not in data
+    assert set(data["items"][0]) == EXPECTED_MESSAGE_KEYS
+    probe_sql, *probe_params = mock_db_conn.fetchval.await_args.args
+    assert "EXISTS" in probe_sql
+    assert "LIMIT" not in probe_sql and "OFFSET" not in probe_sql
+    assert "lower(team_member_email) = ANY" in probe_sql
+    assert probe_params == [42, ["member@balizero.com"]]
+    query, *params = mock_db_conn.fetch.await_args.args
+    assert "lower(team_member_email) = ANY" in query
+    assert params == [42, ["member@balizero.com"], 50, 0]
+
+
+def test_author_door_decides_on_exists_not_on_the_page(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """A2: a page past the author's last row is an empty 200, not a refusal."""
+    mock_db_conn.fetchrow.return_value = {"assigned_to": OWNER, "created_by": None}
+    mock_db_conn.fetchval.return_value = True
+    mock_db_conn.fetch.return_value = []
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42&offset=500")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+def test_outside_member_is_refused_for_a_client_at_any_offset(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Rows 8/9: an outsider with no author rows gets the fixed refusal."""
+    mock_db_conn.fetchrow.return_value = {"assigned_to": OWNER, "created_by": None}
+    mock_db_conn.fetchval.return_value = False  # author predicate matched nothing
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42&offset=500")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    probe_sql, *probe_params = mock_db_conn.fetchval.await_args.args
+    assert "lower(team_member_email) = ANY" in probe_sql
+    assert probe_params[-1] == ["member@balizero.com"]
+    assert "Client asked for renewal timing" not in response.text
+    mock_db_conn.fetch.assert_not_awaited()
+
+
+def test_rows_with_a_phone_as_author_are_refused(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """A1 guilty: on today's rows team_member_email holds a PHONE NUMBER, never an
+    e-mail, so lower(team_member_email) = ANY(peers) matches nothing: 403."""
+    mock_db_conn.fetchrow.return_value = {"assigned_to": OWNER, "created_by": None}
+    mock_db_conn.fetchval.return_value = False  # the double only returns author matches
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    probe_sql, *probe_params = mock_db_conn.fetchval.await_args.args
+    assert "lower(team_member_email) = ANY" in probe_sql
+    assert all("+" not in peer for peer in probe_params[-1])
+    mock_db_conn.fetch.assert_not_awaited()
+
+
+def test_outside_member_practice_timeline_is_refused(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 13: sees the practice but is outside its client and authored no row."""
+    mock_db_conn.fetchval.side_effect = [True, False]  # visible; no author row
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": OWNER,
+        "created_by": None,
+        "client_id": 42,
+    }
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?practice_id=88")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    mock_db_conn.fetch.assert_not_awaited()
+
+
+def test_practice_without_client_refuses_a_non_admin(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 14: without a client only an admin or the row's author keeps the text."""
+    mock_db_conn.fetchval.side_effect = [True, False]
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": None,
+        "created_by": None,
+        "client_id": None,
+    }
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?practice_id=88")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    mock_db_conn.fetch.assert_not_awaited()
+
+
+def test_client_practice_mismatch_refuses_a_follower_of_one_client(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 16: following only one of the two clients is not enough."""
+    mock_db_conn.fetchval.side_effect = [True, False]  # visible; no author row
+    mock_db_conn.fetchrow.side_effect = [
+        {"assigned_to": "member@balizero.com", "created_by": None},  # client 42: follows
+        {"assigned_to": OWNER, "created_by": None, "client_id": 43},  # practice 88 -> 43
+    ]
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42&practice_id=88")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    mock_db_conn.fetch.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["missing", "soft-deleted"],
+    ids=["missing", "soft-deleted"],
+)
+def test_missing_or_soft_deleted_client_matches_a_forbidden_one(
+    case: str,
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 9: no existence oracle — missing, deleted and forbidden answer the same."""
+    assert case in ("missing", "soft-deleted")  # one double: the lookup filters deleted_at
+    mock_db_conn.fetchval.return_value = False
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    owner_sql = mock_db_conn.fetchrow.await_args.args[0]
+    assert "deleted_at IS NULL" in owner_sql
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"email": "portal@example.test", "role": "client"},
+        {"email": "partner@example.test", "role": "partner"},
+        {"email": "wa-mirror-internal@balizero.com", "role": "internal"},
+        {"email": "probe@example.test", "role": "monitoring"},
+        {"email": "svc-key@example.test", "role": "user"},
+        {"email": "", "role": "public"},
+    ],
+    ids=["client", "partner", "internal-key", "monitoring", "api-key", "public"],
+)
+def test_machine_and_portal_identities_are_refused(
+    identity: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """Row 5: not an admin and not a human team member — no pool, no author door."""
+    client = make_client(identity, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": REFUSED}
+    mock_db_conn.fetch.assert_not_awaited()
+    mock_db_conn.fetchrow.assert_not_awaited()
+    mock_db_conn.fetchval.assert_not_awaited()
+
+
+def test_admin_by_email_skips_owner_lookups(
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """admin@example.test is a CRM_EXTRA_ADMIN_EMAILS entry (see backend conftest)."""
+    admin_by_email = {"email": "admin@example.test", "role": "team"}
+    mock_db_conn.fetch.return_value = [message_row()]
+    client = make_client(admin_by_email, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    mock_db_conn.fetchrow.assert_not_awaited()
+    mock_db_conn.fetchval.assert_not_awaited()
+
+
+def test_admin_with_practice_skips_owner_lookups(
+    admin_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    mock_db_conn.fetchval.return_value = True
+    mock_db_conn.fetch.return_value = [message_row()]
+    client = make_client(admin_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?practice_id=88")
+
+    assert response.status_code == 200
+    mock_db_conn.fetchrow.assert_not_awaited()
+
+
+def test_operator_admin_key_reads_without_owner_lookups(
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """The operator admin key (role=admin) is the admin door, not a service."""
+    operator_key = {"id": "machine-admin", "email": "admin@internal", "role": "admin"}
+    mock_db_conn.fetch.return_value = [message_row()]
+    client = make_client(operator_key, mock_db_pool)
+
+    response = client.get("/api/wa/messages?client_id=42")
+
+    assert response.status_code == 200
+    mock_db_conn.fetchrow.assert_not_awaited()
+    mock_db_conn.fetchval.assert_not_awaited()
+
+
+def test_practice_rows_of_another_client_never_appear(
+    member_user: dict[str, str],
+    mock_db_pool: MagicMock,
+    mock_db_conn: AsyncMock,
+) -> None:
+    """A3: a follower of the practice's client keeps only that client's rows."""
+    mock_db_conn.fetchval.return_value = True
+    mock_db_conn.fetchrow.return_value = {
+        "assigned_to": "member@balizero.com",
+        "created_by": None,
+        "client_id": 42,
+    }
+    rows = [
+        message_row(id=1, client_id=42),
+        message_row(id=2, client_id=999),
+        message_row(id=3, client_id=None),
+    ]
+
+    def _fetch(sql: str, *params: object) -> list[dict[str, object]]:
+        practice_client = params[1]  # the A3 predicate bound after practice_id
+        return [r for r in rows if r["client_id"] is None or r["client_id"] == practice_client]
+
+    mock_db_conn.fetch.side_effect = _fetch
+    client = make_client(member_user, mock_db_pool)
+
+    response = client.get("/api/wa/messages?practice_id=88")
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [1, 3]
+    query, *params = mock_db_conn.fetch.await_args.args
+    assert "(client_id IS NULL OR client_id = $" in query
+    assert 42 in params
 
 
 def test_wa_mirror_router_registered_in_manifest_and_runtime() -> None:
