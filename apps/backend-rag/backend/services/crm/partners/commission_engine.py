@@ -303,14 +303,7 @@ class CommissionEngine:
                     "withholding_amount_idr": c.withholding_amount_idr,
                     "net_amount_idr": c.net_amount_idr,
                 }
-                after = {
-                    "commission_id": str(c.id),
-                    "withholding_category": category,
-                    "withholding_rate": rate,
-                    "withholding_amount_idr": withholding,
-                    "net_amount_idr": net,
-                }
-                result = await self.conn.execute(
+                stored = await self.conn.fetchrow(
                     """
                     UPDATE partner_commissions
                     SET withholding_category = $2,
@@ -318,6 +311,7 @@ class CommissionEngine:
                         withholding_amount_idr = $4,
                         net_amount_idr = $5
                     WHERE id = $1 AND status = 'accrued' AND withholding_category = 'tbd'
+                    RETURNING withholding_category, withholding_rate, withholding_amount_idr, net_amount_idr
                     """,
                     c.id,
                     category,
@@ -325,12 +319,25 @@ class CommissionEngine:
                     withholding,
                     net,
                 )
-                if not result.endswith(" 1"):
+                if stored is None:
                     raise RuntimeError(
                         f"Concurrent status change detected on commission {c.id}: "
                         "expected status='accrued' and withholding_category='tbd' "
                         "but UPDATE affected no rows."
                     )
+                # Work from the values PostgreSQL stored (NUMERIC scale rounding), as for
+                # any ordinary accrued row read back from the ledger.
+                c.withholding_category = stored["withholding_category"]
+                c.withholding_rate = stored["withholding_rate"]
+                c.withholding_amount_idr = stored["withholding_amount_idr"]
+                c.net_amount_idr = stored["net_amount_idr"]
+                after = {
+                    "commission_id": str(c.id),
+                    "withholding_category": c.withholding_category,
+                    "withholding_rate": c.withholding_rate,
+                    "withholding_amount_idr": c.withholding_amount_idr,
+                    "net_amount_idr": c.net_amount_idr,
+                }
                 await self.repo.insert_audit(
                     partner_id=c.partner_id,
                     action="commission_withholding_recomputed",
@@ -339,10 +346,6 @@ class CommissionEngine:
                     after=after,
                     reason="recomputed at approval (tbd)",
                 )
-                c.withholding_category = category
-                c.withholding_rate = rate
-                c.withholding_amount_idr = withholding
-                c.net_amount_idr = net
                 logger.info(
                     "approve: recomputed tbd withholding at approval for commission %s (partner %s)",
                     uuid_fact(commission_id),

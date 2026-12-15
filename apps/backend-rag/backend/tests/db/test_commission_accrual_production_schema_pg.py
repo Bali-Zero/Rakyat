@@ -706,3 +706,76 @@ async def test_tbd_recompute_on_fractional_gross_matches_accrual_precision(env: 
     assert row["withholding_category"] == "pph21"
     assert row["withholding_amount_idr"] == Decimal("25001.00")
     assert row["net_amount_idr"] == Decimal("975019.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("clawback", "expected_net", "expected_cb_status"),
+    [
+        ("975019.00", "975019.00", "clawback_pending"),
+        ("975018.99", "0.01", "offset_applied"),
+    ],
+)
+async def test_tbd_recompute_equal_net_clawback_matches_ordinary_accrual(
+    env: Env, clawback: str, expected_net: str, expected_cb_status: str
+) -> None:
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-boundary', 'Synthetic', 'tm-q8-boundary@example.test', 'admin')"
+    )
+    outcomes = {}
+    for path, initial_category in (("ordinary", "pph21"), ("tbd", "tbd")):
+        practice_id = await practice(env.pool, actual="10000200.04")
+        partner_id = await env.pool.fetchval(
+            "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+            "default_commission_type, default_commission_value, onboarding_status, npwp) "
+            "VALUES ('Synthetic Partner', $1, 'individual', $2, 'percentage', 10, 'active', $3) "
+            "RETURNING id",
+            f"partner-{uuid4().hex[:8]}@example.test",
+            initial_category,
+            "01.234.567.8-901.000",
+        )
+        await refer(env.pool, partner_id, practice_id)
+        async with env.pool.acquire() as conn:
+            engine = CommissionEngine(conn)
+            commission_id = await engine.accrue_from_practice(practice_id)
+            await env.pool.execute(
+                "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+                "WHERE id = $1",
+                commission_id,
+            )
+            if initial_category == "tbd":
+                await env.pool.execute(
+                    "UPDATE partners SET tax_withholding_category = 'pph21' WHERE id = $1",
+                    partner_id,
+                )
+            clawback_id = await conn.fetchval(
+                "INSERT INTO partner_commissions (partner_id, practice_id, entry_type, "
+                "base_amount_idr, commission_type_snapshot, commission_value_snapshot, "
+                "gross_amount_idr, withholding_category, net_amount_idr, status, "
+                "eligible_for_approval_at, idempotency_key) "
+                "VALUES ($1, $2, 'clawback', 10000000, 'percentage', 10, $3, 'pph21', $3, "
+                "'clawback_pending', now(), $4) RETURNING id",
+                partner_id,
+                practice_id,
+                -Decimal(clawback),
+                f"cb-q8-{uuid4().hex}",
+            )
+            await engine.approve(commission_id, actor="tm-q8-boundary")
+
+        row = await env.pool.fetchrow(
+            "SELECT * FROM partner_commissions WHERE id = $1", commission_id
+        )
+        assert row["status"] == "approved"
+        assert row["gross_amount_idr"] == Decimal("1000020.00")
+        assert row["withholding_category"] == "pph21"
+        assert row["withholding_rate"] == Decimal("2.5000")
+        assert row["withholding_amount_idr"] == Decimal("25001.00")
+        assert row["net_amount_idr"] == Decimal(expected_net)
+        cb = await env.pool.fetchrow(
+            "SELECT status FROM partner_commissions WHERE id = $1", clawback_id
+        )
+        assert cb["status"] == expected_cb_status
+        outcomes[path] = (row["net_amount_idr"], cb["status"])
+
+    assert outcomes["tbd"] == outcomes["ordinary"]
