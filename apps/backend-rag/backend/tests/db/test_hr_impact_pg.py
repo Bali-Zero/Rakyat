@@ -220,6 +220,79 @@ async def test_overlap_across_categories_and_months(db_tx):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "pending",
+        "other_reason",
+        "ever_verified",
+        "dispute",
+        "changed",
+        "signed_before",
+        "signed_after",
+        "correction_dropped_code",
+        "plan_change",
+        "target_in_use",
+        "target_signed",
+    ],
+)
+async def test_month_correction_cannot_displace_a_decision(db_tx, condition):
+    await setup(db_tx)
+    save = impact_records.append
+    target = "2027-02"
+    now = date(2027, 3, 1)
+    await save(db_tx, MEMBER, MONTH, now, cmd("submit", 0))
+    rev = 1
+    if condition == "ever_verified":
+        await save(db_tx, OWNER, MONTH, now, cmd("verify", rev))
+        rev += 1
+    if condition == "correction_dropped_code":
+        await save(db_tx, MEMBER, MONTH, now, cmd("submit", rev, benefits=["Corrected0001"]))
+        rev += 1
+    if condition != "pending":
+        reason = "source" if condition == "other_reason" else "period"
+        await save(db_tx, OWNER, MONTH, now, cmd("reject", rev, reason=reason))
+        rev += 1
+    if condition == "signed_before":
+        await save(db_tx, OWNER, MONTH, now, cmd("sign", rev, ""))
+        rev += 1
+    if condition in ("pending", "other_reason", "ever_verified", "signed_before"):
+        assert "release" not in (await read(db_tx, OWNER))["groups"][-1]["items"][0]["actions"]
+        with pytest.raises(HTTPException) as refused:
+            await save(db_tx, OWNER, MONTH, now, cmd("release", rev))
+        assert refused.value.status_code == 409
+    else:
+        await save(db_tx, OWNER, MONTH, now, cmd("release", rev))
+        rev += 1
+        if condition == "dispute":
+            await save(db_tx, MEMBER, MONTH, now, cmd("dispute", rev, reason="correction"))
+        if condition == "changed":
+            await save(
+                db_tx, MEMBER, MONTH, now, cmd("submit", rev, values={"n": 9, "benefited": 1})
+            )
+        if condition == "signed_after":
+            await save(db_tx, OWNER, MONTH, now, cmd("sign", rev, ""))
+    claimant = impact.Viewer("a", "b", False, 7, LAUNCH) if condition == "plan_change" else MEMBER
+    dest = 0
+    if condition in ("target_in_use", "target_signed"):
+        other = cmd("submit", 0, month=target, source="SecondSource", benefits=["OtherResult"])
+        await save(db_tx, MEMBER, target, now, other)
+        dest = 1
+        if condition == "target_signed":
+            await save(db_tx, OWNER, target, now, cmd("reject", 1, month=target, reason="period"))
+            await save(db_tx, OWNER, target, now, cmd("sign", 2, "", target))
+            dest = 3
+    before = await read(db_tx)
+    with pytest.raises(HTTPException) as denied:
+        await save(db_tx, claimant, target, now, cmd("submit", dest, month=target))
+    assert denied.value.status_code == 409
+    assert await read(db_tx) == before
+    assert (
+        await db_tx.fetchval("SELECT count(*) FROM hr_impact_proofs WHERE period=$1", END) == dest
+    )
+
+
+@pytest.mark.asyncio
 async def test_exact_monthly_cap_and_extra_award(db_tx):
     await setup(db_tx)
     rates = {"base_n": 100, "n": 100, "before": 10, "after": 30}

@@ -59,6 +59,14 @@ These feeds cover comparable task timings net of extra work and overlap, control
 
 Source and benefit fingerprints reserve the same result across months, categories and awards, including after rejection, correction or dispute. The cohort always reserves its own code. Only a ready measurement can reserve additional event references in a review snapshot. A collision or missing coverage conveys no ownership. A later duplicate cannot block the original claimant. A partial publication or a window containing misplaced events cannot claim other periods. A failed source blocks new manual claims and verifications until overlap can be checked. The owner must check for relabelled or partly overlapping benefits against the register. Matching inputs show reproducibility. The reviewer must still establish provenance.
 
+### Correcting the month of a manual exception
+
+An owner can choose **Allow month correction** after rejecting a manual submission as **Outside this period**. The confirmation adds an owner entry to that rejection. The original reservation stays in place. A rejection by itself grants no permission. A signed statement or any previous verification of the codes prevents transfer.
+
+Before either month is signed, the member submits the same source and complete benefit codes for the same measure in another eligible month with no prior submission for that measure. The receiving month must allow manual evidence. Its plan, target, overlap checks and independent verification still apply. Replacing or disputing the returned entry cancels an unused permission. Signing closes it permanently.
+
+The shared transaction lock protects the transfer. The receiving submission cites the original month and owner authorization revision. Both histories show the correction. Only that new pending submission moves the reservation. It cannot approve an amount. Never relabel an effect, split its codes, overwrite an existing review or reopen a signed outcome.
+
 ## Measurement
 
 See `impact_rules.py` for exact calculations. The server uses unrounded fractions for thresholds and applies only the highest eligible step. An empty cohort cannot prove zero errors. Check the complete attribution chain for new customers. Compare like populations and exclude tests, existing customers, duplicate or unsolicited records and reversals. Confirm actual use and costs for any financial benefit.

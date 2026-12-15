@@ -151,6 +151,7 @@ function Detail({
           ))}
         </details>
       )}
+      {item.correction && <p className={s.tip}>{item.correction}</p>}
       {item.history.length > 0 && (
         <details className={s.history}>
           <summary>Review history ({item.history.length})</summary>

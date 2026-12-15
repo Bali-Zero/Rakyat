@@ -555,6 +555,33 @@ describe("Private simulation", () => {
       "Source mismatch",
     );
   });
+  it("requires explicit consent for a month correction without verifying evidence", async () => {
+    const data = fixture(
+      { ...pending, state: "rejected", actions: ["release"] },
+      true,
+    );
+    await show(data);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Allow month correction" }),
+    );
+    const box = within(screen.getByRole("dialog"));
+    expect(box.getByText(/before either month is signed/i)).toBeInTheDocument();
+    const confirm = box.getByRole("button", { name: "Allow resubmission" });
+    fireEvent.click(confirm);
+    expect(post).not.toHaveBeenCalled();
+    get.mockResolvedValueOnce(data);
+    fireEvent.click(box.getByRole("checkbox"));
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(expect.any(String), {
+        action: "release",
+        metric: pending.key,
+        plan: data.plan,
+        revision: data.revision,
+        attested: true,
+      }),
+    );
+  });
   it.each([
     ["reject", true, pending, "Reject", "Confirm rejection", "source"],
     [

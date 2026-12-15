@@ -23,6 +23,7 @@ const confirms: Record<Action, string> = {
   submit: "Submit evidence",
   verify: "Confirm independent check",
   reject: "Confirm rejection",
+  release: "Allow resubmission",
   dispute: "Record request",
   sign: "Confirm and lock month",
 };
@@ -33,6 +34,8 @@ const checks: Record<Action, string> = {
     "I independently checked the original records, authorisation, attribution, exclusions and any overlap across months and awards.",
   reject:
     "I checked the source and recorded the reason for returning this result.",
+  release:
+    "I checked that this unused evidence belongs to another month. I allow it to be submitted there for a new review.",
   dispute:
     "I want this decision checked. Its estimate will be excluded while it is under review.",
   sign: "I reviewed the evidence, exclusions and missing results. Lock this statement as a simulation only.",
@@ -159,6 +162,13 @@ export function EvidenceDialog({
           {actions[action]}
           {item ? " · " + item.title : ""}
         </h2>
+        {action === "release" && (
+          <p className={s.tip}>
+            This result stays rejected here. Before either month is signed, the
+            member can submit the same source and all benefit codes once under
+            the same measure in the correct month. No amount is approved.
+          </p>
+        )}
         {item?.reading && !changed && (
           <div className={s.tip}>
             <b>{item.reading.origin}</b>
@@ -285,7 +295,8 @@ export function EvidenceDialog({
             </p>
             <p>
               Only verified evidence counts. This closes reviews and corrections
-              for the month. No payment will be made.
+              for the month. Any unused permission to correct the month will
+              expire. No payment will be made.
             </p>
           </div>
         )}

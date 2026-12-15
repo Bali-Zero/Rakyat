@@ -23,6 +23,7 @@ from backend.app.services.hr.impact_native import Sample
 from backend.app.services.hr.impact_rules import TARGETS, EvidenceError, calculate
 
 AUTO = "@observed/1"  # Outside the alphabet accepted for manual evidence.
+REFILED = "Refiled from "  # Server-only audit marker on a new manual submission.
 SOURCES = {
     "time": "Timed work and extra steps",
     "leads": "Comparable visits and matched enquiries",
@@ -160,13 +161,13 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
 
 
 async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[date, str]]:
-    # The first reservation survives corrections, disputes and rejections. A later
-    # duplicate review cannot take away a benefit already held by another measure.
+    # A return alone never frees a code. Only the accepted, linked resubmission
+    # moves its reservation. Later duplicate decisions cannot take it away.
     # Only a ready reading establishes ownership. A missing, stale or contested
     # observation cannot reserve someone else's events by being disputed first.
     rows = await conn.fetch(
         """
-        SELECT period,metric,benefit_hashes,
+        SELECT period,metric,benefit_hashes,action,reason,
                CASE WHEN facts->'snapshot'->>'status' = 'ready'
                     THEN facts->'snapshot'->>'refs' END AS extras
           FROM hr_impact_proofs WHERE metric<>'' ORDER BY occurred_at,period,revision
@@ -175,6 +176,9 @@ async def reserved(conn: asyncpg.Connection, who: Viewer) -> dict[str, tuple[dat
     )
     result = {}
     for row in rows:
+        if row["action"] == "submit" and row["reason"].startswith(REFILED):
+            for ref in row["benefit_hashes"]:
+                result[ref] = (row["period"], row["metric"])
         for ref in [*row["benefit_hashes"], *json.loads(row["extras"] or "[]")]:
             result.setdefault(ref, (row["period"], row["metric"]))
     for active, studies in who.cohorts.items():

@@ -38,11 +38,12 @@ STATES = {
     "sign": "signed",
 }
 Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{10,32}$")]
+RETURNED = "month_correction"
 
 
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["submit", "verify", "reject", "dispute", "sign"]
+    action: Literal["submit", "verify", "reject", "dispute", "sign", "release"]
     revision: int = Field(ge=0, le=2**31 - 2)
     metric: str = Field(default="", max_length=24)
     reason: str = Field(default="", max_length=24)
@@ -121,7 +122,45 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
                 raise fail(409, "Stored calculation differs. Review required.")
             r["progress"] = progress
         records.append(r)
+    # The receiving submission links back to the exact authorization. Keep
+    # both histories legible without modifying the originating statement.
+    returns = {move_reference(month, r["revision"]): r for r in records if r["reason"] == RETURNED}
+    if returns:
+        for filed in await conn.fetch(
+            """SELECT reason,period,metric FROM hr_impact_proofs
+               WHERE member_id=$1 AND owner_id=$2 AND action='submit' AND reason=ANY($3::text[])""",
+            who.member,
+            who.owner,
+            list(returns),
+        ):
+            grant = returns[filed["reason"]]
+            if grant["metric"] != filed["metric"] or "destination" in grant:
+                raise fail(409, "Review the month correction history.")
+            grant["destination"] = filed["period"].strftime("%Y-%m")
     return records
+
+
+def move_reference(month: str, revision: int) -> str:
+    return f"{impact_live.REFILED}{month}, revision {revision}"
+
+
+def returnable(rows: list[dict[str, Any]], key: str) -> bool:
+    """Only an explicit wrong-period rejection of an uncredited manual bundle."""
+    last = current(rows).get(key)
+    return bool(
+        last
+        and last["action"] == "reject"
+        and last["reason"] == "period"
+        and last["source_ref"] != impact_live.AUTO
+        and not any(
+            r["action"] == "sign"
+            or (
+                r["action"] == "verify"
+                and set(r["benefit_hashes"]).intersection(last["benefit_hashes"])
+            )
+            for r in rows
+        )
+    )
 
 
 def event(
@@ -133,7 +172,7 @@ def event(
     readings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     action, metric = body.action, body.metric
-    if who.is_owner != (action in {"verify", "reject", "sign"}):
+    if who.is_owner != (action in {"verify", "reject", "sign", "release"}):
         raise fail(403, "Action not permitted.")
     readings = readings or {}
     if metric not in readings and body.reading is not None:
@@ -179,7 +218,10 @@ def event(
             "benefit_hashes": [],
             "evidence_hash": digest(fingerprints),
         }
-    if metric in readings:
+    if action == "release":
+        if metric in readings or not returnable(rows, metric):
+            raise fail(409, "Only unused manual evidence rejected for the wrong month can move.")
+    elif metric in readings:
         if body.values or body.source or body.benefits or action == "submit":
             raise fail(422, "Automatic measurements only accept a review or a dispute.")
         return impact_live.decision(
@@ -196,6 +238,7 @@ def event(
         "verify": {"submit", "dispute"},
         "reject": {"submit", "dispute", "verify"},
         "dispute": {"reject", "verify"},
+        "release": {"reject"},
     }
     if state not in allowed[action]:
         raise fail(409, "This action is no longer available.")
@@ -210,6 +253,51 @@ def event(
         key: prev[key]
         for key in ("source_ref", "facts", "estimate", "benefit_hashes", "evidence_hash")
     }
+
+
+async def refile(
+    conn: asyncpg.Connection,
+    who: Viewer,
+    body: Submission,
+    origin: date,
+    refs: set[str],
+) -> str:
+    """Consume an owner return only inside the globally locked submission."""
+    month = origin.strftime("%Y-%m")
+    rows = await history(conn, who, month)
+    last = current(rows).get(body.metric)
+    if (
+        not last
+        or last["action"] != "reject"
+        or last["reason"] != RETURNED
+        or last["actor_id"] != who.owner
+        or last.get("destination")
+        or not returnable(rows[: last["revision"] - 1], body.metric)
+        or rows[-1]["action"] == "sign"
+        or refs != set(last["benefit_hashes"])
+        or body.metric in who.cohorts.get(month, {})
+        or any(
+            digest(study.benefit.upper()) in refs
+            for studies in who.cohorts.values()
+            for study in studies.values()
+        )
+    ):
+        return ""
+    # Match the original roles of every code, even if the source also appeared
+    # as a benefit. Corrected totals still require independent verification.
+    original = proof(body.model_copy(update={"values": last["facts"]}), who, month)
+    if original["evidence_hash"] != last["evidence_hash"]:
+        return ""
+    if await conn.fetchval(
+        """SELECT EXISTS (
+             SELECT FROM hr_impact_proofs p WHERE p.benefit_hashes && $1::text[]
+             AND (p.action='verify' OR EXISTS (
+                 SELECT FROM hr_impact_proofs s WHERE s.period=p.period AND s.action='sign'
+             )))""",
+        sorted(refs),
+    ):
+        return ""
+    return move_reference(month, last["revision"])
 
 
 async def append(
@@ -229,6 +317,11 @@ async def append(
             raise fail(409, "The date changed. Reload this statement.")
         readings = await impact_live.measure(conn, who, month, checked)
         value = event(body, who, month, stop <= now, rows, readings)
+        # Preserve the rejection and append an owner-only authorization. There
+        # is no new credit, signature, or window in which another claim can win.
+        action, reason = body.action, body.reason
+        if action == "release":
+            action, reason = "reject", RETURNED
         if body.action in {"submit", "dispute", "verify"} and body.metric not in readings:
             if body.action in {"submit", "verify"} and any(
                 reading["status"] == "error" for reading in readings.values()
@@ -236,9 +329,24 @@ async def append(
                 raise fail(409, "Wait for source checks before adding or verifying an exception.")
             held = await impact_live.reserved(conn, who)
             refs = set(value["benefit_hashes"])
-            # Keep the first claimant through corrections and disputes. A new
-            # reference must also be free of all open automatic observations.
+            holders = {held[ref] for ref in refs if ref in held}
             fresh = refs.difference(held)
+            if holders - {(period, body.metric)}:
+                if (
+                    action == "submit"
+                    and body.metric not in current(rows)
+                    and not fresh
+                    and len(holders) == 1
+                ):
+                    origin, key = next(iter(holders))
+                    if key == body.metric and origin != period:
+                        reason = await refile(conn, who, body, origin, refs)
+                if not reason.startswith(impact_live.REFILED):
+                    raise fail(
+                        409,
+                        "A source or benefit is already in use. Check other months and the award.",
+                    )
+                fresh = refs
             try:
                 foreign = await impact_live.elsewhere(conn, who, month, checked) if fresh else set()
             except (
@@ -250,10 +358,8 @@ async def append(
                 KeyError,
             ) as e:
                 raise fail(409, "Wait for checks in the other months.") from e
-            if (
-                any(held[ref] != (period, body.metric) for ref in refs if ref in held)
-                or any(fresh.intersection(v["refs"]) for v in readings.values())
-                or fresh.intersection(foreign)
+            if any(fresh.intersection(v["refs"]) for v in readings.values()) or fresh.intersection(
+                foreign
             ):
                 raise fail(
                     409, "A source or benefit is already in use. Check other months and the award."
@@ -271,9 +377,9 @@ async def append(
             who.actor,
             pilot(who),
             who.plan(month),
-            body.action,
+            action,
             body.metric,
-            body.reason,
+            reason,
             value["source_ref"],
             value["evidence_hash"],
             value["benefit_hashes"],
