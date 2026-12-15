@@ -4,6 +4,7 @@ Uses asyncpg like other CRM routers
 """
 
 import asyncio
+import json
 import logging
 import os
 from typing import Any
@@ -1043,21 +1044,22 @@ async def sync_company_drive_folder(
         sa_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
 
         if sa_json:
-            import tempfile
-
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-                f.write(sa_json)
-                sa_path = f.name
-        elif not sa_path:
-            raise HTTPException(
-                status_code=503,
-                detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+            # The key never touches the disk: it is parsed in memory, so no copy of
+            # it is left behind when the call ends.
+            creds = service_account.Credentials.from_service_account_info(
+                json.loads(sa_json),
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
             )
-
-        creds = service_account.Credentials.from_service_account_file(
-            sa_path,
-            scopes=["https://www.googleapis.com/auth/drive.readonly"],
-        )
+        else:
+            if not sa_path:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+                )
+            creds = service_account.Credentials.from_service_account_file(
+                sa_path,
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
+            )
         return build("drive", "v3", credentials=creds)
 
     # The Drive client is synchronous: reading the credentials, building the client
