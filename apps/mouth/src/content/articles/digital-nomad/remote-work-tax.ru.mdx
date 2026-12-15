@@ -40,7 +40,7 @@ seoTitle: "Remote Work Tax Indonesia 2026 | Digital Nomad Tax"
 seoDescription: "Tax guide for remote workers in Indonesia. Tax residency rules, foreign income treatment, PMK 18/2021 benefits, and compliance tips."
 aiOptimization:
   primaryQuestion: "Do remote workers in Indonesia need to pay taxes?"
-  answerSnippet: "If you stay 183+ days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
+  answerSnippet: "If you stay more than 183 days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -101,7 +101,7 @@ import {
       question: "Как долго вы находились в Индонезии в этом году?",
       options: [
         { label: "Менее 183 дней", next: "nonresident" },
-        { label: "183 дня или более", next: "resident-check" },
+        { label: "Более 183 дней", next: "resident-check" },
       ],
     },
     {
@@ -146,7 +146,7 @@ import {
 <InfoCard variant="warning" title="Правило 183 дней">
 **Условия для налогового резидентства в Индонезии:**
 
-1. Присутствие в Индонезии **183+ дня** в течение 12 месяцев ИЛИ
+1. Присутствие в Индонезии **более 183 дней** в течение любого 12-месячного периода ИЛИ
 2. Проживание в Индонезии с **намерением остаться**
 
 **Если вы налоговый резидент:**
@@ -179,7 +179,7 @@ import {
     },
     {
       name: "Продленный кочевник",
-      subtitle: "183+ дней, без намерения",
+      subtitle: "Более 183 дней, без намерения",
       values: {
         "Налоговый резидент Indo": "Возможно",
         "Налог в Indo": "Неясно - получите консультацию",
