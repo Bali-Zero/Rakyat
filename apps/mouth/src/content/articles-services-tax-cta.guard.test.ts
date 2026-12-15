@@ -44,7 +44,7 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/rental-income-tax-indonesia.mdx", "PPh Final"],
   // Five CoreTax, freelancer and gains guides (7 Dec 2026). Their topic word is
   // one the card itself does not contain. No twin is pinned by a test.
-  ["tax/coretax-efiling-spt-guide.mdx", "1770S"],
+  ["tax/coretax-efiling-spt-guide.mdx", "Buat Konsep SPT"],
   ["tax/coretax-npwp-problems-2026.mdx", "KPP Pratama"],
   ["tax/freelancer-tax-guide.mdx", "PPh 23"],
   ["tax/capital-gains-tax-indonesia.mdx", "PPh Final"],
