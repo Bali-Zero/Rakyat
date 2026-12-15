@@ -1257,7 +1257,7 @@ async def _slots_on_file(conn: asyncpg.Connection, in_a_case: list[int]) -> dict
     for practice_id in in_a_case:
         try:
             found = await reuse_proposals_for_practice(
-                conn, practice_id, None, include_intake=False
+                conn, practice_id, None, include_intake=False, client_view=True
             )
         except Exception as e:
             logger.warning("Portal documents: reuse proposals not read: %s", type(e).__name__)
@@ -1277,7 +1277,7 @@ async def _slots_waiting(
     waiting: dict[int, dict[str, Any]] = {}
     for practice_id in in_a_case:
         try:
-            found = await waits_for_practice(conn, practice_id, None)
+            found = await waits_for_practice(conn, practice_id, None, client_view=True)
         except Exception as e:
             logger.warning("Portal documents: waiting practices not read: %s", type(e).__name__)
             continue

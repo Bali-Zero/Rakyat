@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from backend.app.routers import portal
+from backend.services.crm.waits_for import waits_for_practice, waits_for_practices
 from backend.tests.db.test_waits_for_pg import (
     SPONSOR,
     STAY,
@@ -106,10 +107,10 @@ async def test_a_failed_read_of_one_practice_leaves_only_that_practice_unmarked(
     other_slot = await slot(db_tx, other_dependent, SPONSOR)
     real = portal.waits_for_practice
 
-    async def failing_for_the_first(conn, practice_id, owners):
+    async def failing_for_the_first(conn, practice_id, owners, **kw):
         if practice_id == w["dependent"]:
             raise RuntimeError("Zz refused by the test")
-        return await real(conn, practice_id, owners)
+        return await real(conn, practice_id, owners, **kw)
 
     monkeypatch.setattr(portal, "waits_for_practice", failing_for_the_first)
     items = await _portal(db_tx, w["client"])
@@ -137,3 +138,62 @@ async def test_a_family_member_of_another_client_is_not_named(db_tx):
         "person": None,
         "is_client": False,
     }
+
+
+# ---- a practice hidden from the client is not named as the one a paper comes out of -------------
+
+
+async def _hide(conn, practice_id, flag):
+    await conn.execute("UPDATE practices SET client_visible = $1 WHERE id = $2", flag, practice_id)
+
+
+async def _join(conn, w, practice_id):
+    await conn.execute(
+        "INSERT INTO practice_case_members (case_id, practice_id, added_by) VALUES ($1, $2, $3)",
+        w["case"],
+        practice_id,
+        WHO,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_holder_is_not_named_on_the_clients_list(db_tx):
+    w = await _world(db_tx)
+    await _hide(db_tx, w["holder"], False)
+    assert "comes_from" not in (await _portal(db_tx, w["client"]))[w["slot"]]
+    # the team's read and the client's own read differ only by the argument
+    staff = await waits_for_practice(db_tx, w["dependent"], None)
+    assert [s["from_practice_id"] for s in staff["slots"]] == [w["holder"]]
+    own = await waits_for_practice(db_tx, w["dependent"], None, client_view=True)
+    assert own == {"available": True, "slots": []}
+    batch = await waits_for_practices(db_tx, None, ["inquiry"])
+    assert [s["from_practice_id"] for s in batch[w["dependent"]]] == [w["holder"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", [True, None])
+async def test_a_visible_or_unset_holder_is_named_as_before(db_tx, flag):
+    w = await _world(db_tx)
+    await _hide(db_tx, w["holder"], flag)
+    assert (await _portal(db_tx, w["client"]))[w["slot"]]["comes_from"]["service"] == (
+        "Zz Holder Permit"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_candidate_is_dropped_before_the_ranking_and_breaks_no_tie(db_tx):
+    w = await _world(db_tx)
+    second = await practice(db_tx, w, w["holder_t"])
+    await _join(db_tx, w, second)
+    # two holders of the client in person share the best rank: the slot waits for nobody
+    assert await waits_for_practice(db_tx, w["dependent"], None) == {
+        "available": True,
+        "slots": [],
+    }
+    await _hide(db_tx, second, False)
+    own = await waits_for_practice(db_tx, w["dependent"], None, client_view=True)
+    assert [s["from_practice_id"] for s in own["slots"]] == [w["holder"]]
+    assert (await _portal(db_tx, w["client"]))[w["slot"]]["comes_from"]["service"] == (
+        "Zz Holder Permit"
+    )
+    assert (await waits_for_practice(db_tx, w["dependent"], None))["slots"] == []

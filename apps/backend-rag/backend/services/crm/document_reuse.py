@@ -48,6 +48,7 @@ from backend.app.deps.process_access import assignment_clause
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.card_documents import _is_closed, practice_card_state
 from backend.services.crm.service_cards import seeding_armed_for
+from backend.services.portal._document_visibility import practice_visible_clause
 
 
 class DocumentReuseRefused(Exception):
@@ -119,8 +120,11 @@ def delivered_answers_sql(live: str) -> str:
               AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)"""
 
 
-def _intake_branch(live: str) -> str:
-    """The third source (V7): the newest intake document of the client that answers slot ``r``."""
+def _intake_branch(live: str, client_view: bool = False) -> str:
+    """The third source (V7): the newest intake document of the client that answers slot ``r``.
+    For the client's own view (``client_view``) a document filed on a practice hidden from the
+    client is not a source."""
+    hidden = f"\n                   AND {practice_visible_clause('d')}" if client_view else ""
     return f"""UNION ALL
                 (SELECT 0 AS from_practice_id, NULL::text AS from_service,
                         d.id AS document_id, d.file_name, 3 AS kind,
@@ -134,7 +138,7 @@ def _intake_branch(live: str) -> str:
                   AND answer.intake_type = LOWER(BTRIM(d.document_type))
                  WHERE d.client_id = p.client_id
                    AND d.family_member_id IS NOT DISTINCT FROM p.family_member_id
-                   AND d.intake_idempotency_key LIKE 'ik:%'
+                   AND d.intake_idempotency_key LIKE 'ik:%'{hidden}
                    AND {live} AND NOT COALESCE(d.is_archived, FALSE)
                    AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
                    AND d.created_at >= NOW() - make_interval(days => {INTAKE_PROPOSAL_DAYS})
@@ -174,13 +178,13 @@ def _carried_branch(live: str, scope: str) -> str:
                  LIMIT 1)"""
 
 
-def _source_lateral(live: str, scope: str, intake: bool) -> str:
+def _source_lateral(live: str, scope: str, intake: bool, client_view: bool = False) -> str:
     """The source of one slot: the delivered result of another practice of the case first, else a
     verified slot of the same paper, else the one of the practice an extension was opened from,
     else (``intake``) an intake document of the client (see the module docstring,
     ``DELIVERED_ANSWERS`` and ``INTAKE_ANSWERS``)."""
     carried = _carried_branch(live, scope)
-    third = _intake_branch(live) if intake else ""
+    third = _intake_branch(live, client_view) if intake else ""
     return f"""JOIN LATERAL (
             SELECT both_kinds.from_practice_id, both_kinds.from_service,
                    both_kinds.document_id, both_kinds.file_name, both_kinds.source
@@ -276,6 +280,7 @@ async def reuse_proposals_for_practice(
     owners: list[str] | None,
     *,
     include_intake: bool = True,
+    client_view: bool = False,
 ) -> dict | None:
     """One proposal at most per open slot, in slot order: a delivered result first, else the
     verified source most recently updated, else an intake document (``include_intake``).
@@ -285,6 +290,9 @@ async def reuse_proposals_for_practice(
     extension and intake is left out.
     ``owners`` is the caller's assignees as the visibility check used them: a source practice
     outside them is not a source.
+    ``client_view`` is the client portal's read: a source practice hidden from the client
+    (``client_visible`` false; NULL and true show) is left out of every branch before any ranking,
+    so a visible source of lower rank is proposed instead. Staff reads leave it off.
     """
     practice, usable = await practice_card_state(conn, practice_id)
     if practice is None:
@@ -300,6 +308,8 @@ async def reuse_proposals_for_practice(
         return {"available": False, "proposals": []}
     params = [practice_id]
     scope = assignment_clause(owners, params, "q.assigned_to")
+    if client_view:
+        scope += " AND q.client_visible IS NOT FALSE"
     live = admin_document_not_deleted_clause("d")
     rows = await conn.fetch(
         f"""
@@ -312,7 +322,7 @@ async def reuse_proposals_for_practice(
         JOIN service_card_documents card ON card.practice_type_id = p.practice_type_id
             AND card.document_type = r.document_type AND card.active
             AND card.reuse = 'client_file'
-        {_source_lateral(live, scope, include_intake)}
+        {_source_lateral(live, scope, include_intake, client_view)}
         WHERE p.id = $1 AND r.status = 'pending' AND r.uploaded_file_id IS NULL
         ORDER BY r.id
         """,

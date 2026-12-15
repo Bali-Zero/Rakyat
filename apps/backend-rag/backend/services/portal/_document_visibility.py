@@ -78,4 +78,23 @@ def practice_visible_clause(alias: str = "", table: str = "documents") -> str:
     )
 
 
-__all__ = ["document_visibility_clause", "practice_visible_clause"]
+def message_visible_clause(alias: str = "") -> str:
+    """Return the SQL predicate for "this portal message may be shown to the client".
+
+    An automatic message (``is_system_generated`` true) about a practice hidden from the client
+    is not shown: it would name a practice the client must not see. A message a person wrote
+    stays visible whatever its practice; NULL in ``is_system_generated`` counts as a person's.
+    The name of the service such a message carries is dealt with where it is selected
+    (``practice_name_for_client_sql``).
+
+    Args:
+        alias: the alias of ``portal_messages`` in the query, or "" when it is unaliased.
+    """
+    prefix = f"{alias}." if alias else ""
+    return (
+        f"(NOT COALESCE({prefix}is_system_generated, FALSE)"
+        f" OR {practice_visible_clause(alias, 'portal_messages')})"
+    )
+
+
+__all__ = ["document_visibility_clause", "message_visible_clause", "practice_visible_clause"]

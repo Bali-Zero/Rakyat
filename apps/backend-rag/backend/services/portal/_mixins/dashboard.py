@@ -19,6 +19,7 @@ from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
+    message_visible_clause,
     practice_visible_clause,
 )
 from backend.services.portal._rbac import ClientContext, require_client_access
@@ -262,11 +263,12 @@ class PortalDashboardMixin:
             try:
                 unread_count = (
                     await conn.fetchval(
-                        """
+                        f"""
                     SELECT COUNT(*) FROM portal_messages
                     WHERE client_id = $1
                     AND direction = 'team_to_client'
                     AND read_at IS NULL
+                    AND {message_visible_clause()}
                     """,
                         client_id,
                     )
@@ -1212,10 +1214,10 @@ class PortalDashboardMixin:
             # Get recent messages
             try:
                 messages = await conn.fetch(
-                    """
+                    f"""
                     SELECT id, subject, content, direction, created_at, read_at
                     FROM portal_messages
-                    WHERE client_id = $1
+                    WHERE client_id = $1 AND {message_visible_clause()}
                     ORDER BY created_at DESC
                     LIMIT $2
                     """,

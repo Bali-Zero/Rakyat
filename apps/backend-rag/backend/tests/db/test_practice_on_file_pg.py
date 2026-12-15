@@ -562,3 +562,90 @@ async def test_the_waiting_list_is_read_for_the_practices_in_a_case_only(world, 
     await world.portal()
     assert sorted(asked) == sorted([first, second])
     assert extension not in asked
+
+
+# ---- a source practice hidden from the client is not named in the client's portal ----------------
+
+
+async def _hide(world, practice, flag):
+    await world.conn.execute(
+        "UPDATE practices SET client_visible = $1 WHERE id = $2", flag, practice
+    )
+
+
+async def _from(world, practice, **kw):
+    found = await reuse_proposals_for_practice(world.conn, practice, None, **kw)
+    return [(p["from_practice_id"], p["from_service"]) for p in found["proposals"]]
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_source_practice_is_not_marked_on_the_clients_list(world):
+    source, target, slot = await _pair(world)
+    await _hide(world, source, False)
+    assert "on_file" not in (await world.portal())[slot]
+    # the team still reads the proposal
+    assert await _from(world, target) == [(source, SERVICE)]
+    assert await _from(world, target, client_view=False) == [(source, SERVICE)]
+    assert await _from(world, target, client_view=True) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", [True, None])
+async def test_a_visible_or_unset_source_practice_is_marked_as_before(world, flag):
+    source, target, slot = await _pair(world)
+    await _hide(world, source, flag)
+    assert (await world.portal())[slot]["on_file"] == {"from_service": SERVICE}
+    assert await _from(world, target, client_view=True) == [(source, SERVICE)]
+
+
+@pytest.mark.asyncio
+async def test_a_visible_source_of_lower_rank_is_proposed_when_the_best_one_is_hidden(world):
+    best, target, slot = await _pair(world)
+    second_type = await world.conn.fetchval(
+        "INSERT INTO practice_types (code, name) VALUES ('zz_second', 'Zz Second Service')"
+        " RETURNING id"
+    )
+    second = await world.practice()
+    await world.conn.execute(
+        "UPDATE practices SET practice_type_id = $1 WHERE id = $2", second_type, second
+    )
+    await world.slot(second, "zz_passport", "verified")
+    await world.conn.execute(
+        "INSERT INTO practice_case_members (case_id, practice_id, added_by)"
+        " SELECT case_id, $1, $2 FROM practice_case_members WHERE practice_id = $3",
+        second,
+        WHO,
+        target,
+    )
+    await world.conn.execute(
+        "UPDATE practice_required_documents SET updated_at = now() - interval '1 day'"
+        " WHERE practice_id = $1",
+        second,
+    )
+    await _hide(world, best, False)
+    assert await _from(world, target) == [(best, SERVICE)]
+    assert await _from(world, target, client_view=True) == [(second, "Zz Second Service")]
+    assert (await world.portal())[slot]["on_file"] == {"from_service": "Zz Second Service"}
+
+
+@pytest.mark.asyncio
+async def test_an_extension_whose_opener_is_hidden_is_not_marked(world):
+    opener, target, slot = await _extension(world)
+    await _hide(world, opener, False)
+    assert "on_file" not in (await world.portal())[slot]
+    assert await _from(world, target) == [(opener, SERVICE)]
+    assert await _from(world, target, client_view=True) == []
+    await _hide(world, opener, None)
+    assert (await world.portal())[slot]["on_file"] == {"from_service": SERVICE}
+
+
+@pytest.mark.asyncio
+async def test_an_intake_document_filed_on_a_hidden_practice_is_not_proposed_to_the_client(world):
+    target, _slot = await _intake_pair(world)
+    hidden = await world.practice()
+    await _hide(world, hidden, False)
+    await world.conn.execute("UPDATE documents SET practice_id = $1", hidden)
+    assert await _from(world, target) == [(0, None)]
+    assert await _from(world, target, client_view=True) == []
+    await _hide(world, hidden, None)
+    assert await _from(world, target, client_view=True) == [(0, None)]

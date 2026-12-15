@@ -13,10 +13,22 @@ from backend.services.portal.portal_notification_service import PortalNotificati
 MESSAGE_ID = 77
 
 
-def _service(*fetchval_results):
-    """A service whose connection answers the visibility lookup first, then the insert."""
+def _service(flag=None, message_id=None):
+    """A service whose connection answers by the SQL it receives, not by call order: the
+    visibility lookup (``SELECT client_visible``) gets ``flag`` (an exception is raised), the
+    insert gets ``message_id``, and any other statement is a test failure."""
     conn = AsyncMock()
-    conn.fetchval.side_effect = list(fetchval_results)
+
+    async def fetchval(sql, *args):
+        if "SELECT client_visible FROM practices" in sql:
+            if isinstance(flag, Exception):
+                raise flag
+            return flag
+        if "INSERT INTO portal_messages" in sql:
+            return message_id
+        raise AssertionError(f"unexpected statement: {sql}")
+
+    conn.fetchval.side_effect = fetchval
     pool = MagicMock()
     pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -35,7 +47,7 @@ def _inserted(conn) -> bool:
 
 @pytest.mark.asyncio
 async def test_a_hidden_practice_gets_no_document_message():
-    service, conn = _service(False)
+    service, conn = _service(False, MESSAGE_ID)
 
     assert await _notify(service, 10) is None
     assert not _inserted(conn)
@@ -60,7 +72,7 @@ async def test_a_practice_that_does_not_exist_gets_the_document_message():
 
 @pytest.mark.asyncio
 async def test_no_practice_means_no_lookup_and_the_message_as_before():
-    service, conn = _service(MESSAGE_ID)
+    service, conn = _service(None, MESSAGE_ID)
 
     assert await _notify(service, None) == MESSAGE_ID
     assert conn.fetchval.call_count == 1

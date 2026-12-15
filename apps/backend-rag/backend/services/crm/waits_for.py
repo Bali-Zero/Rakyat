@@ -40,7 +40,11 @@ _OTHER = ", ".join(f"'{slot}'" for slot, whose in _WHOSE.items() if whose == "ot
 
 
 async def waits_for_practice(
-    conn: asyncpg.Connection, practice_id: int, owners: list[str] | None
+    conn: asyncpg.Connection,
+    practice_id: int,
+    owners: list[str] | None,
+    *,
+    client_view: bool = False,
 ) -> dict | None:
     """The slots of the practice that wait for another practice of its case, in slot order.
 
@@ -48,7 +52,9 @@ async def waits_for_practice(
     no case. ``owners`` are the caller's assignees (``process_assignees``; None sees everything).
     Each slot names the practice it waits for, its service, its status and its person
     (``from_person`` is the client's or the family member's name, null when blank or when the family
-    member row is of another client; ``from_is_client`` is true for the client in person)."""
+    member row is of another client; ``from_is_client`` is true for the client in person).
+    ``client_view`` is the client portal's read: a practice hidden from the client
+    (``client_visible`` false; NULL and true show) is not a candidate, left out before the ranking."""
     practice = await conn.fetchrow(
         """SELECT p.status, m.case_id FROM practices p
            LEFT JOIN practice_case_members m ON m.practice_id = p.id WHERE p.id = $1""",
@@ -60,14 +66,22 @@ async def waits_for_practice(
         return {"available": False, "slots": []}
     params = [practice_id]
     scope = assignment_clause(owners, params, "q.assigned_to")
-    rows = await conn.fetch(_rows_sql(scope, "p.id = $1"), *params)
+    rows = await conn.fetch(_rows_sql(scope, "p.id = $1", client_view=client_view), *params)
     return {"available": True, "slots": _winners(rows, lambda row: row["slot_id"])}
 
 
-def _rows_sql(scope: str, where: str, *, lead: str = "", order: str = "r.id, rank, q.id") -> str:
+def _rows_sql(
+    scope: str,
+    where: str,
+    *,
+    lead: str = "",
+    order: str = "r.id, rank, q.id",
+    client_view: bool = False,
+) -> str:
     """The candidates of the slots of the practices ``where`` picks (alias ``p``). ``lead`` adds
     columns in front of the slot's; ``order`` must sort a practice's slots together."""
     live = admin_document_not_deleted_clause("d")
+    hidden = "\n          AND q.client_visible IS NOT FALSE" if client_view else ""
     return f"""
         SELECT {lead}r.id AS slot_id, r.document_type, r.document_label,
                q.id AS from_practice_id, qt.name AS from_service, q.status AS from_status,
@@ -104,7 +118,7 @@ def _rows_sql(scope: str, where: str, *, lead: str = "", order: str = "r.id, ran
         LEFT JOIN clients c ON c.id = q.client_id
         LEFT JOIN client_family_members fm ON fm.id = q.family_member_id
                                          AND fm.client_id = q.client_id
-        WHERE {where} AND r.status = 'pending' AND r.uploaded_file_id IS NULL
+        WHERE {where} AND r.status = 'pending' AND r.uploaded_file_id IS NULL{hidden}
           AND NOT (r.document_type IN ({_SAME})
                    AND q.family_member_id IS DISTINCT FROM p.family_member_id)
           AND NOT (r.document_type IN ({_OTHER})
