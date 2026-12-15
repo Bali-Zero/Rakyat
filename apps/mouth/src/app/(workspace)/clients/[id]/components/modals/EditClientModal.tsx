@@ -5,6 +5,12 @@ import { User, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
+import { Button } from "@/components/ui/button";
+import { DuplicatePhoneNotice } from "@/components/crm/DuplicatePhoneNotice";
+import {
+  duplicatePhoneDetail,
+  type ExistingClient,
+} from "@/lib/api/crm/duplicate-phone";
 import { cropToSquareBlob } from "@/lib/utils/imageResize";
 import type { Client } from "@/lib/api/crm/crm.types";
 import {
@@ -76,6 +82,12 @@ export function EditClientModal({
   // Tracks an explicit "remove photo" so the save can clear the avatar. Uploads
   // persist server-side on their own; the save never re-sends the URL.
   const [avatarRemoved, setAvatarRemoved] = useState(false);
+  // Set when PATCH answers 409 duplicate_phone: the save goes through only
+  // when staff confirm with "Save anyway" (resends allow_duplicate_phone).
+  const [duplicatePhone, setDuplicatePhone] = useState<{
+    message: string;
+    existing: ExistingClient;
+  } | null>(null);
   const [formData, setFormData] = useState({
     full_name: client.full_name || "",
     email: client.email || "",
@@ -147,8 +159,7 @@ export function EditClientModal({
     setAvatarRemoved(true);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveClient = async (allowDuplicatePhone = false) => {
     if (!formData.full_name.trim()) {
       toast.error("Full name is required");
       return;
@@ -216,15 +227,33 @@ export function EditClientModal({
         delete updates.status;
       }
 
+      if (allowDuplicatePhone) {
+        updates.allow_duplicate_phone = true;
+      }
+
       await api.crm.updateClient(client.id, updates, user.email);
       onSave();
       onClose();
       toast.success("Client updated");
     } catch (err) {
-      toast.error("Failed to update", { description: (err as Error).message });
+      const duplicate = duplicatePhoneDetail(err);
+      if (duplicate) {
+        setDuplicatePhone({
+          message: duplicate.message || "This phone is already registered.",
+          existing: duplicate.existing,
+        });
+      } else {
+        setDuplicatePhone(null);
+        toast.error("Failed to update", { description: (err as Error).message });
+      }
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveClient(false);
   };
 
   const inputClass =
@@ -306,6 +335,34 @@ export function EditClientModal({
         </div>
       </div>
 
+      {duplicatePhone && (
+        <DuplicatePhoneNotice
+          message={duplicatePhone.message}
+          existing={duplicatePhone.existing}
+        >
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => saveClient(true)}
+            >
+              Save anyway
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={isSaving}
+              onClick={() => setDuplicatePhone(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </DuplicatePhoneNotice>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
           <label className="block text-sm font-medium mb-1.5">
@@ -339,6 +396,7 @@ export function EditClientModal({
               value={extractCountryCode(formData.phone).countryCode}
               onChange={(e) => {
                 const { localNumber } = extractCountryCode(formData.phone);
+                setDuplicatePhone(null);
                 setFormData({
                   ...formData,
                   phone: e.target.value + localNumber,
@@ -359,6 +417,7 @@ export function EditClientModal({
               onChange={(e) => {
                 const { countryCode } = extractCountryCode(formData.phone);
                 const digits = e.target.value.replace(/[^\d]/g, "");
+                setDuplicatePhone(null);
                 setFormData({ ...formData, phone: countryCode + digits });
               }}
               className={`${inputClass} flex-1 min-w-[100px]`}
