@@ -32,19 +32,26 @@ const slugs = [
   "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park",
   "immigration/immigration-checks-documents-carry-indonesia",
   "immigration/immigration-fines-penalties-complete",
+  "immigration/indonesia-cracks-down-on-tourist-visa-workers-bali-in-the-crosshairs",
+  "immigration/indonesia-deports-three-chinese-nationals-for-visa-fraud",
   "immigration/indonesia-immigration-blacklist-guide",
   "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats",
+  "immigration/indonesias-dependent-kitas-overhauled-what-spouses-and-families-must-know-in-2025",
+  "immigration/indonesias-football-league-tops-se-asia-but-foreign-players-face-strict-visa-rules",
+  "immigration/inside-indonesias-toughest-visa-rules-for-foreign-talent-and-event-workers",
   "immigration/kitas-extension-renewal-guide",
   "immigration/kitas-renewal-denied-common-reasons",
   "immigration/kitas-side-business-freelance",
   "immigration/multiple-kitas-indonesia",
   "immigration/overstay-case-studies-resolution",
+  "immigration/thai-restaurant-in-canggu-puts-spotlight-on-fb-foreign-worker-rules",
   "immigration/visa-agent-vs-diy-indonesia",
   "immigration/visa-overstay-penalties-indonesia-guide",
   "immigration/wajib-lapor-reporting-obligations-guide",
   "lifestyle/bali-sets-663m-tourist-target-while-raising-the-bar-for-entry",
   "lifestyle/tougher-citizenship-rules-in-bali-what-tourists-and-expats-need-to-know",
   "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation",
+  "tax-legal/bali-cracks-down-foreign-nationals-caught-in-prostitution-rings-and-investment-fraud",
 ];
 
 const yearsW = "(?:years?|yrs?|tahun|thn|anni|ans|лет|года|год)";
@@ -119,8 +126,20 @@ const noTwin = new Set([
   "immigration/foreign-nationals-busted-in-surabaya-love-scam-syndicate-operation.ru",
   "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park.fr",
   "immigration/germany-national-deported-after-unauthorized-research-in-indonesian-park.ru",
+  "immigration/indonesia-cracks-down-on-tourist-visa-workers-bali-in-the-crosshairs.fr",
+  "immigration/indonesia-cracks-down-on-tourist-visa-workers-bali-in-the-crosshairs.ru",
   "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats.fr",
   "immigration/indonesia-tightens-immigration-enforcement-what-april-2026-means-for-expats.ru",
+  "immigration/indonesias-dependent-kitas-overhauled-what-spouses-and-families-must-know-in-2025.fr",
+  "immigration/indonesias-dependent-kitas-overhauled-what-spouses-and-families-must-know-in-2025.ru",
+  "immigration/indonesias-football-league-tops-se-asia-but-foreign-players-face-strict-visa-rules.fr",
+  "immigration/indonesias-football-league-tops-se-asia-but-foreign-players-face-strict-visa-rules.ru",
+  "immigration/inside-indonesias-toughest-visa-rules-for-foreign-talent-and-event-workers.fr",
+  "immigration/inside-indonesias-toughest-visa-rules-for-foreign-talent-and-event-workers.ru",
+  "immigration/thai-restaurant-in-canggu-puts-spotlight-on-fb-foreign-worker-rules.fr",
+  "immigration/thai-restaurant-in-canggu-puts-spotlight-on-fb-foreign-worker-rules.ru",
+  "tax-legal/bali-cracks-down-foreign-nationals-caught-in-prostitution-rings-and-investment-fraud.fr",
+  "tax-legal/bali-cracks-down-foreign-nationals-caught-in-prostitution-rings-and-investment-fraud.ru",
   "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation.fr",
   "tax-legal/bali-cracks-down-social-media-work-on-tourist-visas-risks-deportation.ru",
 ]);
@@ -229,6 +248,8 @@ const narrowedLife = new RegExp(
     narrow,
   "iu",
 );
+const permanentClosureBlacklist =
+  /(?:blacklist|daftar hitam)[^\n]{0,120}(?:closes? Indonesia[^\n]{0,40}permanently|menutup Indonesia[^\n]{0,40}permanen|chiudono l'Indonesia[^\n]{0,40}permanente)/iu;
 // A life ban exists only under art. 102(3), whose formula is "a foreigner considered
 // capable of disturbing security and public order"; it is not a ban for deportees,
 // repeat offenders or "serious cases", and it is not a Law 63/2024 invention.
@@ -238,7 +259,8 @@ const lifeBanWrong = (line: string) =>
     (lifeStrict.test(line) &&
       !art1023.test(line) &&
       /102|63\/2024/u.test(line)) ||
-    (lifeStrict.test(line) && narrowedLife.test(line)));
+    (lifeStrict.test(line) && narrowedLife.test(line)) ||
+    permanentClosureBlacklist.test(line));
 
 const thirdCountryTail = new RegExp(
   [
@@ -505,6 +527,101 @@ describe("the blacklist guide states the art. 102 rule in every language", () =>
           "iu",
         ),
       );
+    },
+  );
+});
+
+const oldStateFeeAmount =
+  "(?:(?:IDR\\s*)?1\\s*[-–]\\s*3\\s*(?:million|juta|milioni|millions|миллион\\p{L}*)(?:\\s*IDR)?)";
+const oldStateFeeLabel =
+  "(?:government fees?|processing fee|biaya pemerintah|biaya pemrosesan|tasse governative|commissione di elaborazione|frais gouvernementaux|frais de traitement|государственн\\p{L}* сбор\\p{L}*|плата за обработку)";
+const oldStateFee = new RegExp(
+  `${oldStateFeeLabel}[^\\n]{0,60}${oldStateFeeAmount}`,
+  "iu",
+);
+const removalCostContext =
+  "(?:removal|lift(?:ing)?|pencabut\\p{L}*|penghapus\\p{L}*|rimozion\\p{L}*|levée|снят\\p{L}*)";
+const oldRemovalCostAmount =
+  "(?:(?:IDR\\s*)?10\\s*[-–]\\s*50\\s*(?:M\\b|million\\p{L}*|juta|milioni|millions|миллион\\p{L}*)(?:\\s*IDR)?\\+?)";
+const oldRemovalCost = new RegExp(
+  `${removalCostContext}[^\\n]{0,150}${oldRemovalCostAmount}`,
+  "iu",
+);
+const stateFee90 = /(?:IDR\s*90(?:[., ]000){2}|90(?:[., ]000){2}\s*IDR)/u;
+
+const stateFeeSamples = [
+  ["en", "Government fees: IDR 1-3 million"],
+  ["id", "Biaya pemerintah: IDR 1-3 juta"],
+  ["it", "Tasse governative: IDR 1-3 milioni"],
+  ["fr", "Frais gouvernementaux : 1-3 millions IDR"],
+  ["ru", "Государственные сборы: 1-3 миллиона IDR"],
+] as const;
+const removalCostSamples = [
+  ["en", "Removal costs IDR 10-50M+ depending on the case"],
+  ["id", "Pencabutan penangkalan memerlukan biaya IDR 10-50 juta+"],
+  ["it", "La rimozione del divieto costa IDR 10-50 milioni+"],
+  ["fr", "La levée de l'interdiction coûte 10-50 millions IDR+"],
+  ["ru", "Снятие запрета стоит 10-50 миллионов IDR+"],
+] as const;
+const unrelatedOneToThree = [
+  ["en", "Visa application fees lost: IDR 1-3 million"],
+  ["en", "Character references: IDR 1-3 million"],
+  ["en", "Document preparation: IDR 2-5 million"],
+  ["id", "Biaya permohonan visa hilang: IDR 1-3 juta"],
+  ["id", "Referensi karakter: IDR 1-3 juta"],
+  ["id", "Persiapan dokumen: IDR 2-5 juta"],
+  ["it", "Domande di visto perse: IDR 1-3 milioni"],
+  ["it", "Referenze caratteriali: IDR 1-3 milioni"],
+  ["it", "Preparazione dei documenti: IDR 2-5 milioni"],
+  ["fr", "Frais de demande de visa perdus : 1-3 millions IDR"],
+  ["fr", "Lettres de référence : 1-3 millions IDR"],
+  ["fr", "Préparation des documents : 2-5 millions IDR"],
+  ["ru", "Сборы за заявление на визу: 1-3 миллиона IDR"],
+  ["ru", "Рекомендательные письма: 1-3 миллиона IDR"],
+  ["ru", "Подготовка документов: 2-5 миллионов IDR"],
+] as const;
+const lawyerFeeSamples = [
+  ["en", "Professional legal fees range from IDR 10-50 million"],
+  ["id", "Biaya pengacara profesional berkisar IDR 10-50 juta"],
+  ["it", "Gli onorari legali variano da IDR 10-50 milioni"],
+  ["fr", "Les honoraires d'avocat vont de 10-50 millions IDR"],
+  ["ru", "Юридические услуги стоят 10-50 миллионов IDR"],
+] as const;
+
+describe("the state fee for lifting a ban follows PP 45/2024 point VI.E", () => {
+  it.each(stateFeeSamples)("rejects the old %s state fee: %s", (_locale, s) => {
+    expect(oldStateFee.test(s)).toBe(true);
+  });
+  it.each(removalCostSamples)(
+    "rejects the understated %s removal total: %s",
+    (_locale, s) => {
+      expect(oldRemovalCost.test(s)).toBe(true);
+    },
+  );
+  it.each(unrelatedOneToThree)(
+    "spares the unrelated %s cost: %s",
+    (_locale, s) => {
+      expect(oldStateFee.test(s)).toBe(false);
+    },
+  );
+  it.each(lawyerFeeSamples)("spares the %s lawyer fee: %s", (_locale, s) => {
+    expect(oldRemovalCost.test(s)).toBe(false);
+  });
+
+  it.each(locales)(
+    "blacklist guide%s states the conditional state fee",
+    (locale) => {
+      const raw = read(
+        "immigration/indonesia-immigration-blacklist-guide",
+        locale,
+      )!;
+      expect(lines(raw).filter((line) => oldStateFee.test(line))).toEqual([]);
+      expect(lines(raw).filter((line) => oldRemovalCost.test(line))).toEqual(
+        [],
+      );
+      expect(raw).toMatch(stateFee90);
+      expect(raw).toMatch(/PP 45\/2024/u);
+      expect(raw).toMatch(/VI\.E/u);
     },
   );
 });
