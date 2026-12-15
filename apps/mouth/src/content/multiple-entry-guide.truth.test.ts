@@ -132,7 +132,7 @@ const grid: [RegExp, number[]][] = [
   [/^\s+- [^\n:]+: C1 IDR/u, [2_300_000, 2_000_000]],
 ];
 // Pasal 81(4)-(5): the 60-day limit excepts pre-investment AND internships.
-const sixtyDayRule = /Pasal 81\(3\)-\(5\)|Pasal 81\(5\)\);/u;
+const sixtyDayRule = /Pasal 81\(3\)-\(5\)|Pasal 81\(5\)\)\s?;/u;
 const internship = /internships?|pemagangan|tirocini|stages|стажиров/iu;
 
 function walk(dir: string): string[] {
