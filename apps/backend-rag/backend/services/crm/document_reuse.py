@@ -6,7 +6,8 @@ stored (``practice_document_reuse_decisions``).
 
 The source is a ``verified`` slot of the same ``document_type`` on another practice of the same
 case, of the same client and the same person (``family_member_id``; NULL on both is the client in
-person), that the caller may see. Its file, when it has one, must be live and not expired. Only an
+person), that the caller may see. Its file, when it has one, must be live, not archived and not
+expired. Only an
 untouched slot (pending, no file) whose card row says ``reuse = 'client_file'`` gets a proposal.
 
 The file is whatever the verified slot links: the statement trusts that link and does not compare
@@ -26,7 +27,7 @@ candidate. Without a delivered source, the verified slot is proposed as before.
 
 A third source (V5d) is the practice an extension was opened from: the opener of the link
 `practice_stay_dates.extension_practice_id`, of the same client and person, not cancelled, whose slot
-of the same paper is `verified` with a file that is live and not expired. It answers "case", with
+of the same paper is `verified` with a file that is live, not archived and not expired. It answers "case", with
 the opener's practice and service: "case" covers the practice an extension was opened from. It ranks
 after the two case sources and before intake: a person verified the opener's paper, intake's is not
 yet. It needs no case; only a slot whose card row says `reuse = 'client_file'` gets it, so passport
@@ -164,7 +165,8 @@ def _carried_branch(live: str, scope: str) -> str:
                    AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
                    AND LOWER(BTRIM(q.status)) NOT IN ('cancelled', 'canceled')
                    AND s.document_type = r.document_type AND s.status = 'verified'
-                   AND {live} AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
+                   AND {live} AND NOT COALESCE(d.is_archived, FALSE)
+                   AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)
                    AND NOT EXISTS (
                        SELECT 1 FROM practice_document_reuse_decisions decision
                        WHERE decision.practice_id = p.id AND decision.document_type = r.document_type
@@ -253,7 +255,7 @@ def _source_lateral(live: str, scope: str, intake: bool) -> str:
                    AND q.family_member_id IS NOT DISTINCT FROM p.family_member_id
                    AND s.document_type = r.document_type AND s.status = 'verified'
                    AND (s.uploaded_file_id IS NULL OR
-                        (d.id IS NOT NULL AND {live}
+                        (d.id IS NOT NULL AND {live} AND NOT COALESCE(d.is_archived, FALSE)
                          AND (d.expiry_date IS NULL OR d.expiry_date >= CURRENT_DATE)))
                    AND NOT EXISTS (
                        SELECT 1 FROM practice_document_reuse_decisions decision
