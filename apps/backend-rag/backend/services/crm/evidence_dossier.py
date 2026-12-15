@@ -6,6 +6,8 @@ from typing import Any
 
 import asyncpg
 
+from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.crm_utils import is_active_tax_department_member, is_crm_admin
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.tax_company_pilot import (
     DriveConfidence,
@@ -29,27 +31,47 @@ _TEAM_RULE = "Team workspace: open Drive evidence and shortcuts from kita."
 async def build_evidence_dossiers(
     pool: asyncpg.Pool,
     *,
+    current_user: dict[str, Any],
     companies: Sequence[str] | None = None,
     limit: int = 10,
 ) -> list[TaxCompanyPilotMap]:
-    """Build team-only CRM evidence dossiers from DB/KG rows.
+    """Build CRM evidence dossiers from DB/KG rows, scoped to ``current_user``.
 
-    Returns the dynamic maps only: an empty list when no company row matches.
+    CRM admins (``is_crm_admin``) and active tax-department members
+    (``is_active_tax_department_member``) read every dossier. Any other team
+    member reads only dossiers of companies with at least one non-deleted linked
+    client whose ``assigned_to`` matches the caller's CRM peer set
+    (``caller_pool_peers``). A visible dossier is kept whole: its other linked
+    persons are never trimmed to the caller's own clients. ``limit`` applies
+    after the scope filter. Returns an empty list when no company row matches.
     """
     requested = _normalize_terms(companies)
     safe_limit = max(1, min(limit, 25))
 
-    dynamic_maps = await _build_dynamic_maps(pool, requested, safe_limit)
+    dynamic_maps = await _build_dynamic_maps(pool, requested, safe_limit, current_user)
     return dynamic_maps
+
+
+async def _resolve_dossier_scope(
+    current_user: dict[str, Any],
+    conn: asyncpg.Connection,
+) -> tuple[bool, list[str]]:
+    if is_crm_admin(current_user):
+        return True, []
+    if await is_active_tax_department_member(current_user, conn):
+        return True, []
+    return False, sorted(caller_pool_peers(current_user) - {""})
 
 
 async def _build_dynamic_maps(
     pool: asyncpg.Pool,
     requested: list[str],
     limit: int,
+    current_user: dict[str, Any],
 ) -> list[TaxCompanyPilotMap]:
     async with pool.acquire() as conn:
-        company_rows = await conn.fetch(_COMPANY_SQL, requested, limit)
+        full_access, assignees = await _resolve_dossier_scope(current_user, conn)
+        company_rows = await conn.fetch(_COMPANY_SQL, requested, limit, full_access, assignees)
         if not company_rows:
             return []
 
@@ -564,6 +586,17 @@ WHERE cl.deleted_at IS NULL
         FROM unnest($1::text[]) AS term
         WHERE LOWER(co.company_name) LIKE '%' || LOWER(term) || '%'
            OR LOWER(cl.full_name) LIKE '%' || LOWER(term) || '%'
+    )
+  )
+  AND (
+    $3::boolean
+    OR EXISTS (
+        SELECT 1
+        FROM client_company_links scoped_ccl
+        JOIN clients scoped_cl ON scoped_cl.id = scoped_ccl.client_id
+        WHERE scoped_ccl.company_id = co.id
+          AND scoped_cl.deleted_at IS NULL
+          AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY($4::text[])
     )
   )
 ORDER BY ccl.is_primary DESC, co.company_name, cl.full_name

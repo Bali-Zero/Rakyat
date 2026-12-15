@@ -40,7 +40,7 @@ from backend.app.deps.process_access import (
 )
 from backend.app.services.crm.audit_logger import audit_change, audit_logger
 from backend.app.services.crm.metrics import metrics_collector, track_client_creation
-from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.client_pools import caller_pool_peers, can_manage_client_tax_documents
 from backend.app.utils.crm_utils import (
     AvatarUrl,
     is_crm_admin,
@@ -2500,7 +2500,7 @@ async def get_client_audit_trail(
     Access Control:
     - Admin users: Can view audit trail for any client
     - Team members: Can only view audit trail of clients assigned to them
-      (or created by them, or by a pool peer)
+      (or created by them, or by a pool peer, or where they are the tax consultant)
     - Machine keys, service roles and non-human sessions: 403
     Snapshots and changes are limited to the fields the client API exposes.
     """
@@ -2512,12 +2512,25 @@ async def get_client_audit_trail(
                     client_id, current_user, conn, allow_assigned=True, write=True
                 )
             except HTTPException as denial:
-                if denial.status_code == 403:
+                if denial.status_code != 403:
+                    raise
+                # The client's tax consultant reads the history too, matched
+                # exactly like the Tax Documents rule (Q4, 2026-12-15).
+                access_row = await conn.fetchrow(
+                    "SELECT assigned_to, created_by, tax_consultant "
+                    "FROM clients WHERE id = $1 AND deleted_at IS NULL",
+                    client_id,
+                )
+                if not access_row or not can_manage_client_tax_documents(
+                    current_user,
+                    access_row["assigned_to"],
+                    access_row["created_by"],
+                    access_row["tax_consultant"],
+                ):
                     raise HTTPException(
                         status_code=403,
                         detail="You do not have access to this client's change history.",
                     ) from denial
-                raise
 
             client = await conn.fetchrow(
                 "SELECT id, full_name, assigned_to FROM clients WHERE id = $1 AND deleted_at IS NULL",

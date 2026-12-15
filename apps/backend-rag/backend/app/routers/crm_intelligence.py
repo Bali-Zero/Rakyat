@@ -39,8 +39,19 @@ async def get_evidence_dossiers(
     pool: asyncpg.Pool = Depends(get_database_pool),
     _current_user: dict = Depends(require_team_member),
 ) -> list[TaxCompanyPilotMap]:
-    """Return person-first evidence dossiers for the team workspace."""
-    return await build_evidence_dossiers(pool, companies=company, limit=limit)
+    """Return person-first evidence dossiers visible to the caller.
+
+    Readable by CRM admins, active tax-department members, and team members
+    assigned to at least one client linked to the company. A visible company's
+    dossier is returned whole (all linked persons kept, never trimmed to the
+    caller's own clients); `limit` applies after that scope filter.
+    """
+    return await build_evidence_dossiers(
+        pool,
+        current_user=_current_user,
+        companies=company,
+        limit=limit,
+    )
 
 
 @router.post("/workspace-ai-snapshots", response_model=WorkspaceAiSnapshotResponse)
@@ -116,4 +127,3 @@ async def approve_workspace_ai_snapshot_draft(
             status_code=404,
             detail="Workspace AI snapshot not found or not in draft status.",
         ) from exc
-
