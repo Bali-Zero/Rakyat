@@ -195,7 +195,7 @@ export default async function KBLIHomePage({
                   >
                     <Image
                       src="/images/kbli-navigator-hero.jpg"
-                      alt="Aerial photograph at first light of inland Bali, looking down at the line where one permitted land use ends and another begins: flooded rice terraces on the left, a row of workshops and warehouses on the right, a single road running between them."
+                      alt="Aerial view of Bali rice terraces and commercial workshops illustrating KBLI land zoning"
                       width={812}
                       height={572}
                       className="w-full h-full object-cover"

@@ -12,6 +12,7 @@ import logging
 import re
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.owner import OWNER_EMAILS
+from backend.app.services.hr import impact
 from backend.app.services.hr.delivery_bonus import (
     delivery_desk,
     payroll_member,
@@ -45,6 +47,7 @@ from backend.app.services.hr.hr_overview_compose import (
 )
 from backend.app.services.hr.hr_overview_models import MyHrOverview
 from backend.app.services.hr.hr_service import (
+    BonusClientRequestReuseError,
     BonusPeriodLockedError,
     BonusRunRefusedError,
     HRCardError,
@@ -105,6 +108,9 @@ class ManualBonusCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
     practice_type_code: str | None = Field(default=None, max_length=50)
     awarded_on: date | None = None
+    # Idempotency key of one submit attempt (migration 480): a retry of the same
+    # payload reuses it and cannot duplicate the bonus. Old clients omit it.
+    client_request_id: UUID | None = None
 
     @model_validator(mode="after")
     def reason_has_text(self) -> ManualBonusCreate:
@@ -248,6 +254,7 @@ async def get_my_capabilities(
         "hr_card_write": can_write_hr_card(current_user),
         "hr_payroll_write": can_run_payroll(current_user),
         "member_desk_view": can_view_member_desk(current_user),
+        **({"impact_view": True} if await impact.viewer(current_user, db_pool) else {}),
     }
 
 
@@ -722,7 +729,10 @@ async def create_manual_bonus(
             practice_type_code=data.practice_type_code,
             awarded_on=data.awarded_on or business_today(),
             created_by=(current_user.get("email") or "").lower(),
+            client_request_id=data.client_request_id,
         )
+    except BonusClientRequestReuseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except BonusPeriodLockedError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except OffPayrollError:

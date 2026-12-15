@@ -65,7 +65,8 @@ export interface EligibilitySubmission {
 export type RouteKind = "oracle" | "whatsapp";
 
 export interface DeclineEducation {
-  code: DeclineCode;
+  /** `null` when the API sent a reason code this build does not know. */
+  code: DeclineCode | null;
   /** Mirrors what the customer themselves declared. */
   mirror: string;
   /** Names what the VOA does not permit — never "the VOA is not for you". */
@@ -156,6 +157,19 @@ export function buildDeclineEducation(
         : "decline.case.issuance",
     ),
   };
+
+  // The API value is only typed as DeclineCode, never checked: a code this
+  // build has no copy for (deploy skew) gets the neutral generic sentences
+  // instead of a crash, and no specific reason is claimed.
+  if (!Object.prototype.hasOwnProperty.call(ROUTE, code)) {
+    return {
+      code: null,
+      mirror: t("decline.generic.mirror", params),
+      forbids: t("decline.generic.forbids", params),
+      alternative: t("decline.generic.alternative", params),
+      routeKind: "whatsapp",
+    };
+  }
 
   return {
     code,

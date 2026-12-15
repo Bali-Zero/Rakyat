@@ -11,6 +11,7 @@ import { Evoa } from "@/components/r19/home/Evoa";
 import { SecondHome } from "@/components/r19/home/SecondHome";
 import { Portal } from "@/components/r19/home/Portal";
 import { HomeJournal, JournalPending } from "@/components/r19/home/HomeJournal";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 import { Team } from "@/components/r19/home/Team";
 import { Contact } from "@/components/r19/home/Contact";
 import { Footer } from "@/components/r19/home/Footer";
@@ -72,6 +73,7 @@ export default function HomePage() {
           <SiteHeader />
           <main id="main-content" tabIndex={-1}>
             <Hero />
+            <DailyEditorialBox surface="home" />
             <Services />
             <Reviews />
             <Evoa />

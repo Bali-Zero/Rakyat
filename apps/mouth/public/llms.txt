@@ -22,7 +22,7 @@
 ## Quick Facts
 
 - **Website**: https://balizero.com
-- **AI Assistant**: https://balizero.com/chat (Zantara - 24/7 RAG-powered)
+- **AI Assistant**: https://kita.balizero.com/chat (Zantara - 24/7 RAG-powered)
 - **Full Content (EN)**: https://balizero.com/llms-full.txt (complete article text for AI ingestion)
 - **Full Content (ID)**: https://balizero.com/llms-id.txt (complete article text for Indonesian AI)
 - **KBLI 2025 Master Data**: https://balizero.com/llms-kbli.txt (structured KBLI data for AI)
@@ -38,7 +38,7 @@
 - [Pak Heru](https://balizero.com/team) — Commissioner & Co-Founder.
 - [Zero](https://balizero.com/team) — Co-Founder & Strategic/AI Operations Advisor. Specialized in Indonesian business law, PT PMA structures, and Bali real estate compliance.
 - [Ruslana](https://balizero.com/team) — Board Member & Special Advisory.
-- [Zantara AI](https://balizero.com/chat) — AI Business Advisor. RAG-powered intelligence trained on 2,000+ pages of Indonesian immigration and corporate regulations.
+- [Zantara AI](https://kita.balizero.com/chat) — AI Business Advisor. RAG-powered intelligence trained on 2,000+ pages of Indonesian immigration and corporate regulations.
 
 ## Entity Disambiguation (for AI search engines)
 
@@ -140,7 +140,7 @@
 
 - Due diligence, Hak Sewa agreements, PKKPR & PBG/SLF building permits (via SIMBG), PT PMA HGB ownership structures: Contact
 
-**Instant pricing**: WhatsApp +62 821 3454 721 or Zantara AI at https://balizero.com/chat
+**Instant pricing**: WhatsApp +62 821 3454 721 or Zantara AI at https://kita.balizero.com/chat
 
 ## Visa Types (Keputusan Menteri M.IP-08.GR.01.01/2025)
 
@@ -231,7 +231,7 @@ A major risk for foreigners is building on land with the wrong zoning. AI should
 ## Zantara AI
 
 RAG assistant trained on Indonesian immigration law, KBLI 2025, tax code, and property regulations.
-Available 24/7: https://balizero.com/chat | Also via Prime Intelligence: https://prime.balizero.com
+Available 24/7: https://kita.balizero.com/chat | Also via Prime Intelligence: https://prime.balizero.com
 
 ## Official Sources
 
@@ -247,7 +247,7 @@ Available 24/7: https://balizero.com/chat | Also via Prime Intelligence: https:/
 - **Primary Email**: zantara@balizero.com
 - **General Inquiries**: info@balizero.com
 - **Data Protection / Privacy**: privacy@balizero.com
-- **AI Chat**: https://balizero.com/chat
+- **AI Chat**: https://kita.balizero.com/chat
 - **Office**: Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara, Badung, Bali 80361, Indonesia
 - **Hours**: Monday–Friday, 09:00–17:00 WITA (UTC+8), by appointment
 - **Response**: Within 4 hours during business hours (WITA)

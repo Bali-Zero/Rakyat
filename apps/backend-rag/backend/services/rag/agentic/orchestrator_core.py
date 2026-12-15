@@ -19,6 +19,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from langsmith import traceable
@@ -1988,6 +1989,9 @@ class OrchestratorCore:
 
             # Build grading context from AgentState
             docs = []
+            document_limit = 2000
+            price_docs = []
+            has_prices = contains_pricing(answer)
             reasoning_steps = []
             sources_list: list[dict[str, Any]] = []
             for step in state.steps:
@@ -2002,13 +2006,15 @@ class OrchestratorCore:
                     # Extract source docs from tool results
                     tool_name = step.action.tool_name if step.action else ""
                     if tool_name == "vector_search" and step.observation:
-                        docs.append(
-                            RetrievedDoc(
-                                content=step.observation[:2000],
-                                score=0.7,
-                                source=tool_name,
-                            ),
+                        doc = RetrievedDoc(
+                            content=step.observation[:document_limit],
+                            score=0.7,
+                            source=tool_name,
                         )
+                        docs.append(doc)
+                        if has_prices:
+                            # Only the local price check sees the original text.
+                            price_docs.append(replace(doc, content=step.observation))
                         sources_list.append(
                             {"source": tool_name, "content": step.observation[:500]}
                         )
@@ -2056,8 +2062,10 @@ class OrchestratorCore:
                         logger.debug('[Grading] LLM hallucination verify failed: %s', type(e).__name__)
 
             # --- Gate 3: Pricing check (strict, only if pricing in answer) ---
-            if contains_pricing(answer):
-                pricing_grade = PricingGrader().grade(ctx)
+            if has_prices:
+                pricing_grade = PricingGrader(document_limit=document_limit).grade(
+                    replace(ctx, retrieved_documents=price_docs)
+                )
                 results["pricing"] = {
                     "decision": pricing_grade.decision.value,
                     "score": pricing_grade.score,

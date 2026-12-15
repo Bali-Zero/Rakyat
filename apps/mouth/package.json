@@ -30,6 +30,7 @@
     "contract:visa-oracle": "npm run generate:openapi && npm run generate:api && npm run validate:visa-oracle-openapi",
     "lighthouse": "node scripts/lighthouse-ci.mjs",
     "audit:links": "npx tsx scripts/audit-internal-links.ts",
+    "verify:ai-seo-ssot": "node scripts/verify-ai-seo-ssot.mjs --mode static",
     "visa-oracle:walk-corpus": "npx tsx scripts/visa-oracle/generate-walk-corpus.cli.ts",
     "visa-oracle:enumerate": "npx tsx scripts/visa-oracle/enumerate-interview-space.cli.ts"
   },

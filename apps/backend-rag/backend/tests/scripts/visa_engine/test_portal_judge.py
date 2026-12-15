@@ -344,6 +344,44 @@ class TestGuilt:
         assert all("CLAUDE_CODE_OAUTH_TOKEN" not in c["env"] for c in calls)
         assert all(c["input"] == "the prompt" and "the prompt" not in c["argv"] for c in calls)
 
+    def test_a_timed_out_seat_yields_to_the_next(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """GUILT (be-visa-h9): a timeout on the first seat used to end the
+        judge with an empty answer; the second seat now gets its turn."""
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_KEY_1", "sk-one")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_WORKSPACE_1", "wrkspc_test1")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_KEY_2", "sk-two")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_WORKSPACE_2", "wrkspc_test2")
+        keys: list[str] = []
+
+        def fake_run(argv, **kwargs):  # noqa: ANN001
+            keys.append(kwargs["env"]["ANTHROPIC_API_KEY"])
+            if len(keys) == 1:
+                raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+            return subprocess.CompletedProcess(argv, 0, '{"verdict":"none"}', "")
+
+        monkeypatch.setattr(pj.subprocess, "run", fake_run)
+        assert pj.claude_judge("sonnet")("the prompt") == '{"verdict":"none"}'
+        assert keys == ["sk-one", "sk-two"]
+
+    def test_a_missing_cli_stops_without_trying_every_seat(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """INNOCENCE: no CLI binary means no seat can run; one attempt, then the
+        empty answer the caller records as unsure."""
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_KEY_1", "sk-one")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_WORKSPACE_1", "wrkspc_test1")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_KEY_2", "sk-two")
+        monkeypatch.setenv("ANTHROPIC_CONSOLE_WORKSPACE_2", "wrkspc_test2")
+        attempts: list[str] = []
+
+        def fake_run(argv, **kwargs):  # noqa: ANN001
+            attempts.append(kwargs["env"]["ANTHROPIC_API_KEY"])
+            raise FileNotFoundError(argv[0])
+
+        monkeypatch.setattr(pj.subprocess, "run", fake_run)
+        assert pj.claude_judge("sonnet")("the prompt") == ""
+        assert attempts == ["sk-one"]
+
 
 class TestBindingAndBoundary:
     def test_the_line_names_the_receipt_it_read(self, tmp_path: Path) -> None:

@@ -703,3 +703,23 @@ export interface PortalMatterDetail extends PortalMatter {
   description: string;
   approved_intelligence: PortalApprovedIntelligence;
 }
+
+export interface PortalVideoGuide {
+  video_id: string;
+  title: string;
+  summary: string;
+  category: string;
+  duration_sec: number;
+  milestone_tags: string[];
+}
+
+export interface PortalVideoGuidesResponse {
+  items: PortalVideoGuide[];
+  total: number;
+}
+
+export interface PortalVideoPlayPayload extends PortalVideoGuide {
+  video_url: string;
+  poster_url: string;
+  expires_in: number;
+}

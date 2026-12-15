@@ -2485,3 +2485,6 @@
 :where([data-r19-home]) :is(p, li, blockquote) {
   text-wrap: pretty;
 }
+:where([data-r19-home]) .brand-wordmark-glyph::before {
+  content: attr(data-glyph);
+}

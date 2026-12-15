@@ -283,6 +283,9 @@ export function OracleShell({
         data-scene="entry"
         data-scene-layout="stage"
       >
+        <h1 className="oracle-headline oracle-atlas-entry__title">
+          Visa <em>Oracle</em>
+        </h1>
         <p className="oracle-subhead" role="status" aria-live="polite">
           {SESSION_COPY[initialLanguage].loading}
         </p>

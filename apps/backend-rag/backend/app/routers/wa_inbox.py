@@ -27,6 +27,7 @@ from __future__ import annotations
 import hmac
 import logging
 from datetime import datetime
+from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -34,6 +35,11 @@ from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
 from backend.app.deps.database import get_database_pool
+from backend.services.integrations.wa_video_catalog import (
+    get_wa_video_clip,
+    search_wa_video_clips,
+    validate_wa_clip_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +91,7 @@ class LedgerMessage(BaseModel):
     sender_role: str
     body: str | None = None
     media_type: str | None = None
+    media_url: str | None = None
     status: str
     error: str | None = None
     created_at: datetime
@@ -101,6 +108,12 @@ class ThreadMessages(BaseModel):
 
 class SendRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=4096)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+
+class SendVideoRequest(BaseModel):
+    video_id: str = Field(..., min_length=2, max_length=64)
+    caption: str | None = Field(default=None, max_length=1024)
     idempotency_key: str = Field(..., min_length=1, max_length=128)
 
 
@@ -226,7 +239,7 @@ async def get_thread_messages(
             rows = await conn.fetch(
                 """
                 SELECT id, meta_message_id, direction, sender_role, body,
-                       media_type, status, error, created_at, sent_at
+                       media_type, media_url, status, error, created_at, sent_at
                 FROM meta_inbox_messages
                 WHERE thread_id = $1
                 ORDER BY id DESC
@@ -239,7 +252,7 @@ async def get_thread_messages(
             rows = await conn.fetch(
                 """
                 SELECT id, meta_message_id, direction, sender_role, body,
-                       media_type, status, error, created_at, sent_at
+                       media_type, media_url, status, error, created_at, sent_at
                 FROM meta_inbox_messages
                 WHERE thread_id = $1 AND id < $3
                 ORDER BY id DESC
@@ -251,7 +264,18 @@ async def get_thread_messages(
             )
 
     # Return chronological ASC for the UI.
-    items = [LedgerMessage(**dict(r)) for r in reversed(rows)]
+    items: list[LedgerMessage] = []
+    for r in reversed(rows):
+        row_dict = dict(r)
+        raw_media_url = row_dict.get("media_url")
+        if row_dict.get("media_type") == "video" and raw_media_url:
+            try:
+                row_dict["media_url"] = validate_wa_clip_url(str(raw_media_url))
+            except ValueError:
+                row_dict["media_url"] = None
+        else:
+            row_dict["media_url"] = None
+        items.append(LedgerMessage(**row_dict))
     return ThreadMessages(
         thread_id=thread["thread_id"],
         human_handling=thread["human_handling"],
@@ -325,6 +349,91 @@ async def send_message(
             message_id = ledger["id"]
 
             # Human send → operator owns the thread; bot OFF.
+            await conn.execute(
+                "UPDATE meta_inbox_threads SET human_handling = true WHERE thread_id = $1",
+                thread_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO wa_outbox (thread_id, message_id, needs_generation, status)
+                VALUES ($1, $2, false, 'pending')
+                ON CONFLICT (message_id) DO NOTHING
+                """,
+                thread_id,
+                message_id,
+            )
+
+    return SendResponse(message_id=message_id, status="queued")
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# POST /threads/{id}/send-video — human video clip reply (24h-gated, idempotent)
+# ──────────────────────────────────────────────────────────────────────────
+@router.post(
+    "/threads/{thread_id}/send-video",
+    response_model=SendResponse,
+    dependencies=[Depends(require_wa_inbox_key)],
+)
+async def send_video_message(
+    thread_id: int,
+    body: SendVideoRequest,
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> SendResponse:
+    clip = get_wa_video_clip(body.video_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="video_not_found")
+
+    final_caption = (body.caption if body.caption is not None else clip["caption"]).strip() or clip["title"]
+
+    async with pool.acquire() as conn:
+        thread = await conn.fetchrow(
+            """
+            SELECT thread_id,
+                   (last_customer_at IS NOT NULL
+                    AND NOW() - last_customer_at < ($2 * INTERVAL '1 hour')) AS window_open
+            FROM meta_inbox_threads
+            WHERE thread_id = $1
+            """,
+            thread_id,
+            CUSTOMER_WINDOW_HOURS,
+        )
+        if thread is None:
+            raise HTTPException(status_code=404, detail="thread not found")
+        if not thread["window_open"]:
+            raise HTTPException(status_code=409, detail="window_closed")
+
+        async with conn.transaction():
+            ledger = await conn.fetchrow(
+                """
+                INSERT INTO meta_inbox_messages (
+                    thread_id, direction, sender_role, body, media_type, media_url,
+                    status, idempotency_key
+                )
+                VALUES ($1, 'outbound', 'human', $2, 'video', $3, 'queued', $4)
+                ON CONFLICT (thread_id, idempotency_key)
+                    WHERE idempotency_key IS NOT NULL DO NOTHING
+                RETURNING id
+                """,
+                thread_id,
+                final_caption,
+                clip["video_url"],
+                body.idempotency_key,
+            )
+
+            if ledger is None:
+                existing = await conn.fetchrow(
+                    """
+                    SELECT id, status FROM meta_inbox_messages
+                    WHERE thread_id = $1 AND idempotency_key = $2
+                    """,
+                    thread_id,
+                    body.idempotency_key,
+                )
+                if existing is None:
+                    raise HTTPException(status_code=409, detail="idempotency_conflict")
+                return SendResponse(message_id=existing["id"], status=existing["status"])
+
+            message_id = ledger["id"]
             await conn.execute(
                 "UPDATE meta_inbox_threads SET human_handling = true WHERE thread_id = $1",
                 thread_id,
@@ -430,6 +539,20 @@ async def release(
             raise HTTPException(status_code=404, detail="thread not found")
 
     return HandlingResponse(thread_id=updated["thread_id"], human_handling=updated["human_handling"])
+
+
+@router.get(
+    "/video-clips",
+    dependencies=[Depends(require_wa_inbox_key)],
+)
+async def list_wa_inbox_video_clips(
+    q: str = Query(default="", max_length=120),
+    language: str | None = Query(default=None, pattern="^(en|id)$"),
+    series: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    """Search public WhatsApp quick-reply explainer clips for meta inbox operators."""
+    return search_wa_video_clips(q=q, language=language, series=series, limit=limit)
 
 
 __all__ = ["require_wa_inbox_key", "router"]

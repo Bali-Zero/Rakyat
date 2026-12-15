@@ -8,13 +8,42 @@ Provides:
 - Dashboard aggregation queries (follow rate, avg confidence, top workflows)
 """
 
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+import asyncpg
 
 from backend.app.utils.logging_utils import get_logger, log_error, log_success
 from backend.db.base_repository import BaseRepository
 
 logger = get_logger(__name__)
+
+_INSERT = """
+    INSERT INTO workflow_analytics (
+        workflow_id, query, user_email, workflow_type, workflow_name,
+        steps_count, steps_json, source, confidence, execution_time_ms{column}
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10{binding})
+    RETURNING id
+"""
+_TAGGED = _INSERT.format(column=", served_in_production", binding=", $11")
+_LEGACY = _INSERT.format(column="", binding="")
+
+
+def _serving_origin() -> bool | None:
+    """Identify the serving process only. Never infer origin from event content."""
+    env = os.getenv("ENVIRONMENT")
+    app = os.getenv("FLY_APP_NAME")
+    if app == "nuzantara-rag":
+        if (
+            env == "production"
+            and os.getenv("FLY_PROCESS_GROUP") in {"api", "rag"}
+            and os.getenv("FLY_MACHINE_ID", "").strip()
+        ):
+            return True
+    elif env in {"test", "testing", "development", "staging"}:
+        return False
+    return None
 
 
 class WorkflowAnalyticsRepository(BaseRepository):
@@ -52,27 +81,27 @@ class WorkflowAnalyticsRepository(BaseRepository):
             # in jsonb, NOT collapse to SQL NULL.
             steps_value = steps_json if steps_json is not None else None
 
+            values = (
+                workflow_id,
+                query,
+                user_email,
+                workflow_type,
+                workflow_name,
+                steps_count,
+                steps_value,
+                source,
+                confidence,
+                execution_time_ms,
+            )
             async with self.db_pool.acquire() as conn:
-                row = await conn.fetchrow(
-                    """
-                    INSERT INTO workflow_analytics (
-                        workflow_id, query, user_email,
-                        workflow_type, workflow_name, steps_count,
-                        steps_json, source, confidence, execution_time_ms
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
-                    RETURNING id
-                    """,
-                    workflow_id,
-                    query,
-                    user_email,
-                    workflow_type,
-                    workflow_name,
-                    steps_count,
-                    steps_value,
-                    source,
-                    confidence,
-                    execution_time_ms,
-                )
+                try:
+                    row = await conn.fetchrow(_TAGGED, *values, _serving_origin())
+                except asyncpg.UndefinedColumnError as exc:
+                    # During rollout a fresh instance can precede the additive migration.
+                    # This insert failed before execution. Preserve the unmarked event.
+                    if "served_in_production" not in str(exc):
+                        raise
+                    row = await conn.fetchrow(_LEGACY, *values)
 
                 row_id = row["id"] if row else None
                 logger.debug(

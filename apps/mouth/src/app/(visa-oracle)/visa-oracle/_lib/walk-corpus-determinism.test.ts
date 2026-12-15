@@ -170,7 +170,8 @@ import { DEFAULT_OUT_DIR } from "../../../../../scripts/visa-oracle/generate-wal
  * beyond-maximum witness to 361 after the approved 180-day extension.
  */
 // The mixed survey and meetings answer adds one explicit single-entry walk.
-const EXPECTED_WALK_COUNT = 184;
+// An adult visiting family without a sponsor takes a separate, shorter walk.
+const EXPECTED_WALK_COUNT = 185;
 
 function jsonFilesIn(dir: string): string[] {
   return readdirSync(dir)

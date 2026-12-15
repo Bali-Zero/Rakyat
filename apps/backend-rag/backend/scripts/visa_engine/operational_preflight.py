@@ -653,22 +653,29 @@ async def collect_preflight_checks(
     # accompanied by it, on a copy with comments AND string literals blanked —
     # both evasions were reproduced against the earlier one-line version before
     # `_active_lookups_are_scoped` replaced it.
+    # Only the public schema's binders are the live ones, and every row is
+    # kept: a second body under the same name (an overload) must be scoped
+    # too, never hidden behind whichever row the catalog returned last.
     scoped_binder_rows = await connection.fetch(
         """
-        SELECT proname, prosrc
-          FROM pg_catalog.pg_proc
-         WHERE proname = ANY($1::pg_catalog.text[])
+        SELECT proc.proname, proc.prosrc
+          FROM pg_catalog.pg_proc AS proc
+          JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = proc.pronamespace
+         WHERE namespace.nspname = 'public'
+           AND proc.proname = ANY($1::pg_catalog.text[])
         """,
         list(SCOPE_BOUND_RETENTION_BINDERS),
     )
-    found_binders = {row["proname"]: row["prosrc"] for row in scoped_binder_rows}
+    found_binders: dict[str, list[str]] = {}
+    for row in scoped_binder_rows:
+        found_binders.setdefault(row["proname"], []).append(row["prosrc"])
     unscoped_binders: list[str] = []
     for binder in SCOPE_BOUND_RETENTION_BINDERS:
-        body = found_binders.get(binder)
-        if body is None:
+        bodies = found_binders.get(binder)
+        if not bodies:
             unscoped_binders.append(f"{binder}(absent)")
             continue
-        if not _active_lookups_are_scoped(body):
+        if not all(_active_lookups_are_scoped(body) for body in bodies):
             unscoped_binders.append(binder)
     checks.append(
         PreflightCheck(

@@ -175,7 +175,7 @@ export const REPRESENTATIVE_VALUES: Readonly<
   // default ("2026-12-31", in neither arm of this table).
   permit_expiry: ["2099-12-31", "2020-01-01"],
   // Gates the business-explorer investor sub-branch — `flow.ts`'s
-  // `businessExplorerQuestionIds`: `Number(stay_days) > D12_MAX_STAY_DAYS` (360).
+  // These values straddle both the family visit (180) and D12 (360) bounds.
   stay_days: ["121", "361"],
   // Gates the family-reunification permit-code sub-branch — `flow.ts`'s
   // `familyQuestionIds`: `!sponsorCodes.includes("ID")` (Permenkumham
@@ -265,6 +265,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "secondhome_property_title",
   "sponsor_category",
   "stay_days",
+  "trip_scope",
   "wants_onshore_conversion",
 ];
 
@@ -410,6 +411,12 @@ export function countExactWalks(
         const value = facts[key];
         if (!value) return "";
         if (computeNext === computeNextNode) {
+          // Only the family branch distinguishes single from mixed purposes.
+          // Other categories still explore each answer, then share the suffix.
+          if (key === "trip_scope")
+            return facts.category === "family"
+              ? String(value === "single")
+              : "";
           // Work replays this itinerary question only when it was answered.
           if (key === "entry_pattern")
             return facts.category === "work" ? "1" : "";

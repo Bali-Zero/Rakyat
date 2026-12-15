@@ -35,6 +35,12 @@ describe("HR layout navigation", () => {
     getProfileMock.mockResolvedValue({ email: "member@balizero.com" });
   });
 
+  it("shows the private link only with an explicit server grant", async () => {
+    getCapabilitiesMock.mockResolvedValue({ impact_view: true });
+    render(<HRLayout>x</HRLayout>);
+    await waitFor(() => expect(hrefs()).toEqual(["/hr/me", "/hr/impact"]));
+  });
+
   it("shows a member only their own HR pages", async () => {
     getCapabilitiesMock.mockResolvedValue({
       hr_admin: false,

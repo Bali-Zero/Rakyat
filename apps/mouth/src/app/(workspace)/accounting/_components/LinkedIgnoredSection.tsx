@@ -22,6 +22,7 @@ import {
   UNDO_FAILED,
 } from "./accountingMessages";
 import { setAsideReason } from "./useSetAsideLabel";
+import { TRANSFER_LIST_LIMIT } from "./listLimits";
 import { ccDayDate, ccFull } from "./ccFormat";
 import { Money } from "@balizero/core";
 import {
@@ -167,6 +168,8 @@ export function LinkedIgnoredSection({
   const [open, setOpen] = useState(false);
   const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
+  // Which of the two answers came back full: older rows of that kind were not sent.
+  const [cut, setCut] = useState({ linked: false, ignored: false });
   // Status of the LATEST STARTED refresh; with no rows it picks loading / empty / failure.
   const [loadStatus, setLoadStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
@@ -189,14 +192,20 @@ export function LinkedIgnoredSection({
         accountingApi.getBankTransactions({
           reconciledStatus: "manual",
           period,
+          limit: TRANSFER_LIST_LIMIT,
         }),
         accountingApi.getBankTransactions({
           reconciledStatus: "ignored",
           period,
+          limit: TRANSFER_LIST_LIMIT,
         }),
       ]);
       if (loadReq.current !== token) return;
       setRows([...linked, ...ignored].sort(newestFirst));
+      setCut({
+        linked: linked.length >= TRANSFER_LIST_LIMIT,
+        ignored: ignored.length >= TRANSFER_LIST_LIMIT,
+      });
       setLoadStatus("ok");
     } catch (err) {
       if (loadReq.current !== token) return;
@@ -216,6 +225,7 @@ export function LinkedIgnoredSection({
     (row) => row.reconciled_status === "ignored",
   ).length;
   const linkedCount = rows.length - ignoredCount;
+  const cutKinds = [cut.linked && "linked", cut.ignored && "ignored"].filter(Boolean);
   const titleId = useId();
   const linkedId = useId();
   const ignoredId = useId();
@@ -387,13 +397,13 @@ export function LinkedIgnoredSection({
             <span className="font-normal tabular-nums text-[var(--bz-text-2)]">
               {linkedCount > 0 && (
                 <span className="inline-block" id={linkedId} data-testid="linked-count">
-                  {`${linkedCount} linked`}
+                  {`${cut.linked ? "newest " : ""}${linkedCount} linked`}
                 </span>
               )}
               {linkedCount > 0 && ignoredCount > 0 && ", "}
               {ignoredCount > 0 && (
                 <span className="inline-block" id={ignoredId} data-testid="ignored-count">
-                  {`${ignoredCount} ignored`}
+                  {`${cut.ignored ? "newest " : ""}${ignoredCount} ignored`}
                 </span>
               )}
             </span>
@@ -464,6 +474,14 @@ export function LinkedIgnoredSection({
                 </p>
               )}
               {shown.map(card)}
+              {cutKinds.length > 0 && (
+                <p
+                  data-testid="linked-cut"
+                  className="text-sm text-[var(--bz-text-2)]"
+                >
+                  {`Showing the newest ${cutKinds.map((kind) => `${TRANSFER_LIST_LIMIT} ${kind}`).join(" and the newest ")} transfers. Older ones may not be listed here, and the search does not reach them.`}
+                </p>
+              )}
             </>
           )}
         </div>

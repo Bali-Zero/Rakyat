@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Banknote,
+  ChartNoAxesCombined,
   Gift,
   Calendar,
   Lock,
@@ -26,6 +27,7 @@ type NavItem = SubNavItem & {
   ownerOnly?: boolean;
   /** Enabled editorial contributors and reviewers. */
   editorialOnly?: boolean;
+  impactOnly?: boolean;
 };
 
 // "My HR" is the one personal and People page. The rest is an HR admin's tool: a member
@@ -33,6 +35,13 @@ type NavItem = SubNavItem & {
 // not from the navigation. "Add employee" lives inside the people side of My HR.
 const allNavItems: NavItem[] = [
   { href: "/hr/me", label: "My HR", icon: LayoutDashboard, adminOnly: false },
+  {
+    href: "/hr/impact",
+    label: "My impact",
+    icon: ChartNoAxesCombined,
+    adminOnly: false,
+    impactOnly: true,
+  },
   { href: "/hr/bonuses", label: "Bonuses", icon: Gift, adminOnly: true },
   {
     href: "/hr/editorial",
@@ -84,6 +93,7 @@ export default function HRLayout({ children }: { children: React.ReactNode }) {
 
   // Until the server answers, every member sees the member view and nothing more.
   const navItems = allNavItems.filter((item) => {
+    if (item.impactOnly && capabilities.impact_view !== true) return false;
     if (item.adminOnly && !capabilities.hr_admin) return false;
     if (item.accountingOnly && !capabilities.accounting_admin) return false;
     if (item.ownerOnly && !isOwnerUser) return false;

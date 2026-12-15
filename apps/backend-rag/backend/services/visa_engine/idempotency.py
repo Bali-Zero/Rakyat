@@ -203,7 +203,9 @@ async def reserve(
     retention_policy_id = uuid.UUID(str(raw_policy_id))
     stored_key_id = str(row["request_hmac_key_id"])
     expected_hmac = verification_hmacs.get(stored_key_id)
-    if expected_hmac is None or not hmac.compare_digest(bytes(row["request_hmac"]), expected_hmac):
+    if expected_hmac is None:
+        raise IdempotencyIntegrityError("idempotency reservation signed by an unavailable key")
+    if not hmac.compare_digest(bytes(row["request_hmac"]), expected_hmac):
         raise IdempotencyConflictError("idempotency key is bound to another request")
 
     raw_response = row["response_body"]

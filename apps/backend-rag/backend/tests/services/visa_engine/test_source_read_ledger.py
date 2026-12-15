@@ -88,6 +88,41 @@ def test_verified_at_raises_on_conflicting_entries_for_the_same_record(tmp_path:
         verified_at_from_ledger(ledger, {"r1"})
 
 
+def test_verified_at_accepts_same_instant_in_different_spellings(tmp_path: Path) -> None:
+    """``Z`` and ``+00:00`` spell the same instant; conflict detection must
+    compare parsed instants, not raw strings."""
+    ledger = tmp_path / "ledger.jsonl"
+    append_entry(ledger, _entry("r1", "2026-08-30T13:16:40Z"))
+    append_entry(ledger, _entry("r1", "2026-08-30T13:16:40+00:00"))
+
+    stamp = verified_at_from_ledger(ledger, {"r1"})
+
+    assert stamp == "2026-08-30T13:16:40Z"
+
+
+def test_verified_at_still_raises_on_genuinely_different_instants(
+    tmp_path: Path,
+) -> None:
+    """One second apart is a real re-read: the ambiguity guard must keep
+    firing once the comparison is instant-based."""
+    ledger = tmp_path / "ledger.jsonl"
+    append_entry(ledger, _entry("r1", "2026-08-30T13:16:40Z"))
+    append_entry(ledger, _entry("r1", "2026-08-30T13:16:41Z"))
+
+    with pytest.raises(ValueError, match="conflicting"):
+        verified_at_from_ledger(ledger, {"r1"})
+
+
+def test_verified_at_raises_clear_error_on_empty_record_ids(tmp_path: Path) -> None:
+    """An empty record_ids set used to die with bare 'min() arg is an empty
+    sequence' deep in the derivation; the caller's bug must be named."""
+    ledger = tmp_path / "ledger.jsonl"
+    append_entry(ledger, _entry("r1", "2026-08-30T13:16:40Z"))
+
+    with pytest.raises(ValueError, match="record_ids must not be empty"):
+        verified_at_from_ledger(ledger, set())
+
+
 def test_read_entries_raises_on_malformed_line(tmp_path: Path) -> None:
     ledger = tmp_path / "ledger.jsonl"
     ledger.write_text("not json\n", encoding="utf-8")

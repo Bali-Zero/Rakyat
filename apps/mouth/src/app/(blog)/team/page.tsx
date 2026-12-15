@@ -8,6 +8,13 @@ import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 import { rosterBySlug } from "@/data/team-roster";
 import { initialsOf } from "@/lib/team-initials";
 import { publicEntries } from "@/lib/team-public-listing";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import {
+  buildTeamPageJsonLd,
+  getTeamTrailerBySlug,
+  type TeamTrailer,
+} from "@/lib/team-trailers";
+import { TeamTrailerModal } from "@/components/team/TeamTrailerModal";
 import { GOOGLE_RATING, reviewsLabel } from "@/lib/trust-figures";
 import styles from "./team.module.css";
 
@@ -30,11 +37,13 @@ export const metadata: Metadata = {
 // below is never enough to publish them.
 
 interface TeamMember {
+  slug?: string;
   name: string;
   initials: string;
   role: string;
   photo?: string;
   project?: { label: string; href: string };
+  trailer?: TeamTrailer;
 }
 
 interface EditorialEntry {
@@ -51,11 +60,13 @@ function resolve(e: EditorialEntry): TeamMember {
   const r = e.slug ? rosterBySlug(e.slug) : undefined;
   const name = e.nameOverride ?? r?.name ?? "";
   return {
+    slug: e.slug,
     name,
     initials: initialsOf(name),
     role: e.roleOverride ?? r?.role ?? "",
     photo: e.photoOverride ?? r?.photo,
     project: e.project,
+    trailer: e.slug ? getTeamTrailerBySlug(e.slug) : undefined,
   };
 }
 
@@ -308,6 +319,13 @@ function PersonCard({
           <ArrowUpRight size={13} strokeWidth={2} aria-hidden="true" />
         </Link>
       ) : null}
+      {member.trailer ? (
+        <TeamTrailerModal
+          memberName={member.name}
+          memberRole={member.role}
+          trailer={member.trailer}
+        />
+      ) : null}
     </article>
   );
 }
@@ -315,6 +333,11 @@ function PersonCard({
 // ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function TeamPage() {
+  const allVisibleMembers = [
+    ...LEADERSHIP,
+    ...GROUPS.flatMap((group) => group.people),
+  ];
+
   return (
     // MYTHOS Stage-B Batch 1: Rumah Putih light, scoped per-page (NEVER on
     // the shared (blog)/layout.tsx). NavShell + Footer stay navy anchors.
@@ -326,6 +349,12 @@ export default function TeamPage() {
         color: "var(--text-primary)",
       }}
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(buildTeamPageJsonLd(allVisibleMembers)),
+        }}
+      />
       <div className={styles.page}>
         {/* Page intro */}
         <div className={styles.pageIntro}>

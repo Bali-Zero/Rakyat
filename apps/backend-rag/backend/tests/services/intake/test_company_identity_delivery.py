@@ -969,7 +969,7 @@ async def test_linked_upload_retry_reuses_drive_file_and_shares_single_transacti
         patch("backend.app.routers.crm_enhanced_documents.ServiceAccountDriveService", return_value=drive_ok),
         patch("backend.app.routers.crm_enhanced_documents.physical_root_layout", return_value="individual"),
     ):
-        with pytest.raises(HTTPException, match="company insert boom"):
+        with pytest.raises(HTTPException, match="Upload failed") as exc_info:
             await docs_router.upload_document_base64(
                 client_id=1,
                 data=docs_router.DocumentUploadBase64(
@@ -985,6 +985,7 @@ async def test_linked_upload_retry_reuses_drive_file_and_shares_single_transacti
                 current_user={"id": "1", "email": "staff-user", "role": "admin"},
                 background_tasks=BackgroundTasks(),
             )
+    assert str(exc_info.value.__cause__) == "company insert boom"
     assert isinstance(fail_tx_exc[0], RuntimeError)
 
 

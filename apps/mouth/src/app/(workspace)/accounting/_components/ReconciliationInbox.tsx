@@ -471,7 +471,9 @@ export function ReconciliationInbox({
     bankDate.status === "empty"
   )
     view = "dayone";
-  else if (rows.length === 0) view = "calm";
+  // The company filter, not the day, emptied the list: say what still waits elsewhere,
+  // never "All done for today" (that card is for an inbox with nothing waiting at all).
+  else if (rows.length === 0) view = items.length > 0 ? "companyEmpty" : "calm";
   else view = "work";
 
   const selectedCompany =
@@ -759,6 +761,10 @@ export function ReconciliationInbox({
         view={view}
         work={work}
         bankDate={bankDate}
+        companyEmpty={{
+          name: selectedCompany?.company_name ?? null,
+          waiting: items.length - rows.length,
+        }}
         done={earlierShown ? earlierDone.data : done}
         doneStatus={
           earlierShown

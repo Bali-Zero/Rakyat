@@ -1277,6 +1277,11 @@ html[data-oracle-theme-bootstrap="dark"]
   .oracle-root :is(button, a, input, select, textarea):focus-visible {
     outline: 3px solid Highlight;
   }
+  /* Forced colors can give both language buttons the same background. */
+  .oracle-atlas-header .oracle-toggle-group button[aria-pressed="true"] {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.2em;
+  }
   .oracle-axis,
   .oracle-candidate-card,
   .oracle-origin-notice,
@@ -1557,6 +1562,13 @@ html[data-oracle-theme-bootstrap="dark"]
   }
   .oracle-atlas-header .oracle-question__back:has(svg) {
     padding-inline: 0;
+  }
+  @media (forced-colors: active) {
+    .oracle-atlas-header
+      .oracle-topbar__actions
+      > .oracle-question__back:has(svg) {
+      border: 1px solid ButtonText;
+    }
   }
   .oracle-atlas-header .oracle-question__back:has(svg) span {
     position: absolute;
@@ -2066,8 +2078,8 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 
 /* ─── Permit question (holds_stay_permit) ────────────────────────────────── */
-/* Keep the permit prompt, explanation and answers in flow as the text
-   wraps. On narrow screens Back shares a row with the uncertainty option. */
+/* Keep Back in the permit column as the prompt and answers wrap.
+   On narrow screens it shares a row with the uncertainty option. */
 [data-presentation="permit"] {
   width: 52%;
   padding: 16cqw 5cqw 2rem;
@@ -2120,10 +2132,6 @@ html[data-oracle-theme-bootstrap="dark"]
 .oracle-atlas-permit-answer:active {
   transform: translateY(2px) scale(0.98);
 }
-/* `.oracle-notsure` and the second `.oracle-question__notice` are flow
-   children of the column now (declared above) — no absolute offset left
-   to give them here. `.oracle-question__back` keeps its one stage-corner
-   declaration above too. */
 
 /* ─── Scenery: landscape layout (journey) ────────────────────────────────── */
 .oracle-root.oracle-atlas[data-scene-layout="landscape"] .oracle-atlas-main {
@@ -2961,6 +2969,46 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 .oracle-atlas .oracle-documents fieldset {
   min-width: 0;
+}
+.oracle-filing-method {
+  margin: var(--space-3) 0;
+  padding: 0;
+  border: 0;
+}
+.oracle-filing-method legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.oracle-filing-method > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.oracle-filing-method button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  min-height: 46px;
+  border: 1px solid var(--atlas-copper);
+  border-radius: var(--radius-md);
+  background: var(--oracle-bg-elevated);
+  color: var(--atlas-copper);
+  font-weight: 600;
+  cursor: pointer;
+}
+.oracle-filing-method [aria-pressed="true"] {
+  color: var(--oracle-bg-elevated);
+  background: var(--atlas-copper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media print {
+  .oracle-filing-method:has([aria-pressed="true"]) [aria-pressed="false"] {
+    display: none;
+  }
 }
 .oracle-atlas .oracle-candidate-card > .oracle-question__back {
   color: var(--atlas-copper);

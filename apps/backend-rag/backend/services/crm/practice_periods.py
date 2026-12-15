@@ -53,6 +53,21 @@ def unit_of(period_key: str) -> str | None:
     return None
 
 
+_MAX_WRITABLE_YEAR = 9998  # next_key of a last period of year 9999 would build a 5-digit year key
+
+
+def write_unit_of(period_key: str) -> str | None:
+    """``unit_of``'s answer at a write door: None also for a key of year 9999 or later. ``next_key``
+    of a last period of year 9999 builds a key the period arithmetic refuses with ValueError, and
+    one stored claim of that kind takes the whole due desk down; the write doors refuse it instead,
+    with the same refusal a malformed key already gets."""
+    unit = unit_of(period_key)
+    if unit is None:
+        return None
+    year = int(period_key[:4]) if unit != "year" else int(period_key[2:])
+    return unit if year <= _MAX_WRITABLE_YEAR else None
+
+
 async def _year_end_of(conn: asyncpg.Connection, company_id: int) -> str | None:
     """The company's fiscal year end as the engine reads it (custom_fields.fiscal_year_end when valid, else 12-31),
     recorded on a new claim. None when that value is not ASCII MM-DD: the column's CHECK refuses it, and a NULL is
@@ -191,7 +206,7 @@ async def claim_period(
     duty = await conn.fetchrow("SELECT key, unit FROM duty_kinds WHERE key = $1", duty_key)
     if duty is None:
         raise PeriodRefused("duty_not_found", "Duty not found")
-    if unit_of(period_key) != duty["unit"]:
+    if write_unit_of(period_key) != duty["unit"]:
         raise PeriodRefused(
             "period_unit_mismatch",
             f"This duty is kept by the {duty['unit']}: {period_key!r} is not one.",

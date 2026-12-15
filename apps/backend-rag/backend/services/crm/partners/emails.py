@@ -25,7 +25,7 @@ import jinja2
 
 from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.partners.sterilize import sterilize_service_type_for_partner
-from backend.services.crm.welcome.log_facts import uuid_fact
+from backend.services.crm.welcome.log_facts import error_word, uuid_fact
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.pricing.pricing_service import (
     _entry_display_price,
@@ -345,17 +345,40 @@ async def enqueue_commission_earned(
     )
 
 
+class MailNotConfiguredError(RuntimeError):
+    """The notifications endpoint or key is missing: nothing can be sent."""
+
+
+def _require_mail_configured() -> None:
+    """Fail before any row is claimed, so a config error burns no attempt."""
+    try:
+        _get_endpoint()
+        _get_api_key()
+    except RuntimeError as e:
+        raise MailNotConfiguredError(str(e)) from e
+
+
 async def flush_outbox(conn: Any, limit: int = 50) -> dict:
     """Send pending outbox emails synchronously (for /flush endpoint or cron).
 
     Returns counts: {'sent': N, 'retried': N, 'dlq': N}.
+    Raises MailNotConfiguredError, touching no row, when the mail config is missing.
+
+    Delivery is at-least-once: a mail is re-sent only if mark_outbox_sent itself fails
+    after a successful send, and then not before the lease expires; a crashed flush
+    leaves its claimed rows invisible until the lease expires.
+
+    Rows are leased atomically (claim_pending_outbox), so concurrent flushes never
+    send the same row. Only the send goes through the retry path: once a mail has
+    been delivered, a bookkeeping failure is logged and never re-queues it.
 
     v1: synchronous. v2 will replace with an async worker process.
     """
     from backend.services.crm.partners.repository import PartnersRepository
 
+    _require_mail_configured()
     repo = PartnersRepository(conn)
-    pending = await repo.list_pending_outbox(limit=limit)
+    pending = await repo.claim_pending_outbox(limit=limit)
     sent = retried = dlq = 0
     for row in pending:
         try:
@@ -365,20 +388,42 @@ async def flush_outbox(conn: Any, limit: int = 50) -> dict:
                 subject=row["subject"],
                 body=row["body_markdown"],
             )
+        except Exception as e:
+            new_attempts = (row["attempts"] or 0) + 1
+            try:
+                await repo.mark_outbox_retry(row["id"], str(e)[:500])
+            except Exception as book_err:
+                logger.error(
+                    "flush_outbox: retry bookkeeping failed for outbox %s: %s error",
+                    uuid_fact(row["id"]),
+                    error_word(book_err),
+                )
+            if new_attempts >= 5:
+                dlq += 1
+            else:
+                retried += 1
+            continue
+        sent += 1
+        try:
             await repo.mark_outbox_sent(row["id"])
+        except Exception as book_err:
+            logger.error(
+                "flush_outbox: sent mail not marked for outbox %s: %s error",
+                uuid_fact(row["id"]),
+                error_word(book_err),
+            )
+        try:
             # Also stamp the idempotency column on the source record.
             if row["email_type"] == "welcome":
                 await repo.mark_welcome_sent(row["partner_id"])
             elif row["email_type"] == "commission_earned" and row["commission_id"]:
                 await repo.mark_commission_email_sent(row["commission_id"])
-            sent += 1
-        except Exception as e:
-            new_attempts = (row["attempts"] or 0) + 1
-            await repo.mark_outbox_retry(row["id"], str(e)[:500])
-            if new_attempts >= 5:
-                dlq += 1
-            else:
-                retried += 1
+        except Exception as book_err:
+            logger.error(
+                "flush_outbox: sent mail not stamped on its source for outbox %s: %s error",
+                uuid_fact(row["id"]),
+                error_word(book_err),
+            )
     return {"sent": sent, "retried": retried, "dlq": dlq}
 
 

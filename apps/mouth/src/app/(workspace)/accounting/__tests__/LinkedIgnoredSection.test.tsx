@@ -846,3 +846,101 @@ describe("LinkedIgnoredSection narrow-row leftovers", () => {
     expect(screen.getByTestId("ignored-count").className).toContain("inline-block");
   });
 });
+
+describe("LinkedIgnoredSection, a list cut at the server limit", () => {
+  const many = (count: number, status: "manual" | "ignored", from: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...(txn(from + i, `ROW ${from + i}`) as object),
+      reconciled_status: status,
+    }));
+  const show = (linked: number, ignored: number) => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "manual"
+          ? many(linked, "manual", 1)
+          : many(ignored, "ignored", 5000)) as never,
+    );
+    render(
+      <LinkedIgnoredSection version={0} locked={false} exclusive={vi.fn()} onReopened={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByText("Linked and ignored"));
+  };
+
+  it("asks for the most the server gives, per status", async () => {
+    show(1, 1);
+    await screen.findByTestId("linked-row-1");
+    for (const reconciledStatus of ["manual", "ignored"]) {
+      expect(api.getBankTransactions).toHaveBeenCalledWith({
+        reconciledStatus,
+        period: undefined,
+        limit: 1000,
+      });
+    }
+  });
+
+  it("a full ignored answer says so under the list and counts it as the newest only", async () => {
+    show(1, 1000);
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing the newest 1000 ignored transfers. Older ones may not be listed here, and the search does not reach them.",
+    );
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent("newest 1000 ignored");
+    expect(screen.getByTestId("linked-count").textContent).toBe("1 linked");
+  });
+
+  it("two full answers name both", async () => {
+    show(1000, 1000);
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing the newest 1000 linked and the newest 1000 ignored transfers.",
+    );
+    expect(screen.getByTestId("linked-count")).toHaveTextContent("newest 1000 linked");
+  });
+
+  it("answers one row short of full say nothing", async () => {
+    show(999, 999);
+    await screen.findByTestId("linked-row-1");
+    expect(screen.queryByTestId("linked-cut")).toBeNull();
+    expect(screen.getByTestId("linked-count").textContent).toBe("999 linked");
+    expect(screen.getByTestId("ignored-count").textContent).toBe("999 ignored");
+  });
+
+  it("an Undo reload with a short answer clears the notice", async () => {
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? many(1000, "ignored", 5000)
+          : []) as never,
+    );
+    api.reopenTransaction.mockResolvedValue({} as never);
+    render(
+      <LinkedIgnoredSection
+        version={0}
+        locked={false}
+        exclusive={async (fn) => fn()}
+        onReopened={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText("Linked and ignored"));
+    expect(await screen.findByTestId("linked-cut")).toHaveTextContent(
+      "Showing the newest 1000 ignored transfers.",
+    );
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent(
+      "newest 1000 ignored",
+    );
+
+    api.getBankTransactions.mockImplementation(
+      async (opts) =>
+        (opts?.reconciledStatus === "ignored"
+          ? many(3, "ignored", 5000)
+          : []) as never,
+    );
+    fireEvent.click(
+      within(screen.getByTestId("linked-row-5000")).getByRole("button", {
+        name: "Undo",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("linked-cut")).toBeNull());
+    expect(screen.getByTestId("ignored-count")).toHaveTextContent(
+      /^3 ignored$/,
+    );
+  });
+});

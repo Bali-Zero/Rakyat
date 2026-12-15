@@ -147,6 +147,7 @@ const STATUS_LABEL: Record<string, string> = {
   sent: "Sent",
   pending: "Pending",
   failed: "Failed",
+  suppressed: "Cancelled",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -305,6 +306,15 @@ function StatCell({
   );
 }
 
+// The backend only suppresses this client's e-mail reminders (the sendable
+// alert types) that are already pending and were created in the last 24 hours.
+// Bell/CRM rows and older reminders are untouched; it stores no pause, so
+// alerts created later are sent as usual. The copy must say exactly that.
+const PAUSE_CONFIRM_COPY =
+  "Cancel this client's e-mail reminders still waiting from the last 24 hours? Older reminders, bell alerts and new alerts are not affected. New alerts are not paused.";
+const PAUSE_DONE_COPY =
+  "Waiting e-mail reminders from the last 24 hours were cancelled, if there were any. New alerts are not paused.";
+
 export default function NotificationsDashboardPage() {
   const { success, error } = useToast();
   const [isLoading, setIsLoading] = useState(true);
@@ -379,9 +389,9 @@ export default function NotificationsDashboardPage() {
   };
 
   const handlePauseClient = (clientId: number) => {
-    toast("Pause notifications for this client for 24 hours?", {
+    toast(PAUSE_CONFIRM_COPY, {
       action: {
-        label: "Pause",
+        label: "Cancel reminders",
         onClick: async () => {
           try {
             await api.crm.request(
@@ -390,14 +400,14 @@ export default function NotificationsDashboardPage() {
                 method: "POST",
               },
             );
-            success("Client paused", "Notifications paused for 24 hours");
+            success("Cancel request done", PAUSE_DONE_COPY);
             loadDashboard();
           } catch (err) {
-            error("Failed to pause client", "Please try again");
+            error("Could not cancel the waiting reminders", "Please try again");
           }
         },
       },
-      cancel: { label: "Cancel", onClick: () => toast.dismiss() },
+      cancel: { label: "Keep them", onClick: () => toast.dismiss() },
     });
   };
 
@@ -452,7 +462,7 @@ export default function NotificationsDashboardPage() {
           </span>
           <button
             type="button"
-            aria-label={`Pause notifications for ${client.name}`}
+            aria-label={`Cancel waiting e-mail reminders for ${client.name}`}
             onClick={() => handlePauseClient(client.id)}
             className={cn(
               "grid h-8 w-8 place-items-center border border-[var(--line-control)] text-[var(--tx-secondary)] hover:text-[var(--tx-pure)]",
@@ -682,7 +692,7 @@ export default function NotificationsDashboardPage() {
                     touchAction={
                       <button
                         type="button"
-                        aria-label={`Pause notifications for ${alert.client_name}`}
+                        aria-label={`Cancel waiting e-mail reminders for ${alert.client_name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handlePauseClient(alert.client_id);
@@ -703,7 +713,7 @@ export default function NotificationsDashboardPage() {
                     actions={
                       <button
                         type="button"
-                        aria-label={`Pause notifications for ${alert.client_name}`}
+                        aria-label={`Cancel waiting e-mail reminders for ${alert.client_name}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handlePauseClient(alert.client_id);

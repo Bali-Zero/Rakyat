@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
@@ -493,7 +493,7 @@ async def get_processes_by_type(
 
 @router.get("/clients/trend", response_model=list[dict[str, Any]])
 async def get_client_trend(
-    months: int = 6,
+    months: int = Query(6, ge=1, le=60),
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> Any:

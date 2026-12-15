@@ -57,6 +57,24 @@ async def test_get_user_profile_prefers_static_team_members(monkeypatch) -> None
 
 
 @pytest.mark.asyncio
+async def test_get_user_profile_without_roster_language_has_no_preference(monkeypatch) -> None:
+    # No preferred_language in the roster: no preference, so detection decides.
+    member = {
+        "id": "member-02",
+        "email": "member-02@example.test",
+        "name": "Member 02",
+        "role": "admin",
+    }
+    monkeypatch.setattr("backend.data.team_members.TEAM_MEMBERS", [member])
+    manager = DatabaseManager("postgresql://user:pass@localhost/db")
+
+    profile = await manager.get_user_profile(member["email"])
+
+    assert profile is not None
+    assert profile["language_preference"] is None
+
+
+@pytest.mark.asyncio
 async def test_get_user_profile_returns_none_without_static_or_db_match() -> None:
     manager = DatabaseManager("postgresql://user:pass@localhost/db")
 

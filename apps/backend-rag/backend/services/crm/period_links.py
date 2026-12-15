@@ -26,7 +26,7 @@ from backend.services.crm.duty_reads import (
     prev_key,
 )
 from backend.services.crm.practice_cases import Viewer, _state, _visible_ids
-from backend.services.crm.practice_periods import PeriodRefused, claim_period, unit_of
+from backend.services.crm.practice_periods import PeriodRefused, claim_period, write_unit_of
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 
 
@@ -262,7 +262,7 @@ async def plan_opening(
     if duty is None:
         raise LinkPeriodRefused("duty_not_found", "This service has no period duty.")
     for key in periods:
-        if unit_of(key) != duty["unit"]:
+        if write_unit_of(key) != duty["unit"]:
             raise LinkPeriodRefused(
                 "period_unit_mismatch",
                 f"This duty is kept by the {duty['unit']}: {key!r} is not one.",

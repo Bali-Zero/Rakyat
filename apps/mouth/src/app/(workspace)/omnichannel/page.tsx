@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ThreadList } from "@/components/omnichannel/ThreadList";
-import { ThreadView } from "@/components/omnichannel/ThreadView";
+import {
+  ThreadView,
+  type SendOutcome,
+} from "@/components/omnichannel/ThreadView";
 import { CRMPanel } from "@/components/omnichannel/CRMPanel";
 import type {
   CRMContext,
@@ -169,12 +172,12 @@ export default function OmnichannelPage() {
     async (
       content: string,
       opts: { channel?: string; isNote?: boolean },
-    ): Promise<boolean> => {
+    ): Promise<SendOutcome> => {
       if (!onScreenId) {
         logger.warn("Send skipped: no loaded thread on screen", {
           itemId: selectedId ?? undefined,
         });
-        return false;
+        return "refused";
       }
       sendInFlightRef.current = true;
       try {
@@ -188,7 +191,13 @@ export default function OmnichannelPage() {
         });
       } catch (err) {
         logger.error("Failed to send message", {}, err as Error);
-        return false;
+        // No 4xx answer (network, timeout, 5xx): the server may have saved it.
+        // Reload so the thread shows what it holds; nothing is sent again.
+        void fetchThread(onScreenId);
+        const status = (err as { statusCode?: number }).statusCode ?? 0;
+        return status >= 400 && status < 500 && status !== 408
+          ? "refused"
+          : "unknown";
       } finally {
         sendInFlightRef.current = false;
         setShowSendWait(false);
@@ -205,7 +214,7 @@ export default function OmnichannelPage() {
           logger.error("Failed to refresh after send", {}, err as Error);
         }
       })();
-      return true;
+      return "sent";
     },
     [onScreenId, selectedId, fetchThread],
   );
@@ -286,6 +295,9 @@ export default function OmnichannelPage() {
             key={selectedThread?.id ?? "none"}
             thread={selectedThread}
             messages={messages}
+            recipientPhone={
+              crmContext?.client?.whatsapp || crmContext?.client?.phone || undefined
+            }
             onSendMessage={handleSendMessage}
             onUpdateThread={handleUpdateThread}
           />
