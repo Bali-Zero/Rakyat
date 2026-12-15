@@ -1,7 +1,18 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Archive, Eye, Pencil, Plus } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  Eye,
+  File as FileIcon,
+  FileText,
+  Image as ImageIcon,
+  LayoutGrid,
+  List,
+  Pencil,
+  Plus,
+  Table2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -24,7 +35,12 @@ import {
   TABULAR,
   type PillTone,
 } from "@/components/workspace/r19";
-import { getDocumentOpenUrl } from "./utils";
+import {
+  CLIENT_DOCUMENTS_VIEW_MODE_KEY,
+  loadViewMode,
+  saveViewMode,
+} from "@/lib/utils/view-mode-storage";
+import { getDocumentOpenUrl, getDocumentThumbnailUrl } from "./utils";
 import {
   URGENT_WINDOW_DAYS,
   VOID_LABEL,
@@ -154,6 +170,209 @@ function categoryPillLabel(
     : `${label} · ${total}`;
 }
 
+/** How the tab lays the documents out (Subhi, 15 Dec): Table is the ledger
+ *  the tab always had, List is one dense line per file, Thumbnails is a
+ *  Drive-style grid with a preview of each file. */
+export type DocumentsViewMode = "list" | "thumbnails" | "table";
+
+const VIEW_MODES: readonly {
+  mode: DocumentsViewMode;
+  label: string;
+  icon: typeof List;
+}[] = [
+  { mode: "list", label: "List view", icon: List },
+  { mode: "thumbnails", label: "Thumbnails view", icon: LayoutGrid },
+  { mode: "table", label: "Table view", icon: Table2 },
+];
+
+const VIEW_MODE_IDS = VIEW_MODES.map((v) => v.mode);
+
+const ICON_BUTTON =
+  "inline-flex h-7 w-7 items-center justify-center border border-transparent text-[var(--tx-secondary)] hover:border-[var(--line-control)] hover:text-[var(--tx-pure)]";
+
+/** Everything one document row needs, computed once for all three views. */
+type DocumentRowModel = {
+  doc: ClientDocument;
+  displayName: string;
+  typeLabel: string;
+  catLabel: string;
+  secondary: string;
+  openUrl: string | null;
+  thumbUrl: string | null;
+  pill: { tone: PillTone; label: string } | null;
+  countdown: { label?: string; urgent: boolean };
+  expiresLabel: string;
+  expiresColor: string;
+};
+
+type FileKind = "pdf" | "image" | "file";
+
+function fileKindOf(name: string): FileKind {
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "pdf") return "pdf";
+  if (["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"].includes(ext))
+    return "image";
+  return "file";
+}
+
+function KindIcon({
+  row,
+  className,
+}: {
+  row: DocumentRowModel;
+  className?: string;
+}) {
+  const kind = fileKindOf(row.doc.file_name ?? "");
+  const Icon =
+    kind === "pdf" ? FileText : kind === "image" ? ImageIcon : FileIcon;
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn("text-[var(--tx-secondary)]", className)}
+    />
+  );
+}
+
+function DocumentName({ row }: { row: DocumentRowModel }) {
+  return row.openUrl ? (
+    <a
+      href={row.openUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`Open ${row.displayName}`}
+      className={cn("rounded hover:underline", FOCUS)}
+    >
+      {row.displayName}
+    </a>
+  ) : (
+    <>{row.displayName}</>
+  );
+}
+
+function RowPill({ row }: { row: DocumentRowModel }) {
+  return row.pill ? (
+    <StatePill tone={row.pill.tone} label={row.pill.label} />
+  ) : (
+    <span className="text-[var(--tx-secondary)]">—</span>
+  );
+}
+
+function RowMarkers({
+  row,
+  formatDate,
+}: {
+  row: DocumentRowModel;
+  formatDate: (d: string) => string;
+}) {
+  const d = row.doc;
+  return (
+    <>
+      {(d.client_visible === false || d.client_visible === null) && (
+        <span className="mt-0.5 block text-[11px] text-[var(--tx-secondary)]">
+          Hidden from the client
+        </span>
+      )}
+      {d.deleted_at && (
+        <span className="mt-0.5 block text-[11px] text-[var(--tx-secondary)]">
+          Removed by the client on {formatDate(d.deleted_at)} — restorable by
+          them for 30 days
+        </span>
+      )}
+    </>
+  );
+}
+
+function RowActions({
+  row,
+  onEdit,
+  onArchive,
+  className,
+}: {
+  row: DocumentRowModel;
+  onEdit: (doc: ClientDocument) => void;
+  onArchive: (docId: number, name: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center justify-end gap-1", className)}>
+      {row.openUrl ? (
+        <a
+          href={row.openUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`View ${row.displayName}`}
+          className={cn(ICON_BUTTON, FOCUS)}
+        >
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      ) : (
+        <span
+          className="text-[10px] leading-tight text-[var(--tx-secondary)]"
+          title="File tidak tersedia"
+        >
+          File tidak tersedia
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={`Edit ${row.displayName}`}
+        onClick={() => onEdit(row.doc)}
+        className={cn(ICON_BUTTON, FOCUS)}
+      >
+        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label={`Archive ${row.displayName}`}
+        onClick={() => onArchive(row.doc.id, row.displayName)}
+        className={cn(ICON_BUTTON, FOCUS)}
+      >
+        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The preview tile. Drive renders the thumbnail (backend
+ * `GET /api/documents/thumbnail/{id}`, lazy-loaded); a file without one, or
+ * one Drive refuses, falls back to a kind icon so the tile never shows a
+ * broken image.
+ */
+function DocumentThumb({ row }: { row: DocumentRowModel }) {
+  const [broken, setBroken] = useState(false);
+  const kind = fileKindOf(row.doc.file_name ?? "");
+  const box =
+    "flex aspect-[4/3] w-full items-center justify-center overflow-hidden border-b border-[var(--bz-border)] bg-[var(--bz-surface)]";
+  if (row.thumbUrl && !broken) {
+    return (
+      <div className={box}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={row.thumbUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setBroken(true)}
+          data-testid="document-thumb-image"
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
+  return (
+    <div className={box} data-testid="document-thumb-icon" aria-hidden="true">
+      <span className="flex flex-col items-center gap-1 text-[var(--tx-secondary)]">
+        <KindIcon row={row} className="h-8 w-8" />
+        <span className="text-[10px] font-semibold uppercase tracking-wide">
+          {kind === "file"
+            ? (row.doc.file_name?.split(".").pop() ?? "file")
+            : kind}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export function DocumentsTab({
   clientId,
   documents,
@@ -188,6 +407,13 @@ export function DocumentsTab({
 }) {
   const day = resolveCardDay(dayProp);
   const [activeCategory, setActiveCategory] = useState<string>(initialGroup);
+  // The layout choice survives navigation, like the clients list toggle.
+  const [viewMode, setViewMode] = useState<DocumentsViewMode>(() =>
+    loadViewMode(CLIENT_DOCUMENTS_VIEW_MODE_KEY, VIEW_MODE_IDS, "table"),
+  );
+  useEffect(() => {
+    saveViewMode(CLIENT_DOCUMENTS_VIEW_MODE_KEY, viewMode);
+  }, [viewMode]);
 
   // Archive, never delete: DELETE without ?permanent sets is_archived (row and
   // Drive file kept). Same confirm-toast pattern as ImmigrationTab.
@@ -243,6 +469,38 @@ export function DocumentsTab({
           : (documentsByCategory[activeCategory] ?? []);
     return [...base].sort(byExpiryUrgency);
   }, [activeCategory, documents, documentsByCategory, voidDocuments]);
+
+  const rows = useMemo<DocumentRowModel[]>(
+    () =>
+      filteredDocuments.map((d) => {
+        const cat = categoryByDocId.get(d.id) ?? d.document_category ?? "other";
+        const catLabel = CATEGORY_LABELS[cat] || cat;
+        const typeLabel = formatDocumentType(d.document_type);
+        const validity = documentValidity(d, day);
+        const countdown = expiryCountdown(validity);
+        const uploadedLabel = d.created_at
+          ? formatDate(d.created_at)
+          : undefined;
+        return {
+          doc: d,
+          displayName: d.file_name || d.document_type,
+          typeLabel,
+          catLabel,
+          secondary: uploadedLabel
+            ? `${typeLabel} · ${catLabel} · ${uploadedLabel}`
+            : `${typeLabel} · ${catLabel}`,
+          openUrl: getDocumentOpenUrl(d),
+          thumbUrl: getDocumentThumbnailUrl(d),
+          pill: documentStatusPill(d, validity),
+          countdown,
+          expiresLabel: validity.expiry ? formatDate(validity.expiry) : "—",
+          expiresColor: countdown.urgent
+            ? "var(--state-warning)"
+            : "var(--tx-pure)",
+        };
+      }),
+    [filteredDocuments, categoryByDocId, day, formatDate],
+  );
 
   // Holding count across ALL listed documents regardless of the active
   // filter: only live, dated documents count as "expiring soon".
@@ -336,15 +594,42 @@ export function DocumentsTab({
           </>
         }
         right={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onAddClick}
-            className="gap-2"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add document
-          </Button>
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label="Document views"
+              className="flex gap-0.5"
+            >
+              {VIEW_MODES.map(({ mode, label, icon: Icon }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={viewMode === mode}
+                  aria-label={label}
+                  title={label}
+                  onClick={() => setViewMode(mode)}
+                  className={cn(
+                    "flex h-8 w-8 items-center justify-center border border-[var(--line-control)]",
+                    viewMode === mode
+                      ? "text-[var(--tx-pure)] shadow-[inset_0_-3px_0_var(--tx-pure)]"
+                      : "text-[var(--tx-secondary)]",
+                    FOCUS,
+                  )}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onAddClick}
+              className="gap-2"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add document
+            </Button>
+          </div>
         }
         className="mb-2"
       />
@@ -358,162 +643,140 @@ export function DocumentsTab({
         </p>
       )}
 
-      <HairlineGrid
-        cols={COLS}
-        className="max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto]"
-      >
-        <HairlineHead>
-          <span>Document</span>
-          <span className="max-sm:hidden">Status</span>
-          <span className="max-sm:hidden">Expires</span>
-          <span aria-hidden="true" />
-        </HairlineHead>
-        <HairlineBody>
-          {filteredDocuments.map((d) => {
-            const cat =
-              categoryByDocId.get(d.id) ?? d.document_category ?? "other";
-            const catLabel = CATEGORY_LABELS[cat] || cat;
-            const displayName = d.file_name || d.document_type;
-            const typeLabel = formatDocumentType(d.document_type);
-            const openUrl = getDocumentOpenUrl(d);
-            const validity = documentValidity(d, day);
-            const pillState = documentStatusPill(d, validity);
-            const countdown = expiryCountdown(validity);
-            const expiresLabel = validity.expiry
-              ? formatDate(validity.expiry)
-              : "—";
-            const expiresColor = countdown.urgent
-              ? "var(--state-warning)"
-              : "var(--tx-pure)";
-            const uploadedLabel = d.created_at
-              ? formatDate(d.created_at)
-              : undefined;
-
-            return (
-              <HairlineRow key={d.id}>
+      {viewMode === "table" && (
+        <HairlineGrid
+          cols={COLS}
+          className="max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto]"
+        >
+          <HairlineHead>
+            <span>Document</span>
+            <span className="max-sm:hidden">Status</span>
+            <span className="max-sm:hidden">Expires</span>
+            <span aria-hidden="true" />
+          </HairlineHead>
+          <HairlineBody>
+            {rows.map((r) => (
+              <HairlineRow key={r.doc.id}>
                 <div className="min-w-0 px-2.5">
                   <CellStack
-                    primary={
-                      openUrl ? (
-                        <a
-                          href={openUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${displayName}`}
-                          className={cn("rounded hover:underline", FOCUS)}
-                        >
-                          {displayName}
-                        </a>
-                      ) : (
-                        displayName
-                      )
-                    }
-                    secondary={
-                      uploadedLabel
-                        ? `${typeLabel} · ${catLabel} · ${uploadedLabel}`
-                        : `${typeLabel} · ${catLabel}`
-                    }
+                    primary={<DocumentName row={r} />}
+                    secondary={r.secondary}
                   />
-                  {(d.client_visible === false ||
-                    d.client_visible === null) && (
-                    <span className="mt-0.5 block text-[11px] text-[var(--tx-secondary)]">
-                      Hidden from the client
-                    </span>
-                  )}
-                  {d.deleted_at && (
-                    <span className="mt-0.5 block text-[11px] text-[var(--tx-secondary)]">
-                      Removed by the client on {formatDate(d.deleted_at)} —
-                      restorable by them for 30 days
-                    </span>
-                  )}
+                  <RowMarkers row={r} formatDate={formatDate} />
                   <span className="mt-1 flex flex-col gap-0.5 text-[11px] text-[var(--tx-secondary)] sm:hidden">
-                    {pillState ? (
-                      <StatePill
-                        tone={pillState.tone}
-                        label={pillState.label}
-                      />
-                    ) : (
-                      <span>—</span>
-                    )}
-                    <span style={{ color: expiresColor, ...TABULAR }}>
-                      {expiresLabel}
-                      {countdown.label ? ` · ${countdown.label}` : ""}
+                    <RowPill row={r} />
+                    <span style={{ color: r.expiresColor, ...TABULAR }}>
+                      {r.expiresLabel}
+                      {r.countdown.label ? ` · ${r.countdown.label}` : ""}
                     </span>
                   </span>
                 </div>
 
                 <span className="max-sm:hidden">
-                  {pillState ? (
-                    <StatePill tone={pillState.tone} label={pillState.label} />
-                  ) : (
-                    <span className="text-[var(--tx-secondary)]">—</span>
-                  )}
+                  <RowPill row={r} />
                 </span>
 
                 <div className="max-sm:hidden flex flex-col justify-center gap-px">
-                  <span style={{ color: expiresColor, ...TABULAR }}>
-                    {expiresLabel}
+                  <span style={{ color: r.expiresColor, ...TABULAR }}>
+                    {r.expiresLabel}
                   </span>
-                  {countdown.label && (
+                  {r.countdown.label && (
                     <span
                       className="text-[11px]"
-                      style={{ color: expiresColor }}
+                      style={{ color: r.expiresColor }}
                     >
-                      {countdown.label}
+                      {r.countdown.label}
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center justify-end gap-1 px-2.5">
-                  {openUrl ? (
-                    <a
-                      href={openUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`View ${displayName}`}
-                      className={cn(
-                        "inline-flex h-7 w-7 items-center justify-center border border-transparent text-[var(--tx-secondary)] hover:border-[var(--line-control)] hover:text-[var(--tx-pure)]",
-                        FOCUS,
-                      )}
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <span
-                      className="text-[10px] leading-tight text-[var(--tx-secondary)]"
-                      title="File tidak tersedia"
-                    >
-                      File tidak tersedia
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={`Edit ${displayName}`}
-                    onClick={() => onEditClick(d)}
-                    className={cn(
-                      "inline-flex h-7 w-7 items-center justify-center border border-transparent text-[var(--tx-secondary)] hover:border-[var(--line-control)] hover:text-[var(--tx-pure)]",
-                      FOCUS,
-                    )}
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Archive ${displayName}`}
-                    onClick={() => handleArchive(d.id, displayName)}
-                    className={cn(
-                      "inline-flex h-7 w-7 items-center justify-center border border-transparent text-[var(--tx-secondary)] hover:border-[var(--line-control)] hover:text-[var(--tx-pure)]",
-                      FOCUS,
-                    )}
-                  >
-                    <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
+                <RowActions
+                  row={r}
+                  onEdit={onEditClick}
+                  onArchive={handleArchive}
+                  className="px-2.5"
+                />
               </HairlineRow>
-            );
-          })}
-        </HairlineBody>
-      </HairlineGrid>
+            ))}
+          </HairlineBody>
+        </HairlineGrid>
+      )}
+
+      {viewMode === "list" && (
+        <ul
+          data-testid="documents-view-list"
+          className="divide-y divide-[var(--bz-border)] border-y border-[var(--bz-border)]"
+        >
+          {rows.map((r) => (
+            <li
+              key={r.doc.id}
+              className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5"
+            >
+              <KindIcon row={r} className="h-4 w-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <span className="block truncate text-sm">
+                  <DocumentName row={r} />
+                </span>
+                <RowMarkers row={r} formatDate={formatDate} />
+              </div>
+              <span className="max-sm:hidden shrink-0">
+                <RowPill row={r} />
+              </span>
+              <span
+                className="shrink-0 text-[12px]"
+                style={{ color: r.expiresColor, ...TABULAR }}
+              >
+                {r.countdown.label ?? r.expiresLabel}
+              </span>
+              <RowActions
+                row={r}
+                onEdit={onEditClick}
+                onArchive={handleArchive}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {viewMode === "thumbnails" && (
+        <ul
+          data-testid="documents-view-thumbnails"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+        >
+          {rows.map((r) => (
+            <li
+              key={r.doc.id}
+              className="flex min-w-0 flex-col border border-[var(--bz-border)]"
+            >
+              <DocumentThumb row={r} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1 p-2">
+                <span className="truncate text-sm" title={r.displayName}>
+                  <DocumentName row={r} />
+                </span>
+                <span className="truncate text-[11px] text-[var(--tx-secondary)]">
+                  {r.typeLabel} · {r.catLabel}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <RowPill row={r} />
+                  <span
+                    className="text-[11px]"
+                    style={{ color: r.expiresColor, ...TABULAR }}
+                  >
+                    {r.countdown.label ?? r.expiresLabel}
+                  </span>
+                </div>
+                <RowMarkers row={r} formatDate={formatDate} />
+                <RowActions
+                  row={r}
+                  onEdit={onEditClick}
+                  onArchive={handleArchive}
+                  className="mt-auto"
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* Tax filter: the same read-only Drive tax folders as Tax › Tax
           Documents (#345), mounted only while the filter is on so the other

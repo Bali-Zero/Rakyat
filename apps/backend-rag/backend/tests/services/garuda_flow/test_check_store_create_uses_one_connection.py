@@ -20,7 +20,9 @@ from backend.services.garuda_flow.check_store import PostgresCheckStore
 from backend.services.garuda_flow.civil_clock import garuda_today
 from backend.services.garuda_flow.public_api import (
     EligibilityCheckOutcome,
+    IdempotencyConflict,
     PersistencePolicyUnavailable,
+    PriceUnresolvable,
 )
 from backend.tests.fixtures.prod_shaped_pool import create_prod_shaped_pool
 
@@ -195,5 +197,59 @@ async def test_a_replay_and_a_missing_policy_answer_as_before() -> None:
                 first.result_id,
             )
         assert stored == 1
+    finally:
+        await _dispose(pool)
+
+
+@pytest.mark.asyncio
+async def test_an_outcome_factory_runs_only_for_a_new_key() -> None:
+    pool = await _pool(max_size=2)
+    try:
+        store = PostgresCheckStore(pool, environment="TEST")
+        key = _key()
+        calls: list[int] = []
+
+        def factory() -> EligibilityCheckOutcome:
+            calls.append(1)
+            return _outcome()
+
+        first = await asyncio.wait_for(
+            store.create(idempotency_key=key, canonical_request=_request(), outcome=factory),
+            timeout=_DEADLINE_SECONDS,
+        )
+        assert first.idempotency_replayed is False
+        assert len(calls) == 1
+
+        def unpriceable() -> EligibilityCheckOutcome:
+            raise PriceUnresolvable("price row stale")
+
+        again = await asyncio.wait_for(
+            store.create(idempotency_key=key, canonical_request=_request(), outcome=unpriceable),
+            timeout=_DEADLINE_SECONDS,
+        )
+        assert again.idempotency_replayed is True
+        assert again.result_id == first.result_id
+
+        other = {**_request(), "travellers": 2}
+        with pytest.raises(IdempotencyConflict):
+            await asyncio.wait_for(
+                store.create(idempotency_key=key, canonical_request=other, outcome=unpriceable),
+                timeout=_DEADLINE_SECONDS,
+            )
+
+        new_key = _key()
+        with pytest.raises(PriceUnresolvable):
+            await asyncio.wait_for(
+                store.create(
+                    idempotency_key=new_key, canonical_request=_request(), outcome=unpriceable
+                ),
+                timeout=_DEADLINE_SECONDS,
+            )
+        async with pool.acquire() as conn:
+            rows = await conn.fetchval(
+                "SELECT count(*) FROM garuda_voa_check_idempotency WHERE result_id = $1",
+                first.result_id,
+            )
+        assert rows == 1
     finally:
         await _dispose(pool)

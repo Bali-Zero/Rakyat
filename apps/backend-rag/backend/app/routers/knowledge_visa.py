@@ -9,6 +9,7 @@ Provides endpoints for:
 """
 
 import json
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -92,6 +93,253 @@ def _is_retired(metadata: object) -> bool:
     return isinstance(metadata, dict) and metadata.get("retired") is True
 
 
+# =============================================================================
+# Official-sheet projection
+# =============================================================================
+#
+# Rows imported from a verified official sheet (law/<family>/<code>.json, written by
+# visa_engine/families/importer.py into the Law columns of visa_types) carry the sheet in
+# `law_card`. The importer never rewrites the legacy text columns, so those can contradict the
+# sheet. The read routes serve two kinds of fact from the Law columns:
+#   * the stay (duration, total_stay, extensions, renewable, metadata stay keys) and the sponsor,
+#     for every single-entry verified row, because the columns state them uniformly;
+#   * the list fields (requirements, restrictions, process_steps), ONLY for the codes in
+#     _SHEET_LIST_CODES: each was checked field by field against its sheet. The lists of the
+#     other cards are not uniform (sections, alternative channels, conditions mixed with
+#     prohibitions), so they are served as stored until a code is reviewed and added.
+# cost_visa, processing_time_*, allowed_activities, benefits and tips are never projected.
+# Nothing in the database changes. Rows without a verified card, retired rows and multiple-entry
+# stays are served as stored.
+
+_SHEET_LIST_CODES = frozenset({"C1", "C22A"})
+_VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
+
+
+def _as_dict(value: object) -> dict | None:
+    """A jsonb column arrives as a dict or, on a pool without the codec, as a JSON string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, dict) else None
+
+
+def _row_get(row, key: str):
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return None
+
+
+def _law_card(row) -> dict | None:
+    """The verified official sheet of this row, or None when the row has no usable one."""
+    card = _as_dict(_row_get(row, "law_card"))
+    if card is None or card.get("status") != _VERIFIED_CARD:
+        return None
+    # A retired row (E28G) is "not a current visa": its stored text says so, so it is never
+    # rewritten with the sheet's requirements.
+    if _is_retired(_row_get(row, "metadata")):
+        return None
+    return card
+
+
+def _str_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
+
+
+def _days_text(days: int) -> str:
+    return f"{days} day" if days == 1 else f"{days} days"
+
+
+def _is_multiple_entry(row, card: dict) -> bool:
+    entry = str(_row_get(row, "entry_type") or card.get("entry") or "")
+    return entry.upper() == "MULTIPLE"
+
+
+def _stay_fields(row, card: dict) -> dict:
+    """duration / extensions / total_stay / renewable, said only as far as the Law columns say it.
+
+    A multiple-entry visa carries no validity and no per-entry wording in these columns, so none
+    of its stay fields is projected: they are served as stored."""
+    out: dict = {}
+    if _is_multiple_entry(row, card):
+        return out
+    initial = _row_get(row, "initial_stay_days")
+    extendable = _row_get(row, "extendable")
+    total_days = _row_get(row, "max_total_days")
+    total_months = _row_get(row, "max_total_months")
+    total = (
+        _days_text(total_days)
+        if total_days
+        else (f"{total_months} months" if total_months else None)
+    )
+    if initial:
+        duration = _days_text(initial)
+        if extendable is True:
+            duration += f", extendable up to {total} in total" if total else ", extendable"
+        elif extendable is False:
+            duration += ", not extendable"
+        out["duration"] = duration
+    if extendable is not None:
+        out["extensions"] = "Extendable" if extendable else "Not extendable"
+        out["renewable"] = bool(extendable)
+    if total:
+        out["total_stay"] = total
+    return out
+
+
+_GENERIC_SECTION = "pengajuan visa (berkas elektronik)"
+
+
+def _requirement_texts(card: dict) -> list[str]:
+    """requirements_verbatim texts, prefixed "section: text" when the section is not the generic
+    one (C22A's "Persyaratan Khusus" item)."""
+    texts = []
+    for item in card.get("requirements_verbatim") or []:
+        text = item.get("text") if isinstance(item, dict) else item
+        if not isinstance(text, str) or not text.strip():
+            continue
+        section = item.get("section") if isinstance(item, dict) else None
+        if isinstance(section, str) and section.strip() and _norm(section) != _GENERIC_SECTION:
+            text = f"{section.strip()}: {text.strip()}"
+        texts.append(text.strip())
+    return texts
+
+
+def _law_metadata(row, card: dict, metadata: object) -> dict | None:
+    """Legacy metadata with the keys the sheet governs overridden by the Law columns."""
+    merged = dict(_as_dict(metadata) or {})
+    initial = _row_get(row, "initial_stay_days")
+    total_days = _row_get(row, "max_total_days")
+    total_months = _row_get(row, "max_total_months")
+    extendable = _row_get(row, "extendable")
+    sponsor = _row_get(row, "sponsor")
+    if not _is_multiple_entry(row, card):
+        if initial:
+            merged["initial_stay"] = _days_text(initial)
+        if total_days:
+            merged["max_stay"] = _days_text(total_days)
+        elif total_months:
+            merged["max_stay"] = f"{total_months} months"
+        if extendable is not None:
+            merged["extendable"] = bool(extendable)
+    # `sponsor_required` is a boolean in the public contract: the sheet's own stated boolean, or
+    # the legacy value when the card lacks one. The law column goes in the additive `sponsor` key
+    # so the exceptions (CONDITIONAL) are not lost.
+    stated = (card.get("sponsor_required") or {}) if isinstance(card, dict) else {}
+    stated = stated.get("as_stated_boolean") if isinstance(stated, dict) else None
+    if isinstance(stated, bool):
+        merged["sponsor_required"] = stated
+    if sponsor:
+        merged["sponsor"] = sponsor
+    return merged
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+_PROHIBITION = (
+    "dilarang",
+    "tidak diperkenankan",
+    "tidak diizinkan",
+    "tidak diperbolehkan",
+    "tidak boleh",
+)
+
+
+def _restriction_texts(card: dict) -> list[str]:
+    """The sheet items that state a prohibition. Some cards list what the visa allows, or a
+    condition on a particular kind of traveller, under the prohibited heading; an item that
+    carries no prohibition marker, or that copies allowed_activities/definition, is dropped."""
+    allowed = [card.get("allowed_activities"), card.get("definition_verbatim")]
+    allowed_norm = {_norm(a) for a in allowed if isinstance(a, str)}
+    kept = []
+    for item in _str_list(card.get("prohibited_or_conditions_verbatim")):
+        low = _norm(item)
+        if low in allowed_norm:
+            continue
+        if not any(w in low for w in _PROHIBITION):
+            continue
+        kept.append(item)
+    return kept
+
+
+_RP_AMOUNT = re.compile(r"\bRp\.?\s*\d", re.IGNORECASE)
+
+
+def _states_a_fee(step: str) -> bool:
+    return ("pnbp" in step.casefold() and any(c.isdigit() for c in step)) or bool(
+        _RP_AMOUNT.search(step)
+    )
+
+
+def _process_steps(legacy: object) -> list[str] | None:
+    """The stored steps minus the ones that state a fee amount (the sheet's PNBP governs the fee).
+    None means: serve as stored."""
+    if not isinstance(legacy, list):
+        return None
+    return [t for t in legacy if isinstance(t, str) and not _states_a_fee(t)]
+
+
+def _law_overrides(row) -> dict:
+    """Response fields taken from the official sheet instead of the stored columns."""
+    card = _law_card(row)
+    if card is None:
+        return {}
+    out = _stay_fields(row, card)
+    if str(_row_get(row, "code") or "").upper() in _SHEET_LIST_CODES:
+        out["requirements"] = _requirement_texts(card)
+        # When the sheet yields no prohibition, the stored restrictions stay.
+        restrictions = _restriction_texts(card)
+        if restrictions:
+            out["restrictions"] = restrictions
+        steps = _process_steps(_row_get(row, "process_steps"))
+        if steps is not None:
+            out["process_steps"] = steps
+    out["metadata"] = _law_metadata(row, card, _row_get(row, "metadata"))
+    return out
+
+
+def _to_response(row, project_law: bool = False) -> VisaTypeResponse:
+    """The one place a visa_types row becomes a response. Read routes pass project_law=True; PUT and
+    POST return what was stored, so an admin sees what was written."""
+    fields = {
+        "id": row["id"],
+        "code": row["code"],
+        "name": row["name"],
+        "category": row["category"] or "Other",
+        "duration": row["duration"],
+        "extensions": row["extensions"],
+        "total_stay": row["total_stay"],
+        "renewable": row["renewable"] or False,
+        "processing_time_normal": row["processing_time_normal"],
+        "processing_time_express": row["processing_time_express"],
+        "processing_timeline": row["processing_timeline"],
+        "cost_visa": row["cost_visa"],
+        "cost_extension": row["cost_extension"],
+        "cost_details": row["cost_details"],
+        "requirements": row["requirements"] or [],
+        "restrictions": row["restrictions"] or [],
+        "allowed_activities": row["allowed_activities"] or [],
+        "benefits": row["benefits"] or [],
+        "process_steps": row["process_steps"] or [],
+        "tips": row["tips"] or [],
+        "foreign_eligible": row["foreign_eligible"]
+        if row["foreign_eligible"] is not None
+        else True,
+        "metadata": row["metadata"],
+        "last_updated": row["last_updated"],
+        "created_at": row["created_at"],
+    }
+    if project_law:
+        fields.update(_law_overrides(row))
+    return VisaTypeResponse(**fields)
+
+
 @router.get("/", response_model=VisaTypeListResponse)
 async def list_visa_types(
     category: str | None = None,
@@ -143,37 +391,7 @@ async def list_visa_types(
         cat_rows = await conn.fetch(categories_query)
         categories = [r["category"] for r in cat_rows if r["category"]]
 
-        items = [
-            VisaTypeResponse(
-                id=row["id"],
-                code=row["code"],
-                name=row["name"],
-                category=row["category"] or "Other",
-                duration=row["duration"],
-                extensions=row["extensions"],
-                total_stay=row["total_stay"],
-                renewable=row["renewable"] or False,
-                processing_time_normal=row["processing_time_normal"],
-                processing_time_express=row["processing_time_express"],
-                processing_timeline=row["processing_timeline"],
-                cost_visa=row["cost_visa"],
-                cost_extension=row["cost_extension"],
-                cost_details=row["cost_details"],
-                requirements=row["requirements"] or [],
-                restrictions=row["restrictions"] or [],
-                allowed_activities=row["allowed_activities"] or [],
-                benefits=row["benefits"] or [],
-                process_steps=row["process_steps"] or [],
-                tips=row["tips"] or [],
-                foreign_eligible=row["foreign_eligible"]
-                if row["foreign_eligible"] is not None
-                else True,
-                metadata=row["metadata"],
-                last_updated=row["last_updated"],
-                created_at=row["created_at"],
-            )
-            for row in rows
-        ]
+        items = [_to_response(row, project_law=True) for row in rows]
 
         return VisaTypeListResponse(items=items, total=len(items), categories=categories)
 
@@ -187,34 +405,7 @@ async def get_visa_type(visa_id: int, pool=Depends(get_db_pool)) -> VisaTypeResp
         if not row:
             raise HTTPException(status_code=404, detail="Visa type not found")
 
-        return VisaTypeResponse(
-            id=row["id"],
-            code=row["code"],
-            name=row["name"],
-            category=row["category"] or "Other",
-            duration=row["duration"],
-            extensions=row["extensions"],
-            total_stay=row["total_stay"],
-            renewable=row["renewable"] or False,
-            processing_time_normal=row["processing_time_normal"],
-            processing_time_express=row["processing_time_express"],
-            processing_timeline=row["processing_timeline"],
-            cost_visa=row["cost_visa"],
-            cost_extension=row["cost_extension"],
-            cost_details=row["cost_details"],
-            requirements=row["requirements"] or [],
-            restrictions=row["restrictions"] or [],
-            allowed_activities=row["allowed_activities"] or [],
-            benefits=row["benefits"] or [],
-            process_steps=row["process_steps"] or [],
-            tips=row["tips"] or [],
-            foreign_eligible=row["foreign_eligible"]
-            if row["foreign_eligible"] is not None
-            else True,
-            metadata=row["metadata"],
-            last_updated=row["last_updated"],
-            created_at=row["created_at"],
-        )
+        return _to_response(row, project_law=True)
 
 
 @router.get("/code/{code}", response_model=VisaTypeResponse)
@@ -226,34 +417,7 @@ async def get_visa_by_code(code: str, pool=Depends(get_db_pool)) -> VisaTypeResp
         if not row:
             raise HTTPException(status_code=404, detail=f"Visa type with code '{code}' not found")
 
-        return VisaTypeResponse(
-            id=row["id"],
-            code=row["code"],
-            name=row["name"],
-            category=row["category"] or "Other",
-            duration=row["duration"],
-            extensions=row["extensions"],
-            total_stay=row["total_stay"],
-            renewable=row["renewable"] or False,
-            processing_time_normal=row["processing_time_normal"],
-            processing_time_express=row["processing_time_express"],
-            processing_timeline=row["processing_timeline"],
-            cost_visa=row["cost_visa"],
-            cost_extension=row["cost_extension"],
-            cost_details=row["cost_details"],
-            requirements=row["requirements"] or [],
-            restrictions=row["restrictions"] or [],
-            allowed_activities=row["allowed_activities"] or [],
-            benefits=row["benefits"] or [],
-            process_steps=row["process_steps"] or [],
-            tips=row["tips"] or [],
-            foreign_eligible=row["foreign_eligible"]
-            if row["foreign_eligible"] is not None
-            else True,
-            metadata=row["metadata"],
-            last_updated=row["last_updated"],
-            created_at=row["created_at"],
-        )
+        return _to_response(row, project_law=True)
 
 
 class VisaTypeUpdate(BaseModel):
@@ -348,34 +512,7 @@ async def update_visa_type(
 
         await invalidate_cache("zantara:knowledge_visa:*")
 
-        return VisaTypeResponse(
-            id=row["id"],
-            code=row["code"],
-            name=row["name"],
-            category=row["category"] or "Other",
-            duration=row["duration"],
-            extensions=row["extensions"],
-            total_stay=row["total_stay"],
-            renewable=row["renewable"] or False,
-            processing_time_normal=row["processing_time_normal"],
-            processing_time_express=row["processing_time_express"],
-            processing_timeline=row["processing_timeline"],
-            cost_visa=row["cost_visa"],
-            cost_extension=row["cost_extension"],
-            cost_details=row["cost_details"],
-            requirements=row["requirements"] or [],
-            restrictions=row["restrictions"] or [],
-            allowed_activities=row["allowed_activities"] or [],
-            benefits=row["benefits"] or [],
-            process_steps=row["process_steps"] or [],
-            tips=row["tips"] or [],
-            foreign_eligible=row["foreign_eligible"]
-            if row["foreign_eligible"] is not None
-            else True,
-            metadata=row["metadata"],
-            last_updated=row["last_updated"],
-            created_at=row["created_at"],
-        )
+        return _to_response(row)
 
 
 @router.post("/", response_model=VisaTypeResponse)
@@ -449,31 +586,4 @@ async def create_visa_type(
 
         await invalidate_cache("zantara:knowledge_visa:*")
 
-        return VisaTypeResponse(
-            id=row["id"],
-            code=row["code"],
-            name=row["name"],
-            category=row["category"] or "Other",
-            duration=row["duration"],
-            extensions=row["extensions"],
-            total_stay=row["total_stay"],
-            renewable=row["renewable"] or False,
-            processing_time_normal=row["processing_time_normal"],
-            processing_time_express=row["processing_time_express"],
-            processing_timeline=row["processing_timeline"],
-            cost_visa=row["cost_visa"],
-            cost_extension=row["cost_extension"],
-            cost_details=row["cost_details"],
-            requirements=row["requirements"] or [],
-            restrictions=row["restrictions"] or [],
-            allowed_activities=row["allowed_activities"] or [],
-            benefits=row["benefits"] or [],
-            process_steps=row["process_steps"] or [],
-            tips=row["tips"] or [],
-            foreign_eligible=row["foreign_eligible"]
-            if row["foreign_eligible"] is not None
-            else True,
-            metadata=row["metadata"],
-            last_updated=row["last_updated"],
-            created_at=row["created_at"],
-        )
+        return _to_response(row)

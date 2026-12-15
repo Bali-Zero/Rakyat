@@ -10,6 +10,7 @@ import { safeStorage } from "./storage";
 
 export const CLIENTS_VIEW_MODE_KEY = "kita:clients:viewMode";
 export const PROCESS_VIEW_MODE_KEY = "kita:process:viewMode";
+export const CLIENT_DOCUMENTS_VIEW_MODE_KEY = "kita:client-documents:viewMode";
 
 export function loadViewMode<T extends string>(
   key: string,
