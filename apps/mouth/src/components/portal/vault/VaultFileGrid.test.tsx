@@ -96,3 +96,87 @@ describe("VaultFileGrid", () => {
     expect(onRestore).toHaveBeenCalledWith(file);
   });
 });
+
+describe("VaultFileGrid — Drive-style tiles and info panel", () => {
+  it("every file is a tile with a thumbnail; no details panel until one is opened", () => {
+    const files = [
+      makeFile({ id: 1, name: "a.pdf" }),
+      makeFile({ id: 2, name: "b.png", type: "photo" }),
+    ];
+    render(<VaultFileGrid files={files} />);
+    const tiles = screen.getAllByTestId("vault-tile");
+    expect(tiles).toHaveLength(2);
+    for (const t of tiles) {
+      expect(
+        t.querySelector(
+          '[data-testid="vault-thumb-icon"], [data-testid="vault-thumb-image"]',
+        ),
+      ).not.toBeNull();
+    }
+    expect(screen.queryByTestId("vault-info-panel")).toBeNull();
+  });
+
+  it("uses a real picture thumbnail only for small downloadable images", () => {
+    render(
+      <VaultFileGrid
+        files={[
+          makeFile({
+            id: 5,
+            name: "small.jpg",
+            downloadable: true,
+            size_kb: 300,
+          }),
+          makeFile({
+            id: 6,
+            name: "huge.jpg",
+            downloadable: true,
+            size_kb: 9000,
+          }),
+          makeFile({ id: 7, name: "doc.pdf", downloadable: true, size_kb: 10 }),
+        ]}
+      />,
+    );
+    const imgs = screen.getAllByTestId("vault-thumb-image");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute("src")).toBe(
+      "/api/portal/documents/5/download",
+    );
+    expect(imgs[0].getAttribute("loading")).toBe("lazy");
+  });
+
+  it("opening a tile shows its details panel with type, size and note; closing hides it", () => {
+    const file = makeFile({
+      id: 9,
+      name: "kitas.pdf",
+      type: "nib",
+      size_kb: 321,
+      practice_name: "KITAS renewal",
+      purpose: "for the sponsor",
+    });
+    render(<VaultFileGrid files={[file]} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /details of kitas\.pdf/i }),
+    );
+    const panel = screen.getByTestId("vault-info-panel");
+    const rows = Array.from(panel.querySelectorAll("dt")).map(
+      (d) => d.textContent,
+    );
+    expect(rows).toEqual(
+      expect.arrayContaining(["Type", "Service", "Uploaded", "Size", "Status"]),
+    );
+    expect(panel.querySelector("dd")?.textContent).not.toBe("nib");
+    expect(panel.textContent).toContain("321 KB");
+    fireEvent.click(screen.getByRole("button", { name: /close details/i }));
+    expect(screen.queryByTestId("vault-info-panel")).toBeNull();
+  });
+
+  it("closes the panel when the open file leaves the list", () => {
+    const a = makeFile({ id: 1, name: "a.pdf" });
+    const b = makeFile({ id: 2, name: "b.pdf" });
+    const { rerender } = render(<VaultFileGrid files={[a, b]} />);
+    fireEvent.click(screen.getByRole("button", { name: /details of a\.pdf/i }));
+    expect(screen.getByTestId("vault-info-panel")).toBeTruthy();
+    rerender(<VaultFileGrid files={[b]} />);
+    expect(screen.queryByTestId("vault-info-panel")).toBeNull();
+  });
+});

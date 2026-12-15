@@ -46,6 +46,7 @@ from backend.services.garuda_orders.errors import (
     PersistencePolicyUnavailable,
     PriceUnresolvable,
     ResultNotFound,
+    ServiceUnavailable,
 )
 from backend.services.garuda_orders.idempotency import (
     IdempotencyConflict,
@@ -483,6 +484,10 @@ async def create_order_from_check(
     except PaymentProviderUnavailable as exc:
         raise HTTPException(
             status_code=503, detail={"code": "PAYMENT_PROVIDER_UNAVAILABLE", "retryable": True}
+        ) from exc
+    except ServiceUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": "SERVICE_UNAVAILABLE", "retryable": True}
         ) from exc
 
     if replayed:

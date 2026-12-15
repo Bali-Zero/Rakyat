@@ -89,7 +89,7 @@ from backend.services.garuda_flow.safe_clock import (
     compute_stay,
     days_until_expiry,
 )
-from backend.services.visa_check.catalogue import VisaType
+from backend.services.visa_check.catalogue import VISA_META, VisaType
 
 
 class CaseType(str, Enum):
@@ -418,6 +418,29 @@ def build_verdict(request: VoaIntakeRequest, *, today: date) -> VoaVerdict:
             )
         )
         codes.append(DeclineCode.EXTENSION_EXCEEDS_MAX_STAY.value)
+
+    # Owner decision Q3 (finding be-garuda-finance-47): a printed expiry MORE
+    # than the base stay after entry means an extension is already on this
+    # stay, whatever the client ticked. Base stay = the catalogue's B1
+    # `duration_days` (30; same VISA_META the clock uses, constants.py cites
+    # imigrasi.go.id). Strict `>`: a difference of exactly 30 still ACCEPTS.
+    # Differences >= max_total_days keep the max-stay code above (not doubled),
+    # and the checkbox branch above already carries EXTENSION_ALREADY_USED.
+    if (
+        not extension_dates_inconsistent
+        and request.case_type is CaseType.EXTENSION
+        and request.voa_expiry_date is not None
+        and not request.extension_already_used
+        and VISA_META[VisaType.B1].duration_days
+        < (request.voa_expiry_date - request.entry_date).days
+        and not b1_max_total_stay_exceeded(
+            (request.voa_expiry_date - request.entry_date).days,
+            stay_window.max_total_days,
+        )
+    ):
+        decision = Decision.DECLINE
+        reasons.append(_EXTENSION_LIMIT_REASON)
+        codes.append(DeclineCode.EXTENSION_ALREADY_USED.value)
 
     # Issuance-only gates. `screen()` doesn't know about these — they are
     # B1 operational / catalogue rules, not generic pilot-intake criteria —

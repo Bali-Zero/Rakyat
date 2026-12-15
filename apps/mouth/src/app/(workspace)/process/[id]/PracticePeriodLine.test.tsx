@@ -457,6 +457,7 @@ describe("a Cancel right after a refusal committed", () => {
     // Outside act the commit and its passive effects are separate tasks; a
     // mutation observer runs between them, which is where the person's click lands.
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -471,7 +472,7 @@ describe("a Cancel right after a refusal committed", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(screen.queryByLabelText("Period")).toBeNull();
     expect(document.activeElement).toBe(button("Set period"));
@@ -502,6 +503,7 @@ describe("the focus after a refusal, from where the person has gone", () => {
     await userEvent.click(button("Set period"));
     apiMock.put.mockRejectedValue(conflict("period_not_allowed"));
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
     env.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       await new Promise<void>((done) => {
@@ -517,7 +519,7 @@ describe("the focus after a refusal, from where the person has gone", () => {
       });
       await new Promise((r) => setTimeout(r, 50));
     } finally {
-      env.IS_REACT_ACT_ENVIRONMENT = true;
+      env.IS_REACT_ACT_ENVIRONMENT = before;
     }
     expect(document.activeElement).toBe(button("Cancel"));
     act(() => button("Cancel").blur());
@@ -526,6 +528,38 @@ describe("the focus after a refusal, from where the person has gone", () => {
       .map((o) => o.value)
       .find((v) => v !== "" && v !== period.value)!;
     fireEvent.change(period, { target: { value: other } });
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("the focus after an accepted write, from where the person has gone", () => {
+  it("does not hold the target when the focus rests outside the editor", async () => {
+    const view = await shown(UNSET_READ);
+    await userEvent.click(button("Set period"));
+    let release: (v: unknown) => void = () => {};
+    apiMock.put.mockReturnValue(new Promise((r) => (release = r)));
+    await userEvent.click(button("Save"));
+    await waitFor(() => expect(apiMock.put).toHaveBeenCalledTimes(1));
+    // The person goes to a control outside the editor while the write runs.
+    const outside = document.createElement("input");
+    document.body.appendChild(outside);
+    outside.focus();
+    await act(async () => release(MONTH_READ));
+    await settled();
+    expect(screen.queryByLabelText("Period")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    act(() => outside.blur());
+    outside.remove();
+    view.rerender(
+      <PracticePeriodLine
+        practiceId={10}
+        status="on_process"
+        createdAt={CREATED}
+        canEdit
+        cockpit={false}
+      />,
+    );
     await settled();
     expect(document.activeElement).toBe(document.body);
   });
@@ -921,7 +955,10 @@ describe("Mark filed: no date after today", () => {
 describe("a malformed filing day", () => {
   it("draws nothing and throws nothing", async () => {
     apiMock.get.mockResolvedValue(
-      readOf([claim(52, LKPM, "2026-Q1", { discharged_on: "31/10/2026" })], [LKPM]),
+      readOf(
+        [claim(52, LKPM, "2026-Q1", { discharged_on: "31/10/2026" })],
+        [LKPM],
+      ),
     );
     mount();
     await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(1));

@@ -140,8 +140,8 @@ def test_extension_exposes_only_d10_d3_d1_internal_checkpoints() -> None:
     response = build_internal_preview(
         _request(
             case_type="extension",
-            entry_date="2026-07-25",
-            voa_expiry_date="2026-09-05",
+            entry_date="2026-08-01",
+            voa_expiry_date="2026-08-31",
         ),
         today=_TODAY,
         generated_at=_NOW,
@@ -156,7 +156,7 @@ def test_extension_exposes_only_d10_d3_d1_internal_checkpoints() -> None:
     assert all(checkpoint.kind == "internal" for checkpoint in response.internal_checkpoints)
     assert all(checkpoint.note is None for checkpoint in response.internal_checkpoints)
     assert "D-14" not in response.model_dump_json()
-    assert response.published_filing_deadline == date(2026, 8, 29)
+    assert response.published_filing_deadline == date(2026, 8, 24)
     assert response.price_source == "B1 Visa on Arrival Extension"
     assert response.calendar_status == "not_applicable"
     assert response.calendar_warning is None
@@ -246,7 +246,7 @@ def test_extension_after_calendar_coverage_is_not_applicable_not_uncovered() -> 
             case_type="extension",
             entry_date="2027-01-02",
             passport_expiry_date="2028-01-02",
-            voa_expiry_date="2027-02-10",
+            voa_expiry_date="2027-02-01",
         ),
         today=date(2027, 1, 10),
         generated_at=datetime(2027, 1, 10, 1, 0, tzinfo=timezone.utc),
@@ -306,9 +306,10 @@ def test_extension_rejects_printed_expiry_exactly_at_b1_max_total_stay_boundary(
         build_internal_preview(request, today=_TODAY, generated_at=_NOW)
 
 
-def test_extension_accepts_printed_expiry_one_day_inside_b1_max_total_stay_boundary() -> None:
-    # INNOCENCE case: entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of stay —
-    # the legal maximum itself, still valid — and must remain ACCEPT.
+def test_extension_declines_printed_expiry_one_day_inside_b1_max_total_stay_boundary() -> None:
+    # entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of stay: inside the max
+    # (so the CLI guard does not raise) but more than the 30-day base stay after
+    # entry, so an extension is already on it: DECLINE EXTENSION_ALREADY_USED.
     request = _request(
         case_type="extension",
         entry_date="2026-07-01",
@@ -317,7 +318,8 @@ def test_extension_accepts_printed_expiry_one_day_inside_b1_max_total_stay_bound
 
     response = build_internal_preview(request, today=_TODAY, generated_at=_NOW)
 
-    assert response.decision == "ACCEPT"
+    assert response.decision == "DECLINE"
+    assert "EXTENSION_ALREADY_USED" in response.reason_codes
 
 
 def test_past_printed_expiry_reaches_engine_and_declines_as_expired() -> None:
