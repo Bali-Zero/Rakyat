@@ -93,6 +93,10 @@ export interface Practice {
   family_member_relationship?: string;
   invoice_company_id?: number | null;
   invoice_company_name?: string | null;
+  /** false = the client portal does not list it; null or absent = visible. */
+  client_visible?: boolean | null;
+  /** For the team only; no client-facing code reads it. */
+  internal_notes?: string | null;
   /** Backend JSONB; may arrive as JSON text. Read `pph` with pphFromMetadata. */
   metadata?: unknown;
 }
