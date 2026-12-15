@@ -52,7 +52,34 @@ const shareOfTax =
 const noLimit =
   /(?:5-year (?:period|limitation) does not (?:start|begin)|no statute of limitations|(?:periode|jangka waktu|masa) 5 tahun (?:ini )?tidak (?:di)?mulai|tidak ada (?:batas waktu|daluwarsa)|(?:periodo|termine) di 5 anni non (?:inizia|decorre)|nessun termine di prescrizione|non (?:esiste|c'è) (?:un termine di )?prescrizione)/iu;
 
+// Art. 13(3) adds 75% in the cases it lists, so «no flat increase» holds only
+// for an assessment under art. 13(2), and the 75% only under art. 13(3).
+const withoutItsArticle = (line: string) =>
+  (/no flat increase|(?:tanpa|tidak ada) kenaikan tetap|(?:nessuna|senza|non c.è) maggiorazione fissa|aucune majoration fixe|без фиксированной надбавки/iu.test(
+    line,
+  ) &&
+    !/13\(2\)/.test(line)) ||
+  (/(?:increase|kenaikan|maggiorazione|majoration|надбавк\p{L}*)[^.|]{0,20}75\s?%/iu.test(
+    line,
+  ) &&
+    !/13\(3\)/.test(line));
+
 describe("tax penalties follow the law of 2021", () => {
+  it.each([
+    "| Underpayment found during audit | Underpaid tax + interest set by KMK; no flat increase |",
+    "Tidak ada kenaikan tetap yang ditambahkan pada penetapan hasil pemeriksaan.",
+    "| Mancata ritenuta | Imposta + interessi; maggiorazione del 75% se trattenuta ma non riversata |",
+  ])("catches a rule told without its cases: %s", (line) => {
+    expect(withoutItsArticle(line)).toBe(true);
+  });
+  it.each([
+    "No flat increase is added in this example, an assessment under Pasal 13(2).",
+    "In an assessment under Pasal 13(3), an increase of 75% if withheld but not remitted.",
+    "La société mère détient 75 % des parts.",
+  ])("spares: %s", (line) => {
+    expect(withoutItsArticle(line)).toBe(false);
+  });
+
   it.each([
     "| PPh underpayment found during standard audit | 50% of underpaid PPh (penalty) |",
     "| DJP audit discovery | Tax owed + 50-200% penalty |",
@@ -72,6 +99,8 @@ describe("tax penalties follow the law of 2021", () => {
     "If the objection is rejected, a fine of 30% of the unpaid tax is charged.",
     "Norma perhitungan 50% dari omzet, tanpa pemeriksaan.",
     "Il 100% delle quote è intestato alla società.",
+    "L’associé détient 100 % des parts de la société.",
+    "Иностранцу может принадлежать 100% долей компании.",
   ])("spares: %s", (line) => {
     expect(oldPenalty(line)).toBe(false);
   });
@@ -114,6 +143,7 @@ describe("tax penalties follow the law of 2021", () => {
         .split("\n")
         .flatMap((line, i) =>
           oldPenalty(line) ||
+          withoutItsArticle(line) ||
           (/^tax\//.test(rel) &&
             shareOfTax.test(line) &&
             !allowed.test(line)) ||
