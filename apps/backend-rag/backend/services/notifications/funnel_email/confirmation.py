@@ -17,6 +17,7 @@ from typing import Any
 import jwt
 
 from backend.app.core.config import settings
+from backend.app.utils.jwt_decode import decode_jwt
 from backend.services.notifications.funnel_email.repository import (
     EmailSubscription,
     EmailSubscriptionRepository,
@@ -52,16 +53,13 @@ def confirmation_url(token: str) -> str:
 
 def _read_token(token: str) -> tuple[int, str] | None:
     try:
-        claims: dict[str, Any] = jwt.decode(
-            token,
-            settings.jwt_secret_key,
-            algorithms=[settings.jwt_algorithm],
-            options={"require": ["exp", "sub", "type", "eh"]},
+        claims: dict[str, Any] = decode_jwt(
+            token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
         )
         if claims["type"] != _TOKEN_TYPE:
             return None
         return int(claims["sub"]), str(claims["eh"])
-    except (jwt.PyJWTError, ValueError, TypeError):
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
 
 
