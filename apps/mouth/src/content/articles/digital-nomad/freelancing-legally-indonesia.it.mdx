@@ -236,12 +236,12 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
 ### Residenza fiscale
 
 <Calculator
-  title="Tax Residency Calculator"
-  description="Check if you're an Indonesian tax resident"
+  title="Calcolatore della residenza fiscale"
+  description="Verifica se sei residente fiscale in Indonesia"
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia in Any 12-Month Period",
+      label: "Giorni in Indonesia in 12 mesi dall'arrivo",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -250,12 +250,12 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Vivi qui, o sei qui per risiedere?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "No, soggiorno temporaneo" },
+        { value: "maybe", label: "Non lo so" },
+        { value: "yes", label: "Sì" }
       ],
       defaultValue: "maybe"
     }
@@ -264,32 +264,31 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     const days = Number(values.days);
     const intention = values.intention;
 
-    let status = "Non-resident";
-    let risk = "Low";
+    let status = "Non residente";
+    let risk = "Basso";
 
-    if (days > 183) {
-      status = "Likely Tax Resident";
-      risk = "High";
-    } else if (days >= 120 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
+    if (days > 183 || intention === "yes") {
+      status = "Probabile residente fiscale";
+      risk = "Alto";
+    } else if (intention === "maybe") {
+      status = "Possibile residente fiscale";
+      risk = "Medio";
     }
 
     return {
       total: days,
       breakdown: [
-        { label: "Days in Indonesia", amount: days },
-        { label: "Threshold for Tax Residency", amount: 183 }
+        { label: "Giorni in Indonesia", amount: days },
+        { label: "Soglia del test di presenza", amount: 183 }
       ],
       currency: "days",
-      note: `Status: ${status} | Risk Level: ${risk}`
+      note: `Stato: ${status} | Livello di rischio: ${risk}`
     };
 
 }}
 />
+
+Il conteggio dei giorni è uno di tre test. Anche con meno giorni sei residente fiscale se vivi in Indonesia, o se durante l'anno fiscale sei qui con l'intenzione di risiedere. Un KITAS valido per più di 183 giorni può provare questa intenzione (PER-23/PJ/2025, art. 4).
 
 ### Aliquote fiscali per residenti
 

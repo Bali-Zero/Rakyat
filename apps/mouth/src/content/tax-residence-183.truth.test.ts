@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // Source of record: Income Tax Law, Pasal 2(3)(a), as amended by UU 6/2023.
 // Presence makes an individual a domestic taxpayer only after more than 183
-// days in any 12-month period.
+// days within 12 months counted from arrival.
 const articlesDir = process.env.ARTICLES_TEST_DIR
   ? path.resolve(process.env.ARTICLES_TEST_DIR)
   : path.join(process.cwd(), "src/content/articles");
@@ -221,6 +221,15 @@ const sentences = (raw: string) => {
   return result.filter(Boolean);
 };
 
+const openWindow =
+  /(?:any|rolling|consecutive)[^.|]{0,20}(?:12|twelve)(?:[- ](?:month|consecutive|rolling))|12 bulan (?:mana ?pun|apa ?pun|bergulir|berjalan|berturut)|(?:qualsiasi|qualunque|mobile)[^.|]{0,20}12 mesi|12 mesi (?:consecutivi|mobili)|12 mois (?:quelconque|glissant|consécutif)|(?:glissante|quelconque|toute période) de 12 mois|(?:люб|скользящ)[^.|]{0,20}12[- ]/iu;
+const treatyCondition =
+  /(?:employee|karyawan|dipendente|salarié|сотрудник)[^.]{0,60}(?:at most|tidak lebih dari|al massimo|pas plus de|не более) 183/iu;
+const windowWithoutArrival = (sentence: string) =>
+  /(?<![\d.])18[34](?!\d)/u.test(sentence) &&
+  openWindow.test(sentence) &&
+  !treatyCondition.test(sentence);
+
 const wrongClaims = (raw: string) => sentences(raw).filter(wrongSentence);
 
 const allArticles = (dir: string): string[] =>
@@ -349,19 +358,19 @@ const detectorCases: [string, RegExp, string, string][] = [
     "nonresident/en",
     nonresidentFloor,
     "Non-resident when present less than 183 days in 12 months.",
-    "Non-resident when present 183 days or fewer in any 12-month period.",
+    "Non-resident when present 183 days or fewer within 12 months counted from arrival.",
   ],
   [
     "nonresident/id",
     nonresidentFloor,
     "Bukan penduduk jika kurang dari 183 hari dalam 12 bulan.",
-    "Bukan penduduk jika 183 hari atau kurang dalam periode 12 bulan mana pun.",
+    "Bukan penduduk jika 183 hari atau kurang dalam jangka waktu 12 bulan sejak kedatangan.",
   ],
   [
     "nonresident/it",
     nonresidentFloor,
     "Non residente se presente meno di 183 giorni in 12 mesi.",
-    "Non residente se presente 183 giorni o meno in un qualsiasi periodo di 12 mesi.",
+    "Non residente se presente 183 giorni o meno in 12 mesi contati dall’arrivo.",
   ],
   [
     "order/en",
@@ -469,35 +478,35 @@ const detectorCases: [string, RegExp, string, string][] = [
     "window/en",
     standaloneYearWindow,
     "Days in Indonesia This Year",
-    "Days in Indonesia in Any 12-Month Period",
+    "Days in Indonesia within 12 Months of Your Arrival",
   ],
   [
     "window/id",
     standaloneYearWindow,
     "Hitung kehadiran untuk tahun fiskal saat ini",
-    "Hitung kehadiran dalam periode 12 bulan mana pun",
+    "Hitung kehadiran dalam jangka waktu 12 bulan sejak kedatangan",
   ],
   [
     "window/it",
     standaloneYearWindow,
     "Calcola la presenza per l'anno fiscale corrente",
-    "Calcola la presenza in un qualsiasi periodo di 12 mesi",
+    "Calcola la presenza in 12 mesi contati dall’arrivo",
   ],
   [
     "window/fr",
     standaloneYearWindow,
     "Jours en Indonésie cette année",
-    "Jours en Indonésie sur une période de 12 mois quelconque",
+    "Jours en Indonésie sur 12 mois comptés à partir de l’arrivée",
   ],
   [
     "window/ru",
     standaloneYearWindow,
     "Дни в Индонезии в этом году",
-    "Дни в Индонезии в течение любого 12-месячного периода",
+    "Дни в Индонезии в течение 12 месяцев с даты прибытия",
   ],
 ];
 
-describe("tax residence starts after more than 183 days in any 12-month period", () => {
+describe("tax residence starts after more than 183 days within 12 months counted from arrival", () => {
   it.each(detectorCases)(
     "%s detector distinguishes guilty and innocent wording",
     (_name, detector, guilty, innocent) => {
@@ -510,27 +519,27 @@ describe("tax residence starts after more than 183 days in any 12-month period",
     [
       "en",
       "Do I become resident if I stay 183+ days per year?",
-      "Do I become resident after more than 183 days in any 12-month period?",
+      "Do I become resident after more than 183 days within 12 months counted from arrival?",
     ],
     [
       "id",
       "Apakah saya menjadi residen setelah 183 hari per tahun?",
-      "Apakah saya menjadi residen setelah lebih dari 183 hari dalam periode 12 bulan mana pun?",
+      "Apakah saya menjadi residen setelah lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan?",
     ],
     [
       "it",
       "Divento residente dopo 183 giorni all'anno?",
-      "Divento residente dopo più di 183 giorni in un qualsiasi periodo di 12 mesi?",
+      "Divento residente dopo più di 183 giorni in 12 mesi contati dall’arrivo?",
     ],
     [
       "fr",
       "Devient-on résident après 183 jours par an ?",
-      "Devient-on résident après plus de 183 jours sur une période de 12 mois quelconque ?",
+      "Devient-on résident après plus de 183 jours sur 12 mois comptés à partir de l’arrivée ?",
     ],
     [
       "ru",
       "Становлюсь ли я резидентом после 183 дней в год?",
-      "Становлюсь ли я резидентом после более 183 дней в течение любого 12-месячного периода?",
+      "Становлюсь ли я резидентом после более 183 дней в течение 12 месяцев с даты прибытия?",
     ],
   ])("checks wrong and correct %s questions", (_locale, guilty, innocent) => {
     expect(wrongSentence(guilty)).toBe(true);
@@ -541,27 +550,27 @@ describe("tax residence starts after more than 183 days in any 12-month period",
     [
       "en",
       "More than 183 days in a calendar year creates residency.",
-      "More than 183 days in any 12-month period, not in a calendar year, creates residency.",
+      "More than 183 days within 12 months counted from arrival, not in a calendar year, creates residency.",
     ],
     [
       "id",
       "Lebih dari 183 hari dalam tahun kalender menciptakan residensi.",
-      "Lebih dari 183 hari dalam periode 12 bulan mana pun; tidak mengikuti tahun kalender.",
+      "Lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan; tidak mengikuti tahun kalender.",
     ],
     [
       "it",
       "Più di 183 giorni nell'anno solare creano la residenza.",
-      "Più di 183 giorni in un qualsiasi periodo di 12 mesi; il conteggio non segue l'anno solare.",
+      "Più di 183 giorni in 12 mesi contati dall’arrivo; il conteggio non segue l'anno solare.",
     ],
     [
       "fr",
       "Plus de 183 jours dans l'année civile créent la résidence.",
-      "Plus de 183 jours sur une période de 12 mois quelconque, pas l'année civile.",
+      "Plus de 183 jours sur 12 mois comptés à partir de l’arrivée, pas l'année civile.",
     ],
     [
       "ru",
       "Более 183 дней в календарном году создают резидентство.",
-      "Более 183 дней в течение любого 12-месячного периода, не календарного года.",
+      "Более 183 дней в течение 12 месяцев с даты прибытия, не календарного года.",
     ],
   ])(
     "spares an explicit %s annual-window negation",
@@ -575,27 +584,27 @@ describe("tax residence starts after more than 183 days in any 12-month period",
     [
       "en",
       "More than 183 days per year; file an annual SPT.",
-      "More than 183 days in any 12-month period; file an annual SPT once per year.",
+      "More than 183 days within 12 months counted from arrival; file an annual SPT once per year.",
     ],
     [
       "id",
       "Lebih dari 183 hari per tahun; lapor SPT tahunan.",
-      "Lebih dari 183 hari dalam periode 12 bulan mana pun; lapor SPT tahunan.",
+      "Lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan; lapor SPT tahunan.",
     ],
     [
       "it",
       "Più di 183 giorni all'anno; presenta la dichiarazione annuale.",
-      "Più di 183 giorni in un qualsiasi periodo di 12 mesi; presenta la dichiarazione annuale.",
+      "Più di 183 giorni in 12 mesi contati dall’arrivo; presenta la dichiarazione annuale.",
     ],
     [
       "fr",
       "Plus de 183 jours par an; déclaration fiscale annuelle.",
-      "Plus de 183 jours sur une période de 12 mois quelconque; déclaration fiscale annuelle.",
+      "Plus de 183 jours sur 12 mois comptés à partir de l’arrivée; déclaration fiscale annuelle.",
     ],
     [
       "ru",
       "Более 183 дней в год; ежегодная декларация.",
-      "Более 183 дней в течение любого 12-месячного периода; ежегодная декларация.",
+      "Более 183 дней в течение 12 месяцев с даты прибытия; ежегодная декларация.",
     ],
   ])(
     "separates wrong %s thresholds from filing cadence",
@@ -616,11 +625,11 @@ describe("tax residence starts after more than 183 days in any 12-month period",
   });
 
   it.each([
-    ["en", "more than 183 days in any 12-month period"],
-    ["id", "lebih dari 183 hari dalam periode 12 bulan mana pun"],
-    ["it", "più di 183 giorni in un qualsiasi periodo di 12 mesi"],
-    ["fr", "plus de 183 jours sur une période de 12 mois quelconque"],
-    ["ru", "более 183 дней в течение любого 12-месячного периода"],
+    ["en", "more than 183 days within 12 months counted from arrival"],
+    ["id", "lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan"],
+    ["it", "più di 183 giorni in 12 mesi contati dall’arrivo"],
+    ["fr", "plus de 183 jours sur 12 mois comptés à partir de l’arrivée"],
+    ["ru", "более 183 дней в течение 12 месяцев с даты прибытия"],
   ])("spares the correct %s framing", (_locale, sample) => {
     expect(wrongSentence(sample)).toBe(false);
   });
@@ -637,6 +646,81 @@ describe("tax residence starts after more than 183 days in any 12-month period",
         ),
       ];
       expect(hits).toEqual([]);
+    },
+  );
+
+  it.each([
+    "More than 183 days in any 12-month period makes you a resident.",
+    "Day 184 within any rolling 12 months crosses it.",
+    "Lebih dari 183 hari dalam periode 12 bulan mana pun.",
+    "Più di 183 giorni in un qualsiasi periodo mobile di 12 mesi.",
+    "Plus de 183 jours sur une période glissante de 12 mois.",
+    "Более 183 дней в любом скользящем 12-месячном периоде.",
+  ])("rejects a 12-month window without the arrival: %s", (sample) => {
+    expect(windowWithoutArrival(sample)).toBe(true);
+  });
+  it.each([
+    "More than 183 days within 12 months counted from arrival in Indonesia.",
+    "Lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan.",
+    "The employee spends at most 183 days in Indonesia in any 12-month period.",
+    "Le salarié ne séjourne pas plus de 183 jours en Indonésie au cours de toute période de 12 mois.",
+    "The permit can be renewed in any 12-month period.",
+  ])(
+    "spares the window from arrival and the treaty condition: %s",
+    (sample) => {
+      expect(windowWithoutArrival(sample)).toBe(false);
+    },
+  );
+  it("counts the 12 months from the arrival in every article", () => {
+    const hits = allArticles(articlesDir).flatMap((file) =>
+      sentences(fs.readFileSync(file, "utf8").replace(/[  ]/gu, " "))
+        .filter(windowWithoutArrival)
+        .map((s) => `${path.relative(articlesDir, file)}: ${s.trim()}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("names the regulation that exists, not PMK 18/PJ", () => {
+    const hits = allArticles(articlesDir).filter((file) =>
+      /PMK[ -]?18[/ -]PJ(?!\w)/iu.test(fs.readFileSync(file, "utf8")),
+    );
+    expect(hits).toEqual([]);
+  });
+  it.each(["", ".id", ".it"])(
+    "shows an outcome at every end of the tax guide tree%s",
+    (locale) => {
+      const raw = fs.readFileSync(
+        path.join(
+          articlesDir,
+          `tax/indonesia-tax-guide-for-foreigners${locale}.mdx`,
+        ),
+        "utf8",
+      );
+      const ends = raw.match(/isResult: true/gu)?.length ?? 0;
+      expect(ends).toBeGreaterThan(4);
+      // DecisionTree renders nothing for a result node without this object.
+      expect(raw.match(/isResult: true,\s+result: \{/gu)?.length).toBe(ends);
+      const ids = new Set(
+        [...raw.matchAll(/^\s+id: "([^"]+)"/gmu)].map((m) => m[1]),
+      );
+      const targetsOfTree = [...raw.matchAll(/nextNodeId: "([^"]+)"/gu)].map(
+        (m) => m[1],
+      );
+      expect(targetsOfTree.filter((id) => !ids.has(id))).toEqual([]);
+    },
+  );
+  it.each(["", ".id", ".it", ".fr", ".ru"])(
+    "asks no minimum of days from who lives here or intends to%s",
+    (locale) => {
+      const raw = fs.readFileSync(
+        path.join(
+          articlesDir,
+          `digital-nomad/freelancing-legally-indonesia${locale}.mdx`,
+        ),
+        "utf8",
+      );
+      expect(raw).toContain('days > 183 || intention === "yes"');
+      expect(raw).not.toMatch(/days >= \d+ && intention/u);
     },
   );
 
