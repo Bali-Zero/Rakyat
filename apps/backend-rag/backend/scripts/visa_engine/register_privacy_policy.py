@@ -35,9 +35,15 @@ from backend.services.visa_engine.privacy_policy import (
 logger = logging.getLogger("visa_engine.register_privacy_policy")
 
 POLICY_WRITER_DSN_ENV = "VISA_ENGINE_POLICY_WRITER_DATABASE_URL"
+# The reference names the owner's approval record, which is kept outside this
+# public repository. The value is part of the immutable registered row and the
+# ALREADY_REGISTERED check compares it, so it must not be edited.
 APPROVAL_REFERENCE = "docs/policies/visa-oracle-privacy-policy-v1.md"
 FORBIDDEN_RUNTIME_ROLE = "backend_rag_v2"
 EFFECTIVE_FROM_CLOCK_SKEW = timedelta(minutes=5)
+# The table is append-only and exclusion-constrained, so a start date typed far
+# in the future (a wrong year) can never be corrected. Bound it to one day.
+EFFECTIVE_FROM_MAX_LEAD = timedelta(hours=24)
 
 
 def _parse_aware_datetime(value: str) -> datetime:
@@ -53,7 +59,7 @@ def _assert_new_effective_window(
     effective_from: datetime,
     database_now: datetime,
 ) -> None:
-    """Reject a newly inserted policy whose legal effect would be backdated."""
+    """Reject a new policy whose start is backdated or more than a day ahead."""
 
     approval_date = date.fromisoformat(policy.approved_on)
     approval_start = datetime.combine(approval_date, datetime.min.time(), tzinfo=timezone.utc)
@@ -63,6 +69,11 @@ def _assert_new_effective_window(
         raise RuntimeError("effective-from predates the recorded policy approval")
     if effective_utc < database_now_utc - EFFECTIVE_FROM_CLOCK_SKEW:
         raise RuntimeError("refusing to backdate a new policy registration")
+    if effective_utc > database_now_utc + EFFECTIVE_FROM_MAX_LEAD:
+        raise RuntimeError(
+            "effective-from is more than 24 hours beyond the database clock; "
+            "an append-only registration cannot be undone"
+        )
 
 
 async def _register(
