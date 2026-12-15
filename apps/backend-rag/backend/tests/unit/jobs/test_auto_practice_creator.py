@@ -10,7 +10,6 @@ Tests:
 - Full job execution, idempotence, and error accounting
 """
 
-import json
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -311,7 +310,8 @@ async def test_create_renewal_practice_success_writes_practice_and_timeline_in_o
     assert practice_args[3] == "normal"
     assert practice_args[4] == "agent@example.invalid"
     assert practice_args[5] == BALI_TODAY + timedelta(days=60)
-    assert json.loads(practice_args[8]) == {
+    # A native dict: the pool's jsonb codec does the only encoding.
+    assert practice_args[8] == {
         "source_visa_record_id": 456,
         "auto_created": True,
         "created_at_days_before_expiry": 60,
