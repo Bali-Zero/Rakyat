@@ -2,6 +2,8 @@
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -155,6 +157,96 @@ def test_only_one_required_secrets_name_and_one_core_run():
     for job in (secret, backstop):
         assert "scripts/detect_secrets_check_unaudited.py" in str(job["steps"])
         assert "detect-secrets scan" in str(job["steps"])
+
+
+REMOVE = "Remove the editorial files from the backend shard"
+
+
+def step(job, name):
+    found = [s for s in job["steps"] if s.get("name") == name]
+    assert len(found) == 1, name
+    return found[0]
+
+
+def commands(run):
+    """The lines of a script, with the continued ones joined (shlex keeps the newline)."""
+    return [line.strip() for line in run.replace("\\\n", " ").splitlines()]
+
+
+def pytest_args(run):
+    """(deselected nodes, other arguments) of the one pytest command of a step."""
+    lines = [
+        c for c in commands(run) if re.match(r"(\S+=\S* +|python -m +)*pytest ", c)
+    ]
+    assert len(lines) == 1
+    words = shlex.split(lines[0])
+    rest, nodes, other = iter(words[words.index("pytest") + 1 :]), [], []
+    for word in rest:
+        flag, equals, value = word.partition("=")
+        if flag == "--deselect":
+            nodes.append(value if equals else next(rest))
+        else:
+            other.append(word)
+    return nodes, other
+
+
+def test_backend_shards_run_without_the_editorial_files():
+    tests = yaml.safe_load((WORKFLOWS / "tests.yml").read_text())
+    shard = tests["jobs"]["backend-shard"]
+    assert [s.get("name") for s in shard["steps"]][:2] == ["Checkout code", REMOVE]
+    # The paths start at the repository root: nothing may move the directory.
+    assert set(step(shard, REMOVE)) == {"name", "run"}
+    assert "defaults" not in tests and "defaults" not in shard
+    (line,) = commands(step(shard, REMOVE)["run"])
+    assert line.split()[:3] == ["rm", "-r", "--"]
+    removed = shlex.split(line)[3:]
+    for path in (
+        ARTICLE,
+        COVER,
+        "apps/mouth/src/content/homepage-layout.json",
+        "apps/mouth/src/content/daily-editorial/latest.json",
+        "apps/mouth/public/static/editorial/2026-12-15.jpg",
+        "apps/mouth/src/data/prime-zones.json",
+        "apps/mouth/public/data/prime/zones-0123456789abcdef.json",
+    ):
+        assert any(path == r or path.startswith(r + "/") for r in removed), path
+    assert all((ROOT / r).exists() for r in removed)
+    # Nothing brings them back: one checkout, and no git command after it.
+    actions = [s["uses"].split("@")[0] for s in shard["steps"] if "uses" in s]
+    assert actions == [
+        "actions/checkout",
+        "actions/setup-python",
+        "actions/cache",
+        "actions/upload-artifact",
+    ]
+    assert not any(re.search(r"\bgit\b", s.get("run", "")) for s in shard["steps"])
+
+
+def test_the_scanners_run_what_the_shards_deselect():
+    jobs = workflow("tests.yml")
+    shard = step(jobs["backend-shard"], "Run unit tests (sharded)")
+    scanners = jobs["repo-scanners"]
+    assert REMOVE not in [s.get("name") for s in scanners["steps"]]
+    scan = step(scanners, "Run the repo-wide scanner tests")
+    deselected, _ = pytest_args(shard["run"])
+    skipped, scanned = pytest_args(scan["run"])
+    assert deselected and set(deselected) <= set(scanned) and not skipped
+    assert "repo-scanners" in jobs["test-summary"]["needs"]
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--deselect 'a.py::T'",
+        '--deselect "a.py::T"',
+        "--deselect a.py::T",
+        "--deselect=a.py::T",
+        "--deselect='a.py::T'",
+    ],
+)
+def test_a_deselected_node_is_read_in_every_spelling(option):
+    run = f"PYTHONPATH=. pytest \\\n  x.py \\\n  {option} \\\n  -ra"
+    assert pytest_args(run) == (["a.py::T"], ["x.py", "-ra"])
 
 
 def test_summary_rejects_every_unapproved_skip_and_missing_input():
