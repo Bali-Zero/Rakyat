@@ -354,11 +354,17 @@
   border-radius: 0;
   box-shadow: inset 3px 0 var(--accent);
 }
-.group:only-child > summary,
-.group:first-child[open] > summary,
+.group > summary {
+  border-radius: 0;
+}
+.group:first-child > summary,
 .box[open] > summary,
 .team[open] > summary {
   border-radius: var(--radius) var(--radius) 0 0;
+}
+.group:last-child:not([open]) > summary {
+  border-end-start-radius: var(--radius);
+  border-end-end-radius: var(--radius);
 }
 .title {
   font-weight: 750;
@@ -567,9 +573,6 @@
   padding: 18px 20px;
   border: 1px solid var(--line);
 }
-.notice p {
-  flex: 1 1 16ch;
-}
 .dialog {
   width: min(560px, calc(100vw - 24px));
   max-height: calc(100dvh - 36px);
@@ -594,9 +597,13 @@
   display: grid;
   gap: 15px;
 }
-@media (min-height: 480px) {
+.dialog form > .between:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+@media (min-width: 320px) and (min-height: 480px) {
   .dialog {
-    scroll-padding-block-start: 84px;
+    scroll-padding-block-start: max(88px, 5.5em);
   }
   .dialog form {
     padding-top: 0;

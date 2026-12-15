@@ -302,6 +302,49 @@ describe("Private simulation", () => {
     return info;
   }
 
+  it("separates unlinked measures from evidence and flags unconfirmed live totals", async () => {
+    const info = observed(21);
+    info.pending = 1;
+    get.mockResolvedValueOnce(info);
+    render(<Page />);
+    const hero = await screen.findByRole("region", { name: "Estimate so far" });
+    expect(hero).toHaveTextContent("1 automatic · 1 not linked");
+    expect(hero).not.toHaveTextContent(/need(s)? evidence/);
+    expect(hero).toHaveTextContent("Awaiting owner confirmation");
+    expect(hero).toHaveTextContent("1 awaiting review");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 20])(
+    "gives a signable non-live statement a status for a verified %i",
+    async (amount) => {
+      const info = fixture({ ...verified, amount, actions: [] }, true);
+      info.unconfigured = info.missing = info.pending = 0;
+      info.can_sign = true;
+      const hero = await show(info);
+      expect(hero).toHaveTextContent("Ready for sign-off");
+      expect(
+        within(hero).getByRole("button", { name: "Sign off month" }),
+      ).toBeVisible();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it("identifies one-off monetary values and separates evidence labels in plain text", async () => {
+    await show(fixture(verified));
+    const summary = screen.getByText("Innovation award").closest("summary")!;
+    expect(summary.querySelector('[data-amount="true"]')).toHaveTextContent(
+      "Rp 300",
+    );
+    const article = screen
+      .getByRole("heading", { name: "Net hours saved" })
+      .closest("article")!;
+    expect(article).toHaveTextContent(
+      "Evidence needed Check the original sample.",
+    );
+    expect(article).toHaveTextContent("Example Compare matching records.");
+  });
+
   it("keeps manual evidence discoverable when a checked statement has no automatic cohorts", async () => {
     const info = fixture({ ...draft, source_name: "Timed work" });
     info.automatic = 0;
@@ -319,7 +362,7 @@ describe("Private simulation", () => {
         /only for an exception|measurements update automatically/i,
       ),
     ).not.toBeInTheDocument();
-    expect(within(hero).getByText(/need evidence/)).toBeVisible();
+    expect(within(hero).getByText(/1 needs evidence/)).toBeVisible();
   });
 
   it("crosses a threshold on a visible minute, serialises requests and sleeps in the background", async () => {

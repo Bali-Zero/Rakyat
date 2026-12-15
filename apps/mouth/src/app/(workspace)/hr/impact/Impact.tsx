@@ -107,12 +107,10 @@ function Level({ item }: { item: Measure }) {
       )}
       <div className={s.guidance}>
         <p>
-          <b>Evidence needed</b>
-          {item.evidence}
+          <b>Evidence needed</b> {item.evidence}
         </p>
         <p>
-          <b>Example</b>
-          {item.example}
+          <b>Example</b> {item.example}
         </p>
       </div>
     </>
@@ -434,7 +432,13 @@ export function Impact({
           <span className={s.title}>
             Innovation award<small>One-off · Outside the monthly limit</small>
           </span>
-          <span className={s.value}>
+          <span
+            className={s.value}
+            data-amount={
+              !viewOnly &&
+              (data.award.provisional != null || data.award.amount !== null)
+            }
+          >
             {viewOnly
               ? "See levels"
               : data.award.provisional != null
@@ -443,7 +447,7 @@ export function Impact({
                   ? resultLabel(data.award.state, signed)
                   : money(data.award.amount)}
           </span>
-          <ChevronDown size={16} aria-hidden />
+          <ChevronDown className={s.chev} size={16} aria-hidden />
         </summary>
         <Detail
           item={data.award}

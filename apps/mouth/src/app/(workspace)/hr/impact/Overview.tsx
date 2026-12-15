@@ -41,6 +41,24 @@ function reveal(key: string) {
   item?.scrollIntoView({ block: "start" });
 }
 
+function reviewStatus(data: Statement, live: boolean) {
+  if (data.amount !== null) {
+    if (live) return "Owner-confirmed · " + money(data.amount);
+    return data.can_sign ? "Ready for sign-off" : "Verified by owner";
+  }
+  if (live && data.provisional != null) return "Awaiting owner confirmation";
+  if (data.pending) return null;
+  return data.owner ? "Check the sources" : "What counts this month";
+}
+
+function missingLabel(data: Statement) {
+  if (!data.missing) return "";
+  if (data.automatic) return data.missing + " not linked";
+  return data.missing === 1
+    ? "1 needs evidence"
+    : data.missing + " need evidence";
+}
+
 export function Overview({
   data,
   navigate,
@@ -58,13 +76,10 @@ export function Overview({
   const held = data.groups.some((g) =>
     g.items.some((i) => ["disputed", "changed", "pending"].includes(i.state)),
   );
+  const status = reviewStatus(data, live);
   const coverage = [
     data.automatic ? data.automatic + " automatic" : "",
-    data.missing
-      ? data.missing === 1
-        ? "1 will need evidence"
-        : data.missing + " need evidence"
-      : "",
+    missingLabel(data),
     data.unconfigured
       ? data.unconfigured === 1
         ? "1 needs an agreed target"
@@ -188,20 +203,9 @@ export function Overview({
           ) : (
             <>
               <div className={s.review}>
-                {live && data.amount !== null && (
-                  <b>Owner-confirmed · {money(data.amount)}</b>
-                )}
-                {live &&
-                  !data.pending &&
-                  data.amount === null &&
-                  total !== null && <b>Awaiting owner confirmation</b>}
-                {data.pending > 0 && <b>{data.pending} awaiting review</b>}
-                {!data.pending && total === null && (
-                  <b>
-                    {data.owner
-                      ? "Check the sources"
-                      : "What counts this month"}
-                  </b>
+                <b>{status ?? data.pending + " awaiting review"}</b>
+                {status && data.pending > 0 && (
+                  <p>{data.pending} awaiting review</p>
                 )}
                 {coverage && <p>{coverage}</p>}
               </div>
