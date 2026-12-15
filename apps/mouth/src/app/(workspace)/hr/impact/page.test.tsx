@@ -162,6 +162,38 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  const preview = {
+    service: "sample_service",
+    baseline: ["2027-01-01", "2027-01-28"],
+    before: [0, 15],
+    current: [1, 2],
+  } satisfies Statement["usage_preview"];
+
+  it("labels the live upload counts as context outside the bonus", async () => {
+    await show({
+      ...fixture(draft, true),
+      closed: false,
+      revision: 0,
+      usage_preview: preview,
+    });
+    const panel = screen.getByRole("region", { name: "Portal upload preview" });
+    expect(panel).toHaveTextContent("Sample service");
+    expect(panel).toHaveTextContent("1 of 2");
+    expect(panel).toHaveTextContent("0 of 15");
+    expect(panel).toHaveTextContent("Excluded from the bonus");
+    expect(within(panel).queryByRole("button")).toBeNull();
+  });
+
+  it("keeps the owner preview out of the member view", async () => {
+    await show({
+      ...fixture(draft),
+      closed: false,
+      revision: 0,
+      usage_preview: preview,
+    });
+    expect(screen.queryByText(/Sample service/)).toBeNull();
+  });
+
   it("shows a read-only summary with no evidence or sign-off actions", async () => {
     const info = { ...fixture(draft), observer: true, can_sign: true };
     await show(info);

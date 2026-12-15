@@ -64,7 +64,9 @@ export default async function VisaOraclePage({
             What to prepare before starting
           </h3>
           <ul style={{ margin: "0 0 1.25rem", paddingLeft: "1.25rem", lineHeight: 1.65 }}>
-            <li>Passport validity (at least 6 months; 18+ months recommended for multi-year KITAS).</li>
+            <li>
+              Passport validity (at least 6 months; ideally a passport that covers the whole duration of the permit).
+            </li>
             <li>Expected stay length, whether you are onshore or offshore, and any sponsoring PT PMA or Indonesian family tie.</li>
             <li>Income or investment documentation if screening for E33G, E33 Second Home, E28A, or Golden Visa.</li>
           </ul>

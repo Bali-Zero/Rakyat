@@ -103,15 +103,49 @@ def _is_retired(metadata: object) -> bool:
 # sheet. The read routes serve two kinds of fact from the Law columns:
 #   * the stay (duration, total_stay, extensions, renewable, metadata stay keys) and the sponsor,
 #     for every single-entry verified row, because the columns state them uniformly;
-#   * the list fields (requirements, restrictions, process_steps), ONLY for the codes in
-#     _SHEET_LIST_CODES: each was checked field by field against its sheet. The lists of the
-#     other cards are not uniform (sections, alternative channels, conditions mixed with
-#     prohibitions), so they are served as stored until a code is reviewed and added.
+#   * the list fields (requirements, restrictions, process_steps), ONLY for the code and field
+#     pairs in _SHEET_LIST_FIELDS: each was checked against its sheet and its served text. The
+#     lists of the other cards are not uniform (sections, alternative channels, conditions mixed
+#     with prohibitions), so they are served as stored until a pair is reviewed and added.
 # cost_visa, processing_time_*, allowed_activities, benefits and tips are never projected.
 # Nothing in the database changes. Rows without a verified card, retired rows and multiple-entry
 # stays are served as stored.
 
-_SHEET_LIST_CODES = frozenset({"C1", "C22A"})
+_ALL_LISTS = frozenset({"requirements", "restrictions", "process_steps"})
+_REQ_RESTR = frozenset({"requirements", "restrictions"})
+# Code -> the list fields served from the sheet. process_steps only where the stored steps were
+# read against the sheet (the others store none). C7C stays out: its sheet carries the music-crew
+# text of C7B under a talent-and-arts visa. Requirements only (restrictions stay stored) for C8A
+# and C8B (the sheet gives no prohibition), C18 (its stored restrictions are the only list that
+# says a sponsor is needed), C6 (stored "non-profit only"), E30A and E30B (stored "Dilarang
+# bekerja", true per rule pack 037), and E31F, E31G and E31J: the stored text is the only served
+# field saying a family permit does not allow work (E31J: the under-18 age limit too).
+_SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
+    **dict.fromkeys(("C1", "C22A", "D12"), _ALL_LISTS),
+    **dict.fromkeys(
+        (
+            "C2",
+            "C7A",
+            "C7B",
+            "C10",
+            "C12",
+            "C22B",
+            "D1",
+            "D2",
+            "D3",
+            "D7",
+            "D14",
+            "D17",
+            "E31A",
+        ),
+        _REQ_RESTR,
+    ),
+    **dict.fromkeys(
+        ("C6", "C8A", "C8B", "C18", "E30A", "E30B", "E31F", "E31G", "E31J"),
+        frozenset({"requirements"}),
+    ),
+}
+_SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
 
 
@@ -291,12 +325,13 @@ def _law_overrides(row) -> dict:
     if card is None:
         return {}
     out = _stay_fields(row, card)
-    if str(_row_get(row, "code") or "").upper() in _SHEET_LIST_CODES:
+    fields = _SHEET_LIST_FIELDS.get(str(_row_get(row, "code") or "").upper(), frozenset())
+    if "requirements" in fields:
         out["requirements"] = _requirement_texts(card)
-        # When the sheet yields no prohibition, the stored restrictions stay.
-        restrictions = _restriction_texts(card)
-        if restrictions:
-            out["restrictions"] = restrictions
+    # When the sheet yields no prohibition, the stored restrictions stay.
+    if "restrictions" in fields and (restrictions := _restriction_texts(card)):
+        out["restrictions"] = restrictions
+    if "process_steps" in fields:
         steps = _process_steps(_row_get(row, "process_steps"))
         if steps is not None:
             out["process_steps"] = steps

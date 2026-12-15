@@ -764,6 +764,113 @@ async def upload(db, i, stamp):
 
 
 @pytest.mark.asyncio
+async def test_upload_preview_tracks_eligible_clients_without_assigning_a_measure(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {}) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await practice(db, 2, STAMP)
+        await practice(db, 3, STAMP)
+        await practice(db, 4, STAMP)
+        await practice(db, 5, STAMP + timedelta(seconds=1))
+        await db.execute("UPDATE practices SET practice_type_id=2 WHERE id=3")
+        await db.execute("UPDATE clients SET tags=ARRAY['test'] WHERE id=4")
+        owner(user)
+        before = await read(http)
+        pilot = api.impact_records.pilot(await impact.viewer(user, db))
+        name = "KITA_IMPACT_USAGE_PREVIEW"
+        setting = f"{pilot},{MONTH},{BASE},{SERVICE}"
+        monkeypatch.setenv(name, setting)
+        data = await read(http, "current")
+        assert data.pop("usage_preview") == {
+            "service": SERVICE,
+            "baseline": ["2026-12-01", "2026-12-31"],
+            "before": [0, 1],
+            "current": [0, 1],
+        }
+        assert data == before
+        for _ in range(2):
+            await upload(db, 2, STAMP)
+        after = await read(http)
+        assert after["usage_preview"]["current"] == [1, 1]
+        assert after["automatic"] == after["pending"] == 0
+        assert after["amount"] is None and after["provisional"] is None
+        assert after["plan"] == before["plan"]
+        assert not item(after, "usage")["actions"]
+        member(user)
+        assert "usage_preview" not in await read(http)
+        await db.execute(
+            "INSERT INTO team_members VALUES ('reader','reader@example.test','team',true)"
+        )
+        monkeypatch.setenv("KITA_IMPACT_OBSERVER", "owner,member,reader")
+        user.update(user_id="reader", email="reader@example.test", role="team")
+        assert "usage_preview" not in await read(http)
+        owner(user)
+        clock[0] = CLOSE
+        assert "usage_preview" not in await read(http)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_upload_preview_fails_closed_without_blocking_the_statement(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {}) as (http, user, _):
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        owner(user)
+        pilot = api.impact_records.pilot(await impact.viewer(user, db))
+        name = "KITA_IMPACT_USAGE_PREVIEW"
+        setting = f"{pilot},{MONTH},{BASE},{SERVICE}"
+        monkeypatch.setenv(name, setting)
+        # Missing documents must roll back only the optional read.
+        assert "usage_preview" not in await read(http)
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await practice(db, 2, STAMP)
+        await db.execute("UPDATE clients SET tags=ARRAY['qa'] WHERE id=1")
+        assert "usage_preview" not in await read(http)
+        await db.execute("UPDATE clients SET tags=NULL")
+        assert "usage_preview" in await read(http)
+        for bad in (
+            setting + ",extra",
+            setting.replace(pilot, "f" * 64),
+            setting.replace(MONTH, "2027-02"),
+            setting.replace(BASE, "2026-12-02"),
+            setting.replace(BASE, "2026-02-31"),
+            setting.replace(BASE, "2024-01-01"),
+            setting.replace(SERVICE, "wrong service"),
+        ):
+            monkeypatch.setenv(name, bad)
+            assert "usage_preview" not in await read(http)
+        monkeypatch.setenv(name, setting)
+        monkeypatch.setenv("KITA_IMPACT_TARGETS", json.dumps({MONTH: GOALS}))
+        assert "usage_preview" not in await read(http)
+        monkeypatch.setenv("KITA_IMPACT_TARGETS", "{}")
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({MONTH: {"usage": PORTAL}}))
+        assert "usage_preview" not in await read(http)
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", "{}")
+        member(user)
+        await post(
+            http,
+            decision(
+                await read(http),
+                "submit",
+                metric="initiative",
+                source="Source00001",
+                benefits=["Result00001"],
+                values={"n": 7, "benefited": 1},
+            ),
+        )
+        owner(user)
+        locked = await read(http)
+        assert locked["revision"] == 1 and "usage_preview" not in locked
+        monkeypatch.delenv(name)
+        assert await read(http) == locked
+
+
+@pytest.mark.asyncio
 async def test_read_only_portal_updates_dispute_review_close_and_freeze(live_db, monkeypatch):
     db = live_db
     async with clients(db, monkeypatch, {"completion": REGISTRATION, "usage": PORTAL}, GOALS) as (

@@ -465,6 +465,26 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # The articles, covers, homepage layout, daily editorial and prime zones are not
+      # inputs of the backend shards. They are not in the working tree here, so no test
+      # that reads the tree can change its result over an article, and the editorial
+      # merger needs no new run of the shards when main moves only under
+      # apps/backend-rag: only the scanner tests of the repo-scanners job, which it runs
+      # itself. It reads this step and that one: keep both names and shapes
+      # (scripts/ci/test_editorial_shadow.py). Git objects still hold the files: a test
+      # that judges articles, from either, belongs in the repo-scanners job, which has
+      # the full tree. No -f: a path that moved must fail.
+      - name: Remove the editorial files from the backend shard
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+
       - name: Runner probe (temporary, day-0)
         run: |
           echo "shard=$SHARD_INDEX/$SHARD_COUNT arch=$(uname -m) nproc=$(nproc)"
@@ -651,11 +671,28 @@ jobs:
             exit 0
           fi
 
+          # The files the removal step deleted must still be gone, whatever ran in between.
+          for path in \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+          do
+            if [ -e "$GITHUB_WORKSPACE/$path" ]; then
+              echo "::error::$path is back in the shard: no article may be an input of this run"
+              exit 1
+            fi
+          done
+
           PYTHONPATH=.:../crm-cell pytest \
             "${CHUNK[@]}" \
             -n auto --dist loadfile \
             -ra --no-header --durations=50 \
             --ignore=backend/tests/e2e \
+            --deselect "backend/tests/services/visa_check/test_e33_forbidden_claims.py::TestMouthContentSecondHomeDuration" \
             "${COV_ARGS[@]}" \
             "--junit-xml=$RUNNER_TEMP/shard-receipts/test-results-unit-${SHARD_INDEX}.xml" \
             --tb=short -x 2>&1 | tee pytest-output.log || PYTEST_RC=$?
@@ -2011,7 +2048,9 @@ jobs:
   # backend-tests (owner ruling 2026-10-18, option B: not every .py buys the
   # whole backend suite). change_map's `repo_scanners` domain is selected by ANY
   # changed path with a `.py` basename or a `*.py` directory segment. They stay
-  # in backend-tests too — this job is a second, light reader, not a move.
+  # in backend-tests too — this job is a second, light reader, not a move. The one
+  # exception is the Second-Home duration scan below: the shards run without the
+  # articles and deselect it, so this job is its only reader.
   # Four more single-file readers run here so their inputs need not buy the
   # backend suite: the Second-Home duration scan over apps/mouth/src/content
   # (an article .mdx) and the PENDING-ARMS ledger mirror pair. Both are stdlib

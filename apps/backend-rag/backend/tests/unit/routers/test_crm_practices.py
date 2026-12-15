@@ -1799,7 +1799,7 @@ class TestDeletePractice:
 
         mock_db_conn.fetchrow = AsyncMock(
             side_effect=[
-                {"created_by": "someone", "assigned_to": "someone"},
+                {"created_by": "someone", "assigned_to": "someone", "status": "on_process"},
                 {"id": 1},
             ]
         )
@@ -1825,7 +1825,7 @@ class TestDeletePractice:
 
         mock_db_conn.fetchrow = AsyncMock(
             side_effect=[
-                {"created_by": "someone", "assigned_to": "someone"},
+                {"created_by": "someone", "assigned_to": "someone", "status": "on_process"},
                 {"id": 1},
             ]
         )
@@ -1881,7 +1881,11 @@ class TestDeletePractice:
         from backend.app.routers.crm_practices import delete_practice
 
         mock_db_conn.fetchrow = AsyncMock(
-            return_value={"created_by": "other@balizero.com", "assigned_to": "other@balizero.com"}
+            return_value={
+                "created_by": "other@balizero.com",
+                "assigned_to": "other@balizero.com",
+                "status": "on_process",
+            }
         )
 
         with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=False):
@@ -1902,7 +1906,7 @@ class TestDeletePractice:
 
         mock_db_conn.fetchrow = AsyncMock(
             side_effect=[
-                {"created_by": "team@balizero.com", "assigned_to": None},
+                {"created_by": "team@balizero.com", "assigned_to": None, "status": "on_process"},
                 {"id": 1},
             ]
         )

@@ -14,6 +14,7 @@ from backend.app.services.hr import (
     impact,
     impact_bonus,
     impact_live,
+    impact_native,
     impact_records,
     impact_statement,
 )
@@ -88,6 +89,19 @@ async def statement(
                 )
                 data = impact_statement.statement(who, month, now, rows, readings)
                 await impact_bonus.describe(conn, who, begin.replace(day=1), now, rows, data)
+                if (
+                    who.is_owner
+                    and who.can_write
+                    and not rows
+                    and not data["closed"]
+                    and "usage" not in who.cohorts.get(month, {})
+                    and "usage" not in who.targets.get(month, {})
+                ):
+                    preview = await impact_native.usage_preview(
+                        conn, impact_records.pilot(who), begin, end, checked
+                    )
+                    if preview:
+                        data["usage_preview"] = preview
         if not who.observer:
             for group in data["groups"]:
                 for item in group["items"]:
