@@ -310,6 +310,58 @@ describe("what the law text does not say is not said: life ban, day 60, old fine
   });
 });
 
+// The fine in Q5 is IDR 1,000,000 a day for an overstay of "Tidak Lebih dari 60 Hari"; beyond it
+// the law gives deportation and a ban, no amount. So an amount on a line about an overstay of
+// more than 60 days, a "repeat offender" row with no fine, and "(с продлением)" read as "10 years
+// extension included" are claims the source does not hold.
+const amountW =
+  "(?:(?:IDR|Rp)\\s?(?:60|180)(?:[.,\\s]000[.,\\s]000|\\s?M\\b|\\s?(?:million|juta|milioni|millions|млн|jt))|\\b(?:60|180)[.,\\s]000[.,\\s]000)";
+const dayUnit = "(?:days?|jours?|giorni|hari|дн\\p{L}*|день)";
+const longOverstay = new RegExp(
+  "(?:\\b(?:6[1-9]|[7-9]\\d|\\d{3,})\\s*(?:[-–]\\s*\\d+\\s*)?" + dayUnit + "|\\b(?:61|91)\\s*\\+)",
+  "iu",
+);
+const amountOnLongOverstay = (line: string) => {
+  const parts = line.startsWith("|") ? [line] : line.split(/(?<=[.!?])\s+/u);
+  return parts.some(
+    (p) => longOverstay.test(p) && new RegExp(amountW, "iu").test(p),
+  );
+};
+const repeatNoFine =
+  /^\|\s*(?:repeat offenders?|recidiv\p{L}*|récidiviste|pelanggar berulang|residivis|повторн\p{L}* нарушени\p{L}*)[^|]*\|\s*-\s*\|\s*-\s*\|/iu;
+const ruExtensionIncluded = /10 лет(?:\s*\(|,\s*)с продлением\)/u;
+const unsourcedPenaltyClaim = (line: string) =>
+  amountOnLongOverstay(line) || repeatNoFine.test(line) || ruExtensionIncluded.test(line);
+
+describe("the overstay text keeps no amount past day 60, no fineless repeat-offender row, no ambiguous extension", () => {
+  it.each([
+    "| 3    | Overstay confirmed: 180 days                          | IDR 60,000,000 fine calculated (60-day maximum)         |",
+    "| 3    | Dépassement de séjour confirmé : 180 jours            | Amende de IDR 60,000,000 calculée (maximum de 60 jours)      |",
+    "| 3   | Подтверждена просрочка: 180 дней                     | Рассчитан штраф IDR 60 000 000 (максимум за 60 дней)         |",
+    "Viktor stayed 180 days over and the fine came to IDR 60,000,000. He was then detained.",
+    "| Repeat offender (any duration) | - | - | Deportation + re-entry ban              |",
+    "| Pelanggar berulang (durasi apa pun) | - | - | Deportasi + larangan masuk kembali |",
+    "| Повторное нарушение (любая длительность) | - | - | Депортация + запрет на повторный въезд            |",
+    "| Серьёзное превышение срока (61+ дней) | Определяется по делу, макс. 10 лет (с продлением) |",
+    "Запрет на повторный въезд (до 10 лет, с продлением)",
+  ])("rejects: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(true));
+  it.each([
+    "| 3    | Overstay confirmed: 180 days                          | Fine calculated |",
+    "| 31-60 days | 31,000,000 - 60,000,000 | $2,015 - $3,900 | Pay fine + immediate exit |",
+    "A 60-day overstay costs IDR 60,000,000. After 60 days come deportation and a re-entry ban.",
+    "**Maximum fine period:** 60 days (IDR 60,000,000 total)",
+    "| Repeat offenders        | Criminal prosecution possible                                 |",
+    "| Повторное нарушение (вторая депортация) | Определяется по делу, макс. 10 лет (с возможностью продления) |",
+    "запрет до 10 лет с продлением ещё максимум на 10 лет (Закон 6/2011, ст. 102(1))",
+  ])("spares: %s", (s) => expect(unsourcedPenaltyClaim(s)).toBe(false));
+
+  it.each(cases)("%s%s carries none of those claims", (slug, locale) => {
+    const raw = read(slug, locale);
+    if (raw === null) return;
+    expect(lines(raw).filter(unsourcedPenaltyClaim)).toEqual([]);
+  });
+});
+
 describe("the blacklist guide states the art. 102 rule in every language", () => {
   it.each(locales)("blacklist guide%s names Law 63/2024 and 10 years", (locale) => {
     const raw = read("immigration/indonesia-immigration-blacklist-guide", locale);
