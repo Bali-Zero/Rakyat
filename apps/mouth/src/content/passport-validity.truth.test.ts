@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 // Permenkumham 22/2023 (art. 19 visit visa, as amended by 11/2024; arts. 34-65
 // limited-stay visas) sets a six-month passport minimum for the visa
 // APPLICATION. Extension and conversion (arts. 115, 129, 168, 176) set no
-// minimum: those sentences are excluded below, held for the owner.
+// minimum: the passport only has to be valid when the application is filed.
 const projectRoot = path.resolve(
   process.env.PASSPORT_TEST_ROOT ?? process.cwd(),
 );
@@ -91,6 +91,28 @@ const implicitPassportValidity = new RegExp(
   `(?:ensure|pastikan|assicurati|assurez-vous|убедитесь)[^\\n]{0,60}(?:${tooLong}[^\\n]{0,40}(?:valid|berlaku|срок)|(?:valid|berlaku|срок)[^\\n]{0,40}${tooLong})`,
   "iu",
 );
+// A minimum stated without a figure next to the passport: the passport must
+// outlive the permit, or the permit's name stands between passport and figure.
+const outlivesPermit = new RegExp(
+  [
+    `${passport}[^.\\n|]{0,50}(?:must|has to|needs to|should)[^.\\n|]{0,25}(?:extend|last|run|be valid)[^.\\n|]{0,12}(?:beyond|past|longer than)`,
+    `${passport}[^.\\n|]{0,50}(?:harus|perlu|wajib)[^.\\n|]{0,40}(?:melampaui|melebihi)`,
+    `${passport}[^.\\n|]{0,50}(?:deve|dovrà|devono)[^.\\n|]{0,40}oltre`,
+    `${passport}[^.\\n|]{0,50}(?:doit|doivent)[^.\\n|]{0,40}au-delà`,
+    `${passport}[^.\\n|]{0,50}долж(?:ен|ны)[^.\\n|]{0,40}(?:на (?:весь|новый|следующий) |дольше|превыша)`,
+    "(?:validity|masa berlaku|validità|validité)[^.\\n|]{0,30}(?:beyond|setelah|oltre|dopo|au-delà|après)[^.\\n|]{0,25}(?:KITAS|KITAP)",
+    "превыша\\p{L}*[^.\\n|]{0,25}(?:KITAS|KITAP)",
+  ].join("|"),
+  "iu",
+);
+const extensionMinimum = new RegExp(
+  [
+    `${passport}[^\\n|]*(?:needs|requires?|membutuhkan|servono|occorrono|il faut|нужно|требуется)\\s+${longMonths}`,
+    `(?:validitas|validità di|validité de)\\s+${longMonths}`,
+    `${longMonths}\\s+validity`,
+  ].join("|"),
+  "iu",
+);
 const passportField = new RegExp(
   `^\\s*(?:name|label|title):\\s*["'].*${passport}`,
   "iu",
@@ -101,106 +123,6 @@ const tooLongPeriod = new RegExp(tooLong, "iu");
 const spared =
   /(?:emergency|temporary|darurat|sementara|emergenza|temporane|urgence|provisoire|экстренн|временн)\p{L}*|other than a passport|no (?:law|rule)|there is no|tidak ada|nessuna (?:regola|norma|legge)|aucune (?:règle|loi)|нет (?:правила|нормы)/iu;
 
-const held = "held for the owner: extension, conversion or KITAP, no minimum";
-const heldClassE = new Map<string, string>([
-  ["immigration/kitap-permanent-residence-guide", held],
-  ["immigration/kitas-extension-renewal-guide", held],
-  ["immigration/kitas-renewal-denied-common-reasons", held],
-  ["immigration/kitas-transfer-change-sponsor", held],
-  ["immigration/passport-renewal-active-kitas-guide", held],
-]);
-// Extension and KITAP lines inside the corrected articles, held as well.
-const heldLines = new Map<string, readonly string[]>([
-  [
-    "immigration/e25b-director-kitas-guide.mdx",
-    ["- Current passport (valid 12+ months)"],
-  ],
-  [
-    "immigration/e25b-director-kitas-guide.id.mdx",
-    ["- Paspor saat ini (berlaku 12+ bulan)"],
-  ],
-  [
-    "immigration/e25b-director-kitas-guide.it.mdx",
-    ["- Passaporto attuale (valido per oltre 12 mesi)"],
-  ],
-  [
-    "immigration/e25b-director-kitas-guide.fr.mdx",
-    ["- Passeport actuel (valide pendant plus de 12 mois)"],
-  ],
-  [
-    "immigration/e25b-director-kitas-guide.ru.mdx",
-    ["- Действующий паспорт (срок действия 12+ месяцев)"],
-  ],
-  [
-    "immigration/e31b-spouse-dependent-kitas-guide.mdx",
-    ["- Passport (valid 12+ months)", "- Passport (valid 24+ months)"],
-  ],
-  [
-    "immigration/e31b-spouse-dependent-kitas-guide.id.mdx",
-    ["- Paspor (berlaku 12+ bulan)", "- Paspor (berlaku 24+ bulan)"],
-  ],
-  [
-    "immigration/e31b-spouse-dependent-kitas-guide.it.mdx",
-    [
-      "- Passaporto, valido per almeno 12 mesi",
-      "- Passaporto, valido per almeno 24 mesi",
-    ],
-  ],
-  [
-    "immigration/e31b-spouse-dependent-kitas-guide.fr.mdx",
-    [
-      "- Passeport (valide 12 mois et plus)",
-      "- Passeport (valide 24 mois et plus)",
-    ],
-  ],
-  [
-    "immigration/e31b-spouse-dependent-kitas-guide.ru.mdx",
-    [
-      "- Паспорт (действителен 12+ месяцев)",
-      "- Паспорт (действителен 24+ месяцев)",
-    ],
-  ],
-  [
-    "immigration/e31e-child-dependent-kitas-guide.mdx",
-    ["- Child's current passport (valid 12+ months)"],
-  ],
-  [
-    "immigration/e31e-child-dependent-kitas-guide.id.mdx",
-    ["- Paspor anak saat ini (berlaku 12+ bulan)"],
-  ],
-  [
-    "immigration/e31e-child-dependent-kitas-guide.it.mdx",
-    ["- Passaporto attuale del figlio (valido per oltre 12 mesi)"],
-  ],
-  [
-    "immigration/e31e-child-dependent-kitas-guide.fr.mdx",
-    ["- Passeport actuel de l'enfant (valide 12+ mois)"],
-  ],
-  [
-    "immigration/e31e-child-dependent-kitas-guide.ru.mdx",
-    ["- Действующий паспорт ребенка (срок действия 12+ месяцев)"],
-  ],
-  [
-    "immigration/indonesia-visa-timeline-comparison.mdx",
-    ["- Passport (valid 60+ months)"],
-  ],
-  [
-    "immigration/indonesia-visa-timeline-comparison.id.mdx",
-    ["- Paspor (berlaku 60+ bulan)"],
-  ],
-  [
-    "immigration/indonesia-visa-timeline-comparison.it.mdx",
-    ["- Passaporto (validità residua di almeno 60 mesi)"],
-  ],
-  [
-    "immigration/indonesia-visa-timeline-comparison.fr.mdx",
-    ["- Passeport (valide pendant plus de 60 mois)"],
-  ],
-  [
-    "immigration/indonesia-visa-timeline-comparison.ru.mdx",
-    ["- Паспорт (срок действия не менее 60 месяцев)"],
-  ],
-]);
 const anotherRule = new Map<string, string>([
   [
     "immigration/indonesia-tightens-passport-rules-originals-required-at-interview",
@@ -220,9 +142,10 @@ const candidate =
 const guilty = (lines: readonly string[], index: number, file = "") => {
   const line = lines[index];
   if (!candidate.test(line)) return false;
-  if (spared.test(line) || heldLines.get(file)?.includes(line)) return false;
+  if (spared.test(line)) return false;
   if (wrongPassportValidity.test(line) || unsupportedScanValidity.test(line))
     return true;
+  if (outlivesPermit.test(line) || extensionMinimum.test(line)) return true;
   if (
     baseName(file) === "immigration/e31e-child-dependent-kitas-guide" &&
     implicitPassportValidity.test(line)
@@ -257,52 +180,74 @@ describe("passport validity: six months for a visa application, no invented long
         "Passport (18+ months)",
         "| **Passport** | Valid min 6 years |",
         "18+ months passport validity",
+        "A KITAS extension requires a passport valid for 18 months",
+        "Valid passport (must extend beyond the new permit period)",
+        "This passport is not enough for KITAS renewal (needs 18 months from renewal date)",
+        "Immigration requires 6+ months validity beyond KITAS expiry",
       ],
       innocence: [
         "Valid passport (at least 6 months validity)",
         "Passport copy, health insurance valid for 12 months",
         "The KITAS is valid for 12 months; bring your passport",
         "There is no 18-month passport rule",
+        "Renew early (ideally a passport that covers the whole duration of the permit)",
+        "A valid passport is required for a KITAS extension; no minimum validity applies",
       ],
     },
     id: {
       guilt: [
         "Paspor harus memiliki masa berlaku delapan belas bulan",
         "| Paspor | Berlaku minimal 2 tahun |",
+        "Perpanjangan KITAS memerlukan paspor yang berlaku 18 bulan",
+        "Paspor valid (harus diperpanjang melampaui periode izin baru)",
+        "Paspor tidak cukup untuk perpanjangan KITAS (membutuhkan 18 bulan)",
       ],
       innocence: [
         "Paspor berlaku paling singkat 6 bulan",
         "Paspor dan KITAS berlaku 12 bulan",
+        "Perpanjangan KITAS memerlukan paspor yang masih berlaku tanpa batas minimum masa berlaku",
       ],
     },
     it: {
       guilt: [
         "Passaporto valido per almeno diciotto mesi",
         "Passaporto con almeno 18 mesi residui",
+        "La proroga del KITAS richiede un passaporto valido per 18 mesi",
+        "Passaporto valido (deve estendersi oltre il nuovo periodo del permesso)",
+        "Il passaporto non basta per il rinnovo del KITAS: servono 18 mesi",
       ],
       innocence: [
         "Passaporto valido per almeno 6 mesi",
         "Passaporto valido, visto di 12 mesi",
+        "Per la proroga del KITAS basta un passaporto valido; non è prevista una validità minima",
       ],
     },
     fr: {
       guilt: [
         "Passeport valide pendant au moins dix-huit mois",
         "Passeport valable 18 mois",
+        "La prolongation du KITAS exige un passeport valable 18 mois",
+        "Passeport valide (doit s'étendre au-delà de la nouvelle période du titre)",
+        "Le passeport ne suffit pas pour le renouvellement du KITAS : il faut 18 mois",
       ],
       innocence: [
         "Passeport valide au moins 6 mois",
         "Passeport valide et assurance de 12 mois",
+        "La prolongation du KITAS exige un passeport valide, sans durée minimale de validité",
       ],
     },
     ru: {
       guilt: [
         "Паспорт действителен не менее восемнадцати месяцев",
         "Паспорт со сроком действия 18 месяцев",
+        "Для продления KITAS нужен паспорт, действительный 18 месяцев",
+        "Действительный паспорт (должен действовать на новый срок разрешения)",
+        "Паспорта недостаточно для продления KITAS: нужно 18 месяцев",
       ],
       innocence: [
         "Паспорт действителен не менее 6 месяцев",
         "Паспорт действителен, KITAS выдаётся на 12 месяцев",
+        "Для продления KITAS нужен действующий паспорт; минимальный срок действия не установлен",
       ],
     },
   } as const;
@@ -348,24 +293,19 @@ describe("passport validity: six months for a visa application, no invented long
   it("scans the whole article corpus outside the named exceptions", () => {
     const bad = walkMdx(articlesDir).flatMap((fullPath) => {
       const file = path.relative(articlesDir, fullPath);
-      if (heldClassE.has(baseName(file)) || anotherRule.has(baseName(file)))
-        return [];
+      if (anotherRule.has(baseName(file))) return [];
       return badLines(fs.readFileSync(fullPath, "utf8"), file).map(
         ([line, text]) => `${file}:${line}: ${text}`,
       );
     });
-    expect(bad).toEqual([]);
+    expect(bad, bad.join("\n")).toEqual([]);
   });
 
   it("keeps no exception that is no longer needed", () => {
-    for (const base of [...heldClassE.keys(), ...anotherRule.keys()]) {
+    for (const base of anotherRule.keys()) {
       const file = `${base}.mdx`;
       const raw = fs.readFileSync(path.join(articlesDir, file), "utf8");
       expect(badLines(raw, file).length, file).toBeGreaterThan(0);
-    }
-    for (const [file, lines] of heldLines) {
-      const raw = fs.readFileSync(path.join(articlesDir, file), "utf8");
-      for (const line of lines) expect(raw.split("\n"), file).toContain(line);
     }
   });
 });
