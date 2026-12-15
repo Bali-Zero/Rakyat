@@ -7,6 +7,11 @@ import { describe, expect, it } from "vitest";
 //   ITAP of the work, director, investor and retirement classes (K3) can be granted
 //   after at least three consecutive years, plus an Integration Statement; the
 //   immigration office decides.
+// - UU 6/2011 arts. 54(1)(b)-(c), 60(2)-(3) and Permenkumham 22/2023
+//   arts. 120(1)(d), 179(2)-(3): a spouse of an Indonesian applies after at least
+//   two years of marriage with an Integration Statement; the spouse or child of
+//   a foreign KITAP holder has no waiting period. For the family of a foreigner
+//   who holds only a KITAS, the two texts differ; ask the immigration office.
 // - UU 6/2011 art. 71: every change of address is reported to the local immigration
 //   office. The article fixes no number of hours or days.
 // - UU 23/2006 art. 17(3): after a move the civil registry gets the arrival within
@@ -116,33 +121,8 @@ const onKitas = new RegExp(
 const unbroken =
   /(?:consecutive|continuous|berturut-turut|berkelanjutan|consecutiv|continuativ|consécutiv|continu|подряд|непрерывн)\p{L}*/iu;
 
-// Class KF (spouses and family, art. 179(2)-(3)) is on hold for the owner. Each held
-// claim is named by its family and the words that identify it; nothing else is spared.
-const held: { family: string; phrase: RegExp }[] = [
-  { family: "e31b-spouse-dependent-kitas-guide", phrase: /E31B/u },
-  {
-    family: "e31b-spouse-dependent-kitas-guide",
-    phrase: /^\s+- (?:Sponsor|Lo sponsor|Le parrain|Спонсор)/u,
-  },
-  {
-    family:
-      "indonesias-family-sponsored-kitas-e31-what-spouses-and-dependents-must-know",
-    phrase:
-      /qualifying period|periode yang memenuhi syarat|periodo qualificante/u,
-  },
-  {
-    family: "kitap-permanent-residence-guide",
-    phrase:
-      /^- 5 .*(?:as dependent of|sebagai tanggungan|a carico del|à charge du|иждивенца)/u,
-  },
-  { family: "kitas-extension-renewal-guide", phrase: /E31A \/ E31B/u },
-];
 const familyOf = (file: string) =>
   path.basename(file).replace(/(?:\.(?:id|it|fr|ru))?\.mdx$/u, "");
-const isHeld = (file: string, text: string) =>
-  held.some(
-    ({ family, phrase }) => family === familyOf(file) && phrase.test(text),
-  );
 
 const oldPeriod = (text: string) => {
   const subject =
@@ -154,6 +134,37 @@ const oldPeriod = (text: string) => {
     otherFive.reduce((left, spare) => left.replace(spare, ""), text),
   );
 };
+
+const famKitas =
+  "(?:dependent KITAS|family KITAS|KITAS tanggungan|KITAS keluarga|KITAS a carico|KITAS familiare|KITAS de dépendance|KITAS familial|KITAS иждивенца|семейн\\p{L}* KITAS)";
+const n =
+  "(?:[2-5]\\+?|two|three|five|dua|tiga|lima|due|tre|cinque|deux|trois|cinq|двух|тр[её]х|пяти)";
+const y = "(?:years?|tahun|anni|ans|années|лет|года?)(?!\\p{L})";
+const adj = "(?:(?:continuous|consecutive|непрерывн\\p{L}*)\\s+)?";
+const heldThenYears = new RegExp(
+  "(?:held|memegang|posseduto|détenu|имел\\p{L}*)\\s+(?:a |un )?" +
+    famKitas +
+    "[^.|]{0,40}?(?<![\\p{L}\\p{N}])" +
+    n +
+    "\\s+" +
+    adj +
+    y,
+  "iu",
+);
+const yearsThenHeld = new RegExp(
+  "(?<![\\p{L}\\p{N}])" +
+    n +
+    "\\s+" +
+    adj +
+    y +
+    "[^.|]{0,20}?(?:holding|memegang|possesso|détention|владени\\p{L}*)\\s[^.|]{0,8}?" +
+    famKitas,
+  "iu",
+);
+const familyStay =
+  /(?:Family has been in Indonesia|Keluarga telah berada di Indonesia|famiglia è rimasta in Indonesia|famille est en Indonésie|Семья проживает в Индонезии)[^.|]{0,40}5/iu;
+const familyPeriod = (text: string) =>
+  heldThenYears.test(text) || yearsThenHeld.test(text) || familyStay.test(text);
 
 const number =
   "(?:24|14|7|30|twenty[- ]four|fourteen|seven|thirty|dua puluh empat|empat belas|tujuh|tiga puluh|ventiquattro|quattordici|sette|trenta|vingt[- ]quatre|quatorze|sept|trente|двадцати четырёх|четырнадцати|семи|тридцати)";
@@ -178,7 +189,7 @@ const datedStep =
 
 const violations = (file: string, raw: string) =>
   units(raw).flatMap(({ line, text }) => [
-    ...(oldPeriod(text) && !isHeld(file, text)
+    ...(oldPeriod(text) || familyPeriod(text)
       ? ["KITAP " + relative(file) + ":" + line]
       : []),
     ...(addressTerm(text) ||
@@ -222,6 +233,26 @@ const kitapGuilty = [
   ["fr", "| KITAP | cinq ans de KITAS |"],
   ["ru", "KITAP доступен после 5 последовательных лет с KITAS."],
   ["ru", "Через пять лет с KITAS можно подать на KITAP."],
+  [
+    "en",
+    "A dependent spouse must hold an E31B KITAS for five consecutive years before applying for KITAP.",
+  ],
+  [
+    "id",
+    "Pasangan tanggungan harus memegang KITAS E31B selama lima tahun berturut-turut sebelum mengajukan KITAP.",
+  ],
+  [
+    "it",
+    "Il coniuge a carico deve avere un KITAS E31B per cinque anni consecutivi prima di richiedere il KITAP.",
+  ],
+  [
+    "fr",
+    "Le conjoint à charge doit détenir un KITAS E31B pendant cinq années consécutives avant de demander le KITAP.",
+  ],
+  [
+    "ru",
+    "Супругу-иждивенцу необходимо иметь KITAS E31B в течение пяти лет подряд, прежде чем подавать на KITAP.",
+  ],
 ] as const;
 const kitapInnocent = [
   [
@@ -250,6 +281,57 @@ const kitapInnocent = [
     "ru",
     "KITAP может быть предоставлен после не менее чем 3 лет подряд по KITAS.",
   ],
+  [
+    "en",
+    "A spouse or child of a foreign KITAP holder can apply without a waiting period.",
+  ],
+  [
+    "en",
+    "A spouse of an Indonesian can apply after at least 2 years of marriage with an Integration Statement.",
+  ],
+  ["en", "The KITAP of a KITAP holder's spouse is valid for 5 years."],
+] as const;
+const familyPeriodGuilty = [
+  ["en", "Child has held dependent KITAS for 3+ years continuously."],
+  [
+    "id",
+    "Anak telah memegang KITAS tanggungan selama 3+ tahun secara berkelanjutan.",
+  ],
+  [
+    "it",
+    "Il figlio ha posseduto un KITAS a carico per oltre 3 anni continuativi.",
+  ],
+  ["fr", "L'enfant a détenu un KITAS de dépendance pendant 3+ ans en continu."],
+  ["ru", "Ребенок имел KITAS иждивенца непрерывно в течение 3+ лет."],
+  [
+    "en",
+    "After two continuous years of holding family KITAS, the holder becomes eligible for KITAP.",
+  ],
+  [
+    "id",
+    "Setelah dua tahun berturut-turut memegang KITAS keluarga, pemegangnya dapat mengajukan KITAP.",
+  ],
+  [
+    "it",
+    "Dopo due anni continuativi di possesso di un KITAS familiare, il titolare può richiedere il KITAP.",
+  ],
+  [
+    "fr",
+    "Après deux années continues de détention d'un KITAS familial, le titulaire peut demander un KITAP.",
+  ],
+  [
+    "ru",
+    "После двух непрерывных лет владения семейным KITAS держатель может подать заявление на KITAP.",
+  ],
+  ["en", "Family has been in Indonesia 5+ years continuously."],
+  ["id", "Keluarga telah berada di Indonesia selama 5+ tahun."],
+  ["it", "La famiglia è rimasta in Indonesia per oltre 5 anni."],
+  ["fr", "La famille est en Indonésie depuis 5+ ans."],
+  ["ru", "Семья проживает в Индонезии непрерывно 5+ лет."],
+] as const;
+const familyPeriodInnocent = [
+  ["en", "The child's dependent KITAS can also be issued for 2 years."],
+  ["en", "The KITAP of a KITAP holder's spouse is valid for 5 years."],
 ] as const;
 const addressGuilty = [
   ["en", "Report address changes within 30 days."],
@@ -285,6 +367,18 @@ describe("KITAP qualifying period and address reporting", () => {
   it.each(kitapInnocent)("spares (%s): %s", (_locale, text) => {
     expect(oldPeriod(text)).toBe(false);
   });
+  it.each(familyPeriodGuilty)(
+    "catches the family-KITAS period (%s): %s",
+    (_locale, text) => {
+      expect(familyPeriod(text)).toBe(true);
+    },
+  );
+  it.each(familyPeriodInnocent)(
+    "spares the family-KITAS period (%s): %s",
+    (_locale, text) => {
+      expect(familyPeriod(text)).toBe(false);
+    },
+  );
   it.each(addressGuilty)("catches the day count (%s): %s", (_locale, text) => {
     expect(addressTerm(text)).toBe(true);
   });
@@ -295,19 +389,6 @@ describe("KITAP qualifying period and address reporting", () => {
     const raw =
       "---\nfaq:\n  - answer:\n      KITAP requires five\n      consecutive years of KITAS.\n---\n";
     expect(units(raw).some(({ text }) => oldPeriod(text))).toBe(true);
-  });
-  it("finds every held class-KF claim where it says it is", () => {
-    const unused = held.filter(
-      ({ family, phrase }) =>
-        !files.some(
-          (file) =>
-            familyOf(file) === family &&
-            units(fs.readFileSync(file, "utf8")).some(
-              ({ text }) => oldPeriod(text) && phrase.test(text),
-            ),
-        ),
-    );
-    expect(unused).toEqual([]);
   });
   it("finds neither claim in any article", () => {
     const bad = files.flatMap((file) =>
