@@ -468,10 +468,37 @@ async def get_practice_history(
                 practice_id,
             )
 
+            history = [dict(row) for row in rows]
+            # Q35: outside the Q15 rule a WhatsApp row keeps its metadata, not its text.
+            # Summary and full_content hold the same message, so both go; every other
+            # type is returned as before. The practice's client decides who is inside:
+            # without a client only an admin or the row's author keeps the text.
+            if any(item.get("interaction_type") == "whatsapp_message" for item in history):
+                owner = await conn.fetchrow(
+                    """
+                    SELECT c.assigned_to, c.created_by
+                    FROM practices p
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.id = $1
+                    """,
+                    practice_id,
+                )
+                history = [
+                    redact_interaction_details(
+                        [item],
+                        current_user,
+                        owner["assigned_to"] if owner else None,
+                        owner["created_by"] if owner else None,
+                    )[0]
+                    if item.get("interaction_type") == "whatsapp_message"
+                    else item
+                    for item in history
+                ]
+
             return {
                 "practice_id": practice_id,
                 "total_interactions": len(rows),
-                "history": [dict(row) for row in rows],
+                "history": history,
             }
 
     except HTTPException:
