@@ -708,14 +708,9 @@ def _price_log_entries(
     return entries
 
 
-def _paid_and_invoiced(payment_status: Any, invoiced: Any) -> bool:
-    """Decision Q36 (be-crm-6c, 2026-12-15): the practice is 'settled' when it is
-    BOTH paid (payment_status 'paid' exactly — partial is NOT paid) AND invoiced
-    (an invoices row exists for it)."""
-    return payment_status == "paid" and bool(invoiced)
-
-
-def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
+def _refuse_price_edit_after_invoice(
+    updates: "PracticeUpdate", row: Any, current_user: dict
+) -> None:
     """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
 
     "Admin and administration" is the accounting gate ``is_crm_admin``. update_practice
@@ -970,13 +965,21 @@ class HistoricalTaxCompletionCreate(BaseModel):
             raise ValueError("completed_at must include an offset (WITA is +08:00)")
         self.completed_at = self.completed_at.astimezone(ZoneInfo("Asia/Makassar"))
         quarter = 4 if self.fiscal_period == "ANNUAL" else int(self.fiscal_period[1])
-        first_filing_day = date(self.fiscal_year + (quarter == 4), 1 if quarter == 4 else 3 * quarter + 1, 1)
-        if self.completed_at.date() < first_filing_day or self.completed_at > datetime.now(timezone.utc):
-            raise ValueError("completion date must fall after the filing period and cannot be in the future")
+        first_filing_day = date(
+            self.fiscal_year + (quarter == 4), 1 if quarter == 4 else 3 * quarter + 1, 1
+        )
+        if self.completed_at.date() < first_filing_day or self.completed_at > datetime.now(
+            timezone.utc
+        ):
+            raise ValueError(
+                "completion date must fall after the filing period and cannot be in the future"
+            )
         return self
 
 
-def _historical_tax_result(row: asyncpg.Record, filing: HistoricalTaxCompletionCreate) -> PracticeResponse:
+def _historical_tax_result(
+    row: asyncpg.Record, filing: HistoricalTaxCompletionCreate
+) -> PracticeResponse:
     data = dict(row)
     meta = data["metadata"]
     if isinstance(meta, str):
@@ -990,7 +993,9 @@ def _historical_tax_result(row: asyncpg.Record, filing: HistoricalTaxCompletionC
         or evidence["source"] != filing.source
         or set(evidence["evidence_references"]) != set(filing.evidence_references)
     ):
-        raise HTTPException(status_code=409, detail="historical filing already exists with different details")
+        raise HTTPException(
+            status_code=409, detail="historical filing already exists with different details"
+        )
     if data.get("uuid"):
         data["uuid"] = str(data["uuid"])
     return PracticeResponse.model_validate(data)
@@ -998,7 +1003,12 @@ def _historical_tax_result(row: asyncpg.Record, filing: HistoricalTaxCompletionC
 
 def _can_import_historical_tax_completion(user: dict) -> bool:
     role = (user.get("role") or "").lower().strip()
-    return is_crm_admin(user) or role in {"accounting", "tax supervisor", "tax lead", "tax responsible"}
+    return is_crm_admin(user) or role in {
+        "accounting",
+        "tax supervisor",
+        "tax lead",
+        "tax responsible",
+    }
 
 
 # ================================================
@@ -1019,15 +1029,22 @@ async def create_historical_tax_completion(
 ) -> PracticeResponse:
     """Register a proved historical tax filing without any sales or completion automation."""
     if not _can_import_historical_tax_completion(current_user):
-        raise HTTPException(status_code=403, detail="Tax supervisor or CRM/accounting admin required")
+        raise HTTPException(
+            status_code=403, detail="Tax supervisor or CRM/accounting admin required"
+        )
 
     service_code = {
         "lkpm_quarterly": "tax_lkpm_quarterly_historical",
         "spt_annual_company": "tax_annual_company",
     }[completion.service]
     identity_material = "|".join(
-        (completion.issuer_entity_key, str(completion.company_id), service_code,
-         str(completion.fiscal_year), completion.fiscal_period)
+        (
+            completion.issuer_entity_key,
+            str(completion.company_id),
+            service_code,
+            str(completion.fiscal_year),
+            completion.fiscal_period,
+        )
     )
     identity = "historical-tax:" + hashlib.sha256(identity_material.encode()).hexdigest()
     operator = (current_user.get("email") or "").lower().strip()
@@ -1047,7 +1064,9 @@ async def create_historical_tax_completion(
                 completion.assigned_to.lower(),
             )
             if not assignee:
-                raise HTTPException(status_code=422, detail="assigned_to must be an active team member")
+                raise HTTPException(
+                    status_code=422, detail="assigned_to must be an active team member"
+                )
             linked = await conn.fetchval(
                 "SELECT 1 FROM client_company_links WHERE client_id = $1 AND company_id = $2",
                 completion.client_id,
@@ -1083,7 +1102,9 @@ async def create_historical_tax_completion(
             metadata = {
                 "historical_tax_completion": {
                     "issuer_entity_key": completion.issuer_entity_key,
-                    "evidence_authority": "OSS" if completion.service == "lkpm_quarterly" else "DJP",
+                    "evidence_authority": "OSS"
+                    if completion.service == "lkpm_quarterly"
+                    else "DJP",
                     "fiscal_year": completion.fiscal_year,
                     "fiscal_period": completion.fiscal_period,
                     "evidence_references": completion.evidence_references,
@@ -1102,13 +1123,21 @@ async def create_historical_tax_completion(
                 ON CONFLICT (historical_completion_identity) WHERE historical_completion_identity IS NOT NULL
                 DO NOTHING RETURNING *
                 """,
-                completion.client_id, type_id, completion.assigned_to.lower(),
-                completion.completed_at, completion.company_id, to_jsonb(metadata), operator, identity,
+                completion.client_id,
+                type_id,
+                completion.assigned_to.lower(),
+                completion.completed_at,
+                completion.company_id,
+                to_jsonb(metadata),
+                operator,
+                identity,
             )
             if row is None:
                 row = await conn.fetchrow(lookup, identity)
             if row is None:
-                raise HTTPException(status_code=500, detail="historical completion was not recorded")
+                raise HTTPException(
+                    status_code=500, detail="historical completion was not recorded"
+                )
             return _historical_tax_result(row, completion)
 
 
@@ -1429,9 +1458,7 @@ async def create_practice_on(
     return new_practice
 
 
-@router.post(
-    "/", response_model=PracticeResponse, dependencies=[Depends(require_process_actor)]
-)
+@router.post("/", response_model=PracticeResponse, dependencies=[Depends(require_process_actor)])
 async def create_practice(
     request: Request,
     practice: PracticeCreate,
@@ -2117,7 +2144,6 @@ async def update_practice(
                            p.assigned_to, p.start_date, p.completion_date,
                            p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
                            p.actual_price, p.payment_status,
-                           EXISTS(SELECT 1 FROM invoices i WHERE i.practice_id = p.id) AS invoiced,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
                     FROM practices p
@@ -2232,14 +2258,19 @@ async def update_practice(
 
             # Decision Q36 (be-crm-6c, 2026-12-15): stepping a paid AND invoiced
             # practice back to Documents is an admin correction. A non-admin's
-            # corrections before payment (unpaid or partial) are unchanged.
+            # corrections before payment (unpaid or partial) are unchanged, and so is
+            # the first step from inquiry: a case an admin reopened moves forward.
             if (
                 updates.status
                 and updates.status != old_status
                 and normalize_state(updates.status) == "waiting_documents"
-                and normalize_state(old_status or "") != "waiting_documents"
+                and normalize_state(old_status or "") not in {"waiting_documents", "inquiry"}
                 and not user_is_admin
-                and _paid_and_invoiced(old_row.get("payment_status"), old_row.get("invoiced"))
+                and old_row.get("payment_status") == "paid"
+                and await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                    practice_id,
+                )
             ):
                 raise HTTPException(
                     status_code=403,
@@ -2844,14 +2875,12 @@ async def update_practice(
                     )
                 )
                 if not already_settled and normalize_state(old_status or "") == "waiting_documents":
-                    payment_status = updated_practice.get("payment_status")
-                    # The EXISTS runs only when the practice is paid, so a first
-                    # invoice for an advance-paid client costs no extra query.
-                    invoiced = payment_status == "paid" and await conn.fetchval(
+                    already_settled = updated_practice.get(
+                        "payment_status"
+                    ) == "paid" and await conn.fetchval(
                         "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
                         practice_id,
                     )
-                    already_settled = _paid_and_invoiced(payment_status, invoiced)
                 if not already_settled:
                     invoice_service = InvoiceAutomationService(db_pool)
                     # Run in background to not block the response
@@ -3011,10 +3040,17 @@ async def link_beneficiary_document(
         await supporting.link_personal_document(
             conn, practice_id, body.client_id, body.document_id, current_user["email"]
         )
-    return {"document_id": body.document_id, "client_id": body.client_id, "practice_id": practice_id}
+    return {
+        "document_id": body.document_id,
+        "client_id": body.client_id,
+        "practice_id": practice_id,
+    }
 
 
-@router.post("/{practice_id}/beneficiary-documents/{document_id}/withdraw", dependencies=[Depends(visible_process_target)])
+@router.post(
+    "/{practice_id}/beneficiary-documents/{document_id}/withdraw",
+    dependencies=[Depends(visible_process_target)],
+)
 async def withdraw_beneficiary_document(
     practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
     document_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),

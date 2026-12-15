@@ -82,9 +82,7 @@ def _client(pool: MagicMock, user: dict[str, Any]):
 
 
 def _old_row(owner: str, **overrides: Any) -> dict[str, Any]:
-    """The early old-row read, now also carrying payment_status and invoiced
-    (the Q36 early SELECT) — every existing mocked row that lacks the keys
-    counts as not settled."""
+    """The early old-row read, which now also carries payment_status."""
     row = {
         "status": "sending_invoice",
         "client_id": 42,
@@ -98,7 +96,6 @@ def _old_row(owner: str, **overrides: Any) -> dict[str, Any]:
         "quoted_price": Decimal("2500000"),
         "actual_price": None,
         "payment_status": "paid",
-        "invoiced": True,
         "client_lead": owner,
         "practice_type_code": "tax_monthly",
     }
@@ -154,9 +151,7 @@ def _ran(conn: MagicMock, statement: str) -> bool:
 def test_paid_and_invoiced_from_documents_is_not_reinvoiced(mock_db_pool, mock_db_conn):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="waiting_documents", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="waiting_documents", payment_status="paid"),
             _locked_row(status="waiting_documents"),
             _updated_row(status="sending_invoice", payment_status="paid"),
         ]
@@ -174,9 +169,7 @@ def test_paid_and_invoiced_from_documents_is_not_reinvoiced(mock_db_pool, mock_d
 def test_paid_without_invoice_from_documents_gets_its_first_invoice(mock_db_pool, mock_db_conn):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="waiting_documents", payment_status="paid", invoiced=False
-            ),
+            _old_row(OWNER["email"], status="waiting_documents", payment_status="paid"),
             _locked_row(status="waiting_documents"),
             _updated_row(status="sending_invoice", payment_status="paid"),
         ]
@@ -198,7 +191,6 @@ def test_unpaid_with_invoice_from_documents_is_reinvoiced(mock_db_pool, mock_db_
                 OWNER["email"],
                 status="waiting_documents",
                 payment_status="unpaid",
-                invoiced=True,
             ),
             _locked_row(status="waiting_documents"),
             _updated_row(status="sending_invoice", payment_status="unpaid"),
@@ -222,7 +214,6 @@ def test_partial_with_invoice_from_documents_is_reinvoiced(mock_db_pool, mock_db
                 OWNER["email"],
                 status="waiting_documents",
                 payment_status="partial",
-                invoiced=True,
             ),
             _locked_row(status="waiting_documents"),
             _updated_row(status="sending_invoice", payment_status="partial"),
@@ -245,7 +236,6 @@ def test_unpaid_without_invoice_from_documents_is_invoiced(mock_db_pool, mock_db
                 OWNER["email"],
                 status="waiting_documents",
                 payment_status="unpaid",
-                invoiced=False,
             ),
             _locked_row(status="waiting_documents"),
             _updated_row(status="sending_invoice", payment_status="unpaid"),
@@ -300,13 +290,12 @@ def test_on_process_rule_is_unchanged(
 def test_non_admin_cannot_step_paid_and_invoiced_back_to_documents(mock_db_pool, mock_db_conn):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
         ]
     )
     service = _automation_double()
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=service):
+        mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
         response = _patch(mock_db_pool, OWNER, {"status": "waiting_documents"})
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == FORBIDDEN
@@ -321,12 +310,11 @@ def test_non_admin_cannot_step_paid_and_invoiced_back_to_documents(mock_db_pool,
 def test_admin_steps_paid_and_invoiced_back_to_documents(mock_db_pool, mock_db_conn):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                ADMIN["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(ADMIN["email"], status="sending_invoice", payment_status="paid"),
             _updated_row(status="waiting_documents", payment_status="paid"),
         ]
     )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
     response = _patch(mock_db_pool, ADMIN, {"status": "waiting_documents"})
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "waiting_documents"
@@ -347,11 +335,11 @@ def test_corrections_before_payment_are_unchanged(mock_db_pool, mock_db_conn, pa
                 OWNER["email"],
                 status="sending_invoice",
                 payment_status=payment_status,
-                invoiced=True,
             ),
             _updated_row(status="waiting_documents", payment_status=payment_status),
         ]
     )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
     response = _patch(mock_db_pool, OWNER, {"status": "waiting_documents"})
     assert response.status_code == 200, response.text
     assert response.json()["status"] == "waiting_documents"
@@ -362,12 +350,25 @@ def test_paid_without_invoice_steps_back_freely(mock_db_pool, mock_db_conn):
     keeps the step back (PROD: 1 such practice)."""
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=False
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
             _updated_row(status="waiting_documents", payment_status="paid"),
         ]
     )
+    mock_db_conn.fetchval = AsyncMock(return_value=False)  # invoices row
+    response = _patch(mock_db_pool, OWNER, {"status": "waiting_documents"})
+    assert response.status_code == 200, response.text
+
+
+def test_a_reopened_practice_still_moves_forward_to_documents(mock_db_pool, mock_db_conn):
+    """Cancelled, reopened by an admin, paid and invoiced: inquiry -> Documents is
+    the first step forward, not a step back. The invoice stays silent later on."""
+    mock_db_conn.fetchrow = AsyncMock(
+        side_effect=[
+            _old_row(OWNER["email"], status="inquiry", payment_status="paid"),
+            _updated_row(status="waiting_documents", payment_status="paid"),
+        ]
+    )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
     response = _patch(mock_db_pool, OWNER, {"status": "waiting_documents"})
     assert response.status_code == 200, response.text
 
@@ -379,11 +380,10 @@ def test_only_the_step_back_to_documents_is_gated(mock_db_pool, mock_db_conn):
     # on_process: the pre-existing accounting refusal, not the new 403
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
         ]
     )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
     response = _patch(mock_db_pool, OWNER, {"status": "on_process"})
     assert response.status_code == 409, response.text
     assert "Accounting" in response.json()["detail"]
@@ -391,9 +391,7 @@ def test_only_the_step_back_to_documents_is_gated(mock_db_pool, mock_db_conn):
     # cancelled: an allowed, owner-open move
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
             _updated_row(status="cancelled", payment_status="paid"),
         ]
     )
@@ -404,9 +402,7 @@ def test_only_the_step_back_to_documents_is_gated(mock_db_pool, mock_db_conn):
     # a notes edit carrying no status at all
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
             _updated_row(status="sending_invoice", payment_status="paid"),
         ]
     )
@@ -417,12 +413,33 @@ def test_only_the_step_back_to_documents_is_gated(mock_db_pool, mock_db_conn):
 def test_non_owner_non_admin_keeps_the_ownership_403(mock_db_pool, mock_db_conn):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
-            _old_row(
-                OWNER["email"], status="sending_invoice", payment_status="paid", invoiced=True
-            ),
+            _old_row(OWNER["email"], status="sending_invoice", payment_status="paid"),
         ]
     )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # invoices row
     response = _patch(mock_db_pool, STRANGER, {"status": "waiting_documents"})
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "You don't have permission to update this practice"
     assert not _ran(mock_db_conn, "UPDATE practices")
+
+
+@pytest.mark.parametrize(
+    ("user", "old", "body"),
+    [
+        (OWNER, {"payment_status": "paid"}, {"notes": "synthetic note"}),
+        (OWNER, {"payment_status": "unpaid"}, {"status": "waiting_documents"}),
+        (ADMIN, {"payment_status": "paid"}, {"status": "waiting_documents"}),
+    ],
+)
+def test_the_invoice_is_looked_up_only_when_it_decides(mock_db_pool, mock_db_conn, user, old, body):
+    """No extra read of `invoices` on any other save."""
+    mock_db_conn.fetchrow = AsyncMock(
+        side_effect=[
+            _old_row(user["email"], status="sending_invoice", **old),
+            _updated_row(status=body.get("status", "sending_invoice"), **old),
+        ]
+    )
+    mock_db_conn.fetchval = AsyncMock(return_value=True)
+    response = _patch(mock_db_pool, user, body)
+    assert response.status_code == 200, response.text
+    assert not any("FROM invoices" in c.args[0] for c in mock_db_conn.fetchval.await_args_list)
