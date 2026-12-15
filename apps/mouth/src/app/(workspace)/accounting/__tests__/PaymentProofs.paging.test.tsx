@@ -232,9 +232,7 @@ describe("Show more in the panels", () => {
     fireEvent.click(button);
     await waitFor(() => expect(inAttached()).toHaveLength(26));
     expect(inAttached()).toEqual([...range(1, 5), ...range(101, 120), 6]);
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6"),
-    );
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6");
     expect(
       within(attached).queryByRole("button", { name: /Show more/ }),
     ).toBeNull();
@@ -255,16 +253,12 @@ describe("Show more in the panels", () => {
     first.focus();
     fireEvent.click(first);
     await waitFor(() => expect(cards()).toHaveLength(25));
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6"),
-    );
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("6");
     const last = screen.getByRole("button", { name: "Show more (2 left)" });
     last.focus();
     fireEvent.click(last);
     await waitFor(() => expect(cards()).toHaveLength(27));
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("data-proof-id")).toBe("26"),
-    );
+    expect(document.activeElement?.getAttribute("data-proof-id")).toBe("26");
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
     expect(cards()).toEqual(range(1, 27));
   });
