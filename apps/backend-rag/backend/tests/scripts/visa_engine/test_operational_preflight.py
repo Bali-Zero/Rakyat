@@ -379,6 +379,64 @@ async def test_scoped_binder_check_fails_when_a_binder_is_absent_entirely() -> N
     assert "bind_visa_decision_retention_policy(absent)" in check.detail
 
 
+_UNSCOPED_BINDER_BODY = (
+    "BEGIN\n"
+    "    SELECT id INTO STRICT policy\n"
+    "      FROM public.visa_decision_retention_policies\n"
+    "     WHERE environment = NEW.environment\n"
+    "       AND effective_period @> NEW.evaluated_at\n"
+    "     FOR SHARE;\n"
+    "    RETURN NEW;\n"
+    "END;"
+)
+
+
+class _OverloadedBinderConnection(FakePreflightConnection):
+    """The catalog returns two bodies under one binder name, the unscoped one
+    first or last, and records the binder query it was asked."""
+
+    def __init__(self, *, unscoped_first: bool = True) -> None:
+        super().__init__()
+        self.binder_queries: list[str] = []
+        self.unscoped_first = unscoped_first
+
+    async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
+        rows = await super().fetch(query, *args)
+        if "FROM pg_catalog.pg_proc" in query and "prosrc" in query:
+            self.binder_queries.append(query)
+            name = "bind_visa_decision_retention_policy"
+            extra = {"proname": name, "prosrc": _UNSCOPED_BINDER_BODY}
+            rows = [extra, *rows] if self.unscoped_first else [*rows, extra]
+        return rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unscoped_first", [True, False], ids=["unscoped-first", "unscoped-last"])
+async def test_scoped_binder_check_fails_when_any_body_of_a_binder_is_unscoped(
+    unscoped_first: bool,
+) -> None:
+    """GUILT (be-visa-h11). Two bodies under one name used to collapse into a
+    dict where the last row won, so a scoped copy returned last hid an unscoped
+    one. Every body must carry the scope predicate, in either order."""
+
+    connection = _OverloadedBinderConnection(unscoped_first=unscoped_first)
+    check = await _scoped_binder_check(connection)
+    assert check.ok is False
+    assert "bind_visa_decision_retention_policy" in check.detail
+
+
+@pytest.mark.asyncio
+async def test_scoped_binder_lookup_reads_only_the_public_schema() -> None:
+    """GUILT (be-visa-h11). A binder of the same name in another schema is not
+    the live one, so the lookup filters on the public namespace, as the
+    preflight's other catalog lookups already do."""
+
+    connection = _OverloadedBinderConnection()
+    await _scoped_binder_check(connection)
+    assert len(connection.binder_queries) == 1
+    assert "namespace.nspname = 'public'" in connection.binder_queries[0]
+
+
 @pytest.mark.asyncio
 async def test_scoped_binder_check_is_not_satisfied_by_a_comment() -> None:
     """Scar #3, guard-over-match, in its UNDER-match twin: a body that merely
