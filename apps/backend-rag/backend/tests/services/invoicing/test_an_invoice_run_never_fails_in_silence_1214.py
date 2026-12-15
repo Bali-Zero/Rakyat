@@ -1365,3 +1365,90 @@ async def test_concurrent_recordings_of_one_run_leave_exactly_one_row_in_postgre
             count = await admin.fetchval(f'SELECT count(*) FROM "{schema}".activity_log')
     assert waiting, "the recording did not wait on the run-marker advisory lock"
     assert count == 1, f"expected exactly one row for the run, found {count}"
+
+
+NUMBER = "INV-202612-00007"
+
+
+def _text_of(row):
+    return row[-2]
+
+
+@pytest.mark.asyncio
+async def test_a_failure_after_the_mail_names_the_number_before_the_run_marker(
+    monkeypatch,
+) -> None:
+    service, conn, _, _ = _build(mine, monkeypatch)
+    _script(conn, practice=_practice(), client=client_data(), row=practice_row())
+    monkeypatch.setattr(
+        mine, "record_email_result", AsyncMock(side_effect=RuntimeError("audit unavailable"))
+    )
+    result = await _run(service)(PRACTICE_ID, "agent@example.test")
+    assert result["invoice_number"] == "INV-202611-00001"
+    (row,) = _failure_rows(conn)
+    text = _text_of(row)
+    assert f"Invoice number of this run: {result['invoice_number']}." in text
+    assert text.endswith(")") and text.rstrip().rsplit(" (run ", 1)[1].endswith(")")
+    assert text.index("Invoice number of this run") < text.index("(run ")
+
+
+@pytest.mark.asyncio
+async def test_a_failure_where_nothing_left_never_names_a_number(monkeypatch) -> None:
+    service, conn, gen, _ = _build(mine, monkeypatch)
+    _script(conn, practice=_practice(), client=client_data(), row=practice_row())
+    gen.generate = MagicMock(side_effect=ValueError("refused"))
+    result = await _run(service)(PRACTICE_ID, "agent@example.test")
+    assert result["invoice_number"] == "INV-202611-00001"  # the result carries it ...
+    (row,) = _failure_rows(conn)
+    assert "No invoice was issued" in _text_of(row)  # ... the row does not
+    assert "Invoice number" not in _text_of(row) and "INV-" not in _text_of(row)
+
+
+@pytest.mark.asyncio
+async def test_a_buffered_failure_keeps_the_number_and_the_replay_writes_it(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    service, conn = _failing_service(
+        monkeypatch,
+        {
+            "success": False,
+            "error_code": "invoice_run_raised",
+            "error": "x",
+            "delivery_may_have_occurred": True,
+            "invoice_number": NUMBER,
+        },
+    )
+    await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+    (pending,) = _pending_files(_failure_buffer_root)
+    assert json.loads(pending.read_text())["invoice_number"] == NUMBER
+    rows = _fake_activity_log(conn)
+    await service._replay_pending_failures()
+    assert len(rows) == 1
+    assert f"Invoice number of this run: {NUMBER}." in rows[0][4]
+    assert rows[0][4].index("Invoice number") < rows[0][4].index(" (run ")
+    conn.execute.reset_mock()
+    await service._replay_pending_failures()
+    assert conn.execute.await_count == 0 and len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_buffer_without_a_number_has_no_key(monkeypatch, _failure_buffer_root) -> None:
+    service, _ = _failing_service(
+        monkeypatch, {"success": False, "error_code": "invoice_run_raised", "error": "x"}
+    )
+    await service.run_automatic_invoice(PRACTICE_ID, "agent@example.test")
+    (pending,) = _pending_files(_failure_buffer_root)
+    assert "invoice_number" not in json.loads(pending.read_text())
+
+
+@pytest.mark.asyncio
+async def test_an_old_buffer_file_without_the_key_replays_as_before(
+    monkeypatch, _failure_buffer_root
+) -> None:
+    service, conn = _failing_service(monkeypatch)
+    entry = {**_entry("oldrun1"), "delivery_may_have_occurred": True}
+    _put_pending(_failure_buffer_root, "oldrun1.json", json.dumps(entry))
+    rows = _fake_activity_log(conn)
+    await service._replay_pending_failures()
+    assert len(rows) == 1
+    assert "Invoice number" not in rows[0][4] and rows[0][4].endswith("(run oldrun1)")

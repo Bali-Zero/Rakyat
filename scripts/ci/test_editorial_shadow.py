@@ -332,3 +332,147 @@ def test_summary_rejects_every_unapproved_skip_and_missing_input():
         env={"PATH": os.environ["PATH"]},
         check=True,
     )
+
+
+BLIND = "Remove the editorial files"
+# Jobs of tests.yml that check out the tree and that no editorial PR can change the
+# result of: each has the removal step as the step right after its checkout.
+BLIND_JOBS = {"backend-static", "backend-tests", "npm-audit", "packages-core-tests"}
+# Jobs that read the articles or build the site (next.config.ts imports prime-zones.json
+# for the smoke): they keep the files. Nothing here reads their scripts to find out
+# whether one removes them: without the files their own run is red (the mouth suite and
+# E2E open named articles, the site does not start), and the scanners look at the disk below.
+READER_JOBS = {
+    "frontend-tests",
+    "e2e-tests",
+    "visa-oracle-fullstack-smoke",
+    "repo-scanners",
+}
+
+
+def is_checkout(s):
+    # GitHub resolves an action's owner and name without regard to case.
+    return str(s.get("uses", "")).lower().startswith("actions/checkout@")
+
+
+def checkout_jobs(jobs):
+    return {
+        name: job
+        for name, job in jobs.items()
+        if any(is_checkout(s) for s in job["steps"])
+    }
+
+
+def after_checkout(job):
+    """The step right after the job's checkout, or None."""
+    flags = [is_checkout(s) for s in job["steps"]]
+    assert flags.count(True) == 1
+    i = flags.index(True)
+    return job["steps"][i + 1] if i + 1 < len(job["steps"]) else None
+
+
+def editorial_removal_problems(jobs):
+    """Every way a job that checks out the tree breaks the removal contract.
+
+    It reads where the files are removed, not whether a later step brings them back:
+    no step does today, and one that did would be visible in review."""
+    want = commands(step(jobs["backend-shard"], REMOVE)["run"])
+    problems = []
+    seen = checkout_jobs(jobs)
+    for name in sorted(seen):
+        job = seen[name]
+        if name == "backend-shard":
+            continue
+        if name in READER_JOBS:
+            continue
+        if name in BLIND_JOBS:
+            if {"defaults", "container"} & set(job):
+                problems.append(f"{name}: the removal must run in the checkout's own directory")
+            following = after_checkout(job)
+            if (
+                following is None
+                or following.get("name") != BLIND
+                or set(following) != {"name", "run"}
+                or commands(following["run"]) != want
+            ):
+                problems.append(f"{name}: no exact removal step right after checkout")
+            if sum(s.get("name") == BLIND for s in job["steps"]) != 1:
+                problems.append(f"{name}: the removal step must appear once")
+        else:
+            problems.append(f"{name}: neither blind nor a reader of articles")
+    for name in (BLIND_JOBS | READER_JOBS) - set(seen):
+        problems.append(f"{name}: expected job with a checkout is gone")
+    return problems
+
+
+def test_every_job_with_a_checkout_removes_the_editorial_files_or_reads_them():
+    assert editorial_removal_problems(workflow("tests.yml")) == []
+    assert "defaults" not in yaml.safe_load((WORKFLOWS / "tests.yml").read_text())
+    assert BLIND_JOBS.isdisjoint(READER_JOBS)
+
+
+def mutated(edit):
+    jobs = workflow("tests.yml")
+    edit(jobs)
+    return editorial_removal_problems(jobs)
+
+
+def test_a_missing_path_in_one_list_is_red():
+    def edit(jobs):
+        removal = step(jobs["npm-audit"], BLIND)
+        assert "  apps/mouth/public/static/news \\\n" in removal["run"]
+        removal["run"] = removal["run"].replace(
+            "  apps/mouth/public/static/news \\\n", ""
+        )
+
+    assert any("npm-audit" in p for p in mutated(edit))
+
+
+def test_the_removal_moved_after_another_step_is_red():
+    def edit(jobs):
+        steps = jobs["backend-tests"]["steps"]
+        i = [s.get("name") for s in steps].index(BLIND)
+        steps.insert(i + 1, steps.pop(i))
+
+    assert any("backend-tests" in p for p in mutated(edit))
+
+
+def test_a_forced_removal_is_red():
+    def edit(jobs):
+        removal = step(jobs["packages-core-tests"], BLIND)
+        removal["run"] = removal["run"].replace("rm -r --", "rm -rf --")
+
+    assert any("packages-core-tests" in p for p in mutated(edit))
+
+
+def test_a_new_job_with_a_checkout_is_red():
+    def edit(jobs):
+        jobs["fifth"] = {
+            "runs-on": "ubuntu-latest",
+            "steps": [{"uses": "actions/checkout@v7"}, {"run": "true"}],
+        }
+
+    assert any(p.startswith("fifth:") for p in mutated(edit))
+
+
+def test_a_checkout_in_another_case_is_still_a_checkout():
+    def edit(jobs):
+        jobs["fifth"] = {"steps": [{"uses": "actions/Checkout@v7"}]}
+
+    assert any(p.startswith("fifth:") for p in mutated(edit))
+
+
+def test_job_defaults_that_move_the_removal_are_red():
+    def edit(jobs):
+        jobs["npm-audit"]["defaults"] = {"run": {"working-directory": "apps/mouth"}}
+
+    assert any("npm-audit" in p for p in mutated(edit))
+
+
+def test_the_scanners_have_the_editorial_files_on_disk():
+    """This file runs in repo-scanners, a job that judges articles: they must be there."""
+    removal = commands(step(workflow("tests.yml")["backend-shard"], REMOVE)["run"])
+    paths = [w for line in removal for w in line.split() if w.startswith("apps/")]
+    assert len(paths) == 7
+    assert [p for p in paths if not (ROOT / p).exists()] == []
+    assert any((ROOT / "apps/mouth/src/content/articles").rglob("*.mdx"))

@@ -155,3 +155,32 @@ async def test_a_stored_number_of_another_shape_is_kept(conn):
     number = await _regenerate(_service(conn), "INV-202612-00123")
     assert number == "OLD/2026/77"
     assert await conn.fetchval("SELECT invoice_number FROM invoices") == "OLD/2026/77"
+
+
+async def _set_documents(conn, documents) -> None:
+    await conn.execute("UPDATE practices SET documents = $1::jsonb WHERE id = 123", documents)
+
+
+async def test_a_number_only_in_documents_is_kept_and_written_to_invoices(conn):
+    await _set_documents(conn, {"invoice": {"invoice_number": STORED}})
+    number = await _regenerate(_service(conn), "INV-202612-00123")
+    assert number == STORED
+    assert await conn.fetchval("SELECT invoice_number FROM invoices") == STORED
+
+
+async def test_a_number_only_in_a_json_string_documents_is_kept(conn):
+    await _set_documents(conn, json.dumps({"invoice": {"invoice_number": STORED}}))
+    number = await _regenerate(_service(conn), "INV-202612-00123")
+    assert number == STORED
+
+
+async def test_the_invoices_number_wins_over_the_documents_number(conn):
+    await _seed_row(conn, STORED)
+    await _set_documents(conn, {"invoice": {"invoice_number": "INV-202610-00009"}})
+    assert await _regenerate(_service(conn), "INV-202612-00123") == STORED
+
+
+@pytest.mark.parametrize("bad", ["", "  ", None, 12345, ["INV-1"]])
+async def test_an_unusable_documents_number_is_minted(conn, bad):
+    await _set_documents(conn, {"invoice": {"invoice_number": bad}})
+    assert await _regenerate(_service(conn), "INV-202612-00123") == "INV-202612-00123"
