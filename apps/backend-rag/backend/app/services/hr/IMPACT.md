@@ -67,6 +67,8 @@ Before either month is signed, the member submits the same source and complete b
 
 The shared transaction lock protects the transfer. The receiving submission cites the original month and owner authorization revision. Both histories show the correction. Only that new pending submission moves the reservation. It cannot approve an amount. Never relabel an effect, split its codes, overwrite an existing review or reopen a signed outcome.
 
+Every further correction needs a new owner decision. Follow the linked authorizations in sequence even if the clock moves backwards. A signature on any earlier statement containing these codes or a new assignment reserving a code blocks any further transfer. An already accepted submission can still receive its independent review.
+
 ## Measurement
 
 See `impact_rules.py` for exact calculations. The server uses unrounded fractions for thresholds and applies only the highest eligible step. An empty cohort cannot prove zero errors. Check the complete attribution chain for new customers. Compare like populations and exclude tests, existing customers, duplicate or unsolicited records and reversals. Confirm actual use and costs for any financial benefit.

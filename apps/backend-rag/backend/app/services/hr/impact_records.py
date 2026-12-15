@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.services.hr import impact, impact_live
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
+from backend.app.services.hr.impact_live import RETURNED, move_reference
 from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
 
 REASONS = {
@@ -38,7 +39,6 @@ STATES = {
     "sign": "signed",
 }
 Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{10,32}$")]
-RETURNED = "month_correction"
 
 
 class Submission(BaseModel):
@@ -124,7 +124,38 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
         records.append(r)
     # The receiving submission links back to the exact authorization. Keep
     # both histories legible without modifying the originating statement.
-    returns = {move_reference(month, r["revision"]): r for r in records if r["reason"] == RETURNED}
+    candidates = [
+        r
+        for r in records
+        if r["action"] == "reject"
+        and r["actor_id"] == who.owner
+        and r["source_ref"] != impact_live.AUTO
+        and r["reason"] in {"period", RETURNED}
+    ]
+    if candidates:
+        refs = {code for r in candidates for code in r["benefit_hashes"]}
+        # Run the same cross-period guard on display, grant and consumption.
+        blocked = {
+            digest(study.benefit.upper())
+            for studies in who.cohorts.values()
+            for study in studies.values()
+        }
+        blocked.update(
+            row["code"]
+            for row in await conn.fetch(
+                """SELECT DISTINCT unnest(p.benefit_hashes) AS code
+                 FROM hr_impact_proofs p WHERE p.benefit_hashes && $1::text[]
+                 AND (p.action='verify' OR EXISTS (
+                     SELECT FROM hr_impact_proofs s WHERE s.period=p.period AND s.action='sign'
+                 ))""",
+                sorted(refs),
+            )
+        )
+        for r in candidates:
+            r["protected"] = not blocked.isdisjoint(r["benefit_hashes"])
+    returns = {
+        move_reference(month, r["revision"]): r for r in candidates if r["reason"] == RETURNED
+    }
     if returns:
         for filed in await conn.fetch(
             """SELECT reason,period,metric FROM hr_impact_proofs
@@ -140,10 +171,6 @@ async def history(conn: asyncpg.Connection, who: Viewer, month: str) -> list[dic
     return records
 
 
-def move_reference(month: str, revision: int) -> str:
-    return f"{impact_live.REFILED}{month}, revision {revision}"
-
-
 def returnable(rows: list[dict[str, Any]], key: str) -> bool:
     """Only an explicit wrong-period rejection of an uncredited manual bundle."""
     last = current(rows).get(key)
@@ -152,14 +179,7 @@ def returnable(rows: list[dict[str, Any]], key: str) -> bool:
         and last["action"] == "reject"
         and last["reason"] == "period"
         and last["source_ref"] != impact_live.AUTO
-        and not any(
-            r["action"] == "sign"
-            or (
-                r["action"] == "verify"
-                and set(r["benefit_hashes"]).intersection(last["benefit_hashes"])
-            )
-            for r in rows
-        )
+        and not last.get("protected", True)
     )
 
 
@@ -276,26 +296,13 @@ async def refile(
         or rows[-1]["action"] == "sign"
         or refs != set(last["benefit_hashes"])
         or body.metric in who.cohorts.get(month, {})
-        or any(
-            digest(study.benefit.upper()) in refs
-            for studies in who.cohorts.values()
-            for study in studies.values()
-        )
+        or last.get("protected", True)
     ):
         return ""
     # Match the original roles of every code, even if the source also appeared
     # as a benefit. Corrected totals still require independent verification.
     original = proof(body.model_copy(update={"values": last["facts"]}), who, month)
     if original["evidence_hash"] != last["evidence_hash"]:
-        return ""
-    if await conn.fetchval(
-        """SELECT EXISTS (
-             SELECT FROM hr_impact_proofs p WHERE p.benefit_hashes && $1::text[]
-             AND (p.action='verify' OR EXISTS (
-                 SELECT FROM hr_impact_proofs s WHERE s.period=p.period AND s.action='sign'
-             )))""",
-        sorted(refs),
-    ):
         return ""
     return move_reference(month, last["revision"])
 

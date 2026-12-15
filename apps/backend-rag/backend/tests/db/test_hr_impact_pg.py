@@ -293,6 +293,141 @@ async def test_month_correction_cannot_displace_a_decision(db_tx, condition):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case", ["tied", "backwards", "signed_ancestor", "signed_after_grant", "cohort"]
+)
+async def test_month_ownership_follows_links_not_the_wall_clock(db_tx, case):
+    from backend.app.services.hr import impact_cohorts
+
+    await setup(db_tx)
+    first, second = "2027-03", "2027-02"
+    now = date(2027, 4, 2)
+    save = impact_records.append
+    await save(db_tx, MEMBER, first, now, cmd("submit", 0, month=first))
+    await save(db_tx, OWNER, first, now, cmd("reject", 1, month=first, reason="period"))
+    await save(db_tx, OWNER, first, now, cmd("release", 2, month=first))
+    await save(db_tx, MEMBER, second, now, cmd("submit", 0, month=second))
+    if case == "signed_ancestor":
+        await save(db_tx, OWNER, first, now, cmd("sign", 3, "", first))
+    await save(db_tx, OWNER, second, now, cmd("reject", 1, month=second, reason="period"))
+    actor = OWNER
+    if case == "cohort":
+        study = impact_cohorts.Cohort(
+            benefit=KEY, approved="2026-12-01", minimum=1, max_age_hours=48
+        )
+        actor = impact.Viewer("a", "b", True, 7, LAUNCH, GOALS, {MONTH: {"initiative": study}})
+    if case in {"cohort", "signed_ancestor"}:
+        previous = await impact_records.history(db_tx, actor, second)
+        page = impact_statement.statement(actor, second, now, previous)
+        assert page["groups"][-1]["items"][0]["actions"] == []
+        with pytest.raises(HTTPException) as refused:
+            await save(db_tx, actor, second, now, cmd("release", 2, month=second))
+        assert refused.value.status_code == 409
+        return
+    await save(db_tx, OWNER, second, now, cmd("release", 2, month=second))
+    if case == "signed_after_grant":
+        await save(db_tx, OWNER, first, now, cmd("sign", 3, "", first))
+        with pytest.raises(HTTPException) as refused:
+            await save(db_tx, MEMBER, MONTH, now, cmd("submit", 0))
+        assert refused.value.status_code == 409
+        return
+    await save(db_tx, MEMBER, MONTH, now, cmd("submit", 0))
+    # Adversarial clocks on this isolated table only.
+    await db_tx.execute("UPDATE pg_temp.hr_impact_proofs SET occurred_at='2027-04-01'")
+    if case == "backwards":
+        await db_tx.execute(
+            "UPDATE pg_temp.hr_impact_proofs SET occurred_at='2027-03-31' WHERE period=$1", LAUNCH
+        )
+    await save(db_tx, OWNER, MONTH, now, cmd("verify", 1))
+    assert (await read(db_tx, OWNER))["amount"] == 70
+    for month in (first, second):
+        with pytest.raises(HTTPException):
+            await save(
+                db_tx,
+                MEMBER,
+                month,
+                now,
+                cmd("submit", 3, month=month, values={"n": 9, "benefited": 0}),
+            )
+
+
+@pytest.mark.parametrize("links", [{1: 2, 2: 1}, {1: 2, 3: 4}, {1: 2, 2: 3, 4: 4}, {1: 3, 2: 3}])
+def test_ambiguous_month_correction_has_no_winner(links):
+    from backend.app.services.hr import impact_live
+
+    with pytest.raises(HTTPException, match="Check the month correction history") as refused:
+        impact_live._recipient({date(2027, k, 1): date(2027, v, 1) for k, v in links.items()})
+    assert refused.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_benefit_alias_replay_requires_the_original_code_roles(db_tx):
+    await setup(db_tx)
+    target = "2027-02"
+    save = impact_records.append
+    original = [KEY, SOURCE]
+    await save(db_tx, MEMBER, MONTH, END, cmd("submit", 0, benefits=original))
+    await save(db_tx, OWNER, MONTH, END, cmd("reject", 1, reason="period"))
+    await save(db_tx, OWNER, MONTH, END, cmd("release", 2))
+    with pytest.raises(HTTPException, match="already in use"):
+        await save(db_tx, MEMBER, target, END, cmd("submit", 0, month=target))
+    await save(db_tx, MEMBER, target, END, cmd("submit", 0, month=target, benefits=original))
+    assert (await read(db_tx))["groups"][-1]["items"][0]["moved"]
+
+
+@pytest.mark.asyncio
+async def test_refile_applies_the_destination_agreement(db_tx):
+    await setup(db_tx)
+    target = "2027-02"
+    end = date(2027, 3, 1)
+    save = impact_records.append
+    facts = {"n": 100, "base_n": 100, "before": 10, "after": 15}
+    await save(db_tx, MEMBER, MONTH, end, cmd("submit", 0, "usage", values=facts))
+    await save(db_tx, OWNER, MONTH, end, cmd("reject", 1, "usage", reason="period"))
+    await save(db_tx, OWNER, MONTH, end, cmd("release", 2, "usage"))
+    with pytest.raises(HTTPException) as denied:
+        await save(db_tx, MEMBER, target, end, cmd("submit", 0, "usage", target, values=facts))
+    assert denied.value.status_code == 422
+    goals = {**GOALS, target: {"usage": (1000, 2000)}}
+    for rev, (owner, action) in enumerate([(False, "submit"), (True, "verify")]):
+        viewer = impact.Viewer("a", "b", owner, 7, LAUNCH, goals)
+        await save(
+            db_tx,
+            viewer,
+            target,
+            end,
+            cmd(action, rev, "usage", target, values=facts, plan=viewer.plan(target)),
+        )
+    assert (await impact_records.history(db_tx, viewer, target))[-1]["estimate"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["other_period", "target"])
+async def test_refile_stops_when_sources_fail(db_tx, monkeypatch, failure):
+    from backend.app.services.hr import impact_live
+
+    await setup(db_tx)
+    target = "2027-02"
+    save = impact_records.append
+    await save(db_tx, MEMBER, MONTH, END, cmd("submit", 0))
+    await save(db_tx, OWNER, MONTH, END, cmd("reject", 1, reason="period"))
+    await save(db_tx, OWNER, MONTH, END, cmd("release", 2))
+
+    async def unavailable(*args):
+        if failure == "other_period":
+            raise TimeoutError
+        return {"usage": {"status": "error", "refs": []}}
+
+    monkeypatch.setattr(
+        impact_live, "elsewhere" if failure == "other_period" else "measure", unavailable
+    )
+    with pytest.raises(HTTPException) as denied:
+        await save(db_tx, MEMBER, target, END, cmd("submit", 0, month=target))
+    assert denied.value.status_code == 409
+    assert await db_tx.fetchval("SELECT count(*) FROM hr_impact_proofs") == 3
+
+
+@pytest.mark.asyncio
 async def test_exact_monthly_cap_and_extra_award(db_tx):
     await setup(db_tx)
     rates = {"base_n": 100, "n": 100, "before": 10, "after": 30}

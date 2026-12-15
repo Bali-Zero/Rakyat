@@ -27,6 +27,8 @@ export type Reading = {
 
 export type Measure = {
   correction?: string;
+  moved?: boolean;
+  can_refile?: boolean;
   reading?: Reading;
   provisional?: number | null;
   related?: string | null;

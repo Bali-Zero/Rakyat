@@ -555,6 +555,43 @@ describe("Private simulation", () => {
       "Source mismatch",
     );
   });
+  it.each(["Submit correction", "Ask for a review"])(
+    "warns before %s cancels unused permission",
+    async (label) => {
+      await show(
+        fixture({
+          ...pending,
+          state: "rejected",
+          can_refile: true,
+          actions: ["submit", "dispute"],
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(
+        within(screen.getByRole("dialog")).getByText(/cancels permission/),
+      ).toBeInTheDocument();
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+  it("starts with blank inputs when a different benefit has moved", async () => {
+    await show(
+      fixture({
+        ...pending,
+        state: "rejected",
+        source_name: "Independent checks",
+        moved: true,
+        actions: ["submit"],
+        values: { n: 12 },
+        source: "SOURCE00001",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add missing evidence" }),
+    );
+    const modal = within(screen.getByRole("dialog"));
+    expect(modal.getByLabelText("Source code")).toHaveValue("");
+    expect(modal.getByLabelText("Data points")).toHaveValue(null);
+  });
   it("requires explicit consent for a month correction without verifying evidence", async () => {
     const data = fixture(
       { ...pending, state: "rejected", actions: ["release"] },

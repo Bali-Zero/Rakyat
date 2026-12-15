@@ -184,6 +184,7 @@ function Detail({
               onClick={() => open({ action, item })}
             >
               {action === "submit" &&
+              !item.moved &&
               (item.state === "rejected" || item.state === "pending")
                 ? "Submit correction"
                 : action === "submit" && item.source_name
@@ -286,7 +287,9 @@ function findNext(data: Statement) {
       ? ["rejected", "observed", "unavailable"]
       : ["rejected", "missing"];
   for (const state of priority) {
-    const item = all.find((i) => i.state === state && i.actions.length > 0);
+    const item = all.find(
+      (i) => i.state === state && i.actions.length > 0 && !i.moved,
+    );
     if (item) return item;
   }
   return null;

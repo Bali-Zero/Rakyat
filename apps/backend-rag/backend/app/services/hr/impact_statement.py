@@ -7,7 +7,8 @@ from typing import Any
 
 from backend.app.services.hr import impact_live
 from backend.app.services.hr.impact import Viewer, fail
-from backend.app.services.hr.impact_records import REASONS, RETURNED, STATES, current, returnable
+from backend.app.services.hr.impact_live import RETURNED
+from backend.app.services.hr.impact_records import REASONS, STATES, current, returnable
 from backend.app.services.hr.impact_rules import AREAS, MONTHLY_CAP, RULES, TARGETS, steps
 
 ACTIONS = {
@@ -156,11 +157,18 @@ def statement(
                     items[key]["actions"] = ["release"]
                 if record["reason"] == RETURNED:
                     if record.get("destination"):
+                        items[key]["moved"] = True
                         items[key]["correction"] = (
                             f"Refiled in {record['destination']}. Review it there."
                         )
                         items[key]["actions"] = [] if who.is_owner else ["submit"]
+                    elif record.get("protected"):
+                        items[key]["correction"] = (
+                            "These codes are now protected by a signed month, verification or assignment. "
+                            "They cannot move again."
+                        )
                     else:
+                        items[key]["can_refile"] = True
                         items[key]["correction"] = (
                             "Wait for the member to refile before signing. A new review is required."
                             if who.is_owner

@@ -162,6 +162,13 @@ export function EvidenceDialog({
           {actions[action]}
           {item ? " · " + item.title : ""}
         </h2>
+        {item?.can_refile && (action === "submit" || action === "dispute") && (
+          <p className={s.tip}>
+            Saving a change here cancels permission to move this evidence. To
+            correct the month, close this form and select the correct month
+            first.
+          </p>
+        )}
         {action === "release" && (
           <p className={s.tip}>
             This result stays rejected here. Before either month is signed, the
@@ -222,7 +229,7 @@ export function EvidenceDialog({
                   aria-describedby="source-note"
                   placeholder="10–32 letters or digits"
                   readOnly={action === "verify"}
-                  defaultValue={item.source ?? ""}
+                  defaultValue={item.moved ? "" : (item.source ?? "")}
                 />
               </label>
               <label>
@@ -252,7 +259,9 @@ export function EvidenceDialog({
                       type="number"
                       name={key}
                       defaultValue={
-                        action === "submit" ? item.values?.[key] : undefined
+                        action === "submit" && !item.moved
+                          ? item.values?.[key]
+                          : undefined
                       }
                       required
                       inputMode="numeric"
