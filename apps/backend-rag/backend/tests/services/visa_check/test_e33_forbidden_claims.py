@@ -430,12 +430,10 @@ class TestMouthContentSecondHomeDuration:
                 id="golden-visa-ru",
             ),
             pytest.param(
-                "articles/business/kbli-2025-agriculture-agritourism.fr.mdx",
-                "\\*Les secteurs prioritaires (café, cacao, caoutchouc) en vertu du "
-                "Règlement présidentiel 10/2021 (Tax Holiday) exigent un investissement "
-                "total de 100 milliards d'IDR pour être éligibles à l'exonération d'impôt "
-                "sur les sociétés (0 % pendant 5 à 10 ans).",
-                id="tax-holiday-fr",
+                "articles/immigration/golden-visa-indonesia-complete-guide.fr.mdx",
+                "Non. C'est un visa de séjour limité (ITAS) de 5 ou 10 ans, "
+                "prolongeable. Ce n'est ni l'ITAP ni le KITAP.",
+                id="golden-visa-faq-fr",
             ),
             pytest.param(
                 "articles/business/kbli-2025-location-restrictions-bali.fr.mdx",
