@@ -1496,15 +1496,68 @@ def _load_json_list(value: Any) -> list[Any]:
     return []
 
 
+def _is_json_object(value: Any) -> bool:
+    """True when a jsonb cell holds a JSON object (e.g. an issued invoice).
+
+    ``practices.documents`` starts as a list, but issuing an invoice replaces it
+    with ``{"invoice": ...}`` (``invoice_service.py``). Decoding a raw ``str``
+    first (as :func:`_load_json_list` does) keeps codec and codec-less pools
+    honest: an object must never be flattened to ``[]`` and overwritten.
+    """
+    if isinstance(value, dict):
+        return True
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, str):
+                parsed = json.loads(parsed)
+            return isinstance(parsed, dict)
+        except (ValueError, TypeError):
+            return False
+    return False
+
+
 async def _append_practice_document(
     conn: asyncpg.Connection, plan: CommitPlan, doc_id: int
 ) -> None:
-    """P0#6: FOR UPDATE the practice, dedup membership by file_id, append. (5C path.)"""
+    """P0#6: FOR UPDATE the practice, dedup membership by file_id, append. (5C path.)
+
+    ``practices.documents`` has two shapes: the membership list, or the
+    ``{"invoice": ...}`` object written when an invoice is issued. When the
+    practice holds an object, leave ``practices.documents`` untouched (no UPDATE
+    on ``practices``), reconcile the document-to-practice link on
+    ``documents.practice_id`` in the same transaction, and call
+    ``invalidate_crm_stats()`` before returning. Because :func:`write_client_document`
+    resolves ``ON CONFLICT (client_id, intake_idempotency_key)`` with ``DO UPDATE``
+    on ``updated_at`` only, an existing ``documents`` row may still hold
+    ``practice_id IS NULL`` (set to ``plan.practice_id`` here) or another practice
+    (raises ``RuntimeError`` so the whole commit rolls back instead of silently
+    losing the link). The link is also recorded on ``intake_commit_audit.practice_id``.
+    """
     prow = await conn.fetchrow(
         "SELECT documents FROM practices WHERE id = $1 FOR UPDATE", plan.practice_id
     )
     if prow is None:
         raise RuntimeError(f"practice {plan.practice_id} vanished mid-TX")
+    if _is_json_object(prow["documents"]):
+        drow = await conn.fetchrow("SELECT practice_id FROM documents WHERE id = $1", doc_id)
+        if drow is None:
+            raise RuntimeError(f"document {doc_id} vanished mid-TX")
+        linked_practice_id = drow["practice_id"]
+        if linked_practice_id is None:
+            await conn.execute(
+                "UPDATE documents SET practice_id=$2,updated_at=now() "
+                "WHERE id=$1 AND practice_id IS NULL",
+                doc_id,
+                plan.practice_id,
+            )
+        elif linked_practice_id != plan.practice_id:
+            raise RuntimeError(
+                f"document {doc_id} linked to practice {linked_practice_id}, "
+                f"not {plan.practice_id} mid-TX"
+            )
+        await invalidate_crm_stats()  # F32
+        return
     documents = _load_json_list(prow["documents"])
     file_id = plan.payload.get("file_id")
     if any(isinstance(d, dict) and d.get("drive_file_id") == file_id for d in documents):
@@ -1720,7 +1773,8 @@ async def rollback_commit(
     * the ``documents`` row keyed by ``(client_id, intake_idempotency_key)`` — removed;
     * any ``company_documents`` row keyed by ``(company_id, intake_idempotency_key)`` — removed;
     * its membership entry in any ``practices.documents[]`` that linked it (matched by
-      the stored ``doc_id``);
+      the stored ``doc_id``; a practice holding an ``{"invoice": ...}`` object
+      instead of a list is left untouched);
     * the originating ``document_routing_proposal`` — moved BACK to a review state so
       a reviewer can re-decide (``'routed'`` -> ``'review_claimed'``,
       ``'auto_routed'`` -> ``'review_pending'``);
@@ -1808,7 +1862,7 @@ async def rollback_commit(
             prow = await conn.fetchrow(
                 "SELECT documents FROM practices WHERE id = $1 FOR UPDATE", practice_id
             )
-            if prow is not None:
+            if prow is not None and not _is_json_object(prow["documents"]):
                 remaining = [
                     d
                     for d in _load_json_list(prow["documents"])
