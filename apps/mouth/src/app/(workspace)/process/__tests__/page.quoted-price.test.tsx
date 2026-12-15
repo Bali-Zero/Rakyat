@@ -36,6 +36,11 @@ vi.mock("@/lib/api", () => ({
     crm: {
       getPractices: mocks.getPractices,
       updatePractice: mocks.updatePractice,
+      getRenewalReview: vi.fn().mockResolvedValue({
+        today: "2026-12-14",
+        through: "2027-01-12",
+        rows: [],
+      }),
       getPracticeTypesCatalog: vi
         .fn()
         .mockResolvedValue({ categories: [], total_services: 0 }),
