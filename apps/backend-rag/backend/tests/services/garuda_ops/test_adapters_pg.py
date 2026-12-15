@@ -33,6 +33,7 @@ asyncpg = pytest.importorskip("asyncpg")
 
 from backend.services.garuda_ops.adapters_pg import (
     CREATED_BY_GARUDA,
+    UNPROVEN_MATCH_NOTE,
     MissingCustomerEmail,
     MissingCustomerIdentity,
     MissingCustomerName,
@@ -129,6 +130,12 @@ async def pool():
             pytest.fail(f"no reachable Postgres in CI at {_DSN}: {exc}")
         pytest.skip(f"no reachable Postgres at {_DSN}: {exc}")
     try:
+        async with p.acquire() as conn:
+            # Production has the column (the portal predicate and migrations_v2
+            # read and write it); the CI bootstrap schema does not carry it.
+            await conn.execute(
+                "ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible BOOLEAN DEFAULT TRUE"
+            )
         await _reset_suite_rows(p)
         yield p
         # Post-test cleanup, not just pre-test: see `_reset_suite_rows`'s
@@ -1074,6 +1081,13 @@ async def _visible_milestone_count(conn, practice_id: int) -> int:
     )
 
 
+async def _visibility(conn, practice_id: int):
+    row = await conn.fetchrow(
+        "SELECT client_visible, internal_notes FROM practices WHERE id = $1", practice_id
+    )
+    return row["client_visible"], row["internal_notes"]
+
+
 async def test_a_payment_that_creates_the_client_writes_the_milestone(pool):
     """Case (a): the client did not exist before this payment, so no proof
     is needed — the snapshot does not even carry a result_id_ref here."""
@@ -1091,6 +1105,7 @@ async def test_a_payment_that_creates_the_client_writes_the_milestone(pool):
 
     async with pool.acquire() as conn:
         assert await _visible_milestone_count(conn, practice_id) == 1
+        assert await _visibility(conn, practice_id) == (True, None)
 
 
 async def test_an_existing_client_without_a_session_gets_no_milestone(pool, caplog):
@@ -1127,6 +1142,10 @@ async def test_an_existing_client_without_a_session_gets_no_milestone(pool, capl
         assert row["client_id"] == client_id, "the practice attaches to the SAME client"
         assert row["assigned_to"] == "sahira@balizero.com", "owner inheritance is unchanged"
         assert await _visible_milestone_count(conn, practice_id) == 0
+        visible, note = await _visibility(conn, practice_id)
+        assert visible is False, "matched by the typed e-mail only: born hidden"
+        assert note == UNPROVEN_MATCH_NOTE
+        assert "owned.nostep" not in note and "SPECIMEN" not in note
 
     skips = [r.getMessage() for r in caplog.records if "milestone skipped" in r.getMessage()]
     assert len(skips) == 1
@@ -1174,6 +1193,7 @@ async def test_an_existing_client_with_a_proven_session_gets_the_milestone(
             == client_id
         )
         assert await _visible_milestone_count(conn, practice_id) == 1
+        assert await _visibility(conn, practice_id) == (True, None)
 
 
 async def test_a_session_of_another_check_or_another_email_proves_nothing(pool):
@@ -1205,6 +1225,7 @@ async def test_a_session_of_another_check_or_another_email_proves_nothing(pool):
 
     async with pool.acquire() as conn:
         assert await _visible_milestone_count(conn, practice_id) == 0
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
 
 
 async def test_a_failing_proof_lookup_keeps_the_practice_and_skips_the_step(
@@ -1242,9 +1263,75 @@ async def test_a_failing_proof_lookup_keeps_the_practice_and_skips_the_step(
     assert await writer.find_practice_by_source_idempotency_key(key) == practice_id
     async with pool.acquire() as conn:
         assert await _visible_milestone_count(conn, practice_id) == 0
-    warnings = [r.getMessage() for r in caplog.records if "milestone" in r.getMessage()]
-    assert warnings == ["milestone insert failed (UndefinedColumnError); the practice is kept"]
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
+    warnings = [r.getMessage() for r in caplog.records if "proof lookup" in r.getMessage()]
+    assert warnings == ["mailbox proof lookup failed (UndefinedColumnError); treated as not proven"]
     assert all(email not in w and "SPECIMEN" not in w for w in warnings)
+
+
+async def test_a_missing_proof_table_keeps_the_paid_practice_hidden(pool):
+    """42P01 on the proof table inside the order's own transaction: the
+    savepoint isolates it, the practice (and the client row) survive the
+    COMMIT, and the practice is hidden with its note."""
+
+    email = "no.proof.table@example.invalid"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+        await conn.execute(
+            "ALTER TABLE garuda_account_sessions RENAME TO garuda_account_sessions_off"
+        )
+    try:
+        writer = PostgresCrmWriter(pool)
+        key = f"evt_{uuid.uuid4().hex}"
+        practice_id = await writer.create_client_and_practice(
+            _snapshot(customer_email=email, result_id_ref=f"chk_{uuid.uuid4().hex}"),
+            source_idempotency_key=key,
+            practice_type_code=PRACTICE_TYPE,
+        )
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "ALTER TABLE garuda_account_sessions_off RENAME TO garuda_account_sessions"
+            )
+
+    assert await writer.find_practice_by_source_idempotency_key(key) == practice_id
+    async with pool.acquire() as conn:
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
+        assert await _visible_milestone_count(conn, practice_id) == 0
+
+
+async def test_a_duplicate_delivery_leaves_visibility_and_note_as_they_were(pool):
+    """The delivery that loses the conflict changes nothing on the practice
+    already there, even when its own proof would now differ."""
+
+    email = "dup.delivery@example.invalid"
+    result_id = f"chk_{uuid.uuid4().hex}"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    snapshot = _snapshot(customer_email=email, result_id_ref=result_id)
+    first = await writer.create_client_and_practice(
+        snapshot, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+    async with pool.acquire() as conn:
+        await _seed_account_session(conn, result_id=result_id, email=email)
+    second = await writer.create_client_and_practice(
+        snapshot, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+
+    assert second == first
+    async with pool.acquire() as conn:
+        assert await _visibility(conn, first) == (False, UNPROVEN_MATCH_NOTE)
+        assert await _visible_milestone_count(conn, first) == 0
 
 
 async def test_two_payments_for_one_new_email_write_exactly_one_milestone(pool):
