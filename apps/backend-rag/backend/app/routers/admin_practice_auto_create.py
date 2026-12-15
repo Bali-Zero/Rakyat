@@ -13,6 +13,7 @@ Access: Requires X-API-Key (== NUZANTARA_API_KEY) or X-Debug-Key (== ADMIN_API_K
 import hmac
 import os
 
+import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -41,7 +42,7 @@ def verify_api_key(
     raise HTTPException(status_code=401, detail="Invalid API key")
 
 
-def pool_when_enabled(request: Request):
+def pool_when_enabled(request: Request) -> asyncpg.Pool | None:
     """The database pool, or None while the job is off: off answers 200 without one."""
     return get_database_pool(request) if practice_auto_create_enabled() else None
 
