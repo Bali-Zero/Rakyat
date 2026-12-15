@@ -158,6 +158,11 @@ export const EDITORIAL_APPROVER_ROLES: ReadonlySet<string> = new Set([
 
 export interface AuthorizeInternalBffOptions {
   allowedRoles?: ReadonlySet<string>;
+  /**
+   * Default true. A route that forwards the staff session and never sends the API key
+   * sets this to false: a missing key is then not an error and `internalApiKey` is "".
+   */
+  requireInternalApiKey?: boolean;
 }
 
 /**
@@ -227,6 +232,9 @@ export async function authorizeInternalBffRequest(
   }
 
   const internalApiKey = getInternalBffApiKey();
+  if (!internalApiKey && options?.requireInternalApiKey === false) {
+    return { backendBaseUrl, internalApiKey: "", sessionToken };
+  }
   if (!internalApiKey) {
     return NextResponse.json(
       { detail: "Internal API key not configured" },

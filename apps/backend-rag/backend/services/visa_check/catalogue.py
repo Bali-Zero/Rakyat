@@ -67,6 +67,10 @@ class VisaMeta:
     # True when min_budget_idr is an internal budget-band boundary used for ranking only, not a
     # requirement; the user-facing reason then prints nothing about budget for this visa.
     budget_gate_is_ranking_only: bool = False
+    # True when a budget band below min_budget_idr must NEVER remove the visa from the results:
+    # it only loses the budget-fit bonus, so it ranks below budget-fitting options (owner decision
+    # on E33G: the real condition is the applicant's income, not a budget).
+    budget_never_excludes: bool = False
     # True when sources state the stay and the per-extension length but no maximum total, so the
     # reason text must not print a computed "Covers N days total".
     coverage_total_unstated: bool = False
@@ -390,8 +394,11 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             purposes=frozenset({Purpose.WORK_REMOTE}),
             duration_days=365,
             extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
+            # Band boundary for RANKING only: below it E33G stays listed, ranked lower. The legal
+            # condition is the applicant's foreign income (see `notes`), never a budget.
             min_budget_idr=50_000_000,
             budget_gate_is_ranking_only=True,
+            budget_never_excludes=True,
             notes="Remote worker employed by a company outside Indonesia. "
             "Bank proof of salary or income of at least USD 60,000 a year.",
             seed_source=SEED,

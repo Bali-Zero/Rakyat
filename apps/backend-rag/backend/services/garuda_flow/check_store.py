@@ -76,6 +76,20 @@ _SESSION_SECRET_BYTES = 32
 _CREATE_KEY_NAMESPACE = "create-eligibility-check"
 _DELETE_KEY_NAMESPACE = "delete-eligibility-result"
 
+# Second argument of the per-key advisory lock (hashtextextended(text, bigint)), the
+# idiom of accounting/bank_import_service.py. A SELECT ... FOR UPDATE locks nothing for
+# a key never seen, so two first requests with one Idempotency-Key both missed and the
+# second INSERT hit the primary key. The text locked is the hex of the namespaced
+# key_sha256 (create and delete already hash apart, so they cannot share a lock); the
+# seed is the migration number that made the table, which no accounting lock uses.
+_KEY_LOCK_SEED = 286
+
+
+async def _lock_key(conn: asyncpg.Connection, key_sha256: bytes) -> None:
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))", key_sha256.hex(), _KEY_LOCK_SEED
+    )
+
 
 def _canonical_json(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -149,6 +163,7 @@ class PostgresCheckStore:
         payload_sha256 = hashlib.sha256(_canonical_json(canonical_request)).digest()
 
         async with self._pool.acquire() as conn, conn.transaction():
+            await _lock_key(conn, key_sha256)
             existing = await conn.fetchrow(
                 """
                 SELECT canonical_payload_sha256, result_id
@@ -305,6 +320,7 @@ class PostgresCheckStore:
         ).digest()
 
         async with self._pool.acquire() as conn, conn.transaction():
+            await _lock_key(conn, key_sha256)
             existing = await conn.fetchrow(
                 """
                 SELECT canonical_payload_sha256

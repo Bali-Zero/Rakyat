@@ -7,6 +7,7 @@ Refactored router using service layer architecture.
 import base64
 import hmac
 import importlib.util
+import json
 import logging
 import os
 import re
@@ -17,6 +18,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import settings
@@ -29,7 +31,6 @@ from backend.app.metrics import (
     intel_items_rejected,
     intel_user_actions_total,
 )
-from backend.app.utils.internal_api_auth import verify_internal_api_key
 from backend.core.embeddings import create_embeddings_generator
 from backend.services.content_guards import GUARD_IDS
 from backend.services.intel import (
@@ -38,7 +39,7 @@ from backend.services.intel import (
     IntelClassificationService,
     IntelStagingService,
 )
-from backend.services.intel.intel_staging_service import assert_valid_item_id
+from backend.services.intel.intel_staging_service import StagingItemBusy, assert_valid_item_id
 
 # Add scraper scripts to path for ClaudeValidator import
 scraper_scripts_path = (
@@ -995,6 +996,16 @@ async def bulk_approve_items(
 ) -> Any:
     """Bulk approve multiple items (admin only — feeds the public-site publish pipeline)."""
     _require_intel_admin(user)
+    if type == "visa":
+        # This route only archives items; it never ingests and records no approver.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Bulk approve does not ingest visa items. Use the single approve "
+                "(POST /api/intel/staging/approve/visa/{item_id}), which ingests the item "
+                "and records the approver."
+            ),
+        )
     logger.info(
         "Bulk approval requested",
         extra={"type": type, "count": len(item_ids), "endpoint": "/api/intel/staging/bulk-approve"},
@@ -1050,11 +1061,16 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
                 continue
 
             # Archive item
-            staging_service.archive_item(type, item_id, "rejected")
+            staging_service.archive_item(
+                type, item_id, "rejected", refuse_statuses=_REJECT_REFUSED_STATUSES
+            )
             results["success"] += 1
             intel_items_rejected.labels(intel_type=type).inc()
             intel_user_actions_total.labels(intel_type=type, action="reject").inc()
 
+        except StagingItemBusy as busy:
+            results["failed"] += 1
+            results["errors"].append(f"{item_id}: {busy}")
         except Exception as e:
             results["failed"] += 1
             results["errors"].append(f"{item_id}: {e!s}")
@@ -1064,20 +1080,251 @@ async def bulk_reject_items(type: str, item_ids: list[str]) -> Any:
     return results
 
 
+# A reject must not take an item away while an approve is ingesting it.
+_REJECT_REFUSED_STATUSES = frozenset({"approving"})
+# An edit must not change an item while an approve is ingesting it or after it is approved.
+_EDIT_REFUSED_STATUSES = frozenset({"approving", "approved"})
+
+
+class _CodedConflict(Exception):
+    """A 409 that carries a machine-readable ``code`` next to its message."""
+
+    def __init__(self, code: str, message: str, status_code: int = 409) -> None:
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+
+    def response(self) -> JSONResponse:
+        return JSONResponse(
+            status_code=self.status_code, content={"detail": self.message, "code": self.code}
+        )
+
+
+def _has_ingest_evidence(record: dict[str, Any]) -> bool:
+    """True when the record carries what THIS route writes after a real ingest."""
+    return bool(
+        record.get("approved_by")
+        and record.get("ingested_at")
+        and record.get("ingested_collection") == INTEL_COLLECTIONS.get("visa")
+    )
+
+
+def _approved_archive_record(intel_type: str, item_id: str) -> dict[str, Any] | None:
+    """Return the archived record of an item that an earlier approve already finished."""
+    try:
+        assert_valid_item_id(item_id)
+    except ValueError:
+        return None
+    path = staging_service.get_staging_dir(intel_type) / "archived" / "approved" / f"{item_id}.json"
+    try:
+        with open(path) as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _already_approved_response(item_id: str, record: dict[str, Any]) -> dict[str, Any]:
+    if not _has_ingest_evidence(record):
+        raise _CodedConflict(
+            "approved_without_ingest",
+            "This item was approved by the old flow and was never added to the knowledge base. "
+            "Nothing was ingested now.",
+        )
+    return {
+        "success": True,
+        "message": "Item was already approved and ingested; nothing was ingested again.",
+        "id": item_id,
+        "already_approved": True,
+        "approved_by": record.get("approved_by"),
+        "approved_at": record.get("approved_at"),
+    }
+
+
+async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    """Admin approve of a visa item: ingest into the knowledge base, then record the approver.
+
+    One admin approver is enough. The item moves pending -> approving (under the
+    per-item lock) -> approved. The snapshot is the item as the lock-held move returned it:
+    the guard checks it, the ingest writes it and the archive keeps it, and an edit is
+    refused while the item is approving or approved. A failed ingest puts the item back to
+    pending with nothing recorded as approved. An item already approved by this route is
+    never ingested again.
+    """
+    from backend.app.routers.intel_scraper import enforce_staging_guards, ingest_intel_to_qdrant
+    from backend.services.content_guards import ArticleGuardViolation
+
+    approver = (user.get("email") or "").lower()
+    approver_id = str(user.get("user_id") or user.get("id") or approver)
+
+    data = staging_service.load_staging_item("visa", item_id)
+    if not data:
+        record = _approved_archive_record("visa", item_id)
+        if record is not None:
+            return _already_approved_response(item_id, record)
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    if data.get("status") == "approved":
+        # Approved earlier but the archive move did not finish: finish the move only (no
+        # ingest). Evidence is checked first, so a record without it is never archived here.
+        _already_approved_response(item_id, data)
+        try:
+            staging_service.archive_item("visa", item_id, "approved")
+        except FileNotFoundError:
+            record = _approved_archive_record("visa", item_id)
+            if record is None:
+                raise HTTPException(status_code=409, detail="Item moved while approving") from None
+            return _already_approved_response(item_id, record)
+        return _already_approved_response(item_id, data)
+
+    moved, snapshot = staging_service.compare_and_set_status(
+        "visa",
+        item_id,
+        expected={"pending"},
+        new_status="approving",
+        updates={"approval_started_at": datetime.now(timezone.utc).isoformat()},
+    )
+    if not moved:
+        if snapshot is None:
+            record = _approved_archive_record("visa", item_id)
+            if record is not None:
+                return _already_approved_response(item_id, record)
+            raise HTTPException(status_code=404, detail="Item not found")
+        raise HTTPException(
+            status_code=409,
+            detail=f"Item cannot be approved from state {snapshot.get('status')}",
+        )
+
+    try:
+        enforce_staging_guards(snapshot, item_id)
+    except ArticleGuardViolation as exc:
+        staging_service.compare_and_set_status(
+            "visa", item_id, expected={"approving"}, new_status="pending"
+        )
+        logger.warning(
+            "article_guard block on visa approve",
+            extra={"item_id": item_id, **exc.log_extra()},
+        )
+        raise HTTPException(status_code=422, detail=exc.detail()) from exc
+
+    ingested = False
+    try:
+        ingested = await ingest_intel_to_qdrant(item_id, "visa", item=snapshot)
+    except Exception:
+        logger.error("Visa approve ingest raised", exc_info=True, extra={"item_id": item_id})
+    if not ingested:
+        staging_service.compare_and_set_status(
+            "visa",
+            item_id,
+            expected={"approving"},
+            new_status="pending",
+            updates={"approval_failed_at": datetime.now(timezone.utc).isoformat()},
+        )
+        # The ingest may have sent the upsert before it failed (timeout, upstream 5xx, an
+        # exception after the write), so this is "not confirmed", never "nothing was added".
+        # The item is back to pending and approving again overwrites the same point.
+        logger.error(
+            "Visa approve ingest not confirmed",
+            extra={"item_id": item_id, "step": "ingest"},
+        )
+        raise _CodedConflict(
+            "ingest_not_confirmed",
+            "The knowledge base did not confirm the write. The item may or may not have been "
+            "added; it is still waiting for approval. Approving it again is safe: it "
+            "overwrites the same entry.",
+            status_code=502,
+        )
+
+    # From here the point exists in the knowledge base: every failure says so, whatever its
+    # type. ``step`` names where it stopped, for the error log only.
+    step = "record_approved"
+    try:
+        ingested_at = datetime.now(timezone.utc).isoformat()
+        recorded, now_state = staging_service.compare_and_set_status(
+            "visa",
+            item_id,
+            expected={"approving"},
+            new_status="approved",
+            updates={
+                "approved_by": approver,
+                "approved_by_id": approver_id,
+                "approved_at": ingested_at,
+                "ingested_at": ingested_at,
+                "ingested_collection": INTEL_COLLECTIONS.get("visa"),
+            },
+        )
+        if not recorded:
+            logger.error(
+                "Visa approve could not record approval after the knowledge-base write",
+                extra={
+                    "item_id": item_id,
+                    "step": step,
+                    "state": (now_state or {}).get("status", "missing"),
+                },
+            )
+            raise _CodedConflict(
+                "ingested_not_recorded",
+                "The item WAS added to the knowledge base, but its approval could not be "
+                f"recorded (it is now {(now_state or {}).get('status', 'missing')}). "
+                "An operator must check it.",
+            )
+        step = "archive_move"
+        try:
+            staging_service.archive_item("visa", item_id, "approved")
+        except FileNotFoundError:
+            logger.error(
+                "Visa approve archive move found the item gone after the knowledge-base write",
+                extra={"item_id": item_id, "step": step},
+            )
+            raise _CodedConflict(
+                "ingested_not_recorded",
+                "The item WAS added to the knowledge base and its approval is recorded, but "
+                "the item moved before it could be archived. An operator must check it.",
+            ) from None
+        step = "after_archive"
+        intel_items_approved.labels(intel_type="visa").inc()
+        intel_user_actions_total.labels(intel_type="visa", action="approve").inc()
+        staging_service.update_staging_queue_metrics()
+        logger.info("Visa item approved and ingested", extra={"item_id": item_id})
+    except _CodedConflict:
+        raise
+    except Exception:
+        logger.error(
+            "Visa approve failed after the knowledge-base write",
+            exc_info=True,
+            extra={"item_id": item_id, "step": step},
+        )
+        raise _CodedConflict(
+            "ingested_not_recorded",
+            "The item WAS added to the knowledge base, but the approval did not finish "
+            "afterwards. An operator must check it.",
+        ) from None
+    return {
+        "success": True,
+        "message": "Item approved and ingested into the knowledge base.",
+        "id": item_id,
+        "already_approved": False,
+        "approved_by": approver,
+        "approved_at": ingested_at,
+    }
+
+
 @router.post("/api/intel/staging/approve/{type}/{item_id}")
 async def approve_staging_item(
     type: str,
     item_id: str,
     request: ApprovalRequest | None = None,
-    _api_key_verified=Depends(verify_internal_api_key),
+    user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """
-    Initiate approval process by sending Telegram notification to team.
+    Approve a staging item (admin only).
 
-    Now supports ENRICHED content with AI-generated images!
+    visa: one admin approver ingests the item into the knowledge base directly and the
+    approver is recorded on the item (approved_by, approved_by_id, approved_at,
+    ingested_at). A second approve of an ingested item ingests nothing again.
 
-    This endpoint triggers the voting process. The actual ingestion happens
-    when the team reaches majority (2/3) via Telegram callback.
+    other types: unchanged, starts the team notification flow.
 
     Request body (optional):
     {
@@ -1085,8 +1332,9 @@ async def approve_staging_item(
         "image_path": "/path/to/image.jpg"  # From Gemini image generation
     }
     """
+    _require_intel_admin(user)
     logger.info(
-        "Approval request received - initiating Telegram voting",
+        "Approval request received",
         extra={
             "type": type,
             "item_id": item_id,
@@ -1095,6 +1343,12 @@ async def approve_staging_item(
             "has_image": bool(request and request.image_path),
         },
     )
+
+    if type == "visa":
+        try:
+            return await _approve_visa_item(item_id, user)
+        except _CodedConflict as conflict:
+            return conflict.response()
 
     data = staging_service.load_staging_item(type, item_id)
     if not data:
@@ -1198,8 +1452,19 @@ async def edit_staging_item(
         data["category"] = request.category
         updated_fields["category"] = request.category
 
-    # Save updated staging item
-    staging_service.save_staging_item(type, item_id, data)
+    # Save under the per-item lock; an item that is being approved, or is approved, is
+    # refused so that what was guarded and ingested cannot change under the approve.
+    try:
+        saved = staging_service.update_item_fields(
+            type, item_id, updated_fields, refuse_statuses=_EDIT_REFUSED_STATUSES
+        )
+    except StagingItemBusy as busy:
+        return _CodedConflict(
+            "item_busy",
+            f"Item is {busy.status}; it cannot be edited until that finishes.",
+        ).response()
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Item not found")
 
     logger.info(
         "Edit completed successfully",
@@ -1369,7 +1634,9 @@ async def reject_staging_item(type: str, item_id: str) -> dict[str, Any]:
         title = data.get("title", "Untitled")
 
         # Archive item using service
-        archive_path = staging_service.archive_item(type, item_id, "rejected")
+        archive_path = staging_service.archive_item(
+            type, item_id, "rejected", refuse_statuses=_REJECT_REFUSED_STATUSES
+        )
 
         logger.info(
             "Rejection completed successfully",
@@ -1382,6 +1649,11 @@ async def reject_staging_item(type: str, item_id: str) -> dict[str, Any]:
         )
 
         return {"success": True, "message": "Item rejected and archived", "id": item_id}
+    except StagingItemBusy as busy:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Item is {busy.status}; it cannot be rejected until that finishes.",
+        ) from busy
     except Exception as e:
         logger.error(
             "Rejection failed: %s",

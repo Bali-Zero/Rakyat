@@ -34,6 +34,11 @@ export interface ApproveResponse {
   success: boolean;
   message: string;
   id: string;
+  /** True when an earlier approve had already ingested the item (visa approve). */
+  already_approved?: boolean;
+  /** Who approved the item, recorded by the backend (visa approve). */
+  approved_by?: string | null;
+  approved_at?: string | null;
 }
 
 export interface PublishResponse {
