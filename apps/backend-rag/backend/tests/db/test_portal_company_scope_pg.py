@@ -224,6 +224,23 @@ async def test_cancelled_and_rejected_practices_are_not_licenses(world):
 
 
 @pytest.mark.asyncio
+async def test_a_paper_of_a_cancelled_practice_is_still_listed_as_a_document(world):
+    c = world
+    one = await client(c, "Test Client One")
+    a = await company(c, "PT Alpha Example")
+    await link(c, one, a)
+    cancelled = await practice_with_status(c, one, "cancelled")
+    live = await practice_with_status(c, one, "on_process")
+    await document(c, one, cancelled, "cancelled-paper.pdf")
+    await document(c, one, live, "live-paper.pdf")
+
+    result = await page(c, one, a)
+
+    assert set(licenses(result)) == {live}
+    assert doc_names(result) == {"cancelled-paper.pdf", "live-paper.pdf"}
+
+
+@pytest.mark.asyncio
 async def test_a_practice_with_no_visibility_flag_is_listed_and_a_hidden_one_is_not(world):
     c = world
     one = await client(c, "Test Client One")
