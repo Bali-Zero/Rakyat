@@ -1,9 +1,9 @@
 """be-visa-76: clock drip emails must not tell non-extendable visas to extend.
 
 The non-extendable set is EXTENSION_POLICY (count=0, days=0) minus
-_NON_EXTENDABLE_COPY_EXCLUDED. C22A keeps the extendable copy: catalogue.py
-says (0,0) but the verified official sheet law/C/C22A.json (imigrasi.go.id)
-says extendable, and the catalogue reconciliation is a separate finding.
+_NON_EXTENDABLE_COPY_EXCLUDED. C22A keeps the extendable copy: the verified
+official sheet law/C/C22A.json (imigrasi.go.id) says extendable and the
+catalogue now agrees (1, 180).
 Extendable copy (E33G) is pinned verbatim.
 """
 
@@ -107,9 +107,8 @@ class TestExtendableEmailsUnchanged:
 
 
 class TestC22AKeepsExtendableCopy:
-    # catalogue.py says C22A (0,0) but the verified official sheet
-    # law/C/C22A.json (imigrasi.go.id) says extendable; keep the extension
-    # copy until the catalogue is reconciled (separate finding).
+    # The verified official sheet law/C/C22A.json (imigrasi.go.id) says
+    # extendable and the catalogue agrees (1, 180): the extension copy applies.
     def test_helper_excludes_c22a(self):
         assert uses_non_extendable_copy(VisaType.C22A) is False
 

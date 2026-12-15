@@ -26,6 +26,7 @@ Nothing in this module performs I/O. `today` is always caller-supplied (see
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Protocol, runtime_checkable
@@ -190,8 +191,17 @@ class CheckStore(Protocol):
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
-    ) -> StoredCheck: ...
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
+    ) -> StoredCheck:
+        """Store a check, or replay the one this key already stored.
+
+        `outcome` may be a zero-argument factory. It is called ONLY when the key
+        is new, so a replay (same key, same payload) is answered from the stored
+        row without evaluating or pricing again, and a same-key different-payload
+        request is a conflict whatever the price table says now. Whatever the
+        factory raises propagates to the caller and nothing is stored.
+        """
+        ...
 
     async def get(self, *, result_id: str, session_secret: str) -> StoredCheck | None: ...
 
@@ -218,7 +228,7 @@ class UnconfiguredCheckStore:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
         raise PersistencePolicyUnavailable("no garuda check store configured")
 

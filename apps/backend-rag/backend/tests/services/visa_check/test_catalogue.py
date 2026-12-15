@@ -287,6 +287,37 @@ class TestNormativeCatalogueAlignment:
         )
         assert e33g.duration_days + e33g.extensions[0] * e33g.extensions[1] == 365 * 6
 
+    def test_e33f_extensions_match_rulepack_prod_037_and_six_year_total(self):
+        pack_path = PACKS_DIR / "rulepack-prod-037.signed.json"
+        pack = json.loads(pack_path.read_text(encoding="utf-8"))
+        product = _find_dict(pack["payload"], lambda d: d.get("product_code") == "E33F")
+        assert product is not None, "E33F product missing from rulepack-prod-037"
+        extension_policy = product["extension_policy"]
+        e33f = VISA_META[VisaType.E33F]
+        assert e33f.extensions == (
+            extension_policy["maximum_extensions"],
+            extension_policy["days_per_extension"],
+        )
+        # Permenkumham 22/2023 Pasal 113(1): extensions not above the first grant, ITAS total
+        # not above 6 years; the 5 is arithmetic (365 + 5 x 365), the text states no count.
+        assert e33f.duration_days + e33f.extensions[0] * e33f.extensions[1] == 365 * 6
+        assert "NotebookLM" not in e33f.duration_source
+        assert "Pasal 113(1)" in e33f.duration_source
+
+    def test_e33f_retirement_reason_covers_six_years_not_two(self):
+        from backend.services.visa_check.match_tree import BudgetBand, Purpose, recommend_visa
+
+        r = recommend_visa(
+            nationality="USA",
+            purpose=Purpose.RETIREMENT,
+            duration_months=72,
+            budget_band=BudgetBand.MID_50_500M,
+        )
+        reason = next(rv.reason for rv in r.ranking if rv.visa is VisaType.E33F)
+        assert "Covers 2190 days total" in reason
+        assert "730" not in reason
+        assert "less than your" not in reason
+
     def test_visit_visas_forbid_work_remote(self):
         for vt in (VisaType.C1, VisaType.C2, VisaType.D2):
             assert Purpose.WORK_REMOTE not in VISA_META[vt].purposes, (
