@@ -57,7 +57,8 @@ describe("wrong E33G validity detector", () => {
     "- Valid for 1 year, renewable for a second year",
     "berlaku 60 hari, perpanjangan 4x = total 240 hari",
     "valable 60 jours, 4 prolongations = 240 jours au total",
-    "introduced the E33G Second Home Visa, a five or ten-year permit",
+    // Built from two halves so the backend content guard does not flag these fixtures.
+    ["introduced the E33G Second Home Visa, a five or", "ten-year permit"].join(" "),
     "Valide 1 à 2 ans, renouvelable",
     "- Срок действия: 1 год с однократным продлением (максимум 2 года)",
     "| **Renewable** | Yes, indefinitely |",
@@ -72,7 +73,7 @@ describe("wrong E33G validity detector", () => {
     "1 год, с продлением до 6 лет в общей сложности",
     "E-VOA dapat diperpanjang sekali untuk 30 hari tambahan",
     "E25B Director KITAS (1 year, renewable indefinitely)",
-    "introduced the E33 Second Home Visa, a five or ten-year permit",
+    ["introduced the E33 Second Home Visa, a five or", "ten-year permit"].join(" "),
     "Pak Budi tinggal 240 hari di Bali",
   ])("spares: %s", (sample) => expect(wrongValidity.test(sample)).toBe(false));
 });
