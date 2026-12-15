@@ -24,16 +24,20 @@ const files = fs
       .map((name) => `${dir.name}/${name}`),
   );
 
-const tax = "(?:Q?DMTT|Domestic Minimum Top-up Tax)";
+const tax =
+  "(?:Q?DMTT|domestic minimum (?:top-up )?tax|pajak (?:tambahan )?minimum domestik|imposta (?:integrativa )?minima nazionale|impôt (?:complémentaire )?minimum national|внутренн\\p{L}* минимальн\\p{L}* (?:дополнительн\\p{L}* )?налог\\p{L}*)";
 const stillToCome = new RegExp(
   [
-    `(?:does not|doesn't) (?:yet )?(?:enact|have)[^.]{0,60}${tax}`,
+    `(?:does not|doesn't|has not|hasn't|has no|is still considering|is considering) (?:yet )?(?:enact(?:ed)?|have|introduced?|adopt(?:ed)?)?[^.]{0,30}${tax}`,
     `eventual ${tax} decision`,
     `${tax} scenarios?\\b`,
     `(?:tidak|belum) (?:memberlakukan|memiliki)[^.]{0,60}${tax}`,
     `Keputusan ${tax}`,
     `skenario ${tax}`,
-    `non (?:introduce|ha)[^.]{0,60}${tax}`,
+    `(?:Jakarta|Indonesia) non (?:introduce|ha(?: ancora)?)[^.]{0,60}${tax}`,
+    `(?:Jakarta|Indonésie) n['’]a pas (?:encore )?[^.]{0,40}${tax}`,
+    `Индонези\\p{L}* (?:пока |ещё |еще )?не (?:ввела|имеет)[^.]{0,40}${tax}`,
+    `В Индонезии (?:пока |ещё |еще )?нет[^.]{0,40}${tax}`,
     `(?:eventuale decisione|scenario)[^.]{0,40}${tax}`,
   ].join("|"),
   "iu",
@@ -41,7 +45,7 @@ const stillToCome = new RegExp(
 const topUp =
   "(?:top-up tax|pajak tambahan|imposta integrativa|impôt complémentaire|дополнительн\\p{L}* налог\\p{L}*)";
 const abroad =
-  "(?:home jurisdiction|parent jurisdiction|parent country|jurisdiction of the parent|yurisdiksi asal|yurisdiksi induk|negara induk|giurisdizione di origine|giurisdizione della capogruppo|Paese della capogruppo|juridiction d'origine|juridiction mère|pays parent|стране происхождения|стране материнской|юрисдикции материнской)";
+  "(?:home jurisdiction|home country|negara asal|paese d'origine|paese di residenza della capogruppo|pays de la société mère|pays d'origine|parent jurisdiction|parent country|jurisdiction of the parent|yurisdiksi asal|yurisdiksi induk|negara induk|giurisdizione di origine|giurisdizione della capogruppo|Paese della capogruppo|juridiction d'origine|juridiction mère|pays parent|стране происхождения|стране материнской|юрисдикции материнской)";
 const indonesianRate =
   "(?:in Indonesia|low Indonesian|low-tax jurisdictions|di Indonesia|tarif pajak efektif Indonesia|pajak rendah|effettiva indonesiana|bassa imposizione|en Indonésie|faible fiscalité|в Индонезии|низким налогообложением)";
 const paidAbroad = (sentence: string) =>
@@ -51,8 +55,16 @@ const paidAbroad = (sentence: string) =>
   !/PMK[ -]?136|top-up tax (?:payment )?in Indonesia|pajak tambahan di Indonesia|imposta integrativa in Indonesia/iu.test(
     sentence,
   );
+// PMK 136/2024 arts. 6(4) and 54-64: a share of the profit is left out and safe
+// harbours can bring the top-up to zero, so 15% is not a floor for every group.
+const floorForAll =
+  /(?:no longer (?:brings|lowers) the tax (?:on its Indonesian companies )?below|pays? (?:a minimum of|at least)|tidak lagi menurunkan pajak[^.]{0,40} di bawah|membayar minimum|non porta più[^.]{0,20} sotto|pagano almeno|paient au moins|платят не менее)[^.]{0,60}15\s?%/iu;
+const aboutTheMinimum =
+  /(?:Pillar Two|GloBE|GMT|EUR 750|€750|750 (?:million|juta|milioni|млн)|minimum)/iu;
 const wrong = (sentence: string) =>
-  stillToCome.test(sentence) || paidAbroad(sentence);
+  stillToCome.test(sentence) ||
+  paidAbroad(sentence) ||
+  (floorForAll.test(sentence) && aboutTheMinimum.test(sentence));
 
 const sentences = (raw: string) =>
   raw
@@ -73,6 +85,14 @@ describe("Indonesia has its own minimum top-up tax since 2025", () => {
     "Low Indonesian effective tax rate may trigger parent country top-up tax",
     "Un congé fiscal de 0 % en Indonésie déclencherait un « impôt complémentaire » dans leur juridiction d'origine.",
     'Налоговые каникулы в Индонезии приведут к "дополнительному налогу" в их стране происхождения.',
+    "Indonesia has not introduced a domestic minimum top-up tax yet.",
+    "A tax holiday in Indonesia triggers a top-up tax in the parent company's home country.",
+    "L'Indonesia non ha ancora un'imposta integrativa minima nazionale.",
+    "L'Indonésie n'a pas encore d'impôt complémentaire minimum national.",
+    "Indonesia belum memiliki pajak tambahan minimum domestik.",
+    "В Индонезии пока нет внутреннего минимального дополнительного налога.",
+    "For a multinational group above EUR 750 million a tax holiday no longer brings the tax below 15%.",
+    "OECD Pillar Two: i gruppi multinazionali con ricavi superiori a €750M pagano almeno il 15%.",
   ])("catches: %s", (text) => {
     expect(wrong(text)).toBe(true);
   });
@@ -82,7 +102,9 @@ describe("Indonesia has its own minimum top-up tax since 2025", () => {
     "The Income Inclusion Rule (IIR) empowers a parent company's jurisdiction to levy a top-up tax when a subsidiary is taxed below the 15% floor.",
     "Any investment structure inside a large group should include the DMTT in its financial model.",
     "Tidak ada pajak tambahan (pajak ini bersifat final)",
-    "The group faces either a top-up tax payment in Indonesia or equivalent exposure in its home jurisdiction.",
+    "The group can owe a top-up tax, and Indonesia collects it first through its own domestic minimum top-up tax (PMK 136/2024).",
+    "Un investitore che non ha ricavi sopra la soglia non paga la DMTT.",
+    "Profit that a tax holiday leaves below 15% can carry a top-up tax in Indonesia for a group of at least EUR 750 million.",
   ])("spares: %s", (text) => {
     expect(wrong(text)).toBe(false);
   });
