@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.services.hr import impact, impact_live
+from backend.app.services.hr import impact, impact_bonus, impact_live
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
 from backend.app.services.hr.impact_live import RETURNED, move_reference
 from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
@@ -44,6 +44,7 @@ Code = Annotated[str, Field(pattern=r"^[A-Za-z0-9]{10,32}$")]
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["submit", "verify", "reject", "dispute", "sign", "release"]
+    bonus: impact_bonus.Approval | None = None
     revision: int = Field(ge=0, le=2**31 - 2)
     metric: str = Field(default="", max_length=24)
     reason: str = Field(default="", max_length=24)
@@ -201,6 +202,8 @@ def event(
     if who.is_owner != (action in {"verify", "reject", "sign", "release"}):
         raise fail(403, "Action not permitted.")
     readings = readings or {}
+    if body.bonus is not None and action != "sign":
+        raise fail(422, "Only an owner signature can confirm a bonus.")
     if metric not in readings and body.reading is not None:
         raise fail(422, "Unexpected measurement reference.")
     if not body.attested and not (action == "dispute" and metric in readings):
@@ -332,6 +335,12 @@ async def append(
             raise fail(409, "The date changed. Reload this statement.")
         readings = await impact_live.measure(conn, who, month, checked)
         value = event(body, who, month, stop <= now, rows, readings)
+        if body.action == "sign":
+            bonus_id = await impact_bonus.book(
+                conn, who, period, stop, now, value["estimate"], body.bonus
+            )
+            if bonus_id is not None:
+                value["facts"] = {"bonus_id": bonus_id}
         # Preserve the rejection and append an owner-only authorization. There
         # is no new credit, signature, or window in which another claim can win.
         action, reason = body.action, body.reason

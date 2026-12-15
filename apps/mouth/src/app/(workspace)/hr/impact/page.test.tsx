@@ -697,6 +697,52 @@ describe("Private simulation", () => {
       );
     },
   );
+  it("requires a fresh owner approval for the amount and actual bonus month", async () => {
+    const data = {
+      ...fixture({ ...verified, actions: [] }, true),
+      can_sign: true,
+      bonus_enabled: true,
+      bonus: { month: "2027-03", amount_idr: 20, status: "ready" as const },
+    };
+    await show(data);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review and add bonus" }),
+    );
+    const box = within(screen.getByRole("dialog"));
+    const check = box.getByRole("checkbox", {
+      name: /I approve Rp 20 for the March 2027 bonus run/,
+    });
+    expect(box.getByText(/Bonus approval/)).toBeInTheDocument();
+    expect(box.getByText(/Verified monthly bonus/)).toBeInTheDocument();
+    expect(
+      box.getByText(/February 2027 bonus run is closed.*March 2027/),
+    ).toBeInTheDocument();
+    expect(box.queryByText(/Simulation/)).not.toBeInTheDocument();
+    const sign = box.getByRole("button", { name: "Sign and add bonus" });
+    fireEvent.click(sign);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    get.mockResolvedValueOnce({
+      ...data,
+      can_sign: false,
+      signed_at: "2027-03-02T05:00:00Z",
+      bonus: { ...data.bonus, status: "approved" },
+    });
+    fireEvent.click(sign);
+    expect(
+      await screen.findByText(/Approved, awaiting payment/),
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        action: "sign",
+        attested: true,
+        bonus: { month: "2027-03", amount_idr: 20 },
+      }),
+    );
+  });
+
   it("shows the signature only for a signable month, and locks a signed month", async () => {
     const data = {
       ...fixture({ ...verified, actions: [] }, true),

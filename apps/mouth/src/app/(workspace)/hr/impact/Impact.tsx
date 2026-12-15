@@ -329,6 +329,8 @@ export function Impact({
   const viewOnly = data.view_only;
   const observer = data.observer;
   const signed = Boolean(data.signed_at);
+  const linked = data.bonus_enabled || data.bonus;
+  const posted = signed && data.bonus;
   const next = signed || observer ? null : findNext(data);
   const live = !!data.checked_at && !signed;
   const total = live ? (data.provisional ?? null) : data.amount;
@@ -340,7 +342,9 @@ export function Impact({
     : live
       ? "Estimate so far"
       : signed && data.checked_at
-        ? "Signed estimate"
+        ? posted || (observer && linked)
+          ? "Signed monthly bonus"
+          : "Signed estimate"
         : "Verified estimate";
   return (
     <div className={s.page} data-sentry-block="" data-private="">
@@ -348,7 +352,7 @@ export function Impact({
         <div>
           <span className={s.kicker}>
             <LockKeyhole size={14} aria-hidden />
-            Private simulation ·{" "}
+            {linked ? "Private pilot" : "Private simulation"} ·{" "}
             {data.owner
               ? viewOnly
                 ? "Owner view"
@@ -444,6 +448,21 @@ export function Impact({
             <>
               <b>Month signed off</b>
               <p>{at(data.signed_at)} · This statement is locked.</p>
+              {posted && (
+                <p>
+                  My impact · {monthLabel(posted.month)} bonus ·{" "}
+                  {money(posted.amount_idr)}
+                  {" · "}
+                  {posted.status === "paid"
+                    ? "Paid"
+                    : posted.status === "reversed"
+                      ? "Reversed"
+                      : "Approved, awaiting payment"}
+                  {posted.run && posted.run !== posted.month
+                    ? " · " + monthLabel(posted.run) + " run"
+                    : ""}
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -467,7 +486,8 @@ export function Impact({
               </p>
               {data.can_sign ? (
                 <button onClick={() => pick({ action: "sign" })}>
-                  Sign off month <ArrowRight size={16} aria-hidden />
+                  {data.bonus ? "Review and add bonus" : "Sign off month"}{" "}
+                  <ArrowRight size={16} aria-hidden />
                 </button>
               ) : next ? (
                 <button onClick={() => reveal(next.key)}>
@@ -506,7 +526,9 @@ export function Impact({
         )}
         {viewOnly
           ? "These limits explain the rules. No bonus has been assigned. Evidence and sign-off are disabled."
-          : "90-day simulation only. No payment or change to salary. The owner signs off each month."}
+          : linked
+            ? "Only the verified monthly amount enters the bonus register at owner sign-off. Salary stays unchanged. The innovation award is separate."
+            : "90-day simulation only. No payment or change to salary. The owner signs off each month."}
       </p>
       <section className={s.list} aria-label="Six monthly areas">
         {data.groups.map((g) => {

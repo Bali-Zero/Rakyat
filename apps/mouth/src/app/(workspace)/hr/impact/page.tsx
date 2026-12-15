@@ -206,6 +206,9 @@ function BoundStatement({ identity }: { identity: SessionIdentity }) {
             result.plan,
             result.revision,
             result.closed,
+            result.bonus_enabled,
+            result.bonus?.month,
+            result.bonus?.amount_idr,
           ])}
           data={result}
           navigate={(key) => {
@@ -234,7 +237,10 @@ function BoundStatement({ identity }: { identity: SessionIdentity }) {
                 fresh.month !== result.month ||
                 fresh.revision !== body.revision ||
                 fresh.plan !== body.plan ||
-                (body.action === "sign" && !fresh.can_sign) ||
+                (body.action === "sign" &&
+                  (!fresh.can_sign ||
+                    fresh.bonus?.month !== body.bonus?.month ||
+                    fresh.bonus?.amount_idr !== body.bonus?.amount_idr)) ||
                 (body.reading &&
                   ![...fresh.groups.flatMap((g) => g.items), fresh.award].some(
                     (i) =>

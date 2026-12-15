@@ -1,4 +1,4 @@
-"""Small, private statement API. No HR payout integration or automatic delivery."""
+"""Private monthly statements and optional owner-approved bonus entries."""
 
 from __future__ import annotations
 
@@ -10,8 +10,15 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from backend.app.dependencies import get_current_user, get_database_pool
-from backend.app.services.hr import impact, impact_live, impact_records, impact_statement
+from backend.app.services.hr import (
+    impact,
+    impact_bonus,
+    impact_live,
+    impact_records,
+    impact_statement,
+)
 from backend.app.utils.cookie_auth import validate_csrf
+from backend.core.cache import invalidate_cache
 
 router = APIRouter(prefix="/api/hr/impact", tags=["hr-impact"], include_in_schema=False)
 MAX_BODY = 12_288
@@ -79,7 +86,8 @@ async def statement(
                         conn, begin, end, checked, set(impact_live.SOURCES) - set(readings)
                     )
                 )
-        data = impact_statement.statement(who, month, now, rows, readings)
+                data = impact_statement.statement(who, month, now, rows, readings)
+                await impact_bonus.describe(conn, who, begin.replace(day=1), now, rows, data)
         if not who.observer:
             for group in data["groups"]:
                 for item in group["items"]:
@@ -111,4 +119,6 @@ async def decide(
                 revision = await impact_records.append(conn, who, month, impact.today(), body)
     except (asyncpg.PostgresError, TimeoutError):
         raise impact.fail(503, "Could not confirm this change. Reload the statement.") from None
+    if body.action == "sign" and body.bonus is not None:
+        await invalidate_cache("zantara:hr_bonuses:*")
     return JSONResponse({"revision": revision}, headers=impact.PRIVATE)
