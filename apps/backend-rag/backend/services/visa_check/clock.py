@@ -69,11 +69,10 @@ _CHECKPOINT_TEMPLATE: list[tuple[str, int, str, str]] = [
     ),
 ]
 
-# Visas that keep the extendable copy even though EXTENSION_POLICY gives
-# them (0, 0). The catalogue reconciliation for these is a separate finding;
-# until then the verified official sheets win over the catalogue.
-# catalogue says (0,0) but the verified official sheet law/C/C22A.json says
-# extendable; keep the extension copy until the catalogue is reconciled
+# Visas that keep the extendable copy even if EXTENSION_POLICY ever gives
+# them (0, 0): the verified official sheets win over the catalogue. C22A is
+# now (1, 180) in the catalogue, matching law/C/C22A.json; the entry stays as a
+# guard so a catalogue regression cannot silently switch its copy.
 _NON_EXTENDABLE_COPY_EXCLUDED = frozenset({VisaType.C22A})
 
 
