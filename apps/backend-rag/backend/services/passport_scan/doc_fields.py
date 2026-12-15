@@ -69,7 +69,8 @@ def _iso(raw: str) -> str | None:
 
 
 def _ident(value: str) -> str | None:
-    return value.upper() if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9./-]{4,39}", value) else None
+    ok = re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9][A-Za-z0-9./-]{4,39}", value)
+    return value.upper() if ok else None
 
 
 def _text(value: str) -> str | None:
@@ -106,7 +107,9 @@ def _compile(table: dict[str, list[str]]) -> list[tuple[str, re.Pattern[str]]]:
     out = []
     for field, captions in table.items():
         alts = [
-            " ?/ ?".join(re.escape(part.strip()) for part in c.split("/"))
+            " ?/ ?".join(re.escape(part.strip()) for part in c.split("/")).replace(
+                r"re\-entry", "re[- ]?entry"
+            )
             for c in sorted(captions, key=len, reverse=True)
         ]
         out.append(
@@ -141,6 +144,8 @@ def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
             merged[-1][2] = e
         else:
             merged.append([{f}, s, e])
+    if merged and re.search(r"[^\W\d_]", row[: merged[0][1]]):
+        merged[0][0].add("unknown")  # words before the first caption: part of one we do not know
     return [
         (
             frozenset(g[0]),
@@ -148,6 +153,24 @@ def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
         )
         for i, g in enumerate(merged)
     ]
+
+
+def _scan(rows: list[str], table: list[tuple[str, re.Pattern[str]]]) -> list[list[Group]]:
+    """The caption groups of every row. When the end of the row above and the start of this one
+    read together as the caption of another field (a wrapped caption), the first group is
+    ambiguous."""
+    scans = [_groups(r, table) for r in rows]
+    for i in range(1, len(rows)):
+        if not scans[i]:
+            continue
+        edge = len(rows[i - 1])
+        joined = f"{rows[i - 1]} {rows[i]}"
+        wrapped = {
+            f for f, rx in table for m in rx.finditer(joined) if m.start() < edge < m.end() - 1
+        }
+        fields, value = scans[i][0]
+        scans[i][0] = (fields | wrapped, value)
+    return scans
 
 
 def _values(scans: list[list[Group]], field: str) -> list[str]:
@@ -168,7 +191,6 @@ _VISA_CAPTIONS = {
     "permit_number": [
         "permit number",
         "stay permit number",
-        "re-entry permit number",
         "nomor izin tinggal",
         "nomor izin",
         "visa no",
@@ -178,7 +200,6 @@ _VISA_CAPTIONS = {
     ],
     "stay_expiry": [
         "stay permit expiry",
-        "permit expiry",
         "stay / multiple entries permit expiry",
         "stay / multiple re-entry permit expiry",
         "tanggal habis berlaku izin tinggal",
@@ -191,6 +212,14 @@ _VISA_CAPTIONS = {
         "single entry permit expiry",
         "single re-entry permit expiry",
         "tanggal habis berlaku izin masuk kembali",
+    ],
+    "reentry_number": ["re-entry permit number", "nomor izin masuk kembali"],
+    "passport_issue": [
+        "passport date of issue",
+        "passport issue date",
+        "date of issue of passport",
+        "tanggal penerbitan paspor",
+        "tanggal dikeluarkan paspor",
     ],
     "issue_date": ["date of issue", "issue date", "tanggal penerbitan", "tanggal dikeluarkan"],
     "passport_number": [
@@ -233,6 +262,7 @@ _VISA_CAPTIONS = {
         "nama penjamin",
     ],
     "name": ["name", "full name", "nama", "nama lengkap"],
+    "notes": ["disclaimer"],
 }
 _VISA = _compile(_VISA_CAPTIONS)
 _TITLES = {
@@ -255,7 +285,9 @@ _NOT_A_NAME = re.compile(
     r"|KEMENTERIAN|MINISTRY|ITAS|VISA|ELECTRONIC|ELEKTRONIK|LIMITED|VISIT|NAME|NAMA",
     re.I,
 )
-_PLACE_DATE = re.compile(r"[^:,0-9]{2,40}, ?([0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})")
+_PLACE_DATE = re.compile(
+    r"[^:,0-9]{2,40}, ?([0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})(?: KANTOR IMIGRASI\b.*)?"
+)
 
 
 def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str | None]:
@@ -304,18 +336,14 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         return None
     # The legal notes at the foot of a permit repeat the captions inside sentences.
     notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
-    scans = [_groups(r, _VISA) if i < notes else [] for i, r in enumerate(rows)]
+    scans = _scan(rows[:notes], _VISA)
     number = _one([_ident(v) for v in _values(scans, "permit_number")])
     expiry = _one([_iso(v) for v in _values(scans, "stay_expiry")])
     issued = [_iso(v) for v in _values(scans, "issue_date")]
     if expiry:
-        # "City, 11 December 2026" carries no caption: it only completes a permit whose expiry was
-        # read, and never when it can be the value of the caption above it (a birth place and date).
-        issued += [
-            _iso(m[1])
-            for i, row in enumerate(rows)
-            if not scans[i] and not _continues(scans, i) and (m := _PLACE_DATE.fullmatch(row))
-        ]
+        # The issue row "City, 11 December 2026" has no caption: it is printed under the legal
+        # notes, where no other date is (a birth place and date is printed above them).
+        issued += [_iso(m[1]) for r in rows[notes:] if (m := _PLACE_DATE.fullmatch(r))]
     issue = _one(issued)
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
@@ -327,7 +355,9 @@ def parse_visa(text: str) -> dict[str, Any] | None:
             for v in _values(scans, "index")
         ]
     )
-    sponsor = _one([_text(v) for v in _values(scans, "guarantor")])
+    # "Penjamin" closing the value is the Indonesian caption printed under it, read on one row.
+    sponsors = [v for v in _values(scans, "guarantor") if not v.endswith("Penjamin")]
+    sponsor = _one([_text(v) for v in sponsors])
     return {
         "visa_type": next(iter(kinds)) if len(kinds) == 1 else None if kinds else index,
         "visa_number": number,
@@ -337,7 +367,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         "sponsor": None if sponsor in (None, "-") else sponsor,
         "passport_number": _one(
             [
-                v.upper() if re.fullmatch(r"[A-Za-z0-9]{5,12}", v) else None
+                v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", v) else None
                 for v in _values(scans, "passport_number")
             ]
         ),

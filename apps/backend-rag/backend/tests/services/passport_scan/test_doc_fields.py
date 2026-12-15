@@ -17,6 +17,8 @@ Passport Number Nomor Paspor : X1234567
 Passport Expiry Tanggal Habis Berlaku Paspor : 23-02-2036
 Place / Date of Birth Tempat / Tanggal Lahir : CITY / 12-11-1998
 Guarantor Penjamin : PT SYNTHETIC SAMPLE
+DISCLAIMER:
+1. Every change of occupation, Guarantor, or address must be reported.
 Kab. Badung, 11 December 2026
 """
 
@@ -83,7 +85,7 @@ def test_passport_expiry_is_never_the_stay_expiry_even_when_the_stay_expiry_is_u
         "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : ??/??/????",
     )
     assert parse_visa(text) is None
-    out = parse_visa(text.replace(CITY_DATE, CAPTIONED))
+    out = parse_visa(text.replace(*CAPTIONED_ISSUE))
     assert out["expiry_date"] is None
     assert out["issue_date"] == "2026-12-11"
 
@@ -104,7 +106,7 @@ def test_birth_date_is_never_the_issue_date():
 def test_reentry_expiry_is_not_the_stay_expiry():
     text = ITAS.replace("STAY PERMIT EXPIRY : 08/06/2027", "RE-ENTRY PERMIT EXPIRY : 08/06/2027")
     assert parse_visa(text) is None
-    assert parse_visa(text.replace(CITY_DATE, CAPTIONED))["expiry_date"] is None
+    assert parse_visa(text.replace(*CAPTIONED_ISSUE))["expiry_date"] is None
 
 
 def test_combined_stay_and_multiple_reentry_expiry_is_the_stay_expiry():
@@ -120,8 +122,22 @@ def test_no_guarantor_is_no_sponsor():
 
 
 def test_two_permit_numbers_leave_no_visa():
-    text = ITAS + "RE-ENTRY PERMIT NUMBER : D12ZZ500ZZ260500002\n"
-    assert parse_visa(text) is None
+    second = "PERMIT NUMBER : D12ZZ500ZZ260500002\n"
+    assert parse_visa(ITAS.replace("DISCLAIMER:", second + "DISCLAIMER:")) is None
+
+
+@pytest.mark.parametrize("word", ["RE-ENTRY", "RE ENTRY", "REENTRY", "RE-ENTRV", "RE-ENTRY\n"])
+def test_the_reentry_number_and_expiry_are_never_the_stay_ones(word):
+    reentry = f"{word} PERMIT NUMBER : E99ZZ1111111\n{word} PERMIT EXPIRY : 07/05/2028\n"
+    both = parse_visa(ITAS.replace("STAY PERMIT INDEX", reentry + "STAY PERMIT INDEX"))
+    assert both is None or (both["visa_number"], both["expiry_date"]) == (
+        "D12ZZ500ZZ260500001",
+        "2027-06-08",
+    )
+    assert parse_visa(ITAS.replace(_PERMIT_ROW, reentry).replace(*CAPTIONED_ISSUE)) is None
+    unread = ITAS.replace("08/06/2027", "").replace("STAY PERMIT INDEX", reentry + "INDEX")
+    out = parse_visa(unread.replace(*CAPTIONED_ISSUE))
+    assert out is None or out["expiry_date"] is None
 
 
 def test_two_issue_dates_leave_the_issue_date_empty():
@@ -165,6 +181,7 @@ def test_other_letters_are_not_visas(text):
 
 
 CITY_DATE, CAPTIONED = "Kab. Badung, 11 December 2026", "Date of issue : 11/12/2026"
+CAPTIONED_ISSUE = ("DISCLAIMER:", CAPTIONED + "\nDISCLAIMER:")
 BASE = "PERMIT NUMBER : D12ZZ500ZZ260500001\nKab. Badung, 11 December 2026\n"
 
 
@@ -229,12 +246,13 @@ def test_prefix_of_a_longer_value_is_not_salvaged():
     assert parse_visa(BASE.replace("11 December 2026", "11 December 2026 extra") + "x") is None
     damaged = ITAS.replace("08/06/2027", "08/06/2027 PASSPORT")
     assert parse_visa(damaged) is None
-    out = parse_visa(damaged.replace(CITY_DATE, CAPTIONED))
+    out = parse_visa(damaged.replace(*CAPTIONED_ISSUE))
     assert out["expiry_date"] is None
 
 
 def test_two_different_values_for_any_field_leave_it_empty():
-    out = parse_visa(ITAS + "Passport Number : P0000001\nGuarantor : PT OTHER\n")
+    others = "Passport Number : P0000001\nGuarantor : PT OTHER\n"
+    out = parse_visa(ITAS.replace("DISCLAIMER:", others + "DISCLAIMER:"))
     assert out["passport_number"] is None and out["sponsor"] is None
 
 
@@ -332,6 +350,95 @@ def test_an_uncaptioned_place_and_date_is_not_an_issue_date_on_its_own():
     )
     assert fields is not None
     assert fields["issue_date"] is None
+
+
+@pytest.mark.parametrize(
+    "caption",
+    ["Place / Date of\nBirth", "Place / Date\nof Birth", "Tempat / Tanggal\nLahir", "Place of", ""],
+)
+def test_a_damaged_birth_caption_never_gives_the_issue_date(caption):
+    birth = f"{caption}\nCITY, 12 November 2018\n"
+    page = ITAS.replace("Passport Number", birth + "Passport Number")
+    assert parse_visa(page)["issue_date"] == "2026-12-11"
+    assert parse_visa(page.replace(CITY_DATE, ""))["issue_date"] is None
+
+
+def test_the_issue_row_may_carry_the_immigration_office():
+    page = ITAS.replace(CITY_DATE, CITY_DATE + " KANTOR IMIGRASI KELAS I CONTOH")
+    assert parse_visa(page)["issue_date"] == "2026-12-11"
+
+
+@pytest.mark.parametrize("word", ["Passport", "Passport\n"])
+def test_the_passport_issue_date_is_never_the_permit_issue_date(word):
+    page = ITAS.replace(CITY_DATE, "").replace(
+        "Passport Expiry", f"{word} Date of Issue : 03-03-2026\nPassport Expiry"
+    )
+    assert parse_visa(page)["issue_date"] is None
+
+
+_TRUE = {
+    "visa_type": {"ITAS", "D12ZZ5"},
+    "visa_number": {"D12ZZ500ZZ260500001"},
+    "expiry_date": {"2027-06-08"},
+    "issue_date": {"2026-12-11"},
+    "passport_number": {"X1234567"},
+}
+_WORDS = {"full_name": {"JANE", "TESTER"}, "sponsor": {"PT", "SYNTHETIC", "SAMPLE"}}
+
+
+def _damaged(rows):
+    """The page with one thing gone wrong in the reading: a row or up to four words lost, a
+    caption wrapped, two rows read as one or in the other order."""
+    for i, row in enumerate(rows):
+        before, after, words = rows[:i], rows[i + 1 :], row.split(" ")
+        yield before + after
+        if after:
+            yield before + [f"{row} {after[0]}"] + after[1:]
+            yield before + [after[0], row] + after[1:]
+        for j in range(len(words)):
+            for k in range(j + 1, min(len(words), j + 4) + 1):
+                yield before + [" ".join(words[:j] + words[k:])] + after
+            if j:
+                yield before + [" ".join(words[:j]), " ".join(words[j:])] + after
+                yield before + [" ".join(words[:j]), " ".join(words[j + 1 :])] + after
+
+
+_REENTRY = "RE-ENTRY PERMIT NUMBER : E99ZZ1111111 RE-ENTRY PERMIT EXPIRY : 07/05/2028\n"
+_ONE_ROW = ITAS.replace("STAY PERMIT INDEX", _REENTRY + "STAY PERMIT INDEX").replace(
+    "CITY / 12-11-1998", "CITY, 12 November 2018"
+)
+_TWO_ROWS = (
+    _ONE_ROW.replace(" STAY PERMIT EXPIRY", "\nSTAY PERMIT EXPIRY")
+    .replace(" RE-ENTRY PERMIT EXPIRY", "\nRE-ENTRY PERMIT EXPIRY")
+    .replace("Number Nomor Paspor : X1234567", "Number : X1234567\nNomor Paspor")
+    .replace(
+        "Expiry Tanggal Habis Berlaku Paspor : 23-02-2036",
+        "Expiry : 23-02-2036\nTanggal Habis Berlaku Paspor",
+    )
+    .replace(
+        "Birth Tempat / Tanggal Lahir : CITY, 12 November 2018",
+        "Birth : CITY, 12 November 2018\nTempat / Tanggal Lahir",
+    )
+    .replace(
+        "Guarantor Penjamin : PT SYNTHETIC SAMPLE", "Guarantor : PT SYNTHETIC SAMPLE\nPenjamin"
+    )
+)
+
+
+@pytest.mark.parametrize("page", [_ONE_ROW, _TWO_ROWS], ids=["one-row", "two-rows"])
+def test_one_misreading_anywhere_never_gives_a_wrong_value(page):
+    clean = parse_visa(page)
+    assert all(clean[k] in v for k, v in _TRUE.items())
+    assert clean["full_name"] == "JANE TESTER" and clean["sponsor"] == "PT SYNTHETIC SAMPLE"
+    seen = 0
+    for rows in _damaged(page.splitlines()):
+        out = parse_visa("\n".join(rows))
+        seen += out is not None
+        for field, allowed in _TRUE.items() if out else ():
+            assert out[field] is None or out[field] in allowed, (field, out[field], rows)
+        for field, allowed in _WORDS.items() if out else ():
+            assert set((out[field] or "").split()) <= allowed, (field, out[field], rows)
+    assert seen > 300
 
 
 def test_oversized_text_is_refused_and_long_rows_ignored():
