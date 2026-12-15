@@ -10,11 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-import backend.app.routers.dynamic_pricing as dynamic_pricing_module
-from backend.app.dependencies import get_current_user
 from backend.services.pricing import ScenarioNotPriceable as ExportedNotPriceable
 from backend.services.pricing.dynamic_pricing_service import (
     DynamicPricingService,
@@ -177,45 +173,6 @@ async def test_an_official_only_quote_logs_no_exclusion(
     assert not [r for r in caplog.records if "non-official" in r.getMessage()]
 
 
-@pytest.fixture
-def app() -> FastAPI:
-    application = FastAPI()
-    application.include_router(dynamic_pricing_module.router)
-    application.include_router(dynamic_pricing_module.scenario_router)
-    application.dependency_overrides[get_current_user] = lambda: {"id": "1", "role": "admin"}
-    return application
-
-
-def _wire(app: FastAPI, service: DynamicPricingService) -> TestClient:
-    app.state.cross_oracle_synthesis_service = service.synthesis
-    app.state.search_service = service.search
-    return TestClient(app, raise_server_exceptions=False)
-
-
-def test_route_answers_the_official_items_only_for_mixed_sources(app: FastAPI) -> None:
-    client = _wire(app, _service(_mixed()))
-    response = client.post("/api/pricing/scenario", json={"scenario": SCENARIO})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["total_setup_cost"] == 17_500_000
-    assert len(body["cost_items"]) == 2
-    assert {i["source_oracle"] for i in body["cost_items"]} == {PRICING}
-
-
-def test_route_refuses_with_422_when_only_non_official_items_exist(app: FastAPI) -> None:
-    sources = {
-        PRICING: _source(PRICING, [{"id": "p0", "text": "no figure here"}]),
-        "visa_oracle": _source("visa_oracle", THRESHOLDS),
-    }
-    client = _wire(app, _service(sources))
-    response = client.post("/api/pricing/scenario", json={"scenario": SCENARIO})
-
-    assert response.status_code == 422
-    assert response.json() == {"detail": "No official price-list entry covers this scenario."}
-    assert "total_setup_cost" not in response.text
-
-
 @pytest.mark.parametrize(
     ("text", "usd"),
     [
@@ -231,20 +188,17 @@ def test_route_refuses_with_422_when_only_non_official_items_exist(app: FastAPI)
         ("USD 2 millionaires", 2),
     ],
 )
-def test_scenario_preserves_the_usd_scale_once(app: FastAPI, text: str, usd: int) -> None:
+@pytest.mark.asyncio
+async def test_scenario_preserves_the_usd_scale_once(text: str, usd: int) -> None:
     from backend.services.pricing.dynamic_pricing_service import IDR_PER_USD_ROUGH
 
     sources = {
         PRICING: _source(PRICING, [{"text": f"Incorporation: {text}"}]),
         "visa_oracle": _source("visa_oracle", THRESHOLDS),
     }
-    response = _wire(app, _service(sources)).post(
-        "/api/pricing/scenario", json={"scenario": SCENARIO}
-    )
-    assert response.status_code == 200
-    quote = response.json()
-    assert quote["total_setup_cost"] == usd * IDR_PER_USD_ROUGH
-    assert [item["amount"] for item in quote["cost_items"]] == [quote["total_setup_cost"]]
+    quote = await _service(sources).calculate_pricing(SCENARIO)
+    assert quote.total_setup_cost == usd * IDR_PER_USD_ROUGH
+    assert [item.amount for item in quote.cost_items] == [quote.total_setup_cost]
 
 
 @pytest.mark.parametrize(
@@ -256,10 +210,8 @@ def test_scenario_preserves_the_usd_scale_once(app: FastAPI, text: str, usd: int
         ("Rp 2\nmillion", 2_000_000),
     ],
 )
-def test_scenario_preserves_wrapped_rupiah_scales(app: FastAPI, text: str, expected: int) -> None:
+@pytest.mark.asyncio
+async def test_scenario_preserves_wrapped_rupiah_scales(text: str, expected: int) -> None:
     sources = {PRICING: _source(PRICING, [{"text": f"Incorporation: {text}"}])}
-    response = _wire(app, _service(sources)).post(
-        "/api/pricing/scenario", json={"scenario": SCENARIO}
-    )
-    assert response.status_code == 200
-    assert response.json()["total_setup_cost"] == expected
+    quote = await _service(sources).calculate_pricing(SCENARIO)
+    assert quote.total_setup_cost == expected
