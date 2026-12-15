@@ -148,15 +148,15 @@ _SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
     # lines), the prohibitions of A1 and B1 (their stored restrictions say nothing the sheet and the
     # stay fields do not).
     **dict.fromkeys(("E23", "E33", "E33E", "E33F", "E33G"), frozenset({"requirements"})),
-    **dict.fromkeys(("A1", "B1"), frozenset({"restrictions"})),
+    **dict.fromkeys(("B1",), frozenset({"restrictions"})),
 }
 # ADD mode: the stored restrictions stay (each says a true limit no other served field says:
-# sponsor, eligibility, age, "does not allow work") and the sheet's prohibitions follow them, once.
-# E30A and E30B are out: their stored "except part-time" and the sheet's own exception would
-# stand side by side. A36 is out: its stored "Transit purposes" has no source.
-_SHEET_RESTRICTIONS_ADD = frozenset(
-    {"C6", "C18", "E31F", "E31G", "E31J", "E31E", "A4", "B4", "A37"}
-)
+# sponsor, eligibility, age, stay, "does not allow work") and the sheet's prohibitions follow them,
+# once. A sheet sentence that carries its own exception ("terkecuali") is never appended: next to a
+# plain stored ban it can be read as if the ban had that exception. So E31F, E31G and E31J get
+# nothing, and E31E only the golden visa sentence. E30A and E30B are out for the same reason (their
+# stored "except part-time"); A36 is out because its stored "Transit purposes" has no source.
+_SHEET_RESTRICTIONS_ADD = frozenset({"A1", "A4", "A37", "B4", "C6", "C18", "E31E"})
 _SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
 
@@ -352,7 +352,7 @@ def _law_overrides(row) -> dict:
             seen = {_norm(t) for t in stored if isinstance(t, str)}
             added = []
             for t in _restriction_texts(card):
-                if _norm(t) not in seen:
+                if _norm(t) not in seen and "terkecuali" not in _norm(t):
                     seen.add(_norm(t))
                     added.append(t)
             if added:

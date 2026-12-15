@@ -87,8 +87,8 @@ _MARKERS = (
     "tidak dapat digunakan",
     "harus dipertahankan",
 )
-_ADD = ("C6", "C18", "E31E", "E31F", "E31G", "E31J", "A4", "B4", "A37")
-_REPLACE = ("A1", "B1")
+_ADD = ("A1", "A4", "A37", "B4", "C6", "C18", "E31E")
+_REPLACE = ("B1",)
 _PIN = {  # an amount or condition that must reach the client exactly as the sheet writes it
     "E23": "Izin bekerja dari Kementerian Tenaga Kerja.",
     "E33": "senilai paling sedikit US$130.000 (seratus tiga puluh ribu dolar Amerika) atau setara; atau",
@@ -196,7 +196,7 @@ def test_the_restrictions_and_steps_of_the_e23_e33_family_stay_stored(code):
 
 
 @pytest.mark.parametrize("code", _REPLACE)
-def test_a1_and_b1_serve_every_sheet_ban_in_order_and_drop_the_stored_text(code):
+def test_b1_serves_every_sheet_ban_in_order_and_drops_the_stored_text(code):
     row = _row(code)
     out = _served(row)["restrictions"]
     assert out == _bans(row["law_card"]) and len(out) == 2
@@ -213,8 +213,9 @@ def test_a1_and_b1_serve_every_sheet_ban_in_order_and_drop_the_stored_text(code)
 def test_the_stored_restrictions_stay_and_the_sheets_bans_follow_once(code):
     row = _row(code)
     out = _served(row)["restrictions"]
-    assert out == [*_RES[code], *_bans(row["law_card"])]
+    assert out == [*_RES[code], *(b for b in _bans(row["law_card"]) if "terkecuali" not in b)]
     assert len(out) == len(set(out))
+    assert not any("terkecuali" in s for s in out)
 
 
 def test_a_sentence_already_stored_is_not_added_again():
@@ -233,7 +234,7 @@ def test_e31e_gets_the_golden_visa_ban_and_keeps_the_age_and_work_sentences():
     )
 
 
-@pytest.mark.parametrize("code", ["A36", "E30A", "E30B"])
+@pytest.mark.parametrize("code", ["A36", "E30A", "E30B", "E31F", "E31G", "E31J"])
 def test_a36_and_the_two_student_permits_keep_their_stored_restrictions(code):
     row = _row(code)
     assert _served(row)["restrictions"] == _stored(row)["restrictions"] == _RES[code]
@@ -269,3 +270,14 @@ def test_the_new_markers_change_no_list_already_served_from_the_sheet(monkeypatc
     monkeypatch.setattr(knowledge_visa, "_PROHIBITION", old)
     for code in served:
         assert knowledge_visa._restriction_texts(cards[code]["law_card"]) == now[code], code
+
+
+def test_a_sheet_sentence_with_its_own_exception_is_never_put_next_to_a_plain_ban():
+    for code in ("E31E", "E31F", "E31G", "E31J"):
+        assert not any("terkecuali" in s for s in _served(_row(code))["restrictions"]), code
+    assert _served(_row("E31E"))["restrictions"] == [
+        *_RES["E31E"],
+        _bans(_row("E31E")["law_card"])[-1],
+    ]
+    # replace mode and the lists served from the sheet keep theirs
+    assert any("terkecuali" in s for s in _served(_row("E31A"))["restrictions"])
