@@ -147,6 +147,60 @@ it.each([["0"], ["1"]])(
   },
 );
 
+// A translation often carries no date of its own. The export printed the time of the
+// build as its PUBLISHED date, so 21 Indonesian articles were "published" at every
+// deploy and sorted ahead of the real news.
+it("an undated translation takes the English date and no date is invented", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "llms-dates-"));
+  try {
+    const articles = join(cwd, "src/content/articles/immigration");
+    const output = join(cwd, "public");
+    mkdirSync(articles, { recursive: true });
+    mkdirSync(output);
+    writeFileSync(join(output, "llms.txt"), "# Directory\n");
+    for (const [file, title, extra] of [
+      ["dated.mdx", "Dated EN", "publishedAt: '2026-03-28'\n"],
+      ["dated.id.mdx", "Undated ID", ""],
+      ["newer.mdx", "Newer EN", "publishedAt: '2026-05-01'\n"],
+      ["newer.id.mdx", "Newer ID", "publishedAt: '2026-05-02'\n"],
+      ["bare.mdx", "Bare EN", ""],
+      ["bare.id.mdx", "Bare ID", ""],
+    ]) {
+      writeFileSync(
+        join(articles, file),
+        `---\ntitle: ${title}\n${extra}---\nBody\n`,
+      );
+    }
+    execFileSync(
+      process.execPath,
+      [require.resolve("tsx/cli"), join(app, "scripts/generate-llms-full.ts")],
+      {
+        cwd,
+        env: { ...process.env, LLMS_GENERATE_ARTICLES_ONLY: "1" },
+        timeout: 15000,
+      },
+    );
+    const sections = (name: string) =>
+      [
+        ...readFileSync(join(output, name), "utf8").matchAll(
+          /^TITLE: (.+)\n[^]*?^PUBLISHED: (.+)$/gm,
+        ),
+      ].map(([, title, published]) => [title, published]);
+    expect(sections("llms-id.txt")).toEqual([
+      ["Newer ID", "2026-05-02"],
+      ["Undated ID", "2026-03-28"],
+      ["Bare ID", "not stated"],
+    ]);
+    expect(sections("llms-full.txt")).toEqual([
+      ["Newer EN", "2026-05-01"],
+      ["Dated EN", "2026-03-28"],
+      ["Bare EN", "not stated"],
+    ]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 // The freshness block slices the first five canonical articles off an array built by
 // walking readdirSync. The case that exposes the tie is SIX canonical articles sharing
 // one publishedAt: without a second sort key the excluded one is whatever the filesystem

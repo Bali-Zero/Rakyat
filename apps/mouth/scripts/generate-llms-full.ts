@@ -66,6 +66,7 @@ function parseValidTime(
 /**
  * Returns the latest valid timestamp between publishedAt and updatedAt so
  * evergreen pillars updated after initial publication stay in llms.txt freshness.
+ * An undated article sorts last: the day of the build is not a date it carries.
  */
 function effectiveFreshnessAt(publishedAt: unknown, updatedAt: unknown): string {
   const pubTime = parseValidTime(publishedAt);
@@ -75,7 +76,7 @@ function effectiveFreshnessAt(publishedAt: unknown, updatedAt: unknown): string 
   }
   if (pubTime !== null) return new Date(pubTime).toISOString();
   if (updTime !== null) return new Date(updTime).toISOString();
-  return new Date().toISOString();
+  return new Date(0).toISOString();
 }
 
 async function generate(): Promise<void> {
@@ -125,6 +126,10 @@ async function generate(): Promise<void> {
       });
     }
 
+    const frontmatterByFile = new Map(
+      parsedFiles.map(({ file, frontmatter }) => [file, frontmatter]),
+    );
+
     // The site's rule (../src/lib/blog/publication): only published files
     // count, and a translation is hidden with its unpublished English article.
     const hiddenBases = new Set(
@@ -143,15 +148,19 @@ async function generate(): Promise<void> {
       // Category and slug both come from `../src/lib/blog/categories` — the same
       // table the site routes with. Deriving them from the folder name and the
       // raw filename here is what published ~1,600 dead URLs: see that file.
+      // A translation without its own dates takes the English article's. The
+      // fallback used to be the time of the build, printed as PUBLISHED.
+      const base = frontmatterByFile.get(file.replace(LOCALE_FILE, ".mdx"));
+      const publishedAt = frontmatter.publishedAt || base?.publishedAt;
       const articleData = {
         title: frontmatter.title,
         isCanonical: file === `${publicSlug(file)}.mdx`,
         category: normalizeCategory(category),
         url: articleUrl(category, file),
-        publishedAt: frontmatter.publishedAt || new Date().toISOString(),
+        publishedAt: publishedAt || "not stated",
         freshnessAt: effectiveFreshnessAt(
-          frontmatter.publishedAt,
-          frontmatter.updatedAt,
+          publishedAt,
+          frontmatter.updatedAt || base?.updatedAt,
         ),
         excerpt: frontmatter.excerpt || frontmatter.description || "",
         content: content.trim(),
