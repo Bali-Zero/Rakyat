@@ -2272,7 +2272,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D1",
         rule: "el.d1-funds-usd-2000",
-        page: "/D1",
+        page: "d1-visa-kunjungan-wisata",
         usd: D1_PROOF_OF_FUNDS_USD,
         en: "USD 2,000",
         id: "USD 2.000",
@@ -2280,7 +2280,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D2",
         rule: "el.d2-funds-usd-2000",
-        page: "/D2",
+        page: "d2-visa-kunjungan-bisnis",
         usd: D2_PROOF_OF_FUNDS_USD,
         en: "USD 2,000",
         id: "USD 2.000",
@@ -2288,7 +2288,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D12",
         rule: "el.d12-funds-usd-5000",
-        page: "/D12",
+        page: "d12-visa-kunjungan-pra-investasi",
         usd: D12_PROOF_OF_FUNDS_USD,
         en: "USD 5,000",
         id: "USD 5.000",
@@ -2304,7 +2304,7 @@ describe("support reasons are sentences, not machine codes", () => {
             ?.canonical_url ?? "",
       );
       expect(
-        urls.some((u) => u.endsWith(`/wna/daftar-visa-indonesia${spec.page}`)),
+        urls.some((u) => u.endsWith(`/id/detail-visa/${spec.page}`)),
         `${spec.rule} cites the official ${spec.page} page`,
       ).toBe(true);
       const copy = SUPPORT_REASON_COPY[spec.key];
@@ -2384,7 +2384,7 @@ describe("support reasons are sentences, not machine codes", () => {
     const snapshotsDir = path.resolve(
       PACKS_DIR,
       "../../../../../../..",
-      "research/visa/2026-10-13-organ-reattest-seq29/text",
+      "research/visa/2026-12-16-portal-addresses-seq38/text",
     );
     const pack = highestSequencePack() as unknown as {
       source_records: Array<{
@@ -2394,16 +2394,28 @@ describe("support reasons are sentences, not machine codes", () => {
       }>;
     };
     const specs = [
-      { id8: "ca5a2ce8", page: "D1", usd: D1_PROOF_OF_FUNDS_USD },
-      { id8: "d3ad622e", page: "D2", usd: D2_PROOF_OF_FUNDS_USD },
-      { id8: "5e64ec6b", page: "D12", usd: D12_PROOF_OF_FUNDS_USD },
+      {
+        id8: "ca5a2ce8",
+        page: "d1-visa-kunjungan-wisata",
+        usd: D1_PROOF_OF_FUNDS_USD,
+      },
+      {
+        id8: "d3ad622e",
+        page: "d2-visa-kunjungan-bisnis",
+        usd: D2_PROOF_OF_FUNDS_USD,
+      },
+      {
+        id8: "5e64ec6b",
+        page: "d12-visa-kunjungan-pra-investasi",
+        usd: D12_PROOF_OF_FUNDS_USD,
+      },
     ];
     for (const spec of specs) {
       const record = pack.source_records.find((r) =>
         r.source_record_id.startsWith(spec.id8),
       );
       expect(record?.canonical_url).toBe(
-        `https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${spec.page}`,
+        `https://www.imigrasi.go.id/id/detail-visa/${spec.page}`,
       );
       expect(record?.status).toBe("VERIFIED");
       const file = fs
