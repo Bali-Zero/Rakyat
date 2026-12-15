@@ -112,15 +112,15 @@ _GUILTY_NAMES = (
     r"\bE33[D-Z]?\b|Second[\s‐‑-]+Home|Rumah\s+Kedua|Silver\s+Hair|Cas[ae]\s+Second[ae]"
     r"|Second[ae]\s+Cas[ae]|втор(?:ой\s+дом|ого\s+дома)"
 )
-#: Not a grant: a ban, a deportation, a passport. Closed list, one word per language family.
+#: Not a grant. Closed list. The group says WHOM the range belongs to: a ban (or a deportation),
+#: an age, a time horizon, or something else (passport, lease, loan).
 _NOT_A_GRANT_WORDS = (
-    r"\b(?:ban(?:s|ned)?|deport\w*|(?:di)?cekal\w*|divieto|passport\w*|paspor\w*|passaporto"
-    r"|interdiction|passeport\w*|запрет\w*|паспорт\w*"
-    # not a grant either: a lease, a loan, an age ("children aged 5 to 10 years")
-    r"|leases?|loans?|aged?|affitto|prestito|età|sewa|pinjaman|usia|bail|prêt|âge"
-    r"|аренд\w*|кредит\w*|возраст\w*"
-    # a time horizon is not a grant either: "the next five to ten years"
-    r"|next|horizon|prossimi|orizzonte|ближайшие|горизонт)\b"
+    r"\b(?:(?P<ban>ban(?:s|ned)?|(?:di)?deport\w*|(?:di|pen)?cekal\w*|divieto|interdiction|запрет\w*)"
+    # "Lanjut Usia" is the name of the E33E, not an age
+    r"|(?P<age>(?<!lanjut )(?:aged?|(?:ber)?usia|età|âg(?:e|é|ée)s?|возраст\w*))"
+    r"|(?P<hz>next|horizon|prossimi|orizzonte|ближайш\w*|горизонт\w*)"
+    r"|passport\w*|paspor\w*|passaporto|passeport\w*|паспорт\w*"
+    r"|leases?|loans?|affitto|prestito|sewa|pinjaman|bail|prêt|аренд\w*|кредит\w*)\b"
 )
 _NAME_RE = re.compile(
     # a guilty name right after E33A|B|C belongs to that code: "E33A Visa Rumah Kedua Tenaga Ahli"
@@ -141,6 +141,18 @@ _CONNECTORS = (
     r"|на|сроком|срок|действительный|от"
 )
 _GOVERNS_RE = re.compile(rf"(?:\s*(?:{_CONNECTORS})\b){{0,5}}\s*", re.IGNORECASE)
+#: A ban lasts: the same connectors plus a lasting verb, its modal and a relative pronoun ("a ban that
+#: can last 5 to 10 years", "il divieto dura", "pencekalan berlaku"). Not for a passport, a lease, a loan.
+_LASTING = (
+    r"that|which|che|yang|qui|lasts?|runs?|is|are|can|may|be|dura(?:re)?|può"
+    r"|berlaku|berlangsung|dapat|bisa|dure|durer|peut|длится|действует|может|действовать"
+    # what the ban is a ban of: "a re-entry ban", "divieto di reingresso", "запрет на въезд"
+    r"|d['’]|re-?entry|entry|reingresso|ingresso|rientro|retour|territoire|entrée|въезд|повторный|masuk"
+)
+_BAN_GOVERNS_RE = re.compile(rf"(?:\s*(?:{_CONNECTORS}|{_LASTING})\b){{0,5}}\s*", re.IGNORECASE)
+#: An age governs the range only as the age itself ("aged 5 to 10 years", "di età 5-10 anni",
+#: "âgés de 5 à 10 ans"), never through "with a validity of".
+_AGE_GOVERNS_RE = re.compile(r"\s*(?:(?:of|de|di|d['’]|от)\s*)?", re.IGNORECASE)
 #: A name after the range, past one of these (";" is a sentence end already), is another clause: "The Golden Visa lasts 5 to 10
 #: years, the Second Home up to 5".
 _SPLIT_RE = re.compile(
@@ -150,9 +162,12 @@ _SPLIT_RE = re.compile(
 _BOUNDARY_RE = re.compile(r"(?<!\d)(?<!\bno)(?<!\bs\.d)(?<!\bs)\.(?!\d)|[!?;\n]", re.IGNORECASE)
 #: "5 to 10 years in total" is the cumulative cap, not a grant.
 _TOTAL_AFTER_RE = re.compile(
-    r"[\s)\]*_]{0,8}(?:in\s+totale?(?!\s*\w)|complessiv\w*|secara\s+total|au\s+total|в\s+общей"
-    r"|horizon|orizzonte|горизонт|ke\s+depan|mendatang)\b",
+    r"[\s)\]*_]{0,8}(?:in\s+totale?(?!\s*\w)|complessiv\w*|secara\s+total|au\s+total|в\s+общей)",
     re.IGNORECASE,  # "in total freedom" is not the cap
+)
+#: "5 to 10 years ahead": a horizon, unless an E33 name stands before it in its sentence.
+_HORIZON_AFTER_RE = re.compile(
+    r"[\s)\]*_]{0,8}(?:horizon\w*|orizzonte|горизонт\w*|ke\s+depan|mendatang)\b", re.IGNORECASE
 )
 
 
@@ -162,6 +177,24 @@ def _scan(text: str) -> tuple[list[int], tuple[re.Match[str], ...], list[int]]:
     found once per text in one pass each, so every later lookup is a bisect."""
     found = tuple(_NAME_RE.finditer(text))
     return [m.start() for m in found], found, [m.end() for m in _BOUNDARY_RE.finditer(text)]
+
+
+def _guilty_before(found: tuple[re.Match[str], ...], index: int, sentence: int) -> bool:
+    """Is an E33 name among ``found[:index]``, in the sentence that begins at ``sentence``?"""
+    for i in range(index - 1, -1, -1):
+        if found[i].start() < sentence:
+            return False
+        if found[i].lastgroup == "guilty":
+            return True
+    return False
+
+
+def _governs(text: str, word: re.Match[str], start: int) -> bool:
+    """Does the not-a-grant ``word`` own the range that begins at ``start``?"""
+    if word.group("age"):
+        return bool(_AGE_GOVERNS_RE.fullmatch(text, word.end(), start))
+    pattern = _BAN_GOVERNS_RE if word.group("ban") else _GOVERNS_RE
+    return bool(pattern.fullmatch(text, word.end(), start))
 
 
 def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) -> str | None:
@@ -184,6 +217,10 @@ def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) 
     sentence = max(lo, sentence_ends[last]) if last >= 0 else lo
     if _TOTAL_AFTER_RE.match(text, end):
         return "cleared"
+    if _HORIZON_AFTER_RE.match(text, end) and not _guilty_before(
+        found, bisect_left(starts, start), sentence
+    ):
+        return "cleared"
     before = None  # the nearest name before the range
     j = bisect_left(starts, start) - 1
     while j >= 0 and found[j].end() > lo:
@@ -193,7 +230,8 @@ def deciding_name(text: str, start: int, end: int, keep_old: str | None = None) 
                 word.lastgroup == "stop"
                 and before is None
                 and word.start() >= sentence
-                and _GOVERNS_RE.fullmatch(text, word.end(), start)
+                and _governs(text, word, start)
+                and not (word.group("hz") and _guilty_before(found, j, sentence))
             ):
                 return "cleared"
             if before is None and word.lastgroup != "stop":
@@ -270,11 +308,23 @@ def _find_second_home_predicated_5_10_offenders(text: str) -> list[tuple[int, st
     sentence where both names share one range, judged by the nearest name ("The Second
     Home visa is great and lasts 5 to 10 years, like the Golden Visa"); a list of visa
     categories read beside an E33 name; a time horizon of the owner, not of the visa ("Owners
-    of a Second Home visa often rent a villa for 5 to 10 years"). A ban, passport, lease, loan
-    or age word clears only when it GOVERNS the range: five connectors at most ("of", "valid
-    for", "della durata di", "yang berlaku selama", "valable pour", "сроком"...) between them;
-    anything else ("aged 55 gives 5-10 years") stays flagged, as on main. A time-horizon word
-    ("next", "horizon", "ke depan") clears the same way."""
+    of a Second Home visa often rent a villa for 5 to 10 years"). A ban, passport, lease, loan, age or
+    horizon word clears only when it GOVERNS the range, and who it governs it for depends on the word.
+    Passport, lease and loan: five connectors at most ("of", "valid for", "della durata di", "yang
+    berlaku selama", "valable pour", "сроком"...) between them. A ban or deportation: the same
+    connectors plus a lasting verb, its modal, a relative pronoun and what the ban is of ("a
+    re-entry ban that can last 5 to 10 years", "il divieto dura", "запрет на въезд длится"); but
+    "ban-free and lasts 5-10 years" or an E33 name between them stays flagged. An age: only the
+    age itself ("aged 5 to 10 years", "berusia 5-10 tahun", "di età 5-10 anni", "âgés de 5 à 10
+    ans"), never through "with a validity of", and "Lanjut Usia" (the E33E) is a name, not an age.
+    A time horizon ("next", "prossimi", "ke depan", "mendatang", "horizon"): only when NO E33 name
+    stands before it in its sentence ("Over the next 5 to 10 years the Second Home visa will grow"
+    is silent, "The Second Home visa lets you stay for the next 5-10 years" is flagged). Anything
+    else stays flagged, as on main. Limits: a true horizon after a name ("Demand for the Second
+    Home visa will grow over the next 5 to 10 years") and the owner's own ("Owners of a Second
+    Home visa often rent a villa for 5 to 10 years") are blocked; a lasting verb after a passport,
+    lease or loan ("a loan can last 5-10 years") is blocked; a ban sentence with a word outside
+    the closed lists ("a ban of any kind lasts 5-10 years") is blocked."""
 
     return [
         (m.start(), m.group(0))
