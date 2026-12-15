@@ -595,6 +595,8 @@ OLD_CLAUSES = (
     ("E32C", "eligible after 3 consecutive years on this KITAS"),
     ("E32D", "eligible after 3 consecutive years on this KITAS"),
     ("E33G", "no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173"),
+    ("E33G", "Pasal 173 as amended by Permenkumham 11/2024 (no direct ITAP)"),
+    ("E33G", "No direct KITAP: remote worker is not listed in Pasal 173"),
     ("E33F", "1 year renewable up to 5 years cumulative"),
     ("E33F", "up to 5 years total"),
     ("E33F", "Permenkumham 11/2024 Pasal 33"),

@@ -133,8 +133,11 @@ _E28_TIERED_STAY = "5 years or 10 years from Tanda Masuk (date of entry), depend
 _KITAP_NO_WAIT = "no 3-year wait: the request can be made as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2))"
 # Permenkumham 11/2024 Pasal 120(6): numbers 2, 5, 8 and 9 of Pasal 120(1)(d) cannot convert
 # when the permit they join is itself a family reunification one. The law names a relative
-# with KITAS or KITAP; the official page (line 148 and the family cases) names only KITAP.
-_KITAP_FAMILY_BAR = "; not possible if the relative joined holds a family reunification permit (Permenkumham 11/2024 Pasal 120(6)); the law names a relative with KITAS or KITAP, the official page a relative with KITAP: confirm with the immigration office"
+# with KITAS or KITAP; the official page (line 148 and the family cases) names only KITAP, and it
+# never names brothers or sisters: for E31J the right comes from the law alone (number 9).
+_KITAP_BAR = "; not possible if the relative joined holds a family reunification permit (Permenkumham 11/2024 Pasal 120(6))"
+_KITAP_FAMILY_BAR = _KITAP_BAR + "; the law names a relative with KITAS or KITAP, the official page a relative with KITAP: confirm with the immigration office"
+_KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 120(1)(d) number 9), the official page does not: confirm with the immigration office"
 
 # NB-2 validated 2026-04-16. All 86 visa codes.
 RULES: dict[str, StayRule] = {
@@ -528,7 +531,7 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(i) — NEW in Permen 11/2024",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_FAMILY_BAR,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_SIBLING_BAR,
         notes="Sibling reunification. Sibling must be <18 unmarried. NEW category added in Permen 11/2024.",
     ),
     # E32 — Ex-WNI and descendants
@@ -635,11 +638,11 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=None,
         max_extensions="each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; the regulation sets no number of extensions",
         max_total_days=2190,
-        legal_basis="Permenkumham 22/2023 Pasal 105(10)(e) and Pasal 113(1); Pasal 173 as amended by Permenkumham 11/2024 (no direct ITAP)",
+        legal_basis="Permenkumham 22/2023 Pasal 105(10)(e) and Pasal 113(1); Pasal 173 as amended by Permenkumham 11/2024 (activities that can convert to ITAP)",
         kitap_eligible=False,
         kitap_note="remote worker is not in the list of activities that can convert to KITAP (Permenkumham 22/2023 Pasal 173, as amended by 11/2024); confirm with the immigration office",
         validated_by="Permenkumham 22/2023 + official E33G page and ITAS extension table, 2026-12-14",
-        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). No direct KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); KITAP only after switching to a category that allows it. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
+        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); confirm with the immigration office. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
     ),
     # E35 — Working Holiday
     "E35": StayRule(
@@ -1095,14 +1098,14 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 
 ## Activities that can convert
 A KITAS converts to a KITAP only for these activities: worker, religious figure, foreign investment, family reunification, repatriation, second home (also special skills, world figure, age 55 or older).
-Any other KITAS activity is not in this list; confirm with the immigration office.
+Any other KITAS activity is not in this list; confirm with the office.
 A KITAP can be given directly, without a KITAS, to a former dual-citizenship child who chose foreign citizenship or made no choice by 21 in Indonesia, a child born in Indonesia to a KITAP holder, and an Indonesian who lost citizenship in Indonesia (Permenkumham 11/2024 Pasal 120(2) and (4)). The filing deadlines are short: see the page.
 
 ## Time and filing
 Worker, religious figure, investor and second home need 3 years in a row in Indonesia since the first KITAS, not broken by an EPO or deportation.
-Family reunification and repatriation do not need the 3 years: they can ask as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
+Family reunification and repatriation do not need the 3 years: they can ask once the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
 A worker married to an Indonesian for more than 2 years is exempt too (Pasal 179(4)).
-The page allows filing until the KITAS ends; Permenkumham 22/2023 Pasal 174(2) says at most 30 days before it ends. Confirm the date with the office.
+The page allows filing until the KITAS ends; Pasal 174(2) says at most 30 days before it ends. Confirm the date with the office.
 
 ## Conditions by activity
 Worker: only the highest position in a company, or chief of a foreign representative office.
@@ -1112,7 +1115,8 @@ Second home: commit to deposit at least US$130,000 in an own-name state-bank acc
 Special skills or world figure: invitation or statement from the central government.
 Age 55 or older: income or allowance of at least US$3,000 a month.
 Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents (married abroad: translated, with proof it was reported).
-A foreigner who joins a KITAS or KITAP holder (spouse, parent, child or sibling) cannot ask for a KITAP if that holder's own permit is a family reunification one (Permenkumham 11/2024 Pasal 120(6)). The family of an Indonesian and the child of a foreigner married to an Indonesian are not barred.
+A foreigner who joins a KITAS or KITAP holder (spouse, parent, child or sibling) cannot ask for a KITAP if that holder's own permit is a family reunification one (11/2024 Pasal 120(6)). The family of an Indonesian and the child of a foreigner married to an Indonesian are not barred.
+Repatriation and other family cases: own proofs, see the page.
 A KITAS with a commitment (investment or Jaminan Keimigrasian) cannot convert before it is met.
 
 ## Documents
@@ -1130,7 +1134,7 @@ The page gives no processing time. Permenkumham 22/2023 Pasal 182: 3 working day
 A KITAP is given for 5 years and can be extended for an unlimited period. For family it follows the relative's KITAP when the relative holds one, at most 5 years.
 An unlimited KITAP must be reported every 5 years, free.
 The Director General can cancel a KITAP, e.g. for a crime against the state, danger to state security, employing foreign workers without a work permit, breach of the Pernyataan Integrasi, or false data.
-Divorce from a WNI spouse also allows cancellation, unless the marriage is 10 years old or more.
+Divorce from a WNI spouse also allows it, unless the marriage is 10 years old or more.
 A KITAP ends if the holder leaves Indonesia for over 1 year or does not intend to return.
 
 Source: https://www.imigrasi.go.id/id/saat-berada-di-indonesia, read on 2026-12-16; Permenkumham 22/2023 and 11/2024.

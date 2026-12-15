@@ -199,6 +199,9 @@ OLD_CLAIMS = {
         _NO_PERMANENT,
         # The old line's wording: Pasal 173 lists no remote worker, but no source denies a conversion in words.
         r"no direct conversion: this activity is not in the list",
+        # The same denial in the legal basis and in the notes of the old card.
+        r"no direct ITAP",
+        r"no direct KITAP",
     ),
     "E35": (
         _NOT_ELIGIBLE,
@@ -228,12 +231,10 @@ def surviving_claims(code: str, text: str) -> list[str]:
     return found
 
 
-# sha256 of the old concept texts a live point may still hold. Two are known: the note PROD serves
-# today (the note of Rakyat main before its first correction; the corrected ones were never written
-# to PROD) and the note of the first correction, which the live write of this round may replace.
+# sha256 of the old concept texts a live point may still hold. One is known: the note PROD serves today
+# (the note of Rakyat main before its first correction; the corrected ones were never written to PROD).
 OLD_CONCEPT_SHA256 = (
     "aa4bc1600b68153e9367907f744d342787558daa0859ea47323b0f024a822ded",  # pragma: allowlist secret (digest of a public text)
-    "ce5aaccb9570a9b63ad76149541051edec7984ed8700ab234fa1fb50c3451c63",  # pragma: allowlist secret (digest of a public text)
 )
 # The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
 STAY_HEADINGS = (

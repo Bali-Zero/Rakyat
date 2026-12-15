@@ -329,6 +329,10 @@ def test_e33g_says_remote_worker_cannot_convert_and_defers_to_the_office():
         "(Permenkumham 22/2023 Pasal 173, as amended by 11/2024)" in block
     )
     assert "confirm with the immigration office" in block
+    # the list is a fact, the denial was our inference: no field of the card may repeat it.
+    rule = ENRICH.RULES["E33G"]
+    for text in (block, rule.notes, rule.legal_basis, json.dumps(ENRICH.build_metadata({}, rule))):
+        assert "no direct" not in text.lower()
 
 
 @pytest.mark.parametrize("code", ("E30A", "E30B"))
@@ -649,7 +653,7 @@ def test_the_concept_note_names_no_per_code_denial_and_defers_every_other_activi
     for code in ("E23", "E28", "E29", "E30", "E31", "E32", "E33", "E35"):
         assert code not in text
     assert (
-        "Any other KITAS activity is not in this list; confirm with the immigration office." in text
+        "Any other KITAS activity is not in this list; confirm with the office." in text
     )
 
 
@@ -796,6 +800,35 @@ def test_the_bar_of_pasal_120_6_is_on_exactly_the_four_codes_that_join_a_permit_
             code
         )
         assert "confirm with the immigration office" in _kitap_line(code)
+
+
+def test_the_four_barred_cards_say_what_the_law_names_and_what_the_page_names():
+    # official ITAP page, line 148: husband, wife, father, mother, child of an ITAP holder; no brother or
+    # sister anywhere. Permenkumham 11/2024 Pasal 120(1)(d): a relative with ITAS or ITAP, siblings at number 9.
+    for code in ("E31B", "E31E", "E31H"):
+        assert (
+            "the law names a relative with KITAS or KITAP, the official page a relative with KITAP"
+            in _kitap_line(code)
+        )
+    line = _kitap_line("E31J")
+    assert "the law names brothers and sisters (Pasal 120(1)(d) number 9), the official page does not" in line
+    assert "the official page a relative" not in line
+
+
+@pytest.mark.parametrize(
+    "fact",
+    (
+        "at least US$130,000 in an own-name state-bank account",
+        "an apartment worth at least US$1,000,000",
+        "unless the marriage is 10 years old or more",
+        "leaves Indonesia for over 1 year",
+        "follows the relative's KITAP when the relative holds one, at most 5 years",
+        "Repatriation and other family cases: own proofs, see the page.",
+        "Pasal 174(2) says at most 30 days before it ends",
+    ),
+)
+def test_the_concept_note_keeps_the_figures_of_the_page_and_the_law(fact):
+    assert fact in _concept()
 
 
 @pytest.mark.parametrize("code", SECOND_HOME_CODES)
