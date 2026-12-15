@@ -197,13 +197,7 @@ router = APIRouter(prefix="/api/crm/practices", tags=["crm-practices"])
 
 # Constants
 MAX_LIMIT = 200
-PRACTICE_CLIENT_CONTACT_FIELDS = (
-    "client_name",
-    "client_email",
-    "client_phone",
-    "client_lead",
-    "client_nationality",
-)
+PRACTICE_CLIENT_NATIONALITY_FIELD = "client_nationality"
 _ANONYMOUS_CALLERS = frozenset({"unknown", "system"})
 PRACTICE_CLEARABLE_FIELDS = {
     "assigned_to",
@@ -330,9 +324,8 @@ def _practice_ownership_flags(
     reuse THIS helper rather than the other way around.
 
     Returns (user_is_admin, created_by_match, assigned_to_match). Does
-    NOT consider client-level ownership (client.assigned_to) — that is
-    a *view* concession update_practice grants separately for the
-    client-contact-field scrub, never a *write* pathway.
+    NOT consider client-level ownership (client.assigned_to) — that only
+    gates `client_nationality` on `get_practice`, never a *write* pathway.
     """
     user_is_admin = is_crm_admin(current_user)
     peers = caller_pool_peers(current_user)
@@ -1496,10 +1489,11 @@ async def list_practices(
 ) -> list[Any]:
     """List practices visible to the authenticated staff member, then apply requested filters.
 
-    A caller who can see a practice receives the client's name, e-mail, phone,
-    lead and nationality with it, in the list and in the detail alike (owner
-    decision 2026-12-15): whoever works the practice must be able to contact
-    the client.
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
     """
 
     client_id = resolve_query_param(client_id)
@@ -1940,10 +1934,11 @@ async def get_practice(
 ) -> Any:
     """Get a visible practice and the actions available to this viewer.
 
-    A caller who can see a practice receives the client's name, e-mail, phone,
-    lead and nationality with it, in the list and in the detail alike (owner
-    decision 2026-12-15): whoever works the practice must be able to contact
-    the client.
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
     """
     try:
         async with db_pool.acquire() as conn:
@@ -1995,6 +1990,13 @@ async def get_practice(
             practice["can_manage_delivery"] = can_manage_delivery(
                 current_user, practice.get("assigned_to")
             )
+            if owners is not None:
+                caller = (current_user.get("email") or "").strip().lower()
+                if caller not in {
+                    (practice.get("created_by") or "").strip().lower(),
+                    (practice.get("client_lead") or "").strip().lower(),
+                }:
+                    practice.pop(PRACTICE_CLIENT_NATIONALITY_FIELD, None)
             return practice
 
     except HTTPException:
