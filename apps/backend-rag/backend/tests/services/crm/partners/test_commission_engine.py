@@ -14,6 +14,7 @@ conftest _SCHEMA_SQL seeds the 3 new keys (pph21=2.5, pph23=2.0, surcharge=20).
 """
 
 import asyncio
+import logging
 import os
 import uuid
 from contextlib import asynccontextmanager, suppress
@@ -785,3 +786,431 @@ async def test_concurrent_deactivate_serializes_with_approve_and_mark_paid(
     assert row.status == ("accrued" if transition == "approve" else "approved")
     assert row.approved_by == (None if transition == "approve" else admin)
     assert row.paid_at is None
+
+
+# ---------------------------------------------------------------------------
+# 11. Q8 (2026-12-15): a 'tbd' commission is recomputed at approval
+# ---------------------------------------------------------------------------
+
+_TBD_ERROR = "^withholding category is tbd — set pph21\\|pph23\\|exempt first$"
+
+
+async def _tbd_accrued_for_partner(
+    engine,
+    partner_factory,
+    practice_factory,
+    referral_factory,
+    db_conn,
+    *,
+    actual_price: Decimal = Decimal("10000500"),
+):
+    """Accrue a 10% commission (gross 1,000,050) while the partner's category is 'tbd'."""
+    p = await partner_factory(
+        default_commission_value=Decimal("10.0"),
+        tax_withholding_category="tbd",
+    )
+    await engine.repo.activate_partner(p.id)
+    proc = await practice_factory(
+        actual_price=actual_price, status="completed", payment_status="paid"
+    )
+    await referral_factory(partner_id=p.id, practice_id=proc.id)
+    cid = await engine.accrue_from_practice(proc.id, p.id)
+    assert cid is not None
+    await db_conn.execute(
+        "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+        "WHERE id = $1",
+        cid,
+    )
+    return p, cid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("new_category", ["pph21", "pph23", "exempt"])
+@pytest.mark.parametrize("with_npwp", [True, False], ids=["with-npwp", "no-npwp"])
+async def test_approve_recomputes_tbd_from_current_partner_tax_profile(
+    engine,
+    partner_factory,
+    practice_factory,
+    referral_factory,
+    db_conn,
+    admin,
+    caplog,
+    new_category,
+    with_npwp,
+):
+    gross = Decimal("1000050")
+    p, cid = await _tbd_accrued_for_partner(
+        engine, partner_factory, practice_factory, referral_factory, db_conn
+    )
+    before = await engine.repo.get_commission(cid)
+    assert before.withholding_category == "tbd"
+    assert before.gross_amount_idr == gross
+    assert before.withholding_amount_idr == Decimal("0")
+    assert before.net_amount_idr == gross
+
+    npwp = "01.234.567.8-901.000" if with_npwp else None
+    await db_conn.execute(
+        "UPDATE partners SET tax_withholding_category = $2, npwp = $3 WHERE id = $1",
+        p.id,
+        new_category,
+        npwp,
+    )
+
+    # What accrual itself computes now for the same partner and the same gross.
+    reference_proc = await practice_factory(
+        actual_price=Decimal("10000500"), status="completed", payment_status="paid"
+    )
+    await referral_factory(partner_id=p.id, practice_id=reference_proc.id)
+    reference_id = await engine.accrue_from_practice(reference_proc.id, p.id)
+    reference = await engine.repo.get_commission(reference_id)
+    assert reference.withholding_category == new_category
+    assert reference.gross_amount_idr == gross
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="backend.services.crm.partners.commission_engine"):
+        await engine.approve(cid, actor=admin)
+
+    after = await engine.repo.get_commission(cid)
+    assert after.status == "approved"
+    assert after.approved_by == admin
+    assert after.withholding_category == new_category
+    assert after.withholding_rate == reference.withholding_rate
+    assert after.withholding_amount_idr == reference.withholding_amount_idr
+    assert after.net_amount_idr == reference.net_amount_idr
+    assert after.gross_amount_idr == gross
+
+    expected_rate = {
+        "pph21": Decimal("2.5") if with_npwp else Decimal("3.0"),
+        "pph23": Decimal("2.0") if with_npwp else Decimal("2.4"),
+        "exempt": Decimal("0"),
+    }[new_category]
+    expected_withholding = (gross * expected_rate / Decimal("100")).quantize(Decimal("1"))
+    assert after.withholding_rate == expected_rate
+    assert after.withholding_amount_idr == expected_withholding
+    assert after.net_amount_idr == gross - expected_withholding
+
+    audits = await engine.repo.list_audit_for_partner(p.id)
+    assert len(audits) == 1
+    entry = audits[0]
+    assert entry.action == "commission_withholding_recomputed"
+    assert entry.actor_user_id == admin
+    assert entry.reason == "recomputed at approval (tbd)"
+    assert entry.before_json == {
+        "commission_id": str(cid),
+        "withholding_category": "tbd",
+        "withholding_rate": str(before.withholding_rate),
+        "withholding_amount_idr": str(before.withholding_amount_idr),
+        "net_amount_idr": str(before.net_amount_idr),
+    }
+    assert entry.after_json["commission_id"] == str(cid)
+    assert entry.after_json["withholding_category"] == new_category
+    assert Decimal(entry.after_json["withholding_rate"]) == expected_rate
+    assert Decimal(entry.after_json["withholding_amount_idr"]) == expected_withholding
+    assert Decimal(entry.after_json["net_amount_idr"]) == gross - expected_withholding
+
+    recompute_lines = [r.getMessage() for r in caplog.records if "recomputed" in r.getMessage()]
+    assert len(recompute_lines) == 1
+    assert str(cid) in recompute_lines[0]
+    assert str(p.id) in recompute_lines[0]
+    assert "1000050" not in recompute_lines[0]
+    assert "@" not in recompute_lines[0]
+
+
+@pytest.mark.asyncio
+async def test_approve_refuses_tbd_when_partner_profile_is_still_undeterminable(
+    engine, partner_factory, practice_factory, referral_factory, db_conn, admin
+):
+    p, cid = await _tbd_accrued_for_partner(
+        engine, partner_factory, practice_factory, referral_factory, db_conn
+    )
+    before = await engine.repo.get_commission(cid)
+
+    with pytest.raises(ValueError, match=_TBD_ERROR):
+        await engine.approve(cid, actor=admin)
+
+    after = await engine.repo.get_commission(cid)
+    assert after == before
+    assert await engine.repo.list_audit_for_partner(p.id) == []
+
+
+@pytest.mark.asyncio
+async def test_approve_does_not_recompute_a_non_tbd_row(
+    engine, partner_factory, practice_factory, referral_factory, db_conn, admin
+):
+    p = await partner_factory(
+        default_commission_value=Decimal("10.0"),
+        tax_withholding_category="pph23",
+    )
+    await engine.repo.activate_partner(p.id)
+    proc = await practice_factory(
+        actual_price=Decimal("10000000"), status="completed", payment_status="paid"
+    )
+    await referral_factory(partner_id=p.id, practice_id=proc.id)
+    cid = await engine.accrue_from_practice(proc.id, p.id)
+    await db_conn.execute(
+        "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+        "WHERE id = $1",
+        cid,
+    )
+    # Profile changes after accrual: a non-'tbd' row keeps its accrual snapshot.
+    await db_conn.execute(
+        "UPDATE partners SET tax_withholding_category = 'pph21', npwp = '01.234.567.8-901.000' "
+        "WHERE id = $1",
+        p.id,
+    )
+    before = await engine.repo.get_commission(cid)
+    assert before.withholding_category == "pph23"
+    assert before.withholding_amount_idr == Decimal("24000")
+    assert before.net_amount_idr == Decimal("976000")
+
+    await engine.approve(cid, actor=admin)
+
+    after = await engine.repo.get_commission(cid)
+    assert after.status == "approved"
+    assert after.withholding_category == "pph23"
+    assert after.withholding_rate == before.withholding_rate
+    assert after.withholding_amount_idr == before.withholding_amount_idr
+    assert after.net_amount_idr == before.net_amount_idr
+    assert after.gross_amount_idr == before.gross_amount_idr
+    assert await engine.repo.list_audit_for_partner(p.id) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("onboarding_status", ["inactive", "pending_approval"])
+async def test_approve_tbd_with_non_active_partner_refuses_partner_not_active_first(
+    engine, partner_factory, practice_factory, referral_factory, db_conn, admin, onboarding_status
+):
+    p, cid = await _tbd_accrued_for_partner(
+        engine, partner_factory, practice_factory, referral_factory, db_conn
+    )
+    await db_conn.execute(
+        "UPDATE partners SET tax_withholding_category = 'pph23', onboarding_status = $2 "
+        "WHERE id = $1",
+        p.id,
+        onboarding_status,
+    )
+    before = await engine.repo.get_commission(cid)
+
+    with pytest.raises(ValueError, match="partner_not_active"):
+        await engine.approve(cid, actor=admin)
+
+    after = await engine.repo.get_commission(cid)
+    assert after == before
+    assert after.withholding_category == "tbd"
+    assert await engine.repo.list_audit_for_partner(p.id) == []
+
+
+@pytest.mark.asyncio
+async def test_approve_recomputed_tbd_offsets_clawback_against_recomputed_net(
+    engine, partner_factory, practice_factory, referral_factory, db_conn, admin
+):
+    p, cid = await _tbd_accrued_for_partner(
+        engine, partner_factory, practice_factory, referral_factory, db_conn
+    )
+    await db_conn.execute(
+        "UPDATE partners SET tax_withholding_category = 'pph23', npwp = '01.234.567.8-901.000' "
+        "WHERE id = $1",
+        p.id,
+    )
+    cb = await engine.repo.insert_commission(
+        partner_id=p.id,
+        entry_type="clawback",
+        base_amount_idr=Decimal("3000000"),
+        commission_type_snapshot="percentage",
+        commission_value_snapshot=Decimal("10.0"),
+        gross_amount_idr=Decimal("-300000"),
+        net_amount_idr=Decimal("-300000"),
+        status="clawback_pending",
+        idempotency_key=f"cb-q8-{uuid.uuid4().hex}",
+    )
+
+    await engine.approve(cid, actor=admin)
+
+    row = await engine.repo.get_commission(cid)
+    assert row.status == "approved"
+    assert row.withholding_category == "pph23"
+    assert row.withholding_amount_idr == Decimal("20001")
+    # 1,000,050 gross - 20,001 recomputed withholding - 300,000 clawback offset
+    assert row.net_amount_idr == Decimal("680049")
+    assert (await engine.repo.get_commission(cb)).status == "offset_applied"
+
+
+class _RecomputeConn:
+    def __init__(
+        self, events: list[str], *, partner_row: dict, update_result: str = "UPDATE 1"
+    ) -> None:
+        self.events = events
+        self.partner_row = partner_row
+        self.update_result = update_result
+        self.updates: list[tuple[str, tuple]] = []
+
+    @asynccontextmanager
+    async def transaction(self):
+        self.events.append("begin")
+        try:
+            yield
+        except BaseException:
+            self.events.append("rollback")
+            raise
+        self.events.append("commit")
+
+    async def fetchrow(self, sql, *args):
+        if "FROM partners WHERE id = $1 FOR UPDATE" in sql:
+            self.events.append("lock_partner")
+            return self.partner_row
+        if "FROM system_settings WHERE key = $1" in sql:
+            self.events.append("read_setting")
+            return {"value": "2.0"} if args[0] == "partner_withholding_rate_pph23" else None
+        raise AssertionError(f"unexpected fetchrow: {sql}")
+
+    async def execute(self, sql, *args):
+        self.events.append("update_recompute")
+        self.updates.append((sql, args))
+        return self.update_result
+
+
+class _RecomputeRepo:
+    def __init__(self, events: list[str], commission) -> None:
+        self.events = events
+        self.row = commission
+        self.audits: list[dict] = []
+        self.status_updates: list[tuple] = []
+
+    async def get_commission_for_update(self, commission_id):
+        self.events.append("lock_commission")
+        return self.row
+
+    async def get_commission(self, commission_id):
+        return self.row
+
+    async def list_pending_clawbacks(self, partner_id):
+        self.events.append("list_clawbacks")
+        return []
+
+    async def insert_audit(self, **kwargs):
+        self.events.append("audit")
+        self.audits.append(kwargs)
+
+    async def update_commission_status(self, commission_id, new_status, **kwargs):
+        self.events.append("update_status")
+        self.status_updates.append((commission_id, new_status, kwargs))
+
+
+def _recompute_engine(
+    *,
+    partner_category: str = "pph23",
+    partner_status: str = "active",
+    update_result: str = "UPDATE 1",
+):
+    now = datetime.now(timezone.utc)
+    partner_id = uuid.uuid4()
+    commission = SimpleNamespace(
+        id=uuid.uuid4(),
+        partner_id=partner_id,
+        status="accrued",
+        eligible_for_approval_at=now - timedelta(days=1),
+        withholding_category="tbd",
+        withholding_rate=Decimal("0.0000"),
+        withholding_amount_idr=Decimal("0.00"),
+        gross_amount_idr=Decimal("1000000.00"),
+        net_amount_idr=Decimal("1000000.00"),
+    )
+    partner_row = {
+        "id": partner_id,
+        "full_name": "Synthetic Partner",
+        "email": "synthetic@example.test",
+        "entity_type": "individual",
+        "tax_withholding_category": partner_category,
+        "default_commission_type": "percentage",
+        "default_commission_value": Decimal("10.0"),
+        "onboarding_status": partner_status,
+        "payment_currency": "IDR",
+        "preferred_language": "en",
+        "created_at": now,
+        "updated_at": now,
+        "npwp": "01.234.567.8-901.000",
+    }
+    events: list[str] = []
+    conn = _RecomputeConn(events, partner_row=partner_row, update_result=update_result)
+    engine = CommissionEngine(conn)
+    repo = _RecomputeRepo(events, commission)
+    engine.repo = repo
+    return engine, conn, repo, events
+
+
+@pytest.mark.asyncio
+async def test_unit_recompute_locks_commission_then_partner_then_updates_and_audits():
+    engine, conn, repo, events = _recompute_engine()
+
+    await engine.approve(repo.row.id, actor="admin@test.invalid")
+
+    assert events == [
+        "begin",
+        "lock_commission",
+        "lock_partner",
+        "read_setting",
+        "update_recompute",
+        "audit",
+        "list_clawbacks",
+        "update_status",
+        "commit",
+    ]
+    assert len(conn.updates) == 1
+    sql, args = conn.updates[0]
+    normalized = " ".join(sql.split())
+    assert "WHERE id = $1 AND status = 'accrued' AND withholding_category = 'tbd'" in normalized
+    assert "gross_amount_idr" not in normalized
+    assert args[0] == repo.row.id
+    assert args[1] == "pph23"
+    assert args[3:] == (Decimal("20000"), Decimal("980000.00"))
+    assert len(repo.audits) == 1
+    audit = repo.audits[0]
+    assert audit["partner_id"] == repo.row.partner_id
+    assert audit["actor_user_id"] == "admin@test.invalid"
+    assert audit["reason"] == "recomputed at approval (tbd)"
+    assert audit["before"]["withholding_category"] == "tbd"
+    assert audit["after"]["withholding_category"] == "pph23"
+    assert [u[1] for u in repo.status_updates] == ["approved"]
+
+
+@pytest.mark.asyncio
+async def test_unit_recompute_guarded_update_losing_race_rolls_back_without_audit():
+    engine, _, repo, events = _recompute_engine(update_result="UPDATE 0")
+
+    with pytest.raises(RuntimeError, match="Concurrent"):
+        await engine.approve(repo.row.id, actor="admin@test.invalid")
+
+    assert "audit" not in events
+    assert "update_status" not in events
+    assert events[-1] == "rollback"
+
+
+@pytest.mark.asyncio
+async def test_unit_recompute_still_tbd_rolls_back_without_writes():
+    engine, conn, repo, events = _recompute_engine(partner_category="tbd")
+
+    with pytest.raises(ValueError, match=_TBD_ERROR):
+        await engine.approve(repo.row.id, actor="admin@test.invalid")
+
+    assert conn.updates == []
+    assert repo.audits == []
+    assert repo.status_updates == []
+    assert events == [
+        "begin",
+        "lock_commission",
+        "lock_partner",
+        "rollback",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unit_recompute_inactive_partner_refused_before_any_tax_read():
+    engine, conn, repo, events = _recompute_engine(partner_status="inactive")
+
+    with pytest.raises(ValueError, match="partner_not_active"):
+        await engine.approve(repo.row.id, actor="admin@test.invalid")
+
+    assert conn.updates == []
+    assert repo.audits == []
+    assert repo.status_updates == []
+    assert events == ["begin", "lock_commission", "lock_partner", "rollback"]

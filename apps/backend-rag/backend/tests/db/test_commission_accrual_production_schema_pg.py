@@ -202,6 +202,17 @@ CREATE TABLE partner_email_outbox (
     created_by VARCHAR,
     idempotency_key TEXT UNIQUE
 );
+
+CREATE TABLE partner_audit_log (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    partner_id    UUID NOT NULL REFERENCES partners(id) ON DELETE RESTRICT,
+    actor_user_id VARCHAR REFERENCES team_members(id) ON DELETE SET NULL,
+    action        TEXT NOT NULL,
+    before_json   JSONB,
+    after_json    JSONB,
+    reason        TEXT,
+    at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
@@ -608,3 +619,51 @@ async def test_me_referrals_query_runs_on_the_production_shape(env: Env) -> None
     assert rows[0]["client_display"] == "Mario R."
     assert rows[0]["service_type"] == "Visa / KITAS service"
     assert rows[0]["process_status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_tbd_commission_is_recomputed_from_current_profile_at_approval(env: Env) -> None:
+    practice_id = await practice(env.pool, actual="10000000")
+    partner_id = await env.pool.fetchval(
+        "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+        "default_commission_type, default_commission_value, onboarding_status) "
+        "VALUES ('Synthetic Partner', $1, 'individual', 'tbd', 'percentage', 10, 'active') "
+        "RETURNING id",
+        f"partner-{uuid4().hex[:8]}@example.test",
+    )
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-synthetic', 'Synthetic', 'tm-q8@example.test', 'admin')"
+    )
+    await refer(env.pool, partner_id, practice_id)
+    async with env.pool.acquire() as conn:
+        engine = CommissionEngine(conn)
+        commission_id = await engine.accrue_from_practice(practice_id)
+        await env.pool.execute(
+            "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+            "WHERE id = $1",
+            commission_id,
+        )
+        await env.pool.execute(
+            "UPDATE partners SET tax_withholding_category = 'pph23' WHERE id = $1",
+            partner_id,
+        )
+        await engine.approve(commission_id, actor="tm-q8-synthetic")
+
+    row = await env.pool.fetchrow("SELECT * FROM partner_commissions WHERE id = $1", commission_id)
+    assert row["status"] == "approved"
+    assert row["gross_amount_idr"] == Decimal("1000000")
+    assert row["withholding_category"] == "pph23"
+    assert row["withholding_amount_idr"] == Decimal("24000")
+    assert row["net_amount_idr"] == Decimal("976000")
+    audit = await env.pool.fetchrow(
+        "SELECT * FROM partner_audit_log WHERE partner_id = $1", partner_id
+    )
+    assert audit["actor_user_id"] == "tm-q8-synthetic"
+    assert audit["action"] == "commission_withholding_recomputed"
+    assert audit["reason"] == "recomputed at approval (tbd)"
+    assert json.loads(audit["before_json"])["withholding_category"] == "tbd"
+    after_json = json.loads(audit["after_json"])
+    assert after_json["withholding_category"] == "pph23"
+    assert Decimal(after_json["withholding_amount_idr"]) == Decimal("24000")
+    assert Decimal(after_json["net_amount_idr"]) == Decimal("976000")
