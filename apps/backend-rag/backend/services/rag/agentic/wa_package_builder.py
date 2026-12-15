@@ -61,6 +61,7 @@ from backend.services.integrations.wa_dialogue import (
     individual_registration_online,
     prices_for_stage,
     retrieval_query,
+    stage_label,
 )
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
@@ -405,7 +406,7 @@ def _sanitize_history(history: list[dict[str, str]], query: str) -> list[dict[st
 
 
 def _append_pricing_evidence_chunk(
-    chunks: list[dict[str, Any]], pricing_block: dict[str, Any] | None
+    chunks: list[dict[str, Any]], pricing_block: dict[str, Any] | None, *, label: str = ""
 ) -> None:
     """Let the price list COUNT as evidence, not just ride along as payload.
 
@@ -467,6 +468,8 @@ def _append_pricing_evidence_chunk(
     # Names and figures only, no descriptions: ~2k chars, well under
     # `_MAX_CHUNK_CHARS`, where the raw block (~6.6k) would be cut mid-JSON.
     # Measured the same lift as the full block on all five probe phrasings.
+    if label:
+        lines.insert(0, label)
     text = "Bali Zero official price list 2026\n" + "\n".join(lines)
     chunk = {
         "collection": "pricing",
@@ -660,6 +663,7 @@ async def build_context_package(
     curated_qa_block: str | CuratedLookup = "",
     dlp: bool = False,
     conversation_style: str | None = None,
+    confirmed_choice: str | None = None,
 ) -> ContextPackage:
     """Build the deterministic context package for the WA codex-route leg.
 
@@ -729,14 +733,19 @@ async def build_context_package(
             distinct redacted values) — fail-closed, never a partially
             redacted package (spec G-P3 rule 7).
     """
-    sources = await collect_evidence(
-        query=query,
-        history=history,
-        retriever=retriever,
-        curated_qa_block=curated_qa_block,
-        dlp=dlp,
-        conversation_style=conversation_style,
-    )
+    if confirmed_choice:
+        # A delivered price menu has a single authority. General search
+        # would let unrelated fees into both the prompt and the price veto.
+        sources = PublicEvidence(QueryDomain.PRICING, [], False)
+    else:
+        sources = await collect_evidence(
+            query=query,
+            history=history,
+            retriever=retriever,
+            curated_qa_block=curated_qa_block,
+            dlp=dlp,
+            conversation_style=conversation_style,
+        )
     return seal_evidence(
         sources,
         user_query=query,
@@ -744,6 +753,7 @@ async def build_context_package(
         thread_epoch=thread_epoch,
         dlp=dlp,
         conversation_style=conversation_style,
+        confirmed_choice=confirmed_choice,
     )
 
 
@@ -906,6 +916,7 @@ def seal_evidence(
     dlp: bool,
     conversation_style: str | None,
     additional: list[dict[str, Any]] | None = None,
+    confirmed_choice: str | None = None,
 ) -> ContextPackage:
     """Keep primary results first. All evidence must go through the same DLP, scoring and hash."""
     chunks = list(sources.chunks)
@@ -927,15 +938,22 @@ def seal_evidence(
     pricing_block: dict[str, Any] | None = None
     if not sources.code_missing and (price_query := catalogue_query(user_query)):
         pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(price_query))
-        if pricing_block and conversation_style and dlp:
-            pricing_block = prices_for_stage(user_query, history, pricing_block)
+        if confirmed_choice and not (conversation_style and dlp):
+            pricing_block = None
+        elif pricing_block and conversation_style and dlp:
+            pricing_block = prices_for_stage(
+                user_query, history, pricing_block, confirmed_choice=confirmed_choice
+            )
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
         # for one of the eight slots. Added before the cap it would be the
         # first thing dropped exactly when retrieval is rich — a cure that
         # vanishes silently is worse than no cure. The cost is one extra
         # chunk on pricing turns only, already length-capped by the helper.
-        _append_pricing_evidence_chunk(chunks, pricing_block)
+        # Translate only an exact match using a fixed product label. The
+        # English catalogue name alone can miss a localized stage query.
+        label = stage_label(history, confirmed_choice) if confirmed_choice and pricing_block else ""
+        _append_pricing_evidence_chunk(chunks, pricing_block, label=label)
 
     payload_history = _sanitize_history(history, user_query)
 
