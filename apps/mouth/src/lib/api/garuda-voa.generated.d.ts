@@ -549,6 +549,12 @@ export interface components {
             customer_reason_key?: null | string;
             required_action_key?: null | string;
             artifact_available: boolean;
+            /** @description Progress of the current document hold. Only the CRM assignee or administrator receives the CRM practice number. */
+            document_request?: {
+                /** @enum {string} */
+                status: "pending" | "uploaded" | "verified" | "rejected" | "unavailable";
+                practice_id?: number;
+            };
             private_staff_note?: null | string;
             resume_target?: null | components["schemas"]["PracticeState"];
             /** @description garuda_order_journal.event_id of the practice.blocked event that most recently blocked this practice. null unless state is Blocked. The value a resume transition's resolved_block_id must equal. */

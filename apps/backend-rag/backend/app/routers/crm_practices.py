@@ -5646,6 +5646,7 @@ async def upload_client_document(
             req_doc = await conn.fetchrow(
                 """
                 SELECT prd.*, p.client_id, c.full_name as client_name,
+                       p.client_visible AS practice_visible,
                        p.created_by AS practice_created_by,
                        p.assigned_to AS practice_assigned_to
                 FROM practice_required_documents prd
@@ -5657,7 +5658,11 @@ async def upload_client_document(
                 practice_id,
             )
 
-            if not req_doc:
+            # A previously opened My tab can outlive a visibility change.
+            if not req_doc or (
+                req_doc.get("practice_visible") is False
+                and normalize_role(current_user.get("role")) in CLIENT_ROLES
+            ):
                 raise HTTPException(status_code=404, detail="Required document not found")
 
             # Verify client is uploading their own document

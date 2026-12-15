@@ -32,6 +32,7 @@ CREATE TABLE practices (
     practice_type_id integer REFERENCES practice_types(id),
     practice_type_code text,
     family_member_id integer,
+    client_visible boolean,
     created_by varchar(255),
     assigned_to varchar(255)
 );

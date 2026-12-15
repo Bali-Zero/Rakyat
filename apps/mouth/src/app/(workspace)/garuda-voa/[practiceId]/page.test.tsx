@@ -178,6 +178,50 @@ describe("GarudaVoaStaffDetailPage", () => {
     );
   });
 
+  it("prepares a My request without asking staff to type keys", async () => {
+    mocks.getStaffPractice.mockResolvedValue(RECEIVED_PRACTICE);
+    mocks.transitionPractice.mockResolvedValue({ practice: BLOCKED_PRACTICE });
+    render(<GarudaVoaStaffDetailPage />);
+    fireEvent.click(await screen.findByTestId("transition-PR-03"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Return or onward ticket" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Request document" }));
+    await waitFor(() =>
+      expect(mocks.transitionPractice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          request: expect.objectContaining({
+            transition_id: "PR-03",
+            required_action_key:
+              "garuda_voa.action.upload_return_or_onward_ticket",
+            customer_reason_key: "garuda_voa.practice.missing_document",
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("only enables resume after refreshing a verified request", async () => {
+    mocks.getStaffPractice
+      .mockResolvedValueOnce({
+        ...BLOCKED_PRACTICE,
+        document_request: { status: "uploaded", practice_id: 7 },
+      })
+      .mockResolvedValueOnce({
+        ...BLOCKED_PRACTICE,
+        document_request: { status: "verified" },
+      });
+    render(<GarudaVoaStaffDetailPage />);
+    expect(await screen.findByTestId("transition-PR-09")).toBeDisabled();
+    expect(screen.getByText("Review CRM case")).toHaveAttribute(
+      "href",
+      "/process/7",
+    );
+    fireEvent.click(screen.getByText("Refresh document status"));
+    expect(await screen.findByTestId("transition-PR-09")).toBeEnabled();
+    expect(screen.queryByText("Review CRM case")).toBeNull();
+  });
+
   it("shows the assignment select only for admins", async () => {
     mocks.isAdmin.mockReturnValue(true);
     mocks.getStaffPractice.mockResolvedValue(RECEIVED_PRACTICE);

@@ -27,8 +27,18 @@ vi.mock("@/components/portal/PracticeBaton", async () => {
   >("@/components/portal/PracticeBaton");
   return {
     ...actual,
-    PracticeBaton: ({ nextActionLabel }: { nextActionLabel?: string }) => (
-      <div data-testid="baton">{nextActionLabel ?? ""}</div>
+    PracticeBaton: ({
+      nextActionLabel,
+      baton,
+      statusLabel,
+    }: {
+      nextActionLabel?: string;
+      baton?: string;
+      statusLabel?: string;
+    }) => (
+      <div data-testid="baton" data-turn={baton}>
+        {nextActionLabel ?? statusLabel ?? ""}
+      </div>
     ),
   };
 });
@@ -203,6 +213,27 @@ describe("PortalProcessPage: who added this document for your case", () => {
       .map((baton) => baton.textContent);
     expect(labels).toContain("Upload: Zz Asked Document");
     expect(labels).not.toContain("Upload: Zz Seeded Document");
+  });
+
+  it.each(["uploaded", "verified"] as const)(
+    "hands the case back to the team after a VOA file is %s",
+    async (status) => {
+      await renderPage([
+        { ...asked, document_type: "voa_" + "a".repeat(32), status },
+      ]);
+      expect(screen.getByText(/No further upload/)).toBeVisible();
+      for (const banner of screen.getAllByTestId("baton"))
+        expect(banner).toHaveAttribute("data-turn", "our_turn");
+    },
+  );
+
+  it("keeps another outstanding request visible after a VOA upload", async () => {
+    await renderPage([
+      { ...asked, document_type: "voa_" + "a".repeat(32), status: "uploaded" },
+      seeded,
+    ]);
+    expect(screen.getByText("Upload: Zz Seeded Document")).toBeVisible();
+    expect(screen.queryByText(/No further upload/)).toBeNull();
   });
 
   it("keeps the line small and muted, under the description", async () => {

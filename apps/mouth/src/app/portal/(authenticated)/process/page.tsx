@@ -491,6 +491,15 @@ function ProcessCard({
     process.processStatus === "waiting_documents" &&
     !firstAsked &&
     process.documents.some(comesFromCase);
+  const myUploadReceived =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(
+      (doc) =>
+        /^voa_[a-f0-9]{32}$/.test(doc.document_type) &&
+        (doc.status === "uploaded" || doc.status === "verified"),
+    );
+  const teamTurn = checkingOnFile || waitingOnCase || myUploadReceived;
   const uploadedCount = process.documents.filter(
     (d) => d.status === "uploaded",
   ).length;
@@ -554,7 +563,7 @@ function ProcessCard({
               The single signal that tells the client whether THEY must act. */}
           <PracticeBaton
             status={process.processStatus}
-            baton={checkingOnFile || waitingOnCase ? "our_turn" : undefined}
+            baton={teamTurn ? "our_turn" : undefined}
             compact
             className="hidden sm:flex"
           />
@@ -656,17 +665,18 @@ function ProcessCard({
               (the first document asked of the client) so they know exactly what to do.
               A practice waiting only on papers we already have is ours to check. */}
           {(() => {
-            const baton =
-              checkingOnFile || waitingOnCase
-                ? "our_turn"
-                : statusToBaton(process.processStatus);
+            const baton = teamTurn
+              ? "our_turn"
+              : statusToBaton(process.processStatus);
             const firstPending = firstAsked;
-            const statusLabel = checkingOnFile
-              ? "We are checking papers we already have"
-              : waitingOnCase
-                ? waitingText(process.documents)
-                : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
-                  process.processStatus;
+            const statusLabel = myUploadReceived
+              ? "File received. Our visa team will review your case. No further upload is needed now."
+              : checkingOnFile
+                ? "We are checking papers we already have"
+                : waitingOnCase
+                  ? waitingText(process.documents)
+                  : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
+                    process.processStatus;
             return (
               <div
                 className="p-4"
@@ -674,9 +684,7 @@ function ProcessCard({
               >
                 <PracticeBaton
                   status={process.processStatus}
-                  baton={
-                    checkingOnFile || waitingOnCase ? "our_turn" : undefined
-                  }
+                  baton={teamTurn ? "our_turn" : undefined}
                   statusLabel={statusLabel}
                   nextActionLabel={
                     baton === "your_turn"
@@ -1235,10 +1243,7 @@ export default function PortalProcessPage() {
       />
 
       {/* Video Guides Drawer */}
-      <PortalVideoGuideDrawer
-        open={guidesOpen}
-        onOpenChange={setGuidesOpen}
-      />
+      <PortalVideoGuideDrawer open={guidesOpen} onOpenChange={setGuidesOpen} />
     </div>
   );
 }

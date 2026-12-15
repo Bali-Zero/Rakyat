@@ -40,6 +40,7 @@ def _facts(state: str) -> PracticeTransitionEmailFacts:
         customer_reason_key=None,
         required_action_key=None,
         artifact_available=False,
+        current_notice=True,
     )
 
 

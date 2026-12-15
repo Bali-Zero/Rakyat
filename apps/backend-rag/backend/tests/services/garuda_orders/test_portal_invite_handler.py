@@ -17,7 +17,6 @@ import inspect
 import logging
 import os
 import textwrap
-import uuid
 
 import asyncpg
 import pytest
@@ -31,6 +30,7 @@ from backend.services.garuda_orders.outbox_handlers import (
     PortalProfileNotCreated,
 )
 from backend.tests.fixtures.prod_shaped_pool import create_prod_shaped_pool
+from backend.tests.services.garuda_ops.test_adapters_pg import _reset_suite_rows, _seed_full_case
 
 pytestmark = pytest.mark.asyncio
 
@@ -60,14 +60,10 @@ async def pool():
         # connection error if that assumption ever stops being true.
         raise
     try:
-        async with p.acquire() as conn:
-            await conn.execute(
-                "DELETE FROM practices WHERE client_id IN "
-                "(SELECT id FROM clients WHERE email LIKE '%@example.invalid')"
-            )
-            await conn.execute("DELETE FROM clients WHERE email LIKE '%@example.invalid'")
+        await _reset_suite_rows(p)
         yield p
     finally:
+        await _reset_suite_rows(p)
         await p.close()
 
 
@@ -114,10 +110,10 @@ class _FakeSend:
             raise self.boom
 
 
-def _job(journal_event_id: str) -> OutboxJob:
+def _job(journal_event_id: str, order_id: str = "ord_test") -> OutboxJob:
     return OutboxJob(
         id=1,
-        order_id="ord_test",
+        order_id=order_id,
         journal_event_id=journal_event_id,
         job_type="portal_invite",
         payload={},
@@ -129,9 +125,9 @@ def _digest(journal_event_id: str) -> str:
     return hashlib.sha256(journal_event_id.encode()).hexdigest()
 
 
-async def _seed(pool, *, email: str | None = EMAIL) -> str:
+async def _seed(pool, *, email: str | None = EMAIL) -> OutboxJob:
     """A `clients` row plus the `practices` row the handler keys on."""
-    journal_event_id = f"evt_{uuid.uuid4().hex}"
+    practice, journal_event_id = await _seed_full_case(pool, email=EMAIL)
     async with pool.acquire() as conn:
         client_id = await conn.fetchval(
             "INSERT INTO clients (full_name, email) VALUES ($1, $2) RETURNING id",
@@ -139,11 +135,15 @@ async def _seed(pool, *, email: str | None = EMAIL) -> str:
             email,
         )
         await conn.execute(
-            "INSERT INTO practices (client_id, source_idempotency_key) VALUES ($1, $2)",
+            "INSERT INTO practices (client_id, source_idempotency_key, payment_status) "
+            "VALUES ($1, $2, 'paid')",
             client_id,
             _digest(journal_event_id),
         )
-    return journal_event_id
+        order = await conn.fetchval(
+            "SELECT order_id FROM garuda_practices WHERE practice_id=$1", practice
+        )
+    return _job(journal_event_id, order)
 
 
 def _handler(pool, *, profiles=None, invites=None, send=None) -> PortalInviteHandler:
@@ -161,21 +161,48 @@ def _handler(pool, *, profiles=None, invites=None, send=None) -> PortalInviteHan
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("change", ["hidden", "different_mailbox", "retired", "refunded"])
+async def test_stale_or_private_cases_never_create_an_invitation(pool, change):
+    job = await _seed(pool)
+    async with pool.acquire() as conn:
+        if change == "hidden":
+            await conn.execute(
+                "UPDATE practices SET client_visible=false WHERE source_idempotency_key=$1",
+                _digest(job.journal_event_id),
+            )
+        elif change == "different_mailbox":
+            await conn.execute(
+                "UPDATE clients SET email='other@example.invalid' WHERE email=$1", EMAIL
+            )
+        elif change == "retired":
+            await conn.execute("UPDATE clients SET deleted_at=NOW() WHERE email=$1", EMAIL)
+        else:
+            await conn.execute(
+                "UPDATE garuda_orders SET state='refunded' WHERE order_id=$1", job.order_id
+            )
+    profiles, invites, send = _FakeProfiles(), _FakeInvites(), _FakeSend()
+    handler = _handler(pool, profiles=profiles, invites=invites, send=send)
+    if change == "refunded":
+        await handler(job)
+    else:
+        with pytest.raises(PortalInviteUndeliverable):
+            await handler(job)
+    assert not profiles.calls and not invites.calls and not send.calls
+
+
 async def test_a_profile_that_was_not_created_raises_instead_of_returning(pool):
     """RED if the None check is dropped. `ensure_portal_profile` swallows its
     own DB errors and returns None, so without this the job is marked
     dispatched and the customer is permanently accountless — with a green log
     line, which is the exact disease the outbox was built to cure."""
 
-    journal_event_id = await _seed(pool)
+    job = await _seed(pool)
     profiles = _FakeProfiles(member_id=None)
     invites = _FakeInvites()
     send = _FakeSend()
 
     with pytest.raises(PortalProfileNotCreated):
-        await _handler(pool, profiles=profiles, invites=invites, send=send)(
-            _job(journal_event_id)
-        )
+        await _handler(pool, profiles=profiles, invites=invites, send=send)(job)
 
     # And it must stop there: no token minted, no email sent.
     assert invites.calls == []
@@ -200,16 +227,16 @@ async def test_an_invite_before_its_practice_raises_and_does_not_invent_a_client
 
 
 async def test_a_client_with_no_address_raises(pool):
-    journal_event_id = await _seed(pool, email=None)
+    job = await _seed(pool, email=None)
     with pytest.raises(PortalInviteUndeliverable):
-        await _handler(pool)(_job(journal_event_id))
+        await _handler(pool)(job)
 
 
 async def test_a_failed_send_raises_so_the_job_is_retried(pool):
-    journal_event_id = await _seed(pool)
+    job = await _seed(pool)
     send = _FakeSend(boom=RuntimeError("brevo down"))
     with pytest.raises(RuntimeError, match="brevo down"):
-        await _handler(pool, send=send)(_job(journal_event_id))
+        await _handler(pool, send=send)(job)
 
 
 # --------------------------------------------------------------------------
@@ -218,12 +245,10 @@ async def test_a_failed_send_raises_so_the_job_is_retried(pool):
 
 
 async def test_a_paid_order_gets_a_profile_then_an_invitation_then_the_email(pool):
-    journal_event_id = await _seed(pool)
+    job = await _seed(pool)
     profiles, invites, send = _FakeProfiles(), _FakeInvites(), _FakeSend()
 
-    await _handler(pool, profiles=profiles, invites=invites, send=send)(
-        _job(journal_event_id)
-    )
+    await _handler(pool, profiles=profiles, invites=invites, send=send)(job)
 
     assert len(profiles.calls) == 1
     assert len(invites.calls) == 1
@@ -290,9 +315,9 @@ async def test_no_log_line_carries_the_token_or_the_address(pool, caplog):
     reaches a log".
     """
 
-    journal_event_id = await _seed(pool)
+    job = await _seed(pool)
     with caplog.at_level(logging.DEBUG):
-        await _handler(pool)(_job(journal_event_id))
+        await _handler(pool)(job)
 
     blob = "\n".join(r.getMessage() for r in caplog.records)
     assert TOKEN not in blob
@@ -304,11 +329,9 @@ async def test_an_exception_message_never_carries_the_address(pool):
     """A raise travels to logs and to Sentry. RED if a message interpolates
     the applicant's address instead of the client id."""
 
-    journal_event_id = await _seed(pool)
+    job = await _seed(pool)
     with pytest.raises(PortalProfileNotCreated) as caught:
-        await _handler(pool, profiles=_FakeProfiles(member_id=None))(
-            _job(journal_event_id)
-        )
+        await _handler(pool, profiles=_FakeProfiles(member_id=None))(job)
     assert EMAIL not in str(caught.value)
 
 
@@ -397,3 +420,53 @@ def test_the_handler_logs_the_digest_and_never_the_order_id():
     logged = _logged_arg_names(PortalInviteHandler.__call__)
     assert "order_id" not in logged
     assert "digest" in logged
+
+
+async def test_late_document_email_only_announces_the_current_paid_hold(pool):
+    from unittest.mock import AsyncMock
+
+    from backend.services.garuda_orders.outbox_handlers import build_handlers
+    from backend.services.garuda_portal.staff_transitions import apply_transition
+
+    job = await _seed(pool)
+    sender = AsyncMock()
+    handle = build_handlers(pool, sender)["practice_blocked_email"]
+    async with pool.acquire() as conn, conn.transaction():
+        practice = await conn.fetchval(
+            "SELECT practice_id FROM garuda_practices WHERE order_id=$1", job.order_id
+        )
+
+        async def change(step, **fields):
+            digest = hashlib.sha256((step + str(fields)).encode()).digest()
+            await apply_transition(
+                conn, practice_id=practice, transition_id=step, fields=fields,
+                actor={"email": "review@example.invalid", "is_admin": True},
+                key_digest=digest, payload_digest=digest,
+            )
+
+        async def hold(step):
+            await change(
+                step, customer_reason_key="garuda_voa.practice.further_information",
+                required_action_key="garuda_voa.action.contact_team", private_staff_note="Staff only",
+            )
+            event = await conn.fetchval(
+                "SELECT active_block_id FROM garuda_practices WHERE practice_id=$1", practice
+            )
+            return OutboxJob(1, job.order_id, event, "practice_blocked_email", {}, 1)
+
+        first = await hold("PR-03")
+        await change("PR-09", resolved_block_id=first.journal_event_id)
+        current = await hold("PR-05")
+        assert not await conn.fetchval(
+            "SELECT count(*) FROM practice_document_requests WHERE practice_id="
+            "(SELECT id FROM practices WHERE source_idempotency_key=$1)",
+            _digest(job.journal_event_id),
+        )
+    await handle(first)
+    sender.send.assert_not_awaited()
+    await handle(current)
+    sender.send.assert_awaited_once()
+    assert "Staff only" not in sender.send.await_args.kwargs["html_body"]
+    await pool.execute("UPDATE garuda_orders SET state='refunded' WHERE order_id=$1", job.order_id)
+    await handle(current)
+    sender.send.assert_awaited_once()
