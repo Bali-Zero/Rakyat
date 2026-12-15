@@ -9,6 +9,7 @@ import asyncpg
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import is_active_tax_department_member, is_crm_admin
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
+from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.crm.tax_company_pilot import (
     DriveConfidence,
     TaxCompanyPilotDocument,
@@ -39,10 +40,12 @@ async def build_evidence_dossiers(
 
     CRM admins (``is_crm_admin``) and active tax-department members
     (``is_active_tax_department_member``) read every dossier. Any other team
-    member reads only dossiers of companies with at least one non-deleted linked
-    client whose ``assigned_to`` matches the caller's CRM peer set
-    (``caller_pool_peers``). A visible dossier is kept whole: its other linked
-    persons are never trimmed to the caller's own clients. ``limit`` applies
+    member reads only dossiers of companies with at least one non-deleted,
+    ACTIVE-linked client whose ``assigned_to`` matches the caller's CRM peer
+    set (``caller_pool_peers``); an ended link (a status other than 'active'
+    or an end date) counts on no surface. A visible dossier is kept whole:
+    its other ACTIVE-linked persons are never trimmed to the caller's own
+    clients. ``limit`` applies
     after the scope filter. Returns an empty list when no company row matches.
     """
     requested = _normalize_terms(companies)
@@ -559,7 +562,7 @@ def _row_dict(row: Any) -> dict[str, Any]:
     return dict(row)
 
 
-_COMPANY_SQL = """
+_COMPANY_SQL = f"""
 SELECT
     cl.id AS client_id,
     cl.full_name AS client_name,
@@ -573,12 +576,13 @@ SELECT
     co.npwp_company,
     co.kbli_code,
     co.status AS company_status,
-    ccl.role AS link_role,
-    ccl.is_primary
-FROM client_company_links ccl
-JOIN clients cl ON cl.id = ccl.client_id
-JOIN companies co ON co.id = ccl.company_id
+    l.role AS link_role,
+    l.is_primary
+FROM client_company_links l
+JOIN clients cl ON cl.id = l.client_id
+JOIN companies co ON co.id = l.company_id
 WHERE cl.deleted_at IS NULL
+  AND {ACTIVE_LINK_SQL}
   AND (
     cardinality($1::text[]) = 0
     OR EXISTS (
@@ -592,14 +596,15 @@ WHERE cl.deleted_at IS NULL
     $3::boolean
     OR EXISTS (
         SELECT 1
-        FROM client_company_links scoped_ccl
-        JOIN clients scoped_cl ON scoped_cl.id = scoped_ccl.client_id
-        WHERE scoped_ccl.company_id = co.id
+        FROM client_company_links l
+        JOIN clients scoped_cl ON scoped_cl.id = l.client_id
+        WHERE l.company_id = co.id
+          AND {ACTIVE_LINK_SQL}
           AND scoped_cl.deleted_at IS NULL
           AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY($4::text[])
     )
   )
-ORDER BY ccl.is_primary DESC, co.company_name, cl.full_name
+ORDER BY l.is_primary DESC, co.company_name, cl.full_name
 LIMIT $2
 """
 

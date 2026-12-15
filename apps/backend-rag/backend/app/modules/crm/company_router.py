@@ -34,6 +34,7 @@ from backend.services.crm.entity_search import (
     smart_search_available,
 )
 from backend.services.crm.practice_company_withdrawal import withdraw_for_deleted_company
+from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.invoicing.invoice_company import link_lock_key
 
@@ -44,6 +45,16 @@ router.include_router(drive_sources_router)
 
 
 # ========== HELPER FUNCTIONS ==========
+
+
+# The owners that admit an editor, counted the one way an ACTIVE link is defined
+# (``ACTIVE_LINK_SQL``): a link that ended (status other than 'active', or any
+# end date) no longer admits anyone. The link table is aliased ``l``.
+_COMPANY_OWNERS_SQL = (
+    "SELECT c.assigned_to, c.created_by, c.tax_consultant "
+    "FROM client_company_links l JOIN clients c ON c.id = l.client_id "
+    f"WHERE l.company_id = $1 AND c.deleted_at IS NULL AND {ACTIVE_LINK_SQL}"
+)
 
 
 def _require_crm_admin(current_user: dict) -> None:
@@ -114,12 +125,7 @@ async def _require_company_editor(conn, company_id: int, current_user: dict, act
     company = await conn.fetchrow("SELECT created_by FROM companies WHERE id = $1", company_id)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
-    owners = await conn.fetch(
-        "SELECT c.assigned_to, c.created_by, c.tax_consultant "
-        "FROM client_company_links l JOIN clients c ON c.id = l.client_id "
-        "WHERE l.company_id = $1 AND c.deleted_at IS NULL",
-        company_id,
-    )
+    owners = await conn.fetch(_COMPANY_OWNERS_SQL, company_id)
     if not can_edit_company(current_user, company["created_by"], owners):
         raise HTTPException(status_code=403, detail=f"Not allowed to {action} this company")
 

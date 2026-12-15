@@ -262,6 +262,15 @@ async def test_build_evidence_dossiers_flags_operational_next_actions() -> None:
     )
 
 
+def test_company_sql_counts_only_active_links() -> None:
+    from backend.services.crm.evidence_dossier import _COMPANY_SQL
+    from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+
+    # The outer people list and the scope EXISTS both carry the one predicate,
+    # imported from practice_subject_company — never a second copy.
+    assert _COMPANY_SQL.count(ACTIVE_LINK_SQL) == 2
+
+
 def _pool(conn: AsyncMock) -> MagicMock:
     pool = MagicMock()
 
