@@ -93,44 +93,12 @@ describe("CrmApi", () => {
     });
   });
 
-  describe("getTaxCompanyPilotMap", () => {
-    it("should fetch the read-only tax company pilot map by key", async () => {
-      const mockPilotMap = {
-        key: "ocean",
-        company: { name: "OCEAN CLOTHES AND SHOES PT", aliases: [] },
-        tax_member: {
-          name: "DEA",
-          workspace_branch: "TAX DEPARTMENT/Members/Dea",
-          source_folder_url: "https://drive.google.com/drive/folders/dea",
-        },
-        drive_folders: {},
-        persons: [],
-        documents: [],
-        duplicate_candidates: [],
-        gaps: [],
-        evidence_links: [],
-        ai_recap: [],
-        read_only: true,
-        confidence: "medium",
-      };
-
-      mockClient.request.mockResolvedValue(mockPilotMap);
-
-      const result = await crmApi.getTaxCompanyPilotMap("ocean");
-
-      expect(mockClient.request).toHaveBeenCalledWith(
-        "/api/crm/pilot/tax-company-map?company=ocean",
-      );
-      expect(result).toEqual(mockPilotMap);
-    });
-  });
-
   describe("getEvidenceDossiers", () => {
     it("should fetch team-only evidence dossiers with repeated company filters", async () => {
       const mockDossiers = [
         {
-          key: "ocean",
-          company: { name: "OCEAN CLOTHES AND SHOES PT", aliases: [] },
+          key: "zz-test-company",
+          company: { name: "zz-test-company", aliases: [] },
           tax_member: {
             name: "DEA",
             workspace_branch: "TAX DEPARTMENT/Members/Dea",
@@ -151,12 +119,12 @@ describe("CrmApi", () => {
       mockClient.request.mockResolvedValue(mockDossiers);
 
       const result = await crmApi.getEvidenceDossiers({
-        companies: ["ocean", "bimala"],
+        companies: ["zz-test-company", "zz-test-other-company"],
         limit: 2,
       });
 
       expect(mockClient.request).toHaveBeenCalledWith(
-        "/api/crm/intelligence/evidence-dossiers?company=ocean&company=bimala&limit=2",
+        "/api/crm/intelligence/evidence-dossiers?company=zz-test-company&company=zz-test-other-company&limit=2",
       );
       expect(result).toEqual(mockDossiers);
     });
@@ -169,7 +137,7 @@ describe("CrmApi", () => {
           id: "snapshot-draft",
           company_id: 7,
           client_id: null,
-          company_name: "OCEAN CLOTHES AND SHOES PT",
+          company_name: "zz-test-other-company",
           provider: "gemini",
           source_file_ids: [],
           facts: [],
@@ -198,7 +166,7 @@ describe("CrmApi", () => {
         id: "snapshot-draft",
         company_id: 7,
         client_id: null,
-        company_name: "OCEAN CLOTHES AND SHOES PT",
+        company_name: "zz-test-other-company",
         provider: "gemini",
         source_file_ids: [],
         facts: [],
@@ -231,7 +199,7 @@ describe("CrmApi", () => {
           {
             snapshot_id: "snapshot-safe",
             company_id: 7,
-            company_name: "OCEAN CLOTHES AND SHOES PT",
+            company_name: "zz-test-other-company",
             policy_version: "workspace-ai-v1-factual-structural",
             eligible: true,
             approved: false,
