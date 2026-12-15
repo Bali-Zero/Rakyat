@@ -433,6 +433,12 @@ def test_a_character_misread_in_one_reading_leaves_the_field_empty(printed, misr
         assert doc_fields.agree_visa(a, b) == {**right, field: None}
 
 
+def test_two_titles_on_one_reading_are_told_from_none():
+    assert parse_visa(ITAS + "PERMANENT STAY PERMIT\n")["visa_type"] == ""
+    untitled = ITAS.replace("LIMITED STAY PERMIT\n", "").replace("STAY PERMIT INDEX D12ZZ5", "")
+    assert parse_visa(untitled)["visa_type"] is None
+
+
 def test_two_readings_must_agree_on_the_minimum():
     right = parse_visa(ITAS)
     assert doc_fields.agree_visa(right, dict(right)) == right

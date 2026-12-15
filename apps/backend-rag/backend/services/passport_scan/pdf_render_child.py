@@ -47,15 +47,16 @@ def _coarse_scan(page, pymupdf, floor: int) -> bool:
     """The largest scan on the page has fewer pixels than this floor on its long side.
 
     Pictures that touch are one scan. Where some cover half of it or more (layers, or a logo laid
-    on a scan) the sharpest of those counts, else (strips) the median over the area. On less than
+    on a scan) the pixels of the largest of those count, else (strips) the median over the area. On less than
     half a page a picture beside printed text is a logo."""
     gap = max(page.rect.width, page.rect.height) / 50
-    scans: list = []  # (box, [(pixels per square point, area) of each picture])
+    scans: list = []  # (box, [(pixels per square point, area, long side in pixels)])
     for info in page.get_image_info():
         box = pymupdf.Rect(info["bbox"])
         if box.is_empty:
             continue
-        parts = [(info["width"] * info["height"] / abs(box), abs(box))]
+        wide, high = info["width"], info["height"]
+        parts = [(wide * high / abs(box), abs(box), max(wide, high))]
         near = box + (-gap, -gap, gap, gap)
         for scan in [s for s in scans if near.intersects(s[0])]:
             scans.remove(scan)
@@ -65,12 +66,13 @@ def _coarse_scan(page, pymupdf, floor: int) -> bool:
     share = abs(box) / abs(page.rect)
     if share < 1 / 20 or (share < 1 / 2 and _lines(page, pymupdf)):
         return False
-    density = max((d for d, area in parts if area >= abs(box) / 2), default=None)
-    if density is None:
-        parts.sort()
-        half = sum(area for _, area in parts) / 2
-        reached = accumulate(area for _, area in parts)
-        density = next(d for (d, _), area in zip(parts, reached, strict=True) if area >= half)
+    covering = [pixels for _, area, pixels in parts if area >= abs(box) / 2]
+    if covering:
+        return max(covering) < floor
+    parts.sort()
+    half = sum(area for _, area, _ in parts) / 2
+    reached = accumulate(area for _, area, _ in parts)
+    density = next(d for (d, _, _), area in zip(parts, reached, strict=True) if area >= half)
     return round(max(box.width, box.height) * density**0.5) < floor
 
 
