@@ -1554,6 +1554,15 @@ class TestAutoOCRProRead:
         client = {"passport_number": "", "full_name": None}
         assert _holder_is_client({"passport_number": "", "full_name": None}, client) is False
 
+    def test_a_different_passport_number_is_never_this_client_even_with_the_same_name(self) -> None:
+        from backend.app.routers.crm_enhanced import _holder_is_client
+
+        client = {"full_name": "Jane Tester", "passport_number": "Z9999999"}
+        read = {"full_name": "JANE TESTER", "passport_number": "P7654321"}
+        assert _holder_is_client(read, client) is False
+        assert _holder_is_client({**read, "passport_number": None}, client) is True
+        assert _holder_is_client({**read, "passport_number": "z 9999999"}, client) is True
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("name", ["visa", "nib", "npwp"])
     @pytest.mark.parametrize(

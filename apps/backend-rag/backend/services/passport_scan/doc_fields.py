@@ -41,22 +41,26 @@ _MONTHS = {
 }
 # Vision sometimes answers a Latin capital with its Cyrillic twin (seen on "PRATAMA"); these pages
 # are printed in Latin script. Letters only: a digit is never produced or changed here.
-_LATIN = str.maketrans(
-    "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0406\u0408\u0405"
-    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455",
-    "ABEKMHOPCTYXIJSaeopcyxijs",
-)
+_LATIN = {
+    ord(twin): latin
+    for latin, twin in zip(
+        "A B E K M H O P C T Y X I J S a e o p c y x i j s".split(),
+        "\u0410 \u0412 \u0415 \u041a \u041c \u041d \u041e \u0420 \u0421 \u0422 \u0423 \u0425 \u0406 \u0408 \u0405 "
+        "\u0430 \u0435 \u043e \u0440 \u0441 \u0443 \u0445 \u0456 \u0458 \u0455".split(),
+        strict=True,
+    )
+}
 
 
 def _iso(raw: str) -> str | None:
     """An ISO date when the WHOLE value is a date, else None."""
     raw = raw.strip()
     try:
-        if m := re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", raw):
+        if m := re.fullmatch(r"([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})", raw):
             return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
-        if m := re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw):
+        if m := re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", raw):
             return date(int(m[1]), int(m[2]), int(m[3])).isoformat()
-        m = re.fullmatch(r"(\d{1,2}) ([A-Za-z]{3,9})\.? (\d{4})", raw)
+        m = re.fullmatch(r"([0-9]{1,2}) ([A-Za-z]{3,9})\.? ([0-9]{4})", raw)
         if m and m[2].lower() in _MONTHS:
             return date(int(m[3]), _MONTHS[m[2].lower()], int(m[1])).isoformat()
     except ValueError:
@@ -117,16 +121,18 @@ Group = tuple[frozenset[str], str]
 def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
     """(fields, value) per caption group of the row; touching captions of different fields
     are one ambiguous group (several fields)."""
-    hits = [(m.start(), m.end(), f) for f, rx in table for m in rx.finditer(row)]
+    hits = [(m.start(), m.end(), f, m[0]) for f, rx in table for m in rx.finditer(row)]
     hits.sort(key=lambda h: (h[0], h[0] - h[1]))
     kept: list[tuple[int, int, str]] = []
-    for s, e, f in hits:
+    for s, e, f, m in hits:
         if kept and s < kept[-1][1]:
             continue  # inside the caption before it
-        # A caption is a caption at the start of the row, touching the caption before it, or
-        # followed by its colon; the same word inside a value ("PT NAME", "SYNTHETIC SPONSOR") is not.
+        # A caption of two words or more is one wherever it is printed. A single word is one only
+        # at the start of the row, touching the caption before it, or followed by its colon: inside
+        # a value ("PT NAME", "SYNTHETIC SPONSOR") or a sentence ("Guarantor, or ...") it is not.
         touching = bool(kept) and not row[kept[-1][1] : s].strip(" /:")
-        if s == 0 or touching or re.match(r" ?:", row[e:]):
+        opens = (s == 0 or touching) and re.match(r"[ :/]|$", row[e:])
+        if " " in m or opens or re.match(r" ?:", row[e:]):
             kept.append((s, e, f))
     merged: list[list[Any]] = []  # [fields, first_start, last_end]
     for s, e, f in kept:
@@ -149,15 +155,17 @@ def _scan(rows: list[str], table: list[tuple[str, re.Pattern[str]]]) -> list[lis
 
 
 def _values(scans: list[list[Group]], field: str) -> list[str]:
-    """Values of clean (single-field) groups. A name under a bare guarantor header row is the
-    guarantor's, never the holder's."""
-    out = []
-    for i, groups in enumerate(scans):
-        above = scans[i - 1] if i else []
-        if field == "name" and above == [(frozenset({"guarantor"}), "")]:
-            continue
-        out += [v for fields, v in groups if fields == {field} and v]
-    return out
+    """Values of clean (single-field) groups."""
+    return [v for groups in scans for fields, v in groups if fields == {field} and v]
+
+
+def _continues(scans: list[list[Group]], i: int) -> bool:
+    """True when row i can be the value of a caption printed alone on the row above it. A caption
+    row that only translates the field read just before it is not waiting for a value."""
+    if not i or not scans[i - 1] or scans[i - 1][-1][1]:
+        return False
+    waiting = scans[i - 1][-1][0]
+    return i < 2 or not any(fields & waiting and v for fields, v in scans[i - 2])
 
 
 # ---- visa -------------------------------------------------------------------------------
@@ -253,7 +261,7 @@ _NOT_A_NAME = re.compile(
     r"|KEMENTERIAN|MINISTRY|ITAS|VISA|ELECTRONIC|ELEKTRONIK|LIMITED|VISIT|NAME|NAMA",
     re.I,
 )
-_PLACE_DATE = re.compile(r"[^:,\d]{2,40}, ?(\d{1,2} [A-Za-z]{3,9} \d{4})")
+_PLACE_DATE = re.compile(r"[^:,0-9]{2,40}, ?([0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})")
 
 
 def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str | None]:
@@ -268,12 +276,26 @@ def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str |
 
 
 def _holder(rows: list[str], scans: list[list[Group]]) -> str | None:
-    if labelled := _values(scans, "name"):
-        return _one([_person(v) for v in labelled])
-    first = next((i for i, g in enumerate(scans) if any("permit_number" in f for f, _ in g)), 0)
-    above = rows[first - 1] if first else ""
-    if first and scans[first - 1] == [(frozenset({"guarantor"}), "")]:
+    """The holder's name: under a name caption, else alone on the row above the permit number.
+    Only what is printed before the first guarantor caption counts: any later name may be theirs."""
+    names: list[str] = []
+    number_row = None
+    for i, groups in enumerate(scans):
+        for fields, v in groups:
+            if "guarantor" in fields:
+                break
+            if fields == {"name"} and v:
+                names.append(v)
+            if number_row is None and "permit_number" in fields:
+                number_row = i
+        else:
+            continue
+        break
+    if names:
+        return _one([_person(v) for v in names])
+    if not number_row or scans[number_row - 1] or _continues(scans, number_row - 1):
         return None
+    above = rows[number_row - 1]
     ok = re.fullmatch(r"[A-Z][A-Z '.,-]{2,80}", above) and not _NOT_A_NAME.search(above)
     return above if ok else None
 
@@ -286,17 +308,21 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         r"RPTKA|RENCANA PENGGUNAAN TENAGA KERJA|TAHUN PAJAK|\bSPT\b", " ".join(rows), re.I
     ):
         return None
-    scans = _scan(rows, _VISA)
+    # The legal notes at the foot of a permit repeat the captions inside sentences.
+    notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
+    scans = [_groups(r, _VISA) if i < notes else [] for i, r in enumerate(rows)]
     number = _one([_ident(v) for v in _values(scans, "permit_number")])
     expiry = _one([_iso(v) for v in _values(scans, "stay_expiry")])
-    issue = _one(
-        [_iso(v) for v in _values(scans, "issue_date")]
-        + [
+    issued = [_iso(v) for v in _values(scans, "issue_date")]
+    if expiry:
+        # "City, 11 December 2026" carries no caption: it only completes a permit whose expiry was
+        # read, and never when it can be the value of the caption above it (a birth place and date).
+        issued += [
             _iso(m[1])
-            for row, groups in zip(rows, scans, strict=True)
-            if not groups and (m := _PLACE_DATE.fullmatch(row))
+            for i, row in enumerate(rows)
+            if not scans[i] and not _continues(scans, i) and (m := _PLACE_DATE.fullmatch(row))
         ]
-    )
+    issue = _one(issued)
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
         return None
@@ -346,15 +372,21 @@ _NPWP = _compile(
         ],
     }
 )
-_DIGIT_ROW = re.compile(r"[\d .\-]{15,40}")
+_DIGIT_ROW = re.compile(r"[0-9 .\-]{15,40}")
+
+
+_TAX_OFFICE = re.compile(r"\b(?:PAJAK|NPWP|KPP)\b", re.I)
+_OFFICE_WORDS = re.compile(
+    r"\b(?:KPP|NPWP|NIK|PAJAK|KANTOR|WILAYAH|KEMENTERIAN|DIREKTORAT|REPUBLIK|TANGGAL)\b", re.I
+)
 
 
 def _npwp_digits(value: str) -> str | None:
     """15 or 16 digits when the WHOLE value is a digit block, else None (a letter in it, or a
     stray character, means it is not read and never repaired)."""
-    if not re.fullmatch(r"\d(?:[ .\-]?\d){14,15}", value):
+    if not re.fullmatch(r"[0-9](?:[ .\-]?[0-9]){14,15}", value):
         return None
-    return re.sub(r"\D", "", value)
+    return re.sub(r"[^0-9]", "", value)
 
 
 def parse_npwp(text: str) -> dict[str, Any] | None:
@@ -369,7 +401,9 @@ def parse_npwp(text: str) -> dict[str, Any] | None:
     scans = _scan(rows, _NPWP)
     found: list[tuple[int, str]] = []
     for i, groups in enumerate(scans):
-        if not groups and _DIGIT_ROW.fullmatch(rows[i]):
+        # The card prints its number with no caption, right under the tax office: a digit row
+        # under anything else (an identity card or an account number) is not an NPWP.
+        if not groups and i and _TAX_OFFICE.search(rows[i - 1]) and _DIGIT_ROW.fullmatch(rows[i]):
             digits = _npwp_digits(rows[i])
             if digits:
                 found.append((i, digits))
@@ -389,7 +423,9 @@ def parse_npwp(text: str) -> dict[str, Any] | None:
     card_name = False
     if not named and start + 1 < len(rows) and not scans[start + 1]:
         nxt = rows[start + 1]
-        card_name = bool(re.fullmatch(r"[A-Za-z][A-Za-z .'-]{2,80}", nxt))
+        card_name = bool(
+            re.fullmatch(r"[A-Za-z][A-Za-z .'-]{2,80}", nxt) and not _OFFICE_WORDS.search(nxt)
+        )
         name = nxt if card_name else None
 
     def _continued(i: int, first: str) -> str | None:
@@ -459,16 +495,16 @@ _NIB = _compile(
     }
 )
 _NIB_ISSUE = re.compile(
-    r"diterbitkan di [A-Za-z .]{1,40},? ?tanggal ?:? ?(\d{1,2} [A-Za-z]{3,9} \d{4})", re.I
+    r"diterbitkan di [A-Za-z .]{1,40},? ?tanggal ?:? ?([0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})", re.I
 )
 
 
 def parse_nib(text: str) -> dict[str, Any] | None:
     if len(text) > _MAX_TEXT:
         return None
-    rows = [re.sub(r"^\d{1,2}[.)] ?", "", r) for r in _rows(text)]
+    rows = [re.sub(r"^[0-9]{1,2}[.)] ?", "", r) for r in _rows(text)]
     scans = _scan(rows, _NIB)
-    number = _one([v if re.fullmatch(r"\d{13}", v) else None for v in _values(scans, "number")])
+    number = _one([v if re.fullmatch(r"[0-9]{13}", v) else None for v in _values(scans, "number")])
     if number is None:
         return None
     codes = list(
@@ -476,7 +512,7 @@ def parse_nib(text: str) -> dict[str, Any] | None:
             c
             for row, groups in zip(rows, scans, strict=True)
             if any("kbli" in f for f, _ in groups)
-            for c in re.findall(r"(?<!\d)\d{5}(?!\d)", row)
+            for c in re.findall(r"(?<!\w)[0-9]{5}(?!\w)", row)
         )
     )
     return {

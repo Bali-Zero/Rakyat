@@ -261,14 +261,15 @@ def _passport_key(value: Any) -> str:
 
 
 def _holder_is_client(extracted: dict, client: Any) -> bool:
-    """True when the permit's holder, as read, is this client: same passport number, or the
-    name tokens match (one set holds the other with two in common; equal for a one-word name).
-    No holder read means no."""
+    """True when the permit's holder, as read, is this client: same passport number, or, when one
+    of the two passport numbers is missing, the name tokens match (one set holds the other with two
+    in common; equal for a one-word name). A different passport number or no holder read means no."""
     if not client:
         return False
     read_passport = _passport_key(extracted.get("passport_number"))
-    if read_passport and read_passport == _passport_key(client.get("passport_number")):
-        return True
+    known_passport = _passport_key(client.get("passport_number"))
+    if read_passport and known_passport:
+        return read_passport == known_passport
     read, known = _name_tokens(extracted.get("full_name")), _name_tokens(client.get("full_name"))
     if not read or not known:
         return False

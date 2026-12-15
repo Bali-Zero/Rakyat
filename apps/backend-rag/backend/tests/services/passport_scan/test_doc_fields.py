@@ -79,7 +79,8 @@ def test_passport_expiry_is_never_the_stay_expiry_even_when_the_stay_expiry_is_u
         "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027",
         "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : ??/??/????",
     )
-    out = parse_visa(text)
+    assert parse_visa(text) is None
+    out = parse_visa(text.replace(CITY_DATE, CAPTIONED))
     assert out["expiry_date"] is None
     assert out["issue_date"] == "2026-12-11"
 
@@ -99,7 +100,8 @@ def test_birth_date_is_never_the_issue_date():
 
 def test_reentry_expiry_is_not_the_stay_expiry():
     text = ITAS.replace("STAY PERMIT EXPIRY : 08/06/2027", "RE-ENTRY PERMIT EXPIRY : 08/06/2027")
-    assert parse_visa(text)["expiry_date"] is None
+    assert parse_visa(text) is None
+    assert parse_visa(text.replace(CITY_DATE, CAPTIONED))["expiry_date"] is None
 
 
 def test_combined_stay_and_multiple_reentry_expiry_is_the_stay_expiry():
@@ -279,6 +281,7 @@ import time  # noqa: E402
 
 from backend.services.passport_scan import doc_fields  # noqa: E402
 
+CITY_DATE, CAPTIONED = "Kab. Badung, 11 December 2026", "Date of issue : 11/12/2026"
 BASE = "PERMIT NUMBER : D12ZZ500ZZ260500001\nKab. Badung, 11 December 2026\n"
 
 
@@ -328,7 +331,8 @@ def test_guarantor_header_row_then_name_row_is_not_the_holder():
     ],
 )
 def test_a_missing_expiry_value_never_takes_another_fields_date(row):
-    out = parse_visa(BASE + row + "\n")
+    assert parse_visa(BASE + row + "\n") is None
+    out = parse_visa(BASE.replace(CITY_DATE, CAPTIONED) + row + "\n")
     assert out["expiry_date"] is None
     assert out["issue_date"] == "2026-12-11"
 
@@ -340,7 +344,9 @@ def test_a_missing_issue_value_never_takes_the_birth_date():
 
 def test_prefix_of_a_longer_value_is_not_salvaged():
     assert parse_visa(BASE.replace("11 December 2026", "11 December 2026 extra") + "x") is None
-    out = parse_visa(ITAS.replace("08/06/2027", "08/06/2027 PASSPORT"))
+    damaged = ITAS.replace("08/06/2027", "08/06/2027 PASSPORT")
+    assert parse_visa(damaged) is None
+    out = parse_visa(damaged.replace(CITY_DATE, CAPTIONED))
     assert out["expiry_date"] is None
 
 
@@ -464,3 +470,98 @@ def test_a_cyrillic_twin_letter_reads_as_latin_and_never_as_a_digit():
     assert fields is not None
     assert fields["company_name"] == "PT CONTOH PRATAMA"
     assert parse_npwp("NPWP : 100000000000000\u041e\nCONTOH") is None
+
+
+_PERMIT_ROW = "PERMIT NUMBER : D12ZZ500ZZ260500001 STAY PERMIT EXPIRY : 08/06/2027"
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "Guarantor : PT SAMPLE Name : JANE TESTER",
+        "Guarantor\nPT SAMPLE\nName : JANE TESTER",
+        "Guarantor / Name : JANE TESTER",
+        "Penjamin : PT SAMPLE\nNama : JANE TESTER",
+    ],
+)
+def test_a_name_after_the_guarantor_caption_is_never_the_holder(tail):
+    fields = parse_visa(f"LIMITED STAY PERMIT\nJOHN SAMPLE\n{_PERMIT_ROW}\n{tail}")
+    assert fields is not None
+    assert fields["full_name"] == "JOHN SAMPLE"
+
+
+def test_a_guarantor_block_above_the_permit_number_gives_no_holder():
+    fields = parse_visa(f"LIMITED STAY PERMIT\nGuarantor : PT SAMPLE\nJANE TESTER\n{_PERMIT_ROW}")
+    assert fields is not None
+    assert fields["full_name"] is None
+
+
+def test_the_legal_notes_never_become_a_field():
+    fields = parse_visa(
+        f"LIMITED STAY PERMIT\nJOHN SAMPLE\n{_PERMIT_ROW}\nSTAY PERMIT INDEX D12ZZ5\n"
+        "Guarantor Penjamin : -\nDISCLAIMER:\n1. Every changes of civil status, occupation,\n"
+        "Guarantor, or change of address must be reported\nSponsor must report : within 90 days\n"
+        "Jakarta, 12 December 2026"
+    )
+    assert fields is not None
+    assert fields["sponsor"] is None
+    assert fields["issue_date"] == "2026-12-12"
+    no_header = parse_visa(
+        f"JOHN SAMPLE\n{_PERMIT_ROW}\nGuarantor, or change of address must be reported"
+    )
+    assert no_header is not None
+    assert no_header["sponsor"] is None
+
+
+def test_an_uncaptioned_place_and_date_is_not_an_issue_date_on_its_own():
+    assert (
+        parse_visa("Visa No. : EV2026120100001\nPlace / Date of Birth\nCITY, 12 November 1998")
+        is None
+    )
+    fields = parse_visa(
+        f"JOHN SAMPLE\n{_PERMIT_ROW}\nPlace / Date of Birth\nCITY, 12 November 2018"
+    )
+    assert fields is not None
+    assert fields["issue_date"] is None
+
+
+@pytest.mark.parametrize("digit", ["\uff11", "\u0661", "\u0967"])
+def test_only_ascii_digits_are_digits(digit):
+    assert parse_npwp(f"NPWP : 100000000000000{digit}\nJANE TESTER") is None
+    assert parse_npwp(f"NPWP : 10000000000000{digit}\nJANE TESTER") is None
+    assert parse_nib(f"NOMOR INDUK BERUSAHA: 123456789012{digit}") is None
+    late = f"PERMIT NUMBER : D12ZZ500ZZ260500001\nSTAY PERMIT EXPIRY : 08/06/202{digit}"
+    assert parse_visa(late) is None
+
+
+def test_a_caption_without_its_colon_still_ends_the_value_before_it():
+    fields = parse_nib(
+        "NIB: 1234567890123\nNama Pelaku Usaha : PT SAMPLE Alamat Kantor JL TEST NO 1"
+    )
+    assert fields is not None
+    assert fields["company_name"] == "PT SAMPLE"
+    assert fields["address"] == "JL TEST NO 1"
+
+
+@pytest.mark.parametrize("above", ["NIK", "No. Rekening", "JANE TESTER"])
+def test_a_digit_row_that_is_not_under_the_tax_office_is_not_an_npwp(above):
+    assert parse_npwp(f"KPP PRATAMA CONTOH\n{above}\n3171000000000001\nJANE TESTER") is None
+
+
+@pytest.mark.parametrize("above", ["KANTOR PELAYANAN PAJAK PRATAMA CONTOH", "NPWP"])
+def test_a_digit_row_under_the_tax_office_is_the_npwp(above):
+    fields = parse_npwp(f"{above}\n1000 0000 0000 0001\nPT CONTOH")
+    assert fields is not None
+    assert fields["npwp_number"] == "1000000000000001"
+    assert fields["full_name"] == "PT CONTOH"
+
+
+@pytest.mark.parametrize(
+    "below",
+    ["KPP PRATAMA CONTOH", "KANTOR WILAYAH CONTOH", "KEMENTERIAN KEUANGAN REPUBLIK INDONESIA"],
+)
+def test_an_office_under_the_npwp_is_not_the_taxpayer(below):
+    fields = parse_npwp(f"NPWP : 1000000000000001\n{below}\nJALAN CONTOH 1")
+    assert fields is not None
+    assert fields["full_name"] is None
+    assert fields["address"] is None
