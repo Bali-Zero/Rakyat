@@ -1959,4 +1959,121 @@ describe("a write that is accepted and whose body cannot be read", () => {
     expect(text()).toContain("About company: Example Two Ltd");
     expect(text()).not.toContain("Example One Ltd");
   });
+
+  it("holds no target at the unreadable site: the editor stays, so a later render does not move the focus", async () => {
+    const { user, view } = await save((write) =>
+      write.mockResolvedValue({ x: 1 }),
+    );
+    apiMock.get.mockRejectedValueOnce(new Error("offline"));
+    await user.click(button("Save"));
+    await waitFor(() =>
+      expect(toastMock.base).toHaveBeenCalledWith(UNREADABLE),
+    );
+    await settled();
+    expect(document.activeElement).toBe(button("Save"));
+    act(() => button("Save").blur());
+    view.rerender(
+      <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />,
+    );
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("holds no target when the re-read shows no subject and no proposal: the editor stays", async () => {
+    const user = userEvent.setup();
+    apiMock.get.mockResolvedValueOnce(NOT_SET);
+    const view = render(
+      <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />,
+    );
+    await screen.findByTestId("practice-subject-line");
+    await user.selectOptions(select(), "2");
+    apiMock.put.mockResolvedValue({ x: 1 });
+    apiMock.get.mockResolvedValueOnce(NOT_SET);
+    await user.click(button("Save"));
+    await waitFor(() => expect(getsOf()).toBe(2));
+    await settled();
+    expect(select()).toBeTruthy();
+    expect(document.activeElement).toBe(button("Save"));
+    // Save is disabled again (the choice was cleared): the focus is dropped by way of a scratch input.
+    act(() => {
+      const scratch = document.createElement("input");
+      document.body.appendChild(scratch);
+      scratch.focus();
+      scratch.blur();
+      scratch.remove();
+    });
+    view.rerender(
+      <PracticeSubjectLine practiceId={10} canEdit cockpit={false} />,
+    );
+    await settled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  describe("when the practice changes during the write", () => {
+    const FIVE = readOf(subjectOf(5, "Example Five Ltd"), [
+      candidate(5, "Example Five Ltd", true),
+    ]);
+    const urlOf = (id: number) => `/api/crm/practices/${id}/subject-company`;
+    const view = (id: number, changed: () => void) => (
+      <PracticeSubjectLine
+        practiceId={id}
+        canEdit
+        cockpit={false}
+        onSubjectChange={changed}
+      />
+    );
+
+    async function startSave(changed: () => void) {
+      const user = userEvent.setup();
+      apiMock.get.mockImplementation((url: string) =>
+        Promise.resolve(url === urlOf(10) ? SET_ONE : FIVE),
+      );
+      const shown = render(view(10, changed));
+      await screen.findByTestId("practice-subject-line");
+      await user.click(button("Change"));
+      await user.selectOptions(select(), "2");
+      return { user, shown };
+    }
+
+    it("draws the readable answer of the old practice on no line of the new one", async () => {
+      const changed = vi.fn();
+      const { user, shown } = await startSave(changed);
+      const answer = deferred<unknown>();
+      apiMock.put.mockReturnValue(answer.promise);
+      await user.click(button("Save"));
+      shown.rerender(view(11, changed));
+      await waitFor(() => expect(text()).toContain("Example Five Ltd"));
+      await act(async () => {
+        answer.resolve(SET_TWO);
+      });
+      await settled();
+      expect(text()).toContain("About company: Example Five Ltd");
+      expect(text()).not.toContain("Example Two Ltd");
+      expect(changed).not.toHaveBeenCalled();
+      expect(toastMock.success).not.toHaveBeenCalled();
+    });
+
+    it("says nothing and tells nothing when the re-read of the old practice was replaced", async () => {
+      const changed = vi.fn();
+      const { user, shown } = await startSave(changed);
+      apiMock.put.mockResolvedValue({ x: 1 });
+      const older = deferred<unknown>();
+      apiMock.get.mockImplementation((url: string) =>
+        url === urlOf(10) ? older.promise : Promise.resolve(FIVE),
+      );
+      await user.click(button("Save"));
+      await waitFor(() => expect(getsOf()).toBe(2));
+      shown.rerender(view(11, changed));
+      await waitFor(() => expect(text()).toContain("Example Five Ltd"));
+      await act(async () => {
+        older.resolve(SET_TWO);
+      });
+      await settled();
+      expect(toastMock.base).not.toHaveBeenCalled();
+      expect(toastMock.success).not.toHaveBeenCalled();
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
+      expect(text()).toContain("About company: Example Five Ltd");
+    });
+  });
 });
