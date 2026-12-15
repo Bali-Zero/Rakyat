@@ -562,6 +562,7 @@ describe("scrubSentryUrls", () => {
       expect(found).toEqual(
         expect.arrayContaining([
           "/api/funnel_email/unsubscribe/",
+          "/api/funnel_email/confirm/",
           "/api/visa/clock/",
           "/api/visa/match/",
           "/api/portal/invite/validate/",
