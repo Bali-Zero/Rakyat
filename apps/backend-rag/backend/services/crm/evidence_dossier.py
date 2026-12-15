@@ -73,6 +73,39 @@ async def _resolve_dossier_scope(
 resolve_dossier_scope = _resolve_dossier_scope
 
 
+def _assignee_scope_exists_sql(company_id_expr: str, assignees_param: str) -> str:
+    return f"""EXISTS (
+        -- Inner l shadows the outer link alias on purpose (ACTIVE_LINK_SQL is written for l).
+        SELECT 1
+        FROM client_company_links l
+        JOIN clients scoped_cl ON scoped_cl.id = l.client_id
+        WHERE l.company_id = {company_id_expr}
+          AND {ACTIVE_LINK_SQL}
+          AND scoped_cl.deleted_at IS NULL
+          AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY({assignees_param}::text[])
+    )"""
+
+
+async def can_read_company_dossier(
+    current_user: dict[str, Any],
+    conn: asyncpg.Connection,
+    company_id: int,
+) -> bool:
+    """Q1 rule for one company: admin, active tax member, or peer of an ACTIVE-linked client."""
+    full_access, assignees = await _resolve_dossier_scope(current_user, conn)
+    if full_access:
+        return True
+    if not assignees:
+        return False
+    return bool(
+        await conn.fetchval(
+            f"SELECT {_assignee_scope_exists_sql('$1', '$2')}",
+            company_id,
+            assignees,
+        )
+    )
+
+
 async def _build_dynamic_maps(
     pool: asyncpg.Pool,
     requested: list[str],
@@ -601,16 +634,7 @@ WHERE cl.deleted_at IS NULL
   )
   AND (
     $3::boolean
-    OR EXISTS (
-        -- Inner l shadows the outer link alias on purpose (ACTIVE_LINK_SQL is written for l).
-        SELECT 1
-        FROM client_company_links l
-        JOIN clients scoped_cl ON scoped_cl.id = l.client_id
-        WHERE l.company_id = co.id
-          AND {ACTIVE_LINK_SQL}
-          AND scoped_cl.deleted_at IS NULL
-          AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY($4::text[])
-    )
+    OR {_assignee_scope_exists_sql("co.id", "$4")}
   )
 ORDER BY l.is_primary DESC, co.company_name, cl.full_name
 LIMIT $2

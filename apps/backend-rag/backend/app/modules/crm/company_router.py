@@ -16,6 +16,7 @@ from backend.app.modules.crm.company_drive_sources import router as drive_source
 from backend.app.modules.crm.company_schemas import (
     ClientCompanyLinkCreate,
     CompanyCreate,
+    CompanyDetailResponse,
     CompanyDocumentCreate,
     CompanyUpdate,
 )
@@ -33,6 +34,7 @@ from backend.services.crm.entity_search import (
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.evidence_dossier import can_read_company_dossier
 from backend.services.crm.practice_company_withdrawal import withdraw_for_deleted_company
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.documents.drive_address import address_drive_ids
@@ -404,19 +406,24 @@ async def get_client_companies_early(
         return results
 
 
-@router.get("/{company_id}", response_model=dict[str, Any])
+@router.get("/{company_id}", response_model=CompanyDetailResponse)
 async def get_company(
     request: Request,
     company_id: int,
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get company details with associates"""
+    """Get company details with associates and documents.
+
+    Only the tax record follows Q1; Drive file ids are visible to all staff
+    (owner question Q33 decides per-person file access).
+    """
     async with db.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM companies WHERE id = $1", company_id)
         if not row:
             raise HTTPException(status_code=404, detail="Company not found")
 
+        allowed_sensitive = await can_read_company_dossier(current_user, conn, company_id)
         company = company_record_to_dict(row)
 
         # Get associates
@@ -436,7 +443,7 @@ async def get_company(
             """
             SELECT id, uuid, document_type, document_subtype, document_number,
                    document_title, issue_date, expiry_date, status,
-                   google_drive_file_id, file_name, created_at
+                   google_drive_file_id, google_drive_file_url, file_name, created_at
             FROM company_documents
             WHERE company_id = $1
             ORDER BY created_at DESC
@@ -444,10 +451,14 @@ async def get_company(
             company_id,
         )
 
-        # Get tax record
-        tax_row = await conn.fetchrow(
-            "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
-            company_id,
+        # Get tax record (Q1 callers only)
+        tax_row = (
+            await conn.fetchrow(
+                "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
+                company_id,
+            )
+            if allowed_sensitive
+            else None
         )
 
         company["associates"] = [
@@ -477,13 +488,21 @@ async def get_company(
                 "expiry_date": d["expiry_date"].isoformat() if d["expiry_date"] else None,
                 "status": d["status"],
                 "google_drive_file_id": d["google_drive_file_id"],
+                # Only the tax record follows Q1: Drive file ids stay visible to
+                # all staff (owner question Q33 decides per-person file access).
+                # The Drive URL is only read to compute has_file and is not
+                # part of the detail response.
+                "has_file": bool(
+                    (d["google_drive_file_id"] or "").strip()
+                    or (d["google_drive_file_url"] or "").strip()
+                ),
                 "file_name": d["file_name"],
             }
             for d in documents
         ]
 
-        if tax_row:
-            company["tax_record"] = {
+        company["tax_record"] = (
+            {
                 "id": tax_row["id"],
                 "npwp": tax_row["npwp"],
                 "npwp_status": tax_row["npwp_status"],
@@ -493,6 +512,9 @@ async def get_company(
                 if tax_row["next_filing_date"]
                 else None,
             }
+            if tax_row
+            else None
+        )
 
         return company
 
@@ -870,8 +892,14 @@ async def get_company_tax_record(
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get tax record for a company"""
+    """Get tax record for a company (Q1 callers only)"""
     async with db.acquire() as conn:
+        if not await can_read_company_dossier(current_user, conn, company_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Not allowed to view this company's tax record",
+            )
+
         row = await conn.fetchrow(
             "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
             company_id,
