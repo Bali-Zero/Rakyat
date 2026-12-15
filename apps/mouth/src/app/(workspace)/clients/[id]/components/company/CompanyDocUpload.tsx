@@ -100,12 +100,7 @@ export function CompanyDocUpload({
     }
   };
 
-  const hasExistingFile =
-    existingDoc?.has_file ??
-    Boolean(
-      existingDoc?.google_drive_file_id || existingDoc?.google_drive_file_url,
-    );
-  const hasDoc = hasExistingFile || Boolean(uploadedFile);
+  const hasDoc = existingDoc?.google_drive_file_id || uploadedFile;
   const currentFileId = existingDoc?.google_drive_file_id ?? null;
   const showFileActions =
     !!currentFileId && (!uploadedFile || currentFileId !== replacedFileId);

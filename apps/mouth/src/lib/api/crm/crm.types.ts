@@ -1115,8 +1115,7 @@ export interface CompanyDocument {
   issue_date?: string;
   expiry_date?: string;
   status: "active" | "expired" | "archived" | "pending";
-  google_drive_file_id?: string | null;
-  has_file?: boolean;
+  google_drive_file_id?: string;
   google_drive_file_url?: string;
   file_name?: string;
   is_verified: boolean;

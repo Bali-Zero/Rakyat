@@ -29,21 +29,14 @@ vi.mock("@/hooks/useOcrPolling", () => ({
 
 import { CompanyDocUpload } from "./CompanyDocUpload";
 
-function doc(
-  fileId?: string | null,
-  hasFile?: boolean,
-  fileName: string | null = "old-nib.pdf",
-  fileUrl?: string,
-): CompanyDocument {
+function doc(fileId?: string): CompanyDocument {
   return {
     id: 900001,
     uuid: "u-900001",
     document_type: "nib",
     status: "active",
     google_drive_file_id: fileId,
-    has_file: hasFile,
-    google_drive_file_url: fileUrl,
-    file_name: fileName ?? undefined,
+    file_name: "old-nib.pdf",
     is_verified: false,
     created_at: "2026-01-01",
   };
@@ -160,51 +153,5 @@ describe("CompanyDocUpload", () => {
     expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
     rerenderWith(doc("drive-first"));
     expect(screen.getByRole("button", { name: /View/ })).toBeInTheDocument();
-  });
-
-  it("fills the slot from has_file alone when google_drive_file_id is null (outsider view), without opening actions", () => {
-    renderUpload(doc(null, true));
-    expect(screen.getByText("old-nib.pdf")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
-    expect(screen.queryByText("Business ID")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
-  });
-
-  it("leaves the slot empty when has_file is false and there is no Drive id", () => {
-    renderUpload(doc(null, false, null));
-    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument();
-    expect(screen.getByText("Business ID")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
-  });
-
-  it("falls back to google_drive_file_id when has_file is absent", () => {
-    const { rerenderWith } = renderUpload(doc("drive-legacy", undefined));
-    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
-    expect(screen.getByRole("button", { name: /View/ })).toBeInTheDocument();
-
-    rerenderWith(doc(null, undefined));
-    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
-  });
-
-  it("fills the slot from has_file when the file is known only by its Drive URL (id null or empty)", () => {
-    const { rerenderWith } = renderUpload(
-      doc(null, true, "old-nib.pdf", "https://drive.example.test/url-only"),
-    );
-    expect(screen.getByText("old-nib.pdf")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
-
-    rerenderWith(doc("", true, "old-nib.pdf", "https://drive.example.test/url-only"));
-    expect(screen.getByText("old-nib.pdf")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
-  });
-
-  it("falls back to the Drive URL when has_file is absent and the id is null", () => {
-    renderUpload(doc(null, undefined, "old-nib.pdf", "https://drive.example.test/url-only"));
-    expect(screen.getByText("old-nib.pdf")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
   });
 });
