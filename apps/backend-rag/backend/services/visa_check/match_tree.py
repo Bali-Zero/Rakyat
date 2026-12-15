@@ -585,9 +585,18 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
         "Bank statement for the last 3 months, in the name of the foreigner or of the sponsor",
         "Recent colour passport photo (taken within the last year)",
         "Internship agreement, or a statement from the government agency or private institution that runs the internship",
+        _TRAVEL_DOC_EXTRA,
     ],
     # The three event-performance visit visas share the organiser documents; C7A adds a guarantee letter.
-    VisaType.C7: [_ORGANISER_STATEMENT, _PASSPORT_12, _BANK_PLAIN, _PHOTO, _ORGANISER_INVITATION, _IMPRESARIAT_AND_CONTRACT],
+    VisaType.C7: [
+        _ORGANISER_STATEMENT,
+        _PASSPORT_12,
+        _BANK_PLAIN,
+        _PHOTO,
+        _ORGANISER_INVITATION,
+        _IMPRESARIAT_AND_CONTRACT,
+        _TRAVEL_DOC_EXTRA,
+    ],
     VisaType.C7A: [
         _ORGANISER_STATEMENT,
         _PASSPORT_12,
@@ -596,8 +605,17 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
         _ORGANISER_INVITATION,
         "Guarantee letter and visa application letter from the impresariat, and the performer's cooperation "
         "contract with the event organiser, for music performers and crew",
+        _TRAVEL_DOC_EXTRA,
     ],
-    VisaType.C7B: [_ORGANISER_STATEMENT, _PASSPORT_12, _BANK_PLAIN, _PHOTO, _ORGANISER_INVITATION, _IMPRESARIAT_AND_CONTRACT],
+    VisaType.C7B: [
+        _ORGANISER_STATEMENT,
+        _PASSPORT_12,
+        _BANK_PLAIN,
+        _PHOTO,
+        _ORGANISER_INVITATION,
+        _IMPRESARIAT_AND_CONTRACT,
+        _TRAVEL_DOC_EXTRA,
+    ],
     VisaType.D2: [
         _PASSPORT_6_MONTHS,
         _BANK_2000,
@@ -606,7 +624,7 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
         _ITINERARY,
         "Letter, invitation or correspondence from a government body or private institution that explains its link "
         "with you, or a statement from your Indonesian spouse or parent about your family tie and your activities "
-        "in Indonesia, with the family card",
+        "in Indonesia, with the family card or a similar document",
         _TRAVEL_DOC_EXTRA,
     ],
     VisaType.D12: [_PASSPORT_12, _BANK_5000, _PHOTO, _CV, _ITINERARY, _LINK_LETTER, _TRAVEL_DOC_EXTRA],
@@ -643,7 +661,7 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
         _ITINERARY,
     ],
     VisaType.E30A: [
-        "Acceptance letter from the school or university that states the length of the programme",
+        "Acceptance letter from the school that states the length of the programme (for university studies the visa is E30B)",
         "Guarantee from your sponsor, an individual or the educational institution where you study",
         _PASSPORT_6_MONTHS,
         _BANK_2000,
@@ -651,25 +669,39 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
         _CV,
         _ITINERARY,
     ],
-    # The catalogue has one code for the nine family visas (E31A to E31J): the lines name the cases.
+    # The catalogue has one code for the nine family visas (E31A to E31J): after the common documents, one
+    # line for each case, with the papers of that case's own page.
     VisaType.E31: [
-        _PASSPORT_6_MONTHS,
+        _PASSPORT_6_MONTHS + " (child of a mixed marriage: 12 months for a travel document that is not a national passport)",
         _BANK_2000,
         _PHOTO,
         _CV,
         _ITINERARY,
-        "Application letter from your Indonesian spouse, parent or child, or a guarantee from your sponsor, "
-        "depending on the family visa",
-        "Marriage certificate or birth certificate, depending on the family visa, translated into Indonesian "
-        "by a sworn translator unless it is in English",
-        "Family card (Kartu Keluarga) of your Indonesian parent, depending on the family visa",
-        "Valid KITAS, KITAP or limited stay visa of the parent, child or sibling you join, depending on the family visa",
+        "Application letter from your spouse, or from your Indonesian parent or child. If you join a parent, child or "
+        "sibling who holds a KITAS or KITAP: a guarantee from your sponsor, or a commitment letter from the parent or sibling",
+        "If you join your spouse: the marriage certificate; if you married outside Indonesia, also the proof that the "
+        "marriage was reported or registered at an Indonesian mission or civil registry",
+        "If you are the child of a mixed marriage: your birth certificate, your parents' marriage certificate (with the "
+        "proof of report or registration if they married outside Indonesia) and the family card (Kartu Keluarga) of your "
+        "Indonesian parent",
+        "If you join a parent who holds a KITAS or KITAP: your parents' marriage certificate, your birth certificate and "
+        "the parent's valid KITAS, KITAP or limited stay visa",
+        "If an Indonesian court ruling makes you the child of an Indonesian citizen: that ruling and the family card "
+        "(Kartu Keluarga) of your Indonesian parent",
+        "If you join your Indonesian child aged 21 or older: the birth certificate or adoption deed that proves the tie "
+        "shown in your child's family card (Kartu Keluarga)",
+        "If you join your child who holds a KITAS or KITAP: the birth certificate and your child's valid KITAS, KITAP or "
+        "limited stay visa",
+        "If you join your sibling who holds a KITAS or KITAP: your sibling's birth certificate and valid KITAS, KITAP or "
+        "limited stay visa",
+        "Certificates in a language other than English: a translation into Indonesian by a sworn translator",
     ],
     # E33E and E33F share the USD 3,000/month income; only E33E adds a deposit on top. Both figures map to
     # `confirmed` entries in research/secondhome/e33-fact-registry.json (e33e_requirements, e33f_requirements).
     # The result is rendered as ONE visa's mandatory list, so a route's money must not leak into the other.
     VisaType.E33E: [
         "USD 50,000 deposit at a state-owned (BUMN) Indonesian bank, placed within 90 days of arrival",
+        "Commitment letter that you will place this deposit, attached to the visa application",
         "Proof of income or allowance ≥ USD 3,000/month",
         _PASSPORT_6_MONTHS,
         "Bank statement for the last 3 months, in your own name, of at least USD 2,000 or equivalent",
@@ -1113,8 +1145,8 @@ def recommend_visa(
 
     if impresariat_first is not None:
         # Semi-independent arts/sports work: Impresariat (Bali Zero as impresario sponsor)
-        # leads; the usual ranking stays behind it as alternatives. Its checklist replaces
-        # the purpose-level one (see _STEPS_EXCLUSIVE_BY_VISA).
+        # leads; the usual ranking stays behind it as alternatives. The checklist
+        # is the one of the first code (see _STEPS_BY_VISA).
         ranking = [impresariat_first, *ranking][: _MAX_RESULTS.get(purpose, 3)]
 
     if not ranking:

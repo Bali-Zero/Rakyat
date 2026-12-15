@@ -66,7 +66,6 @@ _IN_REPO = {
     "D2": (PORTAL, "Visa Kunjungan Bisnis"),
     "D12": (PORTAL, "Visa Kunjungan Pra-Investasi"),
     "E30A": (PORTAL, "Visa Pendidikan Dasar dan Menengah"),
-    "E31": (PORTAL, "Visa Keluarga"),
     "E28A": (E28, None),
 }
 
@@ -133,7 +132,7 @@ PROOF: dict[str, tuple[str, ...]] = {
     ),
     "Letter, invitation or correspondence from a government body or private institution that explains its link "
     "with you, or a statement from your Indonesian spouse or parent about your family tie and your activities "
-    "in Indonesia, with the family card": (
+    "in Indonesia, with the family card or a similar document": (
         "menjelaskan hubungan dengan orang asing",
         "menjelaskan ikatan keluarga dengan orang asing",
     ),
@@ -141,22 +140,14 @@ PROOF: dict[str, tuple[str, ...]] = {
         "surat pernyataan penjamin yang memberikan kerja",
     ),
     "Work permit from the Ministry of Manpower": ("izin bekerja dari kementerian tenaga kerja",),
-    "Acceptance letter from the school or university that states the length of the programme": (
+    "Acceptance letter from the school that states the length of the programme (for university studies the visa is E30B)": (
         "surat penerimaan dari institusi pendidikan yang mencantumkan lama masa pendidikan",
     ),
     "Guarantee from your sponsor, an individual or the educational institution where you study": (
         "bukti penjaminan dari penjamin yang merupakan perorangan atau institusi pendidikan",
     ),
-    "Application letter from your Indonesian spouse, parent or child, or a guarantee from your sponsor, "
-    "depending on the family visa": ("surat permohonan visa dari", "bukti jaminan dari penjamin"),
-    "Marriage certificate or birth certificate, depending on the family visa, translated into Indonesian "
-    "by a sworn translator unless it is in English": ("diterjemahkan", "penerjemah tersumpah"),
-    "Family card (Kartu Keluarga) of your Indonesian parent, depending on the family visa": (
-        "kartu keluarga (kk) ayah/ibu",
-        "kartu keluarga orangtua",
-    ),
-    "Valid KITAS, KITAP or limited stay visa of the parent, child or sibling you join, depending on the family visa": (
-        "izin tinggal terbatas/izin tinggal tetap atau visa tinggal terbatas",
+    "Commitment letter that you will place this deposit, attached to the visa application": (
+        "melampirkan surat pernyataan komitmen menyimpan dana",
     ),
     "USD 50,000 deposit at a state-owned (BUMN) Indonesian bank, placed within 90 days of arrival": (
         "bank milik negara senilai paling sedikit us$50.000",
@@ -191,7 +182,80 @@ _NOT_ON_A_PAGE_BY_DESIGN = {
     "Company current-account statement for the last 2 months (a company under 2 months old may file it within 90 days after the ITAS is issued)",
 }
 
-CODES_WITH_12_MONTHS_ON_THE_PAGE = {"B1", "C1", "C2", "C6", "C7", "C7A", "C7B", "C18", "C22A", "D12"}
+# E31: only the pages E31C and E31D (child of a mixed marriage) have the clause, and the line says so.
+CODES_WITH_12_MONTHS_ON_THE_PAGE = {"B1", "C1", "C2", "C6", "C7", "C7A", "C7B", "C18", "C22A", "D12", "E31"}
+
+# E31: start of the line, letters of the pages that ask it, sentences that must ALL be on each of those pages.
+_REPORTED = "bukti pelaporan atau pencatatan pada perwakilan republik indonesia"
+_PERMIT_OF = "izin tinggal terbatas/izin tinggal tetap atau visa tinggal terbatas"
+_GUARANTEE = "bukti jaminan dari penjamin"
+E31_PROOF: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Passport valid", "ABCDEFGHJ", _PASSPORT_6),
+    ("Passport valid", "CD", _PASSPORT_12_CLAUSE),
+    ("Application letter from your spouse", "ABCDFG", ("surat permohonan visa dari",)),
+    ("Application letter from your spouse", "EHJ", (_GUARANTEE, "atau pernyataan komitmen")),
+    ("If you join your spouse:", "AB", (_REPORTED, "buku nikah atau akta perkawinan")),
+    (
+        "If you are the child of a mixed marriage:",
+        "CD",
+        ("bukti kelahiran berupa", "bukti perkawinan orang tua berupa", _REPORTED, "kartu keluarga (kk) ayah/ibu"),
+    ),
+    (
+        "If you join a parent who holds",
+        "E",
+        ("surat keterangan nikah atau buku nikah", "surat keterangan lahir", _PERMIT_OF + " milik orang tua"),
+    ),
+    ("If an Indonesian court ruling", "F", ("putusan pengadilan indonesia", "kartu keluarga orangtua")),
+    ("If you join your Indonesian child", "G", ("kartu keluarga anak", "akta kelahiran", "akta penetapan anak")),
+    ("If you join your child who holds", "H", ("akta kelahiran", _PERMIT_OF)),
+    ("If you join your sibling who holds", "J", ("akta kelahiran saudara kandung", _PERMIT_OF)),
+    ("Certificates in a language other than English", "ABDEGHJ", ("penerjemah tersumpah", "inggris")),
+)
+
+# The lines of each code, in order, under short names: a line that moves, leaves or enters fails here.
+LABELS = {
+    "passport": _PASSPORT_6_MONTHS,
+    "passport12": _PASSPORT_12,
+    "bank": _BANK_PLAIN,
+    "bank2000": _BANK_2000,
+    "bank5000": _BANK_5000,
+    "photo": _PHOTO,
+    "cv": _CV,
+    "itinerary": _ITINERARY,
+    "link": _LINK_LETTER,
+    "nopassport": _TRAVEL_DOC_EXTRA,
+    "organiser": _ORGANISER_STATEMENT,
+    "invitation": _ORGANISER_INVITATION,
+    "impresariat": _IMPRESARIAT_AND_CONTRACT,
+    "history": "Travel history and itinerary",
+}
+# A word with a capital letter is the start of a line that belongs to one code.
+EXPECTED = {
+    "B1": "passport12, photo, Return or onward ticket",
+    "C1": "passport12, bank2000, photo, nopassport",
+    "C2": "passport12, bank, photo, link, nopassport",
+    "C6": "Application letter and statement, passport12, bank, photo, Letter from a government body, nopassport",
+    "C18": "passport12, bank, photo, Invitation letter for the skill trial, nopassport",
+    "C22A": "Your sponsor applies, Application letter and the sponsor, Passport valid for at least 6 months (12 months, "
+    "Bank statement for the last 3 months, Recent colour passport photo, Internship agreement, nopassport",
+    "C7": "organiser, passport12, bank, photo, invitation, impresariat, nopassport",
+    "C7A": "organiser, passport12, bank, photo, invitation, Guarantee letter and visa application letter, nopassport",
+    "C7B": "organiser, passport12, bank, photo, invitation, impresariat, nopassport",
+    "D2": "passport, bank2000, photo, cv, itinerary, Letter, nopassport",
+    "D12": "passport12, bank5000, photo, cv, itinerary, link, nopassport",
+    "E23": "Application letter and statement, passport, bank2000, photo, cv, itinerary, Work permit",
+    "E23-FREELANCE": "Sponsorship by Bali Zero, RPTKA (temporary, passport, bank2000, photo, cv, itinerary",
+    "E28A": "Application letter for the visa, passport, bank2000, photo, cv, itinerary, Proof of your own shareholding, "
+    "Kemenkumham decision, Company current-account statement",
+    "E30A": "Acceptance letter from the school that, Guarantee from your sponsor, passport, bank2000, photo, cv, itinerary",
+    "E31": "Passport valid, bank2000, photo, cv, itinerary, Application letter from your spouse, If you join your spouse, "
+    "If you are the child of a mixed marriage, If you join a parent, If an Indonesian court ruling, "
+    "If you join your Indonesian child, If you join your child who holds, If you join your sibling, Certificates",
+    "E33E": "USD 50,000 deposit, Commitment letter, Proof of income or allowance, passport, "
+    "Bank statement for the last 3 months, photo, cv, history, Any other document",
+    "E33F": "Proof of income or allowance, Guarantee letter, passport, bank2000, photo, cv, history",
+    "E33G": "Bank proof of salary, Employment agreement, passport, bank2000, photo, cv, history",
+}
 BANNED = (
     "accommodation",
     "insurance",
@@ -254,7 +318,8 @@ def test_every_line_has_a_page_sentence_and_no_banned_word(visa: VisaType) -> No
     steps = match_tree._STEPS_BY_VISA[visa]
     assert len(steps) == len(set(steps)), "the page uses the line as React key"
     for step in steps:
-        assert step in PROOF or step in _NOT_ON_A_PAGE_BY_DESIGN, f"{visa.value}: no page sentence for {step!r}"
+        by_case = visa is VisaType.E31 and any(step.startswith(start) for start, _, _ in E31_PROOF)
+        assert by_case or step in PROOF or step in _NOT_ON_A_PAGE_BY_DESIGN, f"{visa.value}: no page sentence for {step!r}"
         lowered = step.lower()
         for word in BANNED:
             assert word not in lowered, (visa.value, word, step)
@@ -262,12 +327,60 @@ def test_every_line_has_a_page_sentence_and_no_banned_word(visa: VisaType) -> No
 
 @pytest.mark.parametrize("code", sorted(_IN_REPO))
 def test_each_line_is_on_the_saved_page_of_its_code(code: str) -> None:
-    visa = VisaType.E31 if code == "E31" else VisaType(code)
     page = _page_text(code)
-    for step in match_tree._STEPS_BY_VISA[visa]:
+    for step in match_tree._STEPS_BY_VISA[VisaType(code)]:
         if step in _NOT_ON_A_PAGE_BY_DESIGN:
             continue
         assert any(_norm(fragment) in page for fragment in PROOF[step]), f"{code}: {step!r}"
+
+
+def test_each_code_has_exactly_the_lines_of_its_page() -> None:
+    assert set(EXPECTED) == {v.value for v in match_tree._STEPS_BY_VISA}
+    for code, wanted in EXPECTED.items():
+        steps = match_tree._STEPS_BY_VISA[VisaType(code)]
+        names = wanted.split(", ")
+        assert len(steps) == len(names), (code, steps)
+        for step, name in zip(steps, names, strict=True):
+            assert step == LABELS[name] if name in LABELS else step.startswith(name), (code, name, step)
+
+
+def test_each_family_line_is_on_the_pages_of_its_case() -> None:
+    pages = {}
+    for path in PORTAL.glob("*.txt"):
+        body = path.read_text(encoding="utf-8")
+        if found := re.search(r"^E31([A-J]) Visa Keluarga", body, re.MULTILINE):
+            pages[found.group(1)] = _norm(body)
+    assert "".join(sorted(pages)) == "ABCDEFGHJ"
+    steps = match_tree._STEPS_BY_VISA[VisaType.E31]
+    for start, letters, sentences in E31_PROOF:
+        assert len([s for s in steps if s.startswith(start)]) == 1, start
+        for letter in letters:
+            for sentence in sentences:
+                assert _norm(sentence) in pages[letter], (letter, start, sentence)
+    own = [s for s in steps if not any(s.startswith(start) for start, _, _ in E31_PROOF)]
+    assert own == [_BANK_2000, _PHOTO, _CV, _ITINERARY]
+    assert all("rekening koran 3 bulan".replace(" ", "") in page for page in pages.values())
+
+
+def test_the_family_lines_say_both_certificates_and_the_papers_of_a_marriage_abroad() -> None:
+    steps = match_tree._STEPS_BY_VISA[VisaType.E31]
+
+    def line(start: str) -> str:
+        return next(s for s in steps if s.startswith(start))
+
+    assert "child of a mixed marriage: 12 months" in line("Passport valid")
+    for start in ("If you join your spouse", "If you are the child of a mixed marriage"):
+        assert "married outside Indonesia" in line(start) and "registr" in line(start), start
+    for start in ("If you are the child of a mixed marriage", "If you join a parent"):
+        assert "birth certificate" in line(start) and "marriage certificate" in line(start), start
+    assert "commitment letter" in line("Application letter from your spouse")
+
+
+def test_the_school_visa_sends_university_students_to_e30b_and_e33e_asks_the_commitment_letter() -> None:
+    e30a = match_tree._STEPS_BY_VISA[VisaType.E30A]
+    assert [s for s in e30a if "university" in s] == [e30a[0]] and "the visa is E30B" in e30a[0]
+    assert any(s.startswith("Commitment letter") for s in match_tree._STEPS_BY_VISA[VisaType.E33E])
+    assert not any("ommitment" in s for s in match_tree._STEPS_BY_VISA[VisaType.E33F])
 
 
 def test_the_proof_table_has_no_line_that_no_list_uses() -> None:
@@ -296,14 +409,15 @@ def test_bank_statement_amount_follows_the_page_of_each_code() -> None:
     for visa in (VisaType.E31, VisaType.E33E, VisaType.E33F, VisaType.E33G):
         assert "USD 2,000" in bank(visa)[0], visa
     assert "USD 5,000" in bank(VisaType.D12)[0]
-    for visa in (VisaType.C2, VisaType.C6, VisaType.C18, VisaType.C22A):
+    for visa in (VisaType.C2, VisaType.C6, VisaType.C7, VisaType.C7A, VisaType.C7B, VisaType.C18, VisaType.C22A):
         assert bank(visa) and "USD" not in bank(visa)[0], visa
     assert bank(VisaType.B1) == []
 
 
 def test_ticket_line_is_for_everyone_only_on_b1() -> None:
     assert "Return or onward ticket to another country" in match_tree._STEPS_BY_VISA[VisaType.B1]
-    for visa in (VisaType.C1, VisaType.C2, VisaType.C6, VisaType.C18, VisaType.D2, VisaType.D12):
+    for code in ("C1", "C2", "C6", "C7", "C7A", "C7B", "C18", "C22A", "D2", "D12"):
+        visa = VisaType(code)
         tickets = [s for s in match_tree._STEPS_BY_VISA[visa] if "ticket" in s]
         assert tickets == [_TRAVEL_DOC_EXTRA], visa
         assert "only if you are stateless or hold a travel document" in tickets[0]

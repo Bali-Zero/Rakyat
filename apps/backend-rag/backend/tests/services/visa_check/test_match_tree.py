@@ -393,25 +393,23 @@ class TestPreArrivalSteps:
             assert "18" not in step and "programme" not in step, step
 
     @pytest.mark.parametrize(
-        ("visa", "purpose"),
+        "visa",
         [
-            (VisaType.E33G, Purpose.WORK_REMOTE),
-            (VisaType.E23_FREELANCE, Purpose.WORK_EMPLOYEE),
-            (VisaType.E23, Purpose.WORK_EMPLOYEE),
-            (VisaType.E31, Purpose.FAMILY),
-            (VisaType.E30A, Purpose.STUDENT),
-            (VisaType.E33E, Purpose.RETIREMENT),
-            (VisaType.E33F, Purpose.RETIREMENT),
-            (VisaType.E28A, Purpose.INVESTOR),
-            (None, Purpose.WORK_EMPLOYEE),
-            (None, Purpose.FAMILY),
-            (None, Purpose.STUDENT),
-            (VisaType.E33, Purpose.RETIREMENT),
+            VisaType.E33G,
+            VisaType.E23_FREELANCE,
+            VisaType.E23,
+            VisaType.E31,
+            VisaType.E30A,
+            VisaType.E33E,
+            VisaType.E33F,
+            VisaType.E28A,
+            VisaType.E33,
+            None,
         ],
     )
-    def test_the_checklist_of_one_visa_names_the_passport_once(self, visa, purpose):
-        steps = match_tree._steps_for(visa)
-        assert [s for s in steps if "assport valid" in s] == ["Passport valid \u2265 6 months"]
+    def test_the_checklist_of_one_visa_names_the_passport_once(self, visa):
+        passport = [s for s in match_tree._steps_for(visa) if "assport valid" in s]
+        assert len(passport) == 1 and passport[0].startswith("Passport valid \u2265 6 months")
 
 
 class TestCoverageSweep:
@@ -690,7 +688,7 @@ class TestNationalitySafetyAndNormativeFixes:
             ranked_visas = {rv.visa for rv in r.ranking}
             assert not (ranked_visas & {VisaType.C7, VisaType.C7A, VisaType.C7B})
 
-    def test_p23_family_steps_include_wni_ktp_kartu_keluarga_option(self):
+    def test_p23_family_steps_ask_the_family_card_and_no_ktp(self):
         r = recommend_visa(
             nationality="AUS",
             purpose=Purpose.FAMILY,
@@ -698,5 +696,5 @@ class TestNationalitySafetyAndNormativeFixes:
             budget_band=BudgetBand.UNDER_50M,
         )
         assert r.recommended_visa is VisaType.E31
-        assert any("Family card (Kartu Keluarga) of your Indonesian parent" in s for s in r.pre_arrival_steps)
+        assert any("family card (Kartu Keluarga) of your Indonesian parent" in s for s in r.pre_arrival_steps)
         assert not any("KTP" in s or "passport copies" in s for s in r.pre_arrival_steps)
