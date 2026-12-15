@@ -1679,6 +1679,42 @@ class TestDeletePractice:
         assert result["success"] is True
 
     @pytest.mark.asyncio
+    async def test_delete_invalidates_stats_and_growth_caches(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import delete_practice
+
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"created_by": "someone", "assigned_to": "someone"},
+                {"id": 1},
+            ]
+        )
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        invalidate_cache_mock = AsyncMock()
+
+        with (
+            patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True),
+            patch(
+                "backend.app.routers.crm_practices.invalidate_cache",
+                new=invalidate_cache_mock,
+            ),
+        ):
+            result = await delete_practice(
+                request=MagicMock(),
+                practice_id=1,
+                db_pool=mock_db_pool,
+                current_user=admin_user,
+            )
+
+        assert result["success"] is True
+        # Deleting sets status to 'cancelled', which feeds the growth query as
+        # much as the stats one: both namespaces must be dropped, exactly the
+        # pair update_practice invalidates.
+        invalidate_cache_mock.assert_any_await("zantara:crm_practices_stats:*")
+        invalidate_cache_mock.assert_any_await("zantara:crm_practices_revenue_growth:*")
+
+    @pytest.mark.asyncio
     async def test_delete_not_found(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
     ) -> None:

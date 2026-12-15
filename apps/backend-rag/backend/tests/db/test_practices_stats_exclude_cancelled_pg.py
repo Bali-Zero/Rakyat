@@ -74,9 +74,10 @@ async def _seed_practice(
     pool: asyncpg.Pool,
     *,
     status: str | None,
-    actual_price: int,
+    actual_price: int | None,
     payment_status: str,
     paid_amount: int,
+    assigned_to: str | None = None,
     created_at: datetime | None = None,
 ) -> int:
     return await pool.fetchval(
@@ -91,7 +92,7 @@ async def _seed_practice(
         actual_price,
         payment_status,
         paid_amount,
-        _STAFF,
+        _STAFF if assigned_to is None else assigned_to,
         created_at,
     )
 
@@ -159,6 +160,140 @@ async def test_stats_collected_on_cancelled_is_zero_when_there_are_none(
 
     assert stats["revenue"]["total_revenue"] == Decimal(1_500_000)
     assert stats["revenue"]["collected_on_cancelled"] == 0
+
+
+@pytest.mark.asyncio
+async def test_stats_collected_on_cancelled_includes_unpriced_cancelled_practice(
+    pool: asyncpg.Pool,
+) -> None:
+    """Money collected on a cancelled practice counts even without a price.
+
+    A practice can be cancelled before a price is ever agreed; what the client
+    already paid is still collected on a cancelled practice and must show in
+    ``collected_on_cancelled``. Filtering the figure on ``actual_price IS NOT
+    NULL`` silently drops exactly these rows.
+    """
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=None,
+        payment_status="partial",
+        paid_amount=750_000,
+    )
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=2_000_000,
+        payment_status="paid",
+        paid_amount=2_000_000,
+    )
+    # Control: not cancelled, so its paid money belongs to the revenue figures.
+    await _seed_practice(
+        pool,
+        status="completed",
+        actual_price=1_000_000,
+        payment_status="paid",
+        paid_amount=1_000_000,
+    )
+
+    stats = await crm_practices._scoped_practices_stats.__wrapped__(db_pool=pool, owners=None)
+
+    # The cancelled rows stay out of the three revenue figures…
+    assert stats["revenue"]["total_revenue"] == Decimal(1_000_000)
+    assert stats["revenue"]["paid_revenue"] == Decimal(1_000_000)
+    # …and the unpriced cancelled practice still contributes its paid money.
+    assert stats["revenue"]["collected_on_cancelled"] == Decimal(2_750_000)
+
+
+@pytest.mark.asyncio
+async def test_stats_collected_on_cancelled_honours_the_caller_scope(
+    pool: asyncpg.Pool,
+) -> None:
+    first = "synthetic.first@example.invalid"
+    second = "synthetic.second@example.invalid"
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=1_000_000,
+        payment_status="paid",
+        paid_amount=1_000_000,
+        assigned_to=first,
+    )
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=2_000_000,
+        payment_status="paid",
+        paid_amount=2_000_000,
+        assigned_to=second,
+    )
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=None,
+        payment_status="partial",
+        paid_amount=500_000,
+        assigned_to=second,
+    )
+
+    admin_stats = await crm_practices._scoped_practices_stats.__wrapped__(db_pool=pool, owners=None)
+    assert admin_stats["revenue"]["collected_on_cancelled"] == Decimal(3_500_000)
+
+    first_stats = await crm_practices._scoped_practices_stats.__wrapped__(
+        db_pool=pool, owners=[first]
+    )
+    assert first_stats["revenue"]["collected_on_cancelled"] == Decimal(1_000_000)
+
+    second_stats = await crm_practices._scoped_practices_stats.__wrapped__(
+        db_pool=pool, owners=[second]
+    )
+    assert second_stats["revenue"]["collected_on_cancelled"] == Decimal(2_500_000)
+
+    # An empty scope matches no assignee at all — never an unscoped sum.
+    empty_stats = await crm_practices._scoped_practices_stats.__wrapped__(db_pool=pool, owners=[])
+    assert empty_stats["revenue"]["collected_on_cancelled"] == 0
+
+
+@pytest.mark.asyncio
+async def test_stats_collected_on_cancelled_never_takes_a_null_status_practice(
+    pool: asyncpg.Pool,
+) -> None:
+    """Guard for the NULL semantics of the cancelled filter.
+
+    The figure must admit only rows whose status IS 'cancelled'. A NULL-status
+    practice (kept in the revenue figures by ``IS DISTINCT FROM``) carries paid
+    money that was NOT collected on a cancelled practice; if the filter is ever
+    rewritten with a ``<>``-style comparison that lets NULL slip in, this exact
+    sum turns red.
+    """
+    now = datetime.now(UTC)
+    current_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    prev_start = (current_start - timedelta(days=1)).replace(day=1)
+
+    await _seed_practice(
+        pool,
+        status="cancelled",
+        actual_price=2_000_000,
+        payment_status="paid",
+        paid_amount=2_000_000,
+    )
+    await _seed_practice(
+        pool,
+        status=None,
+        actual_price=1_000_000,
+        payment_status="paid",
+        paid_amount=1_000_000,
+        created_at=prev_start,
+    )
+
+    stats = await crm_practices._scoped_practices_stats.__wrapped__(db_pool=pool, owners=None)
+
+    # The NULL-status practice stays in the revenue figures… (the cancelled
+    # row stays out of them, per Q20)
+    assert stats["revenue"]["total_revenue"] == Decimal(1_000_000)
+    assert stats["revenue"]["paid_revenue"] == Decimal(1_000_000)
+    # …but only the cancelled row counts as collected on cancelled.
+    assert stats["revenue"]["collected_on_cancelled"] == Decimal(2_000_000)
 
 
 @pytest.mark.asyncio

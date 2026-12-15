@@ -2814,6 +2814,7 @@ async def delete_practice(
                 practice_id=practice_id,
             )
             await invalidate_cache("zantara:crm_practices_stats:*")
+            await invalidate_cache(f"zantara:{REVENUE_GROWTH_CACHE_NAMESPACE}:*")
             await invalidate_cache("zantara:crm_clients_stats:*")
             return {"success": True, "message": "Practice marked as cancelled"}
 
@@ -3008,7 +3009,7 @@ async def _scoped_practices_stats(
                 f"""
                 SELECT COALESCE(SUM(COALESCE(paid_amount, 0)), 0) as collected_on_cancelled
                 FROM practices
-                WHERE actual_price IS NOT NULL AND status = 'cancelled'{rbac_where}
+                WHERE status = 'cancelled'{rbac_where}
                 """,
                 *rbac_params,
             )
