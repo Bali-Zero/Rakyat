@@ -6,11 +6,13 @@ HTTP API endpoints for authentication
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
 from backend.app.modules.identity.service import IdentityService
 from backend.app.utils.cookie_auth import set_auth_cookies
+from backend.services.pii.violation_store import hash_subject
+from backend.services.security.brute_force import init_login_detector
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/team", tags=["identity"])
@@ -58,7 +60,7 @@ class LoginResponse(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def team_login(request: LoginRequest, response: Response) -> LoginResponse:
+async def team_login(request: LoginRequest, req: Request, response: Response) -> LoginResponse:
     """
     Team member login endpoint
 
@@ -73,12 +75,64 @@ async def team_login(request: LoginRequest, response: Response) -> LoginResponse
     Returns:
         LoginResponse with JWT token and user data
     """
+    client_ip = req.client.host if req else None
     try:
+        # S03-S3: same failed-attempt budget as the main login — the helper
+        # builds the detector with the same thresholds and the same keys, so
+        # a failure recorded on either route counts on the other.
+        brute_force = await init_login_detector()
+
+        blocked = False
+        if brute_force:
+            try:
+                blocked = await brute_force.is_blocked(client_ip or "", request.email)
+            except Exception as exc:
+                # Same graceful degradation as the main login: a failing
+                # limiter check must not stop the sign-in; this attempt is
+                # served without the failure budget.
+                logger.error(
+                    "auth.brute_force_check_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "ip_hash": hash_subject(client_ip),
+                        "user_hash": hash_subject(request.email),
+                    },
+                )
+
+        if blocked:
+            logger.warning(
+                "S03: Login blocked (brute force) ip_hash=%s user_hash=%s",
+                hash_subject(client_ip),
+                hash_subject(request.email),
+            )
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed attempts. Please try again later.",
+            )
+
+        async def _record_failure() -> None:
+            if not brute_force:
+                return
+            try:
+                await brute_force.record_failure(client_ip or "", request.email)
+            except Exception as exc:
+                # Same graceful degradation as the main login: a failure to
+                # record the attempt must not hide the underlying refusal.
+                logger.warning(
+                    "auth.brute_force_record_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "ip_hash": hash_subject(client_ip),
+                    },
+                )
+
         # Validate PIN format (4-8 digits, same as Node.js)
         if not request.pin.isdigit():
+            await _record_failure()
             raise HTTPException(status_code=400, detail="Invalid PIN format. Must be 4-8 digits.")
 
         if len(request.pin) < 4 or len(request.pin) > 8:
+            await _record_failure()
             raise HTTPException(status_code=400, detail="Invalid PIN format. Must be 4-8 digits.")
 
         # Get service instance
@@ -88,8 +142,24 @@ async def team_login(request: LoginRequest, response: Response) -> LoginResponse
         user = await identity_service.authenticate_user(email=request.email, pin=request.pin)
 
         if not user:
-            logger.warning(f"Login failed for {request.email}")
+            await _record_failure()
+            logger.warning("Team login refused")
             raise HTTPException(status_code=401, detail="Invalid email or PIN. Please try again.")
+
+        # S03-S3: clear the same keys the main login clears on success.
+        if brute_force:
+            try:
+                await brute_force.clear_on_success(client_ip or "", request.email)
+            except Exception as exc:
+                # Failing to clear only inflates lockout risk on the next
+                # attempt; the login itself proceeds (same as the main login).
+                logger.warning(
+                    "auth.brute_force_clear_failed",
+                    extra={
+                        "error_type": type(exc).__name__,
+                        "ip_hash": hash_subject(client_ip),
+                    },
+                )
 
         # Generate session ID (same format as Node.js)
         session_id = f"session_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{user.id}"
@@ -128,12 +198,14 @@ async def team_login(request: LoginRequest, response: Response) -> LoginResponse
             csrfToken=csrf_token,  # For frontend CSRF protection
         )
 
-        logger.info(f"🔐 Team login successful: {user.name} ({user.role}) - Session: {session_id}")
+        logger.info(
+            "Team login successful: member_hash=%s role=%s", hash_subject(user.id), user.role
+        )
 
         return login_response
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Login error for {request.email}: {e}", exc_info=True)
+        logger.error("Team login error: type=%s", type(e).__name__)
         raise HTTPException(status_code=500, detail="Authentication service unavailable") from None

@@ -14,6 +14,7 @@ import jwt
 from backend.app.core.config import settings
 from backend.app.modules.identity.models import User
 from backend.app.utils.service_accounts import is_group_staff
+from backend.services.pii.violation_store import hash_subject
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class IdentityService:
             hashed_bytes = hashed_password.encode("utf-8")
             return bcrypt.checkpw(plain_bytes, hashed_bytes)
         except Exception as e:
-            logger.error("Bcrypt verification failed: %s", e)
+            logger.error("Bcrypt verification failed: %s", type(e).__name__)
             return False
 
     async def get_db_connection(self) -> asyncpg.Connection:
@@ -92,11 +93,15 @@ class IdentityService:
             pin: User PIN (4-8 digits)
 
         Returns:
-            User object if authentication succeeds, None otherwise
+            User object if authentication succeeds, None for a refused
+            sign-in (unknown, inactive, locked, group staff or wrong PIN).
+            A database or schema error propagates instead: the route answers
+            its generic 500 and the failure is not recorded against the
+            shared attempt budget.
         """
         # Validate PIN format (4-8 digits, same as Node.js)
         if not pin or not pin.isdigit() or len(pin) < 4 or len(pin) > 8:
-            logger.warning("Invalid PIN format for %s", email)
+            logger.warning("Team login refused: bad_pin_format")
             return None
 
         conn = None
@@ -105,34 +110,44 @@ class IdentityService:
 
             # Query user (case-insensitive email, same as Node.js)
             # Note: Using full_name and active in SQL, mapped to name and is_active in Python model
+            # A soft-deleted CRM client must not be able to sign in, same rule
+            # as the main login: the LEFT JOIN keeps staff rows (no client
+            # link) untouched, and a linked client with deleted_at set falls
+            # through to the same generic None as an unknown user.
             query = """
-                SELECT id, full_name as name, email, pin_hash, role, department, language,
-                       personalized_response, active as is_active, last_login,
-                       failed_attempts, locked_until, created_at, updated_at
-                FROM team_members
-                WHERE LOWER(email) = LOWER($1) AND active = true
+                SELECT tm.id, tm.full_name as name, tm.email, tm.pin_hash, tm.role,
+                       tm.department, tm.language, tm.personalized_response,
+                       tm.active as is_active, tm.last_login,
+                       tm.failed_attempts, tm.locked_until, tm.created_at, tm.updated_at
+                FROM team_members tm
+                LEFT JOIN clients c ON c.id = tm.linked_client_id
+                WHERE LOWER(tm.email) = LOWER($1) AND tm.active = true
+                  AND (tm.linked_client_id IS NULL OR c.deleted_at IS NULL)
             """
 
             row = await conn.fetchrow(query, email)
 
             if not row:
-                logger.warning("User not found or inactive: %s", email)
+                logger.warning("Team login refused: user_not_found_or_inactive")
                 return None
 
             if is_group_staff(row["role"]):
-                logger.warning("Group staff account refused for PIN login: %s", email)
+                logger.warning(
+                    "Team login refused: group_staff member_hash=%s", hash_subject(str(row["id"]))
+                )
                 return None
 
             # Check if account is locked
             if row["locked_until"] and row["locked_until"] > datetime.now(timezone.utc):
-                logger.warning(f"Account locked until {row['locked_until']} for {email}")
+                logger.warning(
+                    "Team login refused: locked member_hash=%s locked_until=%s",
+                    hash_subject(str(row["id"])),
+                    row["locked_until"],
+                )
                 return None
 
             # Verify PIN
             pin_hash_from_db = row["pin_hash"]
-            logger.info(
-                f"🔍 Verifying PIN for {email}, hash length: {len(pin_hash_from_db)}, hash prefix: {pin_hash_from_db[:20] if pin_hash_from_db else 'None'}",
-            )
 
             if not self.verify_password(pin, pin_hash_from_db):
                 # Increment failed attempts
@@ -145,10 +160,10 @@ class IdentityService:
                     """,
                     row["id"],
                 )
-                logger.warning("❌ Invalid PIN for %s (hash verification failed)", email)
+                logger.warning(
+                    "Team login refused: bad_pin member_hash=%s", hash_subject(str(row["id"]))
+                )
                 return None
-
-            logger.info("✅ PIN verified successfully for %s", email)
 
             # Reset failed attempts on successful login
             await conn.execute(
@@ -182,12 +197,14 @@ class IdentityService:
                 updated_at=row["updated_at"],
             )
 
-            logger.info(f"✅ User authenticated: {user.name} ({user.email})")
+            logger.info(
+                "Team login: authenticated member_hash=%s role=%s", hash_subject(user.id), user.role
+            )
             return user
 
         except Exception as e:
-            logger.error("Authentication error for %s: %s", email, e, exc_info=True)
-            return None
+            logger.error("Team login error: type=%s", type(e).__name__)
+            raise
         finally:
             if conn:
                 await conn.close()
