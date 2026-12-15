@@ -132,6 +132,43 @@ class TestConvertStagingToEnrichedArticle:
         assert len(result) <= 301
         assert result[-2] != " "
 
+    @pytest.mark.parametrize(
+        "cited",
+        [
+            "The rule is set out in Law No. 4 of 2026",
+            "Aturan ini tercantum dalam Peraturan Pemerintah Nomor. 28 Tahun 2025",
+            "La regola è nella Legge n. 6 del 2023",
+            "The notice cites Regulation No. PER-11/PJ/2025",
+            "The limit follows from Art. 33 of the Investment Law",
+        ],
+    )
+    def test_summary_never_stops_between_an_abbreviation_and_its_number(self, cited: str) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        opening = "Indonesia has new rules."
+        long_sentence = f"{cited} {'and it reaches every company ' * 8}too."
+
+        assert _summary_from_content(f"{opening} {long_sentence}", limit=150) == opening
+        assert _summary_from_content(f"{cited}. {long_sentence}", limit=150) == f"{cited}."
+
+    def test_summary_still_ends_a_sentence_at_a_plain_full_stop(self) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        content = f"Can a foreigner own the land? No. The law forbids it. {'More text ' * 20}."
+
+        assert (
+            _summary_from_content(content, limit=60)
+            == "Can a foreigner own the land? No. The law forbids it."
+        )
+        assert _summary_from_content(content, limit=35) == "Can a foreigner own the land? No."
+
+    def test_truncated_summary_never_stops_at_a_number_abbreviation(self) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        content = "The new business codes come from Law No. 4 of 2026 and apply to every company."
+
+        assert _summary_from_content(content, limit=42) == "The new business codes come from Law…"
+
     def test_fallback_summary_with_only_headings_is_empty(self) -> None:
         from backend.app.routers.intel_scraper import convert_staging_to_enriched_article
 
