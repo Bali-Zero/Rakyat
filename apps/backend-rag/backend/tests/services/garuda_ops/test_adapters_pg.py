@@ -1790,6 +1790,27 @@ async def test_kita_request_requires_proven_mailbox_and_current_verified_my_file
                 await transition(resume, resolved_block_id=active)
             await conn.execute("UPDATE documents SET deleted_at=NULL WHERE id=$1", doc)
             assert (await progress())["status"] == "verified"
+            if action == "upload_passport_page":
+                await upload("late-retry.pdf", 409)
+                assert notices.await_count == 2
+                assert (await progress())["status"] == "verified"
+            if action == "upload_current_stay_permit":
+                await conn.execute("UPDATE practices SET practice_type_code='other' WHERE id=$1", crm)
+                assert await progress() == {"status": "unavailable"}
+                await conn.execute(
+                    "UPDATE practices SET practice_type_code=$2 WHERE id=$1", crm, PRACTICE_TYPE
+                )
+            await conn.execute(
+                "UPDATE practices SET assigned_to='another@example.invalid' WHERE id=$1", crm
+            )
+            assert await progress() == {"status": "verified"}
+            with pytest.raises(HTTPException) as reassigned:
+                await transition(resume, resolved_block_id=active)
+            assert reassigned.value.status_code == 403
+            await conn.execute(
+                "UPDATE practices SET assigned_to='  REVIEW@example.invalid  ' WHERE id=$1", crm
+            )
+            assert (await progress())["practice_id"] == crm
             assert (await transition(resume, resolved_block_id=active))["state"] == target
             assert await progress() is None
             assert (await conn.fetchrow(REQUIRED_DOCUMENTS_SQL, client))[
@@ -1817,3 +1838,11 @@ async def test_kita_request_requires_proven_mailbox_and_current_verified_my_file
                 await transition(resume, resolved_block_id=new_block)
         finally:
             await rollback.rollback()
+
+async def test_document_authority_retains_the_verified_crm_role_without_promoting_garuda_access():
+    from backend.app.utils.crm_utils import is_crm_admin
+    from backend.services.garuda_portal.staff_auth import _staff_principal_from_role
+
+    actor = _staff_principal_from_role("crm-review@example.invalid", "admin")
+    assert actor and not actor["is_admin"]
+    assert is_crm_admin(actor)

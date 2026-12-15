@@ -257,7 +257,7 @@ async def apply_transition(
             row=row,
             action=fields["required_action_key"] if block_event_id else row["required_action_key"],
             block_id=block_event_id or row["active_block_id"],
-            actor_email=actor["email"],
+            actor=actor,
             opening=spec.kind == "block",
         )
 

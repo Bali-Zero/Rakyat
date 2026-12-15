@@ -37,6 +37,13 @@ def _slot_type(block_id: str) -> str:
     return "voa_" + hashlib.sha256(block_id.encode()).hexdigest()[:32]
 
 
+def _may_manage_case(actor: dict, owner: str | None) -> bool:
+    # GARUDA and CRM have separate admin lists. The caller has already
+    # checked GARUDA access. Only CRM authority permits changing that case.
+    email = (actor.get("email") or "").strip().lower()
+    return is_crm_admin(actor) or bool(email and email == (owner or "").strip().lower())
+
+
 async def document_progress(
     conn: asyncpg.Connection, row: asyncpg.Record, actor: dict
 ) -> dict | None:
@@ -49,7 +56,7 @@ async def document_progress(
         return None
     result = await conn.fetchrow(
         f"""
-        SELECT p.id, p.assigned_to,
+        SELECT p.id, p.assigned_to, p.practice_type_code, o.case_type,
                CASE WHEN r.status IN ('uploaded', 'verified') AND d.id IS NULL
                     THEN 'unavailable' ELSE r.status END AS status
           FROM practices p JOIN practice_required_documents r ON r.practice_id=p.id
@@ -66,10 +73,12 @@ async def document_progress(
         row["order_id"],
         CREATED_BY_GARUDA,
     )
-    if result is None:
+    if not result or result["practice_type_code"] != PRACTICE_TYPE_CODE_BY_CASE_TYPE.get(
+        result["case_type"]
+    ):
         return {"status": "unavailable"}
     progress = {"status": result["status"]}
-    if is_crm_admin(actor) or (result["assigned_to"] or "").lower() == actor["email"].lower():
+    if _may_manage_case(actor, result["assigned_to"]):
         progress["practice_id"] = result["id"]
     return progress
 
@@ -84,7 +93,7 @@ async def sync_document_hold(
     row: asyncpg.Record,
     action: str | None,
     block_id: str,
-    actor_email: str,
+    actor: dict,
     opening: bool,
 ) -> None:
     if action not in REQUESTS:
@@ -121,12 +130,9 @@ async def sync_document_hold(
     # The same document can be requested twice. A previously approved upload
     # cannot satisfy a fresh hold. No customer or event id goes into My.
     slot_type = _slot_type(block_id)
+    if not _may_manage_case(actor, case["assigned_to"]):
+        raise HTTPException(403, detail={"code": "ACCESS_DENIED", "retryable": False})
     if opening:
-        if (
-            not is_crm_admin({"email": actor_email})
-            and (case["assigned_to"] or "").lower() != actor_email.lower()
-        ):
-            raise HTTPException(403, detail={"code": "ACCESS_DENIED", "retryable": False})
         if case["status"] != "on_process":
             raise _conflict()
         label, instruction = REQUESTS[action]
@@ -134,7 +140,7 @@ async def sync_document_hold(
             await create_document_request(
                 conn,
                 practice_id=case["id"],
-                requested_by=actor_email,
+                requested_by=actor["email"],
                 document_label=label,
                 client_text=instruction,
                 reason="Visa on Arrival document check",

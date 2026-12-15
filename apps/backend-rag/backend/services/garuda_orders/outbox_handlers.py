@@ -1281,7 +1281,16 @@ class PracticeTransitionEmailHandler:
                 SELECT o.order_id, o.applicant_email, o.case_type, p.state,
                        p.customer_reason_key, p.required_action_key, p.artifact_available,
                        o.state='paid' AND (p.state <> 'Blocked' OR p.active_block_id=$2)
-                           AS current_notice
+                         AND $2 = (
+                             SELECT q.journal_event_id
+                               FROM garuda_order_outbox q
+                               JOIN garuda_order_journal j ON j.event_id=q.journal_event_id
+                              WHERE q.order_id=o.order_id AND j.aggregate_type='practice'
+                                AND j.aggregate_id=p.practice_id AND j.customer_visible
+                                AND j.transition_id IN ('PR-02','PR-03','PR-04','PR-05','PR-06',
+                                                        'PR-07','PR-08','PR-09','PR-10','PR-11')
+                              ORDER BY q.id DESC LIMIT 1
+                         ) AS current_notice
                   FROM garuda_orders o
                   JOIN garuda_practices p ON p.order_id = o.order_id
                  WHERE o.order_id = $1

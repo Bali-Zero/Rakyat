@@ -2956,6 +2956,8 @@ class TestUploadClientDocument:
                     "client_id": 42,
                     "client_name": "Client One",
                     "document_type": "passport",
+                    "status": "pending",
+                    "practice_status": "waiting_documents",
                 },
                 client_row,
             ]
@@ -3056,7 +3058,9 @@ class TestUploadClientDocument:
         assert result["success"] is True
         visible.assert_awaited_once_with(mock_db_conn, 7, assignee)
         assert upload.await_args.kwargs["uploaded_source"] == "team"
-        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+        marked.assert_awaited_once_with(
+            mock_db_conn, slot_id=11, document_id=501, notes=None, client_id=None
+        )
 
     @pytest.mark.asyncio
     async def test_non_admin_human_creator_uploads_after_visibility_check(
@@ -3079,7 +3083,9 @@ class TestUploadClientDocument:
         visible.assert_awaited_once_with(mock_db_conn, 7, creator)
         upload.assert_awaited_once()
         assert upload.await_args.kwargs["uploaded_source"] == "team"
-        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+        marked.assert_awaited_once_with(
+            mock_db_conn, slot_id=11, document_id=501, notes=None, client_id=None
+        )
 
     @pytest.mark.asyncio
     async def test_non_admin_human_without_practice_ownership_is_denied_through_mutation_guard(
@@ -3505,6 +3511,8 @@ class TestUploadClientDocument:
                     "client_id": 42,
                     "client_name": "Client One",
                     "document_type": "passport",
+                    "status": "pending",
+                    "practice_status": "waiting_documents",
                 },
                 {"id": 42},
                 {

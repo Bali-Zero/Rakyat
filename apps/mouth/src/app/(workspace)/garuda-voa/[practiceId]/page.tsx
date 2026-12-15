@@ -206,6 +206,9 @@ export default function GarudaVoaStaffDetailPage() {
     try {
       const data = await getStaffPractice(practiceId);
       setPractice(data);
+      // A refresh may replace the block or revoke the CRM assignment.
+      setForm(EMPTY_FORM);
+      idempotencyKeyRef.current = newIdempotencyKey();
     } catch (error) {
       logger.error(
         "[GarudaVoaStaffDetail] Failed to load practice",
@@ -493,7 +496,10 @@ export default function GarudaVoaStaffDetailPage() {
             )?.[1] ?? "Requested document"}
           </h2>
           <p role="status">
-            {progressLabels[practice.document_request.status]}
+            {!practice.document_request.practice_id &&
+            practice.document_request.status !== "unavailable"
+              ? "The CRM assignee or a CRM administrator must review this request."
+              : progressLabels[practice.document_request.status]}
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {practice.document_request.practice_id && (
@@ -540,7 +546,8 @@ export default function GarudaVoaStaffDetailPage() {
                   data-testid={`transition-${option.transitionId}`}
                   disabled={
                     !!practice.document_request &&
-                    practice.document_request.status !== "verified" &&
+                    (!practice.document_request.practice_id ||
+                      practice.document_request.status !== "verified") &&
                     ["PR-09", "PR-10"].includes(option.transitionId)
                   }
                   aria-pressed={isPicked}

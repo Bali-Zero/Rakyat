@@ -456,6 +456,10 @@ async def test_late_document_email_only_announces_the_current_paid_hold(pool):
 
         first = await hold("PR-03")
         await change("PR-09", resolved_block_id=first.journal_event_id)
+        resumed = await conn.fetchrow(
+            "SELECT id, journal_event_id FROM garuda_order_outbox "
+            "WHERE order_id=$1 AND job_type='practice_resumed_email'", job.order_id
+        )
         current = await hold("PR-05")
         assert not await conn.fetchval(
             "SELECT count(*) FROM practice_document_requests WHERE practice_id="
@@ -467,6 +471,24 @@ async def test_late_document_email_only_announces_the_current_paid_hold(pool):
     await handle(current)
     sender.send.assert_awaited_once()
     assert "Staff only" not in sender.send.await_args.kwargs["html_body"]
-    await pool.execute("UPDATE garuda_orders SET state='refunded' WHERE order_id=$1", job.order_id)
-    await handle(current)
+    async with pool.acquire() as conn, conn.transaction():
+        await change("PR-09", resolved_block_id=current.journal_event_id)
+        latest = await conn.fetchrow(
+            "SELECT id, journal_event_id FROM garuda_order_outbox "
+            "WHERE order_id=$1 AND job_type='practice_resumed_email' ORDER BY id DESC LIMIT 1",
+            job.order_id,
+        )
+    resumed_handler = build_handlers(pool, sender)["practice_resumed_email"]
+
+    def notice(row):
+        return OutboxJob(
+            row["id"], job.order_id, row["journal_event_id"], "practice_resumed_email", {}, 1
+        )
+
+    await resumed_handler(notice(resumed))
     sender.send.assert_awaited_once()
+    await resumed_handler(notice(latest))
+    assert sender.send.await_count == 2
+    await pool.execute("UPDATE garuda_orders SET state='refunded' WHERE order_id=$1", job.order_id)
+    await resumed_handler(notice(latest))
+    assert sender.send.await_count == 2

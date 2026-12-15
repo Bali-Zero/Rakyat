@@ -225,7 +225,7 @@ def _staff_principal_from_role(email: str, role: str | None) -> dict[str, Any] |
     """The ONE eligibility check both the cookie path and the Bearer path
     in `require_garuda_staff` run through (cross-family refuter finding
     #4): `email` must be non-empty and `role` must pass `_is_staff_role`.
-    Returns the `{"email","is_admin"}` actor shape, or `None` for anything
+    Preserves the verified role for CRM decisions. Returns `None` for anything
     that fails eligibility -- the same shape an unrecognized/absent
     credential gets, per `_require_staff_actor`'s own "no caller wired yet,
     never a silent bypass" contract.
@@ -233,7 +233,7 @@ def _staff_principal_from_role(email: str, role: str | None) -> dict[str, Any] |
     email = (email or "").strip().lower()
     if not email or not can_manage_garuda_practices({"email": email, "role": role}):
         return None
-    return {"email": email, "is_admin": email in _garuda_practice_admin_emails()}
+    return {"email": email, "role": role, "is_admin": email in _garuda_practice_admin_emails()}
 
 
 def _decode_staff_jwt(token: str) -> dict[str, Any] | None:

@@ -13,7 +13,9 @@ delivery classification. Staff notices are separate. A portal invitation
 requires the paid event, order and visible case to agree on the current
 mailbox. A mismatch is held for reconciliation. A refund suppresses a
 queued invitation or practice update. An older hold cannot trigger an email
-about a new request, even when both holds use the same reason.
+about a new request, even when both holds use the same reason. Only the
+latest customer-facing practice transition can send an update, including
+when a second resume revisits the same stage.
 
 A browser return is a request to recheck status. It never establishes a
 successful charge. The tracker offers no repeat payment while confirmation is
@@ -36,7 +38,9 @@ From Received, In review or Submitted, the consultant can request a passport
 identity page, portrait, ticket or current permit. These actions require a
 paid, visible CRM case tied to the payment event and a mailbox confirmation
 for the same check. The CRM assignee or a CRM administrator must also have
-access to the GARUDA practice. Generic holds keep their existing behaviour.
+access to the GARUDA practice. The same two checks apply when resuming.
+A GARUDA administrator does not gain CRM permissions from that role.
+Generic holds keep their existing behaviour.
 
 The case, document request, GARUDA hold, journal and email job commit together.
 My shows the instructions and an upload control under Process. Uploading a

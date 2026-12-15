@@ -209,6 +209,10 @@ describe("GarudaVoaStaffDetailPage", () => {
       })
       .mockResolvedValueOnce({
         ...BLOCKED_PRACTICE,
+        document_request: { status: "verified", practice_id: 7 },
+      })
+      .mockResolvedValueOnce({
+        ...BLOCKED_PRACTICE,
         document_request: { status: "verified" },
       });
     render(<GarudaVoaStaffDetailPage />);
@@ -218,8 +222,15 @@ describe("GarudaVoaStaffDetailPage", () => {
       "/process/7",
     );
     fireEvent.click(screen.getByText("Refresh document status"));
-    expect(await screen.findByTestId("transition-PR-09")).toBeEnabled();
+    const resume = await screen.findByTestId("transition-PR-09");
+    expect(resume).toBeEnabled();
+    fireEvent.click(resume);
+    expect(screen.getByText("Apply")).toBeEnabled();
+    fireEvent.click(screen.getByText("Refresh document status"));
+    expect(await screen.findByTestId("transition-PR-09")).toBeDisabled();
     expect(screen.queryByText("Review CRM case")).toBeNull();
+    expect(screen.queryByText("Apply")).toBeNull();
+    expect(screen.getByText(/CRM assignee/i)).toBeVisible();
   });
 
   it("shows the assignment select only for admins", async () => {
