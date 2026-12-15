@@ -1,4 +1,4 @@
-"""Company-finance gate for GET /api/dashboard/role-metrics (owner decision Q3)."""
+"""Company-finance gate for GET /api/dashboard/role-metrics (owner decisions Q3 and Q39)."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -44,7 +44,9 @@ EXPECTED_ACCOUNTING = {
 }
 
 
-def _authorised_users(monkeypatch) -> list[dict]:
+@pytest.fixture(autouse=True)
+def _synthetic_lists(monkeypatch):
+    """The two lists are never empty: the full-view user must be refused as such."""
     monkeypatch.setattr(
         crm_utils,
         "crm_extra_admin_emails",
@@ -55,12 +57,11 @@ def _authorised_users(monkeypatch) -> list[dict]:
         "_practices_full_view_emails",
         lambda: frozenset({FULL_VIEW_USER["email"]}),
     )
-    return [ADMIN_USER, EXTRA_ADMIN_USER, FULL_VIEW_USER]
 
 
 class TestRoleMetricsAccountingGate:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("user", [PLAIN_STAFF, SERVICE_ACCOUNT])
+    @pytest.mark.parametrize("user", [PLAIN_STAFF, FULL_VIEW_USER, SERVICE_ACCOUNT])
     async def test_unauthorised_accounting_raises_403_before_any_query(self, user):
         from backend.app.routers.dashboard_summary import get_role_metrics
 
@@ -78,11 +79,10 @@ class TestRoleMetricsAccountingGate:
         mock_conn.fetchval.assert_not_called()
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("user", [ADMIN_USER, EXTRA_ADMIN_USER, FULL_VIEW_USER])
-    async def test_authorised_users_get_full_accounting_metrics(self, monkeypatch, user):
+    @pytest.mark.parametrize("user", [ADMIN_USER, EXTRA_ADMIN_USER])
+    async def test_authorised_users_get_full_accounting_metrics(self, user):
         from backend.app.routers.dashboard_summary import get_role_metrics
 
-        _authorised_users(monkeypatch)
         mock_conn = AsyncMock()
         mock_conn.fetchval = AsyncMock(side_effect=[*COMMON_VALUES, 4, 2500000])
         mock_pool = _make_pool(mock_conn)
@@ -97,7 +97,7 @@ class TestRoleMetricsAccountingGate:
 class TestRoleMetricsZeroAndFallbackGate:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("role", ["zero", "bogus"])
-    @pytest.mark.parametrize("user", [PLAIN_STAFF, SERVICE_ACCOUNT])
+    @pytest.mark.parametrize("user", [PLAIN_STAFF, FULL_VIEW_USER, SERVICE_ACCOUNT])
     async def test_unauthorised_user_gets_non_finance_keys_only(self, role, user):
         from backend.app.routers.dashboard_summary import get_role_metrics
 
@@ -117,13 +117,10 @@ class TestRoleMetricsZeroAndFallbackGate:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("role", ["zero", "bogus"])
-    @pytest.mark.parametrize("user", [ADMIN_USER, EXTRA_ADMIN_USER, FULL_VIEW_USER])
-    async def test_authorised_users_get_full_zero_and_fallback_metrics(
-        self, monkeypatch, role, user
-    ):
+    @pytest.mark.parametrize("user", [ADMIN_USER, EXTRA_ADMIN_USER])
+    async def test_authorised_users_get_full_zero_and_fallback_metrics(self, role, user):
         from backend.app.routers.dashboard_summary import get_role_metrics
 
-        _authorised_users(monkeypatch)
         mock_conn = AsyncMock()
         mock_conn.fetchval = AsyncMock(side_effect=[*COMMON_VALUES, 8])
         mock_pool = _make_pool(mock_conn)
@@ -186,7 +183,8 @@ class TestRoleMetricsTeamGate:
             assert call.args[1:] == ("",)
 
     @pytest.mark.asyncio
-    async def test_authorised_user_can_read_colleagues_assignments(self):
+    @pytest.mark.parametrize("user", [ADMIN_USER, EXTRA_ADMIN_USER, FULL_VIEW_USER])
+    async def test_who_sees_every_practice_can_read_colleagues_assignments(self, user):
         from backend.app.routers.dashboard_summary import get_role_metrics
 
         mock_conn = AsyncMock()
@@ -198,7 +196,7 @@ class TestRoleMetricsTeamGate:
         result = await get_role_metrics(
             role="team",
             user_id="colleague@example.test",
-            _current_user=ADMIN_USER,
+            _current_user=user,
             db_pool=mock_pool,
         )
 
