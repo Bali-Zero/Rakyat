@@ -644,7 +644,11 @@ export function CompanyTab({
       name: d.file_name || d.document_type,
     })),
     ...companyDocs
-      .filter((cd) => cd.google_drive_file_url || cd.google_drive_file_id)
+      .filter(
+        (cd) =>
+          cd.has_file ??
+          Boolean(cd.google_drive_file_url || cd.google_drive_file_id),
+      )
       .map((cd) => ({
         key: `company-${cd.id}`,
         name: cd.file_name || cd.document_type,
@@ -1201,6 +1205,11 @@ export function CompanyTab({
                         (fromClient.status as CompanyDocument["status"]) ??
                         "active",
                       google_drive_file_id: fromClient.file_id,
+                      has_file: Boolean(
+                        fromClient.file_id ||
+                          fromClient.google_drive_file_url ||
+                          fromClient.file_url,
+                      ),
                       google_drive_file_url:
                         fromClient.google_drive_file_url ?? fromClient.file_url,
                       file_name: fromClient.file_name,

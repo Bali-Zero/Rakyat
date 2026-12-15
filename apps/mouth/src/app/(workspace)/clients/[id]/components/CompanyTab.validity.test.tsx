@@ -142,3 +142,108 @@ describe("Company — 'N documents on file' and the vault count (row 33)", () =>
     expect(within(vault).getByText("01")).toBeInTheDocument();
   });
 });
+
+describe("Company vault — has_file from GET /companies/{id} (Q30)", () => {
+  const companyDoc = (over: Record<string, unknown>) => ({
+    id: 700001,
+    uuid: "u-700001",
+    document_type: "npwp",
+    status: "active",
+    file_name: "npwp-synthetic.pdf",
+    is_verified: false,
+    created_at: "2026-01-01",
+    ...over,
+  });
+
+  it("counts a company document with google_drive_file_id null and has_file true, and fills its slot without View/Download", async () => {
+    mockGetCompany.mockResolvedValue({
+      associates: [],
+      tax_record: null,
+      documents: [
+        companyDoc({ google_drive_file_id: null, has_file: true }),
+        companyDoc({
+          id: 700002,
+          uuid: "u-700002",
+          document_type: "akta_pendirian",
+          file_name: "akta-synthetic.pdf",
+          google_drive_file_id: null,
+          has_file: false,
+        }),
+      ],
+    });
+    mount([]);
+    expect(await screen.findByText(/1 document on file/)).toBeInTheDocument();
+    const vault = screen.getByText(/Document vault/).closest("div")!;
+    expect(within(vault).getByText("01")).toBeInTheDocument();
+
+    const npwpSlot = screen
+      .getByText("NPWP Perusahaan")
+      .closest("div.rounded-xl")!;
+    expect(
+      within(npwpSlot as HTMLElement).getByText("npwp-synthetic.pdf"),
+    ).toBeInTheDocument();
+    expect(
+      within(npwpSlot as HTMLElement).queryByRole("button", { name: "Upload" }),
+    ).toBeNull();
+    expect(
+      within(npwpSlot as HTMLElement).queryByRole("button", { name: /View/ }),
+    ).toBeNull();
+
+    const aktaSlot = screen
+      .getByText("Akta Pendirian")
+      .closest("div.rounded-xl")!;
+    expect(
+      within(aktaSlot as HTMLElement).getByRole("button", { name: "Upload" }),
+    ).toBeInTheDocument();
+    expect(
+      within(aktaSlot as HTMLElement).getByText("PDF/JPG"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows View and Download when has_file is true and the caller also has the Drive id", async () => {
+    mockGetCompany.mockResolvedValue({
+      associates: [],
+      documents: [
+        companyDoc({
+          google_drive_file_id: "drive-synthetic-npwp",
+          has_file: true,
+        }),
+      ],
+    });
+    mount([]);
+    expect(await screen.findByText(/1 document on file/)).toBeInTheDocument();
+    const npwpSlot = screen
+      .getByText("NPWP Perusahaan")
+      .closest("div.rounded-xl")!;
+    expect(
+      within(npwpSlot as HTMLElement).getByRole("button", { name: /View/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(npwpSlot as HTMLElement).getByRole("button", { name: /Download/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to the Drive id when a document from getCompanyDocuments carries no has_file", async () => {
+    mockGetCompany.mockResolvedValue({
+      associates: [],
+      documents: [
+        companyDoc({
+          google_drive_file_id: "drive-legacy-npwp",
+          has_file: undefined,
+        }),
+        companyDoc({
+          id: 700003,
+          uuid: "u-700003",
+          document_type: "nib",
+          file_name: "nib-empty.pdf",
+          google_drive_file_id: null,
+          has_file: undefined,
+        }),
+      ],
+    });
+    mount([]);
+    expect(await screen.findByText(/1 document on file/)).toBeInTheDocument();
+    const vault = screen.getByText(/Document vault/).closest("div")!;
+    expect(within(vault).getByText("01")).toBeInTheDocument();
+  });
+});

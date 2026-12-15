@@ -29,14 +29,19 @@ vi.mock("@/hooks/useOcrPolling", () => ({
 
 import { CompanyDocUpload } from "./CompanyDocUpload";
 
-function doc(fileId?: string): CompanyDocument {
+function doc(
+  fileId?: string | null,
+  hasFile?: boolean,
+  fileName: string | null = "old-nib.pdf",
+): CompanyDocument {
   return {
     id: 900001,
     uuid: "u-900001",
     document_type: "nib",
     status: "active",
     google_drive_file_id: fileId,
-    file_name: "old-nib.pdf",
+    has_file: hasFile,
+    file_name: fileName ?? undefined,
     is_verified: false,
     created_at: "2026-01-01",
   };
@@ -153,5 +158,31 @@ describe("CompanyDocUpload", () => {
     expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
     rerenderWith(doc("drive-first"));
     expect(screen.getByRole("button", { name: /View/ })).toBeInTheDocument();
+  });
+
+  it("fills the slot from has_file alone when google_drive_file_id is null (outsider view), without opening actions", () => {
+    renderUpload(doc(null, true));
+    expect(screen.getByText("old-nib.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
+    expect(screen.queryByText("Business ID")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
+  });
+
+  it("leaves the slot empty when has_file is false and there is no Drive id", () => {
+    renderUpload(doc(null, false, null));
+    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.getByText("Business ID")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
+  });
+
+  it("falls back to google_drive_file_id when has_file is absent", () => {
+    const { rerenderWith } = renderUpload(doc("drive-legacy", undefined));
+    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
+    expect(screen.getByRole("button", { name: /View/ })).toBeInTheDocument();
+
+    rerenderWith(doc(null, undefined));
+    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View/ })).toBeNull();
   });
 });

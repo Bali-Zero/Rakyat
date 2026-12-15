@@ -1299,14 +1299,14 @@ export class CrmApi {
     Company & {
       associates: ClientCompanyLink[];
       documents: CompanyDocument[];
-      tax_record?: TaxRecord;
+      tax_record?: TaxRecord | null;
     }
   > {
     return this.client.request<
       Company & {
         associates: ClientCompanyLink[];
         documents: CompanyDocument[];
-        tax_record?: TaxRecord;
+        tax_record?: TaxRecord | null;
       }
     >(`/api/crm/companies/${companyId}`);
   }
