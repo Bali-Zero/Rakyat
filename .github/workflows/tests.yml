@@ -465,6 +465,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # The articles, covers, homepage layout, daily editorial and prime zones are not
+      # inputs of the backend shards. Without them here, no article can change a shard's
+      # result, so the editorial merger does not need a new backend run when main moves
+      # only under apps/backend-rag. It reads this step and the scanner step of the
+      # repo-scanners job: keep both names and shapes (scripts/ci/test_editorial_shadow.py).
+      # A backend test that judges articles belongs in the repo-scanners job, which has
+      # the full tree; here it would find nothing. No -f: a path that moved must fail.
+      - name: Remove the editorial files from the backend shard
+        run: |
+          rm -r -- \
+            apps/mouth/src/content/articles \
+            apps/mouth/src/content/homepage-layout.json \
+            apps/mouth/src/content/daily-editorial \
+            apps/mouth/src/data/prime-zones.json \
+            apps/mouth/public/data/prime \
+            apps/mouth/public/static/news \
+            apps/mouth/public/static/editorial
+
       - name: Runner probe (temporary, day-0)
         run: |
           echo "shard=$SHARD_INDEX/$SHARD_COUNT arch=$(uname -m) nproc=$(nproc)"
@@ -656,6 +674,7 @@ jobs:
             -n auto --dist loadfile \
             -ra --no-header --durations=50 \
             --ignore=backend/tests/e2e \
+            --deselect "backend/tests/services/visa_check/test_e33_forbidden_claims.py::TestMouthContentSecondHomeDuration" \
             "${COV_ARGS[@]}" \
             "--junit-xml=$RUNNER_TEMP/shard-receipts/test-results-unit-${SHARD_INDEX}.xml" \
             --tb=short -x 2>&1 | tee pytest-output.log || PYTEST_RC=$?

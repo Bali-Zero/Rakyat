@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -155,6 +156,40 @@ def test_only_one_required_secrets_name_and_one_core_run():
     for job in (secret, backstop):
         assert "scripts/detect_secrets_check_unaudited.py" in str(job["steps"])
         assert "detect-secrets scan" in str(job["steps"])
+
+
+def step_run(job, name):
+    return next(s["run"] for s in job["steps"] if s.get("name") == name)
+
+
+def test_backend_shards_run_without_the_editorial_files():
+    jobs = workflow("tests.yml")
+    shard = jobs["backend-shard"]
+    names = [s.get("name") for s in shard["steps"]]
+    remove = "Remove the editorial files from the backend shard"
+    assert names[:2] == ["Checkout code", remove]
+    run = step_run(shard, remove)
+    assert run.startswith("rm -r -- \\\n")
+    removed = run.replace("\\\n", " ").split()[3:]
+    for path in (
+        ARTICLE,
+        COVER,
+        "apps/mouth/src/content/homepage-layout.json",
+        "apps/mouth/src/content/daily-editorial/latest.json",
+        "apps/mouth/public/static/editorial/2026-12-15.jpg",
+        "apps/mouth/src/data/prime-zones.json",
+        "apps/mouth/public/data/prime/zones-0123456789abcdef.json",
+    ):
+        assert any(path == r or path.startswith(r + "/") for r in removed), path
+    assert all((ROOT / r).exists() for r in removed)
+    # What the shards leave out for lack of articles runs on the full tree.
+    tests = step_run(shard, "Run unit tests (sharded)")
+    left_out = re.findall(r'--deselect "([^"]+)"', tests)
+    scanners = jobs["repo-scanners"]
+    assert remove not in [s.get("name") for s in scanners["steps"]]
+    scanned = step_run(scanners, "Run the repo-wide scanner tests")
+    assert left_out and all(f'"{node}"' in scanned for node in left_out)
+    assert "repo-scanners" in jobs["test-summary"]["needs"]
 
 
 def test_summary_rejects_every_unapproved_skip_and_missing_input():
