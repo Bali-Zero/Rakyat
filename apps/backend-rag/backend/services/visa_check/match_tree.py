@@ -602,6 +602,17 @@ _STEPS_STUDENT: list[str] = [
     "Health insurance valid in Indonesia",
 ]
 
+# C22A (academic internship visit visa) has its own list: it is not a school enrolment.
+# Source: law/C/C22A.json `pengajuan_intro_verbatim` and `requirements_verbatim`.
+_STEPS_C22A: list[str] = [
+    "Your sponsor applies for the visa on evisa.imigrasi.go.id (the sponsor needs an account there first)",
+    "Application letter and the sponsor's statement",
+    "Passport valid for at least 6 months",
+    "Bank statement for the last 3 months, in the name of the foreigner or of the sponsor",
+    "Recent colour passport photo (taken within the last year)",
+    "Internship agreement, or a statement from the government agency or private institution that runs the internship",
+]
+
 
 _STEPS_BY_PURPOSE: dict[Purpose, list[str]] = {
     Purpose.LONG_TOURISM: _STEPS_TOURISM,
@@ -653,6 +664,7 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
 _STEPS_EXCLUSIVE_BY_VISA: dict[VisaType, list[str]] = {
     VisaType.E28A: _STEPS_E28A,
     VisaType.E23_FREELANCE: _STEPS_IMPRESARIAT,
+    VisaType.C22A: _STEPS_C22A,
 }
 
 
@@ -687,6 +699,11 @@ def _budget_fits(meta: VisaMeta, band: BudgetBand) -> bool:
     if meta.min_budget_idr is None:
         return True
     return _BUDGET_CEILING[band] > meta.min_budget_idr
+
+
+def _budget_excludes(meta: VisaMeta, band: BudgetBand) -> bool:
+    """True if the user's budget band removes this visa from the results (hard filter)."""
+    return not meta.budget_never_excludes and not _budget_fits(meta, band)
 
 
 def _duration_fits(meta: VisaMeta, months: int) -> bool:
@@ -791,8 +808,9 @@ def _rank_for_purpose(
             # Event performance visit visas (C7/C7A/C7B) must never outrank E23
             # for salaried employees (e.g. software engineers).
             continue
-        if meta.min_budget_idr is not None and not _budget_fits(meta, band):
-            # Hard-exclude visas whose minimum budget the user cannot meet.
+        if _budget_excludes(meta, band):
+            # Hard-exclude visas whose minimum budget the user cannot meet (a visa flagged
+            # budget_never_excludes is only ranked lower by _score instead).
             continue
         score = _score(meta, purpose, months, band)
         candidates.append(
@@ -816,7 +834,7 @@ def _rank_for_purpose(
 
 
 _MAX_RESULTS: dict[Purpose, int] = {
-    Purpose.WORK_EMPLOYEE: 3,  # E23 + short-term (C18/C22A) alternatives
+    Purpose.WORK_EMPLOYEE: 3,  # E23 + short-term (C18) alternatives
     Purpose.STUDENT: 2,
     Purpose.FAMILY: 2,
     Purpose.RETIREMENT: 2,
@@ -870,7 +888,7 @@ def _explain_empty_ranking(purpose: Purpose, months: int, band: BudgetBand) -> s
             "on WhatsApp what you will actually be doing here and we will name the route."
         )
 
-    if not any(_budget_fits(meta, band) for meta in tagged):
+    if all(_budget_excludes(meta, band) for meta in tagged):
         # `_budget_fits` returns True whenever `min_budget_idr is None`, so if
         # nothing fit then every tagged visa carries a minimum — `min()` below
         # can never run over an empty sequence.

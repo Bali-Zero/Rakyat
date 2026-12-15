@@ -109,17 +109,64 @@ class TestLongTourism:
 
 
 class TestWorkRemote:
-    def test_under_budget_still_produces_ranking(self):
+    def test_under_budget_still_lists_e33g_ranked_lower(self):
+        # Owner decision (Q7, option B): E33G is never excluded for budget; the real
+        # condition is the applicant's income. Below the band it stays listed, scored lower.
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.UNDER_50M)
-        # Visit visas (C1/C2/D2) forbid remote work (P19); under-budget remote workers
-        # get a neutral referral because E33G's 50M band boundary is ranking-only.
-        assert r.referral_mode is True
-        assert r.recommended_visa is None
+        assert r.referral_mode is False
+        assert [rv.visa for rv in r.ranking] == [VisaType.E33G]
+        assert r.recommended_visa is VisaType.E33G
         assert not {rv.visa for rv in r.ranking} & {VisaType.C1, VisaType.C2, VisaType.D2}
+        mid = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.MID_50_500M)
+        assert r.ranking[0].score < mid.ranking[0].score
         assert "50,000,000" not in r.reason
+        assert "50M" not in r.reason
         assert "requires" not in r.reason.lower()
-        assert "remote work" in r.reason.lower()
-        assert "whatsapp" in r.reason.lower()
+        assert "budget" not in r.reason.lower()
+        assert "USD 60,000 a year" in r.reason
+
+    def test_under_budget_e33g_never_excluded_in_any_duration(self):
+        for months in (1, 6, 12, 24, 36):
+            r = _call(
+                purpose=Purpose.WORK_REMOTE,
+                duration_months=months,
+                budget_band=BudgetBand.UNDER_50M,
+            )
+            assert VisaType.E33G in [rv.visa for rv in r.ranking], months
+
+    def test_budget_never_excludes_ranks_below_budget_fitting_options(self, monkeypatch):
+        # Shared mechanism: a flagged visa below its boundary stays in the list but sorts
+        # after a visa that fits the budget (same purpose, same duration).
+        from dataclasses import replace
+
+        real = match_tree._get_visa_meta()
+        template = real[VisaType.E33G]
+        stub = {
+            VisaType.E33G: template,
+            VisaType.D12: replace(
+                template,
+                min_budget_idr=None,
+                budget_never_excludes=False,
+                fit_tags=frozenset(),
+            ),
+        }
+        monkeypatch.setattr(match_tree, "_get_visa_meta", lambda: stub)
+        r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.UNDER_50M)
+        assert [rv.visa for rv in r.ranking] == [VisaType.D12, VisaType.E33G]
+
+    def test_other_visas_budget_exclusion_is_unchanged(self):
+        for vt, meta in VISA_META.items():
+            if vt is VisaType.E33G:
+                continue
+            for band in BudgetBand:
+                legacy = meta.min_budget_idr is not None and not match_tree._budget_fits(
+                    meta, band
+                )
+                assert match_tree._budget_excludes(meta, band) is legacy, (vt, band)
+
+    def test_only_e33g_carries_budget_never_excludes(self):
+        flagged = {vt for vt, m in VISA_META.items() if m.budget_never_excludes}
+        assert flagged == {VisaType.E33G}
 
     def test_mid_budget_is_E33G(self):
         r = _call(purpose=Purpose.WORK_REMOTE, budget_band=BudgetBand.MID_50_500M)
@@ -205,7 +252,7 @@ class TestSimpleBranches:
 
     def test_work_employee_short_can_suggest_c18(self):
         r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=3)
-        assert r.recommended_visa in {VisaType.E23, VisaType.C18, VisaType.C22A}
+        assert r.recommended_visa in {VisaType.E23, VisaType.C18}
 
     def test_family_is_E31(self):
         assert _call(purpose=Purpose.FAMILY).recommended_visa is VisaType.E31
@@ -220,7 +267,39 @@ class TestSimpleBranches:
         assert VisaType.E33E in visas
 
     def test_student_is_E30A(self):
-        assert _call(purpose=Purpose.STUDENT).recommended_visa is VisaType.E30A
+        assert _call(purpose=Purpose.STUDENT, duration_months=24).recommended_visa is VisaType.E30A
+
+    def test_student_six_month_plan_sees_the_academic_internship_visa_first(self):
+        # C22A is 180 + one 180-day extension (official sheet), so a 6-month plan fits it and the
+        # rubric's overkill penalty hits E30A (730 days > 4 x 6 months); both stay in the ranking.
+        r = _call(purpose=Purpose.STUDENT, duration_months=6)
+        assert [rv.visa for rv in r.ranking] == [VisaType.C22A, VisaType.E30A]
+
+    @pytest.mark.parametrize(
+        ("months", "first"),
+        [
+            (1, VisaType.C22A),
+            (2, VisaType.C22A),
+            (6, VisaType.C22A),
+            (12, VisaType.C22A),  # the sheet's own limit: 12 months in all
+            (13, VisaType.E30A),
+            (24, VisaType.E30A),
+        ],
+    )
+    def test_student_c22a_first_up_to_its_twelve_month_limit_then_e30a(self, months, first):
+        r = _call(purpose=Purpose.STUDENT, duration_months=months)
+        assert r.ranking[0].visa is first
+        assert {rv.visa for rv in r.ranking} == {VisaType.C22A, VisaType.E30A}
+
+    def test_two_month_tourist_with_a_voa_passport_keeps_b1_c1_c2(self):
+        # A longer-maximum-stay tie-break once pushed B1 out (C1, C2, C6); pin main's order.
+        r = recommend_visa(
+            nationality="DEU",
+            purpose=Purpose.LONG_TOURISM,
+            duration_months=2,
+            budget_band=BudgetBand.MID_50_500M,
+        )
+        assert [rv.visa for rv in r.ranking] == [VisaType.B1, VisaType.C1, VisaType.C2]
 
 
 class TestLongStayCoverage:
@@ -243,11 +322,11 @@ class TestLongStayCoverage:
         work = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=12)
         assert work.ranking[0].visa is VisaType.E23
         student = _call(purpose=Purpose.STUDENT, duration_months=12)
-        assert student.ranking[0].visa is VisaType.E30A
+        assert student.ranking[0].visa is VisaType.C22A  # fits the sheet's 12-month limit
 
     def test_tied_scores_order_by_covered_days_then_code(self):
         r = _call(purpose=Purpose.WORK_EMPLOYEE, duration_months=36)
-        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18, VisaType.C22A]
+        assert [rv.visa for rv in r.ranking] == [VisaType.E23, VisaType.C18]
 
     def test_long_tourism_nothing_fits_prefers_longest_stay(self):
         # recommend_visa refers a 12-month tourist plan, so rank directly.
@@ -374,7 +453,8 @@ class TestPreArrivalStepsBelongToTheRecommendedVisa:
             Purpose.FAMILY,
             Purpose.STUDENT,
         ):
-            r = _call(purpose=purpose, duration_months=12)
+            # A 12-month student plan is C22A's, which has its own list; 24 months is E30A's.
+            r = _call(purpose=purpose, duration_months=24 if purpose is Purpose.STUDENT else 12)
             if r.recommended_visa is not None:
                 assert r.pre_arrival_steps == match_tree._STEPS_BY_PURPOSE.get(purpose, []), (
                     f"{purpose} steps changed"

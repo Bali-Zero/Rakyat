@@ -223,6 +223,7 @@ def test_budget_wall_quotes_the_cheapest_minimum_the_visitor_missed(
         VisaType.E33G: replace(
             template,
             purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
             min_budget_idr=750_000_000,
             budget_gate_is_ranking_only=False,
         ),
@@ -249,12 +250,14 @@ def test_mixed_gates_quote_only_the_real_minimum(
         VisaType.E33G: replace(
             template,
             purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
             min_budget_idr=50_000_000,
             budget_gate_is_ranking_only=True,
         ),
         VisaType.C1: replace(
             template,
             purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
             min_budget_idr=750_000_000,
             budget_gate_is_ranking_only=False,
         ),
@@ -277,6 +280,7 @@ def test_ranking_only_budget_wall_names_purpose_and_whatsapp_without_figure(
         VisaType.E33G: replace(
             template,
             purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
             min_budget_idr=50_000_000,
             budget_gate_is_ranking_only=True,
         ),
