@@ -10,6 +10,7 @@ create route, the update route and the form suggestion cannot drift apart.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -247,6 +248,7 @@ async def resolve_invoice_company(
     name: str | None,
     npwp: str | None,
     actor: str,
+    link_guard: Callable[[asyncpg.Connection, int], Awaitable[None]] | None = None,
 ) -> int:
     """Return the company id to store, creating the company and the link as needed.
 
@@ -257,7 +259,14 @@ async def resolve_invoice_company(
 
     An NPWP identifies a company: a typed NPWP that exists wins over the typed name;
     a typed NPWP that exists nowhere never reuses a company that has another NPWP.
+
+    ``link_guard`` is awaited exactly once, only for a company that already existed,
+    after the link lock and before the NPWP-completion UPDATE and the link INSERT; it
+    lets the caller refuse a link its own rules forbid. A company created by this
+    call never reaches the guard. The default ``None`` keeps every existing caller
+    and test as is.
     """
+    existed = company_id is not None
     if company_id is not None:
         if not await conn.fetchval("SELECT 1 FROM companies WHERE id = $1", company_id):
             raise InvoiceCompanyError(404, f"Company {company_id} not found")
@@ -323,8 +332,12 @@ async def resolve_invoice_company(
                 npwp_typed,
                 actor,
             )
+        else:
+            existed = True
         resolved = found
     await _lock(conn, link_lock_key(client_id, resolved))
+    if existed and link_guard is not None:
+        await link_guard(conn, resolved)
     await conn.execute(
         "INSERT INTO client_company_links (client_id, company_id, role, status)"
         " SELECT $1::int, $2::int, $3::text, 'active'"

@@ -79,6 +79,10 @@ from backend.services.crm.company_file_reuse import (
     decline_company_reuse,
     reuse_read_with_company,
 )
+from backend.services.crm.company_link_access import (
+    CompanyLinkRefused,
+    require_company_link_right,
+)
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
     DocumentRequestRefused,
@@ -289,6 +293,23 @@ async def _resolve_invoice_company_http(
     await verify_client_access(
         client_id, current_user, conn, allow_assigned=True, write=not tax_create
     )
+
+    # Q37: naming an EXISTING invoice company links the client to it, which hands
+    # the caller company edit rights, so the same right as editing the company is
+    # required unless the company is free. The guard runs inside the resolver, only
+    # for a company that already existed; a refusal rolls the whole practice back.
+    async def _link_guard(guard_conn: asyncpg.Connection, existing_company_id: int) -> None:
+        try:
+            await require_company_link_right(
+                guard_conn,
+                existing_company_id,
+                client_id,
+                current_user,
+                door="practice_invoice_company",
+            )
+        except CompanyLinkRefused as exc:
+            raise invoice_company_service.InvoiceCompanyError(403, exc.detail) from exc
+
     try:
         async with conn.transaction():
             return await invoice_company_service.resolve_invoice_company(
@@ -298,6 +319,7 @@ async def _resolve_invoice_company_http(
                 name=name,
                 npwp=npwp,
                 actor=(current_user.get("email") or "system").lower(),
+                link_guard=_link_guard,
             )
     except invoice_company_service.InvoiceCompanyError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

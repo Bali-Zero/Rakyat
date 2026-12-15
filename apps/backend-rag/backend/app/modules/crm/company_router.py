@@ -29,6 +29,11 @@ from backend.services.crm.company_duplicates import (
     find_same_name,
     same_name_message,
 )
+from backend.services.crm.company_link_access import (
+    COMPANY_OWNERS_SQL,
+    CompanyLinkRefused,
+    require_company_link_right,
+)
 from backend.services.crm.entity_search import (
     build_company_search,
     escape_like,
@@ -36,7 +41,6 @@ from backend.services.crm.entity_search import (
 )
 from backend.services.crm.evidence_dossier import can_read_company_dossier
 from backend.services.crm.practice_company_withdrawal import withdraw_for_deleted_company
-from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.invoicing.invoice_company import link_lock_key
 
@@ -49,14 +53,10 @@ router.include_router(drive_sources_router)
 # ========== HELPER FUNCTIONS ==========
 
 
-# The owners that admit an editor, counted the one way an ACTIVE link is defined
-# (``ACTIVE_LINK_SQL``): a link that ended (status other than 'active', or any
-# end date) no longer admits anyone. The link table is aliased ``l``.
-_COMPANY_OWNERS_SQL = (
-    "SELECT c.assigned_to, c.created_by, c.tax_consultant "
-    "FROM client_company_links l JOIN clients c ON c.id = l.client_id "
-    f"WHERE l.company_id = $1 AND c.deleted_at IS NULL AND {ACTIVE_LINK_SQL}"
-)
+# The owners that admit an editor live in ``company_link_access`` (shared with the
+# link gate); this module keeps its long-standing private name pointing at them, so
+# ``_require_company_editor`` and its tests are byte-for-byte the same in behaviour.
+_COMPANY_OWNERS_SQL = COMPANY_OWNERS_SQL
 
 
 def _require_crm_admin(current_user: dict) -> None:
@@ -689,6 +689,13 @@ async def link_client_to_company(
                 raise HTTPException(
                     status_code=400, detail="Client is already linked to this company"
                 )
+
+            try:
+                await require_company_link_right(
+                    conn, company_id, client_id, current_user, door="company_link_route"
+                )
+            except CompanyLinkRefused as exc:
+                raise HTTPException(status_code=403, detail=exc.detail) from exc
 
             row = await conn.fetchrow(
                 """
