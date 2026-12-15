@@ -1092,6 +1092,7 @@ describe("Renewal review header", () => {
     ["an array", [{ practice_id: 88 }]],
     ["an object without rows", { success: true, data: {} }],
     ["null", null],
+    ["rows that are not an array", { rows: {} }],
   ])("treats %s as a failed read, not a review", async (_, answer) => {
     setMode("all");
     const user = userEvent.setup();
