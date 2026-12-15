@@ -715,8 +715,8 @@ async def _reattach_garuda_voa_281(conn: asyncpg.Connection) -> None:
     ):
         await conn.execute(forward_tail)
     if not await _garuda_281_policy_fk_present(conn, "garuda_voa_checks"):
-        # Rows still bound to policies of the table that was just recreated would make
-        # a validating ADD fail; the FK still guards every new row.
+        # NOT VALID only when garuda_voa_checks already holds rows bound to the policy
+        # table just recreated (a test left committed bound rows); the FK still guards new rows.
         dangling = await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM public.garuda_voa_checks t "
             "WHERE t.retention_policy_id IS NOT NULL AND NOT EXISTS ("

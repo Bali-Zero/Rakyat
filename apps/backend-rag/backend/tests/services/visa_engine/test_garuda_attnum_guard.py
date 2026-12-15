@@ -96,24 +96,83 @@ async def test_restore_is_a_no_op_that_burns_no_attnum_when_281_is_complete(db_p
         assert await _max_attnum(conn) - before == 0
 
 
+async def _garuda_281_catalog_snapshot(conn) -> dict[str, list]:
+    """Everything of 281 that a detach/reattach cycle could lose or alter, read from
+    the catalog: triggers, function bodies, the purge index, policy_scope and the
+    constraints (name, validity, definition) of the three tables, FKs included."""
+    tables = (
+        "public.garuda_voa_checks",
+        "public.garuda_voa_check_legal_hold_events",
+        "public.visa_decision_retention_policies",
+    )
+    triggers = await conn.fetch(
+        "SELECT tgrelid::regclass::text AS tbl, tgname, tgenabled, pg_get_triggerdef(oid) AS def "
+        "FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = ANY ($1::regclass[]) "
+        "ORDER BY 1, 2",
+        list(tables),
+    )
+    functions = await conn.fetch(
+        "SELECT p.oid::regprocedure::text AS sig, md5(p.prosrc) AS body FROM pg_proc p "
+        "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' "
+        "AND (p.proname LIKE '%garuda%' "
+        "OR p.proname = 'guard_visa_decision_retention_policy_mutation') ORDER BY 1"
+    )
+    indexes = await conn.fetch(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' "
+        "AND tablename = ANY ($1::text[]) ORDER BY 1",
+        [t.split(".")[1] for t in tables],
+    )
+    constraints = await conn.fetch(
+        "SELECT conrelid::regclass::text AS tbl, conname, convalidated, "
+        "pg_get_constraintdef(oid) AS def FROM pg_constraint "
+        "WHERE conrelid = ANY ($1::regclass[]) ORDER BY 1, 2",
+        list(tables),
+    )
+    columns = await conn.fetch(
+        "SELECT table_name, column_name, data_type, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_schema = 'public' "
+        "AND table_name = ANY ($1::text[]) ORDER BY 1, 2",
+        [t.split(".")[1] for t in tables],
+    )
+    return {
+        name: [tuple(row) for row in rows]
+        for name, rows in (
+            ("triggers", triggers),
+            ("functions", functions),
+            ("indexes", indexes),
+            ("constraints", constraints),
+            ("columns", columns),
+        )
+    }
+
+
 @pytest.mark.integration
 @pytest.mark.database
-async def test_one_evaluate_schema_lifecycle_burns_no_garuda_voa_checks_attnum(db_pool) -> None:
+async def test_one_evaluate_schema_lifecycle_burns_no_attnum_and_keeps_281_whole(
+    db_pool, visa_schema
+) -> None:
     """be-visa-18: setup + teardown of ``evaluate_schema`` used to roll 281 back and
     forward twice (+10 attnums on garuda_voa_checks, never reclaimed). The fixture now
-    detaches only 281's FKs, so the high-water mark must not move."""
+    detaches 281 without dropping its columns: the high-water mark must not move and
+    the catalog of 281 must come back identical.
+
+    ``visa_schema`` is requested as a real fixture (``evaluate_schema`` depends on it,
+    and its teardown drops visa_rule_packs AFTER this body), then ``evaluate_schema``'s
+    own generator is driven through one full setup + teardown with its real dependencies."""
     from backend.tests.services.visa_engine import test_evaluate_endpoint as module
 
     async with db_pool.acquire() as conn:
         if await _garuda_voa_281_check_state(conn) == "absent":
             pytest.skip("migration 281 is not applied on this test database")
         before = await _max_attnum(conn)
+        snapshot_before = await _garuda_281_catalog_snapshot(conn)
     fixture = getattr(module.evaluate_schema, "__wrapped__", module.evaluate_schema)
-    gen = fixture(db_pool, None)
+    gen = fixture(db_pool, visa_schema)
     await gen.__anext__()
     with pytest.raises(StopAsyncIteration):
         await gen.__anext__()
     async with db_pool.acquire() as conn:
         assert await _max_attnum(conn) - before == 0
+        assert await _garuda_281_catalog_snapshot(conn) == snapshot_before
         for table, _name in _GARUDA_281_POLICY_FKS:
             assert await _garuda_281_policy_fk_present(conn, table)
