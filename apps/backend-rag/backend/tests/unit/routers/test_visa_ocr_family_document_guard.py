@@ -67,6 +67,5 @@ async def test_client_sync_still_writes_the_client_visa_fields(
     call = await _client_sync_call(mock_db_pool, mock_db_conn, doc_id=None)
     sql = call.args[0]
 
-    for column in ("visa_expiry_date", "current_visa_type"):
-        assert f"{column} = $" in sql
+    assert "SET visa_expiry_date = $1, current_visa_type = COALESCE($2, " in sql
     assert "ITK" in call.args and "X1234567" in call.args and 42 in call.args
