@@ -9,8 +9,9 @@ Pricing API
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from backend.app.dependencies import get_current_user
 from backend.services.pricing.pricing_service import (
     _is_internal_service,
     _omit_internal_rows,
@@ -93,12 +94,16 @@ async def get_service_price(
 
 
 @scenario_router.post("/scenario", deprecated=True)
-async def calculate_scenario_pricing() -> dict[str, Any]:
+async def calculate_scenario_pricing(
+    current_user: dict | None = Depends(get_current_user),
+) -> dict[str, Any]:
     """
     Retired: scenario pricing summed figures read from texts, not the official
     price list. Keep the route as an explicit 410 so old callers fail closed
     with a clear migration signal. No pricing computation, database read or
-    external call happens here; authentication is the global middleware's.
+    external call happens here. The auth dependency is the one main had: it
+    keeps the route's declared authorization posture; the global middleware
+    still answers anonymous callers.
     """
     raise HTTPException(
         status_code=410,
