@@ -282,7 +282,7 @@ def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     assert e32d["stay_initial_days"] == 365
     assert e32d["visa_validity"] == "90 days from issuance"
     assert "stay_extension_days" not in e32d
-    assert "stay_max_total_days" not in e32d
+    assert e32d["stay_max_total_days"] == 2190  # Permenkumham 22/2023 Pasal 113(1)
     e33f = by["E33F"]["metadata"]
     assert e33f["stay_max_total_days"] == 2190 and e33f["stay_initial_days"] == 365
     assert "stay_extension_days" not in e33f and "stay_max_extensions" not in e33f
