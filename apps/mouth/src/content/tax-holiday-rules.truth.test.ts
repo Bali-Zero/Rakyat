@@ -9,8 +9,28 @@ const articlesRoot = path.resolve(
 const wrongMin500 = /(?:Minimum investment is IDR 500 billion in pioneer industries|pioneer industries investing IDR 500B\+|investasi minimum adalah Rp 500 miliar di industri pionir|industri pionir dengan investasi Rp 500M\+|L'investimento minimo è di 500 miliardi di IDR|superiori a 500 miliardi di IDR|require IDR 500 billion or IDR 1 trillion minimum)/iu;
 const wrongTier = /(?:\|\s*Above 15 trillion\s*\|\s*20 years|\|\s*Di atas 15T\s*\|\s*20 tahun|\|\s*Sopra 15 trilioni\s*\|\s*20 anni|\|\s*Oltre 15T\s*\|\s*20 anni|IDR 500B[-–]1T earns 7 years|IDR 100B[-–]500B earns 5 years[^.]{0,300}full CIT exemption|\|\s*500B - 1T\s*\|\s*7 (?:years|tahun|anni)|\|\s*1T - 5T\s*\|\s*10 (?:years|tahun|anni)|\|\s*5T - 15T\s*\|\s*15 (?:years|tahun|anni)|\|\s*100B - 500B\s*\|\s*5 (?:years|tahun|anni)\s*\||0\s?%[^|.\n]{0,40}(?:5-10 years|5 à 10 ans|5-10 лет|5-10 tahun|5-10 anni))/iu;
 const wrongBase = /(?:Tax holiday eligible sectors \(PP 55\/2019\)|Settori idonei al tax holiday \(PP 55\/2019\)|Sektor yang memenuhi syarat tax holiday \(PP 55\/2019\)|Secteurs éligibles à l’exonération fiscale \(PP 55\/2019\)|Сектора, имеющие право на налоговые каникулы \(PP 55\/2019\)|pioneer industry classification under PP 78\/2019|berdasarkan PP 78\/2019|Presidential Regulation 10\/2021 \(Tax Holiday\)|Regolamento Presidenziale 10\/2021 \(Ferie Fiscali\)|Règlement présidentiel 10\/2021 \(Tax Holiday\)|Президентским указом 10\/2021 \(Налоговые каникулы\)|PP 7lam\/2019|PP 78\/209|subtitle:\s*"PP 78\/2019 — CIT exemption"|PMK 69\/2024 \(Global Minimum Tax\))/iu;
-const openAvailability = /(?:how to apply via OSS|Apply (?:via|through) OSS|Ajukan melalui OSS|(?<!\bla )Domanda tramite OSS|Processo di domanda tramite OSS|Application Process via OSS|Proses Pengajuan melalui OSS|OSS application process|we continue to recommend pursuing the application|remain a live and valuable instrument|full 0% holiday remains viable|fasilitas 0% penuh tetap layak|esenzione totale allo 0% resta pienamente viable|congé de 0 % reste viable|полный 0% каникул остается жизнеспособным|Tax Holiday eligibility \(0% CIT for 5-20 years\)|initiate the tax holiday application process)/iu;
+const openAvailability = /(?:how to apply via OSS|(?<!label: ")Apply (?:via|through) OSS|Ajukan melalui OSS|(?<!\bla )Domanda tramite OSS|Processo di domanda tramite OSS|Application Process via OSS|Proses Pengajuan melalui OSS|OSS application process|we continue to recommend pursuing the application|remain a live and valuable instrument|full 0% holiday remains viable|fasilitas 0% penuh tetap layak|esenzione totale allo 0% resta pienamente viable|congé de 0 % reste viable|полный 0% каникул остается жизнеспособным|Tax Holiday eligibility \(0% CIT for 5-20 years\)|initiate the tax holiday application process)/iu;
 const wrongAllowanceHolidaySubtitle = /subtitle:\s*"PP 78\/2019 — CIT exemption"/iu;
+
+// The tax holiday cannot be applied for today: nothing may invite, present as open, or ask the reader to act.
+const openInvitation = /(?:Who Can Apply|Siapa yang Dapat Mengajukan(?! Dahulu)|Chi può presentare domanda|Can a PT PMA apply for the tax holiday|Apakah PT PMA dapat mengajukan tax holiday|Una PT PMA può richiedere il tax holiday|How do I apply for Indonesia's tax holiday|Bagaimana cara mengajukan tax holiday|Come posso richiedere il tax holiday|Engage a tax consultant before submitting|Konsultasikan dengan konsultan pajak sebelum mengajukan|Consultare un consulente fiscale prima|Before applying,\s+verify|Sebelum mengajukan,\s+verifikasi|Prima di presentare la domanda, verificare|before committing to a tax holiday application|You need a\s+completed investment plan|Anda memerlukan rencana investasi|È necessario un piano di investimento|\*\*Create or log into your OSS account|\*\*Submit the Tax Holiday application|\*\*Ajukan permohonan Tax Holiday|\*\*Presentare la domanda di Tax Holiday|Indonesia offers \*{0,2}tax holidays|Indonesia menawarkan \*{0,2}tax holiday|L'Indonesia offre \*{0,2}tax holiday|L’Indonésie offre des \*{0,2}exonérations fiscales|Индонезия предоставляет \*{0,2}налоговые каникулы|with tax holiday eligibility|Tax Holiday availability|Ketersediaan Tax Holiday|Accesso al Tax Holiday|Submit Tax Holiday or Tax Allowance|Ajukan Tax Holiday atau Tax Allowance|Presentare domanda Ferie Fiscali o|Soumettre la demande de Tax Holiday ou|Подайте заявку на Tax Holiday или|\|\s*Tax Holiday\s*\|\s*OSS \/|Tax Holiday provides:|Does my business qualify for tax holiday|Can I apply for tax holiday)/iu;
+// One minimum only: IDR 100 billion. No sector-by-sector minimum, no export commitment the source does not carry.
+const variableMinimum = /(?:IDR 100B-500B\+|IDR 100 billion\+ \(some sectors\)|IDR 100 miliar\+ \(beberapa sektor\)|IDR 100 miliardi\+ \(alcuni settori\)|below the sector threshold|di bawah ambang batas sektor|inferiore alla soglia del settore|minimum 30% export commitment|komitmen ekspor minimum 30%|impegno minimo di esportazione del 30%|engagement d’exportation minimum de 30 %|минимальным обязательством по экспорту 30%)/iu;
+// 100% is the band from IDR 500 billion only: a reduction stated as 100% or "entire" with no band is false for the first tier,
+// and the reduction after the holiday is 25% for that tier, not 50%.
+const unbandedReduction = /(?:100% corporate\s+income tax reductions|Benefit: "100% CIT exemption"|"Core benefit": "100% corporate income tax exemption"|title="Full CIT Exemption"|Mechanism: "Eliminates CIT entirely"|tax holiday eliminates (?:corporate income tax|CIT)(?:\s+entirely)?|gives 100% CIT exemption for 5–20 years|offers 100% corporate income tax exemption|offers 100% corporate tax exemption|100% corporate tax exemption for up to 20 years|100% CIT exemption up to 20 years|tax holiday 0% CIT up to 20 years|memberikan pembebasan PPh Badan sebesar 100%|menawarkan pembebasan pajak penghasilan badan sebesar 100%|tax holiday menghapus CIT sepenuhnya|offre un'esenzione totale \(100%\)|esenzione dall'imposta sul\s+reddito delle società \(CIT\) del 100%|Pembebasan Corporate Income Tax 100%|Esenzione del 100% dalla Corporate Income Tax|tax holiday elimina completamente la CIT|The 50% CIT reduction after the main holiday period|Pengurangan PPh Badan sebesar 50% setelah masa holiday utama|La riduzione della CIT del 50% dopo il periodo principale|After the holiday period: 50% CIT reduction|pengurangan PPh Badan sebesar 50% selama 2 tahun tambahan|riduzione della CIT del 50% per ulteriori 2 anni|Pengurangan 50% selama 2 tahun setelahnya|- 50% reduction for 2 years after)/iu;
+const closingSentence: Record<string, RegExp> = {
+  en: /had to be submitted by 31 December 2025/gu,
+  id: /harus diajukan paling lambat 31 Desember 2025/gu,
+  it: /dovevano essere presentate entro il 31 dicembre 2025/gu,
+  fr: /devaient être déposées au plus tard le 31 décembre 2025/gu,
+  ru: /нужно было подать не позднее 31 декабря 2025/gu,
+};
+
+function bodyOf(raw: string) {
+  const match = raw.match(/^---\s*\n([\s\S]*?)\n---\s*\n/u);
+  return match ? raw.slice(match[0].length) : raw;
+}
 
 const expectedArticles = [
   ...withLocales("tax/tax-holiday-pioneer-industries-list-2026", ["", "id", "it"]),
@@ -26,6 +46,7 @@ const expectedArticles = [
 ];
 
 const windowArticles = [
+  ...withLocales("business/kbli-2025-import-export-licenses", ["", "id", "it", "fr", "ru"]),
   ...withLocales("tax/tax-holiday-pioneer-industries-list-2026", ["", "id", "it"]),
   ...withLocales("tax/tax-incentives-indonesia", ["", "id", "it"]),
   ...withLocales(
@@ -159,10 +180,107 @@ describe("tax holiday truth guards", () => {
     expect(openAvailability.test(sample)).toBe(false);
   });
 
+  it.each([
+    "Who Can Apply",
+    "Can a PT PMA apply for the tax holiday in Indonesia?",
+    "How do I apply for Indonesia's tax holiday?",
+    "Engage a tax consultant before submitting",
+    "Before applying, verify\nyour exact KBLI code",
+    "commission a Pillar Two ETR analysis before committing to a tax holiday application",
+    "You need a\ncompleted investment plan (RKAP)",
+    "1. **Create or log into your OSS account** at oss.go.id",
+    "4. **Submit the Tax Holiday application** through the OSS investment",
+    "Indonesia offers **tax holidays** and **super deductions**",
+    "Factoryless Goods Producers gain manufacturer status with tax holiday eligibility and API-P import licenses",
+    "- Tax Holiday availability",
+    "- [ ] Submit Tax Holiday or Tax Allowance application to BKPM",
+    "| Tax Holiday     | OSS / Investment Ministry |",
+    "Siapa yang Dapat Mengajukan",
+    "Apakah PT PMA dapat mengajukan tax holiday?",
+    "Chi può presentare domanda",
+    "Una PT PMA può richiedere il tax holiday?",
+    "Indonesia menawarkan tax holiday untuk investasi baru",
+    "L'Indonesia offre tax holiday per nuovi investimenti",
+    "**Tax Holiday provides:**",
+  ])("finds an invitation or a present-tense offer of the tax holiday: %s", (sample) => {
+    expect(openInvitation.test(sample)).toBe(true);
+  });
+
+  it.each([
+    "Who Could Apply",
+    "Could a PT PMA apply for the tax holiday in Indonesia?",
+    "How did the application for Indonesia's tax holiday work?",
+    "The application required a completed investment plan (RKAP)",
+    "1. **The OSS account was created or logged into** at oss.go.id",
+    "Indonesia offered **tax holidays** and offers **super deductions**",
+    "gain manufacturer status and API-P import licenses",
+    "- [ ] Submit Tax Allowance application to BKPM",
+    "Siapa yang Dapat Mengajukan Dahulu",
+    "Chi poteva presentare domanda",
+    "Indonesia offers 4 main tax incentives for investors.",
+    "Apply via OSS (Online Single Submission) at oss.go.id before operations begin.",
+  ])("spares a tax-holiday wording in the past or about another incentive: %s", (sample) => {
+    expect(openInvitation.test(sample)).toBe(false);
+  });
+
+  it.each([
+    "IDR 100B-500B+",
+    "IDR 100 billion+ (some sectors)",
+    "IDR 100 miliar+ (beberapa sektor)",
+    "IDR 100 miliardi+ (alcuni settori)",
+    "the investment amount is below the sector threshold",
+    "jumlah investasi di bawah ambang batas sektor",
+    "l'importo dell'investimento è inferiore alla soglia del settore",
+    "- Manufacturing (10xxx-33xxx) with minimum 30% export commitment",
+    "- Manufaktur (10xxx-33xxx) dengan komitmen ekspor minimum 30%",
+    "- Fabrication (10xxx-33xxx) avec un engagement d’exportation minimum de 30 %",
+  ])("finds a minimum other than IDR 100 billion or an unsourced export commitment: %s", (sample) => {
+    expect(variableMinimum.test(sample)).toBe(true);
+  });
+
+  it.each([
+    "Minimum: \"IDR 100B\"",
+    "| Minimum investment | IDR 100 billion |",
+    "the investment amount was below the IDR 100 billion minimum",
+    "- Manufacturing (10xxx-33xxx)",
+  ])("spares the single IDR 100 billion minimum: %s", (sample) => {
+    expect(variableMinimum.test(sample)).toBe(false);
+  });
+
+  it.each([
+    "Pioneer industries qualify for 100% corporate\nincome tax reductions under PMK 130",
+    'Benefit: "100% CIT exemption"',
+    "- 100% Corporate Income Tax exemption\ntitle=\"Full CIT Exemption\"",
+    'Mechanism: "Eliminates CIT entirely"',
+    "The tax holiday eliminates corporate income tax entirely for 5 to 20 years.",
+    "Tax holiday menghapus CIT sepenuhnya",
+    "il tax holiday elimina completamente la CIT",
+    "The 50% CIT reduction after the main holiday period applies automatically",
+    "Pengurangan PPh Badan sebesar 50% setelah masa holiday utama berlaku",
+    "La riduzione della CIT del 50% dopo il periodo principale di esenzione",
+    "After the holiday period: 50% CIT reduction for 2 additional years.",
+    "Indonesia's Tax Holiday offers 100% corporate income tax exemption for",
+  ])("finds a reduction without its band: %s", (sample) => {
+    expect(unbandedReduction.test(sample)).toBe(true);
+  });
+
+  it.each([
+    "Pioneer industries qualify for corporate\nincome tax reductions under PMK 130",
+    'Benefit: "50% (from IDR 100B) or 100% (from IDR 500B) CIT reduction"',
+    "The CIT reduction after the main holiday period (25% for investments below IDR 500 billion, 50% for the others)",
+    "| 100 billion – below 500 billion | 5 years (50% reduction) | 25% CIT reduction for 2 years |",
+    "After the holiday period: a 25% or 50% CIT reduction (depending on the tier) for 2 additional years.",
+  ])("spares a reduction stated with its band: %s", (sample) => {
+    expect(unbandedReduction.test(sample)).toBe(false);
+  });
+
   it.each(expectedArticles)("$relativePath contains no rejected tax-holiday claim", ({ relativePath }) => {
     const raw = readExpected(relativePath);
     expect(raw).not.toMatch(wrongMin500);
     expect(raw).not.toMatch(wrongTier);
+    expect(raw).not.toMatch(openInvitation);
+    expect(raw).not.toMatch(variableMinimum);
+    expect(raw).not.toMatch(unbandedReduction);
     if (relativePath.includes("tax-allowance-30-investment-deduction-guide")) {
       expect(raw).not.toMatch(wrongAllowanceHolidaySubtitle);
     } else {
@@ -182,6 +300,13 @@ describe("tax holiday truth guards", () => {
     };
     expect(raw).toMatch(/PMK 130\/PMK\.010\/2020/u);
     expect(raw).toMatch(dateByLocale[locale]);
+    const closings = bodyOf(raw).match(closingSentence[locale]) ?? [];
+    expect(closings.length).toBeLessThanOrEqual(1);
+  });
+
+  it("counts the closing sentence once in a body and not in the front matter", () => {
+    const raw = "---\ntitle: x\nfaq: had to be submitted by 31 December 2025\n---\n\nhad to be submitted by 31 December 2025.";
+    expect(bodyOf(raw).match(closingSentence.en)?.length).toBe(1);
   });
 
   it("does not mistake a tax allowance application for a live tax holiday", () => {
