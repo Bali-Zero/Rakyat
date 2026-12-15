@@ -391,10 +391,10 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(body.channel).toBeUndefined();
   });
 
-  it("GUILT: Reply mode says inbox replies are not delivered, Internal Note hides it", async () => {
+  it("GUILT: Reply mode says inbox replies are not sent, Internal Note hides it", async () => {
     await openA();
     const line =
-      /Replies from this inbox are not delivered to the client yet\. Use an internal note, or answer from the channel itself\./;
+      /Replies are not sent from this inbox\. Write an internal note, or contact the client on the original channel\./;
     expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.getByText(line)).not.toHaveAttribute("role", "alert");
 
@@ -694,7 +694,11 @@ describe("omnichannel composer survives refreshes and failed sends", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "Not sent. Your text is kept.",
     );
+    expect(screen.getByPlaceholderText(REPLY)).toHaveValue("a reply");
     expect(posts()).toHaveLength(1);
+    expect(JSON.parse(posts()[0].init?.body ?? "{}").is_internal_note).toBe(
+      false,
+    );
   });
 
   it("GUILT: the reload after a failure does not reach a thread picked meanwhile", async () => {
