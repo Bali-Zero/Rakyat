@@ -94,14 +94,11 @@ OCR_CASES = [
     ),
     (
         "_auto_ocr_nib",
-        {
-            **_sentinel_fields("nib_number", "company_name", "address", "issue_date"),
-            "kbli_codes": [f"{SENTINEL}-kbli"],
-        },
+        {**_sentinel_fields("nib_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_npwp",
-        _sentinel_fields("npwp_number", "full_name", "address", "kpp_name", "registration_date"),
+        {**_sentinel_fields("npwp_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_company_profile",
@@ -145,11 +142,11 @@ async def test_passport_without_document_is_safe_and_does_not_log_raw_ocr(
     assert _leaks(caplog) == []
 
 
-PRO_KINDS = {"_auto_ocr_visa"}
+PRO_KINDS = {"_auto_ocr_visa", "_auto_ocr_nib", "_auto_ocr_npwp"}
 
 
 def _ocr_patches(response_text: str, extracted: dict[str, Any] | None, name: str = "") -> list[Any]:
-    # A visa is read on the Pro (read_document): its fields come back parsed, so
+    # These are read on the Pro (read_document): its fields come back parsed, so
     # the "raw response" of the old path is now the text carried by a failure.
     if name in PRO_KINDS:
         reader = (
@@ -220,7 +217,9 @@ async def test_extracted_fields_and_response_never_reach_a_log(
     # and its completion log: the client row (passport), the linked company
     # row by "id" (NIB, NPWP), and for the company profile the company id
     # followed by the UPDATE's RETURNING jsonb_typeof(custom_fields).
-    mock_db_conn.fetchrow = AsyncMock(return_value={"full_name": "X", "id": 7})
+    mock_db_conn.fetchrow = AsyncMock(
+        return_value={"full_name": "X", "id": 7, "company_name": f"PT {SENTINEL}"}
+    )
     mock_db_conn.fetchval = AsyncMock(side_effect=[7, "object"])
     caplog.set_level(logging.DEBUG)
 
