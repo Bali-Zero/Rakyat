@@ -431,6 +431,9 @@ class ClientUpdate(BaseModel):
     nib: str | None = None
     current_visa_type: str | None = None
     current_visa_sponsor: str | None = None
+    # Not a DB column — stripped before field_mapping. Set True to confirm a
+    # phone/whatsapp change to a number another live client already holds.
+    allow_duplicate_phone: bool = False
 
     # avatar_url is guarded by the shared `AvatarUrl` type (crm_utils) — the
     # validator travels with the type, so every model that stores an avatar gets
@@ -1741,6 +1744,10 @@ async def update_client(
                 client_id, current_user, conn, allow_assigned=True, write=True
             )
             # Build update query dynamically
+            update_data = updates.dict(exclude_unset=True)
+            # Confirmation flag, not a DB column — strip before field_mapping
+            # and before the activity-log field list (same as create_client).
+            allow_dup_phone = bool(update_data.pop("allow_duplicate_phone", False))
             update_fields: list[str] = []
             params: list[Any] = []
             param_index = 1
@@ -1786,7 +1793,7 @@ async def update_client(
             written: dict[str, Any] = {}
 
             notes_param_idx: int | None = None
-            for field, value in updates.dict(exclude_unset=True).items():
+            for field, value in update_data.items():
                 if field not in field_mapping:
                     raise HTTPException(status_code=400, detail=f"Invalid field name: {field}")
 
@@ -1858,7 +1865,7 @@ async def update_client(
             # frontend resubmits the whole client (incl. unchanged strategic_recap), which
             # would otherwise silently flip every recap to 'manual' and permanently lock
             # out the automated wa-mirror recap updater (panel finding 2026-06-06).
-            if "strategic_recap" in updates.dict(exclude_unset=True):
+            if "strategic_recap" in update_data:
                 _current_recap = await conn.fetchval(
                     "SELECT strategic_recap FROM clients WHERE id = $1", client_id
                 )
@@ -1932,6 +1939,49 @@ async def update_client(
                             status_code=409,
                             detail="phone_lock_convergence_failed — concurrent phone writers, retry",
                         )
+                    # Block only a number the row does NOT already hold:
+                    # full-form edits resubmit unchanged numbers (in any
+                    # formatting), and existing shared-phone groups stay
+                    # editable. Runs AFTER lock convergence so a concurrent
+                    # writer cannot claim a new core between check and write.
+                    _held_cores = {
+                        c
+                        for c in (
+                            phone_core(_row_str(_cur, "phone")),
+                            phone_core(_row_str(_cur, "phone_normalized")),
+                            phone_core(_row_str(_cur, "whatsapp")),
+                        )
+                        if c is not None
+                    }
+                    _new_cores = [
+                        c
+                        for c in incoming_phone_cores(updates.phone, updates.whatsapp)
+                        if c not in _held_cores
+                    ]
+                    if _new_cores and not allow_dup_phone:
+                        _dup = await conn.fetchrow(DUP_OWNER_SQL, _new_cores)
+                        if _dup:
+                            # Never log the raw number (UU PDP / Law 2 — CodeQL
+                            # clear-text-logging gate); the existing client id
+                            # is a non-PII internal reference.
+                            logger.info(
+                                "update_client phone dedup hit: existing client id=%s",
+                                _dup["id"],
+                            )
+                            raise HTTPException(
+                                status_code=409,
+                                detail={
+                                    "error": "duplicate_phone",
+                                    "message": (
+                                        "A client with this phone already exists. Open the "
+                                        "existing record, or resend with allow_duplicate_phone "
+                                        "to add a separate person on a shared number."
+                                    ),
+                                    "existing_client_id": _dup["id"],
+                                    "existing_full_name": _dup["full_name"],
+                                    "existing_assigned_to": _dup["assigned_to"],
+                                },
+                            )
                     if notes_param_idx is not None:
                         _cur_notes = await conn.fetchval(
                             "SELECT notes FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
@@ -1958,7 +2008,7 @@ async def update_client(
                 raise HTTPException(status_code=404, detail="Client not found")
 
             # Log activity
-            updated_fields = ", ".join(updates.dict(exclude_unset=True).keys())
+            updated_fields = ", ".join(update_data.keys())
             await conn.execute(
                 """
                 INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
