@@ -214,18 +214,19 @@ describe("EditClientModal — duplicate_phone confirmation", () => {
     const noticeWrapper = alert.parentElement!;
     const footer = screen.getByRole("button", { name: /save changes/i })
       .parentElement!;
-    const fields = screen.getByRole("textbox", { name: /full name/i });
-
-    // The notice comes after every field…
-    expect(
-      fields.compareDocumentPosition(noticeWrapper) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    // …and immediately before the Cancel / Save Changes footer.
-    expect(
-      noticeWrapper.compareDocumentPosition(footer) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // The notice comes after every text field of the form…
+    const fields = screen.getAllByRole("textbox");
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) {
+      expect(
+        field.compareDocumentPosition(noticeWrapper) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    // …and is the last thing before the Cancel / Save Changes footer.
+    const content = noticeWrapper.parentElement!;
+    expect(content.lastElementChild).toBe(noticeWrapper);
+    expect(content.nextElementSibling).toBe(footer);
   });
 
   it("moves keyboard focus to the notice container, not the Save anyway button", async () => {
