@@ -2,9 +2,11 @@
 
 For each target visa code (C1, C2, C6, C7, C7A, C7B, C7C), fetch the existing
 point, append a "Stay Permit & Extensions" section with verified durations,
-re-embed dense (text-embedding-3-small) and sparse (BM25 via fastembed if
-available, otherwise omit and rely on dense), and upsert with the SAME id
-to overwrite.
+re-embed the DENSE vector only (text-embedding-3-small) and upsert with the SAME
+id. Every other vector of the point (e.g. the sparse one) is carried over
+unchanged and is NOT re-embedded: this script has no BM25 code. Payload keys it
+does not own are preserved; a code with no point in the collection is an error
+(counted as failed, non-zero exit), never a silent skip.
 
 Source of truth: NB-2 query 2026-04-16 (Permenkumham 22/2023 Pasal 81(5) +
 Permenkumham 11/2024 Pasal 95(3)).
@@ -923,8 +925,7 @@ def build_metadata(existing: dict[str, Any], rule: StayRule) -> dict[str, Any]:
 async def enrich_one(client: httpx.AsyncClient, code: str, rule: StayRule) -> None:
     point_id = await find_point_id_by_code(client, code)
     if not point_id:
-        logger.warning("[%s] no existing point — SKIP", code)
-        return
+        raise LookupError(f"[{code}] no existing point in {COLLECTION}: nothing enriched")
     point = await fetch_point(client, point_id)
     payload = point["payload"]
     text = payload.get("text", "")
@@ -934,7 +935,8 @@ async def enrich_one(client: httpx.AsyncClient, code: str, rule: StayRule) -> No
 
     metadata = build_metadata(metadata, rule)
 
-    new_payload = {"text": new_text, "metadata": metadata}
+    # Merge into the fetched payload: keys this script does not own survive the upsert.
+    new_payload = {**payload, "text": new_text, "metadata": metadata}
 
     logger.info("[%s] re-embedding %d chars (was %d)", code, len(new_text), len(text))
     dense = await embed_dense(client, new_text)
