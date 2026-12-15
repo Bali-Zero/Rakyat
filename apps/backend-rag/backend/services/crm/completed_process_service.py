@@ -20,6 +20,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.automation import hidden_from_client
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
     format_send_error,
@@ -42,6 +43,7 @@ logger = get_logger(__name__)
 
 _REASON_NO_CLIENT_EMAIL = "no_client_email"
 _REASON_NO_ASSIGNEE = "no_assignee"
+_REASON_HIDDEN = "hidden_from_client"
 
 
 def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str | None, str | None]:
@@ -50,13 +52,21 @@ def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str |
     The listener's client mail already cc's ``assigned_to`` when the client has an email and
     ``assigned_to`` is somebody else. Only when that cc did not happen does the team member get
     this mail: the client has no email (listener skipped entirely) or nobody is assigned (the
-    listener mail had no cc). Recipient: ``assigned_to``, else ``created_by``; never the client's
+    listener mail had no cc), or the practice is hidden from the client (the listener sends the
+    client nothing and, for completed, leaves the team notice to this service). Recipient: ``assigned_to``, else ``created_by``; never the client's
     own address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
     """
     assigned_to = practice_data.get("assigned_to") or None
-    if client_email and assigned_to and assigned_to != client_email:
+    hidden = hidden_from_client(practice_data)  # no client mail at all, so no cc either
+    if client_email and assigned_to and assigned_to != client_email and not hidden:
         return None, None
-    reason = _REASON_NO_CLIENT_EMAIL if not client_email else _REASON_NO_ASSIGNEE
+    reason = (
+        _REASON_HIDDEN
+        if hidden
+        else _REASON_NO_CLIENT_EMAIL
+        if not client_email
+        else _REASON_NO_ASSIGNEE
+    )
     for candidate in (assigned_to, practice_data.get("created_by")):
         if candidate and candidate != client_email:
             return candidate, reason
@@ -153,7 +163,13 @@ class CompletedProcessService:
         service_name = practice_data.get("practice_type_name") or "Service"
         practice_id = practice_data["id"]
 
-        if reason == _REASON_NO_CLIENT_EMAIL:
+        if reason == _REASON_HIDDEN:
+            intro = (
+                "The client was NOT notified of the completion because this practice is hidden "
+                "from the client portal. Tell the client yourself if needed, or make the "
+                "practice visible."
+            )
+        elif reason == _REASON_NO_CLIENT_EMAIL:
             intro = (
                 "The client has no email on file, so the automatic completion email did not "
                 "go out. Please let the client know and share the documents directly."

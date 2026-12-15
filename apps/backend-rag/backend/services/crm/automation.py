@@ -343,7 +343,10 @@ class ProcessAutomationService:
                     practice_id,
                     triggered_by,
                     "process_started",
-                    "Process started - no start emails (the payment emails already covered it)",
+                    "Process started - no start emails (client not notified: practice hidden "
+                    "from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - no start emails (the payment emails already covered it)",
                 )
                 return {
                     "success": True,
@@ -429,7 +432,12 @@ class ProcessAutomationService:
                 practice_id,
                 triggered_by,
                 "process_started",
-                "Process started - notifications sent to client and team leader",
+                (
+                    "Process started - notification sent to team leader (client not notified: "
+                    "practice hidden from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - notifications sent to client and team leader"
+                ),
             )
 
             logger.info("Process start automation completed for practice %s", practice_id)

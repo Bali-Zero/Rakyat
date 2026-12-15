@@ -87,7 +87,9 @@ async def test_the_milestone_mail_follows_the_flag_and_a_skip_is_not_audited(
         await listener._send_milestone_email(7, "approved", TEAM)
 
     assert (CLIENT in _recipients(listener._send_via_internal_api)) is client_mailed
-    assert audit.await_count == (1 if client_mailed else 0), "a skipped mail is not recorded"
+    audited = [c.kwargs["email_type"] for c in audit.await_args_list]
+    # a skipped client mail is not recorded; the team notice has its own type
+    assert audited == (["status_approved_client"] if client_mailed else ["milestone_hidden_team"])
 
 
 @pytest.mark.asyncio

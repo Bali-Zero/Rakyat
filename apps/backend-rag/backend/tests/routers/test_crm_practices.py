@@ -253,8 +253,9 @@ class TestUpdatePractice:
         expected_step,
     ) -> None:
         """client_visible = false: no timeline step and no portal message at a
-        real status change; true and NULL (visible by the portal predicate)
-        keep both."""
+        real status change; true keeps both; NULL (visible by the portal
+        predicate) keeps the portal message only, because the pre-existing
+        timeline code reads a NULL row value as hidden."""
 
         _pool, conn = mock_db_pool
         conn.fetchval.return_value = 1  # Visible practice target
