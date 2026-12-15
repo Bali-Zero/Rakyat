@@ -494,13 +494,13 @@ describe("FIX-1212 Q7 touched Facts families end on whole sentences", () => {
       if (legacyEnding) {
         it(`${slug}${locale} keeps its explicit out-of-plan legacy ending`, () => {
           const prose = factsProseLines(fs.readFileSync(file, "utf8"));
-          expect(prose.at(-1)?.endsWith(legacyEnding)).toBe(true);
+          expect(prose[prose.length - 1]?.endsWith(legacyEnding)).toBe(true);
         });
         continue;
       }
       it(`${slug}${locale} ends with sentence punctuation`, () => {
         const prose = factsProseLines(fs.readFileSync(file, "utf8"));
-        const last = prose.at(-1) ?? "";
+        const last = prose[prose.length - 1] ?? "";
         expect(last, `${relative}: ${last.slice(-80)}`).toMatch(END_BODY);
         expect(last.endsWith("...")).toBe(false);
       });
