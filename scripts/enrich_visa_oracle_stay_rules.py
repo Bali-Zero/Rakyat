@@ -85,6 +85,8 @@ class StayRule:
     tier_days: list[int] | None = None
     # Overrides the NB-2 provenance stamp (E28 rows are validated against the official page)
     validated_by: str | None = None
+    # Words that follow the total in the "Max total stay" line when the total holds only for a first stay under 5 years
+    max_total_condition: str | None = None
 
 
 # --- General rule shortcut (Permen 11/2024 Pasal 95(3) — 60+60×2=180) ---
@@ -151,6 +153,12 @@ _KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or imm
 _EXT_FIRST_STAY_UNDER_5Y = "can be extended, each time for no longer than the first stay; a first stay under 5 years gives 6 years in all; the official page gives no number of extensions"
 _TOTAL_FIRST_STAY_UNDER_5Y = 2190
 _BASIS_113_1 = "; Permenkumham 22/2023 Pasal 113(1)"
+# Cards whose own notes name stays of 5 or 10 years (Pasal 105(8)): the 6 years are for a first stay under 5 years,
+# the official KITAP page gives 10 years in all for a first stay of 5 years or more (KITAP page, ITAS lines).
+_TOTAL_IF_UNDER_5Y = (
+    "for a first stay under 5 years; 10 years in all for a first stay of 5 years or more "
+    "(Permenkumham 22/2023 Pasal 113(1) and (2))"
+)
 
 
 def _e31_stay(code: str, letter: str = "", limit: str = "") -> str:
@@ -492,10 +500,10 @@ RULES: dict[str, StayRule] = {
         initial_days=None, extension_days=None, tier_days=[365, 730],
         max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         initial_stay_text=_e31_stay("E31B", "b", "the KITAS or KITAP of the husband or wife"),
-        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(b)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
-        notes="Husband or wife of a KITAS or KITAP holder.",
+        notes="Husband or wife of a KITAS or KITAP holder. The official page says you need a sponsor.",
     ),
     "E31C": StayRule(
         code="E31C", visa_family="kitas",
@@ -506,7 +514,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(c)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
-        notes="Child of Indonesian parent (WNI) — from legal marriage between foreigner and WNI.",
+        notes="Child of Indonesian parent (WNI) — from legal marriage between foreigner and WNI. The official page says you need a sponsor.",
     ),
     "E31D": StayRule(
         code="E31D", visa_family="kitas",
@@ -517,7 +525,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(d)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
-        notes="Child of a foreigner legally married to an Indonesian citizen.",
+        notes="Child of a foreigner legally married to an Indonesian citizen. The official page says you need a sponsor.",
     ),
     "E31E": StayRule(
         code="E31E", visa_family="kitas",
@@ -525,10 +533,10 @@ RULES: dict[str, StayRule] = {
         initial_days=None, extension_days=None, tier_days=[365, 730],
         max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         initial_stay_text=_e31_stay("E31E", "e", "the parent's KITAS or KITAP, nor past the child's 18th birthday"),
-        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(e)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
-        notes="Biological child under 18 and not married, joining a parent who holds a KITAS or KITAP.",
+        notes="Biological child under 18 and not married, joining a parent who holds a KITAS or KITAP. The official page says you need a sponsor: a guarantee from an Indonesian sponsor, or a commitment statement from the child's foreign parent.",
     ),
     "E31F": StayRule(
         code="E31F", visa_family="kitas",
@@ -539,7 +547,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(f)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
-        notes="Child joining WNI parent (alternative variant). Subcategory of family reunion.",
+        notes="Child joining WNI parent (alternative variant). Subcategory of family reunion. The official page says you need a sponsor.",
     ),
     "E31G": StayRule(
         code="E31G", visa_family="kitas",
@@ -550,7 +558,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(g)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
-        notes="Parent joining Indonesian child (WNI) — WNI child must be age 21+.",
+        notes="Parent joining Indonesian child (WNI) — WNI child must be age 21+. The official page says you need a sponsor.",
     ),
     "E31H": StayRule(
         code="E31H", visa_family="kitas",
@@ -558,10 +566,10 @@ RULES: dict[str, StayRule] = {
         initial_days=None, extension_days=None, tier_days=[365, 730],
         max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         initial_stay_text=_e31_stay("E31H", "h", "the child's KITAS or KITAP"),
-        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(h)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
-        notes="Parent joining KITAS/KITAP holder child.",
+        notes="Parent joining KITAS/KITAP holder child. The official page says you need a sponsor: a guarantee from a sponsor, or a commitment statement from the parent.",
     ),
     "E31J": StayRule(
         code="E31J", visa_family="kitas",
@@ -569,10 +577,10 @@ RULES: dict[str, StayRule] = {
         initial_days=None, extension_days=None, tier_days=[365, 730],
         max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         initial_stay_text=_e31_stay("E31J", "i", "the KITAS or KITAP of the brother or sister"),
-        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(8)(i)" + _BASIS_113_1,
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_SIBLING_BAR,
-        notes="Brother or sister of a KITAS or KITAP holder: the applicant must be under 18 and not married. Category added by Permenkumham 11/2024.",
+        notes="Brother or sister of a KITAS or KITAP holder: the applicant must be under 18 and not married. Category added by Permenkumham 11/2024. The official page says you need a sponsor: a guarantee from a sponsor, or a commitment statement from the brother or sister.",
     ),
     # E32 — Ex-WNI and descendants
     "E32A": StayRule(
@@ -582,7 +590,7 @@ RULES: dict[str, StayRule] = {
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Former Indonesian citizen, first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, shares of a listed company, mutual funds or a deposit at a state-owned bank), met and reported within 90 days of entry. Proof of former citizenship. Not for citizens of a country that was once part of Indonesia (official page E32A).",
+        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
@@ -593,7 +601,7 @@ RULES: dict[str, StayRule] = {
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
         kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
         initial_stay_text="5 years or 10 years from the date of entry, as you choose",
-        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, shares of a listed company, mutual funds or a deposit at a state-owned bank, met and reported within 90 days of entry. Not for citizens of a country that was once part of Indonesia (official page E32B).",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, listed shares, mutual funds or a state-bank deposit, met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
@@ -752,7 +760,10 @@ def build_stay_section(rule: StayRule) -> str:
         lines.append("- **Extensions**: none (non-extendable)")
 
     if rule.max_total_days:
-        lines.append(f"- **Max total stay (cumulative)**: {_format_days(rule.max_total_days)}")
+        total = f"- **Max total stay (cumulative)**: {_format_days(rule.max_total_days)}"
+        if rule.max_total_condition:
+            total += f", {rule.max_total_condition}"
+        lines.append(total)
 
     # KITAP path
     if fam == "kitas":

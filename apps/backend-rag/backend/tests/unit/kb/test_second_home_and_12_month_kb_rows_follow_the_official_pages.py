@@ -984,3 +984,101 @@ def test_who_joins_a_kitap_holder_attaches_the_relatives_kitap():
     text = _concept()
     assert "Who joins a KITAP holder attaches the relative's KITAP (Pasal 175(f))" in text
     assert "for the minor child of a foreigner the page names a parent with KITAP" in text
+
+
+# ---- open points of Rakyat #2599 (F1 to F5). Pages read 2026-12-16 at https://www.imigrasi.go.id/id/detail-visa/<slug>.
+
+EXCLUSIONS = (
+    "citizens of a country once part of Indonesia",  # E32A.txt:119, E32B.txt:139 "pernah menjadi bagian dari Wilayah Indonesia"
+    "who works or worked abroad as civil servant, law enforcement, intelligence or military",  # E32A.txt:120
+    "who was in a separatist group",  # E32A.txt:121 "pernah terlibat dalam kelompok separatisme"
+    "who acted against the national interest",  # E32A.txt:122 "pernah bertentangan dengan kepentingan nasional"
+)
+
+
+@pytest.mark.parametrize("code", ("E32A", "E32B"))
+@pytest.mark.parametrize("exclusion", EXCLUSIONS)
+def test_e32a_and_e32b_notes_name_each_of_the_four_exclusions_of_their_page(code, exclusion):
+    assert exclusion in ENRICH.RULES[code].notes
+    assert ENRICH.RULES[code].notes.count("Not for:") == 1
+
+
+def test_e32a_notes_say_the_commitment_is_kept_while_the_stay_permit_is_valid():
+    # E32A.txt:127 "Nilai Jaminan Keimigrasian harus dipertahankan ... selama izin tinggalnya masih berlaku".
+    assert "kept while the stay permit is valid" in ENRICH.RULES["E32A"].notes
+
+
+@pytest.mark.parametrize("code", THIRTEEN)
+def test_no_note_is_cut_by_the_500_character_limit_of_the_metadata_copy(code):
+    rule = ENRICH.RULES[code]
+    assert len(rule.notes) <= 500
+    assert ENRICH.build_metadata({}, rule)["operational_notes"] == rule.notes
+
+
+# Mutants of the receipt of #2599 (F5), each caught by a line of the page.
+def test_e32a_keeps_the_exclusion_by_citizenship_and_the_ninety_days():
+    notes = ENRICH.RULES["E32A"].notes
+    assert "citizens of a country once part of Indonesia" in notes  # E32A.txt:119
+    assert "within 90 days of entry" in notes  # E32A.txt:105 "paling lama 90 hari terhitung sejak tanggal masuk"
+    assert "30 days" not in notes
+
+
+def test_e32b_pays_30000_for_five_years_and_60000_for_ten_in_that_order():
+    # E32B page: US$30.000 for 5 years, US$60.000 for 10 years (E32B.txt:125-135).
+    assert "at least USD 30,000 (5 years) or USD 60,000 (10 years)" in ENRICH.RULES["E32B"].notes
+
+
+def test_e31j_asks_under_18_and_unmarried_and_e31j_needs_a_sponsor():
+    notes = ENRICH.RULES["E31J"].notes
+    assert "must be under 18 and not married" in notes  # Pasal 50A(1); the page asks the brother or sister's permit (E31J.txt:105)
+    assert "21" not in notes
+
+
+def test_e32d_asks_the_bank_statement_of_the_last_three_months():
+    # E32D page, the document list: "rekening koran 3 bulan terakhir ... minimal USD $2000".
+    assert "Bank statements of the last 3 months with at least USD 2,000" in ENRICH.RULES["E32D"].notes
+
+
+# F2: E31B to E31J say that a sponsor is needed, with the words of each page (line 93-94 of each page).
+SPONSOR = "The official page says you need a sponsor"
+SPONSOR_OF_PAGE = {
+    "E31B": SPONSOR + ".",  # E31B.txt:94 "Anda membutuhkan penjamin/sponsor"
+    "E31C": SPONSOR + ".",  # E31C.txt:93
+    "E31D": SPONSOR + ".",  # E31D.txt:93
+    "E31E": SPONSOR + ": a guarantee from an Indonesian sponsor, or a commitment statement from the child's foreign parent.",
+    # E31E.txt:97 "Bukti jaminan dari Penjamin (WNI) atau pernyataan komitmen orang tuanya (WNA)"
+    "E31F": SPONSOR + ".",  # E31F.txt:93
+    "E31G": SPONSOR + ".",  # E31G.txt:93
+    "E31H": SPONSOR + ": a guarantee from a sponsor, or a commitment statement from the parent.",
+    # E31H.txt:102 "Bukti jaminan dari Penjamin atau pernyataan komitmen orang tua"
+    "E31J": SPONSOR + ": a guarantee from a sponsor, or a commitment statement from the brother or sister.",
+    # E31J.txt:103 "Bukti jaminan dari Penjamin atau pernyataan komitmen saudara kandung."
+}
+
+
+@pytest.mark.parametrize("code", SPONSOR_OF_PAGE)
+def test_each_family_card_says_a_sponsor_is_needed_in_the_words_of_its_own_page(code):
+    assert SPONSOR_OF_PAGE[code] in ENRICH.RULES[code].notes
+    assert len(ENRICH.RULES[code].notes) <= 500
+
+
+def test_the_sponsor_sentences_differ_where_the_pages_differ():
+    sentences = {c: ENRICH.RULES[c].notes[ENRICH.RULES[c].notes.index(SPONSOR):] for c in SPONSOR_OF_PAGE}
+    assert len(set(sentences.values())) == 4  # plain, E31E, E31H, E31J
+
+
+# F3: the total of 6 years holds for a first stay under 5 years (KITAP.txt:128), 10 years for a longer first stay (KITAP.txt:129).
+@pytest.mark.parametrize("code", BARRED_CODES)
+def test_the_six_year_total_of_the_four_cards_that_name_longer_stays_is_for_a_first_stay_under_five_years(code):
+    block = ENRICH.build_stay_section(ENRICH.RULES[code])
+    assert (
+        "- **Max total stay (cumulative)**: 2190 days (6 years), for a first stay under 5 years; 10 years in all for a "
+        "first stay of 5 years or more (Permenkumham 22/2023 Pasal 113(1) and (2))\n"
+    ) in block
+    assert len(block) < 4000  # the assistant cuts the stay block there
+
+
+@pytest.mark.parametrize("code", [c for c in THIRTEEN if c not in BARRED_CODES])
+def test_the_other_cards_keep_their_plain_total(code):
+    block = ENRICH.build_stay_section(ENRICH.RULES[code])
+    assert "for a first stay under 5 years; 10 years in all" not in block
