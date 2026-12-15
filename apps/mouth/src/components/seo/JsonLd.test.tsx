@@ -8,7 +8,12 @@ import {
   OrganizationJsonLd,
 } from "./JsonLd";
 import { EnhancedArticleJsonLd } from "./EnhancedJsonLd";
-import { SSOT_ADDRESS, SSOT_FOUNDING_DATE } from "./ssot-organization";
+import {
+  SSOT_ADDRESS,
+  SSOT_FOUNDING_DATE,
+  SSOT_HAS_MAP,
+  SSOT_SAME_AS,
+} from "./ssot-organization";
 
 /**
  * AggregateRatingJsonLd is rendered from the ROOT layout
@@ -176,5 +181,19 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
     const org = graph.find((node) => node["@type"] === "Organization");
     expect(org?.foundingDate).toBe(SSOT_FOUNDING_DATE);
     expect(org?.address).toEqual(SSOT_ADDRESS);
+    expect(org?.sameAs).toEqual([...SSOT_SAME_AS]);
+  });
+
+  it("OrganizationJsonLd and LocalBusinessJsonLd emit verified SSOT sameAs, hasMap, and zero dead 404 LinkedIn links", () => {
+    const orgSchema = parseJsonLd(<OrganizationJsonLd />);
+    const localSchema = parseJsonLd(<LocalBusinessJsonLd />);
+
+    expect(orgSchema.sameAs).toEqual([...SSOT_SAME_AS]);
+    expect(localSchema.sameAs).toEqual([...SSOT_SAME_AS]);
+    expect(localSchema.hasMap).toBe(SSOT_HAS_MAP);
+
+    for (const schema of [orgSchema, localSchema]) {
+      expect(schema.sameAs).not.toContain("https://www.linkedin.com/company/balizero");
+    }
   });
 });
