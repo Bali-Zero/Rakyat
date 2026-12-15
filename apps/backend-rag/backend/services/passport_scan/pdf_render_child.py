@@ -1,8 +1,8 @@
 """Render page 1 of a PDF (stdin) to PNG (stdout) in its own process.
 
-Argument: none (200 dpi), "fine" (300 dpi, refused when the page is a coarse scan) or "lines"
-(the text printed on page 1 as a JSON list of {"text", "x", "y", "w", "h"}, one per line, the
-shape of a Vision observation, instead of a picture).
+Arguments: none (200 dpi); "fine" and a number of pixels (300 dpi, refused when the page is a scan
+smaller than that on its long side); or "lines" (the text printed on page 1 as a JSON list of
+{"text", "x", "y", "w", "h"}, one per line, the shape of a Vision observation, not a picture).
 
 Run by pro_ocr under a wall-clock timeout and killed if it overruns: a hostile PDF
 can keep MuPDF decoding for seconds while holding the GIL, so it must not run in the
@@ -25,37 +25,41 @@ MAX_PAGE_PT = 20000
 MAX_RENDER_PX = 2600
 MAX_FINE_PX = 3900
 MAX_LINES = 2000
-MIN_SCAN_PX = 1200  # the same floor as MIN_PICTURE_PX in pro_ocr
-PAINTED = 16 | 32  # a span that is filled or stroked
+PAINTED = 16 | 32  # a span that is filled or stroked (it can still be fully transparent)
 
 
 def _lines(page, pymupdf) -> list[dict]:
     """Whole printed lines: the words of two stacked captions would interleave by position. The
-    invisible layer a scanner adds is its own reading of the scan, not printed characters."""
+    invisible layer a scanner adds is its own reading of the scan, not printed characters. The boxes
+    are turned as the page is shown (a tax card is a page rotated by 90 degrees). A slanted line is
+    a watermark or the text of a tilted scan, where rows join wrongly: it is left out."""
     out = []
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
-            x0, y0, x1, y1 = line["bbox"]
-            text = "".join(s["text"] for s in line["spans"] if s["char_flags"] & PAINTED)
-            if text.strip():
-                out.append({"text": text, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0})
+            seen = (s for s in line["spans"] if s["char_flags"] & PAINTED and s["alpha"])
+            text = "".join(s["text"] for s in seen)
+            straight = abs(line["dir"][0] * line["dir"][1]) < 0.01
+            if straight and text.strip():
+                b = pymupdf.Rect(line["bbox"]) * page.rotation_matrix
+                out.append({"text": text, "x": b.x0, "y": b.y0, "w": b.width, "h": b.height})
     return out[:MAX_LINES]
 
 
-def _coarse_scan(page, pymupdf) -> bool:
-    """The largest scan on the page has fewer pixels than the floor on its long side.
+def _coarse_scan(page, pymupdf, floor: int) -> bool:
+    """The largest scan on the page has fewer pixels than this floor on its long side.
 
-    Pictures that touch are one scan. Where some cover half of it or more (layers, or a logo laid
-    on a scan) the sharpest of those counts, else (strips) the median over the area. On less than
-    half a page a picture beside printed text is a logo."""
+    Pictures that touch are one scan. Where some cover more than half of it (layers, or a logo laid
+    on a scan) the pixels of the largest of those count, else (strips, two halves) the median over
+    the area. On less than half a page a picture beside printed text is a logo."""
     gap = max(page.rect.width, page.rect.height) / 50
-    scans: list = []  # (box, [(pixels per square point, area) of each picture])
+    scans: list = []  # (box, [(pixels per square point, area, long side in pixels)])
     for info in page.get_image_info():
         box = pymupdf.Rect(info["bbox"])
         if box.is_empty:
             continue
-        parts = [(info["width"] * info["height"] / abs(box), abs(box))]
+        wide, high = info["width"], info["height"]
+        parts = [(wide * high / abs(box), abs(box), max(wide, high))]
         near = box + (-gap, -gap, gap, gap)
         for scan in [s for s in scans if near.intersects(s[0])]:
             scans.remove(scan)
@@ -65,16 +69,17 @@ def _coarse_scan(page, pymupdf) -> bool:
     share = abs(box) / abs(page.rect)
     if share < 1 / 20 or (share < 1 / 2 and _lines(page, pymupdf)):
         return False
-    density = max((d for d, area in parts if area >= abs(box) / 2), default=None)
-    if density is None:
-        parts.sort()
-        half = sum(area for _, area in parts) / 2
-        reached = accumulate(area for _, area in parts)
-        density = next(d for (d, _), area in zip(parts, reached, strict=True) if area >= half)
-    return round(max(box.width, box.height) * density**0.5) < MIN_SCAN_PX
+    covering = [pixels for _, area, pixels in parts if area > 0.51 * abs(box)]
+    if covering:
+        return max(covering) < floor
+    parts.sort()
+    half = sum(area for _, area, _ in parts) / 2
+    reached = accumulate(area for _, area, _ in parts)
+    density = next(d for (d, _, _), area in zip(parts, reached, strict=True) if area >= half)
+    return round(max(box.width, box.height) * density**0.5) < floor
 
 
-def main(mode: str = "") -> int:
+def main(mode: str = "", floor: str = "0") -> int:
     import pymupdf
 
     data = sys.stdin.buffer.read(MAX_INPUT + 1)
@@ -88,7 +93,7 @@ def main(mode: str = "") -> int:
                 return 3
             if mode == "lines":
                 out = json.dumps(_lines(page, pymupdf)).encode()
-            elif mode == "fine" and _coarse_scan(page, pymupdf):
+            elif mode == "fine" and _coarse_scan(page, pymupdf, int(floor)):
                 return 3
             else:
                 dpi, cap = (300, MAX_FINE_PX) if mode == "fine" else (200, MAX_RENDER_PX)
@@ -102,4 +107,4 @@ def main(mode: str = "") -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:2]))
+    sys.exit(main(*sys.argv[1:3]))

@@ -222,7 +222,7 @@ NIB functions as TDP (Company Registration), API (Importer ID), and customs acce
       tips: [
         "Full address required",
         "GPS coordinates",
-        "Match domicile letter",
+        "Use the company's registered full address",
       ],
     },
     {
@@ -346,8 +346,8 @@ After entering KBLI, OSS determines risk level:
     {
       id: "domicile",
       label: "Domicile Letter",
-      description: "From landlord/building",
-      required: true,
+      description: "Only if a bank or office asks for it (not required by law)",
+      required: false,
       category: "location",
     },
     {

@@ -2640,3 +2640,72 @@ async def test_rollback_skips_deenrichment_for_legacy_audit(pool, seed, monkeypa
 
     messages = [rec.getMessage() for rec in caplog.records if rec.name == "zantara.intake.writer"]
     assert any("deenrich_skip_legacy" in m for m in messages), messages
+
+
+# --------------------------------------------------------------------------- #
+# be-crm-5b — pure unit: _append_practice_document shape guard (no DB)
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "stored, expected_written",
+    [
+        ({"invoice": {"invoice_number": "INV-SYNTH-0001"}}, False),
+        (json.dumps({"invoice": {"invoice_number": "INV-SYNTH-0001"}}), False),
+        ([], True),
+        ("[]", True),
+        (None, True),
+    ],
+    ids=["object-dict", "object-json-str", "empty-list", "empty-json-str", "null"],
+)
+async def test_append_practice_document_preserves_invoice_object(
+    stored, expected_written, monkeypatch
+):
+    """An invoice object in practices.documents is left untouched; arrays still append."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    invalidate = AsyncMock(return_value=0)
+    monkeypatch.setattr(intake_writer, "invalidate_crm_stats", invalidate)
+    conn = MagicMock()
+    conn.fetchrow = AsyncMock(side_effect=[{"documents": stored}, {"practice_id": None}])
+    conn.execute = AsyncMock(return_value="UPDATE 1")
+    plan = intake_writer.CommitPlan(
+        proposal_id=1,
+        queue_id=None,
+        client_id=10,
+        practice_id=20,
+        decision="LINK_CANDIDATE",
+        doc_type="npwp",
+        committed_by=ADMIN["email"],
+        idempotency_key="ik:synthetic",
+        payload={"document_type": "npwp", "file_id": "drive-synthetic-1"},
+    )
+
+    await intake_writer._append_practice_document(conn, plan, 99)
+
+    assert "FOR UPDATE" in conn.fetchrow.await_args_list[0].args[0]
+    if not expected_written:
+        assert conn.fetchrow.await_count == 2
+        assert "SELECT practice_id FROM documents" in conn.fetchrow.await_args_list[1].args[0]
+        conn.execute.assert_awaited_once()
+        sql, doc_id, practice_id = conn.execute.await_args.args
+        assert "UPDATE documents SET practice_id=" in sql
+        assert "practices" not in sql
+        assert (doc_id, practice_id) == (99, 20)
+        invalidate.assert_awaited_once_with()
+        return
+
+    conn.fetchrow.assert_awaited_once()
+
+    conn.execute.assert_awaited_once()
+    sql, serialized, practice_id = conn.execute.await_args.args
+    assert "UPDATE practices SET documents = $1::text::jsonb" in sql
+    assert json.loads(serialized) == [
+        {
+            "name": "npwp",
+            "drive_file_id": "drive-synthetic-1",
+            "uploaded_by": ADMIN["email"],
+            "status": "received",
+            "doc_id": 99,
+        }
+    ]
+    assert practice_id == 20
+    invalidate.assert_awaited_once()

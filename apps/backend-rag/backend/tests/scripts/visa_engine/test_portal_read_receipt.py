@@ -8,6 +8,7 @@ fingerprint), each with a guilt twin.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,7 @@ PAGE = (
     "<script>var t='" + CSRF + "';</script><style>.x{}</style></head><body>"
     "<h1>E31B Visa Keluarga Suami/Istri Pemegang ITAS/ITAP</h1>"
     "<p>Anda dapat memilih untuk tinggal di Indonesia selama 1 tahun atau 2 tahun.</p>"
+    "<h2>Jenis visa</h2><h2>Masa tinggal</h2><h2>Ketentuan lain</h2>"
     "<!-- comment --><div>" + CSRF + "</div></body></html>"
 )
 
@@ -92,9 +94,14 @@ class TestReadOne:
         assert receipt["reader"] == "reader-x"
         assert receipt["fetched_at"].endswith("Z")
         saved = Path(receipt["text_file"])
-        assert saved == tmp_path / f"570f2bc4-{receipt['fetched_at'].replace('-', '').replace(':', '')}.txt"
+        assert (
+            saved
+            == tmp_path / f"570f2bc4-{receipt['fetched_at'].replace('-', '').replace(':', '')}.txt"
+        )
         assert "selama 1 tahun atau 2 tahun" in saved.read_text(encoding="utf-8")
-        assert receipt["visible_text_sha256"] == prr.fingerprint(saved.read_text(encoding="utf-8").rstrip("\n"))
+        assert receipt["visible_text_sha256"] == prr.fingerprint(
+            saved.read_text(encoding="utf-8").rstrip("\n")
+        )
         assert "E31B" in receipt["key_phrase_context"]
         json.dumps(receipt)
 
@@ -114,7 +121,11 @@ class TestReadOne:
     def test_guilt_a_page_without_the_phrase_is_a_check_not_a_pass(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(prr, "fetch", lambda url: (200, b"<html><body>Halaman tidak ditemukan</body></html>", url))
+        monkeypatch.setattr(
+            prr,
+            "fetch",
+            lambda url: (200, b"<html><body>Halaman tidak ditemukan</body></html>", url),
+        )
         receipt = prr.read_one(E31B, reader="reader-x", text_dir=tmp_path)
         assert receipt["http_status"] == 200
         assert receipt["key_phrase_found"] is False
@@ -144,20 +155,601 @@ class TestMain:
     def test_main_appends_one_receipt_per_record_and_exits_nonzero_on_a_check(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        pack = {"payload": {"source_records": [E31B, VOA_LIST, {**E31B, "source_record_id": "0" * 36, "authority_type": "REGULATION"}]}}
+        pack = {
+            "payload": {
+                "source_records": [
+                    E31B,
+                    VOA_LIST,
+                    {**E31B, "source_record_id": "0" * 36, "authority_type": "REGULATION"},
+                ]
+            }
+        }
         pack_path = tmp_path / "pack.json"
         pack_path.write_text(json.dumps(pack), encoding="utf-8")
         monkeypatch.setattr(prr, "fetch", lambda url: (200, PAGE.encode(), url))
         out = tmp_path / "ledger"
-        rc = prr.main(["--pack", str(pack_path), "--out-dir", str(out), "--reader", "reader-x", "--all"])
+        rc = prr.main(
+            ["--pack", str(pack_path), "--out-dir", str(out), "--reader", "reader-x", "--all"]
+        )
         lines = (out / "reader-x-receipts.jsonl").read_text(encoding="utf-8").splitlines()
         assert len(lines) == 2, "REGULATION records are not portal reads"
         assert rc == 1, "the VoA list page served the E31B page: a CHECK, exit 1"
         assert "CHECK" in capsys.readouterr().out
 
     def test_guilt_a_prefix_matching_two_records_is_refused(self, tmp_path: Path) -> None:
-        pack = {"payload": {"source_records": [E31B, {**E31B, "source_record_id": "570f2bc4-ffff-5120-561f-90ba58fcd750"}]}}
+        pack = {
+            "payload": {
+                "source_records": [
+                    E31B,
+                    {**E31B, "source_record_id": "570f2bc4-ffff-5120-561f-90ba58fcd750"},
+                ]
+            }
+        }
         pack_path = tmp_path / "pack.json"
         pack_path.write_text(json.dumps(pack), encoding="utf-8")
         with pytest.raises(SystemExit, match="matches 2"):
-            prr.main(["--pack", str(pack_path), "--out-dir", str(tmp_path / "l"), "--reader", "r", "--ids", "570f2bc4"])
+            prr.main(
+                [
+                    "--pack",
+                    str(pack_path),
+                    "--out-dir",
+                    str(tmp_path / "l"),
+                    "--reader",
+                    "r",
+                    "--ids",
+                    "570f2bc4",
+                ]
+            )
+
+
+# --------------------------------------------------------------------------------------
+# The new immigration site (Next.js): body inside flight data, body check on the receipt.
+# --------------------------------------------------------------------------------------
+
+PAGES = Path(__file__).parent / "portal_pages"
+REPO = Path(__file__).resolve().parents[6]
+E29_URL = "https://www.imigrasi.go.id/id/detail-visa/e29-visa-kerja-peneliti"
+E29 = {
+    "source_record_id": "e2900000-0000-5000-8000-000000000000",
+    "source_key": "imigrasi.go.id.e29.daftar-visa-indonesia",
+    "canonical_url": E29_URL,
+    "authority_type": "OFFICIAL_PORTAL",
+    "title": "Visa Kerja Peneliti (E29) — Ditjen Imigrasi",
+}
+D12 = {
+    **E29,
+    "source_record_id": "d1200000-0000-5000-8000-000000000000",
+    "source_key": "imigrasi.go.id.d12.daftar-visa-indonesia",
+    "canonical_url": "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/D12",
+    "title": "Visa Kunjungan Pra-Investasi (D12) — Ditjen Imigrasi",
+}
+HEADINGS = ("Jenis visa", "Masa tinggal", "Ketentuan lain")
+CSS_ROW = (
+    "@font-face{font-family:Hanken Grotesk;src:url(/_next/static/media/x.woff2)}\n.btn{color:red}"
+)
+
+
+def _text_row(row_id: str, payload: str) -> str:
+    return f"{row_id}:T{len(payload.encode('utf-8')):x},{payload}"
+
+
+def _flight_scripts(rows: list[str], *, split_at: int = 700) -> str:
+    """Flight rows as Next.js ships them: one stream, cut into pushes at arbitrary points."""
+    stream = "\n".join(rows) + "\n"
+    pieces = [stream[i : i + split_at] for i in range(0, len(stream), split_at)]
+    return "".join(
+        f"<script>self.__next_f.push([1,{json.dumps(piece)}])</script>" for piece in pieces
+    )
+
+
+def _next_page(menu_file: str, *rows: str, extra_html: str = "") -> str:
+    menu = (PAGES / menu_file).read_text(encoding="utf-8")
+    module_rows = ['11:"/_next/static/chunks/30a02cmyus87i.js"', '13:I[98215,["$11"],"default",1]']
+    stream = [*module_rows, _text_row("2", CSS_ROW), *rows, '0:{"P":null,"c":["","id"]}']
+    return menu.replace("</body>", extra_html + _flight_scripts(stream) + "</body>")
+
+
+def _body_row(name: str, row_id: str = "3f") -> str:
+    return _text_row(row_id, (PAGES / name).read_text(encoding="utf-8"))
+
+
+def _read(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    record: dict[str, str],
+    page: str,
+    **kwargs: object,
+) -> dict[str, object]:
+    monkeypatch.setattr(prr, "fetch", lambda url: (200, page.encode("utf-8"), url))
+    return prr.read_one(record, reader="reader-x", text_dir=tmp_path, **kwargs)  # type: ignore[arg-type]
+
+
+MAIN_SSR_SHA = (
+    "fb73cbfe5b2ca8d52e9272b9f4ba73f18b6437e853b6a168d4145e2df52c9380"  # pragma: allowlist secret
+)
+
+
+class TestNextFlightText:
+    def test_the_body_rows_of_the_flight_data_join_the_visible_text(self) -> None:
+        text = prr.visible_text(_next_page("e29_menu_only.html", _body_row("e29_body_row.html")))
+        for heading in HEADINGS:
+            assert heading in text
+        assert text.startswith("Direktorat Jenderal Imigrasi - Visa Kerja Peneliti")
+        assert "Rp. 6.000.000" in text
+
+    def test_guilt_css_module_and_json_rows_stay_out(self) -> None:
+        text = prr.visible_text(_next_page("e29_menu_only.html", _body_row("e29_body_row.html")))
+        for noise in (
+            "@font-face",
+            "font-family",
+            ".btn",
+            "_next/static",
+            "I[98215",
+            '"P":null',
+            "woff2",
+        ):
+            assert noise not in text
+
+    def test_guilt_flight_data_without_a_body_adds_nothing_to_the_menu(self) -> None:
+        plain = (PAGES / "e29_menu_only.html").read_text(encoding="utf-8")
+        text = prr.visible_text(_next_page("e29_menu_only.html"))
+        assert text == prr.visible_text(plain)
+        assert "Jenis visa" not in text
+
+    def test_a_row_with_newlines_and_multibyte_text_keeps_the_rows_after_it_aligned(self) -> None:
+        first = "<p>Café \u00e9t\u00e9</p>\n<p>second line of the first row</p>".replace(
+            "\\u00e9", "é"
+        )
+        text = prr.visible_text(
+            _next_page(
+                "e29_menu_only.html",
+                _text_row("40", first),
+                _text_row("41", "<h2>Masa tinggal</h2>"),
+            )
+        )
+        assert "Café été" in text
+        assert "second line of the first row" in text
+        assert text.endswith("Masa tinggal")
+
+    def test_a_non_text_row_that_starts_with_a_tag_is_still_a_markup_row(self) -> None:
+        text = prr.visible_text(_next_page("e29_menu_only.html", "50:<h2>Ketentuan lain</h2>"))
+        assert text.endswith("Ketentuan lain")
+
+    def test_innocence_a_server_rendered_page_keeps_its_text_and_hash(self) -> None:
+        text = prr.visible_text(PAGE)
+        assert text.startswith("WNA E31B Visa Keluarga")
+        assert prr.fingerprint(text) == MAIN_SSR_SHA
+
+    def test_innocence_a_page_with_other_scripts_is_untouched_by_the_flight_reader(self) -> None:
+        page = PAGE.replace(
+            "</body>", '<script>window.__x=[1,"<h2>Not shown</h2>"]</script></body>'
+        )
+        assert prr.visible_text(page) == prr.visible_text(PAGE)
+
+    def test_the_server_rendered_body_is_not_appended_a_second_time(self) -> None:
+        ssr_body = "<h2>Jenis visa</h2><p>Visa Tinggal Terbatas.</p><h2>Masa tinggal</h2><h2>Ketentuan lain</h2>"
+        page = _next_page(
+            "e29_menu_only.html",
+            _text_row("3f", ssr_body),
+            extra_html=ssr_body,
+        )
+        text = prr.visible_text(page)
+        assert text.count("Jenis visa") == 1
+        assert text.count("Visa Tinggal Terbatas.") == 1
+        assert text.count("Ketentuan lain") == 1
+
+    def test_guilt_a_flight_row_with_a_line_the_page_lacks_is_kept(self) -> None:
+        ssr_body = "<h2>Jenis visa</h2>"
+        row = "<h2>Jenis visa</h2><h2>Masa tinggal</h2>"
+        text = prr.visible_text(
+            _next_page("e29_menu_only.html", _text_row("3f", row), extra_html=ssr_body)
+        )
+        assert "Masa tinggal" in text
+
+    @pytest.mark.parametrize(
+        "cut",
+        [
+            lambda scripts: scripts[:1500],  # truncated mid-script, mid-row
+            lambda scripts: scripts.replace("[1,", "[1;"),  # invalid JSON
+            lambda scripts: scripts.replace("[1,", "[2,"),  # not a data chunk
+        ],
+        ids=["truncated", "invalid-json", "not-a-data-chunk"],
+    )
+    def test_guilt_a_malformed_flight_chunk_raises_nothing_and_leaves_no_body(
+        self, cut: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        full = _next_page("e29_menu_only.html", _body_row("e29_body_row.html"))
+        head, _, tail = full.partition("<script>self.__next_f.push")
+        page = head + cut("<script>self.__next_f.push" + tail)  # type: ignore[operator]
+        text = prr.visible_text(page)
+        assert "Jenis visa" not in text
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["key_phrase_found"] is False
+        assert str(receipt["error"]).startswith("body missing")
+
+    def test_guilt_a_chunk_that_is_a_json_bomb_or_junk_raises_nothing(self) -> None:
+        bomb = "<script>self.__next_f.push(" + "[" * 200000 + ")</script>"
+        junk = '<script>self.__next_f.push([1,"' + "x" * 5_000_000
+        started = time.monotonic()
+        for page in (bomb, junk, "<script>self.__next_f.push(" * 100000):
+            assert isinstance(prr.visible_text("<p>menu</p>" + page), str)
+        assert time.monotonic() - started < 5
+
+    def test_guilt_a_row_whose_declared_length_runs_past_the_stream_is_dropped(self) -> None:
+        body = "<h2>Jenis visa</h2>"
+        cut_row = f"3f:T{len(body) + 40:x},{body}"
+        assert "Jenis visa" not in prr.visible_text(_next_page("e29_menu_only.html", cut_row))
+
+    def test_a_deeply_nested_chunk_does_not_hide_the_valid_chunks_after_it(self) -> None:
+        bomb = "<script>self.__next_f.push(" + "[" * 100000 + ")</script>"
+        good = _flight_scripts([_text_row("3f", "<h2>Masa tinggal</h2>")])
+        page = (
+            (PAGES / "e29_menu_only.html")
+            .read_text(encoding="utf-8")
+            .replace("</body>", bomb + good + "</body>")
+        )
+        assert prr.visible_text(page).endswith("Masa tinggal")
+
+    def test_an_800kb_page_parses_in_under_a_second(self) -> None:
+        css = _text_row("3", "@layer properties{" + "a{b:c}" * 35000 + "}")
+        page = _next_page("e29_menu_only.html", css, _body_row("e29_body_row.html"))
+        page += "<style>" + "z{y:x}" * 100000 + "</style>"
+        assert len(page) > 800_000
+        started = time.monotonic()
+        text = prr.visible_text(page)
+        assert time.monotonic() - started < 1.0
+        assert "Ketentuan lain" in text
+
+    def test_innocence_every_saved_text_of_the_repository_recomputes_to_itself(self) -> None:
+        saved = sorted((REPO / "research" / "visa").glob("**/text/*.txt"))
+        assert len(saved) > 50
+        for path in saved:
+            body = path.read_text(encoding="utf-8")
+            assert prr.visible_text(body) == body.rstrip("\n"), path.name
+
+
+class TestBodyCheck:
+    def test_guilt_the_menu_only_e29_is_not_a_read_of_the_page(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _next_page("e29_menu_only.html")
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["http_status"] == 200
+        assert receipt["key_phrase_context"] is not None, (
+            "the title DOES carry E29: that is the trap"
+        )
+        assert receipt["key_phrase_found"] is False
+        assert str(receipt["error"]).startswith("body missing")
+        assert receipt["body_missing"] and "Jenis visa" in str(receipt["body_missing"])
+
+    def test_guilt_data_belum_tersedia_in_place_of_the_body_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _next_page("e29_menu_only.html", _text_row("3f", "<h2>Data Belum Tersedia</h2>"))
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["key_phrase_found"] is False
+        assert "Data Belum Tersedia" in str(receipt["body_missing"])
+
+    def test_the_failure_is_a_body_matter_not_a_key_phrase_matter(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        wrong_page = _read(
+            monkeypatch, tmp_path, E29, "<html><body>Halaman tidak ditemukan</body></html>"
+        )
+        menu_only = _read(monkeypatch, tmp_path, E29, _next_page("e29_menu_only.html"))
+        assert wrong_page["key_phrase_context"] is None
+        assert menu_only["key_phrase_context"] is not None
+        assert menu_only["body_missing"] is not None
+
+    @pytest.mark.parametrize(
+        "record", [E29, D12], ids=["e29-detail-visa-url", "d12-daftar-visa-url"]
+    )
+    def test_innocence_a_full_new_page_passes(
+        self, record: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name = "e29" if record is E29 else "d12"
+        page = _next_page(f"{name}_menu_only.html", _body_row(f"{name}_body_row.html"))
+        receipt = _read(monkeypatch, tmp_path, record, page)
+        assert receipt["key_phrase_found"] is True
+        assert receipt["body_missing"] is None
+        assert "error" not in receipt
+        assert receipt["body_markers"] == list(HEADINGS)
+
+    def test_headings_match_case_insensitively_with_collapsed_whitespace(self) -> None:
+        text = "JENIS   VISA\nmasa\ttinggal\nKetentuan  Lain"
+        assert prr.body_check(text, prr.VISA_BODY_HEADINGS) is None
+
+    def test_guilt_one_missing_heading_is_named(self) -> None:
+        reason = prr.body_check("Jenis visa\nMasa tinggal", prr.VISA_BODY_HEADINGS)
+        assert reason is not None and "Ketentuan lain" in reason and "Jenis visa" not in reason
+
+    def test_guilt_an_unknown_page_without_a_marker_is_refused_with_a_message(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        record = {
+            **E29,
+            "source_key": "elsewhere",
+            "canonical_url": "https://portal.example.test/x",
+        }
+        receipt = _read(monkeypatch, tmp_path, record, "<h1>E29</h1>")
+        assert receipt["key_phrase_found"] is False
+        assert "pass extra_body_markers" in str(receipt["body_missing"])
+
+    def test_innocence_a_caller_marker_opens_an_unknown_page(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        record = {
+            **E29,
+            "source_key": "elsewhere",
+            "canonical_url": "https://portal.example.test/x",
+        }
+        page = "<h1>E29</h1><p>the body</p>"
+        assert _read(monkeypatch, tmp_path, record, page, extra_body_markers=("the body",))[
+            "key_phrase_found"
+        ]
+        assert not _read(
+            monkeypatch, tmp_path, record, "<h1>E29</h1>", extra_body_markers=("the body",)
+        )["key_phrase_found"]
+
+    def test_a_redirect_keeps_its_own_error_and_still_records_the_body_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            prr, "fetch", lambda url: (200, _next_page("e29_menu_only.html").encode(), url + "/x")
+        )
+        receipt = prr.read_one(E29, reader="reader-x", text_dir=tmp_path)
+        assert receipt["error"] == "redirected away from canonical_url"
+        assert receipt["body_missing"] is not None
+        assert receipt["key_phrase_found"] is False
+
+    def test_main_takes_body_marker_for_an_unknown_page_and_prints_the_reason(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        record = {
+            **E29,
+            "source_key": "elsewhere",
+            "canonical_url": "https://portal.example.test/x",
+        }
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(
+            json.dumps({"payload": {"source_records": [record]}}), encoding="utf-8"
+        )
+        monkeypatch.setattr(prr, "fetch", lambda url: (200, b"<h1>E29</h1><p>the body</p>", url))
+        argv = [
+            "--pack",
+            str(pack_path),
+            "--out-dir",
+            str(tmp_path / "l"),
+            "--reader",
+            "r",
+            "--all",
+        ]
+        assert prr.main(argv) == 1
+        assert "body-missing" in capsys.readouterr().out
+        assert prr.main([*argv, "--body-marker", "the body"]) == 0
+
+
+SEQ27 = REPO / "research" / "visa" / "2026-10-08-organ-reattest-seq27" / "text"
+OTHER_PAGES = {
+    "bc309fa9-20261008T132122Z.txt": "imigrasi-calling-visa-country-list",
+    "38a6cb08-20261008T132133Z.txt": "imigrasi-voa-country-list",
+    "dcf08e19-20261008T132123Z.txt": "imigrasi-alih-status-itk-itas-service-page",
+    "3da72c7b-20261008T132123Z.txt": "imigrasi-press-2024-04-24-izin-tinggal-peralihan",
+}
+
+
+class TestTheFourOtherPages:
+    @pytest.mark.parametrize("name", sorted(OTHER_PAGES))
+    def test_innocence_the_saved_page_passes_with_its_own_marker(
+        self, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        record = {
+            **VOA_LIST,
+            "source_key": OTHER_PAGES[name],
+            "canonical_url": "https://www.imigrasi.go.id/wna/x",
+        }
+        text = (SEQ27 / name).read_text(encoding="utf-8")
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + text + "</pre>")
+        assert receipt["key_phrase_found"] is True, receipt.get("body_missing")
+
+    @pytest.mark.parametrize("name", sorted(OTHER_PAGES))
+    def test_guilt_the_menu_of_the_page_alone_is_refused(
+        self, name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        record = {
+            **VOA_LIST,
+            "source_key": OTHER_PAGES[name],
+            "canonical_url": "https://www.imigrasi.go.id/wna/x",
+        }
+        text = (SEQ27 / name).read_text(encoding="utf-8")
+        menu = (
+            "\n".join(text.splitlines()[:50])
+            + "\n"
+            + prr.KEY_PHRASE_BY_SOURCE_KEY[OTHER_PAGES[name]]
+        )
+        receipt = _read(monkeypatch, tmp_path, record, "<pre>" + menu + "</pre>")
+        assert receipt["key_phrase_found"] is False
+        assert str(receipt["error"]).startswith("body missing")
+
+    def test_every_other_page_of_the_repository_has_a_marker_and_every_marker_is_pinned(
+        self,
+    ) -> None:
+        assert set(prr.BODY_MARKER_BY_SOURCE_KEY) == set(prr.KEY_PHRASE_BY_SOURCE_KEY)
+
+
+def _push_scripts(pieces: list[str]) -> str:
+    return "".join(f"<script>self.__next_f.push([1,{json.dumps(p)}])</script>" for p in pieces)
+
+
+class TestHolesInTheFlightData:
+    def _e29_in_800_char_pushes(self, break_index: int | None) -> str:
+        stream = "\n".join(
+            [
+                _text_row("2", CSS_ROW),
+                _body_row("e29_body_row.html"),
+                '27:[null,["$","$L3e",null,{}]]',
+            ]
+        )
+        pieces = [stream[i : i + 800] for i in range(0, len(stream) + 1, 800)]
+        scripts = _push_scripts(pieces)
+        if break_index is not None:
+            parts = scripts.split("</script>")
+            parts[break_index] = parts[break_index].replace("[1,", "[1;", 1)
+            scripts = "</script>".join(parts)
+        menu = (PAGES / "e29_menu_only.html").read_text(encoding="utf-8")
+        return menu.replace("</body>", scripts + "</body>")
+
+    def test_innocence_the_same_pushes_unbroken_pass(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        receipt = _read(monkeypatch, tmp_path, E29, self._e29_in_800_char_pushes(None))
+        assert receipt["key_phrase_found"] is True
+
+    @pytest.mark.parametrize("hole", [2, 4, 7])
+    def test_guilt_one_broken_push_in_the_body_is_never_a_whole_page(
+        self, hole: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = self._e29_in_800_char_pushes(hole)
+        text = prr.visible_text(page)
+        assert '"$"' not in text and "$L3e" not in text, "no JSON reaches the text"
+        receipt = _read(monkeypatch, tmp_path, E29, page)
+        assert receipt["key_phrase_found"] is False
+        assert "unreadable flight data" in str(receipt["body_missing"])
+        assert str(receipt["error"]).startswith("body missing")
+
+    def test_guilt_a_hole_outside_the_body_row_is_refused_too(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = self._e29_in_800_char_pushes(0)
+        assert _read(monkeypatch, tmp_path, E29, page)["key_phrase_found"] is False
+
+    def test_guilt_a_push_cut_off_before_its_closer_is_a_hole(self) -> None:
+        page = (
+            "<p>menu</p>"
+            + _push_scripts(["1:<p>a</p>\n"])
+            + '<script>self.__next_f.push([1,"2:<p>b'
+        )
+        assert prr.flight_unreadable(page) == 1
+
+    def test_innocence_other_push_types_are_not_holes(self) -> None:
+        page = "<p>menu</p><script>self.__next_f.push([0])</script>" + _push_scripts(
+            ["1:<p>a</p>\n"]
+        )
+        assert prr.flight_unreadable(page) == 0
+        assert prr.flight_unreadable("<p>no flight</p>") == 0
+
+    def test_guilt_a_data_push_that_is_not_a_string_is_a_hole(self) -> None:
+        page = "<p>menu</p><script>self.__next_f.push([1,5])</script>"
+        assert prr.flight_unreadable(page) == 1
+
+    def test_a_look_alike_script_opener_is_not_a_flight_push(self) -> None:
+        page = (
+            "<p>m</p><script>self.__next_f.push([0])</script>"
+            "<\u017fcript>self.__next_f.push([1;</script>"
+        )
+        assert prr.flight_unreadable(page) == 0
+
+    def test_a_row_never_takes_bytes_from_beyond_a_hole(self) -> None:
+        rows = prr._flight_markup_rows(
+            ["3f:T20,<h2>Jenis visa</h2>", None, "<p>tail</p>\n41:<p>x</p>\n"]
+        )
+        assert rows == ["<p>x</p>"]
+        joined = prr._flight_markup_rows(
+            ["3f:T20,<h2>Jenis visa</h2>", "<p>tail</p>\n41:<p>x</p>\n"]
+        )
+        assert joined != rows, "without the hole the same bytes WOULD be one row"
+
+
+class TestCallerMarkersAdd:
+    @pytest.mark.parametrize("marker", ["Beranda", "E29"])
+    def test_guilt_a_caller_marker_does_not_replace_the_visa_headings(
+        self, marker: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        receipt = _read(
+            monkeypatch,
+            tmp_path,
+            E29,
+            _next_page("e29_menu_only.html"),
+            extra_body_markers=(marker,),
+        )
+        assert receipt["key_phrase_found"] is False
+        assert receipt["body_markers"] == [*HEADINGS, marker]
+
+    @pytest.mark.parametrize("marker", ["", " ", "\n\t"])
+    def test_guilt_a_blank_marker_is_refused_before_any_fetch(
+        self, marker: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_fetch(url: str) -> tuple[int, bytes, str]:
+            raise AssertionError("fetched")
+
+        monkeypatch.setattr(prr, "fetch", no_fetch)
+        with pytest.raises(ValueError, match="empty or blank"):
+            prr.read_one(E29, reader="r", text_dir=tmp_path, extra_body_markers=(marker,))
+
+    def test_guilt_main_refuses_a_blank_body_marker(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(json.dumps({"payload": {"source_records": [E29]}}), encoding="utf-8")
+        argv = [
+            "--pack",
+            str(pack_path),
+            "--out-dir",
+            str(tmp_path / "l"),
+            "--reader",
+            "r",
+            "--all",
+        ]
+        with pytest.raises(SystemExit, match="--body-marker"):
+            prr.main([*argv, "--body-marker", " "])
+
+    def test_innocence_an_added_marker_the_page_has_still_passes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = _next_page("e29_menu_only.html", _body_row("e29_body_row.html"))
+        receipt = _read(monkeypatch, tmp_path, E29, page, extra_body_markers=("Penjamin",))
+        assert receipt["key_phrase_found"] is True
+
+    def test_a_pinned_page_keeps_its_marker_when_the_caller_adds_one(self) -> None:
+        record = {**VOA_LIST, "canonical_url": "https://x.test/y"}
+        assert prr.body_markers(record, ("Zzz",)) == ("Amerika Serikat", "Zzz")
+
+
+class TestAsciiTagNames:
+    @pytest.mark.parametrize(
+        ("name", "swap", "letter"),
+        [
+            ("script", "s", "\u017f"),
+            ("style", "s", "\u017f"),
+            ("noscript", "s", "\u017f"),
+            ("script", "i", "\u0131"),
+            ("script", "i", "\u0130"),
+            ("noscript", "i", "\u0131"),
+        ],
+    )
+    def test_guilt_look_alike_letters_raise_nothing_and_are_not_blocks(
+        self, name: str, swap: str, letter: str
+    ) -> None:
+        odd = name.replace(swap, letter, 1)
+        text = prr.visible_text(f"a<{odd}>b</{odd}>c <p>visible</p>")
+        assert "visible" in text
+        assert "b" in text.split(), "HTML does not read this as a script: its content stays"
+
+    def test_guilt_a_look_alike_closer_does_not_close_an_ascii_block(self) -> None:
+        assert prr.visible_text("a<script>b</\u017fcript>c</script>d") == "a d"
+
+    def test_innocence_ascii_names_in_any_case_are_still_blocks(self) -> None:
+        assert prr.visible_text("a<SCRIPT>b</Script>c<Style>d</STYLE>e") == "a c e"
+
+    def test_innocence_a_name_followed_by_a_unicode_letter_is_not_a_block(self) -> None:
+        assert "b" in prr.visible_text("a<script\u00e9>b</script\u00e9>c").split()
+
+
+class TestLinearScans:
+    @pytest.mark.parametrize("size", [1_000_000, 2_000_000, 5_000_000])
+    def test_script_openers_with_one_final_gt_are_linear(self, size: int) -> None:
+        page = "<script " * (size // 8) + ">"
+        started = time.monotonic()
+        prr.visible_text(page)
+        prr.visible_text("self.__next_f.push(" + page)
+        assert time.monotonic() - started < 3

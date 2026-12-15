@@ -40,7 +40,7 @@ seoTitle: "Remote Work Tax Indonesia 2026 | Digital Nomad Tax"
 seoDescription: "Tax guide for remote workers in Indonesia. Tax residency rules, foreign income treatment, PMK 18/2021 benefits, and compliance tips."
 aiOptimization:
   primaryQuestion: "Do remote workers in Indonesia need to pay taxes?"
-  answerSnippet: "If you stay 183+ days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
+  answerSnippet: "If you stay more than 183 days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -50,7 +50,7 @@ aiOptimization:
       sameAs: "https://jdih.kemenkeu.go.id"
 faq:
   - question: "When do digital nomads become Indonesian tax residents?"
-    answer: "After staying 183 days in any 12-month period. This is cumulative across multiple visits. Once a tax resident, you must register for NPWP and file annual SPT. Some countries also maintain tax residency, creating potential dual obligations that treaties can resolve."
+    answer: "After staying more than 183 days in any 12-month period. This is cumulative across multiple visits. Once a tax resident, you must register for NPWP and file annual SPT. Some countries also maintain tax residency, creating potential dual obligations that treaties can resolve."
   - question: "Do I pay Indonesian tax on my remote work income?"
     answer: "Foreign-sourced income (from non-Indonesian clients) is taxed at 0% under PMK 18/2021 if not remitted to Indonesian banks. Indonesian-sourced income is taxed at progressive rates (5-35%). Keep clear records separating foreign and domestic income sources."
   - question: "Can I avoid double taxation as a remote worker in Indonesia?"
@@ -98,18 +98,18 @@ import {
   nodes={[
     {
       id: "start",
-      question: "Как долго вы находились в Индонезии в этом году?",
+      question: "Сколько дней вы провели в Индонезии в течение любого 12-месячного периода?",
       options: [
-        { label: "Менее 183 дней", next: "nonresident" },
-        { label: "183 дня или более", next: "resident-check" },
+        { label: "183 дня или меньше", next: "resident-check" },
+        { label: "Более 183 дней", next: "resident" },
       ],
     },
     {
       id: "resident-check",
       question: "Намерены ли вы остаться в Индонезии?",
       options: [
-        { label: "Да, я живу здесь", next: "resident" },
-        { label: "Просто продлил пребывание", next: "complex" },
+        { label: "Да, я живу здесь", next: "complex" },
+        { label: "Просто продлил пребывание", next: "nonresident" },
       ],
     },
     {
@@ -117,7 +117,7 @@ import {
       result: {
         title: "Статус нерезидента",
         description:
-          "Пребывание менее 183 дней обычно означает отсутствие налогового резидентства в Индонезии. Ваши налоговые обязательства зависят от правил вашей родной страны и источника вашего дохода.",
+          "Пребывание 183 дня или меньше обычно означает отсутствие налогового резидентства в Индонезии. Ваши налоговые обязательства зависят от правил вашей родной страны и источника вашего дохода.",
       },
     },
     {
@@ -125,7 +125,7 @@ import {
       result: {
         title: "Налоговый резидент",
         description:
-          "Пребывание более 183 дней с намерением остаться означает налоговое резидентство в Индонезии. Вы облагаетесь налогом на мировой доход. Требуется NPWP и ежегодная подача налоговой декларации.",
+          "Пребывание более 183 дней в течение любого 12-месячного периода означает налоговое резидентство в Индонезии даже без намерения остаться. Вы облагаетесь налогом на мировой доход. Требуется NPWP и ежегодная подача налоговой декларации.",
       },
     },
     {
@@ -146,7 +146,7 @@ import {
 <InfoCard variant="warning" title="Правило 183 дней">
 **Условия для налогового резидентства в Индонезии:**
 
-1. Присутствие в Индонезии **183+ дня** в течение 12 месяцев ИЛИ
+1. Присутствие в Индонезии **более 183 дней** в течение любого 12-месячного периода ИЛИ
 2. Проживание в Индонезии с **намерением остаться**
 
 **Если вы налоговый резидент:**
@@ -169,7 +169,7 @@ import {
   items={[
     {
       name: "Турист/Краткосрочное пребывание",
-      subtitle: "< 183 дней",
+      subtitle: "≤ 183 дней",
       values: {
         "Налоговый резидент Indo": "Нет",
         "Налог в Indo": "Только с дохода, полученного в Indo",
@@ -179,10 +179,10 @@ import {
     },
     {
       name: "Продленный кочевник",
-      subtitle: "183+ дней, без намерения",
+      subtitle: "Более 183 дней, без намерения",
       values: {
-        "Налоговый резидент Indo": "Возможно",
-        "Налог в Indo": "Неясно - получите консультацию",
+        "Налоговый резидент Indo": "Да",
+        "Налог в Indo": "Мировой доход - получите консультацию",
         "Налог в родной стране": "Может по-прежнему применяться",
         "Необходимые действия": "Обратитесь за налоговой консультацией",
       },
@@ -380,7 +380,7 @@ import {
 | PT PMA                  | Индонезийская компания, вы в качестве директора |
 | Иностранная компания    | Оставаться сотрудником иностранной организации  |
 | Фриланс с NPWP          | Самозанятый в Индонезии                         |
-| Оставаться нерезидентом | Менее 183 дней                                  |
+| Оставаться нерезидентом | 183 дня или меньше                               |
 
 <InfoCard variant="tip" title="Для длительного пребывания">
 **Если вы планируете долгосрочное пребывание:**

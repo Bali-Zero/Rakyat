@@ -1257,9 +1257,10 @@ async def test_a_coarse_scan_in_a_pdf_is_unreadable(monkeypatch):
     assert (await pro_ocr._pdf_first_page_png(coarse)).startswith(b"\x89PNG")
 
 
-def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None):
+def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None, part=0.9):
     """A scanned permit: cut into strips, on a part of the page, with text on it ("hidden" as a
-    scanner adds it, "printed", or one printed space), or with a sharper or coarser layer."""
+    scanner adds it, "printed", "outlined", or one printed space), or with another layer over a
+    part of it."""
     import pymupdf
 
     source = pymupdf.open(stream=_permit_pdf())[0]
@@ -1273,12 +1274,14 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None):
         box = pymupdf.Rect(0, top * size, width * size, bottom * size)
         page.insert_image(box, stream=picture)
     if over:
-        page.insert_image(page.rect, stream=source.get_pixmap(dpi=over).tobytes("png"))
+        layer = pymupdf.Rect(0, 0, width * part, height * part)
+        page.insert_image(layer, stream=source.get_pixmap(dpi=over).tobytes("png"))
+    mode = {"hidden": 3, "outlined": 1}.get(text, 0)
     if text == "space":
         page.insert_text((290, 830), " ", fontsize=9)
     elif text:
         for x, y, row in _PERMIT:
-            page.insert_text((x, y), row, fontsize=9, render_mode=3 if text == "hidden" else 0)
+            page.insert_text((x, y), row, fontsize=9, render_mode=mode)
     return doc.tobytes(deflate=True)
 
 
@@ -1293,8 +1296,11 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None):
         ({"dpi": 90, "text": "space", "size": 0.6}, True),
         ({"dpi": 90, "text": "printed"}, True),
         ({"dpi": 75, "over": 90}, True),
+        ({"dpi": 90, "strips": 4, "over": 300, "part": 0.4}, True),  # one sharp piece on strips
         ({"dpi": 150}, False),
         ({"dpi": 120, "strips": 4}, False),
+        ({"dpi": 120, "strips": 2}, False),  # neither half is the scan
+        ({"dpi": 90, "strips": 2}, True),
         ({"dpi": 150, "size": 0.6}, False),
         ({"dpi": 150, "text": "hidden"}, False),
         ({"dpi": 75, "over": 300}, False),  # a coarse background under a sharp layer of text
@@ -1304,12 +1310,16 @@ def _scan_pdf(dpi, *, strips=1, size=1.0, text=None, over=None):
     ],
 )
 async def test_the_pixels_of_a_scan_are_counted_however_it_lies_on_the_page(scan, refused):
-    assert (await pro_ocr._pdf_child(_scan_pdf(**scan), "fine") is None) is refused
+    assert (await pro_ocr._pdf_child(_scan_pdf(**scan), "fine", "1200") is None) is refused
 
 
-@pytest.mark.parametrize(("text", "rows"), [("printed", len(_PERMIT)), ("hidden", 0), ("space", 0)])
+@pytest.mark.parametrize(
+    ("text", "rows"), [("printed", 1), ("outlined", 1), ("hidden", 0), ("space", 0)]
+)
 async def test_only_printed_text_is_the_text_of_a_page(text, rows):
-    assert len(json.loads(await pro_ocr._pdf_child(_scan_pdf(150, text=text), "lines"))) == rows
+    assert len(
+        json.loads(await pro_ocr._pdf_child(_scan_pdf(150, text=text), "lines"))
+    ) == rows * len(_PERMIT)
 
 
 async def test_a_picture_that_fits_the_page_is_measured_by_its_own_pixels():
@@ -1319,18 +1329,22 @@ async def test_a_picture_that_fits_the_page_is_measured_by_its_own_pixels():
         doc = pymupdf.open()
         page = doc.new_page(width=595, height=842)
         page.insert_image(page.rect, stream=_photo(900, side))
-        assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+        assert (await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None) is refused
 
 
 @pytest.mark.parametrize("side", [75, 100, 150, 1000])
 async def test_a_logo_does_not_hide_a_coarse_scan(side):
     import pymupdf
 
-    for size, logo in ((1.0, (0, 0, 90, 90)), (0.6, (0, 790, 50, 840))):  # on it, or far below
+    for size, logo in (
+        (1.0, (0, 0, 90, 90)),  # on the scan
+        (0.8, (0, 678, 90, 842)),  # touching it: the two are one box, taller than the scan
+        (0.6, (0, 790, 50, 840)),  # far below
+    ):
         for dpi, refused in ((90, True), (150, False)):
             doc = pymupdf.open(stream=_scan_pdf(dpi, size=size))
             doc[0].insert_image(pymupdf.Rect(logo), stream=_photo(side, side))
-            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine") is None) is refused
+            assert (await pro_ocr._pdf_child(doc.tobytes(), "fine", "1200") is None) is refused
 
 
 async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
@@ -1359,3 +1373,95 @@ async def test_stacked_captions_of_a_pdf_stay_whole(monkeypatch):
     monkeypatch.setattr(av, "recognize", AsyncMock(side_effect=_seen("08/06/2027")))
     fields = await pro_ocr.read_document(doc.tobytes(), "application/pdf", "visa")
     assert fields["passport_number"] == "X1234567"
+
+
+def _card_pdf(*, side=1000, text=True):
+    """A tax card as it is issued: a small page turned by 90 degrees, text over a background."""
+    import pymupdf
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (side * 6 // 10, side), "white").save(out, "PNG")
+    doc = pymupdf.open()
+    page = doc.new_page(width=149, height=244)
+    page.insert_image(page.rect, stream=out.getvalue())
+    rows = ("KPP PRATAMA CONTOH", "00.000.000.1-234.000", "SYNTHETIC HOLDER", "JALAN CONTOH 1")
+    for i, row in enumerate(rows if text else ()):
+        page.insert_text((30 + 14 * i, 230), row, fontsize=8, rotate=90)
+    page.set_rotation(90)
+    return doc.tobytes()
+
+
+_CARD = "KPP PRATAMA CONTOH\n00.000.000.1-234.000\nSYNTHETIC HOLDER\nJALAN CONTOH 1"
+
+
+def _rows_seen(text):
+    rows = enumerate(text.split("\n"))
+    return {"observations": [{"text": t, "x": 10, "y": 20 * i, "w": 90, "h": 10} for i, t in rows]}
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [("00.000.000.1-234.000", "00.000.000.1-234.000"), ("00.000.000.7-234.000", None)],
+)
+async def test_a_turned_tax_card_is_read_by_vision_and_by_its_text(monkeypatch, number, expected):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    seen = _rows_seen(_CARD.replace("00.000.000.1-234.000", number))
+    recognize = AsyncMock(return_value=seen)
+    monkeypatch.setattr(av, "recognize", recognize)
+    fields = await pro_ocr.read_document(_card_pdf(), "application/pdf", "npwp")
+    assert (fields or {}).get("npwp_number") == expected
+    if expected:
+        assert fields["printed_name"] == "SYNTHETIC HOLDER"
+        assert recognize.await_count == 1  # the second reading was the text layer
+
+
+@pytest.mark.parametrize("scan", [(_card_pdf(text=False), "application/pdf"), (PHOTO, "image/png")])
+async def test_a_photo_or_a_scan_gives_the_number_and_never_a_name(monkeypatch, scan):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    recognize = AsyncMock(return_value=_rows_seen(_CARD))
+    monkeypatch.setattr(av, "recognize", recognize)
+    fields = await pro_ocr.read_document(*scan, "npwp")
+    assert fields == {"npwp_number": "00.000.000.1-234.000", "printed_name": None}
+    assert recognize.await_count == 2
+
+
+@pytest.mark.parametrize(("degrees", "rows"), [(0, 2), (90, 2), (1, 0), (45, 0)])
+async def test_slanted_text_is_not_the_text_of_a_page(degrees, rows):
+    assert await _rows_of(morph=degrees) == rows
+
+
+async def test_transparent_text_is_not_the_text_of_a_page():
+    assert await _rows_of(opacity=0) == 0
+    assert await _rows_of(opacity=0.5) == 2
+
+
+async def _rows_of(*, morph=0, opacity=1):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    pivot = pymupdf.Point(200, 200)
+    turn = (pivot, pymupdf.Matrix(morph))
+    for y in (200, 240):
+        page.insert_text(
+            (200, y), "PT SYNTHETIC MAJU", fontsize=9, morph=turn, fill_opacity=opacity
+        )
+    return len(json.loads(await pro_ocr._pdf_child(doc.tobytes(), "lines")))
+
+
+async def test_the_size_floor_is_the_one_of_the_kind():
+    for side, floor, rendered in ((1000, "1200", False), (1000, "600", True), (590, "600", False)):
+        png = await pro_ocr._pdf_first_page_png(_card_pdf(side=side), "fine", floor)
+        assert (png is not None) is rendered
+
+
+async def test_a_photo_of_a_tax_card_may_be_smaller_than_a_permit(monkeypatch):
+    av = pro_ocr.apple_vision_ocr
+    monkeypatch.setattr(av, "available", lambda: True)
+    monkeypatch.setattr(av, "recognize", AsyncMock(return_value=_rows_seen(_CARD)))
+    read = pro_ocr.read_document
+    assert await read(_photo(600, 400), "image/png", "npwp")
+    assert await read(_photo(599, 400), "image/png", "npwp") is None

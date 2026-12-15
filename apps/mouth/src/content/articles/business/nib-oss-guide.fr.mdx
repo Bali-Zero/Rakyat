@@ -223,7 +223,7 @@ Le NIB fonctionne comme le TDP (Enregistrement de la Société), l'API (ID d'imp
       tips: [
         "Adresse complète requise",
         "Coordonnées GPS",
-        "Correspondre à la lettre de domicile",
+        "Utiliser l'adresse complète enregistrée de la société",
       ],
     },
     {
@@ -347,8 +347,8 @@ Après la saisie du KBLI, l'OSS détermine le niveau de risque :
     {
       id: "domicile",
       label: "Lettre de domicile",
-      description: "Du propriétaire/bâtiment",
-      required: true,
+      description: "Seulement si une banque ou une administration la demande (non exigée par la loi)",
+      required: false,
       category: "location",
     },
     {

@@ -1414,8 +1414,8 @@ class GarudaOrderRepository:
                             # NOT customer-visible, and the detail carries no
                             # staff free text. `staff_reference` is a string a
                             # human types into `resolveLateOrder` and the router
-                            # validates only that it IS a string
-                            # (`garuda_orders_router.py`): no length, no
+                            # checks only its length and that it can
+                            # be stored (`garuda_orders_router.py`): no
                             # charset, and a gate probe showed what staff
                             # actually write there — a ticket id followed by a
                             # customer name and phone number. Copying that into

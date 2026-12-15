@@ -65,18 +65,30 @@ _SEARCH_HINTS: dict[VisaType, tuple[str, ...]] = {
 }
 
 
+#: Thousands in groups of three with one and the same sign, or plain digits; then an optional
+#: decimal part of one or two digits.
+_IDR_AMOUNT = re.compile(r"(\d{1,3}(?:([.,])\d{3}(?:\2\d{3})*)?|\d+)(?:([.,])(\d{1,2}))?")
+
+
 def _idr_string_to_int(raw: str) -> int | None:
-    """Parse '5.800.000 IDR' → 5_800_000. Returns None if unparseable."""
+    """Parse '5.800.000 IDR' → 5_800_000. Returns None if unparseable.
+
+    A zero decimal part is dropped ('1,500.00 IDR' → 1500). An amount with real decimals, or
+    whose signs can be read in two ways, gives None: no price is better than one a hundred
+    times too high.
+    """
     if not raw:
         return None
     match = re.search(r"([\d.,]+)\s*IDR", raw)
     if not match:
         return None
-    digits = re.sub(r"[.,]", "", match.group(1))
-    try:
-        return int(digits)
-    except ValueError:
+    amount = _IDR_AMOUNT.fullmatch(match.group(1).strip(".,"))
+    if amount is None:
         return None
+    whole, thousands_sign, decimal_sign, decimals = amount.groups()
+    if decimals and (decimal_sign == thousands_sign or int(decimals) != 0):
+        return None
+    return int(re.sub(r"[.,]", "", whole))
 
 
 def estimate_match_cost(

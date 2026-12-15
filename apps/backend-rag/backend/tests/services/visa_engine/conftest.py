@@ -732,6 +732,32 @@ async def _reattach_garuda_voa_281(conn: asyncpg.Connection) -> None:
         )
 
 
+#: The policy guard as it was before the first unwind, per database, until it is restored.
+#: 281 and 286 each carry their own body of this function, so replaying them leaves an OLD
+#: one in place whenever a later migration (486) has restated the function and nothing else.
+_RETENTION_GUARD = "public.guard_visa_decision_retention_policy_mutation()"
+_retention_guard_before_unwind: dict[str, str] = {}
+
+
+async def _remember_retention_guard(conn: asyncpg.Connection) -> None:
+    body = await conn.fetchval(
+        "SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure($1)",
+        _RETENTION_GUARD,
+    )
+    if body is not None:
+        _retention_guard_before_unwind.setdefault(
+            await conn.fetchval("SELECT current_database()"), body
+        )
+
+
+async def _restore_retention_guard(conn: asyncpg.Connection) -> None:
+    body = _retention_guard_before_unwind.pop(
+        await conn.fetchval("SELECT current_database()"), None
+    )
+    if body is not None:
+        await conn.execute(body)
+
+
 async def unwind_garuda_voa_retention_fk(
     conn: asyncpg.Connection, *, keep_garuda_checks_columns: bool = False
 ) -> bool:
@@ -768,6 +794,8 @@ async def unwind_garuda_voa_retention_fk(
             marker_table,
             marker_column,
         )
+        if applied:
+            await _remember_retention_guard(conn)
         if applied and number == _SCOPE_INTRODUCING_DEPENDENT and keep_garuda_checks_columns:
             await _detach_garuda_voa_281(conn)
             unwound_any = True
@@ -836,6 +864,7 @@ async def restore_garuda_voa_retention_fk(conn: asyncpg.Connection) -> None:
         if not already_present:
             forward_sql, _ = _read_migration(filename)
             await conn.execute(forward_sql)
+    await _restore_retention_guard(conn)
 
 
 def _read_migration_250() -> tuple[str, str]:

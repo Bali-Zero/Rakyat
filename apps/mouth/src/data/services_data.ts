@@ -120,7 +120,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
     ],
     requirements: {
       documents: [
-        "Valid passport (min 6 months validity; 18+ months recommended for multi-year KITAS)",
+        "Valid passport (min 6 months validity; ideally a passport that covers the whole duration of the permit)",
         "Passport-size photos (4x6, red background)",
         "Sponsorship letter (for KITAS)",
         "CV/Resume and educational certificates",
@@ -160,7 +160,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "What is the path to permanent residency (KITAP)?",
         answer:
-          "After holding KITAS for 3-5 consecutive years (depending on category), you can apply for KITAP. Investor KITAP requires 3 consecutive Investor KITAS; Working KITAP requires 4 consecutive years.",
+          "KITAP can be granted after at least 3 consecutive years on the KITAS, plus an Integration Statement; the immigration office approves at its discretion.",
       },
       {
         question: "What is the Second Home Visa (E33)?",

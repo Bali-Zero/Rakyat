@@ -58,7 +58,8 @@ async def db(db_tx, monkeypatch):
             assigned_to text, created_by text default 'outsider@example.test', family_member_id int,
             status text default 'on_process', created_at timestamptz default NOW(), payment_status text,
             client_visible boolean, metadata jsonb default '{}', completion_date date, start_date date,
-            quoted_price numeric, discount_amount numeric);
+            quoted_price numeric, discount_amount numeric,
+            discount_reason text, actual_price numeric);
         INSERT INTO practices(id,assigned_to) VALUES (101,' Alpha@Example.Test '),(102,'beta@example.test'),
             (103,'lead@example.test'),(104,'head@example.test'),(105,NULL),(106,'former@example.test'),
             (107,'service@example.test'),(108,'outsider@example.test');

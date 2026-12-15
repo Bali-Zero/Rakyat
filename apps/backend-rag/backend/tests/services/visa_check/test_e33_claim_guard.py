@@ -425,6 +425,13 @@ MULTILINGUAL_GUILT: list[tuple[str, str, str, str]] = [
         _IT + "il primo rilascio e' di 5-10 years.",
         _ID + "izin pertama berlaku 5-10 years.",
     ),
+    (
+        # the same claim with the real unit of each language (PR-B)
+        "second_home_first_grant_5_10_years",
+        _EN + "the first grant is 5-10 years.",
+        _IT + "il primo rilascio e' di 5-10 anni.",
+        _ID + "izin pertama berlaku 5-10 tahun.",
+    ),
 ]
 
 

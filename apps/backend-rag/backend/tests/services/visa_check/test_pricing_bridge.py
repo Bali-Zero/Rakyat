@@ -43,6 +43,33 @@ class TestIdrParser:
     def test_empty_returns_none(self):
         assert _idr_string_to_int("") is None
 
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("1,500.00 IDR", 1500),
+            ("5.800.000,00 IDR", 5_800_000),
+            ("1500.0 IDR", 1500),
+            ("Rp.5.800.000 IDR", 5_800_000),
+        ],
+    )
+    def test_a_zero_decimal_part_is_not_read_as_more_digits(self, raw: str, expected: int) -> None:
+        assert _idr_string_to_int(raw) == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "1,500.50 IDR",  # was read as 150_050
+            "1.500,5 IDR",
+            "15.50 IDR",
+            "1.500.00 IDR",  # the same sign cannot be both thousands and decimals
+            "5.800,000 IDR",  # two signs, neither reading is sure
+            "58.00.000 IDR",
+            ". IDR",
+        ],
+    )
+    def test_an_amount_that_is_not_a_whole_number_of_rupiah_gives_no_price(self, raw: str) -> None:
+        assert _idr_string_to_int(raw) is None
+
 
 class TestExtractCost:
     def test_int_price_returned_as_is(self):
@@ -153,9 +180,7 @@ class TestEstimateMatchCost:
         )
 
 
-_CATALOGUE = (
-    Path(__file__).resolve().parents[3] / "data" / "bali_zero_official_prices_2026.json"
-)
+_CATALOGUE = Path(__file__).resolve().parents[3] / "data" / "bali_zero_official_prices_2026.json"
 
 
 def _catalogue_price(category: str, key: str) -> int:

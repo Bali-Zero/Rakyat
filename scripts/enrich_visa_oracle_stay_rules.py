@@ -399,31 +399,44 @@ RULES: dict[str, StayRule] = {
     # E29 — Research
     "E29": StayRule(
         code="E29", visa_family="kitas",
-        visa_validity="max 1 year per cycle",
-        initial_days=365, extension_days=365, max_extensions="renewable annually for project duration",
-        max_total_days=None,  # no fixed total, project-based
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="can be extended; the official page gives no number of extensions",
+        max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Research visa — NOT eligible for KITAP conversion (Pasal 173 does not include research).",
+        kitap_eligible=None,
+        validated_by="official E29 page, read 2026-12-15",
+        notes="Research visa (official page E29). Sponsor (penjamin) required: an institution linked to scientific research; permit of the Badan Riset dan Inovasi Nasional. The official page says this stay permit can be changed to another stay permit.",
     ),
     # E30 — Education
     "E30A": StayRule(
         code="E30A", visa_family="kitas",
-        visa_validity="1, 2, or 4 years based on program",
-        initial_days=365, extension_days=365, max_extensions="until graduation",
+        visa_validity="90 days from issuance",
+        initial_days=None,
+        extension_days=None,
+        tier_days=[365, 730],
+        max_extensions="can be extended; the official page gives no number of extensions",
+        initial_stay_text="1 or 2 years from arrival (official page E30A)",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Student visa (school). NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E30A page (law sheet E30A.json, read 2026-10-17)",
+        notes="Student visa (school). The official page says this stay permit can be changed to another stay permit.",
     ),
     "E30B": StayRule(
         code="E30B", visa_family="kitas",
-        visa_validity="1, 2, or 4 years",
-        initial_days=365, extension_days=365, max_extensions="until graduation",
+        visa_validity="90 days from issuance",
+        initial_days=None,
+        extension_days=None,
+        tier_days=[365, 730, 1460],
+        max_extensions="can be extended; the official page gives no number of extensions",
+        initial_stay_text="1, 2 or 4 years from arrival (official page E30B)",
         max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Education visa (general/university). NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E30B page (law sheet E30B.json, read 2026-10-17)",
+        notes="Education visa (general/university). The official page says this stay permit can be changed to another stay permit.",
     ),
     # E31 — Family
     "E31A": StayRule(
@@ -595,12 +608,15 @@ RULES: dict[str, StayRule] = {
     ),
     "E33F": StayRule(
         code="E33F", visa_family="kitas",
-        visa_validity="1 year renewable up to 5 years cumulative",
-        initial_days=365, extension_days=365, max_extensions="up to 5 years total",
-        max_total_days=1825,
-        legal_basis="Permenkumham 11/2024 Pasal 33",
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; the regulation sets no number of extensions",
+        max_total_days=2190,
+        legal_basis="Permenkumham 22/2023 Pasal 113(1); Pasal 173 letter f item 4 (as amended by Permenkumham 11/2024), Pasal 178 and Pasal 179(1) for the ITAP",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Standard Retiree. Age 55+. Licensed Indonesian sponsor agency REQUIRED. Monthly income/pension proof ~USD 1,500/month. NO work allowed.",
+        validated_by="official E33F page and ITAS extension table + Permenkumham 22/2023, 2026-12-15",
+        notes="Second Home for seniors (Lansia), 1 year. Age 55+. Sponsor (penjamin) required. Proof of income or allowance of at least USD 3,000 a month (official page E33F). Not allowed: work that does not match the stay permit; selling goods or services unless the work requires it.",
     ),
     "E33G": StayRule(
         code="E33G", visa_family="kitas",
@@ -616,12 +632,15 @@ RULES: dict[str, StayRule] = {
     # E35 — Working Holiday
     "E35": StayRule(
         code="E35", visa_family="kitas",
-        visa_validity="max 1 year",
-        initial_days=365, extension_days=0, max_extensions="0 (not renewable beyond 1 year)",
-        max_total_days=365,
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="can be extended; the official page gives no number of extensions",
+        max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 (Working Holiday Visa)",
-        kitap_eligible=False,
-        notes="Working Holiday Visa. Age 18-30. Only for citizens of countries with bilateral Working Holiday agreement with Indonesia (e.g., Australia E35A). NOT renewable. NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E35 page, read 2026-12-15",
+        notes="Working Holiday Visa (official page E35). Holiday with certain work for at most 6 months, under the agreement between Indonesia and Australia. Sponsor (penjamin) required. Age and other countries: confirm before advising. The official page says this stay permit can be changed to another stay permit.",
     ),
 }
 
@@ -691,7 +710,9 @@ def build_stay_section(rule: StayRule) -> str:
         elif rule.kitap_eligible:
             lines.append("- **KITAP conversion**: eligible (standard 3 consecutive years)")
         else:
-            lines.append("- **KITAP conversion**: NOT ELIGIBLE (this category cannot lead to permanent residence)")
+            lines.append(
+                "- **KITAP conversion**: no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173 (as amended by 11/2024). The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category"
+            )
 
     lines.append("")
 
@@ -1065,14 +1086,14 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 - Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising
 - Family reunification (E31 series, all variants)
 - Repatriation / ex-WNI (E32 series)
-- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)
+- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)
 - Standard Retirees (E33F)
 
-## Who is NOT eligible
-- E29 Research — research does not qualify for permanent residence
-- E30A/E30B Students — education does not qualify
-- E33G Remote Worker — max 2-year cumulative cap prevents reaching 3-year requirement
-- E35 Working Holiday — not a permanent residence category
+## Not in the Pasal 173 list, or not confirmed
+- E29 Research — the official page says nothing about KITAP; confirm before advising
+- E30A/E30B Students — education is not named in the reviewed conversion activity list; that is not an express prohibition, confirm before advising
+- E33G Remote Worker — no direct conversion: remote worker is not in the Pasal 173 list. The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category
+- E35 Working Holiday — the official page says nothing about KITAP; confirm before advising
 
 ## Standard requirement
 3 consecutive years on the same KITAS. Application submitted max 30 days before KITAS expiry (Pasal 174(2)).

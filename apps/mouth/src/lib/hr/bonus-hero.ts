@@ -12,6 +12,7 @@ export const SOURCE_LABEL: Record<BonusSource, string> = {
   delivery: "Deliveries",
   editorial: "Editorial",
   manual: "Manual",
+  impact: "My impact",
 };
 
 export interface BonusSummary {

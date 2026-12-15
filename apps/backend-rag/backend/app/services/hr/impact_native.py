@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import asyncpg
 
@@ -121,6 +123,45 @@ _USAGE = (
 """
     + _RATES
 )
+
+
+async def usage_preview(
+    conn: asyncpg.Connection, pilot: str, start: date, end: date, now: datetime
+) -> dict[str, object] | None:
+    """Read aggregate context before an assignment. Never construct a cohort or a score."""
+    spec = os.getenv("KITA_IMPACT_USAGE_PREVIEW", "").split(",")
+    if len(spec) != 4 or spec[:2] != [pilot, start.strftime("%Y-%m")]:
+        return None
+    earlier, service = spec[2:]
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,71}", service):
+        return None
+    try:
+        first = date.fromisoformat(earlier)
+        stop = first + (end - start)
+        if first.isoformat() != earlier or stop > start or first < start - timedelta(days=366):
+            return None
+        # Use the scoring query and its exclusions in the same read-only snapshot.
+        bounds = [datetime.combine(d, time.min, now.tzinfo) for d in (first, stop, start)]
+        async with conn.transaction():
+            rows = await conn.fetch(
+                _USAGE, *bounds, now + timedelta(microseconds=1), service, timeout=0.7
+            )
+    except (ValueError, OverflowError, asyncpg.PostgresError, TimeoutError):
+        return None
+    samples = {
+        r["is_new"]: [r["observed"], r["total"]]
+        for r in rows
+        if r["observed"] is not None and 0 <= r["observed"] <= r["valid"] == r["total"] <= LIMIT
+    }
+    if len(samples) != 2:
+        return None
+    return {
+        "service": service,
+        "baseline": [earlier, (stop - timedelta(days=1)).isoformat()],
+        "before": samples[False],
+        "current": samples[True],
+    }
+
 
 # Portal registration is completed only when the server consumes the invitation.
 # Resends to one person are a single start. Historical invitations do not restart a cohort.

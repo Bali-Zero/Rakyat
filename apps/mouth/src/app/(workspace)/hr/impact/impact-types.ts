@@ -81,7 +81,20 @@ export type Context = {
   samples: [Activity, Activity];
 };
 
+type BonusQuote = { month: string; amount_idr: number };
+
 export type Statement = {
+  usage_preview?: {
+    service: string;
+    baseline: [string, string];
+    before: [uploads: number, clients: number];
+    current: [uploads: number, clients: number];
+  };
+  bonus_enabled?: boolean;
+  bonus?: BonusQuote & {
+    status: "ready" | "approved" | "paid" | "reversed";
+    run?: string | null;
+  };
   view_only?: boolean;
   observer?: boolean;
   checked_at?: string;
@@ -108,6 +121,7 @@ export type Statement = {
 };
 
 export type Decision = {
+  bonus?: BonusQuote;
   reading?: string;
   action: Action;
   plan: string;

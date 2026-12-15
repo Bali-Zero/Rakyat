@@ -72,7 +72,7 @@ tags:
 canonicalUrl: "https://balizero.com/digital-nomad/freelancing-legally-indonesia"
 ogImage: "/static/insights/lifestyle/freelancing.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "51ccc1c7fed9f89ac68f9b88884f7f647711d489676dd47a811fd5e0026a6848"
+source_sha256: "aa8f3bab5a50bcd93e08c3255a0743138f2e5fed7a40e75fab662d1789a0150e"
 ---
 
 import {
@@ -241,7 +241,7 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Days in Indonesia in Any 12-Month Period",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -267,7 +267,7 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days >= 183) {
+    if (days > 183) {
       status = "Likely Tax Resident";
       risk = "High";
     } else if (days >= 120 && intention === "yes") {

@@ -670,6 +670,66 @@ def _require_pph_role(current_user: dict) -> None:
     raise HTTPException(status_code=403, detail="Only the tax team can set PPh on a process")
 
 
+_PRICE_EDIT_FIELDS = ("quoted_price", "discount_amount", "discount_reason", "actual_price")
+_PRICE_LOCKED_STATUSES = frozenset({"sending_invoice", "on_process", "completed"})
+
+
+def _same_price_value(field: str, new: Any, old: Any) -> bool:
+    """A PATCH resending the stored value is not a change; amounts compare as Decimal."""
+    if field == "discount_reason":
+        return (new or "") == (old or "")
+    if new is None or old is None:
+        return new is old
+    return Decimal(new) == Decimal(old)
+
+
+def _price_log_entries(
+    updates: "PracticeUpdate", locked: Any, actor: str, status: str
+) -> list[dict[str, Any]]:
+    """One metadata.price_log entry per price field whose value actually changes."""
+    entries: list[dict[str, Any]] = []
+    for field in _PRICE_EDIT_FIELDS:
+        if field not in updates.model_fields_set:
+            continue
+        new_value = getattr(updates, field)
+        old_value = locked.get(field)
+        if _same_price_value(field, new_value, old_value):
+            continue
+        entries.append(
+            {
+                "field": field,
+                "previous": str(old_value) if old_value is not None else None,
+                "value": str(new_value) if new_value is not None else None,
+                "changed_by": actor,
+                "changed_at": datetime.now(tz=timezone.utc).isoformat(),
+                "status_at_change": status,
+            }
+        )
+    return entries
+
+
+def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
+    """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
+
+    "Admin and administration" is the accounting gate ``is_crm_admin``. update_practice
+    calls this twice: on the early read before any work, and again inside the transaction
+    on the FOR UPDATE row, so a concurrent move into a locked status is refused too.
+    A PATCH that resends the stored value is not a change and passes.
+    """
+    if is_crm_admin(current_user):
+        return
+    if normalize_state(row.get("status") or "") not in _PRICE_LOCKED_STATUSES:
+        return
+    for field in _PRICE_EDIT_FIELDS:
+        if field in updates.model_fields_set and not _same_price_value(
+            field, getattr(updates, field), row.get(field)
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="From invoice sending onward only admin and administration can change prices.",
+            )
+
+
 def _pph_log_entry(old: dict | None, new: dict | None, actor: str, event: str) -> dict[str, Any]:
     return {
         "previous": old,
@@ -2048,7 +2108,8 @@ async def update_practice(
                     f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
-                           p.discount_amount, p.metadata, p.quoted_price,
+                           p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
+                           p.actual_price,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
                     FROM practices p
@@ -2127,6 +2188,7 @@ async def update_practice(
                     )
             if not user_is_admin and normalize_state(old_status or "") == "completed":
                 _refuse_completed_anchor_edit(updates, old_row)
+            _refuse_price_edit_after_invoice(updates, old_row, current_user)
             pph_touched = "pph" in updates.model_fields_set
             if pph_touched:
                 _require_pph_role(current_user)
@@ -2400,6 +2462,28 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                price_entries: list[dict[str, Any]] = []
+                if any(field in updates.model_fields_set for field in _PRICE_EDIT_FIELDS):
+                    # Lock the practice row first and re-check on the LOCKED values: a
+                    # concurrent move to sending_invoice (or a concurrent price edit)
+                    # between the early read and this transaction cannot slip through.
+                    locked_price = await conn.fetchrow(
+                        "SELECT status, quoted_price, discount_amount, discount_reason,"
+                        " actual_price FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    if locked_price:
+                        _refuse_price_edit_after_invoice(updates, locked_price, current_user)
+                        price_entries = _price_log_entries(
+                            updates,
+                            locked_price,
+                            (
+                                current_user.get("email", "system")
+                                if isinstance(current_user, dict)
+                                else "system"
+                            ).lower(),
+                            normalize_state(locked_price["status"] or ""),
+                        )
                 anchor_gate = not user_is_admin and bool(
                     _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
                 )
@@ -2567,6 +2651,29 @@ async def update_practice(
                         practice_id,
                         type(audit_exc).__name__,
                     )
+
+                # Price audit log (owner decision Q22, 2026-12-15): append in SQL on top of
+                # whatever metadata holds now (including a discount_log write just above),
+                # in the same transaction and with no try/except — a price never changes
+                # without its history row. Pass the list directly: the pool's jsonb codec
+                # encodes once; json.dumps here would store a JSONB string scalar.
+                if price_entries:
+                    logged_row = await conn.fetchrow(
+                        """
+                        UPDATE practices SET metadata = jsonb_set(
+                            CASE WHEN jsonb_typeof(metadata) = 'object'
+                                THEN metadata ELSE '{}'::jsonb END,
+                            '{price_log}',
+                            CASE WHEN jsonb_typeof(metadata->'price_log') = 'array'
+                                THEN metadata->'price_log' ELSE '[]'::jsonb END || $1::jsonb)
+                        WHERE id = $2 RETURNING metadata
+                        """,
+                        price_entries,
+                        practice_id,
+                    )
+                    if logged_row is not None:
+                        updated_practice["metadata"] = logged_row["metadata"]
+                        response_practice["metadata"] = logged_row["metadata"]
 
                 # Create timeline event for client-visible status changes (optional)
                 if (
@@ -2759,36 +2866,50 @@ async def delete_practice(
         user_email = current_user.get("email", "").lower()
 
         async with db_pool.acquire() as conn:
-            # Fetch practice to check ownership
-            practice_row = await conn.fetchrow(
-                """
-                SELECT created_by, assigned_to
-                FROM practices
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            if not practice_row:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            # RBAC: Check ownership or admin status
-            user_is_admin = is_crm_admin(current_user)
-            if not user_is_admin:
-                created_by = (practice_row.get("created_by") or "").lower()
-                assigned_to = (practice_row.get("assigned_to") or "").lower()
-                peers = caller_pool_peers(current_user)
-                created_by_match = created_by in peers
-                assigned_to_match = assigned_to in peers
-                if not (created_by_match or assigned_to_match):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You don't have permission to delete this practice",
-                    )
-
-            # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
+            # The read, the checks and the write stand or fall in one transaction;
+            # the locked row is what the ownership check and the state machine judge.
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                practice_row = await conn.fetchrow(
+                    """
+                    SELECT created_by, assigned_to, status
+                    FROM practices
+                    WHERE id = $1
+                    FOR UPDATE
+                    """,
+                    practice_id,
+                )
+
+                if not practice_row:
+                    raise HTTPException(status_code=404, detail="Practice not found")
+
+                # RBAC: Check ownership or admin status
+                user_is_admin = is_crm_admin(current_user)
+                if not user_is_admin:
+                    created_by = (practice_row.get("created_by") or "").lower()
+                    assigned_to = (practice_row.get("assigned_to") or "").lower()
+                    peers = caller_pool_peers(current_user)
+                    created_by_match = created_by in peers
+                    assigned_to_match = assigned_to in peers
+                    if not (created_by_match or assigned_to_match):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="You don't have permission to delete this practice",
+                        )
+
+                # Deleting is cancelling: the state machine decides exactly as on PATCH.
+                old = normalize_state(practice_row.get("status") or "")
+                if old == "cancelled":
+                    return {"success": True, "message": "Practice marked as cancelled"}
+                try:
+                    validate_transition(old, "cancelled", current_user)
+                except InvalidTransitionError as e:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid status transition: {e}",
+                    ) from e
+
+                # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
                 row = await conn.fetchrow(
                     """
                     UPDATE practices

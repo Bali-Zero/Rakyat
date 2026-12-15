@@ -38,7 +38,13 @@ from __future__ import annotations
 
 import logging
 import re
+from bisect import bisect_left
 from dataclasses import dataclass, field
+
+from backend.services.visa_check.e33_article_guard import (
+    _SECOND_HOME_DURATION_RE,
+    deciding_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -382,6 +388,13 @@ _PERMISSION_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _WORK_ID = "e33_permits_local_work"
+#: The first-grant range is read by ONE rule shared with the article guard
+#: (``e33_article_guard``): the `_p` regex above stays the English fast path, and
+#: ``check_e33_claims`` adds every other wording of 5-10 years (en, it, id, fr, ru)
+#: whose ``deciding_name`` is an E33 name, under the same pattern id. A range whose
+#: deciding name is a true one (Golden Visa, E33A-C, E28B-G) or that is not a grant
+#: (a ban, a passport, "in total") is silent, even for the `_p` regex.
+_FIRST_GRANT_ID = "second_home_first_grant_5_10_years"
 #: How far past the claim a clause is read: every scan is bounded.
 _CLAUSE_SPAN = 200
 
@@ -530,6 +543,10 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
 
     Deterministic regex scan, no I/O. Patterns that require E33 context are
     skipped when the text does not mention the E33 / Second Home vertical.
+
+    The first-grant "5-10 years" claim is also read by the range rule shared with
+    the article guard (all five site languages, words and signs), judged by the
+    nearest name; limits are listed in ``e33_article_guard``. Reported once per range.
     """
     if not text:
         return []
@@ -540,6 +557,11 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
         if pattern.requires_e33_context and not has_context:
             continue
         for match in pattern.regex.finditer(text):
+            if (
+                pattern.pattern_id == _FIRST_GRANT_ID
+                and deciding_name(text, match.start(), match.end(), keep_old="any") == "cleared"
+            ):
+                continue
             if pattern.pattern_id in _FIGURE_IDS and _FIGURE_GOES_ON_RE.match(text, match.end()):
                 continue
             if _is_negated(text, match.start(), match.end(), plain, pattern.pattern_id == _WORK_ID):
@@ -554,6 +576,30 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
                     registry_ref=pattern.registry_ref,
                 )
             )
+    # The shared range rule needs no context gate: its deciding name IS the context.
+    first_grant = next(p for p in E33_FORBIDDEN_PATTERNS if p.pattern_id == _FIRST_GRANT_ID)
+    taken = [(v.start, v.end) for v in violations if v.pattern_id == _FIRST_GRANT_ID]
+    starts = [s for s, _ in taken]
+    for match in _SECOND_HOME_DURATION_RE.finditer(text):
+        i = (
+            bisect_left(starts, match.end()) - 1
+        )  # the last reported range that starts before this one ends
+        if i >= 0 and taken[i][1] > match.start():
+            continue  # already reported by the `_p` regex: no double report
+        if deciding_name(text, match.start(), match.end(), keep_old="nearest") != "guilty":
+            continue
+        if _is_negated(text, match.start(), match.end(), plain, False):
+            continue
+        violations.append(
+            ClaimViolation(
+                pattern_id=first_grant.pattern_id,
+                description=first_grant.description,
+                matched_text=match.group(0),
+                start=match.start(),
+                end=match.end(),
+                registry_ref=first_grant.registry_ref,
+            )
+        )
     return violations
 
 

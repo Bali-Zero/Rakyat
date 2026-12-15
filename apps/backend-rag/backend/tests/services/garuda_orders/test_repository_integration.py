@@ -1457,7 +1457,7 @@ async def test_a_refunded_op_f08_case_leaves_awaiting_payment_so_a_replay_cannot
     # so the assertions that exist have to carry the contract themselves.
     # `customer_visible` is FALSE on purpose: `order.late_resolved` is the
     # customer's notice, and the detail here is the resolution enum, never the
-    # staff free text that `resolveLateOrder` accepts unbounded.
+    # staff free text that `resolveLateOrder` accepts with no charset rule.
     refund_event = await pool.fetchrow(
         "SELECT customer_visible, detail FROM garuda_order_journal "
         "WHERE aggregate_id = $1 AND event_name = 'payment.refunded_after_late_case' "
@@ -2649,3 +2649,19 @@ async def test_a_non_midtrans_decline_is_still_terminal_inside_the_window(pool, 
         await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
         == "failed"
     )
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["TKT-1", "TKT-1\n\t+62", "é日😀", "\x01\x7f", "\uffff", "TKT-1\x00", "\ud800", "\udc00 TKT-1"],
+    ids=["plain", "break-tab", "multibyte", "control", "non-character", "nul", "high", "low"],
+)
+async def test_storable_text_agrees_with_the_database(pool, value: str) -> None:
+    """The late-resolution route refuses exactly what a TEXT column cannot keep."""
+    from backend.app.routers.garuda_orders_router import _storable_text
+
+    try:
+        kept = await pool.fetchval("SELECT $1::text", value) == value
+    except (asyncpg.DataError, asyncpg.CharacterNotInRepertoireError, UnicodeEncodeError):
+        kept = False
+    assert _storable_text(value) is kept

@@ -31,7 +31,10 @@ const DUTY = /wajib lapor|lapor diri/i;
 const isDutyLine = (line: string, file: string) =>
   DUTY.test(line) || file.startsWith("wajib-lapor-reporting-obligations-guide");
 
-const fiveMillion = new RegExp(`(?<![\\d.,])5${SP}000${SP}000|(?<!\\d)5 млн|(?<!\\d)5 juta`, "iu");
+const fiveMillion = new RegExp(
+  `(?<![\\d.,])5${SP}000${SP}000|(?<!\\d)5 млн|(?<!\\d)5 juta`,
+  "iu",
+);
 const rangeFine = new RegExp(
   [
     `100${SP}000\\s*[-–]\\s*[35]00${SP}000`,
@@ -45,6 +48,8 @@ const cadence =
   /(?:every|each) (?:3|three) months|every 90 days|quarterly|annual(?:ly)?\b|setiap 3 bulan|triwulan|tahunan|setiap tahun|ogni 3 mesi|trimestral|annual[ei]|annuo|tous les 3 mois|trimestri|annuel|chaque ann[ée]e|каждые 3 месяца|ежекварт|ежегодн|3-month|3 bulanan|(?:rapports?|déclarations?) de 3 mois|3-месячн/iu;
 const periodicResidue =
   /\breport due date\b|\bnext report due date\b|\bnote the due date\b|\bbefore (?:your )?due date\b|\bdue date[^\n]{0,40}\bWajib Lapor\b|\breporting (?:window|schedule|calendar)\b|\brecurring reminders\b|tanggal jatuh tempo(?:nya| laporan)|sebelum tanggal jatuh tempo|Wajib Lapor jatuh tempo|jendela pelaporan|(?:melacak|pengingat) jadwal pelaporan|kalender pelaporan|pengingat berulang|data di scadenza della segnalazione|prima della (?:data di )?scadenza|data di scadenza[^\n]{0,40}Wajib Lapor|annota la data di scadenza|finestra di segnalazione|calendario delle segnalazioni|promemoria ricorrenti|date d[’']échéance (?:du rapport|de mon rapport)|avant (?:votre|la) date d[’']échéance|prochaine date d[’']échéance du rapport|notez la date d[’']échéance|Wajib Lapor dû|période de déclaration|calendrier de déclaration(?! de voyage)|rappels récurrents|установленного срока|день сдачи отчета|срок сдачи|следующую дату отчета|период отчетности|график отчетности|календарь отчетности|повторяющихся напоминаний|(?:report|lapor|pelaporan|segnalazion|déclar|rapport|отчет|сообщ)[^\n]{0,100}\b6\+?\s*(?:months|bulan|mesi|mois|месяц(?:а|ев)?)(?=$|[^\p{L}\p{N}_])|\b6\+?\s*(?:months|bulan|mesi|mois|месяц(?:а|ев)?)(?=$|[^\p{L}\p{N}_])[^\n]{0,100}(?:report|lapor|pelaporan|segnalazion|déclar|rapport|отчет|сообщ)/iu;
+const scheduleResidue =
+  /reporting (?:window|schedule|calendar)|jadwal pelaporan|kalender pelaporan|calendario di segnalazione|calendario delle segnalazioni|calendrier de déclaration(?! de voyage)|график отчетности|календарь отчетности|all missed periods|semua periode yang terlewat|tutti i periodi omessi|toutes les périodes manquées|все пропущенные периоды/iu;
 const continuedPresence =
   /confirm(?:ing)? your continued (?:presence|residence)|mengonfirmasi (?:keberadaan Anda yang berkelanjutan|tinggal Anda yang berlanjut)|confermare la (?:tua presenza|vostra residenza) continuativa|confirmer votre (?:présence|résidence) continue|подтвердить ваше постоянное присутствие|подтверждение вашего постоянного проживания/iu;
 const caseStudyFine =
@@ -52,10 +57,17 @@ const caseStudyFine =
 const e33Report =
   /E33[^.\n|]{0,100}(?:report|lapor|déclar|segnal|отчет)[^.\n|]{0,60}\b90\s*(?:days|hari|jours|giorni|дн)/iu;
 
-const guilty = (line: string, file = "wajib-lapor-reporting-obligations-guide.mdx") =>
+const guilty = (
+  line: string,
+  file = "wajib-lapor-reporting-obligations-guide.mdx",
+) =>
   rangeFine.test(line) ||
   (isDutyLine(line, file) && (fiveMillion.test(line) || cadence.test(line))) ||
-  (file.startsWith("wajib-lapor-reporting-obligations-guide") && periodicResidue.test(line)) ||
+  (file.startsWith("wajib-lapor-reporting-obligations-guide") &&
+    periodicResidue.test(line)) ||
+  ((file.startsWith("wajib-lapor-reporting-obligations-guide") ||
+    file.startsWith("kitas-renewal-denied-common-reasons")) &&
+    scheduleResidue.test(line)) ||
   (isDutyLine(line, file) && continuedPresence.test(line)) ||
   caseStudyFine.test(line) ||
   e33Report.test(line);
@@ -91,6 +103,16 @@ describe("immigration reporting duty: event-based, sanction is art. 116", () => 
     "Неподача отчета в течение 6+ месяцев.",
     "Purpose: Confirm your continued presence in Indonesia.",
     "Wajib Lapor involves confirming your continued residence.",
+    "- [ ] Maintain Wajib Lapor reporting schedule",
+    "- [ ] Pertahankan jadwal pelaporan Wajib Lapor",
+    "- [ ] Mantieni il calendario di segnalazione Wajib Lapor",
+    "- [ ] Maintenez le calendrier de déclaration Wajib Lapor",
+    "- [ ] Соблюдайте график отчетности Wajib Lapor",
+    "**Step 4:** Obtain SKLDs for all missed periods (if possible).",
+    "**Langkah 4:** Dapatkan SKLD untuk semua periode yang terlewat (jika memungkinkan).",
+    "**Passaggio 4:** Ottieni gli SKLD per tutti i periodi omessi, se possibile.",
+    "**Étape 4 :** Obtenez les SKLD pour toutes les périodes manquées (si possible).",
+    "**Шаг 4:** Получите SKLD за все пропущенные периоды (если возможно).",
   ])("rejects the old claim: %s", (sample) => {
     expect(guilty(sample)).toBe(true);
   });
@@ -112,27 +134,36 @@ describe("immigration reporting duty: event-based, sanction is art. 116", () => 
     "Segnala il cambiamento quando si verifica.",
     "Déclarez le changement lorsqu'il survient.",
     "Сообщите об изменении семейного положения.",
+    "Renew RPTKA 90 days before KITAS expiry",
+    "Report travel returns within 24 hours",
+    "Late or missing quarterly foreign worker reports (LKPM)",
   ])("spares the legitimate sentence: %s", (sample) => {
     expect(guilty(sample, "second-home-visa-indonesia.mdx")).toBe(false);
   });
 
-  it.each(files)("%s carries no periodic cadence and no invented fine", (file) => {
-    const raw = fs.readFileSync(path.join(root, file), "utf8");
-    const bad = raw
-      .split("\n")
-      .map((line, i) => [i + 1, line] as const)
-      .filter(([, line]) => guilty(line, file));
-    expect(bad, `${file}: ${bad.map(([n]) => n).join(",")}`).toEqual([]);
-    expect(matter(raw).content.length).toBeGreaterThan(1000);
-  });
+  it.each(files)(
+    "%s carries no periodic cadence and no invented fine",
+    (file) => {
+      const raw = fs.readFileSync(path.join(root, file), "utf8");
+      const bad = raw
+        .split("\n")
+        .map((line, i) => [i + 1, line] as const)
+        .filter(([, line]) => guilty(line, file));
+      expect(bad, `${file}: ${bad.map(([n]) => n).join(",")}`).toEqual([]);
+      expect(matter(raw).content.length).toBeGreaterThan(1000);
+    },
+  );
 
-  it.each(locales)("the guide%s states the duty by event and the art. 116 sanction", (locale) => {
-    const raw = fs.readFileSync(
-      path.join(root, `wajib-lapor-reporting-obligations-guide${locale}.mdx`),
-      "utf8",
-    );
-    expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
-    expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
-    expect(raw).toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
-  });
+  it.each(locales)(
+    "the guide%s states the duty by event and the art. 116 sanction",
+    (locale) => {
+      const raw = fs.readFileSync(
+        path.join(root, `wajib-lapor-reporting-obligations-guide${locale}.mdx`),
+        "utf8",
+      );
+      expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
+      expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
+      expect(raw).toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
+    },
+  );
 });

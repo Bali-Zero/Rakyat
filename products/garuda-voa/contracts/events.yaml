@@ -294,8 +294,8 @@ $defs:
       NOT customer-visible, deliberately: `order.late_resolved` is the customer's notice
       of this resolution and already carries it. This row records the STATE move, and its
       detail carries the resolution enum only — never `staff_reference`, which is free
-      text a human types into `resolveLateOrder` and which the router validates only as a
-      string.
+      text a human types into `resolveLateOrder` and which the router holds only to the
+      contract's length and to characters the database can store.
     allOf:
       - $ref: "#/$defs/EventEnvelope"
       - type: object
