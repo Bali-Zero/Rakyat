@@ -314,6 +314,13 @@ _APPLICANT_LENGTHS: dict[str, tuple[int, int]] = {
     "passport_number": (1, 64),
 }
 
+#: `openapi.yaml#/components/schemas/LateOrderResolutionRequest.staff_reference`:
+#: a string of 1 to 200 code points. Length only: staff write free text there
+#: today, so no charset rule, and a whitespace-only value is as long as the
+#: contract's `minLength` counts it, so it is accepted.
+_STAFF_REFERENCE_MIN_LENGTH = 1
+_STAFF_REFERENCE_MAX_LENGTH = 200
+
 #: The contract's `format: email`, read as the "valid email address" of the
 #: HTML standard: the rule the checkout form's `type="email"` field already
 #: applies, so the server refuses no address that form lets a customer send.
@@ -794,7 +801,11 @@ async def resolve_late_order(
 
     resolution = body.get("resolution")
     staff_reference = body.get("staff_reference")
-    if resolution not in ("honoured", "refunded_in_full") or not isinstance(staff_reference, str):
+    if (
+        resolution not in ("honoured", "refunded_in_full")
+        or not isinstance(staff_reference, str)
+        or not _STAFF_REFERENCE_MIN_LENGTH <= len(staff_reference) <= _STAFF_REFERENCE_MAX_LENGTH
+    ):
         raise HTTPException(status_code=422, detail={"code": "INVALID_REQUEST", "retryable": False})
 
     key_digest = scoped_key_sha256(actor=actor, operation="resolveLateOrder", raw_key=key)
