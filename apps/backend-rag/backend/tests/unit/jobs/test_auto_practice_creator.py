@@ -13,7 +13,9 @@ Tests:
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
+from structlog.testing import capture_logs
 
 from backend.jobs import auto_practice_creator as apc
 from backend.jobs.auto_practice_creator import (
@@ -137,6 +139,11 @@ def _visa_row(
         "assigned_to": assigned_to,
         "client_status": "active",
     }
+
+
+@pytest.fixture(autouse=True)
+def _enable_practice_auto_create(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", "1")
 
 
 def test_kitas_extension_mapping_is_exact_and_excludes_ambiguous_codes():
@@ -433,7 +440,7 @@ async def test_create_renewal_practice_priority_uses_bali_date(
 
     practice_args = mock_conn.fetchrow.await_args_list[2][0]
     assert practice_args[4] == expected_priority
-    assert practice_args[5] == "admin@balizero.com"  # DEFAULT_ASSIGNEE fallback
+    assert practice_args[5] is None
 
 
 @pytest.mark.asyncio
@@ -449,6 +456,7 @@ async def test_run_auto_practice_creator_no_visas_uses_inclusive_0_to_60_bali_wi
         "practices_created": 0,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": True,
     }
     sql, *params = mock_conn.fetch.await_args[0]
     assert "vr.expiry_date BETWEEN $1 AND $3" in sql
@@ -500,6 +508,7 @@ async def test_run_auto_practice_creator_window_bounds_today_and_plus_60_inside(
         "practices_created": 2,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": True,
     }
     assert [c.kwargs["visa_record_id"] for c in mock_create.await_args_list] == [2, 3]
 
@@ -535,6 +544,7 @@ async def test_run_auto_practice_creator_creates_practices():
         "practices_created": 2,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": True,
     }
     assert [c.kwargs["visa_type"] for c in mock_create.await_args_list] == ["E28A", "E33G"]
     assert [c.args[3] for c in mock_exists.await_args_list] == [
@@ -562,6 +572,7 @@ async def test_run_auto_practice_creator_skips_existing():
         "practices_created": 0,
         "practices_skipped": 1,
         "errors": 0,
+        "enabled": True,
     }
     mock_exists.assert_awaited_once_with(mock_pool, 101, 1, "kitas_remote_worker_extend")
     mock_create.assert_not_called()
@@ -590,12 +601,14 @@ async def test_run_auto_practice_creator_is_idempotent_across_two_runs():
         "practices_created": 1,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": True,
     }
     assert run_2 == {
         "visas_checked": 1,
         "practices_created": 0,
         "practices_skipped": 1,
         "errors": 0,
+        "enabled": True,
     }
     mock_create.assert_awaited_once()
 
@@ -613,6 +626,7 @@ async def test_run_auto_practice_creator_counts_unmapped_visa_as_skipped_not_err
         "practices_created": 0,
         "practices_skipped": 1,
         "errors": 0,
+        "enabled": True,
     }
     mock_create.assert_not_called()
     mock_conn.fetchrow.assert_not_awaited()
@@ -642,6 +656,7 @@ async def test_run_auto_practice_creator_counts_concurrent_duplicate_as_skipped_
         "practices_created": 0,
         "practices_skipped": 1,
         "errors": 0,
+        "enabled": True,
     }
 
 
@@ -667,4 +682,136 @@ async def test_run_auto_practice_creator_handles_errors():
         "practices_created": 0,
         "practices_skipped": 0,
         "errors": 1,
+        "enabled": True,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [None, "", "false", "0", "off", "no"])
+async def test_run_disabled_when_switch_unset_empty_or_falsy(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+):
+    if value is None:
+        monkeypatch.delenv("PRACTICE_AUTO_CREATE_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", value)
+    mock_pool, mock_conn = _make_pool()
+
+    with (
+        patch.object(apc, "job_last_run") as mock_last_run,
+        capture_logs() as logs,
+    ):
+        stats = await run_auto_practice_creator(mock_pool)
+
+    assert stats == {
+        "visas_checked": 0,
+        "practices_created": 0,
+        "practices_skipped": 0,
+        "errors": 0,
+        "enabled": False,
+    }
+    mock_pool.acquire.assert_not_called()
+    mock_conn.fetch.assert_not_awaited()
+    mock_conn.fetchrow.assert_not_awaited()
+    mock_conn.execute.assert_not_awaited()
+    mock_last_run.set.assert_not_called()
+    assert len(logs) == 1
+    assert logs[0]["log_level"] == "info"
+    assert set(logs[0]) == {"event", "log_level"}
+    assert "PRACTICE_AUTO_CREATE_ENABLED" in logs[0]["event"]
+    assert "nothing was created" in logs[0]["event"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["1", "true", "yes", "on", "TRUE", " Yes "])
+async def test_run_enabled_for_each_truthy_form(monkeypatch: pytest.MonkeyPatch, value: str):
+    monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", value)
+    mock_pool, mock_conn = _make_pool()
+    mock_conn.fetch.return_value = []
+
+    with patch.object(apc, "job_last_run") as mock_last_run:
+        stats = await run_auto_practice_creator(mock_pool)
+
+    assert stats == {
+        "visas_checked": 0,
+        "practices_created": 0,
+        "practices_skipped": 0,
+        "errors": 0,
+        "enabled": True,
+    }
+    mock_pool.acquire.assert_called_once()
+    mock_last_run.set.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_run_reads_switch_from_environment_at_each_run(monkeypatch: pytest.MonkeyPatch):
+    mock_pool, mock_conn = _make_pool()
+    mock_conn.fetch.return_value = []
+
+    monkeypatch.delenv("PRACTICE_AUTO_CREATE_ENABLED", raising=False)
+    off_first = await run_auto_practice_creator(mock_pool)
+    monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", "yes")
+    on_run = await run_auto_practice_creator(mock_pool)
+    monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", "0")
+    off_second = await run_auto_practice_creator(mock_pool)
+
+    assert off_first["enabled"] is False
+    assert on_run["enabled"] is True
+    assert off_second["enabled"] is False
+    mock_pool.acquire.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_create_renewal_practice_without_assignee_writes_null_and_keeps_created_by():
+    mock_pool, mock_conn = _make_pool()
+    _use_transaction(mock_conn)
+    mock_conn.fetchrow.side_effect = [
+        {"id": 42},
+        {"exists": False},
+        {"id": 999, "uuid": "synthetic-uuid-unassigned"},
+    ]
+
+    with capture_logs() as logs:
+        result = await create_renewal_practice(
+            db_pool=mock_pool,
+            client_id=123,
+            visa_record_id=456,
+            visa_type="E33G",
+            visa_number="SYNTHETIC-E33G",
+            expiry_date=BALI_TODAY + timedelta(days=10),
+            assigned_to=None,
+        )
+
+    assert result == 999
+    _, *practice_args = mock_conn.fetchrow.await_args_list[2][0]
+    assert practice_args[4] is None
+    assert practice_args[9] == "system_auto_practice_creator"
+    created_logs = [log for log in logs if log["event"] == "Renewal practice created"]
+    assert len(created_logs) == 1
+    assert created_logs[0]["assigned_to"] is None
+
+
+@pytest.mark.asyncio
+async def test_main_off_returns_zero_stats_without_creating_pool(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("PRACTICE_AUTO_CREATE_ENABLED", raising=False)
+    mock_pool, _ = _make_pool()
+    mock_pool.close = AsyncMock()
+
+    with (
+        patch.object(asyncpg, "create_pool", new=AsyncMock(return_value=mock_pool)) as mock_create,
+        capture_logs() as logs,
+    ):
+        stats = await apc.main()
+
+    assert stats == {
+        "visas_checked": 0,
+        "practices_created": 0,
+        "practices_skipped": 0,
+        "errors": 0,
+        "enabled": False,
+    }
+    mock_create.assert_not_called()
+    mock_pool.acquire.assert_not_called()
+    mock_pool.close.assert_not_awaited()
+    assert len(logs) == 1
+    assert logs[0]["log_level"] == "info"

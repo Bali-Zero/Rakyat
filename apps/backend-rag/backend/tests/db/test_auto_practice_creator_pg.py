@@ -19,7 +19,7 @@ import pytest_asyncio
 
 from backend.core.pg_json_codec import init_asyncpg_connection
 from backend.jobs import auto_practice_creator as apc
-from backend.jobs.auto_practice_creator import DEFAULT_ASSIGNEE, run_auto_practice_creator
+from backend.jobs.auto_practice_creator import run_auto_practice_creator
 
 _SCHEMA_SQL = """
 CREATE TABLE practice_types (
@@ -59,15 +59,17 @@ CREATE TABLE practices (
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
--- Column definitions mirror production for every column the job writes
--- (scripts/qa/synthetic_gate_schema.sql and the migrations): clients FK with
--- ON DELETE CASCADE, nullable practice_type_id (migration 353), status
--- VARCHAR(100) DEFAULT 'inquiry', the only production CHECK being on
--- discount columns the job never writes. Production status is NOT NULL; this
--- synthetic table keeps it nullable so the duplicate-rule test can create the
--- legacy NULL-status row the COALESCE(status, 'inquiry') rule exists for.
--- priority is NOT NULL: the job always writes 'high' or 'normal', so a missing
--- priority fails here instead of silently passing.
+-- Column rules follow the repo's gate schema (scripts/qa/synthetic_gate_schema.sql:97-113)
+-- for the columns it declares: clients FK with ON DELETE CASCADE, nullable
+-- practice_type_id (migration 353), status VARCHAR(100) DEFAULT 'inquiry'.
+-- The gate schema does not declare assigned_to, priority, inquiry_date,
+-- internal_notes, custom_fields, created_by or uuid, and production is looser
+-- than this test table: status is nullable in production (hence
+-- COALESCE(status, 'inquiry') for legacy NULL-status rows), priority is
+-- nullable (NOT NULL here so a missing priority fails loudly), and some column
+-- lengths differ. practices.assigned_to is nullable in production (migration
+-- 085b CHECK allows NULL; migration 101 indexes WHERE assigned_to IS NOT NULL),
+-- so a client without an assignee gets assigned_to NULL.
 CREATE TABLE timeline_events (
     id SERIAL PRIMARY KEY,
     client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
@@ -125,6 +127,11 @@ def _is_local_test_dsn(dsn: str) -> bool:
     host = parse_qs(parsed.query).get("host", [parsed.hostname or ""])[0]
     local_host = host in {"localhost", "127.0.0.1", "::1"} or host.startswith("/")
     return local_host and "test" in parsed.path
+
+
+@pytest.fixture(autouse=True)
+def _enable_practice_auto_create(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PRACTICE_AUTO_CREATE_ENABLED", "1")
 
 
 @pytest_asyncio.fixture
@@ -255,6 +262,7 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
         "practices_created": 4,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": True,
     }
     rows = await pool.fetch(
         """SELECT p.client_id, p.status, p.priority, p.assigned_to, p.expiry_date,
@@ -278,8 +286,8 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
     ]
     assert [r["assigned_to"] for r in rows] == [
         consultant,
-        DEFAULT_ASSIGNEE,
-        DEFAULT_ASSIGNEE,
+        None,
+        None,
         consultant,
     ]
     custom_fields = [r["custom_fields"] for r in rows]
@@ -307,6 +315,7 @@ async def test_window_is_0_to_60_days_in_bali_time_and_second_run_skips_all(pool
         "practices_created": 0,
         "practices_skipped": 4,
         "errors": 0,
+        "enabled": True,
     }
 
     # An operator cancels them all: the job reads its own source_visa_record_id back and
@@ -383,6 +392,7 @@ async def test_three_duplicate_rules_on_real_postgres(pool: asyncpg.Pool):
         "practices_created": 2,
         "practices_skipped": 4,
         "errors": 0,
+        "enabled": True,
     }
     created_sources = {
         r["custom_fields"]["source_visa_record_id"]
@@ -408,3 +418,67 @@ async def test_concurrent_runs_create_only_one_practice_and_timeline(pool: async
     assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 1
     assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 1
     assert await pool.fetchval("SELECT event_type FROM timeline_events") == "milestone"
+
+
+@pytest.mark.asyncio
+async def test_disabled_job_with_eligible_visa_writes_no_practice_and_no_timeline(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("PRACTICE_AUTO_CREATE_ENABLED", raising=False)
+    client_id = await _insert_client(pool, "Synthetic Disabled")
+    await _insert_visa(pool, client_id, "E33G", _BALI_TODAY + timedelta(days=10))
+
+    stats = await run_auto_practice_creator(pool)
+
+    assert stats == {
+        "visas_checked": 0,
+        "practices_created": 0,
+        "practices_skipped": 0,
+        "errors": 0,
+        "enabled": False,
+    }
+    assert await pool.fetchval("SELECT COUNT(*) FROM practices") == 0
+    assert await pool.fetchval("SELECT COUNT(*) FROM timeline_events") == 0
+
+
+@pytest.mark.asyncio
+async def test_unassigned_client_gets_null_assignee_and_timeline_while_assigned_keeps_assignee(
+    pool: asyncpg.Pool,
+):
+    consultant = "synthetic.consultant@example.invalid"
+    unassigned_client = await _insert_client(pool, "Synthetic Unassigned", assigned_to=None)
+    assigned_client = await _insert_client(pool, "Synthetic Assigned", assigned_to=consultant)
+    await _insert_visa(pool, unassigned_client, "E33G", _BALI_TODAY + timedelta(days=10))
+    await _insert_visa(pool, assigned_client, "E33E", _BALI_TODAY + timedelta(days=20))
+
+    stats = await run_auto_practice_creator(pool)
+
+    assert stats == {
+        "visas_checked": 2,
+        "practices_created": 2,
+        "practices_skipped": 0,
+        "errors": 0,
+        "enabled": True,
+    }
+    rows = await pool.fetch(
+        """SELECT p.client_id, p.assigned_to, p.created_by,
+                  t.event_type, t.client_visible, t.title
+           FROM practices p
+           LEFT JOIN timeline_events t ON t.practice_id = p.id AND t.client_id = p.client_id
+           ORDER BY p.client_id"""
+    )
+    assert len(rows) == 2
+    by_client = {r["client_id"]: r for r in rows}
+    unassigned_row = by_client[unassigned_client]
+    assert unassigned_row["assigned_to"] is None
+    assert unassigned_row["created_by"] == "system_auto_practice_creator"
+    assert unassigned_row["event_type"] == "milestone"
+    assert unassigned_row["client_visible"] is True
+    assert unassigned_row["title"] == "Visa Renewal Practice Created: E33G"
+
+    assigned_row = by_client[assigned_client]
+    assert assigned_row["assigned_to"] == consultant
+    assert assigned_row["created_by"] == "system_auto_practice_creator"
+    assert assigned_row["event_type"] == "milestone"
+    assert assigned_row["client_visible"] is True
+    assert assigned_row["title"] == "Visa Renewal Practice Created: E33E"

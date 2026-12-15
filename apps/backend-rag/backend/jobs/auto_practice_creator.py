@@ -1,6 +1,13 @@
 """
 Auto-Practice Creation Job.
 
+OFF by default (Q38): run_auto_practice_creator creates nothing unless
+PRACTICE_AUTO_CREATE_ENABLED is explicitly truthy ("1", "true", "yes", "on",
+read from the environment at each run). When off, it opens no database
+connection, runs no query and writes nothing: it logs one INFO line naming the
+variable and returns every counter at 0 with enabled=False (the route answers
+200 with those stats).
+
 Nothing in this repository schedules it; POST /api/admin/practice/auto-create
 may be called from outside, so every run must be safe to repeat. The route is
 API-key only.
@@ -24,18 +31,20 @@ Business Logic:
   duplicates inside the same transaction as the practice + timeline inserts.
 - Links practice to client and creates one client-visible timeline event.
 - Sends NO e-mail, WhatsApp or outbox notification.
-- Assigns to client's assigned_to agent (or default).
+- Assigns to client's assigned_to agent, or leaves assigned_to NULL (unassigned)
+  when the client has none; never invents a fallback address.
 - Sets priority based on urgency from today (Asia/Makassar): high if <30 days,
   normal otherwise.
 
 Features:
 - Duplicate prevention and idempotent daily/manual re-runs
-- Automatic assignment to client's agent
+- Automatic assignment to client's agent (NULL when unassigned)
 - Prometheus metrics for monitoring
 - Structured logging
 """
 
 import asyncio
+import os
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -64,7 +73,6 @@ job_last_run = Gauge("auto_practice_creator_last_run_timestamp", "Last successfu
 # Business rules
 RENEWAL_TRIGGER_DAYS = 60  # Inclusive window: today (Asia/Makassar) through today + 60 days
 URGENT_THRESHOLD_DAYS = 30  # Set high priority if <30 days
-DEFAULT_ASSIGNEE = "admin@balizero.com"  # Fallback if no agent assigned
 BALI_TZ = ZoneInfo("Asia/Makassar")
 
 # Q24: Only KITAS visa codes whose family has exactly ONE active extension practice type.
@@ -89,6 +97,19 @@ KITAS_EXTENSION_BY_VISA_CODE: dict[str, str] = {
     "E33F": "kitas_retirement_extend",
     "E33G": "kitas_remote_worker_extend",
 }
+
+
+def practice_auto_create_enabled() -> bool:
+    """True only if PRACTICE_AUTO_CREATE_ENABLED is explicitly truthy (default OFF).
+
+    Read at call time so ops / tests can flip it per-process (Q38).
+    """
+    return os.environ.get("PRACTICE_AUTO_CREATE_ENABLED", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 async def get_practice_type_id(db_pool, visa_type: str) -> int | None:
@@ -209,7 +230,7 @@ async def create_renewal_practice(
         visa_type: Visa type code
         visa_number: Visa number
         expiry_date: Visa expiry date
-        assigned_to: Agent email (or None for default)
+        assigned_to: Agent email, or None to leave the practice unassigned (NULL)
 
     Returns:
         Practice ID if created, None if unmapped, duplicate or on error
@@ -227,8 +248,8 @@ async def create_renewal_practice(
     days_until_expiry = (expiry_date - datetime.now(tz=BALI_TZ).date()).days
     priority = "high" if days_until_expiry < URGENT_THRESHOLD_DAYS else "normal"
 
-    # Determine assignee
-    assignee = assigned_to or DEFAULT_ASSIGNEE
+    # No fallback address: a client without an assignee gets an unassigned (NULL) practice.
+    assignee = assigned_to
 
     async with db_pool.acquire() as conn:
         try:
@@ -331,9 +352,16 @@ async def create_renewal_practice(
 
 async def run_auto_practice_creator(db_pool) -> dict:
     """
-    Main job execution. Nothing in this repository schedules it; POST
-    /api/admin/practice/auto-create may be called from outside, so every run
-    must be safe to repeat.
+    Main job execution. OFF by default (Q38): creates nothing unless
+    PRACTICE_AUTO_CREATE_ENABLED is truthy in the environment at each run.
+
+    When off, acquires no connection, runs no query and writes nothing; logs one
+    INFO line naming PRACTICE_AUTO_CREATE_ENABLED and returns all counters at 0
+    with enabled=False (job_last_run is not set). When on, runs the job and
+    returns enabled=True.
+
+    Nothing in this repository schedules it; POST /api/admin/practice/auto-create
+    may be called from outside, so every run must be safe to repeat.
 
     Checks active/expiring_soon visas of active clients whose expiry_date falls
     between today (Asia/Makassar) and today + 60 days (inclusive), restricted to
@@ -343,20 +371,26 @@ async def run_auto_practice_creator(db_pool) -> dict:
     type, or a completed practice of that type in the last 120 days are skipped.
 
     Returns:
-        dict with job statistics (visas_checked, practices_created, practices_skipped, errors)
+        dict with job statistics (visas_checked, practices_created, practices_skipped, errors, enabled)
     """
-    logger.info("Starting auto-practice-creator job")
-
-    # Use Bali timezone — visa expiry dates are stored in local Bali dates (WITA/UTC+8)
-    today = datetime.now(tz=BALI_TZ).date()
-    window_end = today + timedelta(days=RENEWAL_TRIGGER_DAYS)
-
     stats = {
         "visas_checked": 0,
         "practices_created": 0,
         "practices_skipped": 0,
         "errors": 0,
+        "enabled": practice_auto_create_enabled(),
     }
+    if not stats["enabled"]:
+        logger.info(
+            "Auto-practice-creator disabled by PRACTICE_AUTO_CREATE_ENABLED; nothing was created"
+        )
+        return stats
+
+    logger.info("Starting auto-practice-creator job")
+
+    # Use Bali timezone — visa expiry dates are stored in local Bali dates (WITA/UTC+8)
+    today = datetime.now(tz=BALI_TZ).date()
+    window_end = today + timedelta(days=RENEWAL_TRIGGER_DAYS)
 
     try:
         # Find mapped KITAS visas expiring from today through today + 60 days.
@@ -467,7 +501,10 @@ async def run_auto_practice_creator(db_pool) -> dict:
 
 
 async def main():
-    """Entry point for direct execution"""
+    """Entry point for direct execution (no pool is created while the job is switched off)."""
+    if not practice_auto_create_enabled():
+        return await run_auto_practice_creator(None)
+
     import asyncpg
 
     from backend.app.core.config import settings

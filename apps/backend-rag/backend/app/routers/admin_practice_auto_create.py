@@ -4,6 +4,9 @@ Admin Auto-Practice Creation Router
 POST /api/admin/practice/auto-create
 
 Triggers auto-creation of KITAS extension practices for visas expiring in 0 to 60 days.
+OFF by default (Q38): unless PRACTICE_AUTO_CREATE_ENABLED is explicitly truthy
+("1", "true", "yes", "on", read at each run), nothing is created and the route
+answers 200 with every counter at 0 and enabled=false.
 Access: Requires X-API-Key (== NUZANTARA_API_KEY) or X-Debug-Key (== ADMIN_API_KEY).
 """
 
@@ -40,7 +43,12 @@ async def trigger_auto_practice_creation(
     _: bool = Depends(verify_api_key),
     db_pool=Depends(get_database_pool),
 ):
-    """Trigger auto-creation of KITAS extension practices for visas expiring in 0 to 60 days."""
+    """Trigger KITAS extension practice creation when PRACTICE_AUTO_CREATE_ENABLED is truthy.
+
+    Off by default (Q38): answers 200 with zeroed stats and enabled=false without
+    touching the database. When on, answers 200 with enabled=true, or 500 with
+    the full stats if any creation errored.
+    """
     logger.info("admin_auto_practice_creation_triggered")
     stats = await run_auto_practice_creator(db_pool)
     if stats["errors"] > 0:
