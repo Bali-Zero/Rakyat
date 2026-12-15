@@ -455,3 +455,12 @@ def test_a_caption_word_inside_a_value_does_not_cut_it(guarantor):
 def test_a_company_name_with_a_caption_word_is_kept_whole():
     out = parse_nib(NIB_PAGE.replace("PT CONTOH SAMPEL", "PT NAMA ALAMAT KBLI SAMPEL"))
     assert out["company_name"] == "PT NAMA ALAMAT KBLI SAMPEL"
+
+
+def test_a_cyrillic_twin_letter_reads_as_latin_and_never_as_a_digit():
+    fields = parse_nib(
+        "NOMOR INDUK BERUSAHA: 0000000000017\nNama Pelaku Usaha : PT CONTOH PRATA\u041c\u0410"
+    )
+    assert fields is not None
+    assert fields["company_name"] == "PT CONTOH PRATAMA"
+    assert parse_npwp("NPWP : 100000000000000\u041e\nCONTOH") is None

@@ -39,7 +39,13 @@ _MONTHS = {
     )
     for m in names.split()
 }
-_DATE = r"\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2} [A-Za-z]{3,9}\.? \d{4}"
+# Vision sometimes answers a Latin capital with its Cyrillic twin (seen on "PRATAMA"); these pages
+# are printed in Latin script. Letters only: a digit is never produced or changed here.
+_LATIN = str.maketrans(
+    "\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0406\u0408\u0405"
+    "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455",
+    "ABEKMHOPCTYXIJSaeopcyxijs",
+)
 
 
 def _iso(raw: str) -> str | None:
@@ -76,7 +82,7 @@ def _rows(text: str) -> list[str]:
     over _MAX_ROW characters is ignored."""
     rows: list[str] = []
     for line in text.splitlines():
-        line = " ".join(unicodedata.normalize("NFC", line).split())
+        line = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
         if not line or len(line) > _MAX_ROW:
             continue
         if line.startswith(":") and rows:
