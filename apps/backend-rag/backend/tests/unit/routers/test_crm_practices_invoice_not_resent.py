@@ -1,10 +1,10 @@
-"""be-crm-6 / owner decision Q21 (2026-12-15): moving a practice back to invoice
-sending does not send the invoice again.
+"""be-crm-6 / decision Q21 (2026-12-15): moving a practice back from on_process to
+invoice sending does not send the invoice again.
 
 "Already paid" = payment_status = 'paid'; "the invoice exists" = any invoices row
 for the practice. With either, the transition still succeeds but the invoice
-automation is not spawned; re-issuing stays the explicit regenerate-invoice
-action. Database fully mocked; synthetic data only.
+automation is not spawned. From waiting_documents it always runs. Database fully
+mocked; synthetic data only.
 
 Spec rows (behaviour -> test):
 S1 on_process -> sending_invoice, payment_status 'paid', no invoice row: the
@@ -12,10 +12,10 @@ S1 on_process -> sending_invoice, payment_status 'paid', no invoice row: the
    -> test_paid_practice_moving_back_to_invoice_is_not_reinvoiced
 S2 on_process -> sending_invoice, unpaid, an invoices row exists: NOT started
    -> test_unpaid_practice_with_an_existing_invoice_is_not_reinvoiced
-S3 waiting_documents -> sending_invoice, unpaid, no invoice: started exactly once
-   -> test_waiting_documents_to_sending_invoice_still_starts_the_automation
-S4 on_process -> sending_invoice, unpaid, no invoice: started (first move after a
-   back-and-forth is not special)
+S3 waiting_documents -> sending_invoice, first invoice, paid in advance, or a
+   corrected invoice: started exactly once
+   -> test_from_waiting_documents_the_automation_always_starts
+S4 on_process -> sending_invoice, unpaid, no invoice: started
    -> test_unpaid_practice_without_an_invoice_is_invoiced
 """
 
@@ -24,6 +24,8 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from backend.app.routers import crm_practices
 from backend.tests.unit.routers.test_crm_practices_pph import (
@@ -70,9 +72,6 @@ def test_paid_practice_moving_back_to_invoice_is_not_reinvoiced(mock_db_pool, mo
     assert response.json()["status"] == "sending_invoice"
     assert _ran(mock_db_conn, "UPDATE practices")
     service.run_automatic_invoice.assert_not_called()
-    # payment_status came from the RETURNING row: no extra SELECT for it
-    fetchval_queries = [call.args[0] for call in mock_db_conn.fetchval.await_args_list]
-    assert not any("payment_status" in query for query in fetchval_queries)
 
 
 def test_unpaid_practice_with_an_existing_invoice_is_not_reinvoiced(mock_db_pool, mock_db_conn):
@@ -80,10 +79,10 @@ def test_unpaid_practice_with_an_existing_invoice_is_not_reinvoiced(mock_db_pool
         side_effect=[
             _old_row(TAX_LEAD["email"], status="on_process"),
             _locked_row(status="on_process"),
-            _updated_row(status="sending_invoice"),  # no payment_status key
+            _updated_row(status="sending_invoice", payment_status="unpaid"),
         ]
     )
-    mock_db_conn.fetchval = AsyncMock(side_effect=["unpaid", True])
+    mock_db_conn.fetchval = AsyncMock(return_value=True)  # an invoices row
     service = _automation_double()
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=service):
         response = _patch(mock_db_pool, TAX_LEAD, {"status": "sending_invoice"})
@@ -95,17 +94,25 @@ def test_unpaid_practice_with_an_existing_invoice_is_not_reinvoiced(mock_db_pool
     assert any("FROM invoices" in query for query in fetchval_queries)
 
 
-def test_waiting_documents_to_sending_invoice_still_starts_the_automation(
-    mock_db_pool, mock_db_conn
+@pytest.mark.parametrize(
+    ("payment_status", "invoice_exists"),
+    [
+        ("unpaid", False),  # the first invoice
+        ("paid", False),  # the first invoice of a client who paid in advance
+        ("unpaid", True),  # a corrected invoice after a step back to waiting_documents
+    ],
+)
+def test_from_waiting_documents_the_automation_always_starts(
+    mock_db_pool, mock_db_conn, payment_status, invoice_exists
 ):
     mock_db_conn.fetchrow = AsyncMock(
         side_effect=[
             _old_row(TAX_LEAD["email"], status="waiting_documents"),
             _locked_row(status="waiting_documents"),
-            _updated_row(status="sending_invoice", payment_status="unpaid"),
+            _updated_row(status="sending_invoice", payment_status=payment_status),
         ]
     )
-    mock_db_conn.fetchval = AsyncMock(return_value=False)  # no invoices row
+    mock_db_conn.fetchval = AsyncMock(return_value=invoice_exists)
     service = _automation_double()
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=service):
         response = _patch(mock_db_pool, TAX_LEAD, {"status": "sending_invoice"})
@@ -120,10 +127,10 @@ def test_unpaid_practice_without_an_invoice_is_invoiced(mock_db_pool, mock_db_co
         side_effect=[
             _old_row(TAX_LEAD["email"], status="on_process"),
             _locked_row(status="on_process"),
-            _updated_row(status="sending_invoice"),  # no payment_status key
+            _updated_row(status="sending_invoice", payment_status="unpaid"),
         ]
     )
-    mock_db_conn.fetchval = AsyncMock(side_effect=["unpaid", False])
+    mock_db_conn.fetchval = AsyncMock(return_value=False)  # no invoices row
     service = _automation_double()
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=service):
         response = _patch(mock_db_pool, TAX_LEAD, {"status": "sending_invoice"})

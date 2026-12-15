@@ -2698,23 +2698,18 @@ async def update_practice(
 
             # 🚀 Invoice Automation: Trigger when status changes to 'sending_invoice'
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
-                # Owner decision Q21 (be-crm-6, 2026-12-15): a move back to invoice
-                # sending does not send the invoice again when the practice is
-                # already paid (payment_status = 'paid') or the invoice already
-                # exists (any invoices row for the practice). The transition still
-                # succeeds; re-issuing stays the explicit regenerate-invoice action.
-                payment_status = updated_practice.get("payment_status")
-                if payment_status is None:
-                    payment_status = await conn.fetchval(
-                        "SELECT payment_status FROM practices WHERE id = $1", practice_id
-                    )
-                invoice_already_exists = bool(
-                    await conn.fetchval(
+                # Decision Q21 (be-crm-6, 2026-12-15): a practice moved BACK from on_process
+                # does not send its invoice again when it is already paid or an invoice
+                # exists. The move itself succeeds. From waiting_documents the automation
+                # always runs: it is the first invoice, or a corrected one after a step back.
+                already_settled = old_status == "on_process" and (
+                    updated_practice.get("payment_status") == "paid"
+                    or await conn.fetchval(
                         "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
                         practice_id,
                     )
                 )
-                if payment_status != "paid" and not invoice_already_exists:
+                if not already_settled:
                     invoice_service = InvoiceAutomationService(db_pool)
                     # Run in background to not block the response
                     spawn(
