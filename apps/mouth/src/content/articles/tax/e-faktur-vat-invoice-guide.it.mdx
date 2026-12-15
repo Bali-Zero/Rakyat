@@ -71,7 +71,7 @@ canonicalUrl: "https://balizero.com/it/tax/e-faktur-vat-invoice-guide"
 ogImage: "/static/insights/tax/e-faktur-vat-invoice-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "b7fc3a6cd6391045a5f3caf39048d1ab5ea18f0f401baff5fffaf7c23c41ffaa"
+source_sha256: "bbafa3e15645203cd82240db76054d1917a45a453d113f31b4ad7dd87b802ba8"
 ---
 
 ## Cos'è l'e-Faktur?
@@ -159,8 +159,8 @@ Puoi registrarti come PKP in modo volontario a qualsiasi livello di ricavo. Ques
 | Alamat Pembeli       | Indirizzo registrato dell'acquirente | Jl. Kuningan No. 1, Jakarta         |
 | Nama Barang/Jasa     | Descrizione dei beni/servizi     | Servizi di consulenza - Febbraio 2026 |
 | Harga Jual           | Prezzo di vendita (prima di IVA) | IDR 100.000.000                     |
-| DPP                  | Base imponibile (Dasar Pengenaan Pajak) | IDR 100.000.000                     |
-| PPN                  | Importo IVA (11% di DPP)         | IDR 11.000.000                      |
+| DPP Nilai Lain       | Base imponibile (11/12 del prezzo di vendita) | IDR 91.666.667                     |
+| PPN                  | 12% del DPP Nilai Lain (11% effettivo del prezzo di vendita) | IDR 11.000.000                      |
 | Total                | Importo totale                   | IDR 111.000.000                     |
 
 ### Passo per passo: Emissione di una fattura in e-Faktur Desktop
@@ -202,7 +202,7 @@ Comprendere il meccanismo di entrata-uscita è essenziale per gestire il flusso 
 
 ### IVA di uscita (Pajak Keluaran)
 
-L'IVA di uscita è l'IVA che riscuoti dai clienti sulle tue vendite imponibili. Ogni volta che vendi un bene o servizio imponibile, addebiti l'11% di IVA e emetti un e-Faktur. Questa IVA riscattata è la tua responsabilità verso il governo.
+L'IVA a debito è l'IVA che riscuoti dai clienti sulle vendite imponibili. Per una vendita ordinaria non di lusso, applichi l'aliquota legale del 12% alla base imponibile DPP Nilai Lain di 11/12 (11% effettivo) ed emetti un e-Faktur. Questa IVA riscossa è il tuo debito verso lo Stato.
 
 ### IVA di entrata (Pajak Masukan)
 
@@ -213,9 +213,9 @@ L'IVA di entrata è l'IVA che paghi ai fornitori quando acquisti beni o servizi 
 | Componente                                      | Importo             |
 | ---------------------------------------------- | ------------------ |
 | Totale vendite (imponibili)                          | IDR 500.000.000    |
-| IVA di uscita riscattata (11%)                     | IDR 55.000.000     |
+| IVA a debito riscossa (12% × 11/12; 11% effettivo) | IDR 55.000.000     |
 | Totale acquisti (imponibili, con e-Faktur valida) | IDR 350.000.000    |
-| IVA di entrata pagata (11%)                           | IDR 38.500.000     |
+| IVA a credito pagata (12% × 11/12; 11% effettivo)   | IDR 38.500.000     |
 | **PPN da pagare (uscita - entrata)**               | **IDR 16.500.000** |
 
 Se l'IVA di entrata supera l'IVA di uscita, hai un sovrappagamento. Puoi:

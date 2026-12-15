@@ -1,0 +1,117 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+// Sources of record: PMK 131/2024 (in force 1 January 2025) sets the
+// statutory PPN rate at 12%. Ordinary non-luxury goods and services use the
+// 11/12 DPP Nilai Lain base, producing an effective 11% charge; PPnBM luxury
+// goods use the full price. PMK 81/2024 governs appointed PMSE collectors and
+// repealed PMK 60/2022.
+const articlesDir =
+  process.env.PPN_ARTICLES_DIR ??
+  path.join(process.cwd(), "src/content/articles");
+const locales = ["", ".id", ".it", ".fr", ".ru"];
+const families = [
+  "business/consulting-business-guide",
+  "business/ecommerce-business-guide",
+  "business/ecommerce-indonesia",
+  "business/export-import-business-guide",
+  "business/kbli-2025-advertising-creative-arts-bali-2026",
+  "business/kbli-2025-finance-capital-markets-bali-2026",
+  "business/kbli-2025-it-tech-software-cloud-bali-2026",
+  "business/kbli-2025-wholesale-ict-machinery-vehicles-bali",
+  "business/monthly-bookkeeping-indonesia",
+  "business_regulations/indonesia-eyes-wider-budget-deficit-as-oil-shock-meets-geopolitical-fire",
+  "property/selling-property-indonesia",
+  "tax/e-faktur-vat-invoice-guide",
+  "tax/ppn-12-percent-increase-2026",
+  "tax/quarterly-tax-reporting-indonesia",
+  "tax/rental-income-tax-indonesia",
+  "tax/tax-compliance-checklist-pt-pma",
+  "tax-legal/indonesia-2025-tax-rules-for-investors-what-actually-changed",
+  "tax-legal/indonesia-2026-tax-rules-what-every-expat-and-investor-must-know-now",
+  "tax-legal/indonesia-formalizes-marketplace-tax-collection-via-pmk-372025",
+  "tax-legal/indonesia-tax-2024-what-every-expat-and-investor-must-know-now",
+];
+
+const taxName = /\b(?:VAT|PPN|TVA|IVA|НДС)\b/iu;
+const eleven = /(?<![\d.,])11\s*(?:%|percent(?:o)?|persen)/iu;
+const twelve = /(?<![\d.,])12\s*%/u;
+const correctContext =
+  /11\s*\/\s*12|effective(?:ly)?\s+11|11\s*%\s+effective|effettiv\p{L}*\s+(?:dell[’']?)?11|efektif\p{L}*\s+11|secara\s+efektif[^\n]{0,80}11|effectif\p{L}*\s+(?:de\s+)?11|фактическ\p{L}*\s+(?:ставк\p{L}*\s+)?11|nominal\p{L}*|statutory|by law|di legge|undang-undang|légal\p{L}*|по закону/iu;
+const historicalEleven =
+  /0[.,]11|specified|contract|contrat|contratto|контракт|previous|before|from\s+11|da\s+11|dall[’']11|de\s+11|с\s+11|11\s*%\s*(?:→|->)\s*12|naik\s+dari\s+11|pass\p{L}*\s+de\s+11|увелич\p{L}*\s+с\s+11|credit|cost increase|hausse de co[uû]t|aumento dei costi|увелич\p{L}* расходы/iu;
+const wrongDate =
+  /(?:1(?:st|°|er)?\s+(?:January|Januari|gennaio|janvier|января)\s+2026|(?:January|Januari|gennaio|janvier)\s+1,?\s*2026|(?:2024\s+(?:VAT|PPN|IVA)\s+(?:increase|kenaikan|aumento)[^\n]{0,40}12\s*%|(?:VAT|PPN|IVA)[^\n]{0,80}12\s*%[^\n]{0,40}(?:in|pada|nel)\s+2024))/iu;
+const inverted =
+  /12\s*%[^\n]{0,100}(?:luxury|mewah|lusso)[^\n]{0,120}11\s*%[^\n]{0,100}(?:most|sebagian besar|maggior parte)[^\n]{0,100}effective(?:ly)?\s+12|11\s*%[^\n]{0,100}(?:standard rate|tarif standar|aliquota standard)[^\n]{0,120}effective(?:ly)?\s+12/iu;
+const fullPriceOrdinary =
+  /12\s*%\s+(?:of sales|of purchases|penjualan|pembelian|delle vendite|degli acquisti)/iu;
+const currentVerb =
+  /rais\p{L}*|rose|jump\p{L}*|appl\p{L}*|subject|charg\p{L}*|collect\p{L}*|remit\p{L}*|include\p{L}*|dikenakan|berlaku|memungut|menyetor|soggett\p{L}*|addebit\p{L}*|riscuot\p{L}*|versare|soumis\p{L}*|factur\p{L}*|примен\p{L}*|облага\p{L}*|взим\p{L}*|перечисл\p{L}*/iu;
+const ordinarySubject =
+  /sales?|purchases?|services?|goods?|fees?|rent|transactions?|vendit\p{L}*|acquist\p{L}*|serviz\p{L}*|ben[ei]|commission\p{L}*|locazion\p{L}*|penjualan|pembelian|layanan|barang|biaya|sewa|transaksi|ventes?|achats?|services?|biens?|frais|loyer|товар\p{L}*|услуг\p{L}*|комисс\p{L}*|аренд\p{L}*|транзакц\p{L}*/iu;
+const luxury = /luxury|PPnBM|mewah|lusso|luxe|роскош/iu;
+
+const wrongLine = (line: string, context = line) => {
+  if (/\?|question:|placeholder=/iu.test(line)) return false;
+  if (wrongDate.test(line)) return true;
+  if (inverted.test(line) || fullPriceOrdinary.test(line)) return true;
+  if (
+    taxName.test(line) &&
+    eleven.test(line) &&
+    !twelve.test(line) &&
+    !correctContext.test(context) &&
+    !historicalEleven.test(context)
+  ) {
+    return true;
+  }
+  return (
+    taxName.test(line) &&
+    twelve.test(line) &&
+    currentVerb.test(line) &&
+    ordinarySubject.test(line) &&
+    !correctContext.test(context) &&
+    !luxury.test(context)
+  );
+};
+
+const wrongClaims = (raw: string) => {
+  const lines = raw.split("\n");
+  return lines.flatMap((line, index) => {
+    const context = lines.slice(Math.max(0, index - 1), index + 3).join(" ");
+    return wrongLine(line, context) ? [`${index + 1}: ${line}`] : [];
+  });
+};
+
+const targets = families.flatMap((family) =>
+  locales
+    .map((locale) => `${family}${locale}.mdx`)
+    .filter((file) => fs.existsSync(path.join(articlesDir, file))),
+);
+
+describe("PPN is 12% by law on an 11/12 base for ordinary sales", () => {
+  it.each([
+    "Consulting services are subject to 11% VAT (PPN).",
+    "PPN collected from customers (12% of sales)",
+    "Indonesia's PPN rate jumped to 12% on 1 January 2026.",
+    "Current PPN rate: 12% for luxury goods; 11% standard for most services with effectively 12% applied.",
+    "Foreign digital platforms collect 11% VAT on Indonesian sales.",
+    "From 1 January 2025, 12% VAT applies to fintech service fees.",
+  ])("rejects the wrong claim: %s", (sample) =>
+    expect(wrongLine(sample)).toBe(true),
+  );
+
+  it.each([
+    "VAT is 12% by law since 1 January 2025; ordinary services use an 11/12 base, so the effective rate is 11%.",
+    "Luxury goods subject to PPnBM pay the full 12% on the sale price.",
+    "The previous VAT rate was 11% before 1 January 2025.",
+    "A contract specified an 11% VAT rate and may need a tax-escalation clause.",
+    "Registered crypto trades previously carried a special 0.11% PPN charge.",
+  ])("spares: %s", (sample) => expect(wrongLine(sample)).toBe(false));
+
+  it.each(targets)("%s contains no stale or inverted PPN claim", (file) => {
+    const raw = fs.readFileSync(path.join(articlesDir, file), "utf8");
+    expect(wrongClaims(raw)).toEqual([]);
+  });
+});
