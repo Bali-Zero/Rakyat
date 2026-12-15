@@ -26,30 +26,69 @@ const files = fs
 const permit =
   "(?:MERP|(?<![\\p{L}/-])ERP(?![\\p{L}-])|STM(?!-\\p{L})|(?:re-?entry|exit|exit-reentry) permit|izin (?:masuk kembali|keluar)|permess\\p{L} di (?:rientro|reingresso|uscita)|permis de (?:rentrée|retour|réentrée|sortie)|разрешени\\p{L}* на (?:повторный въезд|выезд))";
 const cancelled =
-  "(?:cancel|annull|annul|batal|membatalkan|hangus|аннулир|отмен)\\p{L}*";
+  "(?:cancel|annull|annul|batal|membatalkan|dibatalkan|hangus|аннулир|отмен)\\p{L}*";
 const without = "(?:without|tanpa|senza|sans|без)";
 const lostWithoutIt = new RegExp(
-  `(?<!\\p{L})${without}(?!\\p{L})[^.|]{0,40}${permit}[^.|]{0,90}${cancelled}`,
-  "iu",
+  [
+    `(?<!\\p{L})${without}(?!\\p{L})[^.|]{0,40}${permit}[^.|]{0,90}${cancelled}`,
+    `${cancelled}[^.|]{0,70}(?<!\\p{L})${without}(?!\\p{L})[^.|]{0,25}${permit}`,
+  ].join("|"),
+  "giu",
 );
 const reentry =
   "(?:MERP|STM/MERP|(?:re-?entry|exit-reentry) permit|izin masuk kembali|permess\\p{L} di (?:rientro|reingresso)|permis de (?:rentrée|retour|réentrée)|разрешени\\p{L}* на повторный въезд)";
+const article =
+  "(?:an? |a valid |your |the |un |una |il |l['’]|le |la |votre )?";
+const kind = "(?:valid |separate |5-year |1-year |new )?";
 const mustGetOne = new RegExp(
   [
-    `(?:must (?:have|get|obtain)|always (?:obtain|get)|requires?|apply for|obtain|get|renew)(?: an?| a valid| your| the)? (?:valid |separate |5-year |1-year |new )?${reentry}(?! applications?)`,
-    `(?:harus memiliki|wajib memiliki|memerlukan|ajukan|mengajukan|dapatkan|perpanjang) (?:permohonan )?${reentry}`,
-    `(?:devono avere|devi avere|richiede|richiedere|richiedi|ottenere|ottieni|ottenete|rinnova|rinnovare) (?:sempre )?(?:un |il |l['’])?${reentry}`,
-    `(?:doivent avoir|nécessite|demandez|demander|obtenez|obtenir|renouvelez|renouveler) (?:toujours )?(?:un |le |l['’])?${reentry}`,
-    `(?:требуется|получите|получить|оформите|оформить|подайте заявление на|продлите) (?:всегда )?${reentry}`,
+    `(?<!\\p{L})(?:must (?:have|get|obtain|buy)|always (?:obtain|get)|requires?|needs?|apply for|obtain|get|buy|purchase|renew) ${article}${kind}${reentry}(?! applications?)`,
+    `${reentry}s? (?:is|are) (?:required|mandatory|necessary|needed|compulsory)`,
+    `(?<!\\p{L})(?:harus memiliki|wajib memiliki|memerlukan|membutuhkan|butuh|ajukan|mengajukan|dapatkan|perpanjang|beli|membeli) (?:permohonan )?${reentry}`,
+    `${reentry} (?:wajib|diwajibkan|diperlukan|harus dimiliki)`,
+    `(?<!\\p{L})(?:devono avere|devi avere|serve|occorre|richiede|richiedere|richiedi|ottenere|ottieni|ottenete|acquistare|acquista|comprare|rinnova|rinnovare) (?:sempre )?${article}${reentry}`,
+    `${reentry} è (?:obbligatorio|necessario|richiesto)`,
+    `(?<!\\p{L})(?:doivent avoir|devez avoir|nécessite|demandez|demander|obtenez|obtenir|achetez|acheter|renouvelez|renouveler|(?:avez )?besoin d['’]un) (?:toujours )?${article}${reentry}`,
+    `${reentry} est (?:obligatoire|nécessaire|requis)`,
+    `(?<!\\p{L})(?:требуется|нужно|нужен|получите|получить|оформите|оформить|купите|купить|подайте заявление на|продлите) (?:всегда )?${reentry}`,
+    `${reentry} (?:обязательно|необходимо)`,
   ].join("|"),
-  "iu",
+  "giu",
 );
-// A question, a denial, a belief the page corrects, or «together with» the stay permit.
-const spared =
-  /\?["”»]?$|\b(?:no|not|nothing|never|don't|think|believing|together with)\b|(?<!\p{L})(?:tidak|tanpa perlu|mengira|bersama|non|nessun\p{L}*|pensi|credere|insieme|viene concesso|ne|pas|aucun\p{L}*|pensez|croire|est accordé|не|нет|думаете|считать|вместе)(?!\p{L})/iu;
+// What excuses a match is a denial that governs it (just before it, or inside it),
+// never a «not» elsewhere in the sentence.
+const denied =
+  /(?:\b(?:no|not|nothing|never|don't|cannot|neither)\b|n't\b|(?<!\p{L})(?:tidak|tanpa perlu|bukan|non|nessun\p{L}*|niente|ne|n['’]\p{L}+|pas|aucun\p{L}*|rien|не|нет|нечего)(?!\p{L}))[^.;:|]{0,45}$/iu;
+// A question, a belief or a mistake the page corrects, or «together with» the stay permit.
+const reported =
+  /\?["”»]?,?$|séparé en tant que titulaire|separato da titolari|terpisah sebagai pemegang|\b(?:think|believing|together with)\b|(?<!\p{L})(?:mengira|bersama|pensi|credere|insieme|viene concesso|pensez|croire|est accordé|думаете|считать|вместе)(?!\p{L})/iu;
 const wrong = (sentence: string) =>
-  (lostWithoutIt.test(sentence) || mustGetOne.test(sentence)) &&
-  !spared.test(sentence);
+  !reported.test(sentence) &&
+  [...sentence.matchAll(lostWithoutIt), ...sentence.matchAll(mustGetOne)].some(
+    (m) =>
+      !denied.test(sentence.slice(0, m.index)) &&
+      !/(?:\bnot\b|(?<!\p{L})(?:tidak|non|pas|не)(?!\p{L}))/iu.test(m[0]),
+  );
+
+// A KITAP also ends when the holder stays abroad for more than one year, or has no
+// intention to come back (Law 6/2011 art. 62(1)(a)): «before the permit expires» is
+// not the whole rule on a page that speaks to KITAP holders.
+const oneYear =
+  /one year|satu tahun|1 \(satu\) tahun|un anno|un an(?!\p{L})|одного года|одного календарного года/iu;
+const pagesForKitapHolders = [
+  "exit-reentry-permits",
+  "stm-exit-reentry-permit-guide",
+  "emergency-visa-procedures-indonesia-guide",
+  "immigration-fines-penalties-complete",
+  "kitap-permanent-residence-guide",
+];
+const statesOneYear = (raw: string) =>
+  raw
+    .split("\n")
+    .some(
+      (line) =>
+        oneYear.test(line) && /KITAP/u.test(line) && /62\(1\)/u.test(line),
+    );
 
 const sentences = (raw: string) =>
   raw
@@ -71,6 +110,18 @@ describe("the re-entry permit comes with the stay permit", () => {
     "KITAS holders must have a valid re-entry permit before leaving Indonesia.",
     "Obtain STM/MERP before any international travel during extension period.",
     "**Travel:** Requires MERP (Multiple Exit Re-entry Permit)",
+    "Your KITAS is cancelled on exit if you leave without a re-entry permit.",
+    "MERP is REQUIRED if you plan to travel internationally.",
+    "You need a MERP before every trip.",
+    "You need a MERP before every trip, and do not forget your passport.",
+    "It is not optional: buy a MERP before you fly.",
+    "KITAS Anda dibatalkan jika Anda keluar tanpa izin masuk kembali.",
+    "MERP wajib jika Anda berencana bepergian ke luar negeri.",
+    "Devi acquistare un MERP prima di ogni viaggio.",
+    "Il KITAS viene annullato se esci senza un permesso di rientro.",
+    "Vous avez besoin d'un MERP avant chaque voyage.",
+    "Le MERP est obligatoire pour voyager.",
+    "Вам нужно разрешение на повторный въезд перед каждой поездкой.",
   ])("catches: %s", (text) => {
     expect(wrong(text)).toBe(true);
   });
@@ -84,6 +135,10 @@ describe("the re-entry permit comes with the stay permit", () => {
     "Apply for an Exit Permit Only before a final departure.",
     "Tidak perlu mengajukan izin masuk kembali sebelum bepergian.",
     "Non devi richiedere un permesso di rientro prima di partire.",
+    "You do not need a MERP before every trip.",
+    "No separate MERP is needed.",
+    "Vous n'avez pas besoin d'un MERP : il est accordé avec le KITAS.",
+    "Отдельно получать разрешение на повторный въезд не нужно.",
   ])("spares: %s", (text) => {
     expect(wrong(text)).toBe(false);
   });
@@ -95,5 +150,19 @@ describe("the re-entry permit comes with the stay permit", () => {
         .map(({ line, text }) => `${rel}:${line}: ${text.slice(0, 170)}`),
     );
     expect(offenders).toEqual([]);
+  });
+
+  it("a page for KITAP holders states the one-year limit", () => {
+    const missing = pagesForKitapHolders.flatMap((slug) =>
+      ["", ".id", ".it", ".fr", ".ru"]
+        .map((locale) => `immigration/${slug}${locale}.mdx`)
+        .filter(
+          (rel) =>
+            !statesOneYear(
+              fs.readFileSync(path.join(articlesDir, rel), "utf8"),
+            ),
+        ),
+    );
+    expect(missing).toEqual([]);
   });
 });
