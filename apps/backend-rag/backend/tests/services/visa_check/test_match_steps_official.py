@@ -185,31 +185,85 @@ _NOT_ON_A_PAGE_BY_DESIGN = {
 # E31: only the pages E31C and E31D (child of a mixed marriage) have the clause, and the line says so.
 CODES_WITH_12_MONTHS_ON_THE_PAGE = {"B1", "C1", "C2", "C6", "C7", "C7A", "C7B", "C18", "C22A", "D12", "E31"}
 
-# E31: start of the line, letters of the pages that ask it, sentences that must ALL be on each of those pages.
+# E31: the whole line -> what each page of its case asks, as (letters of the pages, sentences ALL on each of them).
+# Where the page is silent the regulation in force decides, and the article stands next to the line.
 _REPORTED = "bukti pelaporan atau pencatatan pada perwakilan republik indonesia"
-_PERMIT_OF = "izin tinggal terbatas/izin tinggal tetap atau visa tinggal terbatas"
-_GUARANTEE = "bukti jaminan dari penjamin"
-E31_PROOF: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("Passport valid", "ABCDEFGHJ", _PASSPORT_6),
-    ("Passport valid", "CD", _PASSPORT_12_CLAUSE),
-    ("Application letter from your spouse", "ABCDFG", ("surat permohonan visa dari",)),
-    ("Application letter from your spouse", "EHJ", (_GUARANTEE, "atau pernyataan komitmen")),
-    ("If you join your spouse:", "AB", (_REPORTED, "buku nikah atau akta perkawinan")),
+_PERMIT = "izin tinggal terbatas/izin tinggal tetap atau visa tinggal terbatas"
+_LETTER = "surat permohonan visa dari"
+_MARRIED_HERE = "buku nikah atau akta perkawinan yang dikeluarkan"
+E31_LINES: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
     (
-        "If you are the child of a mixed marriage:",
-        "CD",
-        ("bukti kelahiran berupa", "bukti perkawinan orang tua berupa", _REPORTED, "kartu keluarga (kk) ayah/ibu"),
+        "Passport valid \u2265 6 months (if your foreign parent is married to an Indonesian citizen: 12 months for a travel document that is "
+        "not a national passport)",
+        (("ABCDEFGHJ", _PASSPORT_6), ("CD", _PASSPORT_12_CLAUSE)),
+    ),
+    (_BANK_2000, (("ABCDEFGHJ", (*_BANK_PAGE, "minimal usd $2000")),)),
+    (_PHOTO, (("ABCDEFGHJ", ("pasfoto berwarna terbaru (setahun terakhir)",)),)),
+    (_CV, (("A", ("curriculum vitae",)), ("BCDEFGHJ", ("daftar riwayat hidup",)))),
+    (_ITINERARY, (("ABCDEFGHJ", ("itinerary)",)),)),
+    (
+        "Application letter for the visa from your spouse, or from your Indonesian parent, step-parent or child",
+        (
+            ("AB", (_LETTER + " suami/istri",)),
+            ("CD", (_LETTER + " ayah/ibu",)),
+            ("F", (_LETTER + " orangtua wni",)),
+            ("G", (_LETTER + " anak",)),
+        ),
     ),
     (
-        "If you join a parent who holds",
-        "E",
-        ("surat keterangan nikah atau buku nikah", "surat keterangan lahir", _PERMIT_OF + " milik orang tua"),
+        # E31B: art. 44(1)(b) and (2)(b) and (3); its page is silent on the permit of the spouse.
+        "If the relative you join holds a KITAS or KITAP: a guarantee from your sponsor or a commitment letter, and your "
+        "relative's valid KITAS, KITAP or limited stay visa",
+        (("EHJ", ("bukti jaminan dari penjamin", "atau pernyataan komitmen", _PERMIT, "yang masih berlaku")),),
     ),
-    ("If an Indonesian court ruling", "F", ("putusan pengadilan indonesia", "kartu keluarga orangtua")),
-    ("If you join your Indonesian child", "G", ("kartu keluarga anak", "akta kelahiran", "akta penetapan anak")),
-    ("If you join your child who holds", "H", ("akta kelahiran", _PERMIT_OF)),
-    ("If you join your sibling who holds", "J", ("akta kelahiran saudara kandung", _PERMIT_OF)),
-    ("Certificates in a language other than English", "ABDEGHJ", ("penerjemah tersumpah", "inggris")),
+    (
+        "If you join your spouse: the marriage certificate; if you married outside Indonesia, also the proof that the "
+        "marriage was reported or registered at an Indonesian mission or civil registry",
+        (("AB", (_REPORTED, _MARRIED_HERE)),),
+    ),
+    (
+        "If your foreign parent is married to an Indonesian citizen, your parent or step-parent: your birth certificate, "
+        "their marriage certificate and the family card (Kartu Keluarga) of your Indonesian parent or step-parent; if they "
+        "married outside Indonesia, also the proof that the marriage was reported or registered at an Indonesian mission or "
+        "civil registry",
+        (("CD", ("bukti kelahiran berupa", "bukti perkawinan orang tua berupa", _REPORTED, _MARRIED_HERE, "kartu keluarga (kk) ayah/ibu")),),
+    ),
+    (
+        "If one of your parents is Indonesian and you were born outside Indonesia: the proof that your birth was reported at "
+        "an Indonesian mission or civil registry",
+        (("C", ("bukti pelaporan kelahiran pada perwakilan republik indonesia", "jika orang asing lahir di luar wilayah")),),
+    ),
+    (
+        "If you are under 18, unmarried and join a parent who holds a KITAS or KITAP: your birth certificate and your "
+        "parents' marriage certificate",
+        (("E", ("surat keterangan nikah atau buku nikah", "surat keterangan lahir")),),
+    ),
+    (
+        "If an Indonesian court ruling makes you the child of an Indonesian citizen: that ruling and the family card "
+        "(Kartu Keluarga) of your Indonesian parent",
+        (("F", ("putusan pengadilan indonesia", "kartu keluarga orangtua")),),
+    ),
+    (
+        # 21 years: art. 49(1).
+        "If you join your Indonesian child aged 21 or older: your child's family card (Kartu Keluarga) and birth "
+        "certificate, or the deed that establishes the child (akta penetapan anak) if the child is adopted or born "
+        "outside marriage",
+        (("G", ("kartu keluarga anak", "akta kelahiran", "akta penetapan anak", "anak luar nikah")),),
+    ),
+    (
+        "If you join your child who holds a KITAS or KITAP: your child's birth certificate",
+        (("H", ("akta kelahiran",)),),
+    ),
+    (
+        # Both birth certificates: art. 50A(2)(a) and (b); the page names the one of the brother or sister.
+        "If you are under 18, unmarried and join a brother or sister who holds a KITAS or KITAP: your birth certificate "
+        "and theirs",
+        (("J", ("akta kelahiran saudara kandung",)),),
+    ),
+    (
+        "Certificates that are not in Indonesian or English: a translation into Indonesian by a sworn translator",
+        (("ABDEGHJ", ("penerjemah tersumpah", "bahasa inggris")), ("C", ("penerjemah tersumpah",))),
+    ),
 )
 
 # The lines of each code, in order, under short names: a line that moves, leaves or enters fails here.
@@ -248,9 +302,6 @@ EXPECTED = {
     "E28A": "Application letter for the visa, passport, bank2000, photo, cv, itinerary, Proof of your own shareholding, "
     "Kemenkumham decision, Company current-account statement",
     "E30A": "Acceptance letter from the school that, Guarantee from your sponsor, passport, bank2000, photo, cv, itinerary",
-    "E31": "Passport valid, bank2000, photo, cv, itinerary, Application letter from your spouse, If you join your spouse, "
-    "If you are the child of a mixed marriage, If you join a parent, If an Indonesian court ruling, "
-    "If you join your Indonesian child, If you join your child who holds, If you join your sibling, Certificates",
     "E33E": "USD 50,000 deposit, Commitment letter, Proof of income or allowance, passport, "
     "Bank statement for the last 3 months, photo, cv, history, Any other document",
     "E33F": "Proof of income or allowance, Guarantee letter, passport, bank2000, photo, cv, history",
@@ -318,7 +369,7 @@ def test_every_line_has_a_page_sentence_and_no_banned_word(visa: VisaType) -> No
     steps = match_tree._STEPS_BY_VISA[visa]
     assert len(steps) == len(set(steps)), "the page uses the line as React key"
     for step in steps:
-        by_case = visa is VisaType.E31 and any(step.startswith(start) for start, _, _ in E31_PROOF)
+        by_case = visa is VisaType.E31 and step in dict(E31_LINES)
         assert by_case or step in PROOF or step in _NOT_ON_A_PAGE_BY_DESIGN, f"{visa.value}: no page sentence for {step!r}"
         lowered = step.lower()
         for word in BANNED:
@@ -335,7 +386,7 @@ def test_each_line_is_on_the_saved_page_of_its_code(code: str) -> None:
 
 
 def test_each_code_has_exactly_the_lines_of_its_page() -> None:
-    assert set(EXPECTED) == {v.value for v in match_tree._STEPS_BY_VISA}
+    assert {*EXPECTED, "E31"} == {v.value for v in match_tree._STEPS_BY_VISA}
     for code, wanted in EXPECTED.items():
         steps = match_tree._STEPS_BY_VISA[VisaType(code)]
         names = wanted.split(", ")
@@ -344,36 +395,19 @@ def test_each_code_has_exactly_the_lines_of_its_page() -> None:
             assert step == LABELS[name] if name in LABELS else step.startswith(name), (code, name, step)
 
 
-def test_each_family_line_is_on_the_pages_of_its_case() -> None:
+def test_each_family_line_is_word_for_word_and_on_the_pages_of_its_case() -> None:
+    assert match_tree._STEPS_BY_VISA[VisaType.E31] == [line for line, _ in E31_LINES]
     pages = {}
     for path in PORTAL.glob("*.txt"):
         body = path.read_text(encoding="utf-8")
         if found := re.search(r"^E31([A-J]) Visa Keluarga", body, re.MULTILINE):
             pages[found.group(1)] = _norm(body)
     assert "".join(sorted(pages)) == "ABCDEFGHJ"
-    steps = match_tree._STEPS_BY_VISA[VisaType.E31]
-    for start, letters, sentences in E31_PROOF:
-        assert len([s for s in steps if s.startswith(start)]) == 1, start
-        for letter in letters:
-            for sentence in sentences:
-                assert _norm(sentence) in pages[letter], (letter, start, sentence)
-    own = [s for s in steps if not any(s.startswith(start) for start, _, _ in E31_PROOF)]
-    assert own == [_BANK_2000, _PHOTO, _CV, _ITINERARY]
-    assert all("rekening koran 3 bulan".replace(" ", "") in page for page in pages.values())
-
-
-def test_the_family_lines_say_both_certificates_and_the_papers_of_a_marriage_abroad() -> None:
-    steps = match_tree._STEPS_BY_VISA[VisaType.E31]
-
-    def line(start: str) -> str:
-        return next(s for s in steps if s.startswith(start))
-
-    assert "child of a mixed marriage: 12 months" in line("Passport valid")
-    for start in ("If you join your spouse", "If you are the child of a mixed marriage"):
-        assert "married outside Indonesia" in line(start) and "registr" in line(start), start
-    for start in ("If you are the child of a mixed marriage", "If you join a parent"):
-        assert "birth certificate" in line(start) and "marriage certificate" in line(start), start
-    assert "commitment letter" in line("Application letter from your spouse")
+    for line, proofs in E31_LINES:
+        for letters, sentences in proofs:
+            for letter in letters:
+                for sentence in sentences:
+                    assert _norm(sentence) in pages[letter], (letter, line, sentence)
 
 
 def test_the_school_visa_sends_university_students_to_e30b_and_e33e_asks_the_commitment_letter() -> None:
