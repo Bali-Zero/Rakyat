@@ -310,6 +310,7 @@ def test_get_client_timeline_not_found(client, mock_db_conn):
 def test_get_practice_history_happy_path(client, mock_db_conn):
     """Should return history for a practice."""
     mock_db_conn.fetchval.return_value = 1
+    mock_db_conn.fetchrow.return_value = {"assigned_to": None, "created_by": None}
     mock_db_conn.fetch.return_value = []
 
     response = client.get("/api/crm/interactions/practice/10/history")
