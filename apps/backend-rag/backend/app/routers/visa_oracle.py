@@ -83,6 +83,18 @@ class ChatRequest(BaseModel):
             return value[-20:]
         return value
 
+    @field_validator("quiz_answers")
+    @classmethod
+    def _quiz_context_stays_short(cls, value: dict | None) -> dict | None:
+        # Three quiz answers are written into the search query of this public
+        # chat: each is a short label, and a long one only bloats the
+        # embedding call.
+        if value:
+            for key in ("nationality", "purpose", "duration"):
+                if len(str(value.get(key) or "")) > 100:
+                    raise ValueError(f"quiz_answers.{key} must be at most 100 characters")
+        return value
+
 
 class ChatResponse(BaseModel):
     success: bool

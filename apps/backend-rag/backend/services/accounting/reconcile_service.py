@@ -334,7 +334,8 @@ async def confirm_payment(
         if invoice_id is not None:
             inv = await conn.fetchrow(
                 "SELECT i.practice_id, i.amount_idr, i.issuer_entity_key, i.paid_date, i.paid_amount_idr,"
-                f" {PAID_IDR_SQL} AS paid_idr FROM invoices i"
+                f" COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr, {PAID_IDR_SQL} AS paid_idr"
+                " FROM invoices i"
                 " LEFT JOIN practices p ON p.id = i.practice_id WHERE i.id = $1 FOR SHARE OF i",
                 invoice_id,
             )
@@ -352,7 +353,7 @@ async def confirm_payment(
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
 
             if seen_balance_idr is not None and seen_balance_idr != invoice_balance_idr(
-                invoice_amount, inv["paid_idr"]
+                invoice_amount, inv["paid_idr"], inv["pph_expected_idr"]
             ):
                 raise ReconcileError(
                     "The invoice balance changed since you opened the list.", "invoice_changed"

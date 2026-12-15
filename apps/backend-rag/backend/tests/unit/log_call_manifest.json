@@ -207,6 +207,17 @@
   {
    "file": "app/routers/crm_clients.py",
    "function": "update_client",
+   "target": "logger.info",
+   "message": "'update_client phone dedup hit: existing client id=%s'",
+   "args": [
+    "_dup['id']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_clients.py",
+   "function": "update_client",
    "target": "logger.error",
    "message": "'Portal notification for profile update failed: %s'",
    "args": [

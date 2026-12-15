@@ -4535,7 +4535,7 @@ async def evaluate_schema(db_pool: asyncpg.Pool, visa_schema: None) -> AsyncIter
     # unwind_garuda_voa_retention_fk's own docstring (conftest.py) for the
     # general rule this is an instance of.
     async with db_pool.acquire() as conn:
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         if await conn.fetchval(
             "SELECT to_regprocedure('public.visa_decision_retention_evidence()') IS NOT NULL"
         ):
@@ -4587,7 +4587,7 @@ async def evaluate_schema(db_pool: asyncpg.Pool, visa_schema: None) -> AsyncIter
         # directory's test_shadow_match.py) and the shadow-evidence fixture
         # (test_shadow_evidence.py) already honour for their own, narrower
         # layers.
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         await conn.execute(rollback_266)
         await conn.execute(rollback_265)
         await conn.execute(rollback_264)
@@ -6366,7 +6366,7 @@ async def test_response_hmac_and_retention_migrations_refuse_legacy_replay_bindi
     canonical_request = b'{"legacy":"bound-request"}'
     key_sha256 = b"l" * 32
     async with db_pool.acquire() as conn:
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         await conn.execute(rollback_264)
         await conn.execute(rollback_263)
         legacy = await conn.fetchrow(

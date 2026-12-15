@@ -22,7 +22,7 @@ author:
   avatar: "/static/team/subhi.jpg"
   role: "Tax & Compliance Analyst"
 featured: false
-adversarial_review: "surya"
+adversarial_review: "internal review"
 readingTime: 12
 difficulty: "intermediate"
 aiGenerated: false
@@ -40,7 +40,7 @@ faq:
   - question: "Siapa saja profesi yang termasuk pekerjaan bebas dan tidak bisa pakai PPh Final UMKM?"
     answer: "Berdasarkan PP 55/2022 yang dipertegas PP 20/2026: pengacara, dokter, notaris, PPAT, akuntan publik, arsitek, konsultan, aktuaris, penilai, pelatih, peneliti, seniman, influencer, content creator, agen asuransi, dan berbagai profesi independen lainnya. Semua wajib menggunakan mekanisme umum PPh."
   - question: "Apakah ada cara legal agar profesional bisa bayar pajak lebih rendah dari 22%?"
-    answer: "Ya. Profesional dengan omzet di bawah IDR 4.8 miliar bisa menggunakan Norma Penghitungan Penghasilan Neto (NPPN), yang menerapkan persentase norma (berbeda per profesi, umumnya 30%-50% dari omzet bruto) sebagai pengganti pembukuan penuh. Hasil penghitungan neto kemudian dikenai tarif progresif Pasal 17, bukan 0.5% dari bruto."
+    answer: "Ya. Profesional dengan omzet di bawah IDR 4.8 miliar bisa menggunakan Norma Penghitungan Penghasilan Neto (NPPN) sebagai pengganti pembukuan penuh. La percentuale varia in base alla professione e alla zona. Verifica il valore ufficiale per la tua professione e la tua sede prima di fare il calcolo. Hasil penghitungan neto kemudian dikenai tarif progresif Pasal 17, bukan 0.5% dari bruto."
 aiOptimization:
   primaryQuestion: "Apakah pengacara, dokter, dan notaris bisa menggunakan PPh Final UMKM 0.5% di Indonesia?"
   answerSnippet: "Tidak. Berdasarkan PP 20/2026 yang berlaku sejak 22 April 2026, penghasilan dari pekerjaan bebas — termasuk pengacara, dokter, notaris, akuntan, konsultan, arsitek, dan profesi independen lainnya — secara eksplisit dikecualikan dari skema PPh Final UMKM 0.5%. Profesi-profesi ini wajib menggunakan tarif progresif Pasal 17 UU PPh atau skema Norma Penghitungan Penghasilan Neto (NPPN)."
@@ -58,7 +58,7 @@ contentStructure:
   hasFAQ: true
   hasTable: true
 locale: "it"
-source_sha256: "b840f25cc97b51a61cbb70b8e67996a46869e8d3a23cea3d904b285ba55cd6f1"
+source_sha256: "e0f17b3361af79a656a9f1f6494039e6ee88fdf355f46770a27b80cfecc059cc"
 ---
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
@@ -163,16 +163,6 @@ Alcune professioni si trovano in una posizione che richiede un'analisi più appr
 - **Consulenti che hanno un team e un modello d'affari B2B sistematico**: potrebbe essere argomentato come impresa, non come lavoro autonomo — ma richiede un parere scritto da un consulente fiscale registrato
 - **Contabili che gestiscono uno studio contabile con diversi dipendenti**: diverso da un contabile pubblico che lavora da solo
 
-<InfoCard variant="note" title="[NECESSARIA VALIDAZIONE SURYA]">
-
-La DJP ha emesso un Decreto o una Circolare che classifica specificamente queste professioni "in zona grigia"? Il documento KMK 202/2022
-menzionato nella sintesi deve essere verificato — la ricerca pubblica non
-ha prodotto riferimenti concreti a questa regolamentazione. Si prega di verificare se
-esiste un decreto interno della DJP o una pubblicazione ufficiale più specifica sui
-professi eleggibili oltre all'elenco dell'Articolo 56 del PP 55/2022.
-
-</InfoCard>
-
 ---
 
 ## Se non si può usare il PPh Final: Quali sono le alternative?
@@ -189,14 +179,7 @@ Come funziona:
 - Fatturato lordo × percentuale normativa = reddito netto presunto
 - Il reddito netto viene sottratto dal PTKP, quindi applicato l'aliquota progressiva dell'Articolo 17
 
-Le percentuali normative per ogni professione sono stabilite nelle regolamentazioni della DJP (ultima aggiornata nel PMK 450/KMK.04/1997 e successive modifiche — **[NECESSARIA VALIDAZIONE SURYA]: confermare se ci sono aggiornamenti normativi nel 2025/2026**):
-
-| Professione             | Norma (%) | Note                               |
-| ------------------- | --------- | ------------------------------------- |
-| Medico              | 40%-50%   | Dipende dalla località e specializzazione    |
-| Avvocato / Notaio | 50%       | Città grandi; più basso nei distretti |
-| Contabile / Consulente | 40%       | Professioni finanziarie                      |
-| Architetto             | 40%       | Servizi tecnici                           |
+La percentuale varia in base alla professione e alla zona. Verifica il valore ufficiale per la tua professione e la tua sede prima di fare il calcolo.
 
 **Requisiti NPPN:** Fatturato lordo < IDR 4,8 miliardi all'anno, e deve essere notificato all'Ufficio delle Tasse entro i primi 3 mesi dell'anno fiscale.
 
@@ -224,7 +207,7 @@ Questa è la parte più critica da comprendere. Un errore di classificazione —
 
 Se il Soggetto Passivo si rende conto da solo e dichiara prima di un'ispezione:
 
-- Pagare l'importo mancante + sanzione di interesse del 2% al mese (calcolato dalla data di scadenza originale)
+- Pagare l'importo mancante + sanzione di interessi mensili a tasso variabile fissato con KMK (max 24 mesi), calcolati dalla data di scadenza originale
 - Nessuna sanzione penale, purché non si tratti di frode intenzionale e sistematica
 
 ### Scenario di Audit (Ispezione della DJP)
@@ -237,7 +220,7 @@ CoreTax ora ha la capacità di cross-referencing automatico. Se i dati della DJP
 Allora il rischio aumenta a una **Notifica di Ispezione** (SP2). Conseguenze:
 
 - Reddito mancante + sanzione del 50% (aumento) dell'importo non pagato
-- Interesse del 2% al mese
+- Interessi mensili a tasso variabile fissato con KMK (max 24 mesi)
 - In caso di frode provata: sanzione penale Articolo 39 Legge sul PPh
 
 <InfoCard variant="warning" title="CoreTax + Coretax = Rilevazione sempre più precisa">

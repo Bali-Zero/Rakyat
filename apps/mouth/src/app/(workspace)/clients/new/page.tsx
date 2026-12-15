@@ -28,6 +28,11 @@ import {
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
+import {
+  duplicatePhoneDetail,
+  type ExistingClient,
+} from "@/lib/api/crm/duplicate-phone";
+import { DuplicatePhoneNotice } from "@/components/crm/DuplicatePhoneNotice";
 import type { CreateClientParams } from "@/lib/api/crm/crm.types";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/toast";
@@ -45,45 +50,6 @@ import {
 import { cropToSquareBlob } from "@/lib/utils/imageResize";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
 import PassportScanSection from "./components/PassportScanSection";
-
-interface ExistingClient {
-  id: number;
-  name?: string;
-  assignedTo?: string;
-}
-
-/**
- * POST /api/crm/clients refuses a phone that another client already holds
- * with 409 and a DICT detail: {error: "duplicate_phone", message,
- * existing_client_id, existing_full_name, existing_assigned_to}
- * (crm_clients.py). The ApiError keeps that body on `.data`. Read it so the
- * form can name and link the existing record instead of leaving staff to
- * search for it.
- */
-function duplicatePhoneDetail(
-  error: unknown,
-): { message?: string; existing: ExistingClient } | null {
-  const detail = (error as { data?: { detail?: unknown } } | null)?.data
-    ?.detail as Record<string, unknown> | undefined;
-  if (!detail || typeof detail !== "object") return null;
-  if (detail.error !== "duplicate_phone") return null;
-  const id = detail.existing_client_id;
-  if (typeof id !== "number") return null;
-  return {
-    message: typeof detail.message === "string" ? detail.message : undefined,
-    existing: {
-      id,
-      name:
-        typeof detail.existing_full_name === "string"
-          ? detail.existing_full_name
-          : undefined,
-      assignedTo:
-        typeof detail.existing_assigned_to === "string"
-          ? detail.existing_assigned_to
-          : undefined,
-    },
-  };
-}
 
 export default function NewClientPage() {
   const router = useRouter();
@@ -567,25 +533,17 @@ export default function NewClientPage() {
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Form-level error */}
-            {fieldErrors._form && (
-              <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
-                {fieldErrors._form}
-                {existingClient && (
-                  <p className="mt-2">
-                    <Link
-                      href={`/clients/${existingClient.id}`}
-                      className="font-semibold underline underline-offset-2"
-                    >
-                      Open existing client #{existingClient.id}
-                      {existingClient.name ? ` · ${existingClient.name}` : ""}
-                    </Link>
-                    {existingClient.assignedTo
-                      ? ` — assigned to ${existingClient.assignedTo}`
-                      : ""}
-                  </p>
-                )}
-              </div>
-            )}
+            {fieldErrors._form &&
+              (existingClient ? (
+                <DuplicatePhoneNotice
+                  message={fieldErrors._form}
+                  existing={existingClient}
+                />
+              ) : (
+                <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
+                  {fieldErrors._form}
+                </div>
+              ))}
 
             {/* Basic Info Section */}
             {activeSection === "basic" && (

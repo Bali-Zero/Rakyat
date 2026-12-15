@@ -1115,6 +1115,7 @@ export class CrmApi {
       date_of_birth: string;
       birthplace: string;
       company_name: string;
+      allow_duplicate_phone?: boolean;
     }>,
     updatedBy: string,
   ): Promise<Client> {

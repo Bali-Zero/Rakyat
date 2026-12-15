@@ -318,7 +318,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         ]
     )
     return {
-        "visa_type": next(iter(kinds)) if len(kinds) == 1 else None if kinds else index,
+        "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
         "visa_number": number,
         "expiry_date": expiry,
         "issue_date": issue,
@@ -343,9 +343,10 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
         return None
-    titles = {first["visa_type"], second["visa_type"]} & set(_TITLES.values())
-    if titles:
-        both["visa_type"] = titles.pop() if len(titles) == 1 else None
+    types = {first["visa_type"], second["visa_type"]}
+    titles = types & set(_TITLES.values())
+    if titles or "" in types:  # "": one reading saw two titles
+        both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
     return both
 
 
@@ -359,15 +360,16 @@ _TAX_HEAD = re.compile(r"DIREKTORAT JENDERAL PAJAK", re.I)  # the older card, nu
 _OLD_NUMBER = re.compile(rf"NPWP ?: ?({_DOTTED})", re.I)
 _NIB_NUMBER = re.compile(r"NOMOR INDUK BERUSAHA(?: \(NIB\))? ?: ?([0-9]{13})", re.I)
 _NIB_NAME = re.compile(r"1 ?\. ?Nama Pelaku Usaha ?: ?(.+)", re.I)
-_NIB_NEXT = re.compile(r"2 ?\. ?(?:Nomor Pokok Wajib Pajak|Alamat Kantor)\b", re.I)
-
-
-# What ends the holder's name on a tax card: the next caption, or an address with its number. A
-# bare "JALAN ..." may still be the name (a toll road company), so it ends nothing.
-_NAME_END = re.compile(
-    r"(?:NPWP16|NIK) ?:|(?:JALAN|JLN?|GG|GANG|DESA|DUSUN|BANJAR|BR|PERUM)\b.*[0-9]|.*\bNO\b\.? ?[0-9]",
-    re.I,
+# The caption whole up to its colon: on a tilted photo the second row of a long name lands inside.
+_NIB_NEXT = re.compile(
+    r"2 ?\. ?(?:Nomor Pokok Wajib Pajak(?: ?\(NPWP\))?|Alamat Kantor(?: Pusat)?) ?:", re.I
 )
+
+
+# What ends the holder's name on a tax card: a row that is only the next caption with its number,
+# or one that starts as a street and has a number. On a tilted photo the last row of a long name
+# joins the row under it, so any other row may hold a piece of the name and ends nothing.
+_NAME_END = re.compile(r"NPWP16 ?: ?[0-9 ]{15,}|NIK ?: ?[A-Z0-9]+|(?:JALAN|JLN?)\b.*[0-9].*", re.I)
 _LEGAL_FORMS = {"PT", "CV", "UD", "FIRMA", "YAYASAN", "KOPERASI", "PERKUMPULAN"}
 
 
@@ -408,7 +410,7 @@ def parse_npwp(text: str) -> dict[str, Any] | None:
         return None
     i, number = hits[0]
     under = rows[i + 1 : i + 5]
-    ends = [n for n, row in enumerate(under) if n and _NAME_END.match(row)]
+    ends = [n for n, row in enumerate(under) if n and _NAME_END.fullmatch(row)]
     return {"npwp_number": number, "printed_name": " ".join(under[: ends[0]]) if ends else None}
 
 

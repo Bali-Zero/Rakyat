@@ -44,7 +44,7 @@ seoTitle: "Checklist Scadenze e Sanzioni Fiscali PT PMA 2026 | Bali Zero"
 seoDescription: "Calendario conformità fiscale PT PMA per il 2026. Scadenze mensili PPh 21/23/25 e PPN (IVA), requisiti annuali SPT Badan e importi delle sanzioni per ogni violazione."
 aiOptimization:
   primaryQuestion: "Quali sono gli obblighi fiscali mensili per una società PT PMA in Indonesia?"
-  answerSnippet: "Le società PT PMA devono dichiarare mensilmente: PPh 21 (tassa dipendenti, entro il 15), PPh 23 (ritenuta sui servizi, entro il 15), PPh 25 (acconto societario, entro il 15) e PPN/IVA (entro la fine del mese successivo). Ognuna ha scadenze di pagamento e di dichiarazione separate. Il ritardo nel pagamento comporta un interesse mensile del 2%, il ritardo nella dichiarazione sanzioni da 100.000 a 500.000 IDR per tipo di SPT."
+  answerSnippet: "Le società PT PMA devono dichiarare mensilmente: PPh 21 (tassa dipendenti, entro il 15), PPh 23 (ritenuta sui servizi, entro il 15), PPh 25 (acconto societario, entro il 15) e PPN/IVA (entro la fine del mese successivo). Ognuna ha scadenze di pagamento e di dichiarazione separate. Il ritardo nel pagamento comporta interessi mensili a tasso variabile fissato con KMK (max 24 mesi), il ritardo nella dichiarazione sanzioni da 100.000 a 500.000 IDR per tipo di SPT."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -54,7 +54,7 @@ aiOptimization:
       sameAs: "https://www.pajak.go.id"
 faq:
   - question: "Cosa succede se la mia PT PMA presenta le tasse in ritardo?"
-    answer: "Le sanzioni per ritardata presentazione dipendono dal tipo di SPT: SPT Masa PPN (500.000 IDR), SPT Masa PPh (100.000 IDR), SPT Tahunan Badan/Annuale Societario (1.000.000 IDR). Il ritardo nel pagamento comporta un interesse del 2% al mese sull'importo non versato, calcolato dalla data di scadenza alla data di pagamento. Ritardi ripetuti possono innescare un audit fiscale (pemeriksaan pajak)."
+    answer: "Le sanzioni per ritardata presentazione dipendono dal tipo di SPT: SPT Masa PPN (500.000 IDR), SPT Masa PPh (100.000 IDR), SPT Tahunan Badan/Annuale Societario (1.000.000 IDR). Il ritardo nel pagamento comporta interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sull'importo non versato, calcolati dalla data di scadenza alla data di pagamento. Ritardi ripetuti possono innescare un audit fiscale (pemeriksaan pajak)."
   - question: "Una nuova PT PMA senza entrate deve comunque dichiarare le tasse?"
     answer: "Sì. Anche con entrate pari a zero, una PT PMA deve presentare tutti i rapporti mensili SPT Masa (dichiarazioni a zero o 'nihil') e l'SPT Badan annuale. La mancata presentazione delle dichiarazioni a zero è comunque una violazione che comporta sanzioni. L'unica eccezione è se è stata formalmente richiesta la disattivazione dell'NPWP (stato 'non-efektif'), operazione che richiede una specifica istanza all'ufficio delle tasse."
   - question: "Quando una PT PMA deve registrarsi come PKP ai fini IVA?"
@@ -67,7 +67,7 @@ relatedArticles:
   - "e-faktur-vat-invoice-guide"
   - "pph-23-withholding-tax-guide"
   - "tax-penalties-interest-indonesia"
-source_sha256: "6110020d77c3afefe8eac8fec0eab8614e8a6c15ef27f0229557c7f1d58f50d4"
+source_sha256: "7d3a942a2a1ed8fd4156edf283df0e37d97814e8e03dff3f6ff3b364c052e96b"
 ---
 
 ## Perché la conformità fiscale è importante per le società PT PMA
@@ -132,12 +132,12 @@ PPh 21 è l’imposta sul reddito trattenuta da stipendi, bonus e altri redditi 
 6. Rilasciare il bukti potong (certificato di ritenuta) a ciascun dipendente
 7. Presentare SPT Masa PPh 21 tramite e-Bupot entro il 20°
 
-**Sanzione per pagamento tardivo:** interesse del 2% al mese sull’importo non pagato  
+**Sanzione per pagamento tardivo:** interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sull’importo non pagato  
 **Sanzione per presentazione tardiva:** IDR 100.000 per SPT Masa
 
 ### PPh 23: ritenuta fiscale domestica
 
-PPh 23 si applica quando la vostra società effettua pagamenti a entità o persone fisiche indonesiane per servizi, interessi, dividendi e royalty.
+PPh 23 si applica quando la vostra società effettua pagamenti a entità o persone fisiche indonesiane per servizi, interessi e royalty.
 
 **Quando effettuare la ritenuta:**
 
@@ -147,9 +147,7 @@ PPh 23 si applica quando la vostra società effettua pagamenti a entità o perso
 | Servizi di gestione        | 2% del lordo   | Consulenza manageriale            |
 | Servizi di consulenza      | 2% del lordo   | Consulenza legale, fiscale, aziendale |
 | Servizi di contabilità     | 2% del lordo   | Revisione, tenuta contabile       |
-| Servizi di costruzione     | 2% del lordo   | Edilizia, ristrutturazione        |
 | Servizi di pulizia/catering | 2% del lordo  | Pulizia uffici, catering per eventi |
-| Dividendi                  | 15% del lordo  | Pagamenti di dividendi a persone fisiche |
 | Interessi                  | 15% del lordo  | Interessi su prestiti a persone fisiche |
 | Royalty                    | 15% del lordo  | Licenze di proprietà intellettuale |
 
@@ -261,7 +259,7 @@ Alla fine dell’anno, dovete riconciliare i calcoli mensili PPh 21 con il reddi
 
 ### SPT Tahunan PPh 21 (compilazione annuale delle dichiarazioni fiscali dei dipendenti)
 
-Sebbene i singoli dipendenti presentino la propria SPT Tahunan (Modulo 1770/1770S/1770SS), la società deve fornire a ciascun dipendente un Modulo 1721-A1 (bukti potong annuale) che riepiloga il reddito annuo e l’imposta trattenuta. Deve essere rilasciato entro il 31 gennaio dell’anno successivo.
+Sebbene i singoli dipendenti presentino la propria SPT Tahunan, la società deve fornire a ciascun dipendente un Modulo 1721-A1 (bukti potong annuale) che riepiloga il reddito annuo e l’imposta trattenuta. Deve essere rilasciato entro il 31 gennaio dell’anno successivo.
 
 ## Riferimento completo delle sanzioni
 
@@ -269,11 +267,11 @@ Sebbene i singoli dipendenti presentino la propria SPT Tahunan (Modulo 1770/1770
 
 | Tipo d’imposta        | Tasso d’interesse | Base di calcolo                   |
 | --------------------- | ----------------- | --------------------------------- |
-| PPh 21                | 2% al mese        | Sull’importo non pagato, max 24 mesi |
-| PPh 23/26             | 2% al mese        | Sull’importo non pagato, max 24 mesi |
-| PPh 25                | 2% al mese        | Sull’importo non pagato, max 24 mesi |
-| PPN                   | 2% al mese        | Sull’importo non pagato, max 24 mesi |
-| PPh societario annuale | 2% al mese       | Sul versamento insufficiente, max 24 mesi |
+| PPh 21                | Variabile, fissato con KMK | Sull’importo non pagato, max 24 mesi |
+| PPh 23/26             | Variabile, fissato con KMK | Sull’importo non pagato, max 24 mesi |
+| PPh 25                | Variabile, fissato con KMK | Sull’importo non pagato, max 24 mesi |
+| PPN                   | Variabile, fissato con KMK | Sull’importo non pagato, max 24 mesi |
+| PPh societario annuale | Variabile, fissato con KMK | Sul versamento insufficiente, max 24 mesi |
 
 ### Sanzioni per presentazione tardiva
 
@@ -288,7 +286,7 @@ Sebbene i singoli dipendenti presentino la propria SPT Tahunan (Modulo 1770/1770
 
 | Scenario                          | Sanzione                                             |
 | --------------------------------- | ---------------------------------------------------- |
-| Correzione volontaria prima della verifica | Interesse del 2% al mese sul versamento insufficiente |
+| Correzione volontaria prima della verifica | Interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sul versamento insufficiente |
 | Versamento insufficiente rilevato durante la verifica | 50% dell’importo non versato + interessi |
 | Sottodichiarazione intenzionale   | 100-200% dell’importo non versato + procedimento penale |
 | Mancata effettuazione della ritenuta (PPh 21/23) | Società responsabile per l’intero importo fiscale + sanzione del 100% |

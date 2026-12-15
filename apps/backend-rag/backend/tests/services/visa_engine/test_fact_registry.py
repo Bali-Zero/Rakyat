@@ -911,7 +911,11 @@ class TestDeriveHasActiveStayPermit:
 
     # -- grounding: an unclassifiable code is honestly UNKNOWN, never a guess --
 
-    @pytest.mark.parametrize("code", ["XYZ", "other", "B211", "NONE_ISSUED"])
+    @pytest.mark.parametrize(
+        "code",
+        # be-visa-3: a trailing newline or non-ASCII digits are not stay-permit shaped.
+        ["XYZ", "other", "B211", "NONE_ISSUED", "E23\n", "E23A\n", "E\u0662\u0663", " E23"],
+    )
     def test_unclassifiable_code_is_unknown_not_a_guess(self, code: str) -> None:
         # "NONE_ISSUED" included deliberately: it is a gold-fixture-local
         # sentinel (`_gold_fixtures.py`'s baseline persona), not a value

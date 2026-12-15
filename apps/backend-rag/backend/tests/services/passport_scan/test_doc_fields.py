@@ -382,7 +382,7 @@ def test_one_misreading_anywhere_never_gives_a_wrong_value(page):
         out = parse_visa("\n".join(rows))
         seen += out is not None
         for field, allowed in _TRUE.items() if out else ():
-            assert out[field] is None or out[field] in allowed, (field, out[field], rows)
+            assert not out[field] or out[field] in allowed, (field, out[field], rows)
     assert seen > 100
 
 
@@ -433,6 +433,12 @@ def test_a_character_misread_in_one_reading_leaves_the_field_empty(printed, misr
         assert doc_fields.agree_visa(a, b) == {**right, field: None}
 
 
+def test_two_titles_on_one_reading_are_told_from_none():
+    assert parse_visa(ITAS + "PERMANENT STAY PERMIT\n")["visa_type"] == ""
+    untitled = ITAS.replace("LIMITED STAY PERMIT\n", "").replace("STAY PERMIT INDEX D12ZZ5", "")
+    assert parse_visa(untitled)["visa_type"] is None
+
+
 def test_two_readings_must_agree_on_the_minimum():
     right = parse_visa(ITAS)
     assert doc_fields.agree_visa(right, dict(right)) == right
@@ -459,6 +465,9 @@ def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
         ("E28A", "E28A", "E28A"),
         ("E28A", "E23A", None),
         ("E28A", None, None),
+        ("ITAS", "", None),  # one reading saw two titles
+        ("E28A", "", None),
+        ("", "", None),
     ):
         for a, b in ((one, other), (other, one)):
             both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
@@ -514,7 +523,14 @@ def test_the_tax_cards_in_use(text, number, name):
             ["PT SYNTHETIC MAJU ABADI", "SEJAHTERA", "JALAN CONTOH NO. 1"],
             "PT SYNTHETIC MAJU ABADI SEJAHTERA",
         ),
-        (["SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], "SYNTHETIC MAJU"),  # no "JALAN"
+        (["SYNTHETIC MAJU", "NIK : X1234567"], "SYNTHETIC MAJU"),
+        # The last row of a long name joined to the row under it, or an address without a street
+        # word: the name may go on, so there is none.
+        (["PT SYNTHETIC MAJU", "ABADI JALAN CONTOH NO. 1", "CONTOH"], None),
+        (["PT SYNTHETIC MAJU", "ABADI NPWP16 : 0000 0000 0123 4000"], None),
+        (["PT SYNTHETIC MAJU", "NPWP16 : 0000 0000 0123 4000 ABADI"], None),
+        (["PT SYNTHETIC MAJU", "DESA KITA 88", "CONTOH"], None),
+        (["PT SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], None),
         (
             ["SYNTHETIC MAJU", "JALAN TOL", "NPWP16 : 0000 0000 0123 4000"],
             "SYNTHETIC MAJU JALAN TOL",
@@ -559,6 +575,9 @@ def test_a_nib_gives_its_number_and_the_name_of_field_one():
         assert reading == {"nib_number": "0000000001234", "printed_name": "PT SYNTHETIC NAME"}
     wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
     assert wrapped == {"nib_number": "0000000001234", "printed_name": None}
+    for joined in ("2. Alamat Kantor NAME :", "2. NAME Alamat Kantor :", "2. Alamat Kantor"):
+        page = NIB.replace("SYNTHETIC NAME", "SYNTHETIC").replace("2. Alamat Kantor :", joined)
+        assert doc_fields.parse_nib(page)["printed_name"] is None
     for other in (
         NIB.replace("NOMOR INDUK BERUSAHA:", "SERTIFIKAT STANDAR :"),
         NIB.replace("0000000001234", "000000001234"),

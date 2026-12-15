@@ -125,7 +125,9 @@ class MatchCandidate:
     invoice_issued_at: str | None = None
     service_name: str | None = None
     paid_idr: int = 0
-    balance_idr: int = 0  # what is still owed: invoice amount - paid_idr
+    balance_idr: int = (
+        0  # what is still owed: amount - paid_idr, less the recorded PPh once paid_idr > 0
+    )
 
     company_match: bool = False
     # Whether the invoice's case waits for payment to start; True keeps the doubt when unknown.
@@ -140,7 +142,7 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     """Score the amount relationship. Returns (score, reasons, delta, withheld, relation)."""
     reasons: list[str] = []
     # An instalment is judged against what is still owed, not against the whole invoice.
-    due = invoice_balance_idr(inv.amount_idr, inv.paid_idr)
+    due = invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr)
     delta = transfer_idr - due
 
     # D6 guard: a zero/non-positive transfer or an invoice with nothing left to pay can never be
@@ -151,7 +153,10 @@ def _amount_signals(transfer_idr: int, inv: OpenInvoice) -> tuple[float, list[st
     # Exact (within tolerance)
     if abs(delta) <= EXACT_TOLERANCE_IDR:
         if inv.paid_idr > 0:
-            reasons.append(f"exact remaining balance (Rp {inv.paid_idr:,} already paid)")
+            note = f"Rp {inv.paid_idr:,} already paid"
+            if (inv.pph_expected_idr or 0) > 0:
+                note += f", PPh Rp {inv.pph_expected_idr:,} withheld"
+            reasons.append(f"exact remaining balance ({note})")
         else:
             reasons.append("exact amount match")
         return 0.7, reasons, delta, False, "exact"
@@ -581,7 +586,8 @@ def rank_candidates(
 
     for inv in open_invoices:
         amount_score, reasons, delta, withheld, relation = _amount_signals(transfer_amount_idr, inv)
-        manual = manual_search and transfer_amount_idr > 0 and inv.amount_idr > inv.paid_idr
+        owed = invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr)
+        manual = manual_search and transfer_amount_idr > 0 and owed > 0
         if amount_score <= 0.0 and not manual:
             continue  # Only a manual search can pick a balance without an amount signal.
 
@@ -654,7 +660,7 @@ def rank_candidates(
                 invoice_issued_at=inv.invoice_issued_at,
                 service_name=inv.service_name,
                 paid_idr=inv.paid_idr,
-                balance_idr=invoice_balance_idr(inv.amount_idr, inv.paid_idr),
+                balance_idr=owed,
                 case_waits=inv.case_waits,
             )
         )

@@ -197,13 +197,7 @@ router = APIRouter(prefix="/api/crm/practices", tags=["crm-practices"])
 
 # Constants
 MAX_LIMIT = 200
-PRACTICE_CLIENT_CONTACT_FIELDS = (
-    "client_name",
-    "client_email",
-    "client_phone",
-    "client_lead",
-    "client_nationality",
-)
+PRACTICE_CLIENT_NATIONALITY_FIELD = "client_nationality"
 _ANONYMOUS_CALLERS = frozenset({"unknown", "system"})
 PRACTICE_CLEARABLE_FIELDS = {
     "assigned_to",
@@ -330,9 +324,8 @@ def _practice_ownership_flags(
     reuse THIS helper rather than the other way around.
 
     Returns (user_is_admin, created_by_match, assigned_to_match). Does
-    NOT consider client-level ownership (client.assigned_to) — that is
-    a *view* concession update_practice grants separately for the
-    client-contact-field scrub, never a *write* pathway.
+    NOT consider client-level ownership (client.assigned_to) — that only
+    gates `client_nationality` on `get_practice`, never a *write* pathway.
     """
     user_is_admin = is_crm_admin(current_user)
     peers = caller_pool_peers(current_user)
@@ -1494,7 +1487,14 @@ async def list_practices(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """List practices visible to the authenticated staff member, then apply requested filters."""
+    """List practices visible to the authenticated staff member, then apply requested filters.
+
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
+    """
 
     client_id = resolve_query_param(client_id)
     status = resolve_query_param(status)
@@ -1932,7 +1932,14 @@ async def get_practice(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> Any:
-    """Get a visible practice and the actions available to this viewer."""
+    """Get a visible practice and the actions available to this viewer.
+
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
+    """
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)
@@ -1984,14 +1991,12 @@ async def get_practice(
                 current_user, practice.get("assigned_to")
             )
             if owners is not None:
-                # Viewing a colleague's practice does not grant their client-contact privileges.
                 caller = (current_user.get("email") or "").strip().lower()
                 if caller not in {
                     (practice.get("created_by") or "").strip().lower(),
                     (practice.get("client_lead") or "").strip().lower(),
                 }:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        practice.pop(field, None)
+                    practice.pop(PRACTICE_CLIENT_NATIONALITY_FIELD, None)
             return practice
 
     except HTTPException:
@@ -2034,7 +2039,6 @@ async def update_practice(
             practice_client_visible: bool = True
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
-            practice_client_lead: str | None = None
             old_discount_amount: Decimal | None = None
             old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
@@ -2064,7 +2068,6 @@ async def update_practice(
                     )
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
-                    practice_client_lead = old_row.get("client_lead", "")
                     old_discount_amount = old_row.get("discount_amount")
                     raw_meta = old_row.get("metadata")
                     if isinstance(raw_meta, str):
@@ -2098,7 +2101,6 @@ async def update_practice(
                         practice_client_visible = True
                         practice_created_by = old_row.get("created_by", "")
                         practice_assigned_to = old_row.get("assigned_to", "")
-                        practice_client_lead = old_row.get("client_lead", "")
                         old_quoted_price = old_row.get("quoted_price")
                         old_practice_type_code = old_row.get("practice_type_code")
                 else:
@@ -2112,9 +2114,6 @@ async def update_practice(
             user_peers = caller_pool_peers(current_user)
             created_by_match = bool(
                 practice_created_by and practice_created_by.lower() in user_peers
-            )
-            client_lead_match = bool(
-                practice_client_lead and practice_client_lead.lower() in user_peers
             )
             if not user_is_admin:
                 # Check if user is creator or assigned to this practice
@@ -2504,10 +2503,6 @@ async def update_practice(
                 updated_practice = dict(row)
                 await _attach_invoice_company_name(conn, updated_practice)
                 response_practice = dict(updated_practice)
-                can_view_client_details = user_is_admin or created_by_match or client_lead_match
-                if not can_view_client_details:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        response_practice.pop(field, None)
                 response_practice["status_history"] = await _status_history(conn, practice_id)
 
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
