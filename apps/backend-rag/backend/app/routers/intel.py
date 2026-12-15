@@ -1221,11 +1221,18 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
             new_status="pending",
             updates={"approval_failed_at": datetime.now(timezone.utc).isoformat()},
         )
-        # Coded so that the page can tell this refusal (nothing was written) from a 502 of
-        # the proxy or the BFF, where the outcome is unknown.
+        # The ingest may have sent the upsert before it failed (timeout, upstream 5xx, an
+        # exception after the write), so this is "not confirmed", never "nothing was added".
+        # The item is back to pending and approving again overwrites the same point.
+        logger.error(
+            "Visa approve ingest not confirmed",
+            extra={"item_id": item_id, "step": "ingest"},
+        )
         raise _CodedConflict(
-            "ingest_refused",
-            "Ingest into the knowledge base failed. The item is still unapproved.",
+            "ingest_not_confirmed",
+            "The knowledge base did not confirm the write. The item may or may not have been "
+            "added; it is still waiting for approval. Approving it again is safe: it "
+            "overwrites the same entry.",
             status_code=502,
         )
 
@@ -1248,6 +1255,14 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
             },
         )
         if not recorded:
+            logger.error(
+                "Visa approve could not record approval after the knowledge-base write",
+                extra={
+                    "item_id": item_id,
+                    "step": step,
+                    "state": (now_state or {}).get("status", "missing"),
+                },
+            )
             raise _CodedConflict(
                 "ingested_not_recorded",
                 "The item WAS added to the knowledge base, but its approval could not be "
@@ -1258,6 +1273,10 @@ async def _approve_visa_item(item_id: str, user: dict[str, Any]) -> dict[str, An
         try:
             staging_service.archive_item("visa", item_id, "approved")
         except FileNotFoundError:
+            logger.error(
+                "Visa approve archive move found the item gone after the knowledge-base write",
+                extra={"item_id": item_id, "step": step},
+            )
             raise _CodedConflict(
                 "ingested_not_recorded",
                 "The item WAS added to the knowledge base and its approval is recorded, but "

@@ -136,7 +136,8 @@ def test_a_failed_ingest_leaves_the_item_unapproved_with_a_clear_error(rig) -> N
     response = rig["client"].post(URL)
 
     assert response.status_code == 502
-    assert "still unapproved" in response.json()["detail"]
+    assert response.json()["code"] == "ingest_not_confirmed"
+    assert "still waiting for approval" in response.json()["detail"]
     live = json.loads(rig["live"].read_text())
     assert live["status"] == "pending"
     assert "approved_by" not in live
@@ -259,7 +260,8 @@ def test_a_refused_upsert_answers_502_and_leaves_the_item_pending(real) -> None:
     response = real["client"].post(URL)
 
     assert response.status_code == 502
-    assert "still unapproved" in response.json()["detail"]
+    assert response.json()["code"] == "ingest_not_confirmed"
+    assert "still waiting for approval" in response.json()["detail"]
     live = json.loads(real["live"].read_text())
     assert live["status"] == "pending"
     assert "approved_by" not in live
@@ -606,16 +608,120 @@ def test_a_generic_exception_after_the_write_answers_the_added_code(rig, caplog)
     assert record.step == "after_archive"
 
 
-def test_a_failure_before_any_write_answers_502_coded_ingest_refused_not_the_added_code(
-    rig,
+def test_a_failed_ingest_answers_502_not_confirmed_and_never_says_nothing_was_added(
+    rig, caplog
 ) -> None:
     rig["ingest"].return_value = False
 
-    response = rig["client"].post(URL)
+    with caplog.at_level("ERROR"):
+        response = rig["client"].post(URL)
+
+    body = response.json()
+    assert response.status_code == 502
+    assert body["code"] == "ingest_not_confirmed"
+    assert "did not confirm the write" in body["detail"]
+    assert "may or may not have been added" in body["detail"]
+    assert "Approving it again is safe" in body["detail"]
+    assert "Nothing was added" not in body["detail"]
+    assert "WAS added" not in body["detail"]
+    record = next(r for r in caplog.records if r.getMessage().startswith("Visa approve ingest"))
+    assert record.item_id == ITEM_ID
+    assert record.step == "ingest"
+
+
+def _accepted_then(real, effect) -> None:
+    """The upsert is accepted by Qdrant (the point is stored), then ``effect`` happens."""
+    stored: list[str] = []
+
+    async def upsert(**kwargs):
+        stored.extend(kwargs["ids"])
+        return effect()
+
+    real["stored"] = stored
+    real["upsert"].side_effect = upsert
+
+
+def test_a_read_timeout_after_the_point_was_stored_is_not_confirmed_and_a_retry_is_idempotent(
+    real,
+) -> None:
+    import httpx
+
+    def timeout():
+        raise httpx.ReadTimeout("slow answer")
+
+    _accepted_then(real, timeout)
+    first = real["client"].post(URL)
+
+    assert first.status_code == 502
+    assert first.json()["code"] == "ingest_not_confirmed"
+    assert "Nothing was added" not in first.json()["detail"]
+    assert real["stored"]  # the point WAS stored: the answer must not deny it
+    live = json.loads(real["live"].read_text())
+    assert live["status"] == "pending"
+    assert "approved_by" not in live
+
+    real["upsert"].side_effect = None
+    real["upsert"].return_value = {"success": True, "documents_added": 1}
+    retry = real["client"].post(URL)
+    assert retry.status_code == 200
+    ids = [c.kwargs["ids"] for c in real["upsert"].await_args_list]
+    assert ids[0] == ids[-1]  # same uuid5 point id: the retry overwrites, never duplicates
+
+
+def test_an_upstream_502_after_acceptance_is_not_confirmed(real) -> None:
+    _accepted_then(real, lambda: {"success": False, "error": "HTTP 502 upstream"})
+
+    response = real["client"].post(URL)
 
     assert response.status_code == 502
-    assert response.json()["code"] == "ingest_refused"
-    assert "WAS added" not in response.json()["detail"]
+    assert response.json()["code"] == "ingest_not_confirmed"
+    assert real["stored"]
+    assert json.loads(real["live"].read_text())["status"] == "pending"
+
+
+def test_an_exception_in_a_helper_after_the_write_is_not_confirmed(real) -> None:
+    from backend.app.routers import intel_scraper as scraper_module
+
+    with patch.object(scraper_module.logger, "info", side_effect=RuntimeError("log sink down")):
+        response = real["client"].post(URL)
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "ingest_not_confirmed"
+    real["upsert"].assert_awaited_once()
+    assert json.loads(real["live"].read_text())["status"] == "pending"
+
+
+def test_a_failed_compare_and_set_after_the_write_logs_the_step(rig, caplog) -> None:
+    original = rig["staging"].compare_and_set_status
+
+    def cas(intel_type, item_id, **kwargs):
+        if kwargs.get("new_status") == "approved":
+            return False, {"status": "rejected"}
+        return original(intel_type, item_id, **kwargs)
+
+    with (
+        caplog.at_level("ERROR"),
+        patch.object(rig["staging"], "compare_and_set_status", side_effect=cas),
+    ):
+        response = rig["client"].post(URL)
+
+    assert response.json()["code"] == "ingested_not_recorded"
+    record = next(r for r in caplog.records if r.levelname == "ERROR")
+    assert record.item_id == ITEM_ID
+    assert record.step == "record_approved"
+
+
+def test_an_archive_file_not_found_after_the_write_logs_the_step(rig, caplog) -> None:
+    with (
+        caplog.at_level("ERROR"),
+        patch.object(rig["staging"], "archive_item", side_effect=FileNotFoundError("gone")),
+    ):
+        response = rig["client"].post(URL)
+
+    assert response.json()["code"] == "ingested_not_recorded"
+    record = next(r for r in caplog.records if r.levelname == "ERROR")
+    assert record.item_id == ITEM_ID
+    assert record.step == "archive_move"
 
 
 LEGACY = {

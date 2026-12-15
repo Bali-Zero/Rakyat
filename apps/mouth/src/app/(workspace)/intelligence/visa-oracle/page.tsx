@@ -48,7 +48,8 @@ const errorStatus = (error: unknown) =>
   (error as { status?: number } | null)?.status;
 const INGESTED_NOT_RECORDED = "ingested_not_recorded";
 const APPROVED_WITHOUT_INGEST = "approved_without_ingest";
-const NOT_ADDED_CODES = new Set(["ingest_refused", "item_busy"]);
+const INGEST_NOT_CONFIRMED = "ingest_not_confirmed";
+const NOT_ADDED_CODES = new Set(["item_busy"]);
 const UNKNOWN_OUTCOME =
   "Approval did not complete. Reload to see whether the item was added.";
 const errorMessage = (error: unknown) =>
@@ -58,7 +59,8 @@ type ApproveOutcome =
   | "added_not_recorded" // 409 ingested_not_recorded: the write happened
   | "old_flow" // 409 approved_without_ingest
   | "forbidden" // 403
-  | "not_added" // coded pre-write refusal (502 ingest, 422 guard, 409 busy)
+  | "not_confirmed" // 502 ingest_not_confirmed: the write may or may not have happened
+  | "not_added" // coded pre-write refusal (422 guard, 409 item_busy)
   | "unknown"; // uncoded 5xx, network error, unknown code
 
 const classifyApproveError = (error: unknown): ApproveOutcome => {
@@ -66,6 +68,7 @@ const classifyApproveError = (error: unknown): ApproveOutcome => {
   const status = errorStatus(error);
   if (code === INGESTED_NOT_RECORDED) return "added_not_recorded";
   if (code === APPROVED_WITHOUT_INGEST) return "old_flow";
+  if (code === INGEST_NOT_CONFIRMED) return "not_confirmed";
   if (status === 403) return "forbidden";
   if (status === 422) return "not_added";
   if (code && NOT_ADDED_CODES.has(code)) return "not_added";
@@ -84,9 +87,13 @@ const bulkFailureNotes = (counts: Record<ApproveOutcome, number>): string[] => {
       `${counts.old_flow} failed item(s) were approved by the old flow and were never added to the Knowledge Base.`,
     );
   if (counts.forbidden > 0) notes.push("Only an admin can approve an item.");
+  if (counts.not_confirmed > 0)
+    notes.push(
+      `${counts.not_confirmed} failed item(s) were not confirmed by the Knowledge Base; they may or may not have been added and are still waiting for approval. Approving them again is safe.`,
+    );
   if (counts.not_added > 0)
     notes.push(
-      `${notes.length > 0 ? "The other failed items" : "The failed items"} were not added and are still waiting for approval.`,
+      `${counts.not_added} failed item(s) were not added and are still waiting for approval.`,
     );
   if (counts.unknown > 0)
     notes.push(
@@ -328,6 +335,8 @@ export default function VisaOraclePage() {
       else if (outcome === "old_flow")
         toast.error("Not in the Knowledge Base", errorMessage(error));
       else if (outcome === "forbidden") toast.error("Admin only", ADMIN_ONLY);
+      else if (outcome === "not_confirmed")
+        toast.error("Approval not confirmed", errorMessage(error));
       else if (outcome === "not_added")
         toast.error("Approval failed", NOT_ADDED);
       else toast.error("Approval failed", UNKNOWN_OUTCOME);
@@ -395,6 +404,7 @@ export default function VisaOraclePage() {
       added_not_recorded: 0,
       old_flow: 0,
       forbidden: 0,
+      not_confirmed: 0,
       not_added: 0,
       unknown: 0,
     };

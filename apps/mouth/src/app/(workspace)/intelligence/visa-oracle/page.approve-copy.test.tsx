@@ -79,7 +79,15 @@ const UNKNOWN =
   "Approval did not complete. Reload to see whether the item was added.";
 const failure = (status: number, code?: string) =>
   Object.assign(new Error("failed"), { status, code });
-const refused = () => failure(502, "ingest_refused");
+// A refusal before any write: the guard (422).
+const refused = () => failure(422);
+const NOT_CONFIRMED =
+  "The knowledge base did not confirm the write. The item may or may not have been added; it is still waiting for approval. Approving it again is safe: it overwrites the same entry.";
+const notConfirmed = () =>
+  Object.assign(new Error(NOT_CONFIRMED), {
+    status: 502,
+    code: "ingest_not_confirmed",
+  });
 
 describe("Visa Oracle approve copy", () => {
   it("never mentions a vote or Telegram on the page", async () => {
@@ -143,7 +151,7 @@ describe("Visa Oracle approve copy", () => {
     );
   });
 
-  it("says nothing was added and the item still waits when the ingest was refused", async () => {
+  it("says nothing was added and the item still waits when the guard refused it", async () => {
     vi.mocked(intelligenceApi.approveItem).mockRejectedValue(refused());
     await open();
     await approveOne();
@@ -183,14 +191,14 @@ describe("Visa Oracle approve copy", () => {
     );
   });
 
-  it("says the failed items were not added when the bulk ingest is refused", async () => {
+  it("says the failed items were not added when the bulk guard refuses them", async () => {
     vi.mocked(intelligenceApi.approveItem).mockRejectedValue(refused());
     await open();
     await approveBoth();
     await confirm();
     expect(h.error).toHaveBeenCalledWith(
       "Bulk approval failed",
-      "0 approved and added, 2 failed. The failed items were not added and are still waiting for approval.",
+      "0 approved and added, 2 failed. 2 failed item(s) were not added and are still waiting for approval.",
     );
   });
 
@@ -248,6 +256,10 @@ describe("Visa Oracle approve copy", () => {
   it.each([
     ["an uncoded 500", failure(500)],
     ["an uncoded 502", failure(502)],
+    [
+      "a 502 coded ingest_refused (no longer sent)",
+      failure(502, "ingest_refused"),
+    ],
     ["an uncoded 409", failure(409)],
     ["a network error", new TypeError("Failed to fetch")],
     ["an unknown code", failure(500, "something_new")],
@@ -269,7 +281,7 @@ describe("Visa Oracle approve copy", () => {
     await confirm();
     expect(h.error).toHaveBeenCalledWith(
       "Bulk approval failed",
-      "0 approved and added, 2 failed. 1 failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them. The other failed items were not added and are still waiting for approval.",
+      "0 approved and added, 2 failed. 1 failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them. 1 failed item(s) were not added and are still waiting for approval.",
     );
   });
 
@@ -297,16 +309,41 @@ describe("Visa Oracle approve copy", () => {
     );
   });
 
-  it("separates refused and unknown failures in one bulk result", async () => {
+  it("single: says the write was not confirmed with its message, not that nothing was added", async () => {
+    vi.mocked(intelligenceApi.approveItem).mockRejectedValue(notConfirmed());
+    await open();
+    await approveOne();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith(
+      "Approval not confirmed",
+      NOT_CONFIRMED,
+    );
+    expect(h.error).not.toHaveBeenCalledWith("Approval failed", NOT_ADDED);
+  });
+
+  it("bulk: one refusal and one network failure never say the unknown item was not added", async () => {
     vi.mocked(intelligenceApi.approveItem)
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockRejectedValueOnce(refused());
+      .mockRejectedValueOnce(refused())
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await open();
     await approveBoth();
     await confirm();
     expect(h.error).toHaveBeenCalledWith(
       "Bulk approval failed",
-      "0 approved and added, 2 failed. The failed items were not added and are still waiting for approval. 1 failed item(s) did not complete. Reload to see whether they were added.",
+      "0 approved and added, 2 failed. 1 failed item(s) were not added and are still waiting for approval. 1 failed item(s) did not complete. Reload to see whether they were added.",
+    );
+  });
+
+  it("bulk: one failure of each class is counted in its own sentence", async () => {
+    vi.mocked(intelligenceApi.approveItem)
+      .mockRejectedValueOnce(notConfirmed())
+      .mockRejectedValueOnce(coded("ingested_not_recorded", ADDED));
+    await open();
+    await approveBoth();
+    await confirm();
+    expect(h.error).toHaveBeenCalledWith(
+      "Bulk approval failed",
+      "0 approved and added, 2 failed. 1 failed item(s) WERE added to the Knowledge Base but their approval was not recorded; an operator must check them. 1 failed item(s) were not confirmed by the Knowledge Base; they may or may not have been added and are still waiting for approval. Approving them again is safe.",
     );
   });
 });
