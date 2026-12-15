@@ -2,6 +2,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+_ADMIN = {"email": "admin@example.test", "role": "admin"}
+
 
 @pytest.mark.asyncio
 async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
@@ -121,7 +123,9 @@ async def test_build_evidence_dossiers_reads_db_and_kg_rows() -> None:
     )
     pool = _pool(conn)
 
-    result = await build_evidence_dossiers(pool, companies=["example"], limit=5)
+    result = await build_evidence_dossiers(
+        pool, current_user=_ADMIN, companies=["example"], limit=5
+    )
 
     assert len(result) == 1
     dossier = result[0]
@@ -178,7 +182,7 @@ async def test_build_evidence_dossiers_returns_nothing_when_no_dynamic_rows(
     conn.fetch = AsyncMock(return_value=[])
     pool = _pool(conn)
 
-    result = await build_evidence_dossiers(pool, companies=companies, limit=5)
+    result = await build_evidence_dossiers(pool, current_user=_ADMIN, companies=companies, limit=5)
 
     assert result == []
     assert conn.fetch.await_count == 1
@@ -230,7 +234,7 @@ async def test_build_evidence_dossiers_flags_operational_next_actions() -> None:
     )
     pool = _pool(conn)
 
-    result = await build_evidence_dossiers(pool, companies=["quiet"], limit=5)
+    result = await build_evidence_dossiers(pool, current_user=_ADMIN, companies=["quiet"], limit=5)
 
     assert len(result) == 1
     dossier = result[0]
