@@ -18,6 +18,7 @@ from typing import Any
 _PIECE = r"[^@\s,;:<>()\[\]\\\".]+"
 _LABEL = r"[^\W_](?:(?:[^\W_]|-)*[^\W_])?"
 _ADDRESS_RE = re.compile(rf"{_PIECE}(?:\.{_PIECE})*@{_LABEL}(?:\.{_LABEL})+")
+_COMPANY_SUFFIX = "@balizero.com"
 
 
 def is_email_address(value: object) -> bool:
@@ -46,3 +47,21 @@ def team_contact(practice_data: Mapping[str, Any]) -> str | None:
     if assigned_to:
         return assigned_to
     return creator_address(practice_data)
+
+
+def company_mailboxes(value: object) -> list[str]:
+    """The company mailboxes named by ``value``, one address or a comma-joined list.
+
+    Each part counts only when it is exactly one address at the company domain, so a part
+    that is anything else (an outside address, a name, a look-alike domain) is left out.
+    """
+    parts = [part.strip() for part in value.split(",")] if isinstance(value, str) else []
+    return [p for p in parts if is_email_address(p) and p.lower().endswith(_COMPANY_SUFFIX)]
+
+
+def company_contact(practice_data: Mapping[str, Any]) -> str | None:
+    """The assignee's company mailboxes, else the creator's, else None."""
+    found = company_mailboxes(practice_data.get("assigned_to")) or company_mailboxes(
+        practice_data.get("created_by")
+    )
+    return ", ".join(found) or None

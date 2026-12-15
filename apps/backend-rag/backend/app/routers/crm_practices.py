@@ -2802,12 +2802,18 @@ async def update_practice(
                         practice_id,
                     )
 
-            # Notify client via portal about status change
+            # Notify client via portal about status change. A practice hidden from
+            # the client (client_visible = false; NULL counts as visible, like the
+            # portal predicate) must not message the client either.
+            visible_now = updated_practice.get("client_visible")
+            if visible_now is None:
+                visible_now = practice_client_visible
             if (
                 updates.status is not None
                 and old_status is not None
                 and updates.status != old_status
                 and practice_client_id is not None
+                and visible_now
             ):
                 try:
                     from backend.services.portal.portal_notification_service import (
