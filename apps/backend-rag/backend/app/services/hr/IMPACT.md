@@ -55,6 +55,21 @@ This requires separate authorisation, agreed scope and preflight checks. Leave `
 
 The first record fixes the pair, start, unit and rules version. The first decision or claim in a month also fixes its agreed targets and cohorts. Changes fail closed. Disable by unsetting the pair and preserve the records. Do not revise historical settings or reuse the table for another pilot.
 
+### Owner preview before assigning portal usage
+
+For an active pilot, the optional private setting `KITA_IMPACT_USAGE_PREVIEW` takes
+four comma-separated fields in order. Supply the current pilot digest, the open
+month (`YYYY-MM`), the first comparison date (`YYYY-MM-DD`) and a single lower-case
+service code. The owner sees distinct clients with retained uploads and all eligible
+clients for each window. The earlier window has the full period's duration.
+The current window stops at the statement snapshot. Both must have complete,
+nonempty samples. These counts cover every upload path and include clients without
+portal access. They cannot establish individual attribution.
+
+This read does not reserve a benefit, change the plan or require a decision.
+It disappears with the first record in the month, a usage target or assignment,
+or the close of the period. Remove the setting when the comparison ends.
+
 ## Automatic evidence
 
 `KITA_IMPACT_COHORTS` is optional private JSON keyed by month, then by metric. It binds an agreed intervention and its eligible population to one member. Do not assign broad team totals. Use an independent private agreement dated before the work begins. Keep all configuration outside version control.
