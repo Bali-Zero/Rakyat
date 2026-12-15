@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, ScanLine } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { clearCheckoutHandoff, writeCheckoutHandoff } from "../checkoutHandoff";
 import { useDocumentUpload } from "./useDocumentUpload";
 import {
   CHECKLIST_ITEMS,
@@ -10,15 +14,7 @@ import {
 } from "./messages";
 import type { ReviewField, UncertainReviewField } from "./types";
 
-/**
- * Deliberately minimal, functional styling — plain Tailwind, no custom theme. Visual
- * identity for `/visa/voa/**` is L6's territory (blocked on owner decision 5); this lane
- * is scoped to `upload/` and to the UX/functional correctness of the upload step, not
- * final branding. L6 restyles this page without needing to touch its logic.
- */
-/** Error codes naming the document store itself as unavailable (not a bad photo, not a
- * bad session) — the customer can't fix this by retaking or retrying, so the manual-entry
- * escape hatch is surfaced prominently instead of just left as the always-visible link. */
+// A store outage needs a different next step from a bad photo.
 const DOCUMENT_STORE_DOWN_CODES = new Set([
   "PERSISTENCE_POLICY_UNAVAILABLE",
   "DOCUMENT_PROCESSING_UNAVAILABLE",
@@ -45,6 +41,7 @@ const ALERT_TONE_STYLE: CSSProperties = {
 
 export interface UploadFlowProps {
   resultId: string;
+  assisted?: boolean;
   /** Fires when the customer confirms a resolved set of fields (from either the
    * high-confidence or the corrected low-confidence path), carrying the final
    * customer-edited values keyed by field name. This lane stops here — moving to
@@ -78,7 +75,7 @@ export interface UploadFlowProps {
  * was already correct. The failing nodes were the ordinary ones.
  */
 const PRIMARY: React.CSSProperties = {
-  background: "var(--tx-pure)",
+  background: "var(--bz-green)",
   color: "var(--bz-base)",
 };
 
@@ -106,7 +103,32 @@ const FIELD: React.CSSProperties = {
   color: "var(--tx-pure)",
 };
 
-export function UploadFlow({ resultId, onConfirmed }: UploadFlowProps) {
+export function PassportStep({
+  resultId,
+  assisted,
+}: {
+  resultId: string;
+  assisted: boolean;
+}) {
+  const router = useRouter();
+  return (
+    <UploadFlow
+      resultId={resultId}
+      assisted={assisted}
+      onConfirmed={(values) => {
+        if (assisted) clearCheckoutHandoff(resultId);
+        else writeCheckoutHandoff(resultId, values);
+        router.push("/visa/voa/checkout/" + encodeURIComponent(resultId));
+      }}
+    />
+  );
+}
+
+export function UploadFlow({
+  resultId,
+  onConfirmed,
+  assisted = false,
+}: UploadFlowProps) {
   const { state, selectFile, retryUpload, reset } = useDocumentUpload(resultId);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -120,131 +142,186 @@ export function UploadFlow({ resultId, onConfirmed }: UploadFlowProps) {
     };
   }, [previewUrl]);
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  const [dragging, setDragging] = useState(false);
+  function readPhoto(file?: File) {
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (!file) return;
-    setPreviewUrl((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return URL.createObjectURL(file);
-    });
+    setPreviewUrl(URL.createObjectURL(file));
     selectFile(file);
   }
 
   function handleRetake() {
-    setPreviewUrl((old) => {
-      if (old) URL.revokeObjectURL(old);
-      return null;
-    });
+    setPreviewUrl(null);
     reset();
     fileInputRef.current?.click();
   }
 
+  const review = state.step === "ready" || state.step === "low_confidence";
+  const unavailable =
+    state.step === "error" &&
+    state.code !== null &&
+    DOCUMENT_STORE_DOWN_CODES.has(state.code);
+  const restart =
+    state.step === "error" &&
+    !state.retryable &&
+    state.code !== null &&
+    RESTART_CHECK_CODES.has(state.code);
+  const choosing = state.step === "idle" || state.step === "client_rejected";
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col gap-6 p-6">
-      <h1 className="text-xl font-semibold" style={{ color: "var(--tx-pure)" }}>
-        Upload your passport
-      </h1>
-
-      {/* Hidden once a photo has moved into review — on a phone viewport it otherwise
-          pushes the actual review fields and confirm button below the fold (refuter
-          finding, 2026-08-25). */}
-      {(state.step === "idle" || state.step === "client_rejected") && (
-        <Checklist />
-      )}
-
-      {previewUrl && (
-        // eslint-disable-next-line @next/next/no-img-element -- transient local object URL, not a remote/optimizable asset
-        <img
-          src={previewUrl}
-          alt="Selected passport photo preview"
-          className="w-full rounded-lg border object-contain"
-          style={{ borderColor: "var(--bz-border)" }}
-        />
-      )}
-
-      {/* No `capture="environment"` (refuter finding, 2026-08-25): that attribute
+    <main className="voa-passport">
+      <header className="voa-step-heading">
+        <h1>
+          {review ? "Check your passport details" : "Upload your passport"}
+        </h1>
+        <p>
+          {review
+            ? "Check each field against your document. You can correct the text below."
+            : "Use the page with your photo and personal details."}
+        </p>
+      </header>
+      <div className="voa-document">
+        <div
+          className="voa-document-photo"
+          data-testid="voa-drop"
+          data-dragging={choosing && dragging}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (choosing) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            if (choosing) readPhoto(event.dataTransfer.files[0]);
+          }}
+        >
+          {(choosing || !previewUrl) && <PhotoGuide />}
+          {choosing && (
+            <span className="voa-drop-label">
+              {dragging
+                ? "Drop the photo here"
+                : "You can also drop a photo here"}
+            </span>
+          )}
+          {!choosing && previewUrl && (
+            // eslint-disable-next-line @next/next/no-img-element -- transient local object URL, not a remote/optimizable asset
+            <img
+              src={previewUrl}
+              alt="Selected passport photo preview"
+              className="w-full rounded-lg border object-contain"
+              style={{ borderColor: "var(--bz-border)" }}
+            />
+          )}
+        </div>
+        <div className="voa-document-actions">
+          {choosing && <Checklist />}
+          {/* No `capture="environment"` (refuter finding, 2026-08-25): that attribute
           bypasses the OS picker and launches the camera directly, locking out a customer
           who already has a photo/scan of their passport saved. The native picker (which
           still offers "Take Photo") covers both cases. */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        onChange={handleFileChange}
-        aria-label="Upload passport photo"
-      />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(event) => readPhoto(event.target.files?.[0])}
+            aria-label="Upload passport photo"
+          />
 
-      <StateView
-        state={state}
-        resultId={resultId}
-        onPickFile={() => fileInputRef.current?.click()}
-        onRetake={handleRetake}
-        onRetry={retryUpload}
-        onConfirmed={onConfirmed}
-      />
+          <StateView
+            state={state}
+            onPickFile={() => fileInputRef.current?.click()}
+            onRetake={handleRetake}
+            onRetry={retryUpload}
+            onConfirmed={onConfirmed}
+          />
 
-      <ManualEntryLink resultId={resultId} />
+          {!restart && !review && state.step !== "uploading" && (
+            <Link
+              href={"/visa/voa/checkout/" + encodeURIComponent(resultId)}
+              onClick={() => clearCheckoutHandoff(resultId)}
+              className={unavailable ? "voa-manual-primary" : "voa-manual"}
+            >
+              {assisted
+                ? "Skip the photo and continue with the team"
+                : "Type your passport details instead"}
+            </Link>
+          )}
+        </div>
+      </div>
     </main>
   );
 }
 
-/** Escape hatch to checkout without a photo — always available (upload can be skipped
- * outright), and rendered a second time, prominently, when the error state names the
- * document store itself as unavailable (a bad photo isn't the customer's problem to
- * retry their way out of; see the DOCUMENT_STORE_DOWN_CODES check in StateView below). */
-function ManualEntryLink({
-  resultId,
-  prominent = false,
-}: {
-  resultId: string;
-  prominent?: boolean;
-}) {
+function PhotoGuide() {
   return (
-    <a
-      href={`/visa/voa/checkout/${resultId}`}
-      className={
-        prominent
-          ? "rounded-md px-4 py-3 text-center text-sm font-medium"
-          : "text-sm font-medium underline"
-      }
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 300 190"
+      className="voa-photo-guide"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
     >
-      Can&apos;t upload a photo now? Type your passport details instead →
-    </a>
+      <path
+        d="M13 37V12h25m224 0h25v25M13 153v25h25m224 0h25v-25"
+        strokeWidth="4"
+      />
+      <rect
+        x="32"
+        y="29"
+        width="236"
+        height="132"
+        rx="9"
+        fill="var(--bz-elevated)"
+      />
+      <rect
+        x="48"
+        y="47"
+        width="65"
+        height="77"
+        rx="4"
+        fill="var(--bz-base)"
+        stroke="none"
+      />
+      <circle cx="80" cy="74" r="14" />
+      <path d="M57 113c4-25 42-25 47 0M133 55h62m-62 19h112m-112 19h81m-81 19h98M48 138h202M48 147h202" />
+      <path
+        d="M48 138h202M48 147h202"
+        stroke="var(--bz-elevated)"
+        strokeDasharray="2 4"
+        strokeWidth="3"
+      />
+    </svg>
   );
 }
 
 function Checklist() {
   return (
-    <ul
-      className="flex flex-col gap-2 rounded-lg border p-4 text-sm"
-      style={{
-        borderColor: "var(--bz-border)",
-        background: "var(--bz-elevated)",
-        color: "var(--tx-secondary)",
-      }}
-    >
-      {CHECKLIST_ITEMS.map((item) => (
-        <li key={item} className="flex gap-2">
-          <span aria-hidden="true">•</span>
-          <span>{item}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="voa-photo-tips">
+      <h2>Before you take the photo</h2>
+      <ul>
+        {CHECKLIST_ITEMS.map((item) => (
+          <li key={item}>
+            <Check aria-hidden="true" size={18} />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
 function StateView({
   state,
-  resultId,
   onPickFile,
   onRetake,
   onRetry,
   onConfirmed,
 }: {
   state: ReturnType<typeof useDocumentUpload>["state"];
-  resultId: string;
   onPickFile: () => void;
   onRetake: () => void;
   onRetry: () => void;
@@ -275,7 +352,7 @@ function StateView({
           className="text-sm"
           style={{ color: "var(--tx-secondary)" }}
         >
-          Reading your passport…
+          <ScanLine aria-hidden="true" size={26} /> Reading your passport…
         </p>
       );
 
@@ -321,9 +398,6 @@ function StateView({
           <p className="text-sm" style={{ color: "var(--tx-pure)" }}>
             {state.message}
           </p>
-          {state.code && DOCUMENT_STORE_DOWN_CODES.has(state.code) ? (
-            <ManualEntryLink resultId={resultId} prominent />
-          ) : null}
           {state.retryable && (
             <button
               type="button"
@@ -337,9 +411,9 @@ function StateView({
           {!state.retryable &&
           state.code &&
           RESTART_CHECK_CODES.has(state.code) ? (
-            <a href="/visa/voa" className="text-sm font-medium underline">
+            <Link href="/visa/voa" className="voa-manual-primary">
               Start again →
-            </a>
+            </Link>
           ) : null}
           {!state.retryable &&
           !(state.code && RESTART_CHECK_CODES.has(state.code)) &&
@@ -400,9 +474,9 @@ function ReadyReview({
   // A field pre-filled from a confident OCR read can still be cleared by the customer —
   // an empty passport number must not be submittable (refuter finding, 2026-08-25),
   // matching the same invariant LowConfidenceReview already enforced.
-  const allFilled = fields.every(
-    (f) => (values[f.field_path] ?? "").trim().length > 0,
-  );
+  const allFilled =
+    fields.length > 0 &&
+    fields.every((f) => (values[f.field_path] ?? "").trim().length > 0);
 
   return (
     <form
@@ -412,9 +486,6 @@ function ReadyReview({
         if (allFilled) onConfirmed?.(values);
       }}
     >
-      <p className="text-sm" style={{ color: "var(--tx-secondary)" }}>
-        Please confirm these details match your passport:
-      </p>
       {fields.map((field) => (
         <label key={field.field_path} className="flex flex-col gap-1 text-sm">
           <span className="font-medium" style={{ color: "var(--tx-pure)" }}>
@@ -422,6 +493,9 @@ function ReadyReview({
           </span>
           <input
             type="text"
+            autoComplete="off"
+            spellCheck={false}
+            required
             placeholder={
               field.field_path === "passport_expiry_date"
                 ? "YYYY-MM-DD"
@@ -436,7 +510,7 @@ function ReadyReview({
           />
         </label>
       ))}
-      <div className="flex gap-3">
+      <div className="voa-review-actions">
         <button
           type="submit"
           disabled={!allFilled}
@@ -472,9 +546,11 @@ function LowConfidenceReview({
   // value is silently accepted as verified"). Every field here starts genuinely empty;
   // the customer types it or retakes the photo.
   const [values, setValues] = useState<Record<string, string>>({});
-  const allFilled = uncertainFields.every(
-    (f) => (values[f.field_path] ?? "").trim().length > 0,
-  );
+  const allFilled =
+    uncertainFields.length > 0 &&
+    uncertainFields.every(
+      (f) => (values[f.field_path] ?? "").trim().length > 0,
+    );
 
   return (
     <form
@@ -484,7 +560,7 @@ function LowConfidenceReview({
         if (allFilled) onConfirmed?.(values);
       }}
     >
-      <p className="text-sm text-amber-700" role="status">
+      <p className="voa-review-hint" role="status">
         {COPY_LOW_CONFIDENCE_INSTRUCTION}
       </p>
       {uncertainFields.map((field) => (
@@ -494,6 +570,9 @@ function LowConfidenceReview({
           </span>
           <input
             type="text"
+            autoComplete="off"
+            spellCheck={false}
+            required
             placeholder={
               field.field_path === "passport_expiry_date"
                 ? "YYYY-MM-DD"
@@ -503,11 +582,12 @@ function LowConfidenceReview({
             onChange={(e) =>
               setValues((v) => ({ ...v, [field.field_path]: e.target.value }))
             }
-            className="rounded-md border border-amber-400 px-3 py-2"
+            className="rounded-md border px-3 py-2"
+            style={FIELD}
           />
         </label>
       ))}
-      <div className="flex gap-3">
+      <div className="voa-review-actions">
         <button
           type="submit"
           disabled={!allFilled}

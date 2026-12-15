@@ -137,11 +137,17 @@ const en = {
   "verdict.decline.share.title": "Bali Zero — Visa on Arrival check",
   "verdict.error.wa": "message us on WhatsApp",
 
+  "entry.edit": "Check or change email",
+  "entry.inbox": "Check your inbox",
+  "entry.help":
+    "No email yet? Check your spam folder or check the address you entered.",
+  "auth.invalid.help":
+    "Return to your result to request a fresh link. If you no longer have that page, start a new check.",
   "entry.heading": "Start your application",
   "entry.sent":
-    "Check your email for a link to continue — it's valid for 15 minutes. Opening it asks you to confirm which application it unlocks, and then takes you to the passport upload.",
+    "Open the link in your email within 15 minutes. We’ll ask you to confirm which application to open before you upload your passport.",
   "entry.body":
-    "We email you a one-time link — no password. It opens your upload page and expires in 15 minutes, so send it to an inbox only you read.",
+    "Use an email address only you can open. Your one-time link is valid for 15 minutes. You can review your passport details before continuing.",
   "entry.emailLabel": "Your email",
   "entry.emailPlaceholder": "you@example.com",
   "entry.sending": "Sending…",
@@ -200,12 +206,13 @@ const en = {
 
   // --- the magic-link door (a SERVER component, reached from an email) -----
   "auth.continue.heading": "Continue your application",
-  "auth.continue.lead": "You're one step from uploading your documents.",
+  "auth.continue.lead":
+    "Check the address below. Next, you can take a photo of your passport or choose one from your device.",
   "auth.continue.whose":
-    "This link opens the application for {email}. If that is not you, close this page instead.",
+    "This link opens the application for {email} If this address is not yours, close this page.",
   "auth.continue.cta": "Continue",
   "auth.invalid.heading": "This link has been used or has expired.",
-  "auth.invalid.cta": "Send me a new link",
+  "auth.invalid.cta": "Start a new check",
 
   // --- DECLINE education (owner decision 5 / constraint 5b) -----------------
   // One key per (reason code x sentence). The three sentences are a fixed
@@ -483,6 +490,12 @@ const id: Record<VoaCopyKey, string> = {
   "verdict.decline.share.title": "Bali Zero — pengecekan Visa on Arrival",
   "verdict.error.wa": "hubungi kami di WhatsApp",
 
+  "entry.edit": "Periksa atau ubah email",
+  "entry.inbox": "Periksa kotak masuk Anda",
+  "entry.help":
+    "Email belum diterima? Periksa folder spam atau alamat email yang Anda masukkan.",
+  "auth.invalid.help":
+    "Kembali ke hasil pengecekan untuk meminta tautan baru. Jika halaman itu sudah tertutup, mulai pengecekan baru.",
   "entry.heading": "Mulai permohonan Anda",
   "entry.sent":
     "Cek email Anda untuk tautan lanjutan — berlaku 15 menit. Saat dibuka, Anda diminta memastikan permohonan mana yang dibuka, lalu dibawa ke halaman unggah paspor.",
@@ -548,12 +561,12 @@ const id: Record<VoaCopyKey, string> = {
   // --- the magic-link door ---------------------------------------------------
   "auth.continue.heading": "Lanjutkan permohonan Anda",
   "auth.continue.lead":
-    "Anda tinggal satu langkah dari mengunggah dokumen Anda.",
+    "Periksa alamat email di bawah ini. Selanjutnya, Anda dapat memotret paspor atau memilih foto dari perangkat Anda.",
   "auth.continue.whose":
-    "Tautan ini membuka permohonan milik {email}. Jika itu bukan Anda, tutup saja halaman ini.",
+    "Tautan ini membuka permohonan milik {email} Jika alamat ini bukan milik Anda, tutup halaman ini.",
   "auth.continue.cta": "Lanjutkan",
   "auth.invalid.heading": "Tautan ini sudah dipakai atau sudah kedaluwarsa.",
-  "auth.invalid.cta": "Kirimkan tautan baru",
+  "auth.invalid.cta": "Mulai pengecekan baru",
 
   // --- DECLINE education ----------------------------------------------------
   "decline.purpose.tourism": "pariwisata",

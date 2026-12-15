@@ -104,9 +104,7 @@ export function useOrderTracking(orderId: string) {
     };
   }, [load]);
 
-  const retry = useCallback(() => {
-    void load();
-  }, [load]);
+  const retry = useCallback(() => load(), [load]);
 
   return { state, retry };
 }

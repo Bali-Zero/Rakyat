@@ -80,7 +80,7 @@ describe("OrderTracker", () => {
     render(<OrderTracker orderId="order-1" />);
 
     await screen.findByText(
-      "Setting up your payment — this takes a few seconds.",
+      "Setting up your payment. Your status will update here.",
     );
 
     const steps = screen.getByLabelText("Application progress");
@@ -98,6 +98,95 @@ describe("OrderTracker", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("does not present approval as a guaranteed milestone and rechecks on request", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        200,
+        order({
+          order_state: "paid",
+          practice: {
+            state: "Submitted",
+            practice_id: "p",
+            artifact_available: false,
+          },
+        }),
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        200,
+        order({
+          order_state: "paid",
+          practice: {
+            state: "Approved",
+            practice_id: "p",
+            artifact_available: true,
+          },
+        }),
+      ),
+    );
+    render(<OrderTracker orderId="order-1" />);
+    const rail = await screen.findByLabelText("Application progress");
+    expect(rail).toHaveTextContent("Immigration decision");
+    expect(rail).not.toHaveTextContent("Approved");
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh status" }).click();
+    });
+    expect(rail.querySelector('[aria-current="step"]')).toHaveTextContent(
+      "Approved",
+    );
+    expect(screen.getByText("Status checked")).toBeVisible();
+  });
+
+  it("shows the pending status instead of marking payment confirmed as the current step", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, order({ order_state: "awaiting_payment" })),
+    );
+    render(<OrderTracker orderId="order-1" paymentsLive={false} />);
+    const rail = await screen.findByLabelText("Application progress");
+    expect(rail.querySelector('[aria-current="step"]')).toHaveTextContent(
+      /awaiting payment/i,
+    );
+    expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /refresh status/i }),
+    ).toBeVisible();
+  });
+
+  it("keeps the payment button out of the return-observed state and announces the next action", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        200,
+        order({
+          order_state: "awaiting_payment",
+          browser_observation: "browser_return_observed",
+        }),
+      ),
+    );
+    render(<OrderTracker orderId="order-1" paymentsLive />);
+    expect(await screen.findByText(/do not pay again/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
+  });
+
+  it.each(["Blocked", "Rejected"] as const)(
+    "stops the timeline at %s instead of suggesting approval",
+    async (state) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          200,
+          order({
+            order_state: "paid",
+            practice: { state, practice_id: "p", artifact_available: false },
+          }),
+        ),
+      );
+      render(<OrderTracker orderId="order-1" />);
+      const rail = await screen.findByLabelText("Application progress");
+      expect(rail.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+      expect(rail).not.toHaveTextContent(/Approved|Delivered/);
+    },
+  );
 
   it("never claims paid/success from a browser-return observation alone", async () => {
     fetchMock.mockResolvedValue(
@@ -214,7 +303,7 @@ describe("OrderTracker", () => {
     render(<OrderTracker orderId="order-1" />);
 
     await screen.findByText(/Rp/);
-    expect(screen.getAllByText("This order was refunded.")).toHaveLength(2);
+    expect(screen.getByText("This order was refunded.")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/in full|full refund/i);
     expect(screen.getByText("Order total")).toBeInTheDocument();
     expect(screen.queryByText("Total paid")).not.toBeInTheDocument();

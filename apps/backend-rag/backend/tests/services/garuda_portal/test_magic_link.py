@@ -142,6 +142,9 @@ class TestEmailedMagicLinkUrl:
         sent: dict[str, str] = {}
 
         class _Resp:
+            def json(self) -> dict[str, bool]:
+                return {"success": True}
+
             def raise_for_status(self) -> None:
                 return None
 

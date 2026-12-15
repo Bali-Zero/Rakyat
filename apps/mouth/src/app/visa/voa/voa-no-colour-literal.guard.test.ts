@@ -76,7 +76,7 @@ const SCREENS: Array<{ name: string; file: string; bound: boolean }> = [
   {
     name: "tracker",
     file: "orders/OrderTracker.tsx",
-    bound: false, // residual: WhatsApp pair + rgba(255,255,255,0.96) marker
+    bound: true, // The tracker uses the same semantic tokens as the document step.
   },
 ];
 

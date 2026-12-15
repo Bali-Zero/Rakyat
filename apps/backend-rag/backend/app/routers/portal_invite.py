@@ -22,6 +22,7 @@ from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_active_tax_department_member, verify_client_access
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
+from backend.services.garuda_portal.customer_email import portal_email
 from backend.services.portal import InviteService
 from backend.services.portal.invite_service import (
     InvitationAddressNotOnRecord,
@@ -195,12 +196,13 @@ async def send_portal_invite_email(
     db_pool: asyncpg.Pool,
     client_id: int,
     consultant_name: str | None = None,
+    garuda_voa: bool = False,
 ) -> None:
     """Send a client portal invite through the canonical Brevo adapter."""
     await send_internal_email(
         to=to,
-        subject="Welcome to Bali Zero Client Portal",
-        body=build_invite_email_html(
+        subject="Set up your Visa on Arrival portal | Bali Zero" if garuda_voa else "Welcome to Bali Zero Client Portal",
+        body=portal_email(invite_url) if garuda_voa else build_invite_email_html(
             client_name=client_name,
             invite_url=invite_url,
             consultant_name=consultant_name,

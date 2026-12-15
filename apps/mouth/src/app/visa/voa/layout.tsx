@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { isGarudaVoaPublicEnabled } from "./flag";
 import "../../portal/r19-fonts.css";
 import "./voa-r19.css";
+import "./journey.css";
 
 /**
  * Ship-dark per docs/factory/ASSEMBLY-LINE.md stage 6: the funnel is real

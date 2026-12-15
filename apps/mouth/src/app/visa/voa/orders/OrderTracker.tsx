@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { AppFrame } from "@balizero/core";
 import { formatIDR } from "@balizero/core/utils";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
@@ -33,7 +34,13 @@ import { voaCopy } from "../voa-copy";
  * hint at most — never as success (contract: "Browser-return observation is
  * non-authoritative; only signed webhook reconciliation can show paid").
  */
-export function OrderTracker({ orderId }: { orderId: string }) {
+type TrackerProps = { orderId: string; paymentsLive?: boolean };
+
+export function OrderTracker(props: TrackerProps) {
+  return <TrackedOrder key={props.orderId} {...props} />;
+}
+
+function TrackedOrder({ orderId, paymentsLive = false }: TrackerProps) {
   const { state, retry } = useOrderTracking(orderId);
 
   if (state.step === "loading") {
@@ -88,111 +95,155 @@ export function OrderTracker({ orderId }: { orderId: string }) {
     );
   }
 
-  return <OrderTrackerReady order={state.order} />;
+  return (
+    <OrderTrackerReady
+      order={state.order}
+      refresh={retry}
+      paymentsLive={paymentsLive}
+    />
+  );
 }
 
-function OrderTrackerReady({ order }: { order: OrderView }) {
-  // The journey's language, for the closed-order panel only: the rest of the
-  // tracker stays as it is.
+function OrderTrackerReady({
+  order,
+  refresh,
+  paymentsLive,
+}: {
+  order: OrderView;
+  refresh: () => Promise<void>;
+  paymentsLive: boolean;
+}) {
   const t = voaCopy(useVoaLocale());
-  const subtitle = subtitleFor(order);
+  const [refreshing, setRefreshing] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const paid = order.order_state === "paid";
+  const practice = paid ? order.practice : null;
+  const pending = order.order_state === "awaiting_payment";
+  const confirming =
+    pending && order.browser_observation === "browser_return_observed";
+  const closed =
+    order.order_state === "expired" || order.order_state === "failed";
 
   return (
-    <AppFrame
-      funnel="visa"
-      title="Your Visa on Arrival"
-      subtitle={subtitle}
-      footer="One all-inclusive price. Government fees, where they apply, are never billed separately from this figure."
-    >
-      <div
-        style={{
-          display: "grid",
-          gap: "var(--space-2, 0.5rem)",
-        }}
-      >
-        <span style={{ fontSize: "0.85rem", color: "var(--color-text-muted)" }}>
-          {order.order_state === "paid" ? "Total paid" : "Order total"}
-        </span>
-        <span style={{ fontSize: "1.6rem", fontWeight: 600 }}>
-          {formatIDR(order.price_idr)}
-        </span>
+    <main className="voa-tracker" data-funnel="visa">
+      <header className="voa-step-heading">
+        <h1>Your Visa on Arrival</h1>
+        <p aria-live="polite">{subtitleFor(order)}</p>
+      </header>
+      <div className="voa-track-grid">
+        <div className="voa-update">
+          <section className="voa-order-total">
+            <span>{paid ? "Total paid" : "Order total"}</span>
+            <strong>{formatIDR(order.price_idr)}</strong>
+            <p>
+              One all-inclusive price. Government fees, where they apply, are
+              never billed separately from this figure.
+            </p>
+          </section>
+          {practice && <PracticePanel practice={practice} />}
+          {paid && !practice && (
+            <p role="status">
+              We’re opening your application. Your progress will appear here.
+            </p>
+          )}
+          {confirming && (
+            <p role="status" className="voa-confirming">
+              Do not pay again while we check. If you see a debit and the status
+              has not changed, contact our team.
+            </p>
+          )}
+          {(pending || order.order_state === "created") && (
+            <AwaitingPaymentPanel
+              key={order.order_state + order.browser_observation}
+              orderId={order.order_id}
+              confirming={confirming}
+              canPay={paymentsLive && pending && !confirming}
+            />
+          )}
+          {closed && (
+            <ExceptionPanel
+              tone="retry"
+              heading={
+                order.order_state === "failed"
+                  ? t("order.closed.failed.heading")
+                  : t("order.closed.expired.heading")
+              }
+              body={t("order.closed.safetyBody")}
+              payAgainLabel={t("order.closed.payAgain")}
+              payAgainResultId={paymentsLive ? order.result_id : undefined}
+            />
+          )}
+          {order.order_state === "refunded" && (
+            <ExceptionPanel
+              tone="closed"
+              heading="This order was refunded."
+              body="If you still need a Visa on Arrival, a consultant can start a new application with you."
+            />
+          )}
+          <div className="voa-refresh-row">
+            <button
+              className="voa-refresh"
+              type="button"
+              disabled={refreshing}
+              aria-busy={refreshing}
+              onClick={async () => {
+                setChecked(false);
+                setRefreshing(true);
+                try {
+                  await refresh();
+                  setChecked(true);
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {refreshing ? "Checking status…" : "Refresh status"}
+            </button>
+            <span role="status">{checked ? "Status checked" : ""}</span>
+          </div>
+        </div>
+        <ParcelSteps order={order} />
       </div>
-
-      {/*
-       * The outcome, or the thing the customer has to DO, comes BEFORE the
-       * seven-row rail — it used to come after it. A Blocked practice means we
-       * are waiting on them, and burying that under seven progress rows is the
-       * difference between a tracker they can read in five seconds and one
-       * they have to work through. `PracticePanel` renders null in every state
-       * that has neither an outcome nor an action, so this position costs
-       * nothing in the ordinary case.
-       */}
-      {order.order_state === "paid" && order.practice ? (
-        <PracticePanel practice={order.practice} />
-      ) : null}
-
-      <ParcelSteps order={order} />
-
-      {order.order_state === "awaiting_payment" ||
-      order.order_state === "created" ? (
-        <AwaitingPaymentPanel
-          orderId={order.order_id}
-          canPay={order.order_state === "awaiting_payment"}
-        />
-      ) : null}
-
-      {order.order_state === "failed" || order.order_state === "expired" ? (
-        <ExceptionPanel
-          tone="retry"
-          heading={
-            order.order_state === "failed"
-              ? t("order.closed.failed.heading")
-              : t("order.closed.expired.heading")
-          }
-          body={t("order.closed.safetyBody")}
-          payAgainLabel={t("order.closed.payAgain")}
-          payAgainResultId={order.result_id}
-        />
-      ) : null}
-
-      {order.order_state === "refunded" ? (
-        <ExceptionPanel
-          tone="closed"
-          heading="This order was refunded."
-          body="If you still need a Visa on Arrival, a consultant can start a new application with you."
-        />
-      ) : null}
-
-      {order.order_state === "paid" && order.practice === null ? (
-        <p
-          aria-live="polite"
-          style={{ margin: 0, color: "var(--color-text-muted)" }}
-        >
-          Payment confirmed — setting up your application now.
-        </p>
-      ) : null}
-    </AppFrame>
+    </main>
   );
 }
 
 function subtitleFor(order: OrderView): string {
   if (order.order_state === "created") {
-    return "Setting up your payment — this takes a few seconds.";
+    return "Setting up your payment. Your status will update here.";
   }
   if (order.order_state === "awaiting_payment") {
     return order.browser_observation === "browser_return_observed"
-      ? "We're confirming your payment — this can take a minute."
+      ? "We're confirming your payment. This page updates automatically."
       : "Complete your payment to start your application.";
   }
   if (order.order_state === "paid") {
     if (order.practice?.state === "Delivered") {
-      return "Your visa has been delivered.";
+      return "Check the details on your document against your passport.";
     }
-    return "Payment confirmed — here's where your application stands.";
+    const current = order.practice?.state;
+    switch (current) {
+      case "In review":
+        return "Our team is checking your documents. We’ll contact you if we need a correction.";
+      case "Submitted":
+        return "Your application is with Immigration for a decision.";
+      case "Approved":
+        return "Immigration has approved your application. Delivery is the next step.";
+      case "Blocked":
+        return "Your application is on hold. See the request below.";
+      case "Rejected":
+        return "Immigration has made a decision. Our team can explain your options.";
+      case "Received":
+        return "We have your application. Our team will review your documents.";
+      default:
+        return "Payment confirmed — here's where your application stands.";
+    }
   }
   if (order.order_state === "failed") return "Checkout couldn't be completed.";
   if (order.order_state === "expired") return "Checkout session expired.";
-  if (order.order_state === "refunded") return "This order was refunded.";
+  if (order.order_state === "refunded")
+    return "The amount below is the original order total.";
   return "Tracking your Visa on Arrival application.";
 }
 
@@ -224,7 +275,8 @@ function ParcelSteps({ order }: { order: OrderView }) {
   const orderStepIndex = ORDER_STEP_ORDER.indexOf(
     order.order_state as (typeof ORDER_STEP_ORDER)[number],
   );
-  const practiceState = order.practice?.state;
+  const practiceState =
+    order.order_state === "paid" ? order.practice?.state : undefined;
   const practiceStepIndex =
     practiceState && practiceState !== "Blocked" && practiceState !== "Rejected"
       ? PRACTICE_STEP_ORDER.indexOf(practiceState)
@@ -237,19 +289,47 @@ function ParcelSteps({ order }: { order: OrderView }) {
       current: orderStepIndex === 0,
     },
     {
-      label: "Payment confirmed",
+      label:
+        order.order_state === "paid"
+          ? "Payment confirmed"
+          : order.browser_observation === "browser_return_observed"
+            ? "Checking payment"
+            : "Awaiting payment",
       done: orderStepIndex >= 2,
       current: orderStepIndex === 1,
     },
-    ...PRACTICE_STEP_ORDER.map((label, i) => ({
-      label,
-      done: orderStepIndex >= 2 && practiceStepIndex > i,
-      current: orderStepIndex >= 2 && practiceStepIndex === i,
-    })),
+    ...(practiceState === "Blocked" || practiceState === "Rejected"
+      ? [
+          {
+            label:
+              practiceState === "Blocked"
+                ? "Action needed"
+                : "Decision received",
+            done: false,
+            current: true,
+          },
+        ]
+      : PRACTICE_STEP_ORDER.map((label, i) => ({
+          label:
+            !practiceState && orderStepIndex === 2 && i === 0
+              ? "Opening application"
+              : label === "Approved" && i > practiceStepIndex
+                ? "Immigration decision"
+                : label === "Delivered" &&
+                    practiceState !== "Approved" &&
+                    practiceState !== "Delivered"
+                  ? "Delivery if approved"
+                  : label,
+          done: orderStepIndex >= 2 && practiceStepIndex > i,
+          current:
+            orderStepIndex >= 2 &&
+            (practiceStepIndex === i || (!practiceState && i === 0)),
+        }))),
   ];
 
   return (
     <ol
+      className="voa-rail"
       aria-label="Application progress"
       style={{
         display: "grid",
@@ -335,15 +415,20 @@ function resumeErrorMessage(error: unknown): string {
 function AwaitingPaymentPanel({
   orderId,
   canPay,
+  confirming,
 }: {
   orderId: string;
   canPay: boolean;
+  confirming: boolean;
 }) {
   const [pending, setPending] = useState(false);
+  const opening = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [closed, setClosed] = useState(false);
 
   async function payNow() {
-    if (pending) return;
+    if (!canPay || closed || opening.current) return;
+    opening.current = true;
     setPending(true);
     setMessage(null);
     try {
@@ -356,14 +441,20 @@ function AwaitingPaymentPanel({
         setMessage(resumeErrorMessage(null));
       }
     } catch (error) {
+      if (
+        error instanceof GarudaOrderError &&
+        error.code === "CHECKOUT_NOT_RESUMABLE"
+      )
+        setClosed(true);
       setMessage(resumeErrorMessage(error));
     }
+    opening.current = false;
     setPending(false);
   }
 
   return (
     <div style={{ display: "grid", gap: "var(--space-2, 0.5rem)" }}>
-      {canPay ? (
+      {canPay && !closed ? (
         <button
           type="button"
           onClick={payNow}
@@ -388,16 +479,20 @@ function AwaitingPaymentPanel({
         </p>
       ) : null}
       <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
-        Haven&apos;t finished paying yet?{" "}
         <a
+          className="voa-payment-help"
           href={buildWhatsAppLink(
             "visa",
-            "Hi Bali Zero, I need help finishing payment for my Visa on Arrival order.",
+            confirming
+              ? "Hi Bali Zero, could you check my Visa on Arrival payment status?"
+              : "Hi Bali Zero, I need help finishing payment for my Visa on Arrival order.",
           )}
           target="_blank"
           rel="noopener noreferrer"
         >
-          A consultant can help you complete it →
+          {confirming
+            ? "Check with the team on WhatsApp"
+            : "A consultant can help you complete it →"}
         </a>
       </p>
     </div>
@@ -474,8 +569,8 @@ function DeliveredPanel({
       </p>
       <p style={{ margin: 0, lineHeight: 1.6 }}>
         {practice.artifact_available
-          ? "We've sent your document to the email on file. Check your inbox (and spam folder)."
-          : "Our team is finalizing your document and will send it to your email shortly."}
+          ? "Check your email, including the spam folder, or your WhatsApp conversation with our team."
+          : "If you cannot find the document, contact our team to confirm how it was delivered."}
       </p>
       <a
         href={buildWhatsAppLink(
@@ -495,7 +590,7 @@ function DeliveredPanel({
           fontWeight: 600,
         }}
       >
-        Questions? Continue on WhatsApp →
+        Continue on WhatsApp →
       </a>
     </section>
   );

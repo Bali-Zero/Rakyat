@@ -8,6 +8,7 @@ import {
   AppWhatsAppCTA,
   useFunnelApp,
 } from "@balizero/core";
+import { MailCheck } from "lucide-react";
 import { formatIDR } from "@balizero/core/utils";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { ContentLangSync } from "@/i18n/ContentLangSync";
@@ -451,8 +452,20 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
     "idle",
   );
 
+  const inputRef = useRef<HTMLInputElement>(null);
+  const editing = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    if (status === "idle" && editing.current) {
+      editing.current = false;
+      inputRef.current?.focus();
+    }
+  }, [status]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setStatus("sending");
     let httpStatus: number | null = null;
     try {
@@ -480,18 +493,34 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
     } catch {
       setStatus("error");
       tracker.formSubmitFailed("/api/visa/voa/auth/magic-links", httpStatus);
+    } finally {
+      sending.current = false;
     }
   };
 
   if (status === "sent") {
     return (
-      <section aria-labelledby="voa-entry-heading" className="voa-entry">
-        <h2 className="voa-entry__heading" id="voa-entry-heading">
-          {t("entry.heading")}
+      <section
+        aria-labelledby="voa-entry-heading"
+        className="voa-entry voa-inbox"
+      >
+        <h2 id="voa-entry-heading">
+          <MailCheck aria-hidden="true" />
+          {t("entry.inbox")}
         </h2>
         <p className="voa-entry__status" role="status">
           {t("entry.sent")}
         </p>
+        <p>{t("entry.help")}</p>
+        <button
+          type="button"
+          onClick={() => {
+            editing.current = true;
+            setStatus("idle");
+          }}
+        >
+          {t("entry.edit")}
+        </button>
       </section>
     );
   }
@@ -508,6 +537,10 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
         </label>
         <input
           className="voa-entry__input"
+          ref={inputRef}
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
           id="voa-email"
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t("entry.emailPlaceholder")}

@@ -283,6 +283,39 @@ describe("VoaResultPage — ACCEPT", () => {
     );
   });
 
+  it("lets the traveller fix their email without automatically sending another link", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        verdict: "ACCEPT",
+        reason_codes: [],
+        price_idr: 750000,
+      }),
+    });
+    fetchMock.mockResolvedValueOnce({ status: 202 });
+    renderWithHash();
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByLabelText(/your email/i),
+      "visitor@example.invalid",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /email me the link/i }),
+    );
+    const confirmation = await screen.findByRole("status");
+    expect(confirmation).toHaveTextContent(/15 minutes/);
+    expect(confirmation).not.toHaveTextContent("visitor@example.invalid");
+    await user.click(
+      screen.getByRole("button", { name: /check or change email/i }),
+    );
+    expect(screen.getByLabelText(/your email/i)).toHaveFocus();
+    expect(
+      fetchMock.mock.calls.filter(([path]) =>
+        String(path).includes("magic-links"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("magic-link request fires emailSubscribed on 202, never the email address", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
