@@ -134,6 +134,9 @@ const grid: [RegExp, number[]][] = [
 // Pasal 81(4)-(5): the 60-day limit excepts pre-investment AND internships.
 const sixtyDayRule = /Pasal 81\(3\)-\(5\)|Pasal 81\(5\)\)\s?;/u;
 const internship = /internships?|pemagangan|tirocini|stages|стажиров/iu;
+// Permenkumham 11/2024 rewrote Pasal 95: no limit of its own for a work trial.
+const workTrial =
+  /work trials?|uji coba|prove di lavoro|essais de travail|пробн\p{L}+ работ/iu;
 
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -198,6 +201,10 @@ describe("multiple-entry guide follows the 2026 price list", () => {
         "utf8",
       );
       expect(amounts(raw).filter((amount) => !allowed.has(amount))).toEqual([]);
+      const businessVisa = raw.slice(
+        raw.search(/^3\. \*\*[^\n]*C2[^\n]*\*\*/mu),
+      );
+      expect(amounts(businessVisa)[0]).toBe(price("C2 Business"));
       for (const [row, prices] of grid) {
         const line = raw.split("\n").find((candidate) => row.test(candidate));
         expect(amounts(line ?? "")).toEqual(prices);
@@ -215,7 +222,13 @@ describe("multiple-entry guide follows the 2026 price list", () => {
           (line) => sixtyDayRule.test(line) && !line.includes("answerSnippet"),
         );
       expect(lines).toHaveLength(2);
-      for (const line of lines) expect(line).toMatch(internship);
+      for (const line of lines) {
+        const beforeLimit = line.split(
+          /\(Pasal 81\(3\)-\(5\)|Pasal 81\(5\)/u,
+        )[0];
+        expect(beforeLimit).toMatch(internship);
+        expect(line).not.toMatch(workTrial);
+      }
     },
   );
 
