@@ -17,6 +17,8 @@ from backend.app.utils import client_pools, crm_utils
 OWNER = "owner@example.test"
 OTHER = "other@example.test"
 ADMIN = "admin@example.test"
+TAX = "tax.consultant@example.test"
+OTHER_TAX = "other.tax@example.test"
 INTERNAL = "internal_only_column"
 
 
@@ -98,6 +100,52 @@ def test_monitoring_caller_is_refused(world):
 def test_human_who_neither_owns_nor_is_assigned_is_denied(world):
     client, state, conn, trail = world
     state.update(user={"email": OTHER, "role": "consultant"})
+    conn.fetchrow.side_effect = [
+        {"id": 5, "assigned_to": OWNER, "created_by": OWNER},
+        {"assigned_to": OWNER, "created_by": OWNER, "tax_consultant": None},
+    ]
+    response = _get(client)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You do not have access to this client's change history."
+    trail.assert_not_awaited()
+
+
+def test_tax_consultant_reads_the_history(world):
+    client, state, conn, trail = world
+    state.update(user={"email": TAX, "role": "Tax Consultant"})
+    conn.fetchrow.side_effect = [
+        {"id": 5, "assigned_to": OWNER, "created_by": OWNER},
+        {"assigned_to": OWNER, "created_by": OWNER, "tax_consultant": TAX},
+        {"id": 5, "full_name": "Test Client", "assigned_to": OWNER},
+    ]
+    response = _get(client)
+    assert response.status_code == 200
+    assert response.json()["audit_trail"][0]["change_type"] == "update"
+    assert INTERNAL not in response.text
+    trail.assert_awaited_once()
+
+
+def test_tax_consultant_of_another_client_is_refused(world):
+    client, state, conn, trail = world
+    state.update(user={"email": OTHER_TAX, "role": "Tax Consultant"})
+    conn.fetchrow.side_effect = [
+        {"id": 5, "assigned_to": OWNER, "created_by": OWNER},
+        {"assigned_to": OWNER, "created_by": OWNER, "tax_consultant": TAX},
+    ]
+    response = _get(client)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You do not have access to this client's change history."
+    trail.assert_not_awaited()
+
+
+@pytest.mark.parametrize("role", ["Manager", "Team Leader", "Supervisor", "Direktur"])
+def test_titled_stranger_is_still_refused(world, role):
+    client, state, conn, trail = world
+    state.update(user={"email": OTHER, "role": role})
+    conn.fetchrow.side_effect = [
+        {"id": 5, "assigned_to": OWNER, "created_by": OWNER},
+        {"assigned_to": OWNER, "created_by": OWNER, "tax_consultant": None},
+    ]
     response = _get(client)
     assert response.status_code == 403
     assert response.json()["detail"] == "You do not have access to this client's change history."
