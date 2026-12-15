@@ -178,6 +178,7 @@ def test_transition_permit_is_named_for_a_visa_on_arrival():
     # "Izin Tinggal Kunjungan dalam rangka Peralihan" (bridging visa), which can be changed to an ITAS.
     inside = dict(_official_steps("kitas"))["kitas_from_visit"]
     assert "Not directly from a visa on arrival" in inside
+    assert "from a visa on arrival the way is the transition permit" in inside
     assert "Peralihan" in inside
 
 
@@ -196,9 +197,13 @@ def test_the_hire_route_keeps_the_limits_the_law_writes():
     assert "BPJS Ketenagakerjaan) if the work lasts more than 6 months" in path
     assert "insurance policy if it lasts less" in path
     assert "at least 30 working days before it ends" in path
+    assert "unless the worker is on the exempt list below" in path
     assert "personnel (HR) positions and two positions in one company are banned" in conditions
     assert "Indonesian workers come first in every position" in conditions
     assert "under one month pays one full month" in conditions
+    # PM art. 35(2)
+    assert "not owed by government bodies, foreign missions, international bodies" in conditions
+    assert "social and religious institutions and some education posts" in conditions
     assert "up to 6 months and cannot be extended for temporary work" in conditions
     assert "up to 2 years, extendable, for work over 6 months" in conditions
     assert "up to 5 years only in a special economic zone (KEK)" in conditions
