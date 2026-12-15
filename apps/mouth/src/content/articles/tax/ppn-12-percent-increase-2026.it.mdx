@@ -1,7 +1,7 @@
 ---
 coverImage: "/static/news/ppn-12-percent-increase-2026-v2.jpg"
-coverImageAlt: "Indonesia PPN/VAT Rate 2026: The 12% VAT Increase, Explained"
-title: "Indonesia PPN/VAT Rate 2026: The 12% VAT Increase, Explained"
+coverImageAlt: "Aliquota PPN in Indonesia: 12% per Legge, 11% Effettivo sulle Vendite Ordinarie"
+title: "Aliquota PPN in Indonesia: 12% per Legge, 11% Effettivo sulle Vendite Ordinarie"
 slug: "ppn-12-percent-increase-2026"
 description: "L'aliquota legale PPN dell'Indonesia è al 12% dal 1° gennaio 2025; le vendite ordinarie usano una base di 11/12 (11% effettivo)."
 excerpt: "L'aliquota legale PPN dell'Indonesia è passata al 12% il 1° gennaio 2025. La guida spiega la base di 11/12, il prezzo pieno per i beni di lusso, le esenzioni e l'e-Faktur."
@@ -16,7 +16,7 @@ author:
   role: "AI Tax Advisor"
 featured: false
 seo:
-  title: "Indonesia PPN Rate 2026: 12% Increase Explained"
+  title: "Aliquota PPN in Indonesia: 12% Legale, 11% Effettivo"
   description: "L'aliquota PPN dell'Indonesia è passata per legge al 12% il 1° gennaio 2025; le vendite ordinarie usano una base di 11/12 per un 11% effettivo."
   keywords:
     - ppn rate indonesia 2026
@@ -38,7 +38,7 @@ relatedArticles:
   - "tax-incentives-indonesia"
   - "coretax-efiling-spt-guide"
 tableOfContents: true
-seoTitle: "Indonesia PPN/VAT Rate 2026: The 12% Increase Explained | Bali Zero"
+seoTitle: "Aliquota PPN in Indonesia: 12% Legale, 11% Effettivo | Bali Zero"
 seoDescription: "L'aliquota PPN dell'Indonesia è passata per legge al 12% il 1° gennaio 2025; le vendite ordinarie usano una base di 11/12 per un 11% effettivo. Parla con un consulente →"
 faq:
   - question: "What is the current PPN rate in Indonesia 2026?"
@@ -67,7 +67,7 @@ canonicalUrl: "https://balizero.com/tax/ppn-12-percent-increase-2026"
 ogImage: "/static/insights/tax/ppn-12-percent.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "5c3fa8c4f29af1f081dcc5286c02891eb30d7339fadaf1c574cc955ffd407a99"
+source_sha256: "8e2eaf8e7b277cf10ed8475bcb5ae06baed23e8ea8663e4051059263dd1eae3a"
 ---
 
 import {
@@ -80,13 +80,13 @@ import {
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# Aliquota PPN/VAT Indonesia 2026: Spiegata l'Aumento al 12%
+# Aliquota PPN in Indonesia: 12% per Legge, 11% Effettivo sulle Vendite Ordinarie
 
 L'aliquota legale PPN dell'Indonesia è al 12% dal 1° gennaio 2025. Ai sensi della PMK 131/2024, i beni e servizi ordinari non di lusso usano una base imponibile di 11/12 (11% effettivo), mentre i beni di lusso soggetti a PPnBM usano il prezzo pieno. Se la tua azienda addebita l'IVA o acquisti beni e servizi imponibili in Indonesia, questa regola influisce sulla determinazione dei prezzi, sulla fatturazione e sugli obblighi di conformità mensili. Questo articolo spiega esattamente cosa è cambiato, chi paga di più, cosa rimane esente e cosa è necessario aggiornare nella configurazione del tuo e-Faktur. Per il quadro completo sulla conformità PPN, consulta la nostra [guida ai pilastri PPN/VAT](/tax/vat-ppn-guide).
 
 <KeyTakeaway>
   **TL;DR:** - PPN al 12% per legge dal 1° gennaio 2025; le vendite ordinarie
-  non di lusso usano una base di 11/12 (11% effettivo), mentre i beni di lusso soggetti a PPnBM usano il prezzo pieno - I
+  non di lusso usano una base di 11/12 (11% effettivo), mentre i beni di lusso soggetti a PPnBM usano il prezzo pieno - Si applica alla maggior parte dei
   beni e servizi imponibili; alimenti di base, sanità, istruzione e servizi
   finanziari rimangono esenti - Le PT PMA e tutte le aziende registrate come PKP
   devono aggiornare immediatamente le impostazioni dell'aliquota e-Faktur
@@ -227,7 +227,7 @@ Per le vendite ordinarie non di lusso, il DPP Nilai Lain è pari a 11/12 del pre
   fields={[
     {
       id: "dpp",
-      label: "Prezzo prima delle imposte — IDR",
+      label: "Importo fattura prima delle tasse (DPP) — IDR",
       type: "number",
       defaultValue: 100000000,
       min: 0,
@@ -258,7 +258,7 @@ Per le vendite ordinarie non di lusso, il DPP Nilai Lain è pari a 11/12 del pre
     return {
       total: ppn,
       breakdown: [
-        { label: "Prezzo prima delle imposte", amount: dpp },
+        { label: "DPP (base imponibile)", amount: dpp },
         {
           label: `PPN (${isLuxury ? "12% piena" : "12% nominale / 11% effettiva"})`,
           amount: ppn,
@@ -267,7 +267,7 @@ Per le vendite ordinarie non di lusso, il DPP Nilai Lain è pari a 11/12 del pre
       ],
       currency: "IDR",
       note: isLuxury
-        ? "Aliquota beni di lusso: 12% applicata direttamente al prezzo pieno."
+        ? "Aliquota lusso: 12% applicata direttamente al DPP."
         : "Aliquota standard: meccanismo DPP Nilai Lain — l'onere effettivo è l'11% del valore della fattura.",
     };
   }}
@@ -281,7 +281,7 @@ Uno studio legale PT PMA emette una fattura di consulenza a un cliente aziendale
 
 |                                  | Importo (IDR) |
 | -------------------------------- | ------------- |
-| Onorario prima delle imposte     | 50.000.000    |
+| DPP (onorario professionale)     | 50.000.000    |
 | PPN 12% nominale (effettivo 11%) | 5.500.000     |
 | Totale fattura                   | 55.500.000    |
 
@@ -293,7 +293,7 @@ Una società immobiliare affitta un negozio a un inquilino al dettaglio a 20.000
 
 |                                  | Importo (IDR) |
 | -------------------------------- | ------------- |
-| Affitto mensile prima delle imposte | 20.000.000 |
+| Affitto mensile (DPP)            | 20.000.000    |
 | PPN 12% nominale (effettivo 11%) | 2.200.000     |
 | Totale fattura mensile           | 22.200.000    |
 

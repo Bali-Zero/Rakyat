@@ -18,6 +18,7 @@ const families = [
   "business/export-import-business-guide",
   "business/kbli-2025-advertising-creative-arts-bali-2026",
   "business/kbli-2025-finance-capital-markets-bali-2026",
+  "business/kbli-2025-hospitality-villa-hotel-bali-investment-guide",
   "business/kbli-2025-it-tech-software-cloud-bali-2026",
   "business/kbli-2025-wholesale-ict-machinery-vehicles-bali",
   "business/monthly-bookkeeping-indonesia",
@@ -29,34 +30,45 @@ const families = [
   "tax/rental-income-tax-indonesia",
   "tax/tax-compliance-checklist-pt-pma",
   "tax-legal/indonesia-2025-tax-rules-for-investors-what-actually-changed",
-  "tax-legal/indonesia-2026-tax-rules-what-every-expat-and-investor-must-know-now",
   "tax-legal/indonesia-formalizes-marketplace-tax-collection-via-pmk-372025",
-  "tax-legal/indonesia-tax-2024-what-every-expat-and-investor-must-know-now",
 ];
 
-const taxName = /\b(?:VAT|PPN|TVA|IVA|НДС)\b/iu;
+const taxName =
+  /(?<![\p{L}\p{N}_])(?:VAT|PPN|TVA|IVA|НДС)(?![\p{L}\p{N}_])/iu;
 const eleven = /(?<![\d.,])11\s*(?:%|percent(?:o)?|persen)/iu;
 const twelve = /(?<![\d.,])12\s*%/u;
+const elevenTwelfths = /11\s*\/\s*12/u;
 const correctContext =
-  /11\s*\/\s*12|effective(?:ly)?\s+11|11\s*%\s+effective|effettiv\p{L}*\s+(?:dell[’']?)?11|efektif\p{L}*\s+11|secara\s+efektif[^\n]{0,80}11|effectif\p{L}*\s+(?:de\s+)?11|фактическ\p{L}*\s+(?:ставк\p{L}*\s+)?11|nominal\p{L}*|statutory|by law|di legge|undang-undang|légal\p{L}*|по закону/iu;
+  /11\s*\/\s*12|effective(?:ly)?\s+11|11\s*%\s+effective|effettiv\p{L}*\s+(?:dell[’']?)?11|efektif\p{L}*\s+11|secara\s+efektif[^\n]{0,80}11|effectif\p{L}*\s+(?:de\s+)?11|фактическ\p{L}*\s+(?:ставк\p{L}*\s+)?11/iu;
 const historicalEleven =
-  /0[.,]11|specified|contract|contrat|contratto|контракт|previous|before|from\s+11|da\s+11|dall[’']11|de\s+11|с\s+11|11\s*%\s*(?:→|->)\s*12|naik\s+dari\s+11|pass\p{L}*\s+de\s+11|увелич\p{L}*\s+с\s+11|credit|cost increase|hausse de co[uû]t|aumento dei costi|увелич\p{L}* расходы/iu;
+  /0[.,]11|specified|contract|kontrak|contrat|contratto|контракт|previous|before|from\s+11|da\s+11|dall[’']11|de\s+11|с\s+11|11\s*%\s*(?:→|->)\s*12|naik\s+dari\s+11|pass\p{L}*\s+de\s+11|увелич\p{L}*\s+с\s+11|credit|cost increase|hausse de co[uû]t|aumento dei costi|увелич\p{L}* расходы/iu;
 const wrongDate =
-  /(?:1(?:st|°|er)?\s+(?:January|Januari|gennaio|janvier|января)\s+2026|(?:January|Januari|gennaio|janvier)\s+1,?\s*2026|(?:2024\s+(?:VAT|PPN|IVA)\s+(?:increase|kenaikan|aumento)[^\n]{0,40}12\s*%|(?:VAT|PPN|IVA)[^\n]{0,80}12\s*%[^\n]{0,40}(?:in|pada|nel)\s+2024))/iu;
+  /(?:1(?:st|°|er)?\s+(?:January|Januari|gennaio|janvier|января)\s+2026|(?:January|Januari|gennaio|janvier)\s+1,?\s*2026|2026[^\n]{0,60}(?:12\s*%[^\n]{0,30}(?:increase|kenaikan|aumento)|(?:increase|kenaikan|aumento)[^\n]{0,30}12\s*%)|(?:2024\s+(?:VAT|PPN|IVA)\s+(?:increase|kenaikan|aumento)[^\n]{0,40}12\s*%|(?:VAT|PPN|IVA)[^\n]{0,80}12\s*%[^\n]{0,40}(?:in|pada|nel)\s+2024))/iu;
 const inverted =
   /12\s*%[^\n]{0,100}(?:luxury|mewah|lusso)[^\n]{0,120}11\s*%[^\n]{0,100}(?:most|sebagian besar|maggior parte)[^\n]{0,100}effective(?:ly)?\s+12|11\s*%[^\n]{0,100}(?:standard rate|tarif standar|aliquota standard)[^\n]{0,120}effective(?:ly)?\s+12/iu;
 const fullPriceOrdinary =
   /12\s*%\s+(?:of sales|of purchases|penjualan|pembelian|delle vendite|degli acquisti)/iu;
 const currentVerb =
-  /rais\p{L}*|rose|jump\p{L}*|appl\p{L}*|subject|charg\p{L}*|collect\p{L}*|remit\p{L}*|include\p{L}*|dikenakan|berlaku|memungut|menyetor|soggett\p{L}*|addebit\p{L}*|riscuot\p{L}*|versare|soumis\p{L}*|factur\p{L}*|примен\p{L}*|облага\p{L}*|взим\p{L}*|перечисл\p{L}*/iu;
+  /\b(?:is|are)\b|rais\p{L}*|rose|jump\p{L}*|appl\p{L}*|subject|charg\p{L}*|collect\p{L}*|remit\p{L}*|include\p{L}*|dikenakan|berlaku|memungut|menyetor|soggett\p{L}*|addebit\p{L}*|riscuot\p{L}*|versare|soumis\p{L}*|assujett\p{L}*|factur\p{L}*|примен\p{L}*|облага\p{L}*|взим\p{L}*|перечисл\p{L}*/iu;
 const ordinarySubject =
   /sales?|purchases?|services?|goods?|fees?|rent|transactions?|vendit\p{L}*|acquist\p{L}*|serviz\p{L}*|ben[ei]|commission\p{L}*|locazion\p{L}*|penjualan|pembelian|layanan|barang|biaya|sewa|transaksi|ventes?|achats?|services?|biens?|frais|loyer|товар\p{L}*|услуг\p{L}*|комисс\p{L}*|аренд\p{L}*|транзакц\p{L}*/iu;
 const luxury = /luxury|PPnBM|mewah|lusso|luxe|роскош/iu;
+const heading = /^#{1,6}\s/u;
 
 const wrongLine = (line: string, context = line) => {
   if (/\?|question:|placeholder=/iu.test(line)) return false;
   if (wrongDate.test(line)) return true;
   if (inverted.test(line) || fullPriceOrdinary.test(line)) return true;
+  if (
+    heading.test(line) &&
+    taxName.test(line) &&
+    twelve.test(line) &&
+    ordinarySubject.test(line) &&
+    !elevenTwelfths.test(context) &&
+    !luxury.test(context)
+  ) {
+    return true;
+  }
   if (
     taxName.test(line) &&
     eleven.test(line) &&
@@ -71,15 +83,33 @@ const wrongLine = (line: string, context = line) => {
     twelve.test(line) &&
     currentVerb.test(line) &&
     ordinarySubject.test(line) &&
-    !correctContext.test(context) &&
+    !elevenTwelfths.test(context) &&
     !luxury.test(context)
   );
+};
+
+const sameAndNextSentence = (lines: string[], index: number) => {
+  if (elevenTwelfths.test(lines[index])) return lines[index];
+
+  const tail = lines.slice(index, index + 8).join(" ");
+  const sentenceEnd = /[.!?](?:["'’”\])}]*)?(?=\s|$)/gu;
+  let match: RegExpExecArray | null;
+  let count = 0;
+  let lastSentenceEnd = 0;
+
+  while ((match = sentenceEnd.exec(tail)) !== null) {
+    count += 1;
+    lastSentenceEnd = sentenceEnd.lastIndex;
+    if (count === 2) return tail.slice(0, sentenceEnd.lastIndex);
+  }
+
+  return count === 1 ? tail.slice(0, lastSentenceEnd) : lines[index];
 };
 
 const wrongClaims = (raw: string) => {
   const lines = raw.split("\n");
   return lines.flatMap((line, index) => {
-    const context = lines.slice(Math.max(0, index - 1), index + 3).join(" ");
+    const context = sameAndNextSentence(lines, index);
     return wrongLine(line, context) ? [`${index + 1}: ${line}`] : [];
   });
 };
@@ -98,12 +128,16 @@ describe("PPN is 12% by law on an 11/12 base for ordinary sales", () => {
     "Current PPN rate: 12% for luxury goods; 11% standard for most services with effectively 12% applied.",
     "Foreign digital platforms collect 11% VAT on Indonesian sales.",
     "From 1 January 2025, 12% VAT applies to fintech service fees.",
+    "VAT is 12% by law for ordinary services.",
+    "Услуги облагаются 11% НДС.",
+    "title: Indonesia PPN Rate 2026: The 12% Increase Explained",
   ])("rejects the wrong claim: %s", (sample) =>
     expect(wrongLine(sample)).toBe(true),
   );
 
   it.each([
     "VAT is 12% by law since 1 January 2025; ordinary services use an 11/12 base, so the effective rate is 11%.",
+    "VAT is 12% by law. Ordinary services use an 11/12 tax base.",
     "Luxury goods subject to PPnBM pay the full 12% on the sale price.",
     "The previous VAT rate was 11% before 1 January 2025.",
     "A contract specified an 11% VAT rate and may need a tax-escalation clause.",

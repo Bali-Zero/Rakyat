@@ -1,7 +1,7 @@
 ---
 coverImage: "/static/news/ppn-12-percent-increase-2026-v2.jpg"
 coverImageAlt: "A minimalist boutique terrazzo counter with a graduated set of brass weights and rolled natural silk textiles under soft skylight."
-title: "Indonesia PPN/VAT Rate 2026: The 12% VAT Increase, Explained"
+title: "Indonesia PPN/VAT Rate: 12% by Law, 11% Effective on Ordinary Sales"
 slug: "ppn-12-percent-increase-2026"
 description: "Indonesia's statutory PPN rate has been 12% since 1 January 2025; ordinary sales use an 11/12 tax base (11% effective)."
 excerpt: "Indonesia's statutory PPN rate became 12% on 1 January 2025. This guide explains the 11/12 tax base, the full rate for luxury goods, exemptions, and e-Faktur."
@@ -16,7 +16,7 @@ author:
   role: "AI Tax Advisor"
 featured: false
 seo:
-  title: "Indonesia PPN Rate 2026: 12% Increase Explained"
+  title: "Indonesia PPN Rate: 12% by Law, 11% Effective"
   description: "Indonesia's PPN rate became 12% by law on 1 January 2025; ordinary sales use an 11/12 tax base for an effective 11%."
   keywords:
     - ppn rate indonesia 2026
@@ -38,7 +38,7 @@ relatedArticles:
   - "tax-incentives-indonesia"
   - "coretax-efiling-spt-guide"
 tableOfContents: true
-seoTitle: "Indonesia PPN/VAT Rate 2026: The 12% Increase Explained | Bali Zero"
+seoTitle: "Indonesia PPN/VAT Rate: 12% by Law, 11% Effective | Bali Zero"
 seoDescription: "Indonesia's PPN rate became 12% by law on 1 January 2025; ordinary sales use an 11/12 tax base for an effective 11%. Talk to a consultant →"
 faq:
   - question: "What is the current PPN rate in Indonesia 2026?"
@@ -78,7 +78,7 @@ import {
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 
-# Indonesia PPN/VAT Rate 2026: The 12% Increase Explained
+# Indonesia PPN/VAT Rate: 12% by Law, 11% Effective on Ordinary Sales
 
 Indonesia's statutory PPN rate has been 12% since 1 January 2025. Under
 PMK 131/2024, ordinary non-luxury goods and services use an 11/12 tax
@@ -91,7 +91,8 @@ see our [PPN/VAT pillar guide](/tax/vat-ppn-guide).
 
 <KeyTakeaway>
   **TL;DR:** - PPN became 12% by law on 1 January 2025; ordinary non-luxury sales
-  use an 11/12 base (11% effective), while PPnBM luxury goods use the full price - Basic food,
+  use an 11/12 base (11% effective), while PPnBM luxury goods use the full price - Applies
+  to most taxable goods and services; basic food,
   health, education, and financial services remain exempt - PT PMA and all
   PKP-registered businesses must update e-Faktur rate settings immediately
 </KeyTakeaway>
@@ -270,7 +271,7 @@ before PPN. For PPnBM luxury goods, the tax base is the full price.
   fields={[
     {
       id: "dpp",
-      label: "Price Before Tax — IDR",
+      label: "Invoice Amount Before Tax (DPP) — IDR",
       type: "number",
       defaultValue: 100000000,
       min: 0,
@@ -300,7 +301,7 @@ before PPN. For PPnBM luxury goods, the tax base is the full price.
     return {
       total: ppn,
       breakdown: [
-        { label: "Price before tax", amount: dpp },
+        { label: "DPP (tax base)", amount: dpp },
         {
           label: `PPN (${isLuxury ? "12% full" : "12% nominal / 11% effective"})`,
           amount: ppn,
@@ -309,7 +310,7 @@ before PPN. For PPnBM luxury goods, the tax base is the full price.
       ],
       currency: "IDR",
       note: isLuxury
-        ? "Luxury rate: 12% applied directly to the full price."
+        ? "Luxury rate: 12% applied directly to DPP."
         : "Standard rate: DPP Nilai Lain mechanism — effective burden is 11% of the invoice value.",
     };
   }}
@@ -324,7 +325,7 @@ The agreed fee is IDR 50,000,000 before tax.
 
 |                                 | Amount (IDR) |
 | ------------------------------- | ------------ |
-| Service fee before tax          | 50,000,000   |
+| DPP (service fee)               | 50,000,000   |
 | PPN 12% nominal (effective 11%) | 5,500,000    |
 | Total invoice                   | 55,500,000   |
 
@@ -338,7 +339,7 @@ A property company rents a shophouse to a retail tenant at IDR
 
 |                                 | Amount (IDR) |
 | ------------------------------- | ------------ |
-| Monthly rent before tax         | 20,000,000   |
+| Monthly rent (DPP)              | 20,000,000   |
 | PPN 12% nominal (effective 11%) | 2,200,000    |
 | Total monthly invoice           | 22,200,000   |
 
