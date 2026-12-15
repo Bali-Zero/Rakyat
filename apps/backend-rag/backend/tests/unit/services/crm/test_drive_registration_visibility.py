@@ -44,10 +44,19 @@ class _Pool:
         return None
 
 
+class _Tx:
+    async def __aenter__(self) -> "_Tx":
+        return self
+
+    async def __aexit__(self, *_args: Any) -> bool:
+        return False
+
+
 async def _poll_one_file(file_name: str) -> AsyncMock:
     from backend.services.crm.drive_poll_service import _do_poll_drive_changes
 
     conn = AsyncMock()
+    conn.transaction = MagicMock(return_value=_Tx())
     conn.fetchrow.side_effect = [{"value": "start-token"}]
     subfolders = [
         {"client_id": 42, "subfolder_name": "01_Immigration", "subfolder_id": "folder-imm"}

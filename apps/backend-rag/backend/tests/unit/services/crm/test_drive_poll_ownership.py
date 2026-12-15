@@ -22,6 +22,14 @@ def configured_roots(monkeypatch):
     monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
 
 
+class _Tx:
+    async def __aenter__(self) -> "_Tx":
+        return self
+
+    async def __aexit__(self, *_args) -> bool:
+        return False
+
+
 def client(cid=11, root="root", **kwargs):
     return {
         "id": cid,
@@ -158,6 +166,7 @@ async def test_poll_write_boundary_and_nested_conflict(scenario):
     from backend.services.crm.drive_poll_service import _do_poll_drive_changes
 
     conn = AsyncMock()
+    conn.transaction = MagicMock(return_value=_Tx())
     conn.fetchrow.return_value = {"value": "token"}
     nested = scenario.startswith("nested-")
     parent = "nested" if nested else "profile"
