@@ -1210,6 +1210,7 @@ REQUIRED_DOCUMENTS_SQL = """
         LIMIT 1
     ) cm ON TRUE
     WHERE p.client_id = $1 AND p.status != 'cancelled'
+      AND p.client_visible IS NOT FALSE
     ORDER BY (cr.requested_at IS NOT NULL AND prd.status IN ('pending', 'rejected')) DESC,
              prd.is_required DESC, prd.created_at DESC
 """

@@ -23,6 +23,7 @@ from backend.tests.db.test_waits_for_pg import (
 
 PORTAL_DDL = """
 ALTER TABLE practices ADD COLUMN practice_type_code text;
+ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible boolean;
 CREATE TABLE practice_document_requests (
     id serial PRIMARY KEY, practice_id integer, required_document_id integer,
     requested_at timestamptz, requested_by text
