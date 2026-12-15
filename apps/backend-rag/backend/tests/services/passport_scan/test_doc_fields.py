@@ -517,7 +517,14 @@ def test_the_tax_cards_in_use(text, number, name):
             ["PT SYNTHETIC MAJU ABADI", "SEJAHTERA", "JALAN CONTOH NO. 1"],
             "PT SYNTHETIC MAJU ABADI SEJAHTERA",
         ),
-        (["SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], "SYNTHETIC MAJU"),  # no "JALAN"
+        (["SYNTHETIC MAJU", "NIK : X1234567"], "SYNTHETIC MAJU"),
+        # The last row of a long name joined to the row under it, or an address without a street
+        # word: the name may go on, so there is none.
+        (["PT SYNTHETIC MAJU", "ABADI JALAN CONTOH NO. 1", "CONTOH"], None),
+        (["PT SYNTHETIC MAJU", "ABADI NPWP16 : 0000 0000 0123 4000"], None),
+        (["PT SYNTHETIC MAJU", "NPWP16 : 0000 0000 0123 4000 ABADI"], None),
+        (["PT SYNTHETIC MAJU", "DESA KITA 88", "CONTOH"], None),
+        (["PT SYNTHETIC MAJU", "RAYA CONTOH GG III NO.2"], None),
         (
             ["SYNTHETIC MAJU", "JALAN TOL", "NPWP16 : 0000 0000 0123 4000"],
             "SYNTHETIC MAJU JALAN TOL",
@@ -562,6 +569,9 @@ def test_a_nib_gives_its_number_and_the_name_of_field_one():
         assert reading == {"nib_number": "0000000001234", "printed_name": "PT SYNTHETIC NAME"}
     wrapped = doc_fields.parse_nib(NIB.replace("SYNTHETIC NAME", "SYNTHETIC\nNAME"))
     assert wrapped == {"nib_number": "0000000001234", "printed_name": None}
+    for joined in ("2. Alamat Kantor NAME :", "2. NAME Alamat Kantor :", "2. Alamat Kantor"):
+        page = NIB.replace("SYNTHETIC NAME", "SYNTHETIC").replace("2. Alamat Kantor :", joined)
+        assert doc_fields.parse_nib(page)["printed_name"] is None
     for other in (
         NIB.replace("NOMOR INDUK BERUSAHA:", "SERTIFIKAT STANDAR :"),
         NIB.replace("0000000001234", "000000001234"),
