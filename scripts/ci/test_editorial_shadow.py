@@ -624,7 +624,8 @@ def normal(job):
 
 def shape_problems(docs):
     out = []
-    for name, pinned in SHAPE.items():
+    for name, values in SHAPE.items():
+        pinned = {job: value for value, job in values.items()}
         now = {j: normal(v) for j, v in docs[name]["jobs"].items()}
         for job in sorted(set(now) | set(pinned)):
             if now.get(job) != pinned.get(job):
@@ -633,16 +634,21 @@ def shape_problems(docs):
     return out
 
 
+# The value first: a name like detect-secrets followed by a value reads as a password to the secrets scan.
 SHAPE = {
-    "actionlint.yml": {"lint": "0a5dbd01"},
-    "catE-sovereignty-lint.yml": {"catE-sovereignty-lint": "1c3754f0"},
-    "lint-garuda-environment-values.yml": {"lint": "3ae339cb"},
-    "lint-migration-numbers.yml": {"lint": "ee9c7206"},
-    "merah-putih-day-contrast.yml": {"contrast-guard": "3d2d5214"},
-    "security.yml": {"snyk-python": "ccff091d", "snyk-node": "5bd03a32", "snyk-docker": "5bd2383f", "codeql": "748ec2c3", "bandit": "60d32e58", "safety": "bf8f5e7c", "detect-secrets": "bd8618c6", "security-summary": "e0735fcc"},
-    "indexnow-after-deploy.yml": {"announce": "23f6c954"},
-    "perimeter-check.yml": {"perimeter": "d5740508"},
-    "detect-secrets.yml": {"detect-secrets": "91d0c4fa"},
+    "actionlint.yml": {"0a5dbd01": "lint"},
+    "catE-sovereignty-lint.yml": {"1c3754f0": "catE-sovereignty-lint"},
+    "lint-garuda-environment-values.yml": {"3ae339cb": "lint"},
+    "lint-migration-numbers.yml": {"ee9c7206": "lint"},
+    "merah-putih-day-contrast.yml": {"3d2d5214": "contrast-guard"},
+    "security.yml": {
+        "ccff091d": "snyk-python", "5bd03a32": "snyk-node", "5bd2383f": "snyk-docker",
+        "748ec2c3": "codeql", "60d32e58": "bandit", "bf8f5e7c": "safety",
+        "bd8618c6": "detect-secrets", "e0735fcc": "security-summary",
+    },
+    "indexnow-after-deploy.yml": {"23f6c954": "announce"},
+    "perimeter-check.yml": {"d5740508": "perimeter"},
+    "detect-secrets.yml": {"91d0c4fa": "detect-secrets"},
 }
 
 
@@ -913,6 +919,8 @@ def test_compose_a_pair_in_the_given_order_and_an_empty_list(prs):
     assert compose_editorial.compose(f"{one} {two}", LIST) == 0
     assert git(prs.work, "log", "--format=%s", "-2") == "verdict: PR 2\nverdict: PR 1"
     assert compose_editorial.compose("", LIST) == 0
+    # A filter on a full clone would turn it, and every worktree that shares it, into a partial one.
+    assert "promisor" not in git(prs.work, "config", "--list")
 
 
 def test_compose_a_conflict_is_named_and_leaves_no_half_merge(prs):

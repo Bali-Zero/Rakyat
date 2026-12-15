@@ -107,7 +107,8 @@ def compose(heads: str, listed: list[str], remote: str = "origin") -> int:
     if items and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
         git("fetch", "--no-tags", "--unshallow", "--filter=blob:none", remote)
     for pr, hexa in items:
-        if git("fetch", "--no-tags", "--filter=blob:none", remote, f"refs/pull/{pr}/head").returncode:
+        # No filter here: a clone that has one uses it by itself, and a full one must not become partial.
+        if git("fetch", "--no-tags", remote, f"refs/pull/{pr}/head").returncode:
             raise Refused(pr, "bad-head")
         head = git("rev-parse", "FETCH_HEAD").stdout.strip()
         if not head.startswith(hexa):
