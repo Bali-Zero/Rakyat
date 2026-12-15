@@ -170,13 +170,16 @@ describe("PracticeHiddenNotice", () => {
     await waitFor(() => expect(button).toBeEnabled());
   });
 
-  it("moves focus to the page title when the notice goes away", async () => {
+  it("moves focus to the practice title, not to the invisible one of the layout, when the notice goes away", async () => {
     const user = userEvent.setup();
     mockUpdate.mockResolvedValue({ id: 5, client_visible: true });
     function Page() {
       const [p, setP] = React.useState<Held>(held({ client_visible: false }));
       return (
         <>
+          <h1 id="bz-page-title" className="sr-only">
+            Process
+          </h1>
           <h1>Title</h1>
           <PracticeHiddenNotice
             practice={p}
@@ -193,6 +196,6 @@ describe("PracticeHiddenNotice", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("practice-hidden-notice")).toBeNull(),
     );
-    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "Title" })).toHaveFocus();
   });
 });
