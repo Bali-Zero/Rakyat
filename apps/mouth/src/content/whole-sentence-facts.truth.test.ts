@@ -459,7 +459,7 @@ describe("Facts whole-sentence helpers", () => {
   });
 });
 
-describe("all five-language Facts blocks avoid the 499/500 cut signature", () => {
+describe("no single Facts line carries the 499/500 cut signature, in five languages", () => {
   it("has no generator-boundary prose line without final punctuation", () => {
     const guilty: string[] = [];
     for (const file of articleFiles(articlesRoot)) {
