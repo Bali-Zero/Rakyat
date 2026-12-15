@@ -2182,7 +2182,11 @@ async def delete_client(
             row = await conn.fetchrow(
                 """
                 UPDATE clients
-                SET status = 'inactive', updated_at = NOW(), deleted_at = NOW()
+                SET status = 'inactive', updated_at = NOW(), deleted_at = NOW(),
+                    ai_summary = NULL, ai_summary_generated_at = NULL,
+                    ai_summary_file_hash = NULL, ai_summary_schema_version = NULL,
+                    strategic_recap = NULL, strategic_recap_updated_at = NULL,
+                    strategic_recap_source = NULL
                 WHERE id = $1 AND deleted_at IS NULL
                 RETURNING id
                 """,
