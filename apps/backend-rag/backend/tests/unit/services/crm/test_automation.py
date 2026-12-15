@@ -11,6 +11,7 @@ the live modules existed before or after this change — that gap is
 pre-existing, not introduced here.
 """
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -295,6 +296,45 @@ class TestProcessAutomationService:
         assert team_call.kwargs["email_type"] == "process_start_team"
         assert team_call.kwargs["practice_id"] == 1
         assert team_call.kwargs["client_id"] == 10
+
+    async def test_trigger_program_name_creator_sends_no_team_mail(self, caplog):
+        """be-crm-h75e: created_by=system_auto_practice_creator is not an address:
+        the client's start mail goes out unchanged, no team mail is addressed to
+        the program name, and the existing counted warning carries only the id."""
+        program = "system_auto_practice_creator"
+        svc, _, _ = self._make_service()
+        practice = {
+            "id": 1,
+            "client_id": 10,
+            "practice_type_name": "KITAS",
+            "assigned_to": None,
+            "created_by": program,
+        }
+        client = {"id": 10, "full_name": "John", "email": "uxx5@d.com"}
+        with (
+            patch(
+                "backend.services.crm.automation._fetch_practice_with_client",
+                new_callable=AsyncMock,
+            ) as m_fetch,
+            patch(
+                "backend.services.crm.automation._send_with_brevo_fallback", new_callable=AsyncMock
+            ) as m_send,
+            patch("backend.services.crm.automation._log_activity", new_callable=AsyncMock),
+            caplog.at_level(logging.WARNING),
+        ):
+            m_fetch.return_value = (practice, client)
+            result = await svc.trigger_on_process_start(1, "ux16@d.com")
+        assert result["success"] is True
+        assert result["client_notified"] is True
+        assert result["team_leader_notified"] is False
+        # only the client's start mail left
+        assert m_send.await_count == 1
+        assert m_send.await_args_list[0].kwargs["email_type"] == "process_start_client"
+        assert m_send.await_args_list[0].args[1] == "uxx5@d.com"
+        # the counted warning, once, carrying only the integer practice id
+        warnings = [r for r in caplog.records if "No team leader assigned" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].args == (1,)
 
     async def test_trigger_paid_practice_sends_no_start_email(self):
         """Spec B-1: already paid: the payment emails said it, so NO start email at all."""

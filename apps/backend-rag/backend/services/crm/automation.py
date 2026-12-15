@@ -32,6 +32,7 @@ from backend.services.notifications.email_audit import (
     raise_if_not_delivered,
     record_email_result,
 )
+from backend.services.notifications.practice_contact import team_contact
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -347,7 +348,7 @@ class ProcessAutomationService:
                     "skipped": "payment_emails_cover_start",
                 }
 
-            team_leader_email = practice_data.get("assigned_to") or practice_data.get("created_by")
+            team_leader_email = team_contact(practice_data)
             if not team_leader_email:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
