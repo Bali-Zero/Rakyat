@@ -9,7 +9,7 @@ import asyncpg
 from backend.app.services.hr import impact_observations
 from backend.app.services.hr.impact import Viewer, digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
-from backend.app.services.hr.impact_native import LIMIT, TIMEOUT, Sample
+from backend.app.services.hr.impact_native import CLIENT_MARKERS, LIMIT, TIMEOUT, Sample
 from backend.app.services.hr.impact_receipts import AT, RECEIPTS
 from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
 from backend.services.crm.practice_state_machine import LEGACY_STATE_MAP
@@ -24,11 +24,8 @@ _PROCESSING = (
 # unidentified client must never improve coverage by dropping a case.
 _SERVICE_CLIENT = """
  CASE
-   WHEN EXISTS (SELECT FROM unnest(array_append(c.tags::text[],c.status::text)) flag
-      WHERE lower(btrim(flag)) IN ('test','sandbox','internal','spam','duplicate')) THEN false
-   WHEN EXISTS (SELECT FROM unnest(array_append(c.tags::text[],c.status::text)) flag
-      WHERE lower(flag) ~ '(test|sandbox|internal|spam|duplicate)') THEN NULL
-   WHEN c.deleted_at IS NOT NULL OR nullif(btrim(c.status),'') IS NOT NULL THEN true
+   WHEN marker.eligible IS NOT TRUE THEN marker.eligible
+   WHEN c.deleted_at IS NOT NULL OR c.status::text ~ '[^[:space:]]' THEN true
  END
 """
 
@@ -64,6 +61,7 @@ WITH bounds AS (
  FROM touched v JOIN practices p ON p.id=v.practice_id
  LEFT JOIN practice_types t ON p.practice_type_id=t.id
  LEFT JOIN clients c ON p.client_id=c.id
+ {CLIENT_MARKERS}
 ), scope AS (
  -- Exclude only known other services or ineligible clients. Keep unknown
  -- cases in the audit but withhold the client match required for credit.

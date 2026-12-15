@@ -11,10 +11,28 @@ from backend.app.services.hr.impact import digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
 from backend.services.portal._document_visibility import document_visibility_clause
 
-ELIGIBLE_CLIENT = """
- c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')
-   AND NOT EXISTS (SELECT 1 FROM unnest(c.tags) tag
-                   WHERE lower(tag) ~ '(spam|test|duplicate|sandbox|internal)')
+ACTIVE_CLIENT = "c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')"
+
+# One row per client, even without tags. Explicit exclusions take precedence.
+# A possible marker is neither a reason to shrink the sample nor proof that
+# a client qualifies. Words like "latest" contain no separate marker.
+_MARKER = "(spam|test|duplicate|sandbox|internal)"
+# Variants are reasons to check, never sufficient to exclude a customer.
+# Bound both sides of each whole compound, including unseparated account labels.
+_ACCOUNT = "(accounts?|users?|clients?|customers?|profiles?|teams?|candidates?|leads?)"
+_POSSIBLE_MARKER = (
+    f"(({_MARKER}|qa{_MARKER}|qa|synthetic){_ACCOUNT}?|tests|testing|testers?"
+    "|duplicates|duplicated|spammers?|sandboxed|portal[^[:alpha:]]*pilots?)"
+)
+CLIENT_MARKERS = f"""
+ CROSS JOIN LATERAL (
+   SELECT CASE
+     WHEN bool_or(lower(flag) ~ '^[[:space:]]*{_MARKER}[[:space:]]*$') THEN false
+     WHEN bool_or(lower(flag) ~ '(^|[^[:alpha:]]){_POSSIBLE_MARKER}([^[:alpha:]]|$)') THEN NULL
+     ELSE true
+   END AS eligible
+   FROM unnest(array_append(c.tags::text[],c.status::text)) AS flags(flag)
+ ) AS marker
 """
 
 LIMIT = 5000
@@ -87,17 +105,19 @@ _USAGE = (
     + f"""
  SELECT is_new,p.client_id::text AS unit,
         greatest(max(p.created_at),max(d.created_at)) AS seen,
-        (count(d.id)>0)::int AS value
+        CASE WHEN marker.eligible THEN (count(d.id)>0)::int END AS value
  FROM win JOIN practices p ON p.created_at>=lo AND p.created_at<hi
  JOIN practice_types t ON t.id=p.practice_type_id AND t.code=$5
- JOIN clients c ON c.id=p.client_id AND {ELIGIBLE_CLIENT}
+ JOIN clients c ON c.id=p.client_id AND {ACTIVE_CLIENT}
+ {CLIENT_MARKERS}
  LEFT JOIN documents d ON d.practice_id=p.id AND d.client_id=p.client_id
    AND d.created_at>=p.created_at AND d.created_at<hi AND d.uploaded_source='client'
    AND {document_visibility_clause("d")} AND d.status <> 'rejected'
    AND (nullif(d.file_id,'') IS NOT NULL OR nullif(d.file_url,'') IS NOT NULL)
    AND d.file_size_kb>=0
  WHERE p.client_visible IS NOT FALSE AND p.status NOT IN ('cancelled','canceled')
- GROUP BY is_new,p.client_id
+   AND marker.eligible IS NOT FALSE
+ GROUP BY is_new,p.client_id,marker.eligible
 """
     + _RATES
 )
@@ -110,15 +130,17 @@ _COMPLETION = (
     + f"""
  SELECT is_new,i.client_id::text AS unit,
         greatest(max(i.created_at),max(i.used_at) FILTER (WHERE {_USED})) AS seen,
-        (count(*) FILTER (WHERE {_USED})>0)::int AS value
+        CASE WHEN marker.eligible THEN (count(*) FILTER (WHERE {_USED})>0)::int END AS value
  FROM win JOIN client_invitations i ON i.created_at>=lo AND i.created_at<hi
- JOIN clients c ON c.id=i.client_id AND {ELIGIBLE_CLIENT}
+ JOIN clients c ON c.id=i.client_id AND {ACTIVE_CLIENT}
+ {CLIENT_MARKERS}
  WHERE NOT EXISTS (SELECT 1 FROM client_invitations old
                    WHERE old.client_id=i.client_id AND old.created_at<lo)
    AND EXISTS (SELECT 1 FROM practices p JOIN practice_types t ON p.practice_type_id=t.id
                WHERE p.client_id=i.client_id AND p.created_at<=i.created_at AND p.client_visible IS NOT FALSE
                  AND t.code=$5 AND p.status NOT IN ('cancelled','canceled'))
- GROUP BY is_new,i.client_id
+   AND marker.eligible IS NOT FALSE
+ GROUP BY is_new,i.client_id,marker.eligible
 """
     + _RATES
 )

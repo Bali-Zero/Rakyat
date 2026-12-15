@@ -130,8 +130,8 @@ _PAID = (
  SELECT l.person,l.link,l.matched,l.converted,l.confirmed,f.stamp,f.paid,
     (SELECT max(u.confirmed_at) FROM undone u
       WHERE u.client_id=l.person AND u.checked>=l.matched) AS reversed_at,
-    CASE WHEN l.confirmed AND f.attributable THEN f.checked END AS settled,
-    EXISTS (SELECT FROM missing_clients m WHERE m.client_id=l.person)
+    CASE WHEN l.eligible AND l.confirmed AND f.attributable THEN f.checked END AS settled,
+    l.eligible IS NULL OR EXISTS (SELECT FROM missing_clients m WHERE m.client_id=l.person)
     OR EXISTS (SELECT FROM purchases x WHERE x.person=l.person
                 AND x.paid<=f.upper_at
                 AND (x.paid AT TIME ZONE 'Asia/Makassar')::date=(f.paid AT TIME ZONE 'Asia/Makassar')::date
