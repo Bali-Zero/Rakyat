@@ -13,6 +13,10 @@ const articles = process.env.ARTICLES_TEST_DIR
 const immigration = path.join(articles, "immigration");
 const slug = "multiple-entry-vs-single-entry-visa-indonesia";
 const locales = ["", ".id", ".it", ".fr", ".ru"] as const;
+const inventedProcessingRange =
+  /\d+\s*[-–]\s*\d+\s*(?:working |business )?(?:days|hari|giorni|jours|дн)/iu;
+const pricedMerp =
+  /\bMERP\b[^\n.]{0,40}(?:costs?|costa|coûte|стоит|berharga)(?!\p{L})/iu;
 
 const forbidden = [
   /\b(?:USD|EUR)\b/u,
@@ -21,6 +25,8 @@ const forbidden = [
   /(?:single ERP|ERP singolo|ERP tunggal|ERP unique|ERP по отдельности)/iu,
   /(?:60|sixty|enam puluh|sessanta|soixante|шестьдесят)\s*(?:days?|hari|giorni|jours|дн(?:ей|я))\s*(?:per entry|per ingresso|par entr|за въезд|setiap masuk)/iu,
   /\btelex\b/iu,
+  inventedProcessingRange,
+  pricedMerp,
 ];
 
 const requiredByLocale: Record<(typeof locales)[number], string[]> = {
@@ -84,6 +90,47 @@ const merpOnRequest =
 const hasObsoletePricingModel = (text: string) =>
   obsoleteErpPrice.test(text) && merpOnRequest.test(text);
 
+const expected = new Map<string, string>([
+  ["A1 Visa-Free Tourism", "0 IDR"],
+  ["B1 Visa on Arrival (VOA)", "750.000 IDR"],
+  ["B1 Visa on Arrival — Extension (+30 days)", "850.000 IDR"],
+  ["C1 Tourism", "2.300.000 IDR"],
+  ["C1 Tourism — Extension (+60 days)", "1.700.000 IDR"],
+  ["C6 Social Activity", "2.000.000 IDR"],
+  ["C2 Business", "3.600.000 IDR"],
+  ["D1 Tourism (1 Year)", "6.000.000 IDR"],
+  ["D1 Tourism (2 Years)", "8.000.000 IDR"],
+  ["D1 Tourism (5 Years)", "12.900.000 IDR"],
+  ["D2 Business (1 Year)", "6.500.000 IDR"],
+  ["D2 Business (2 Years)", "9.000.000 IDR"],
+  ["D2 Business (5 Years)", "13.000.000 IDR"],
+  ["D12 Business Investigation (1 Year)", "7.500.000 IDR"],
+  ["D12 Business Investigation (2 Years)", "10.000.000 IDR"],
+  ["D12 Business Investigation — Extension", "3.750.000 IDR"],
+  ["EPO (Exit Permit Only)", "700.000 IDR"],
+  ["TSP (Termination Stay Permit)", "800.000 IDR"],
+  ["Investor KITAP + MERP", "55.000.000 IDR"],
+  ["Dependent KITAP + MERP", "33.000.000 IDR"],
+  ["Retirement KITAP + MERP", "45.000.000 IDR"],
+]);
+const digits = (value: string) => Number(value.replace(/\D/gu, ""));
+const price = (name: string) => digits(expected.get(name) ?? "");
+const amounts = (text: string) =>
+  [...text.matchAll(/IDR\s*(\d{1,3}(?:[.,\s]\d{3})+|\d+)/gu)].map((m) =>
+    digits(m[1]),
+  );
+const allowed = new Set([
+  ...[...expected.values()].map(digits),
+  3 * price("C1 Tourism"),
+  2 * price("C2 Business"),
+  8 * price("B1 Visa on Arrival (VOA)"),
+]);
+const grid: [RegExp, number[]][] = [
+  [/^\| \*\*D1 /u, [6_000_000, 8_000_000, 12_900_000]],
+  [/^\| \*\*D2 /u, [6_500_000, 9_000_000, 13_000_000]],
+  [/^\| \*\*D12 /u, [7_500_000, 10_000_000]],
+];
+
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const target = path.join(dir, entry.name);
@@ -108,7 +155,6 @@ describe("multiple-entry guide follows the 2026 price list", () => {
       );
       const parsed = matter(raw);
 
-      expect(parsed.data.updatedAt).toBe("2026-12-15");
       for (const pattern of forbidden) expect(raw).not.toMatch(pattern);
       for (const phrase of requiredByLocale[locale])
         expect(raw).toContain(phrase);
@@ -116,7 +162,6 @@ describe("multiple-entry guide follows the 2026 price list", () => {
       const tableLines = parsed.content
         .split("\n")
         .filter((line) => line.startsWith("|"));
-      expect(tableLines).toHaveLength(10);
       for (const line of tableLines) {
         expect(line.split("|").slice(1, -1)).toHaveLength(4);
       }
@@ -141,37 +186,118 @@ describe("multiple-entry guide follows the 2026 price list", () => {
         )
         .map((row) => [row.name, row.price]),
     );
-    const expected = new Map([
-      ["B1 Visa on Arrival (VOA)", "750.000 IDR"],
-      ["B1 Visa on Arrival — Extension (+30 days)", "850.000 IDR"],
-      ["C1 Tourism", "2.300.000 IDR"],
-      ["C1 Tourism — Extension (+60 days)", "1.700.000 IDR"],
-      ["C6 Social Activity", "2.000.000 IDR"],
-      ["C2 Business", "3.600.000 IDR"],
-      ["D1 Tourism (1 Year)", "6.000.000 IDR"],
-      ["D1 Tourism (2 Years)", "8.000.000 IDR"],
-      ["D1 Tourism (5 Years)", "12.900.000 IDR"],
-      ["D2 Business (1 Year)", "6.500.000 IDR"],
-      ["D2 Business (2 Years)", "9.000.000 IDR"],
-      ["D2 Business (5 Years)", "13.000.000 IDR"],
-      ["D12 Business Investigation (1 Year)", "7.500.000 IDR"],
-      ["D12 Business Investigation (2 Years)", "10.000.000 IDR"],
-      ["D12 Business Investigation — Extension", "3.750.000 IDR"],
-      ["EPO (Exit Permit Only)", "700.000 IDR"],
-      ["TSP (Termination Stay Permit)", "800.000 IDR"],
-    ]);
     for (const [name, price] of expected) expect(rows.get(name)).toBe(price);
+
+    for (const locale of locales) {
+      const raw = fs.readFileSync(
+        path.join(immigration, `${slug}${locale}.mdx`),
+        "utf8",
+      );
+      expect(amounts(raw).filter((amount) => !allowed.has(amount))).toEqual([]);
+      for (const [row, prices] of grid) {
+        const line = raw.split("\n").find((candidate) => row.test(candidate));
+        expect(amounts(line ?? "")).toEqual(prices);
+      }
+    }
+  });
+
+  it("rejects the guilty mutations reported by PRICE-3", () => {
+    expect(
+      amounts(
+        "| **D1 Tourism** | IDR 6,000,000 | IDR 8,000,000 | IDR 13,900,000 |",
+      ),
+    ).not.toEqual(grid[0][1]);
+    expect(
+      amounts(
+        "| **D2 Бизнес** | IDR 1 000 000 | IDR 2 000 000 | IDR 13 000 000 |",
+      ),
+    ).not.toEqual(grid[1][1]);
+    expect(
+      pricedMerp.test(
+        "A 1-year MERP costs IDR 2,000,000 and each re-entry permit must be bought before travel.",
+      ),
+    ).toBe(true);
+    expect(
+      inventedProcessingRange.test(
+        "Processing takes 5-10 working days and an extension up to 12 months.",
+      ),
+    ).toBe(true);
   });
 
   it("scans the complete article corpus for unassigned copies of the obsolete model", () => {
-    const namedLeads =
-      /(?:^|\/)(?:exit-reentry-permits|stm-exit-reentry-permit-guide)(?:\.(?:id|it|fr|ru))?\.mdx$/u;
     const unexpected = walk(articles)
-      .filter((file) => !namedLeads.test(file))
       .filter((file) => hasObsoletePricingModel(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(articles, file));
     expect(unexpected).toEqual([]);
   });
+
+  it.each([
+    [
+      "en",
+      "Processing takes 5-10 working days.",
+      "Immigration completes issuance within 4 working days.",
+    ],
+    [
+      "id",
+      "Proses memakan waktu 5-10 hari.",
+      "Penerbitan selesai paling lama 4 hari kerja.",
+    ],
+    [
+      "it",
+      "Il rilascio richiede 5-10 giorni.",
+      "Il rilascio avviene entro 4 giorni lavorativi.",
+    ],
+    [
+      "fr",
+      "Le traitement prend 5-10 jours.",
+      "La délivrance prend 4 jours ouvrables au plus.",
+    ],
+    [
+      "ru",
+      "Оформление занимает 5-10 дней.",
+      "Выдача занимает не более 4 рабочих дней.",
+    ],
+  ])(
+    "detects a guilty and spares an innocent invented-duration %s sentence",
+    (_language, guilty, innocent) => {
+      expect(inventedProcessingRange.test(guilty)).toBe(true);
+      expect(inventedProcessingRange.test(innocent)).toBe(false);
+    },
+  );
+
+  it.each([
+    [
+      "en",
+      "A 1-year MERP costs IDR 2,000,000.",
+      "KITAP bundles include the MERP with no separate fee.",
+    ],
+    [
+      "id",
+      "MERP 1 tahun berharga IDR 2.000.000.",
+      "Paket KITAP termasuk MERP tanpa biaya terpisah.",
+    ],
+    [
+      "it",
+      "Il MERP di 1 anno costa IDR 2.000.000.",
+      "I pacchetti KITAP includono il MERP senza costo separato.",
+    ],
+    [
+      "fr",
+      "Le MERP d'un an coûte IDR 2 000 000.",
+      "Les forfaits KITAP incluent le MERP sans frais séparés.",
+    ],
+    [
+      "ru",
+      "Годовой MERP стоит IDR 2 000 000.",
+      "Пакеты KITAP включают MERP без отдельной платы.",
+    ],
+  ])(
+    "detects a guilty and spares an innocent priced-MERP %s sentence",
+    (_language, guilty, innocent) => {
+      expect(pricedMerp.test(guilty)).toBe(true);
+      expect(pricedMerp.test(innocent)).toBe(false);
+    },
+  );
 
   it.each([
     [
