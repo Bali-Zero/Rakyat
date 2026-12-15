@@ -588,7 +588,10 @@ describe("other articles do not list the tax holiday among open incentives", () 
   it.each([...expectedArticles, ...listMentions])(
     "$relativePath promises nothing the closed holiday cannot give",
     ({ relativePath }) => {
-      const raw = fs.readFileSync(path.join(articlesRoot, relativePath), "utf8");
+      const raw = fs.readFileSync(
+        path.join(articlesRoot, relativePath),
+        "utf8",
+      );
       expect(raw).not.toMatch(stillPromised);
     },
   );
