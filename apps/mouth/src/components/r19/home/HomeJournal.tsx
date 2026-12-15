@@ -20,11 +20,11 @@ const BASE_URL = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 function HomeWebPageJsonLd({
   shown,
 }: Readonly<{ shown: readonly JournalArticle[] }>) {
-  const newest = shown
+  const dates = shown
     .map((article) => article.date?.iso)
     .filter((iso): iso is string => typeof iso === "string")
-    .sort()
-    .at(-1);
+    .sort();
+  const newest: string | undefined = dates[dates.length - 1];
   if (!newest) return null;
   const schema = {
     "@context": "https://schema.org",
