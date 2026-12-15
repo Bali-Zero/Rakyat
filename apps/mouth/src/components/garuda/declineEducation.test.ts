@@ -133,6 +133,30 @@ describe("buildDeclineEducation — an extension's expiry date is the visa's, no
   );
 });
 
+describe("buildDeclineEducation — each reason names the cause the engine acts on", () => {
+  const FALSE_CLAIMS: Array<[DeclineCode, RegExp]> = [
+    // the B1 covers family, transit and meetings: our form takes tourism only
+    [
+      "PURPOSE_NOT_ELIGIBLE",
+      /doesn't cover|here's what does|tidak mencakup|yang mencakup/i,
+    ],
+    // another reason can still stand after the renewal
+    ["PASSPORT_VALIDITY", /will clear|akan lolos/i],
+    // the checkout is not card-only
+    ["NOT_SELF_PAY", /\bcard\b|\bkartu\b/i],
+    // also said of an arrival date already past
+    ["ARRIVAL_TOO_SOON", /too close|\byet\b|fast-track|terlalu dekat/i],
+    // the cause is how long the visa stays usable, not its price
+    ["ARRIVAL_TOO_FAR", /price|harga/i],
+  ];
+  it.each(FALSE_CLAIMS)("%s does not say %s", (code, claim) => {
+    for (const locale of ["en", "id"] as const) {
+      const edu = buildDeclineEducation(code, baseAnswers, voaCopy(locale));
+      expect([edu.forbids, edu.alternative].join(" ")).not.toMatch(claim);
+    }
+  });
+});
+
 describe("primaryDeclineCode", () => {
   it("returns the first code and null on empty", () => {
     expect(primaryDeclineCode(["GROUP_CASE", "NOT_SELF_PAY"])).toBe(

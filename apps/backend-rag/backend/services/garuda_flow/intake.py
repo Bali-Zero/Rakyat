@@ -474,9 +474,9 @@ def build_verdict(request: VoaIntakeRequest, *, today: date) -> VoaVerdict:
             reasons.append(usability_reason)  # type: ignore[arg-type]
             codes.append(usability_code.value)
 
-    # The public page shows the first code only, and the passport text says that
-    # renewing clears the check. That is false while another reason stands, so
-    # the passport goes last.
+    # The public page shows the first code only, and the passport text says to
+    # renew and check again. That is useless while another reason stands, so the
+    # passport goes last.
     passport_code = DeclineCode.PASSPORT_VALIDITY.value
     if passport_code in codes:
         at = codes.index(passport_code)
