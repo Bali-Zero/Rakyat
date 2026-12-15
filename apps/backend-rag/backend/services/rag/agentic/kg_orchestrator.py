@@ -357,7 +357,7 @@ class KGAgenticOrchestrator:
         """
         try:
             # Determine target collections based on intent and KG entities
-            target_collections = self._route_collections(intent_result, kg_context)
+            target_collections = self._route_collections(intent_result, kg_context, query)
 
             # Execute search
             if target_collections:
@@ -428,6 +428,7 @@ class KGAgenticOrchestrator:
         self,
         intent_result: dict[str, Any],
         kg_context: KGContext,
+        query: str = "",
     ) -> list[str]:
         """
         Intelligently route to collections based on intent and KG entities.
@@ -435,6 +436,7 @@ class KGAgenticOrchestrator:
         Args:
             intent_result: Intent classification result
             kg_context: KG context with entities
+            query: User query; one that names a visa always searches the visa collection
 
         Returns:
             List of collection names to search
@@ -465,8 +467,11 @@ class KGAgenticOrchestrator:
             route_id = kg_context.golden_route.route_id
             if "restaurant" in route_id or "company" in route_id:
                 collections.update(["legal_unified", "kbli_2025_final", "visa_oracle"])
-            elif "work" in route_id or "kitas" in route_id:
+            elif "work" in route_id or route_id in KGEnhancedRetrieval.VISA_ROUTES:
                 collections.add("visa_oracle")
+        # A bare "KITAS" matches no route, and the intent classifier has no visa category.
+        if KGEnhancedRetrieval.names_a_visa(query):
+            collections.add("visa_oracle")
 
         return list(collections) if collections else []
 

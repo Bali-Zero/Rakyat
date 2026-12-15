@@ -766,14 +766,14 @@ class KGEnhancedRetrieval:
         "visa_pre_investment_d12": GoldenRoute(
             route_id="visa_pre_investment_d12",
             name="Pre-Investment Visa (D12)",
-            description="Visit visa for several entries, for pre-investment activities such as field surveys and feasibility studies, as the official page states it",
+            description="Visit visa for several entries, for pre-investment activities or to start a business, such as field surveys and feasibility studies, as the official page states it",
             path=[
                 "Apply online at evisa.imigrasi.go.id with an account of your own",
                 "Documents: passport valid for at least 6 months before its expiry (12 months for a travel document other than a national passport), bank statements of the last 3 months with at least USD 5,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary",
                 "Also a letter, invitation or correspondence from a government body or private institution that explains its relationship with you",
                 "Pay the official visa fee (PNBP)",
                 "Stay of up to 180 days from each arrival",
-                "The stay can be extended once, up to a total of 12 months or 2 years, depending on the visa you choose",
+                "The stay can be extended once, up to a total of 12 months or 2 years, depending on the visa you choose; the official page says the sponsor does the extension online",
                 "Once the company is established, apply for the E28A Investor KITAS: sponsored by your PT PMA, with your own shareholding of at least IDR 10 billion in that company (official E28A page)",
             ],
             key_conditions=[
@@ -818,7 +818,7 @@ class KGEnhancedRetrieval:
                 "Choose the code for a parent: E31G (of an Indonesian child aged 21 or older) or E31H (of a child who holds a KITAS/KITAP)",
                 "The sponsor applies online at evisa.imigrasi.go.id, with an account of their own",
                 "Documents: passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary, and the proofs of the family tie named on the page of the code",
-                "Also a visa request letter from the Indonesian relative (E31A, E31C, E31D, E31F, E31G; the E31B page asks a letter from the husband or wife), or a guarantee or commitment letter and the valid permit of the relative you join (E31E, E31H, E31J)",
+                "Also a visa request letter from the Indonesian relative (E31A, E31C, E31D, E31F, E31G; the E31B page asks a letter from the husband or wife), or a guarantee or commitment letter and the valid KITAS, KITAP or limited stay visa of the relative you join (E31E, E31H, E31J)",
                 "For a husband or wife: the Indonesian marriage book or certificate; if you married abroad, proof that the marriage was reported or registered and the certificate translated by a sworn translator, unless it is in English",
                 "Pay the official visa fee (PNBP)",
                 "Enter Indonesia within 90 days from the issue of the visa",
@@ -830,6 +830,7 @@ class KGEnhancedRetrieval:
                 "A sponsor is required",
                 "E31B, E31E, E31H and E31J: neither the visa nor the KITAP can be asked to join a relative whose own permit is a family reunification one (Permenkumham 11/2024 art. 33(7) and 120(6))",
                 "E31E and E31H cannot be used to join a golden visa holder as a family dependant",
+                "The husband or wife of an Indonesian citizen may work or run a business to support themselves and the family, with the KITAS (E31A) or the KITAP (UU 6/2011 art. 61); that article does not cover E31B",
                 "E31C and E31D allow work or study once reported to Immigration",
                 "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
             ],
@@ -949,13 +950,18 @@ class KGEnhancedRetrieval:
             "dirikan perusahaan",
         ],
         "kitas_work": [
-            "kitas",
             "work permit",
             "izin kerja",
             "working visa",
+            "work visa",
+            "visa kerja",
+            "work kitas",
+            "working kitas",
+            "kitas kerja",
+            "kitas lavorativo",
+            "visto di lavoro",
+            "permesso di lavoro",
             "imta",
-            "rptka",
-            "stay permit",
         ],
         "nib_oss": ["nib", "oss", "nomor induk berusaha", "business number", "izin usaha"],
         "restaurant_foreigner": [
@@ -996,14 +1002,13 @@ class KGEnhancedRetrieval:
         ],
         "investor_kitas_retirement": [
             "investor kitas",
-            "retirement",
-            "pensiun",
-            "retire in bali",
-            "second home",
-            "lansia",
+            "kitas investor",
+            "investor visa",
+            "visa investor",
+            "investment visa",
+            "visa investasi",
+            "visto investitore",
             "passive income",
-            "kitap",
-            "permanent stay",
         ],
         "hire_foreign_worker": [
             "hire foreigner",
@@ -1079,113 +1084,333 @@ class KGEnhancedRetrieval:
         ],
         "visa_tourism_c1_d1": [
             "tourist visa",
+            "tourism visa",
+            "holiday visa",
             "visa wisata",
             "visa turis",
-            "visa c1",
-            "visa d1",
-            "holiday visa",
-            "visit indonesia",
-            "visa kunjungan",
-            "tourism visa",
+            "visa kunjungan wisata",
+            "visto turistico",
+            "conference visa",
         ],
         "visa_business_c2_d2": [
             "business visa",
-            "visa bisnis",
-            "visa c2",
-            "visa d2",
             "business visit",
             "meeting visa",
-            "conference visa",
+            "visa bisnis",
             "visa kunjungan bisnis",
+            "visa kunjungan usaha",
+            "visto business",
+            "visto per affari",
+            "visto d'affari",
         ],
         "visa_pre_investment_d12": [
-            "d12",
             "pre-investment",
+            "pre-investment visa",
+            "pre investment visa",
             "pra investasi",
+            "pra-investasi",
+            "visa kunjungan pra investasi",
+            "visa kunjungan pra-investasi",
+            "pre-investimento",
             "business investigation",
             "explore business",
-            "investment visa",
-            "visa investasi",
         ],
         "visa_digital_nomad_e33g": [
             "digital nomad",
-            "remote worker",
-            "e33g",
-            "freelance visa",
-            "work remotely",
-            "pekerja jarak jauh",
             "nomad digital",
-            "remote work bali",
+            "nomade digitale",
+            "nomadi digitali",
+            "remote worker",
+            "remote work",
+            "work remotely",
+            "lavoro da remoto",
+            "pekerja jarak jauh",
+            "freelance visa",
         ],
         "visa_spouse_family_e31": [
             "spouse visa",
-            "visa pasangan",
-            "e31a",
-            "e31b",
-            "family visa",
+            "spouse kitas",
             "marriage visa",
             "mixed marriage",
-            "penyatuan keluarga",
+            "family visa",
+            "family reunion",
+            "dependent visa",
+            "visa pasangan",
             "visa keluarga",
             "visa nikah",
+            "penyatuan keluarga",
+            "kitas istri",
+            "kitas suami",
+            "ricongiungimento",
+            "visto coniuge",
+            "kitas per mia moglie",
+            "kitas per mio marito",
         ],
         "visa_retirement_e33e": [
             "retirement visa",
-            "visa pensiun",
-            "e33e",
-            "silver hair",
-            "retire indonesia",
-            "visa lansia",
+            "visa retirement",
+            "retirement kitas",
             "pension visa",
+            "retire in bali",
             "retire bali",
+            "retire indonesia",
+            "silver hair",
+            "visa pensiun",
+            "kitas pensiun",
+            "pensiun di bali",
+            "visa lansia",
+            "second home senior",
+            "pensionato",
+            "visto per pensionati",
+            "in pensione",
         ],
         "visa_second_home": [
             "second home",
             "rumah kedua",
+            "visto seconda casa",
             "visa 5 tahun",
-            "visa 10 tahun",
             "long term visa",
-            "long stay",
+            "long stay visa",
         ],
         "visa_golden": [
             "golden visa",
+            "golden visa 5 tahun",
+            "golden visa 10 tahun",
             "visa emas",
             "investor visa premium",
             "high value investor",
+            "visa 10 tahun",
         ],
         "visa_performing_event_c7_c10_c11": [
             "performing visa",
+            "performer visa",
             "concert visa",
             "event visa",
-            "visa c7",
-            "visa c10",
-            "visa c11",
             "exhibition visa",
-            "performer visa",
             "visa pertunjukan",
+            "speaker visa",
+            "speaker at",
+            "as a speaker",
+            "relatore",
+            "pembicara",
+            "musician",
+            "musicista",
+            "musisi",
+            "dj visa",
         ],
     }
+
+    # An official visa code names its route by itself; the text of that route names the code.
+    VISA_CODE_ROUTES = {
+        "E23": "kitas_work",
+        **dict.fromkeys(("C1", "D1"), "visa_tourism_c1_d1"),
+        **dict.fromkeys(("C2", "D2"), "visa_business_c2_d2"),
+        "D12": "visa_pre_investment_d12",
+        "E33G": "visa_digital_nomad_e33g",
+        **dict.fromkeys(
+            ("E31", "E31A", "E31B", "E31C", "E31D", "E31E", "E31F", "E31G", "E31H", "E31J"),
+            "visa_spouse_family_e31",
+        ),
+        "E33E": "visa_retirement_e33e",
+        "E33": "visa_second_home",
+        **dict.fromkeys(("E28B", "E28C", "E28D", "E28F"), "visa_golden"),
+        **dict.fromkeys(("E28A", "E33F"), "investor_kitas_retirement"),
+        **dict.fromkeys(
+            ("C7", "C7A", "C7B", "C7C", "C10", "C11"), "visa_performing_event_c7_c10_c11"
+        ),
+    }
+    VISA_ROUTES = frozenset(VISA_CODE_ROUTES.values())
+    KITAS_ROUTES = VISA_ROUTES - {
+        "visa_tourism_c1_d1",
+        "visa_business_c2_d2",
+        "visa_pre_investment_d12",
+        "visa_performing_event_c7_c10_c11",
+    }
+
+    # "E31J", "E31-J", "E33 G". Never "e 31": in Italian that is "and 31".
+    _CODE = re.compile(
+        r"(?<![A-Za-z0-9])([B-Eb-e]\d{1,2})(?:[-_]?([A-Za-z])|\s([A-HJa-hj])(?!['’]))?(?![A-Za-z0-9])"
+    )
+    # Only these codes are visas by themselves. C1 is also a level of English and D1 a block of flats:
+    # the others need a visa word beside them.
+    _CODE_ALONE = re.compile(r"E[23]\d|D12")
+    _VISA_WORD = r"(?:visas?|vist[oi]|voa|kunjungan|kitas|itas|(?:single|multiple) entry)"
+    _BETWEEN = r"\W+(?:(?:or|and|vs|e|o|dan|atau|[B-E]\d{1,2}[A-Z]?)\W+)*"
+    _IMMIGRATION = re.compile(
+        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|overstay|(?:single|multiple) entry"
+        r"|(?:work|stay|residence) permit|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
+        re.IGNORECASE,
+    )
+    # "ho visto" is "I have seen", "visto che" is "since".
+    _SEEN = re.compile(
+        r"\b(?:ho|hai|ha|abbiamo|avete|hanno|aver(?:e|lo|la)?)\s+(?:gi[aà]\s+|mai\s+)?vist[oi]\b|\bvisto che\b",
+        re.IGNORECASE,
+    )
+    # A gate, a flat, a car, an error: the code after one of these words is not a visa.
+    _PLACE = re.compile(
+        r"\b(?:unit|apartment|appartamento|apartemen|flat|block|blok|blocco|lot|lotto|gate|exit|seat|flight|volo|room"
+        r"|kamar|parking|parcheggio|villa|ruko|toko|kavling|tanah|size|model|error(?: code)?|errore|bmw|kbli)"
+        r"\s+(?:is\s+|no\.?\s+)?$",
+        re.IGNORECASE,
+    )
+    _LANGUAGE = re.compile(
+        r"\b(?:english|ielts|toefl|cefr|inggris|inglese|italian[oa]?|level|livello|language|lingua)\b",
+        re.IGNORECASE,
+    )
+    # "open a bar with an E33G", "E33G holder": the visa one already has is not what the question is about.
+    _HAS = re.compile(
+        r"\b(?:with|on|con|dengan|pakai|punya|have|has|hold(?:s|ing)?|got|ho|pemegang|titolare di)\s+"
+        r"(?:(?:an?|the|my|un|una|il|la|visa|visto|kitas|izin|valid)\s+|(?:l|un)['’])*$",
+        re.IGNORECASE,
+    )
+    _HOLDER = re.compile(
+        r"\s+(?:visa\s+|kitas\s+)?(?:holders?|can|bisa|boleh|pu[oò]|wants?|mau)\b", re.IGNORECASE
+    )
+    # "important" is not "import". "importo" is an amount, unless the goods and their way in are named.
+    # A working holiday is E35, which has no route.
+    _FALSE_FRIENDS = re.compile(
+        r"\bimport(?:an\w+|i)\b|['’]importo\b|\bwork(?:ing)?(?: and)? holiday(?: visas?)?\b"
+        r"|\bimporto\b(?!.{0,80}\b(?:licenz[ae]|dogana|dall?|dalla|container|merc[ei]|in indonesia)\b)"
+    )
+
+    @classmethod
+    def names_a_visa(cls, query: str) -> bool:
+        """The question has a word of immigration or a code that is only a visa."""
+        return bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)) or cls._visa_codes(query))
+
+    @classmethod
+    def _has_it(cls, text: str, start: int, end: int) -> bool:
+        """The visa named at text[start:end] is one the person already holds."""
+        return bool(
+            cls._HAS.search(text[max(0, start - 40) : start])
+            or cls._HOLDER.match(text[end : end + 30])
+        )
+
+    @classmethod
+    def _visa_codes(cls, query: str) -> list[tuple[str, bool]]:
+        """(official visa code, the person already holds it), in the order of the question."""
+        seen = cls._SEEN.sub(" ", query)
+        capitals = query.isupper()
+        words_between = 0 if cls._LANGUAGE.search(query) else 1  # "visa with C1 English" is a level
+        shop_number = not cls._IMMIGRATION.search(seen) and bool(
+            cls._best_business(query.lower())[0]
+        )
+        codes = []
+        for found in cls._CODE.finditer(query):
+            before, after = (
+                query[max(0, found.start() - 40) : found.start()],
+                query[found.end() : found.end() + 40],
+            )
+            if cls._PLACE.search(before):
+                continue
+            base, joined, spaced = (part or "" for part in found.groups())
+            # "E33 e costi" is "E33 and costs", "E33 a Bali" is "E33 in Bali"; "KITAS E33 E" is E33E.
+            small_word = spaced in ("a", "e") or (spaced in ("A", "E") and capitals)
+            if small_word and re.match(r"\s+[A-Za-z]", after):
+                spaced = ""
+            base, joined, spaced = base.upper(), joined.upper(), spaced.upper()
+            code = base + joined
+            # "E33 G" is E33G and "E33 B" is E33B, which has no route; "C1 A" is C1 and a word.
+            if spaced and (base + spaced in cls.VISA_CODE_ROUTES or re.fullmatch(r"E\d\d", base)):
+                code = base + spaced
+            if cls._CODE_ALONE.fullmatch(base):
+                # "E23" in a question on a shop can be its number; E33G can not.
+                if code == base and shop_number:
+                    continue
+            else:
+                gap = rf"(?:\w+\W+){{0,{words_between}}}"
+                visa_before = rf"\b{cls._VISA_WORD}{cls._BETWEEN}{gap}$"
+                visa_after = rf"{cls._BETWEEN}{gap}{cls._VISA_WORD}\b"
+                if not (
+                    re.search(visa_before, cls._SEEN.sub(" ", before), re.IGNORECASE)
+                    or re.match(visa_after, after, re.IGNORECASE)
+                ):
+                    continue
+            if code != "E28":  # a family, not a visa: E28A and E28B have different routes
+                codes.append((code, cls._has_it(query, found.start(), found.end())))
+        return codes
+
+    @staticmethod
+    def _keyword_re(keyword: str) -> re.Pattern[str]:
+        return re.compile(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|nya)?(?![a-z0-9])")
+
+    @classmethod
+    def _best_visa(cls, text: str) -> tuple[str, int, bool]:
+        """(visa route, number of its keywords, the person already holds it). Whole words; the longest wins a tie."""
+        best, best_score, has_it = "", (0, 0), False
+        for route_id in cls.ROUTE_KEYWORDS:
+            if route_id in cls.VISA_ROUTES:
+                found = [
+                    m
+                    for kw in cls.ROUTE_KEYWORDS[route_id]
+                    if (m := cls._keyword_re(kw).search(text))
+                ]
+                score = (len(found), max((len(m.group()) for m in found), default=0))
+                if score > best_score:
+                    best, best_score = route_id, score
+                    has_it = any(cls._has_it(text, m.start(), m.end()) for m in found)
+        return best, best_score[0], has_it
+
+    @classmethod
+    def _best_business(cls, text: str) -> tuple[str, int]:
+        """(business route, number of its keywords). The first route wins a tie."""
+        best, best_count = "", 0
+        # RPTKA and DKPTKA are also TKA matters; the "digital" of a digital nomad is not a digital business.
+        text = text.replace("ptka", "ptka tka")
+        text = re.sub(
+            r"digital nomad|nomad[ei]? digital[ei]?", " ", cls._FALSE_FRIENDS.sub(" ", text)
+        )
+        for route_id, keywords in cls.ROUTE_KEYWORDS.items():
+            if route_id not in cls.VISA_ROUTES:
+                # "posso" holds "oss" and "barang" holds "bar": the shortest keywords match whole words only.
+                count = sum(
+                    bool(cls._keyword_re(kw).search(text)) if len(kw) <= 3 else kw in text
+                    for kw in keywords
+                )
+                if count > best_count:
+                    best, best_count = route_id, count
+        return best, best_count
 
     def match_golden_route(self, query: str) -> GoldenRoute | None:
         """
         Match user query to a predefined golden route.
 
-        Returns the best matching route or None.
+        An official visa code wins over the words. A code with no route of its own rules
+        out every visa route: no route is better than the facts of another visa. Only a
+        visa on arrival (B1) leaves a KITAS asked by name: it is where one starts from.
+
+        Between a visa and a business, the route with most keywords wins and the visa wins
+        a tie. The business keeps its question when no visa is spoken of ("a cafe for
+        digital nomads") and when the visa is only the one the person already holds
+        ("open a bar with an E33G").
         """
-        query_lower = query.lower()
-        best_match: tuple[str, int] | None = None
+        codes = self._visa_codes(query)
+        text = query.lower()
+        visa, visa_count, has_it = self._best_visa(self._FALSE_FRIENDS.sub(" ", text))
+        coded = next(
+            ((self.VISA_CODE_ROUTES[c], h) for c, h in codes if c in self.VISA_CODE_ROUTES), None
+        )
+        if coded:
+            visa, visa_count, has_it = coded[0], max(visa_count, 1), coded[1]
+            # E33 alone is a family too: "E33 retirement visa" is E33E.
+            if visa == "visa_second_home" and re.search(r"retire|pension|pensiun|lansia", text):
+                visa = "visa_retirement_e33e"
+            elif visa == "visa_second_home" and re.search(r"nomad|remote work", text):
+                visa = "visa_digital_nomad_e33g"
+        elif codes and not (visa in self.KITAS_ROUTES and all(code[0] == "B" for code, _ in codes)):
+            visa = ""
 
-        for route_id, keywords in self.ROUTE_KEYWORDS.items():
-            match_count = sum(1 for kw in keywords if kw in query_lower)
-            if match_count > 0 and (best_match is None or match_count > best_match[1]):
-                best_match = (route_id, match_count)
+        business, business_count = self._best_business(text)
+        about_visa = (
+            visa and self.names_a_visa(query) and not has_it and visa_count >= business_count
+        )
+        route_id = visa if about_visa or not business else business
 
-        if best_match and best_match[0] in self.GOLDEN_ROUTES:
-            route = self.GOLDEN_ROUTES[best_match[0]]
-            logger.info(f"Matched golden route: {route.route_id} (score: {best_match[1]})")
-            return route
-
-        return None
+        if not route_id:
+            return None
+        route = self.GOLDEN_ROUTES[route_id]
+        logger.info(f"Matched golden route: {route.route_id}")
+        return route
 
     def format_golden_route(self, route: GoldenRoute) -> str:
         """Format golden route for LLM context."""
