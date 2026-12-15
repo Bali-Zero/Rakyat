@@ -188,7 +188,7 @@ def surviving_claims(code: str, text: str) -> list[str]:
 # sha256 of the old concept texts a live point may still hold. One is known: the note PROD serves today
 # (the note of Rakyat main before its first correction; the corrected one was never written to PROD).
 OLD_CONCEPT_SHA256 = (
-    "aa4bc1600b68153e9367907f744d342787558daa0859ea47323b0f024a822ded",
+    "aa4bc1600b68153e9367907f744d342787558daa0859ea47323b0f024a822ded",  # pragma: allowlist secret (digest of a public text)
 )
 # The headings src.replace_stay_block looks for; a rewritten text must hold at most one.
 STAY_HEADINGS = (
