@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
 from backend.app.routers import crm_intelligence
+from backend.services.crm.evidence_dossier import _COMPANY_SQL
 
 _ENDPOINT = "/api/crm/intelligence/evidence-dossiers"
 
@@ -157,7 +158,8 @@ class _ScopedConn:
         raise AssertionError(f"unexpected fetchrow: {sql}")
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
-        if "FROM client_company_links ccl" in sql:
+        # The company query is recognised by identity, not by its alias text.
+        if sql == _COMPANY_SQL:
             self.company_queries.append((sql, args))
             requested = [str(term).lower() for term in args[0]]
             limit = int(args[1])
