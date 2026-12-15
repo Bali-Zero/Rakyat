@@ -106,6 +106,9 @@ NON_RESURRECTABLE_EMAIL_TYPES: frozenset[str] = frozenset(
         "payment_client",
         "status_submitted_client",
         "status_approved_client",
+        # The team copy of a milestone the client is not told about (hidden practice): a late
+        # "[RETRY]" stub of it would mislead.
+        "milestone_hidden_team",
         # The daily notifier run is its own retry (the invoices stay due until
         # the digest is delivered); a "[RETRY]" stub on top would be a duplicate.
         "unpaid_invoice_digest",

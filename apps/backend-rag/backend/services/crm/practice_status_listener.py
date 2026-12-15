@@ -37,7 +37,11 @@ from backend.services.accounting.reconcile_service import (
     linked_with_emails,
     recorded_without_notifications,
 )
-from backend.services.crm.automation import ProcessAutomationService, _fetch_practice_with_client
+from backend.services.crm.automation import (
+    ProcessAutomationService,
+    _fetch_practice_with_client,
+    hidden_from_client,
+)
 from backend.services.crm.delivery_progress import (
     LEGACY,
     NEUTRAL,
@@ -88,6 +92,9 @@ _MILESTONE_EMAIL_TYPES: dict[str, str] = {
 _AUDIT_PROVIDERS = frozenset({"brevo", "zoho"})
 _PROVIDER_IN_MESSAGE = re.compile(r"\bvia (brevo|zoho|resend)\b", re.IGNORECASE)
 
+
+# The team copy of a milestone the client is not told about (hidden practice): never retried.
+HIDDEN_MILESTONE_TEAM_EMAIL_TYPE = "milestone_hidden_team"
 
 _PAYMENT_EMAIL_TYPES = frozenset({"payment_client", "payment_team"})
 
@@ -696,7 +703,11 @@ class PracticeStatusListener:
         team_member_email = team_contact(practice_data)
 
         # ── Email 1: Client — payment received ──────────────────────────
-        if client_email:
+        if client_email and hidden_from_client(practice_data):
+            # Hidden from the client (client_visible = false): nothing is sent or logged
+            # as sent, and nothing is retried; the team mail below still goes.
+            logger.info("M4: client payment email skipped for practice %s: hidden", practice_id)
+        elif client_email:
             subject = f"[CLIENT] ✅ Payment Received — Your {practice_type} is Now in Motion!"
             body = f"""Hi {client_name},
 
@@ -861,6 +872,17 @@ Zantara — Bali Zero Team
         practice_data, client_data = await self._case(practice_id)
         if not practice_data or not client_data or not client_data.get("email"):
             return
+        if hidden_from_client(practice_data):
+            logger.info(
+                "M5: milestone '%s' email skipped for practice %s: hidden", status, practice_id
+            )
+            # The client mail carried a CC to the assigned member, so the team is told on its
+            # own. Completed is told by CompletedProcessService (team_recipient), one mail.
+            if status != "completed":
+                await self._send_hidden_milestone_team_notice(
+                    practice_id, status, practice_data, client_data
+                )
+            return
 
         client_name = client_data["full_name"]
         client_email = client_data["email"]
@@ -900,6 +922,56 @@ Zantara — Bali Zero Team
             logger.error(
                 "M5: milestone email failed for %s: %s",
                 redact_identifier_for_log(client_email),
+                _read_error_class(exc),
+            )
+
+    async def _send_hidden_milestone_team_notice(
+        self,
+        practice_id: int,
+        status: str,
+        practice_data: dict,
+        client_data: dict,
+    ) -> None:
+        """Tell the assigned member of a milestone the client was NOT told about (hidden practice)."""
+        team_member_email = practice_data.get("assigned_to")
+        if not team_member_email or team_member_email == client_data.get("email"):
+            return  # same as the client mail's CC: nobody assigned, nobody copied
+        client_name = html.escape(client_data["full_name"])
+        service = html.escape(practice_data.get("practice_type_name") or "your application")
+        label = status.replace("_", " ").title()
+        subject = f"[TEAM] {label} - {client_data['full_name']} - client not notified"
+        body = team_email_html(
+            title=f"{label} - {client_name}",
+            intro=(
+                "This practice reached the milestone above. The client was NOT notified because "
+                "the practice is hidden from the client portal. Tell the client yourself if "
+                "needed, or make the practice visible."
+            ),
+            meta_rows=[
+                ("Client", client_name),
+                ("Service", service),
+                ("Practice ID", f"#{practice_id}"),
+                ("Status", label),
+            ],
+            body_html="",
+            cta_label="Open practice in CRM",
+            cta_url=f"https://kita.balizero.com/process/{practice_id}",
+            signature="Zantara CRM",
+        )
+        try:
+            await self._send_logged(
+                HIDDEN_MILESTONE_TEAM_EMAIL_TYPE,
+                practice_id,
+                practice_data.get("client_id"),
+                team_member_email,
+                subject,
+                body,
+                prebuilt_html=True,
+            )
+        except Exception as exc:
+            logger.error(
+                "M5: hidden-milestone team notice failed for %s: %s",
+                redact_identifier_for_log(team_member_email),
                 _read_error_class(exc),
             )
 

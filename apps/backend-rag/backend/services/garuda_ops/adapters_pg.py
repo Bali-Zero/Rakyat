@@ -67,6 +67,13 @@ logger = logging.getLogger("garuda.ops.adapters_pg")
 #: the CRM keep working.
 CREATED_BY_GARUDA = "garuda@balizero.com"
 
+# Staff-only note (`practices.internal_notes`) on a practice attached to an
+# existing client by the typed e-mail alone. No personal data in it.
+UNPROVEN_MATCH_NOTE = (
+    "Linked by the typed e-mail only, to be confirmed. Hidden from the client "
+    "portal until the team confirms it."
+)
+
 
 class MissingCustomerIdentity(ValueError):
     """The snapshot lacks a field the CRM needs to identify the customer.
@@ -383,15 +390,29 @@ class PostgresCrmWriter:
                 # different member than the one its practice carries.
                 assigned_to = await self._pick_assignee(conn, practice_type_code=practice_type_code)
 
+            # WHO MAY SEE THE PRACTICE, decided 2026-12-16: the portal lists every
+            # practice of a client whose `client_visible` is true or NULL, and a
+            # status change writes client-visible steps and messages on a visible
+            # practice. So a practice attached to an EXISTING client by the typed
+            # e-mail alone (no proof of the mailbox for this order's own check)
+            # is born hidden and carries a staff-only note, until the team makes
+            # it visible. A client created by this payment, or proven by the
+            # magic link, is unchanged. The proof is computed once, here, and
+            # feeds both this flag and the milestone below.
+            mailbox_proven = client_created or await self._proof_or_false(conn, snapshot)
+            client_visible = mailbox_proven
+            internal_notes = None if mailbox_proven else UNPROVEN_MATCH_NOTE
+
             practice_id = await conn.fetchval(
                 """
                 INSERT INTO practices
                     (client_id, practice_type_id, practice_type_code, title,
                      quoted_price, actual_price, paid_amount, currency,
                      status, payment_status, assigned_to, created_by,
-                     inquiry_date, source_idempotency_key)
+                     inquiry_date, source_idempotency_key,
+                     client_visible, internal_notes)
                 VALUES ($1, $2, $3, $4, $5, $5, $5, 'IDR',
-                        'on_process', 'paid', $6, $7, now(), $8)
+                        'on_process', 'paid', $6, $7, now(), $8, $9, $10)
                 ON CONFLICT (source_idempotency_key)
                     WHERE source_idempotency_key IS NOT NULL
                     DO NOTHING
@@ -405,6 +426,8 @@ class PostgresCrmWriter:
                 assigned_to,
                 CREATED_BY_GARUDA,
                 source_idempotency_key,
+                client_visible,
+                internal_notes,
             )
             if practice_id is not None:
                 if assigned_to:
@@ -445,12 +468,11 @@ class PostgresCrmWriter:
                 # aborts the OUTER transaction in Postgres, the
                 # practice insert rolls back at COMMIT, and this
                 # method would return an id that does not exist.
-                # The proof lookup for (b) runs INSIDE the same
-                # savepoint for the same reason and fails closed: any
-                # error — the proof table missing included — rolls back
-                # to the savepoint, skips the milestone and keeps the
-                # paid practice. Only failures inside the try are
-                # tolerated, and only once the savepoint is rolled back:
+                # The proof for (b) was computed once before the INSERT
+                # (`_proof_or_false`, its own savepoint, fail closed), the
+                # same value that decides the practice's visibility. Only
+                # failures inside the try are tolerated, and only once
+                # the savepoint is rolled back:
                 # a failure to open, release or roll back the savepoint
                 # propagates, or the outer COMMIT would end as a
                 # ROLLBACK after this method returned the id.
@@ -460,7 +482,7 @@ class PostgresCrmWriter:
                 await milestone.start()
                 milestone_skipped = False
                 try:
-                    if client_created or await self._magic_link_proves_mailbox(conn, snapshot):
+                    if mailbox_proven:
                         await conn.execute(
                             """
                             INSERT INTO timeline_events (
@@ -642,6 +664,31 @@ class PostgresCrmWriter:
             )
         return int(client_id), False
 
+    @classmethod
+    async def _proof_or_false(cls, conn: asyncpg.Connection, snapshot: OrderSnapshot) -> bool:
+        """The mailbox proof, run in its own savepoint and failing CLOSED.
+
+        Any error of the lookup (the proof table missing, 42P01, included)
+        rolls back to the savepoint, so the outer transaction that keeps the
+        paid practice is never aborted, and counts as not proven. A failure to
+        open, release or roll back the savepoint propagates, as does
+        CancelledError (not an Exception).
+        """
+
+        proof = conn.transaction()
+        await proof.start()
+        try:
+            proven = await cls._magic_link_proves_mailbox(conn, snapshot)
+        except Exception as exc:
+            await proof.rollback()
+            logger.warning(
+                "mailbox proof lookup failed (%s); treated as not proven",
+                type(exc).__name__,
+            )
+            return False
+        await proof.commit()
+        return proven
+
     @staticmethod
     async def _magic_link_proves_mailbox(conn: asyncpg.Connection, snapshot: OrderSnapshot) -> bool:
         """Did the payer prove they control the typed mailbox, for THIS check?
@@ -658,7 +705,7 @@ class PostgresCrmWriter:
 
         Fail CLOSED on missing inputs (a snapshot without `result_id_ref`
         proves nothing), and let the LOOKUP's own failure propagate to the
-        caller's savepoint, which skips the milestone and keeps the practice:
+        caller's savepoint (`_proof_or_false`), which counts it as not proven:
         "cannot check" must never read as "proven".
         """
 
@@ -684,6 +731,7 @@ class PostgresCrmWriter:
 
 __all__ = [
     "CREATED_BY_GARUDA",
+    "UNPROVEN_MATCH_NOTE",
     "IdempotencyRaceLost",
     "MissingCustomerEmail",
     "MissingCustomerIdentity",
