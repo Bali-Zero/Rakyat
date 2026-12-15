@@ -120,7 +120,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
     ],
     requirements: {
       documents: [
-        "Valid passport (min 6 months validity; 18+ months recommended for multi-year KITAS)",
+        "Valid passport (min 6 months validity; ideally a passport that covers the whole duration of the permit)",
         "Passport-size photos (4x6, red background)",
         "Sponsorship letter (for KITAS)",
         "CV/Resume and educational certificates",

@@ -78,7 +78,7 @@ export const IMMIGRATION_FAQS: FAQItem[] = [
   {
     question: "What documents are needed for KITAS application?",
     answer:
-      "Common KITAS requirements include: valid passport (18+ months validity), passport photos, sponsoring company documents (NIB, NPWP, domicile letter), RPTKA approval for work permits, CV/resume, educational certificates (for employee KITAS), and health certificate. Specific requirements vary by KITAS type. Bali Zero handles all document preparation.",
+      "Common KITAS requirements include: valid passport (at least 6 months validity), passport photos, sponsoring company documents (NIB, NPWP, domicile letter), RPTKA approval for work permits, CV/resume, educational certificates (for employee KITAS), and health certificate. Specific requirements vary by KITAS type. Bali Zero handles all document preparation.",
     category: "visas",
   },
   {
