@@ -361,6 +361,34 @@ class TestPreArrivalSteps:
                     f"{purpose} with {band.value} should produce pre-arrival steps"
                 )
 
+    def test_every_passport_step_asks_the_six_months_of_the_official_pages(self):
+        # imigrasi.go.id, pages C7A, E23, E30A, E30B, E31A, E33E, E33F, E33G read on 2026-12-16: "a national
+        # passport that is valid for at least 6 months before its expiry". No page asks for 18 months, and
+        # none ties the passport to the length of the study programme.
+        lists = [*match_tree._STEPS_BY_PURPOSE.values(), *match_tree._STEPS_EXCLUSIVE_BY_VISA.values()]
+        passport = [s for steps in lists for s in steps if s.startswith("Passport valid")]
+        assert len(passport) == 9
+        for step in passport:
+            assert "6 months" in step, step
+            assert "18" not in step and "programme" not in step, step
+
+    @pytest.mark.parametrize(
+        ("visa", "purpose"),
+        [
+            (VisaType.E33G, Purpose.WORK_REMOTE),
+            (VisaType.E23_FREELANCE, Purpose.WORK_EMPLOYEE),
+            (VisaType.E33E, Purpose.RETIREMENT),
+            (VisaType.E33F, Purpose.RETIREMENT),
+            (VisaType.E28A, Purpose.INVESTOR),
+            (None, Purpose.WORK_EMPLOYEE),
+            (None, Purpose.FAMILY),
+            (None, Purpose.STUDENT),
+        ],
+    )
+    def test_the_checklist_of_one_visa_names_the_passport_once(self, visa, purpose):
+        steps = match_tree._steps_for(visa, purpose)
+        assert [s for s in steps if "assport valid" in s] == ["Passport valid \u2265 6 months"]
+
 
 class TestCoverageSweep:
     """Every purpose × budget combination must produce either a ranking or a referral."""
