@@ -9,9 +9,11 @@ tests exist to protect.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
+import math
 import os
 import subprocess
 import sys
@@ -65,6 +67,51 @@ def _walk(label: str, value: str = "yes", assessment_id: str = _VALID_ASSESSMENT
 def _write_manifest(path: Path, walks: list[dict[str, Any]]) -> None:
     manifest = {"coveringSubset": {"walks": walks}}
     path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Driver token file custody: chmod bits + regular-file shape
+# ---------------------------------------------------------------------------
+
+
+def _token_file_at_mode(path: Path, mode: int) -> Path:
+    path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    path.chmod(mode)
+    return path
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604])
+def test_load_driver_token_refuses_group_or_other_accessible_file(
+    tmp_path: Path, mode: int
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", mode)
+
+    with pytest.raises(enumerate_live.EnumerateLiveError, match="group/other-accessible"):
+        enumerate_live.load_driver_token(token_path)
+
+
+def test_load_driver_token_refuses_a_directory(tmp_path: Path) -> None:
+    token_dir = tmp_path / "driver-token-dir"
+    token_dir.mkdir()
+
+    with pytest.raises(enumerate_live.EnumerateLiveError, match="not a regular file"):
+        enumerate_live.load_driver_token(token_dir)
+
+
+def test_load_driver_token_loads_a_0600_regular_file(tmp_path: Path) -> None:
+    token = _write_token(tmp_path / "driver-token")
+
+    assert enumerate_live.load_driver_token(tmp_path / "driver-token") == token
+
+
+def test_load_driver_token_follows_a_symlink_to_a_0600_file(tmp_path: Path) -> None:
+    # The check stats the TARGET (path.stat(), not lstat): a symlink whose
+    # target is a 0600 regular file is accepted -- pinned on purpose.
+    _write_token(tmp_path / "real-driver-token")
+    link = tmp_path / "linked-driver-token"
+    link.symlink_to(tmp_path / "real-driver-token")
+
+    assert enumerate_live.load_driver_token(link) == "test-driver-token-never-log"
 
 
 def _engine_response(state: str = "SUPPORTED_CANDIDATES", *, outage: dict[str, Any] | None = None) -> _Response:
@@ -513,6 +560,12 @@ def test_429_is_a_harness_red_never_an_engine_verdict_and_stops_the_run(
     assert saved["requests_used_this_run"] == 3
     # 2 backoff sleeps + 2 rate-limiter spacing sleeps (the very first attempt never waits).
     assert len(_no_real_sleeping) == 4
+    # Retry-After '0' pins the two 429 backoff sleeps to exactly 0.0; the two
+    # limiter spacings are the ~2.4 s gaps in between.
+    assert _no_real_sleeping[0] == 0.0
+    assert _no_real_sleeping[2] == 0.0
+    assert 0.0 < _no_real_sleeping[1] <= 60.0 / 25
+    assert 0.0 < _no_real_sleeping[3] <= 60.0 / 25
 
 
 def test_connection_error_retries_with_backoff_then_succeeds(
@@ -542,6 +595,139 @@ def test_connection_error_retries_with_backoff_then_succeeds(
     assert saved["walks"][0]["retries"] == 2
     assert saved["requests_used_this_run"] == 3
     assert len(_no_real_sleeping) == 4
+    # The two ConnectError backoffs follow backoff_seconds * attempts: 2.0 * 1
+    # then 2.0 * 2; the two limiter spacings sit between the attempts.
+    assert _no_real_sleeping[0] == 2.0
+    assert _no_real_sleeping[2] == 4.0
+    assert 0.0 < _no_real_sleeping[1] <= 60.0 / 25
+    assert 0.0 < _no_real_sleeping[3] <= 60.0 / 25
+
+
+def test_429_honors_retry_after_header(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _no_real_sleeping: list[float]
+) -> None:
+    """A finite, in-range Retry-After IS the sleep for that retry, verbatim."""
+    manifest = tmp_path / "manifest.json"
+    _write_manifest(manifest, [_walk("a")])
+    report = tmp_path / "report.json"
+    _write_token(tmp_path / "driver-token")
+    attempts = 0
+
+    async def rate_limited_once(*_a: object, **_k: object) -> _Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return _Response(status_code=429, headers={"Retry-After": "7"})
+        return _engine_response()
+
+    monkeypatch.setattr(enumerate_live, "_post_evaluate", rate_limited_once)
+    args = enumerate_live._parse_args(
+        _args(tmp_path, manifest, report, max_requests=10, rate_per_minute=25)
+    )
+
+    assert enumerate_live.run(args) == 0
+    # First acquisition never rate-limits; the 429 retry sleeps Retry-After
+    # itself, then the limiter spaces the retry from the first attempt.
+    assert len(_no_real_sleeping) == 2
+    assert _no_real_sleeping[0] == 7.0
+    assert 0.0 < _no_real_sleeping[1] <= 60.0 / 25
+
+
+def test_429_without_retry_after_backoff_grows_per_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _no_real_sleeping: list[float]
+) -> None:
+    """Missing Retry-After falls back to backoff_seconds * attempts -- pinned
+    for two consecutive attempts so the linear backoff growth cannot regress."""
+    manifest = tmp_path / "manifest.json"
+    _write_manifest(manifest, [_walk("a")])
+    report = tmp_path / "report.json"
+    _write_token(tmp_path / "driver-token")
+    attempts = 0
+
+    async def twice_429(*_a: object, **_k: object) -> _Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            return _Response(status_code=429)
+        return _engine_response()
+
+    monkeypatch.setattr(enumerate_live, "_post_evaluate", twice_429)
+    args = enumerate_live._parse_args(
+        _args(tmp_path, manifest, report, max_requests=10, rate_per_minute=25, backoff_seconds=2.0)
+    )
+
+    assert enumerate_live.run(args) == 0
+    # The two 429 backoffs are exactly 2.0*1 and 2.0*2; the two limiter
+    # spacings sit between the attempts.
+    assert len(_no_real_sleeping) == 4
+    assert _no_real_sleeping[0] == 2.0
+    assert _no_real_sleeping[2] == 4.0
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "expected"),
+    [
+        ("inf", 2.0),  # non-finite -> default (backoff_seconds * attempts)
+        ("nan", 2.0),  # non-finite -> default
+        ("-5", 0.0),  # finite negative -> clamped to 0
+        ("1e9", 120.0),  # finite huge -> clamped to the 120 s module bound
+        ("abc", 2.0),  # unparsable -> default
+    ],
+)
+def test_429_retry_after_is_bounded(
+    retry_after: str,
+    expected: float,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _no_real_sleeping: list[float],
+) -> None:
+    """'inf'/'nan' fall back to the backoff default and finite values are
+    clamped to [0, 120]: a hostile header can neither sleep forever nor skip
+    the wait entirely."""
+    manifest = tmp_path / "manifest.json"
+    _write_manifest(manifest, [_walk("a")])
+    report = tmp_path / "report.json"
+    _write_token(tmp_path / "driver-token")
+    attempts = 0
+
+    async def once_429(*_a: object, **_k: object) -> _Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return _Response(status_code=429, headers={"Retry-After": retry_after})
+        return _engine_response()
+
+    monkeypatch.setattr(enumerate_live, "_post_evaluate", once_429)
+    args = enumerate_live._parse_args(
+        _args(tmp_path, manifest, report, max_requests=10, rate_per_minute=25, backoff_seconds=2.0)
+    )
+
+    assert enumerate_live.run(args) == 0
+    # First acquisition never rate-limits; the 429 retry sleeps the bounded
+    # value, then the limiter spaces the retry from the first attempt.
+    assert len(_no_real_sleeping) == 2
+    assert _no_real_sleeping[0] == expected
+    assert all(math.isfinite(s) for s in _no_real_sleeping)
+    assert all(0.0 <= s <= enumerate_live._RETRY_AFTER_MAX_SECONDS for s in _no_real_sleeping)
+
+
+def test_rate_limiter_spaces_two_acquisitions(
+    monkeypatch: pytest.MonkeyPatch, _no_real_sleeping: list[float]
+) -> None:
+    """At 25/min the second consecutive acquisition waits exactly >= 60/25 s
+    (fake monotonic clock; nothing really sleeps)."""
+    now = [0.0]
+    monkeypatch.setattr(enumerate_live, "_monotonic", lambda: now[0])
+    limiter = enumerate_live.RateLimiter(25.0)
+
+    async def drive() -> None:
+        await limiter.wait()  # first acquisition: never waits
+        await limiter.wait()  # second: the interval has not elapsed -> waits
+        now[0] = 10.0  # clock jumps far past the interval
+        await limiter.wait()  # third: no wait needed
+
+    asyncio.run(drive())
+    assert _no_real_sleeping == [60.0 / 25]
 
 
 # ---------------------------------------------------------------------------

@@ -65,7 +65,10 @@ class DatabaseManager:
                         "role": member.get("role", "Member"),
                         "role_level": member.get("role", "member").lower(),
                         "status": "active",
-                        "language_preference": member.get("preferred_language", "en"),
+                        # None when the roster has no preference, so the query's
+                        # detected language decides; never a default that would
+                        # override detection for every member.
+                        "language_preference": member.get("preferred_language"),
                         "timezone": "Asia/Makassar",
                         "meta_json": {
                             "notes": member.get("notes", ""),

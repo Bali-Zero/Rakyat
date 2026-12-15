@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditDocumentModal } from "./EditDocumentModal";
 import { viewerCanChangeDocumentVisibility } from "./document-visibility";
@@ -93,6 +93,44 @@ describe("EditDocumentModal — visible to client (contract: Comm Log 192)", () 
       screen.queryByRole("checkbox", { name: /visible to client/i }),
     ).toBeNull();
     expect(screen.queryByText(/hidden from the client/i)).toBeNull();
+  });
+});
+
+describe("EditDocumentModal — clearing the expiry date", () => {
+  beforeEach(() => {
+    updateDocument.mockReset();
+    updateDocument.mockResolvedValue({ success: true });
+  });
+
+  function dateInput(container: HTMLElement): HTMLInputElement {
+    const el = container.querySelector('input[type="date"]');
+    if (!(el instanceof HTMLInputElement)) {
+      throw new Error("expiry date input not found");
+    }
+    return el;
+  }
+
+  it("GUILT: clearing an existing expiry date sends expiry_date=null", async () => {
+    const { container } = renderModal(
+      makeDoc({ expiry_date: "2030-01-31T00:00:00" }),
+      true,
+    );
+    fireEvent.change(dateInput(container), { target: { value: "" } });
+    await clickSave();
+    expect(lastPayload()).toHaveProperty("expiry_date", null);
+  });
+
+  it("INNOCENCE: saving without touching the expiry date sends it unchanged", async () => {
+    renderModal(makeDoc({ expiry_date: "2030-01-31T00:00:00" }), true);
+    await clickSave();
+    expect(lastPayload()).toHaveProperty("expiry_date", "2030-01-31");
+  });
+
+  it("INNOCENCE: a document without expiry never sends expiry_date (never null)", async () => {
+    renderModal(makeDoc(), true);
+    await clickSave();
+    expect(lastPayload().expiry_date).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(lastPayload()))).not.toHaveProperty("expiry_date");
   });
 });
 

@@ -593,12 +593,35 @@ class IntelStagingService:
         archive_dir.mkdir(parents=True, exist_ok=True)
         archive_path = archive_dir / file_path.name
 
-        try:
-            shutil.move(str(file_path), str(archive_path))
+        # Stamp the review decision time so analytics can count it, then move,
+        # under the per-item lock shared with compare_and_set_status. The stamp
+        # goes through save_staging_item (temp file + rename), so a failed write
+        # leaves the item intact; a stamp problem never blocks the decision.
+        stamp_field = {"approved": "approved_at", "rejected": "rejected_at"}.get(archive_type)
+        lock_dir = staging_dir / ".locks"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = lock_dir / f"{item_id}.lock"
+        with lock_path.open("a+", encoding="utf-8") as lock_handle:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+            try:
+                if stamp_field is not None:
+                    try:
+                        with open(file_path) as f:
+                            data = json.load(f)
+                        # Never overwrite a stamp an earlier writer already set.
+                        if isinstance(data, dict) and not data.get(stamp_field):
+                            data[stamp_field] = datetime.now(timezone.utc).isoformat()
+                            self.save_staging_item(intel_type, item_id, data)
+                    except Exception as e:
+                        logger.warning("Failed to stamp %s on %s: %s", stamp_field, file_path, e)
 
-        except Exception as e:
-            logger.error("Failed to archive file %s to %s: %s", file_path, archive_path, e)
-            raise
+                try:
+                    shutil.move(str(file_path), str(archive_path))
+                except Exception as e:
+                    logger.error("Failed to archive file %s to %s: %s", file_path, archive_path, e)
+                    raise
+            finally:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
         return archive_path
 

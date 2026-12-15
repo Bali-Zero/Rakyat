@@ -59,6 +59,7 @@ from backend.prompts.zantara_core import (
 )
 from backend.services.integrations.wa_dialogue import (
     individual_registration_online,
+    prices_for_stage,
     retrieval_query,
 )
 from backend.services.integrations.wa_greeting import match_greeting
@@ -926,6 +927,8 @@ def seal_evidence(
     pricing_block: dict[str, Any] | None = None
     if not sources.code_missing and (price_query := catalogue_query(user_query)):
         pricing_block = _sanitize_pricing_block(get_pricing_service().search_service(price_query))
+        if pricing_block and conversation_style and dlp:
+            pricing_block = prices_for_stage(user_query, history, pricing_block)
         # AFTER `_cap_chunks`, deliberately, and it is the only chunk that
         # gets that: the price list must not compete with retrieved chunks
         # for one of the eight slots. Added before the cap it would be the

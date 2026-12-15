@@ -1773,3 +1773,178 @@ class TestCountryCodeShape:
         )
         report = C.compile_rule_pack(make_rule_pack(payload))
         assert not any(e.code.startswith("FACT_LITERAL") for e in report.errors)
+
+
+# ---------------------------------------------------------------------------
+# be-visa-8: from sequence 2 every product must declare extension_policy.status
+# (VERIFIED or UNKNOWN); only sequence 1 may keep the ambiguous status-less
+# shape. No test built such a pack, so dropping the gate changed no result.
+# ---------------------------------------------------------------------------
+
+
+class TestExtensionPolicyStatusRequired:
+    @staticmethod
+    def _pack(
+        source_record: M.SourceRecord, *, sequence: int, extension_policy: dict
+    ) -> M.RulePack:
+        product_id = uuid.uuid4()
+        product = make_product(
+            product_version_id=product_id, source_refs=[source_record.source_record_id]
+        ).model_copy(update={"extension_policy": M.ExtensionPolicy(**extension_policy)})
+        rule = make_support_rule(
+            rule_id="rule.c1.tourism.support",
+            product_version_ids=[product_id],
+            source_refs=[source_record.source_record_id],
+        )
+        payload = make_rule_pack_payload(
+            rules=[rule], products=[product], source_records=[source_record], sequence=sequence
+        )
+        return make_rule_pack(payload)
+
+    _NO_STATUS = {"allowed": True, "maximum_extensions": 1, "days_per_extension": 30}
+
+    def test_sequence_2_product_without_status_is_refused(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        report = C.compile_rule_pack(
+            self._pack(source_record, sequence=2, extension_policy=self._NO_STATUS)
+        )
+        assert not report.ok
+        refused = [e for e in report.errors if e.code == "EXTENSION_POLICY_STATUS_REQUIRED"]
+        assert [e.product_code for e in refused] == ["C1"]
+
+    def test_sequence_2_product_with_verified_status_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        policy = {**self._NO_STATUS, "status": "VERIFIED"}
+        report = C.compile_rule_pack(self._pack(source_record, sequence=2, extension_policy=policy))
+        assert report.ok, report.errors
+
+    def test_sequence_2_product_with_unknown_status_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        policy = {
+            "status": "UNKNOWN",
+            "reason_code": "EXTENSION_POLICY_NOT_VERIFIED",
+            "allowed": False,
+            "maximum_extensions": 0,
+            "days_per_extension": None,
+        }
+        report = C.compile_rule_pack(self._pack(source_record, sequence=2, extension_policy=policy))
+        assert report.ok, report.errors
+
+    def test_sequence_1_product_without_status_still_compiles(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        report = C.compile_rule_pack(
+            self._pack(source_record, sequence=1, extension_policy=self._NO_STATUS)
+        )
+        assert report.ok, report.errors
+
+
+# ---------------------------------------------------------------------------
+# be-visa-4: pack-level valid_period ordering + engine_min/max_version range
+# ---------------------------------------------------------------------------
+
+
+class TestPackValidPeriodAndEngineVersionRange:
+    @staticmethod
+    def _pack(
+        source_record: M.SourceRecord,
+        *,
+        valid_period: dict | None = None,
+        engine_min_version: str = "1.0.0",
+        engine_max_version: str = "1.0.0",
+    ) -> M.RulePack:
+        product_id = uuid.uuid4()
+        product = make_product(
+            product_version_id=product_id, source_refs=[source_record.source_record_id]
+        )
+        rule = make_support_rule(
+            rule_id="rule.c1.tourism.support",
+            product_version_ids=[product_id],
+            source_refs=[source_record.source_record_id],
+        )
+        payload = make_rule_pack_payload(
+            rules=[rule], products=[product], source_records=[source_record]
+        )
+        payload = payload.model_copy(
+            update={
+                "valid_period": (
+                    M.TimeRange.model_validate(valid_period)
+                    if valid_period is not None
+                    else payload.valid_period
+                ),
+                "engine_min_version": engine_min_version,
+                "engine_max_version": engine_max_version,
+            }
+        )
+        return make_rule_pack(payload)
+
+    def test_inverted_pack_period_reports_only_invalid_time_range(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        pack = self._pack(
+            source_record,
+            valid_period={"from": "2030-01-01T00:00:00Z", "to": "2029-01-01T00:00:00Z"},
+        )
+        report = C.compile_rule_pack(pack)
+        assert [e.code for e in report.errors] == ["INVALID_TIME_RANGE"]
+        assert report.errors[0].rule_id is None
+        assert report.errors[0].product_code is None
+
+    def test_empty_pack_period_reports_only_invalid_time_range(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        pack = self._pack(
+            source_record,
+            valid_period={"from": "2027-01-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"},
+        )
+        report = C.compile_rule_pack(pack)
+        assert [e.code for e in report.errors] == ["INVALID_TIME_RANGE"]
+
+    def test_ordered_pack_period_is_innocent(self, source_record: M.SourceRecord) -> None:
+        pack = self._pack(
+            source_record,
+            valid_period={"from": "2026-01-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"},
+        )
+        report = C.compile_rule_pack(pack)
+        assert report.ok, report.errors
+        assert not any(e.code == "INVALID_TIME_RANGE" for e in report.errors)
+
+    def test_open_ended_pack_period_is_innocent(self, source_record: M.SourceRecord) -> None:
+        report = C.compile_rule_pack(self._pack(source_record))
+        assert report.ok, report.errors
+        assert not any(e.code == "INVALID_TIME_RANGE" for e in report.errors)
+
+    def test_inverted_engine_version_range_reported(self, source_record: M.SourceRecord) -> None:
+        pack = self._pack(source_record, engine_min_version="9.0.0", engine_max_version="1.0.0")
+        report = C.compile_rule_pack(pack)
+        assert [e.code for e in report.errors] == ["ENGINE_VERSION_RANGE_INVERTED"]
+        assert report.errors[0].rule_id is None
+        assert report.errors[0].product_code is None
+
+    def test_engine_version_range_compared_numerically_not_lexicographically(
+        self, source_record: M.SourceRecord
+    ) -> None:
+        ordered = self._pack(source_record, engine_min_version="2.0.0", engine_max_version="10.0.0")
+        report = C.compile_rule_pack(ordered)
+        assert report.ok, report.errors
+
+        inverted = self._pack(
+            source_record, engine_min_version="10.0.0", engine_max_version="2.0.0"
+        )
+        report = C.compile_rule_pack(inverted)
+        assert [e.code for e in report.errors] == ["ENGINE_VERSION_RANGE_INVERTED"]
+
+    def test_equal_engine_version_range_is_innocent(self, source_record: M.SourceRecord) -> None:
+        pack = self._pack(source_record, engine_min_version="1.2.3", engine_max_version="1.2.3")
+        report = C.compile_rule_pack(pack)
+        assert report.ok, report.errors
+        assert not any(e.code == "ENGINE_VERSION_RANGE_INVERTED" for e in report.errors)
+
+    def test_ordered_engine_version_range_is_innocent(self, source_record: M.SourceRecord) -> None:
+        pack = self._pack(source_record, engine_min_version="1.0.0", engine_max_version="1.1.0")
+        report = C.compile_rule_pack(pack)
+        assert report.ok, report.errors
+        assert not any(e.code == "ENGINE_VERSION_RANGE_INVERTED" for e in report.errors)

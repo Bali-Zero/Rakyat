@@ -129,7 +129,7 @@
     "study.level": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.admission_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.sponsor_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
-    "sponsor.type": { "status": "KNOWN", "value": "NONE" },
+    "sponsor.type": { "status": "KNOWN", "value": "INDIVIDUAL" },
     "sponsor.government_invitation": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"

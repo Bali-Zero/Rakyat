@@ -138,3 +138,28 @@ def test_summary_endpoint_reachable_when_authenticated(authenticated_app) -> Non
     data = response.json()
     assert "counts" in data
     assert "urgent_alerts" in data
+
+
+def test_every_expiry_alert_read_excludes_soft_deleted_clients(
+    authenticated_app, mock_db_pool
+) -> None:
+    """The view's family and document arms keep soft-deleted clients: each router query filters them."""
+    _, conn = mock_db_pool
+    seen: list[str] = []
+
+    async def capture(sql, *args):
+        seen.append(sql)
+        return [] if "ORDER BY" in sql else {"expired": 0, "red": 0, "yellow": 0, "green": 0}
+
+    conn.fetch = capture
+    conn.fetchrow = capture
+    client = TestClient(authenticated_app)
+
+    assert client.get("/api/crm/expiry-alerts").status_code == 200
+    assert client.get("/api/crm/expiry-alerts/summary").status_code == 200
+
+    on_view = [q for q in seen if "FROM client_expiry_alerts_view" in q]
+    assert len(on_view) == 3  # list, summary counts, urgent top 5
+    for query in on_view:
+        assert "c.id = client_expiry_alerts_view.client_id" in query
+        assert "c.deleted_at IS NULL" in query

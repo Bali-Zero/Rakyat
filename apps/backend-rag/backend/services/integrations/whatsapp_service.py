@@ -15,14 +15,17 @@ import httpx
 
 from backend.app.core.config import settings
 from backend.app.core.constants import HttpTimeoutConstants
+from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.integrations.wa_video_catalog import validate_wa_clip_url
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.utils.message_chunker import chunk_message
-from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
 # WhatsApp Cloud API refuses a text body over this many characters.
 WHATSAPP_BODY_LIMIT = 4096
+# WhatsApp Cloud API media caption limit.
+WHATSAPP_CAPTION_LIMIT = 1024
 
 # What a client sees when we could not name their language. A single ellipsis is
 # understood as "there was more" in every language this bot speaks, and it is the
@@ -228,6 +231,84 @@ class WhatsAppService:
 
         except httpx.HTTPError as e:
             logger.error("Failed to send WhatsApp message: %s", e)
+            raise
+
+    async def send_video(
+        self,
+        phone: str,
+        video_url: str,
+        caption: str | None = None,
+        reply_to_message_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Send a validated public R2 MP4 clip via Meta WhatsApp Cloud API."""
+        safe_url = validate_wa_clip_url(video_url)
+
+        if not self.token:
+            raise ValueError("WhatsApp API token not configured")
+
+        if not self.phone_number_id:
+            raise ValueError("WhatsApp phone number ID not configured")
+
+        if phone.startswith("+"):
+            phone = phone[1:]
+
+        client = await self._get_client()
+
+        video_obj: dict[str, Any] = {"link": safe_url}
+        trimmed_caption = (caption or "").strip()
+        if trimmed_caption:
+            video_obj["caption"] = fit_to_whatsapp_limit(trimmed_caption)[:WHATSAPP_CAPTION_LIMIT]
+
+        payload: dict[str, Any] = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": phone,
+            "type": "video",
+            "video": video_obj,
+        }
+        if reply_to_message_id:
+            payload["context"] = {"message_id": reply_to_message_id}
+
+        try:
+            response = await client.post(
+                f"{self.api_url}/messages",
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+
+            status_code = response.status_code
+            try:
+                result = response.json()
+            except ValueError:
+                result = None
+
+            if status_code != 200:
+                error_data = result.get("error") if isinstance(result, dict) else None
+                if not isinstance(error_data, dict):
+                    error_data = {}
+                error_msg = error_data.get("message", "Unknown error")
+                error_code = error_data.get("code", status_code)
+                logger.error("WhatsApp API error [%s]: %s", error_code, error_msg)
+                raise ValueError(f"WhatsApp API error [{error_code}]: {error_msg}")
+
+            if not isinstance(result, dict):
+                logger.warning(
+                    "WhatsApp API accepted video message with an unreadable body "
+                    "(status=%s, body_length=%s) for %s",
+                    status_code,
+                    len(response.content),
+                    redact_identifier_for_log(phone),
+                )
+                return {}
+
+            logger.info("Video message sent to %s", redact_identifier_for_log(phone))
+            return result
+
+        except httpx.HTTPError as e:
+            logger.error("Failed to send WhatsApp video message: %s", e)
             raise
 
     async def send_typing_action(

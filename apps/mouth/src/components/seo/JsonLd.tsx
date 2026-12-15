@@ -8,13 +8,14 @@
 
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
-import { WA_NUMBER } from "@/lib/whatsapp-utm";
 import {
   SSOT_ADDRESS,
   SSOT_CONTACT_POINTS,
   SSOT_DESCRIPTION,
   SSOT_FOUNDING_DATE,
+  SSOT_HAS_MAP,
   SSOT_LEGAL_NAME,
+  SSOT_SAME_AS,
   SSOT_TELEPHONE,
 } from "./ssot-organization";
 
@@ -34,12 +35,7 @@ export function OrganizationJsonLd() {
     foundingDate: SSOT_FOUNDING_DATE,
     telephone: SSOT_TELEPHONE,
     email: "zantara@balizero.com",
-    sameAs: [
-      "https://www.linkedin.com/company/balizero",
-      "https://www.instagram.com/balizero0",
-      "https://www.facebook.com/balizero",
-      `https://wa.me/${WA_NUMBER}`,
-    ],
+    sameAs: [...SSOT_SAME_AS],
     contactPoint: SSOT_CONTACT_POINTS,
     address: SSOT_ADDRESS,
     description: SSOT_DESCRIPTION,
@@ -79,6 +75,8 @@ export function LocalBusinessJsonLd() {
       },
     ],
     contactPoint: SSOT_CONTACT_POINTS,
+    sameAs: [...SSOT_SAME_AS],
+    hasMap: SSOT_HAS_MAP,
     priceRange: "$$",
     areaServed: {
       "@type": "Country",

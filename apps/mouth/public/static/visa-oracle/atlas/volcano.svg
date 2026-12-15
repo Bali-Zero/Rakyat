@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Sunrise over the strait. The left slope bleeds into the title field. -->
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffe0a5"/>
+      <stop offset="1" stop-color="#e69260"/>
+    </linearGradient>
+    <linearGradient id="slope" x2="0.4" y2="1">
+      <stop stop-color="#52757b"/>
+      <stop offset="1" stop-color="#274859"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#f4ca8d" stroke-width=".8">
+    <circle cx="219" cy="74" r="47" opacity=".28"/>
+    <circle cx="219" cy="74" r="40" opacity=".5"/>
+    <circle cx="219" cy="74" r="33" fill="url(#sun)" stroke="none"/>
+    <path d="M103 59h58m-24-5h14m79 17h66m-43-5h33m-174 6h85m43 6h68" opacity=".65"/>
+    <path d="M259 30q6 0 9 4 2-6 10-7m-1 18q4 0 6 3 2-4 7-5m-129-6q5-2 9 1 2-5 7-6" stroke-width="1.6"/>
+  </g>
+  <path d="M0 129 110 90l20 5 17-1 39 15 23-6 37-22 18-4 16-8 40 16v46Z" fill="#476574" stroke="#95aaa5"/>
+  <path d="M0 130 Q91 112 133 90l16-8 17-13 10-4 9-9 6 2 9-1 10 11 15 9 18 12q39 19 77 25v19H0" fill="url(#slope)" stroke="#f3cc91" stroke-width="1.5"/>
+  <path d="m191 58-6 8-4 9-14 16-4 9-28 21 21-7 28-16 7-14 3-17 7 20 10 8 13 16 11 1 38 16H62l61-15 25-11 22-19Z" fill="#294959"/>
+  <path d="m185 57-10 14-12 7-13 14-28 11m64-41-7 14-9 10m26-27 5 13 10 11 10 6 11 14m-32-43 12 15 16 8 9 9 27 11m-68-31 2 14 11 12 3 10m-27-23-11 16-19 11m98-15 41 11" stroke="#e8c38d" stroke-width="1.1"/>
+  <path d="M0 125q47-2 98-15l22 2 25-5 25 5 24-3 26 8h38l62-19v62H0Z" fill="#19374b" stroke="#8da9ab"/>
+  <path d="M0 122h320v38H0Z" fill="#335667"/>
+  <path d="M0 122h320m-232 5h64m6 0h57m-14 5h75m-147 2h49m-4 7h43m-139 3h56m-11 9h45m71-14h56m-91 13h62" stroke="#a5bcb5" opacity=".75"/>
+  <path d="M195 124h54m-45 4h30m-16 4h12m-29 5h20m-12 8h17m-28 5h14" stroke="#ebbf85" stroke-width="1.5"/>
+  <g fill="#152f41" stroke="#e5c38f" stroke-width="1">
+    <path d="m282 114 1-20h8l1 20m-5-58v13m-4 6v19h8V75Z"/>
+    <path d="M287 64q-2 8-10 10 10 3 20 0-8-2-10-10Zm-4 13q-3 5-11 7 15 4 30 0-8-2-11-7m-8 11q-4 6-16 7 20 6 40 0-12-1-16-7"/>
+    <path d="M217 127q21-2 33-8l4-5 11 1 5-5 16-1 8-4 7 1 12-9 10-1v43l-28-4-15-4Z"/>
+    <path d="M149 161q29-11 67-6 32 3 64-10l40-5v21Z"/>
+  </g>
+  <path d="m252 123 12-3 12 1 7-5 13-1 16-9m-17 18 11-7 14-3m-44 37 19-4m-40 9 6-1" stroke="#78999b"/>
+</svg>

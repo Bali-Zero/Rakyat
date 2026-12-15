@@ -71,7 +71,9 @@ def judge_argv(model: str) -> list[str]:
 
 def claude_judge(model: str) -> JudgeFn:
     """A judge on the Console seats: tries them in order, one call each; the
-    first non-empty exit-0 answer wins. No seat is no door (RULED 2026-11-01):
+    first non-empty exit-0 answer wins, and a seat that fails or times out
+    yields to the next. A missing CLI stops at once, since no seat could run
+    it. No seat is no door (RULED 2026-11-01):
     an empty answer, which the caller records as ``unsure`` and halts on, never
     the host's own plan-OAuth session."""
     from backend.llm.claude_oauth_client import build_seat_env, collect_seats
@@ -95,7 +97,10 @@ def claude_judge(model: str) -> JudgeFn:
                     timeout=JUDGE_TIMEOUT_SECONDS,
                     env=build_seat_env(seat),
                 )
-            except (subprocess.TimeoutExpired, FileNotFoundError):
+            except subprocess.TimeoutExpired:
+                print(f"portal_judge: {seat.label} timed out — next seat", file=sys.stderr)
+                continue
+            except FileNotFoundError:
                 return ""
             if done.returncode == 0 and done.stdout.strip():
                 return done.stdout

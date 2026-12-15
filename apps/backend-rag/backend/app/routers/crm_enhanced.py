@@ -11,7 +11,7 @@ Provides endpoints for:
 import asyncio
 import logging
 import re as regex
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 import asyncpg
@@ -33,6 +33,7 @@ from backend.services.crm.admin_document_visibility import admin_document_not_te
 from backend.services.crm.client_attention import build_client_attention, today_wita
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = logging.getLogger(__name__)
@@ -199,9 +200,13 @@ async def _gemini_ocr(image_data: bytes, mime_type: str, prompt: str) -> str:
                         f"OCR via Ollama {_OLLAMA_VISION_MODEL} (local): {len(content)} chars",
                     )
                     return content
-                logger.warning("Ollama vision returned empty; cloud OCR fallback is permanently disabled")
+                logger.warning(
+                    "Ollama vision returned empty; cloud OCR fallback is permanently disabled"
+                )
     except Exception as _e:
-        logger.warning("Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__)
+        logger.warning(
+            "Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__
+        )
 
     # Cloud Gemini OCR is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56):
     # record the degradation and raise so the caller falls back to manual handling.
@@ -722,19 +727,14 @@ async def _auto_ocr_company_profile(
             if company_id and custom_fields:
                 import json as json_module
 
-                # Merge custom_fields (preserve existing, add new)
-                existing_cf = await conn.fetchval(
-                    "SELECT custom_fields FROM companies WHERE id = $1",
-                    company_id,
-                )
-                merged = (
-                    json_module.loads(existing_cf) if existing_cf and existing_cf != "{}" else {}
-                )
-                merged.update(custom_fields)
-
-                # Also update dedicated columns
-                update_parts = ["custom_fields = $1::text::jsonb", "updated_at = NOW()"]
-                params: list[Any] = [json_module.dumps(merged)]
+                update_parts = [
+                    "custom_fields = CASE WHEN custom_fields IS NULL "
+                    "OR jsonb_typeof(custom_fields) = 'object' "
+                    "THEN COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb "
+                    "ELSE custom_fields END",
+                    "updated_at = NOW()",
+                ]
+                params: list[Any] = [json_module.dumps(custom_fields)]
                 idx = 2
 
                 addr = extracted.get("registered_address")
@@ -756,12 +756,22 @@ async def _auto_ocr_company_profile(
                     idx += 1
 
                 params.append(company_id)
-                await conn.execute(
-                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx}",
+                cf_type = await conn.fetchval(
+                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx} "
+                    "RETURNING jsonb_typeof(custom_fields)",
                     *params,
                 )
+                if cf_type != "object":
+                    logger.warning(
+                        "Auto OCR company profile: company %s custom_fields is %s, "
+                        "OCR fields not merged",
+                        id_fact(company_id),
+                        cf_type,
+                    )
                 logger.info(
-                    f"Auto OCR company profile: updated company {company_id} with {len(custom_fields)} fields"
+                    "Auto OCR company profile: updated company %s with %d fields",
+                    company_id,
+                    len(custom_fields),
                 )
 
         return {"success": True, "extracted": extracted}
@@ -984,6 +994,29 @@ class ClientProfileUpdate(BaseModel):
     @classmethod
     def validate_document_date(cls, value: str | None) -> str | None:
         return _validate_document_date_string(value)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_not_minor(cls, v: str | None) -> str | None:
+        """Block standalone profiles for minors and asyncpg date-infinity sentinels."""
+        if not v:
+            return v
+        try:
+            dob = datetime.strptime(v, "%Y-%m-%d").date()
+            if dob in (date.min, date.max):
+                raise ValueError("date_of_birth cannot be 0001-01-01 or 9999-12-31")
+            today = datetime.now(tz=timezone.utc).date()
+            age = (today - dob).days // 365
+            if age < 18:
+                raise ValueError(
+                    f"MINORE ({age} anni): i clienti under 18 non possono avere profilo singolo. "
+                    "Collegare al profilo del genitore tramite family members.",
+                )
+        except ValueError as e:
+            if "MINORE" in str(e) or "0001-01-01 or 9999-12-31" in str(e):
+                raise
+            # Invalid date format — handled elsewhere
+        return v
 
 
 # ============================================
@@ -1383,13 +1416,22 @@ async def update_client_profile(
         param_num += 1
 
     if data.date_of_birth is not None:
+        try:
+            date_of_birth = datetime.strptime(data.date_of_birth, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="date_of_birth must be YYYY-MM-DD")
         update_fields.append(f"date_of_birth = ${param_num}")
-        values.append(data.date_of_birth)
+        values.append(date_of_birth)
         param_num += 1
 
     if data.passport_expiry is not None:
+        try:
+            passport_expiry = datetime.strptime(data.passport_expiry, "%Y-%m-%d").date()
+            validate_client_document_date(passport_expiry)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="passport_expiry must be YYYY-MM-DD")
         update_fields.append(f"passport_expiry = ${param_num}")
-        values.append(data.passport_expiry)
+        values.append(passport_expiry)
         param_num += 1
 
     if data.company_name is not None:

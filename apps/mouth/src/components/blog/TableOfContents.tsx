@@ -173,7 +173,7 @@ export function FloatingToc({ content }: { content: string }) {
           isOpen ? "Close table of contents" : "Open table of contents"
         }
         className={cn(
-          "fixed bottom-4 right-4 z-40 p-3 rounded-full shadow-lg",
+          "fixed bottom-4 left-4 z-40 p-3 rounded-full shadow-lg",
           "bg-[var(--r19-copper)] text-[var(--r19-cta-ink)]",
           "hover:opacity-90 transition-opacity",
           "md:hidden",

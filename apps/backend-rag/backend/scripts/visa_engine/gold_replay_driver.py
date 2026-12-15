@@ -40,6 +40,7 @@ import asyncio
 import base64
 import json
 import logging
+import stat
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -52,6 +53,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
 from backend.scripts.visa_engine.activate_pack import _load_strict_json
+from backend.scripts.visa_engine.probe_evaluate import (
+    ProbeEvaluateError,
+    _check_token_file_permissions,
+)
 from backend.services.visa_engine import evaluate_path, evaluator
 from backend.services.visa_engine.api_models import VisaOracleEvaluateRequest
 from backend.services.visa_engine.bundle import (
@@ -199,6 +204,25 @@ def build_persona_payload(persona: Persona) -> dict[str, Any]:
 
 
 def _read_driver_token(path: Path = DRIVER_TOKEN_PATH) -> str:
+    """Fail-closed custody, same posture as probe_evaluate's loader.
+
+    ``path.stat()`` follows symlinks, so a symlink to a 0600 regular file is
+    accepted; a group/other-accessible or non-regular file is refused here,
+    before any HTTP call.
+    """
+
+    try:
+        file_stat = path.stat()
+    except FileNotFoundError as exc:
+        raise GoldReplayDriverError(f"driver token file not found: {path}") from exc
+    except OSError as exc:
+        raise GoldReplayDriverError(f"cannot stat driver token file {path}: {exc}") from exc
+    if not stat.S_ISREG(file_stat.st_mode):
+        raise GoldReplayDriverError(f"driver token file {path} is not a regular file")
+    try:
+        _check_token_file_permissions(path, file_stat.st_mode)
+    except ProbeEvaluateError as exc:
+        raise GoldReplayDriverError(str(exc)) from exc
     try:
         token = path.read_text(encoding="utf-8").strip()
     except OSError as exc:

@@ -4,6 +4,7 @@ import { ArticleDestination } from "./journal/ArticleDestination";
 import { FeedNotice } from "./journal/FeedNotice";
 import type { EditorialFeed } from "./journal/types";
 import type { JournalArticle } from "./journal/types";
+import { BrandWordmark } from "./BrandWordmark";
 export function Journal({
   articles,
   insights = [],
@@ -42,28 +43,14 @@ export function Journal({
             <span className="eyebrow">{"News · Analysis · Guides"}</span>
           </div>
           <h2 aria-label="The Bali Zero Journal" className="journal-title">
-            <span aria-hidden="true" className="journal-the">
-              {"The"}
-            </span>
-            <span aria-hidden="true" className="journal-brand">
-              <img
-                alt=""
-                className="brand-logo-3-img"
-                decoding="async"
-                height="120"
-                loading="lazy"
-                src="/assets/r19/brand-3.webp"
-                width="120"
-              />
-              <span>{"ALI"}</span>
-              <span className="brand-zero">
-                {"ZER"}
-                <span className="brand-om-circle"></span>
-              </span>
-            </span>
-            <span aria-hidden="true" className="journal-word">
-              {"Journal"}
-            </span>
+            <BrandWordmark
+              brandClassName="journal-brand"
+              loading="lazy"
+              prefix="The "
+              prefixClassName="journal-the"
+              suffix=" Journal"
+              suffixClassName="journal-word"
+            />
           </h2>
         </div>
         <div className="journal-sub">

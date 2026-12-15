@@ -1827,7 +1827,9 @@ function ProcessBoard({ identity }: { identity: SessionIdentity }) {
           {selectedPractice.can_edit_process && (
             <div className="max-h-[300px] overflow-y-auto p-1 space-y-0.5">
               {STATUS_OPTIONS.filter(
-                (option) => !managedStageReason(option.value),
+                (option) =>
+                  option.value === option.column &&
+                  !managedStageReason(option.value),
               ).map((option) => {
                 const needsPrice = needsQuotedPriceBefore(
                   option.value,

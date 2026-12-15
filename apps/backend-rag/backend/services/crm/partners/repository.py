@@ -13,6 +13,7 @@ from uuid import UUID
 
 import asyncpg
 
+from backend.app.utils.service_accounts import NON_TEAM_ROLES
 from backend.services.crm.partners.models import (
     CommissionEntryType,
     CommissionStatus,
@@ -33,6 +34,9 @@ from backend.services.crm.welcome.log_facts import (
 )
 
 logger = logging.getLogger(__name__)
+
+# How long a flush owns the rows it claimed (a batch of 50 sends can take 25 min).
+OUTBOX_LEASE_MINUTES = 30
 
 # Commission state machine.
 # Source of truth: docs/superpowers/specs/2026-04-20-crm-partners-module.md §3.3 + §4.4.
@@ -57,9 +61,36 @@ def _audit_value(value: Any) -> str:
     raise TypeError(f"{type(value).__name__} cannot be written in an audit row")
 
 
+# Identifiers the audit trail must not keep in the clear: a corrected or emptied value would
+# otherwise outlive the partner row. Number-like ones keep their last 4 characters; the
+# holder name and the fiscal address are free text, so they only record that they changed.
+_AUDIT_MASKED_TAIL_FIELDS = frozenset(
+    {"nik", "npwp", "bank_account_number", "iban", "ewallet_number"}
+)
+_AUDIT_MARKED_FIELDS = frozenset({"bank_account_holder", "fiscal_address"})
+AUDIT_SENSITIVE_FIELDS = _AUDIT_MASKED_TAIL_FIELDS | _AUDIT_MARKED_FIELDS
+_AUDIT_MASK = "\u2022\u2022\u2022\u2022"
+_AUDIT_CHANGED_MARKER = "[changed]"
+
+
+def _audit_mask(field: str, value: Any) -> Any:
+    """The audit form of one field: None stays None (set/cleared stays readable)."""
+    if value is None:
+        return None
+    if field in _AUDIT_MARKED_FIELDS:
+        return _AUDIT_CHANGED_MARKER
+    if field in _AUDIT_MASKED_TAIL_FIELDS:
+        digits = str(value).replace(" ", "")
+        return _AUDIT_MASK + digits[-4:] if len(digits) > 4 else _AUDIT_MASK
+    return value
+
+
 def _audit_json(snapshot: dict | None) -> str | None:
-    """The before or the after of an audit row, as JSON text."""
-    return json.dumps(snapshot, default=_audit_value) if snapshot else None
+    """The before or the after of an audit row, as JSON text, sensitive fields masked."""
+    if not snapshot:
+        return None
+    masked = {k: _audit_mask(k, v) for k, v in snapshot.items()}
+    return json.dumps(masked, default=_audit_value)
 
 
 _PARTNER_UPDATABLE_COLS = {
@@ -128,10 +159,16 @@ class PartnersRepository:
         return row["id"]
 
     async def _assert_email_is_not_internal(self, email: str) -> None:
-        """Reject partner emails that match an internal team/admin user.
+        """Reject partner emails that match an active staff member.
 
         CATA-5: Queries team_members table (not users — which doesn't exist in
         production). team_members.active guards deactivated members.
+        team_members.role holds job titles in production, and the table also
+        holds client-portal, monitoring and partner-portal accounts. Those
+        non-team roles (service_accounts.NON_TEAM_ROLES) never block; every
+        other role, NULL or unknown included, counts as staff (fail closed).
+        group_staff is deliberately not exempt: it is a colleague's HR card,
+        kept inactive by invariant. Emails compare trimmed and lower-cased.
 
         KNOWN RACE: This is a SELECT-then-INSERT pattern without a cross-table
         DB constraint. A concurrent INSERT into team_members between this check
@@ -141,11 +178,14 @@ class PartnersRepository:
         partner onboarding).
         """
         row = await self.conn.fetchrow(
-            "SELECT 1 FROM team_members WHERE email = $1 AND role IN ('team','admin') AND active = TRUE",
+            "SELECT 1 FROM team_members "
+            "WHERE lower(btrim(email)) = lower(btrim($1)) "
+            "AND coalesce(lower(btrim(role)), '') <> ALL($2::text[]) AND active = TRUE",
             email,
+            sorted(NON_TEAM_ROLES),
         )
         if row is not None:
-            raise ValueError(f"email is already a team/admin user: {email!r}")
+            raise ValueError(f"email belongs to an active staff member: {email!r}")
 
     async def get_partner(self, partner_id: UUID) -> Partner | None:
         row = await self.conn.fetchrow("SELECT * FROM partners WHERE id = $1", partner_id)
@@ -562,30 +602,57 @@ class PartnersRepository:
             return existing["id"]
         return row["id"]
 
-    async def list_pending_outbox(self, limit: int = 50) -> list[dict]:
-        """Return outbox rows ready to send, oldest first."""
+    async def claim_pending_outbox(
+        self, limit: int = 50, lease_minutes: int = OUTBOX_LEASE_MINUTES
+    ) -> list[dict]:
+        """Atomically lease due outbox rows (the oldest are picked, order of return is not kept).
+
+        The rows stay ``pending`` (the status CHECK has no in-flight state) but
+        their ``next_retry_at`` is pushed ``lease_minutes`` ahead in the same
+        statement that selects them (FOR UPDATE SKIP LOCKED), so a concurrent
+        flush cannot take a row this one is sending. A row that is neither
+        marked sent nor retried (crash, bookkeeping failure) becomes due again
+        when the lease expires.
+        """
         rows = await self.conn.fetch(
             """
-            SELECT id, email_type, partner_id, commission_id,
-                   to_email, cc_emails, subject, body_markdown,
-                   attempts, next_retry_at
-            FROM partner_email_outbox
-            WHERE status = 'pending' AND next_retry_at <= now()
-            ORDER BY next_retry_at ASC
-            LIMIT $1
+            UPDATE partner_email_outbox
+            SET next_retry_at = now() + make_interval(mins => $2)
+            WHERE id IN (
+                SELECT id FROM partner_email_outbox
+                WHERE status = 'pending' AND next_retry_at <= now()
+                ORDER BY next_retry_at ASC
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING id, email_type, partner_id, commission_id,
+                      to_email, cc_emails, subject, body_markdown,
+                      attempts, next_retry_at
             """,
             limit,
+            lease_minutes,
         )
         return [dict(r) for r in rows]
 
     async def mark_outbox_sent(self, outbox_id: UUID) -> None:
-        """Mark an outbox row as successfully sent."""
+        """Mark a pending outbox row as successfully sent."""
         await self.conn.execute(
             "UPDATE partner_email_outbox "
             "SET status='sent', sent_at=now(), last_error=NULL "
-            "WHERE id = $1",
+            "WHERE id = $1 AND status = 'pending'",
             outbox_id,
         )
+
+    async def requeue_failed_outbox(self, outbox_id: UUID) -> bool:
+        """Put a dead-lettered row back in the queue. True when a row changed."""
+        row = await self.conn.fetchrow(
+            "UPDATE partner_email_outbox "
+            "SET status='pending', attempts=0, next_retry_at=now() "
+            "WHERE id = $1 AND status = 'failed_dlq' "
+            "RETURNING id",
+            outbox_id,
+        )
+        return row is not None
 
     async def mark_outbox_retry(self, outbox_id: UUID, error: str) -> None:
         """Record a transient failure and apply exponential backoff.
@@ -596,9 +663,11 @@ class PartnersRepository:
           3rd failure → retry in 30 min
           4th failure → retry in  2 h
           5th+ failure → failed_dlq (no further retries)
+
+        Only a row that is still pending is touched.
         """
         row = await self.conn.fetchrow(
-            "SELECT attempts FROM partner_email_outbox WHERE id = $1",
+            "SELECT attempts FROM partner_email_outbox WHERE id = $1 AND status = 'pending'",
             outbox_id,
         )
         if row is None:
@@ -608,7 +677,7 @@ class PartnersRepository:
             await self.conn.execute(
                 "UPDATE partner_email_outbox "
                 "SET status='failed_dlq', attempts=$2, last_error=$3, next_retry_at=now() "
-                "WHERE id = $1",
+                "WHERE id = $1 AND status = 'pending'",
                 outbox_id,
                 attempts,
                 error,
@@ -620,7 +689,7 @@ class PartnersRepository:
             f"UPDATE partner_email_outbox "
             f"SET status='pending', attempts=$2, last_error=$3, "
             f"next_retry_at=now() + interval '{backoff_minutes} minutes' "
-            f"WHERE id = $1",
+            f"WHERE id = $1 AND status = 'pending'",
             outbox_id,
             attempts,
             error,

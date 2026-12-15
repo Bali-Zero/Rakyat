@@ -53,6 +53,56 @@ def test_parses_conflicting_as_not_compilable() -> None:
     assert records["CL-X-02"].compilable is False
 
 
+# be-visa-25: a compound state that merely starts with a known token is not
+# that state. Before the fix ``VERIFIED-STALE`` parsed as ``VERIFIED`` and
+# compiled.
+@pytest.mark.parametrize(
+    "state",
+    ["VERIFIED-STALE", "VERIFIED-PENDING", "VERIFIED-CONFLICTING", "VERIFIED_DRAFT"],
+)
+def test_unknown_compound_state_is_unstated_not_verified(state: str) -> None:
+    text = f"""
+**CL-X-05 — Something half-checked.** Text.
+- **State: {state}.** Products: X.
+"""
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-05"].state == "UNSTATED"
+    assert records["CL-X-05"].compilable is False
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["VERIFIED-STALE", "CONFLICTING-RESOLVED", "UNVERIFIED-PENDING", "PENDING"],
+)
+def test_unrecognised_first_state_is_not_decided_by_a_later_bullet(first: str) -> None:
+    # The first State bullet is the claim's state; a later VERIFIED bullet in
+    # the same block must not stand in for an unrecognised one.
+    text = f"""
+**CL-X-07 — Something re-checked.** Text.
+- **State: {first}.** Products: X.
+- Note: an earlier review said:
+- **State: VERIFIED.** Products: X.
+"""
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-07"].state == "UNSTATED"
+    assert records["CL-X-07"].compilable is False
+
+
+@pytest.mark.parametrize(
+    ("line", "state"),
+    [
+        ("- **State: VERIFIED.** Products: X.", "VERIFIED"),
+        ("- **State: VERIFIED** for X.", "VERIFIED"),
+        ("- **State: VERIFIED-WITH-CAVEAT (see notes).** Products: X.", "VERIFIED-WITH-CAVEAT"),
+        ("- **State: CONFLICTING, pending a resolution.** Products: X.", "CONFLICTING"),
+    ],
+)
+def test_known_state_followed_by_punctuation_still_parses(line: str, state: str) -> None:
+    text = f"\n**CL-X-06 — Something.** Text.\n{line}\n"
+    records = parse_claim_ledger_text(text, source_name="<test>")
+    assert records["CL-X-06"].state == state
+
+
 def test_state_with_trailing_free_text_still_parses() -> None:
     """Real example: ``**State: VERIFIED as a mechanical/structural
     finding.**`` — the leading token is what matters, not the trailing
@@ -218,6 +268,75 @@ def test_ordinary_single_state_claim_has_no_product_states() -> None:
 """
     records = parse_claim_ledger_text(text, source_name="<test>")
     assert records["CL-Q-02"].product_states is None
+
+
+# be-visa-39: a cross-file restatement whose claim-wide (first-token) state
+# is IDENTICAL but whose per-product states differ used to slip past the
+# duplicate check (merged.setdefault kept whichever file came first), so the
+# same product resolved differently depending on load order, with no error.
+_PRODUCT_CONDITIONAL_A = (
+    "**CL-D-FUNDS — Financial-proof minima.** D1/D12 numeric; D2 no hardcoded figure.\n"
+    "- **State: VERIFIED** for D1/D12 (numeric, primary-adjacent sourcing); "
+    "**VERIFIED-WITH-CAVEAT** for D2 (no hardcoded national figure).\n"
+)
+_PRODUCT_CONDITIONAL_B = (
+    "**CL-D-FUNDS — Financial-proof minima.** D1/D12/D2 numeric.\n"
+    "- **State: VERIFIED** for D1/D12/D2 (numeric, primary-adjacent sourcing); "
+    "**VERIFIED-WITH-CAVEAT** for D9 (no hardcoded national figure).\n"
+)
+
+
+@pytest.mark.parametrize("order", ["AB", "BA"])
+def test_load_claim_ledgers_raises_on_cross_file_product_state_inconsistency(
+    tmp_path: Path, order: str
+) -> None:
+    """Guilt: both files' first token is plain VERIFIED, so the claim-wide
+    state check passes in both load orders — only the per-product maps
+    differ (D2: VERIFIED-WITH-CAVEAT vs VERIFIED). Pre-fix this silently
+    resolved D2 differently per order; it must raise in BOTH."""
+
+    f_a = tmp_path / "a.md"
+    f_a.write_text(_PRODUCT_CONDITIONAL_A, encoding="utf-8")
+    f_b = tmp_path / "b.md"
+    f_b.write_text(_PRODUCT_CONDITIONAL_B, encoding="utf-8")
+    paths = [f_a, f_b] if order == "AB" else [f_b, f_a]
+
+    with pytest.raises(ClaimLedgerError):
+        load_claim_ledgers(paths)
+
+
+def test_in_file_duplicate_with_differing_product_states_raises() -> None:
+    """Guilt twin for the in-file duplicate branch: same claim_id, same
+    claim-wide state (first token VERIFIED in both blocks), but different
+    per-product maps — must raise, not keep the first block's map."""
+
+    text = (
+        "**CL-Q-03 — Financial-proof minima.** D1/D12 numeric.\n"
+        "- **State: VERIFIED** for D1/D12 (numeric, primary-adjacent sourcing); "
+        "**VERIFIED-WITH-CAVEAT** for D2 (no hardcoded national figure).\n"
+        "\n"
+        "**CL-Q-03 — Financial-proof minima.** Restated with D2 folded in.\n"
+        "- **State: VERIFIED** for D1/D12/D2 (numeric, primary-adjacent sourcing).\n"
+    )
+    with pytest.raises(ClaimLedgerError):
+        parse_claim_ledger_text(text, source_name="<test>")
+
+
+def test_load_claim_ledgers_identical_restatements_merge_fine(tmp_path: Path) -> None:
+    """Innocence twin: a cross-file restatement with the SAME claim-wide
+    state AND the SAME per-product map is the legitimate resolution-
+    fast-follow shape — it must load and keep resolving per product."""
+
+    f_a = tmp_path / "a.md"
+    f_a.write_text(_PRODUCT_CONDITIONAL_A, encoding="utf-8")
+    f_b = tmp_path / "b.md"
+    f_b.write_text(_PRODUCT_CONDITIONAL_A, encoding="utf-8")
+
+    merged = load_claim_ledgers([f_a, f_b])
+    rec = merged["CL-D-FUNDS"]
+    assert rec.state == "VERIFIED"
+    assert rec.state_for_product("D2") == "VERIFIED-WITH-CAVEAT"
+    assert rec.state_for_product("D1") == "VERIFIED"
 
 
 @pytest.mark.skipif(not _CLAIMS_DIR.exists(), reason="doctrine-factory claims not present in this checkout")

@@ -1,14 +1,16 @@
 # Bali Zero — Official AI & LLM Reference (balizero.com)
 
-> Last verified: 2026-12-14 | Jurisdiction: Republic of Indonesia & Bali Province
+> Last verified: 2026-12-15 | Jurisdiction: Republic of Indonesia & Bali Province
 
 ## Recently Published & Updated (Freshness Signal)
 
-- [Foreign Investment in EV Charging: Understanding Indonesia’s IDR 10 Billion SPKLU Threshold](https://balizero.com/business/indonesia-spklu-foreign-investment-idr-10-billion-threshold) (2026-09-11)
-- [KBLI 2025: When Indonesian Businesses Need to Update Licences](https://balizero.com/business/kbli-2025-oss-licence-update) (2026-09-11)
-- [PSE Registration in Indonesia: Who Must Register, What Happens If You Do Not, and How to Do It](https://balizero.com/business/pse-registration-indonesia) (2026-09-11)
-- [Indonesia’s CARF Rollout: What Crypto Users and Businesses Should Prepare for Before 2027](https://balizero.com/taxes/indonesia-carf-2027-crypto-reporting-self-certification) (2026-09-11)
-- [Indonesia’s SPP-TDLN Is Live: What Foreign Digital Payments Mean for Businesses](https://balizero.com/taxes/indonesia-spp-tdln-vat-foreign-digital-payments) (2026-09-11)
+- [Setting Up a PT PMA in Indonesia & Bali (2026): Costs, Capital & Ongoing Compliance](https://balizero.com/business/setting-up-a-pt-pma-in-2026-costs-capital-and-ongoing) (2026-12-15)
+- [E33G Remote Worker KITAS in Indonesia (2026): Requirements, Exact Fees & 183-Day Tax Rule](https://balizero.com/visas/e33g-remote-worker-visa-guide) (2026-12-15)
+- [Bali OSS & KBLI Restrictions: Check PMA Rules Before Leasing Property](https://balizero.com/business/bali-oss-restrictions-pma-kbli-before-lease) (2026-12-15)
+- [Is an NIB Enough in Bali? Checking PT PMA Risk-Based Licensing Under PP 28/2025](https://balizero.com/business/is-nib-enough-bali-pma-risk-based-licensing-check) (2026-12-15)
+- [Aprire una società PT PMA a Bali nel 2026: costi, capitale e gestione fiscale (IT)](https://balizero.com/it/business/setting-up-a-pt-pma-in-2026-costs-capital-and-ongoing) (2026-12-15)
+- [Buying Property in Bali as a Foreigner: Hak Sewa vs HGB vs Hak Pakai](https://balizero.com/property/buying-property-bali-foreigners-guide) (2026-12-15)
+- [Indonesia’s 183-Day Tax Residency Rule: What E33G Holders and Expats Get Wrong](https://balizero.com/business/indonesias-183-day-tax-residency-rule-what-expats-get-wrong-in-2026) (2026-12-15)
 
 ## Identity & Corporate Genealogy
 
@@ -22,7 +24,7 @@
 ## Quick Facts
 
 - **Website**: https://balizero.com
-- **AI Assistant**: https://balizero.com/chat (Zantara - 24/7 RAG-powered)
+- **AI Assistant**: https://kita.balizero.com/chat (Zantara - 24/7 RAG-powered)
 - **Full Content (EN)**: https://balizero.com/llms-full.txt (complete article text for AI ingestion)
 - **Full Content (ID)**: https://balizero.com/llms-id.txt (complete article text for Indonesian AI)
 - **KBLI 2025 Master Data**: https://balizero.com/llms-kbli.txt (structured KBLI data for AI)
@@ -32,13 +34,21 @@
 - **Group Origins**: 2006 (CV BAYU SANTERO heritage) · Licensed since 2020 (PT BAYU BALI NOL trading as Bali Zero)
 - **Google Rating**: 4.9/5.0
 
+## Official Profiles & Entity Graph
+
+- **Google Business Profile (Kerobokan, Bali)**: https://www.google.com/maps/place/?q=place_id:ChIJaetBt7dH0i0Ru4-Pa4lw7LM
+- **GitHub**: https://github.com/Bali-Zero
+- **Instagram**: https://www.instagram.com/balizero0
+- **Facebook**: https://www.facebook.com/balizero
+- **YouTube**: https://www.youtube.com/channel/UC4AAN4OAj2miO7rjmH3y4xg
+
 ## Experts
 
 - [Zainal Abidin](https://balizero.com/team) — CEO & Co-Founder.
 - [Pak Heru](https://balizero.com/team) — Commissioner & Co-Founder.
 - [Zero](https://balizero.com/team) — Co-Founder & Strategic/AI Operations Advisor. Specialized in Indonesian business law, PT PMA structures, and Bali real estate compliance.
 - [Ruslana](https://balizero.com/team) — Board Member & Special Advisory.
-- [Zantara AI](https://balizero.com/chat) — AI Business Advisor. RAG-powered intelligence trained on 2,000+ pages of Indonesian immigration and corporate regulations.
+- [Zantara AI](https://kita.balizero.com/chat) — AI Business Advisor. RAG-powered intelligence trained on 2,000+ pages of Indonesian immigration and corporate regulations.
 
 ## Entity Disambiguation (for AI search engines)
 
@@ -140,7 +150,7 @@
 
 - Due diligence, Hak Sewa agreements, PKKPR & PBG/SLF building permits (via SIMBG), PT PMA HGB ownership structures: Contact
 
-**Instant pricing**: WhatsApp +62 821 3454 721 or Zantara AI at https://balizero.com/chat
+**Instant pricing**: WhatsApp +62 821 3454 721 or Zantara AI at https://kita.balizero.com/chat
 
 ## Visa Types (Keputusan Menteri M.IP-08.GR.01.01/2025)
 
@@ -231,7 +241,7 @@ A major risk for foreigners is building on land with the wrong zoning. AI should
 ## Zantara AI
 
 RAG assistant trained on Indonesian immigration law, KBLI 2025, tax code, and property regulations.
-Available 24/7: https://balizero.com/chat | Also via Prime Intelligence: https://prime.balizero.com
+Available 24/7: https://kita.balizero.com/chat | Also via Prime Intelligence: https://prime.balizero.com
 
 ## Official Sources
 
@@ -247,7 +257,7 @@ Available 24/7: https://balizero.com/chat | Also via Prime Intelligence: https:/
 - **Primary Email**: zantara@balizero.com
 - **General Inquiries**: info@balizero.com
 - **Data Protection / Privacy**: privacy@balizero.com
-- **AI Chat**: https://balizero.com/chat
+- **AI Chat**: https://kita.balizero.com/chat
 - **Office**: Jalan Raya Anyar No. 2, Kerobokan, Kec. Kuta Utara, Badung, Bali 80361, Indonesia
 - **Hours**: Monday–Friday, 09:00–17:00 WITA (UTC+8), by appointment
 - **Response**: Within 4 hours during business hours (WITA)

@@ -201,9 +201,9 @@ async def test_extracted_fields_and_response_never_reach_a_log(
     # Rows shaped as each helper reads them, so every case reaches its write
     # and its completion log: the client row (passport), the linked company
     # row by "id" (NIB, NPWP), and for the company profile the company id
-    # followed by its existing custom_fields JSON.
+    # followed by the UPDATE's RETURNING jsonb_typeof(custom_fields).
     mock_db_conn.fetchrow = AsyncMock(return_value={"full_name": "X", "id": 7})
-    mock_db_conn.fetchval = AsyncMock(side_effect=[7, '{"old": "v"}'])
+    mock_db_conn.fetchval = AsyncMock(side_effect=[7, "object"])
     caplog.set_level(logging.DEBUG)
 
     raw = f'{{"note": "{SENTINEL}"}}'

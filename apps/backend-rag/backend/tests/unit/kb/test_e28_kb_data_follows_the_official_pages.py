@@ -904,6 +904,104 @@ def test_a_surviving_anchor_is_caught_by_the_post_apply_verify_too(fx, src):
         fx.plan_changes(src, done)
 
 
+class _PostWriteFakeQdrant(FakeQdrant):
+    """FakeQdrant with an optional acked-but-unpersisted write and a hook run after the last write."""
+
+    def __init__(self, *args, drop_pid: str | None = None, after_writes=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._drop_pid = drop_pid
+        self._after_writes = after_writes
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content or b"{}")
+        if (
+            self._drop_pid is not None
+            and request.method == "POST"
+            and path == "/collections/visa_oracle/points/payload"
+            and body["points"] == [self._drop_pid]
+        ):
+            self.log.append((request.url.host, path, body))
+            assert request.headers["api-key"] == SECRET
+            self._writes_seen += 1
+            if self.backup_existed_at_first_write is None and self.backup_path is not None:
+                self.backup_existed_at_first_write = self.backup_path.exists()
+            return httpx.Response(200, json={"result": {"status": "completed"}})
+        response = super().handler(request)
+        if self._after_writes is not None and self._writes_seen == 7:
+            hook, self._after_writes = self._after_writes, None
+            hook(self)
+        return response
+
+
+def test_an_acked_write_that_does_not_persist_fails_the_verify_and_prints_the_restore_command(
+    fx, src, capsys, tmp_path
+):
+    """GUILT: a set_payload acked with 200 OK that never persisted is caught by the post-apply verify."""
+    fake = _PostWriteFakeQdrant(fx, src, drop_pid=fx.CODE_POINTS["E28D"])
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 4, f"expected rc 4 from VERIFY FAILED, got {code}: {err}"
+    assert len(fake.writes()) == 7 and b.exists()
+    assert "VERIFY FAILED: 1 change(s) still pending after apply" in err
+    assert (
+        f"Restore with: python3 scripts/fix_visa_oracle_e28_points.py --restore {b} --apply" in err
+    )
+    assert "verified: re-read shows 0 pending changes" not in out
+    assert SECRET not in out + err
+
+
+@pytest.mark.parametrize("mode", ["wrong_code", "surviving_anchor"])
+def test_a_refused_point_on_the_post_apply_re_read_prints_the_restore_command_instead_of_raising(
+    fx, src, capsys, tmp_path, mode
+):
+    """GUILT: another editor changes E28D between the writes and the re-read; the verify plan_changes
+    raises RefusedError, and main() must print the exact restore command instead of a traceback."""
+    pid = fx.CODE_POINTS["E28D"]
+
+    def tamper(fake):
+        p = fake.points[pid]["payload"]
+        if mode == "wrong_code":
+            p["metadata"]["code"] = "OTHER"
+        else:
+            p["text"] += f"\n## Concurrent edit\n{fx.OLD_ANCHORS['E28D']}\n"
+
+    fake = _PostWriteFakeQdrant(fx, src, after_writes=tamper)
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 4, f"expected rc 4 from the verify refusal, got {code}: {err}"
+    assert len(fake.writes()) == 7 and b.exists()
+    assert "VERIFY FAILED:" in err
+    assert ("expected 'E28D'" if mode == "wrong_code" else "survives outside the stay block") in err
+    assert (
+        f"Restore with: python3 scripts/fix_visa_oracle_e28_points.py --restore {b} --apply" in err
+    )
+    assert "verified: re-read shows 0 pending changes" not in out
+    assert SECRET not in out + err
+
+
+@pytest.mark.parametrize("concurrent_edit", [False, True])
+def test_a_clean_or_benignly_edited_re_read_verifies_without_a_restore_command(
+    fx, src, capsys, tmp_path, concurrent_edit
+):
+    """INNOCENCE: a re-read that matches the cure — even with a concurrent edit outside the stay
+    block that revives no old claim — verifies with rc 0 and never prints VERIFY FAILED / Restore."""
+    pid = fx.CODE_POINTS["E28D"]
+
+    def benign_edit(fake):
+        fake.points[pid]["payload"]["text"] += "\n## Concurrent note\nUnrelated editorial note.\n"
+
+    fake = _PostWriteFakeQdrant(fx, src, after_writes=benign_edit if concurrent_edit else None)
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 0, err
+    assert "verified: re-read shows 0 pending changes" in out
+    assert "VERIFY FAILED" not in err and "Restore with:" not in err
+    if concurrent_edit:
+        assert "Unrelated editorial note." in fake.points[pid]["payload"]["text"]
+    assert SECRET not in out + err
+
+
 def test_migration_128_writes_the_remaining_false_or_missing_columns():
     assert FIXES["E28A"]["cost_extension"] == "IDR 18.000.000, all-inclusive"
     assert FIXES["E28G"]["renewable"] is False

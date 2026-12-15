@@ -409,3 +409,40 @@ async def test_prepare_react_execution_defaults_an_absent_channel_to_webapp(monk
     )
 
     assert prompt == "PROMPT:KG\n\nwebapp:ctx"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "source", "expected"),
+    [
+        ("$100", "Fee: $1000", "fail"),
+        ("$100", "Fee: $100", "pass"),
+        ("5 jutanya", "Fee: 15 jutanya", "fail"),
+        ("5 jutanya", "Fee: 5 jutanya", "pass"),
+        pytest.param("Rp 1", " " * 1987 + "750.000 IDR 1 tahun", "fail", id="cut-duration"),
+        pytest.param("Rp 750000", " " * 1987 + "750.000 IDR 1 tahun", "pass", id="full-duration"),
+        pytest.param("$100 million", " " * 1988 + "$100 millionaires", "fail", id="cut-word"),
+        pytest.param("$100", " " * 1988 + "$100 millionaires", "pass", id="full-word"),
+        pytest.param("Rp 2026", " " * 1992 + "2026 IDR 100", "fail", id="cut-currency"),
+        pytest.param("$100", " " * 1996 + "$1000", "fail", id="truncated-integer"),
+        pytest.param("$100", " " * 1996 + "$100 million", "fail", id="truncated-scale"),
+        pytest.param("$100", " " * 1996 + "$100.50", "fail", id="truncated-cents"),
+        pytest.param("$100", " " * 1996 + "$100.00", "pass", id="equivalent-cents"),
+        pytest.param("$100", " " * 2000 + "$100", "fail", id="outside-window"),
+    ],
+)
+async def test_price_grade_uses_the_complete_source_amount(
+    answer: str, source: str, expected: str
+) -> None:
+    step = SimpleNamespace(
+        thought=None, observation=source, action=SimpleNamespace(tool_name="vector_search")
+    )
+    state = SimpleNamespace(
+        final_answer=f"The fee is {answer}.",
+        steps=[step],
+        evidence_score=1.0,
+        trusted_tools_used=False,
+    )
+    core = OrchestratorCore.__new__(OrchestratorCore)
+    grades = await core._run_grading_gates(state, start_time=0.0)
+    assert grades["pricing"]["decision"] == expected
