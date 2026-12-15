@@ -220,7 +220,7 @@ Many digital nomads freelance while in Indonesia. Here's how to understand the l
 **The risk:**
 
 - Immigration issues (rare)
-- Tax implications if staying 183+ days
+- Tax implications if staying more than 183 days
 - No legal protection for work disputes
 
 </InfoCard>
@@ -243,7 +243,7 @@ The application and the documents around it are part of our visa work. [See our 
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Days in Indonesia in Any 12-Month Period",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -269,7 +269,7 @@ The application and the documents around it are part of our visa work. [See our 
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days >= 183) {
+    if (days > 183) {
       status = "Likely Tax Resident";
       risk = "High";
     } else if (days >= 120 && intention === "yes") {
@@ -482,7 +482,7 @@ But annual costs are $2-5K+.
 Consider consulting a professional if:
 
 - Indonesian clients want to hire you
-- You're staying 183+ days
+- You're staying more than 183 days
 - You want full legal compliance
 - You're earning significant income
 - You're building a business

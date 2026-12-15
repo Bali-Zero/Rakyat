@@ -46,7 +46,7 @@ seoTitle: "Indonesia Tax Guide for Foreigners 2026 | Complete"
 seoDescription: "Complete Indonesia tax guide for foreigners. Tax residency rules, PPh 21 rates (5-35%), NPWP registration, treaty benefits, annual filing, and expat tax..."
 aiOptimization:
   primaryQuestion: "What taxes do foreigners pay in Indonesia?"
-  answerSnippet: "Foreigners in Indonesia pay progressive income tax (PPh 21) at 5-35% on employment income. Tax residency triggers at 183 days. Residents need NPWP registration, file annual SPT by March 31, and may benefit from tax treaties. Foreign-sourced income may qualify for 0% under PMK 18/2021 territorial..."
+  answerSnippet: "Foreigners in Indonesia pay progressive income tax (PPh 21) at 5-35% on employment income. Tax residency starts after more than 183 days in any 12-month period. Residents need NPWP registration, file annual SPT by March 31, and may benefit from tax treaties. Foreign-sourced income may qualify for 0% under PMK 18/2021 territorial..."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -56,7 +56,7 @@ aiOptimization:
       sameAs: "https://pajak.go.id/id/uu-hpp"
 faq:
   - question: "When does a foreigner become a tax resident in Indonesia?"
-    answer: "You become an Indonesian tax resident after staying 183 days in any 12-month period, or if you intend to stay in Indonesia (evidenced by KITAS/work permit). Tax residents pay progressive rates on worldwide income and must register for NPWP."
+    answer: "You become an Indonesian tax resident after staying more than 183 days in any 12-month period, or if you intend to stay in Indonesia (evidenced by KITAS/work permit). Tax residents pay progressive rates on worldwide income and must register for NPWP."
   - question: "What are the income tax rates for foreigners in Indonesia?"
     answer: "Progressive rates apply: 5% on income up to IDR 60 million, 15% on IDR 60-250M, 25% on IDR 250-500M, 30% on IDR 500M-5B, and 35% above IDR 5 billion. Non-residents pay a flat 20% withholding tax on Indonesian-sourced income."
   - question: "Do expats in Indonesia pay tax on foreign income?"
@@ -144,7 +144,7 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
           label: "Yes, more than 183 days",
           nextNodeId: "result-resident-days",
         },
-        { label: "No, less than 183 days", nextNodeId: "check-intent" },
+        { label: "No, 183 days or fewer", nextNodeId: "check-intent" },
         { label: "I'm not sure", nextNodeId: "count-days" },
       ],
     },
@@ -201,8 +201,8 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
         "Let's count your days. In the past 12 months, approximately how many days in Indonesia?",
       options: [
         { label: "0-90 days", nextNodeId: "result-short-stay" },
-        { label: "91-182 days", nextNodeId: "result-approaching" },
-        { label: "183+ days", nextNodeId: "result-resident-days" },
+        { label: "91-183 days", nextNodeId: "result-approaching" },
+        { label: "More than 183 days", nextNodeId: "result-resident-days" },
       ],
     },
     {
@@ -311,7 +311,7 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
       title: "Approaching Residency Threshold",
       description: "You're close to becoming a tax resident.",
       recommendation:
-        "91-182 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
+        "91-183 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
       nextSteps: [
         "Track days precisely",
         "Plan exit strategy if needed",
@@ -325,7 +325,7 @@ The most important question for any foreigner in Indonesia: **Are you a tax resi
 <InfoCard variant="important" title="The 183-Day Rule">
 The 183 days don't need to be consecutive. Indonesia counts days in any **12-month period**, which can span calendar years. Entry and exit days both count as full days.
 
-Example: If you arrive October 1, 2024, and count forward 12 months to September 30, 2026—total days in Indonesia during this period determines residency.
+Example: If you arrive October 1, 2024, and count forward 12 months to September 30, 2025—total days in Indonesia during this period determines residency.
 
 </InfoCard>
 
@@ -999,7 +999,7 @@ Late payment: monthly interest at a variable rate set by the Minister of Finance
 Indonesia doesn't have a specific "digital nomad" tax regime. Technically:
 
 - Work performed in Indonesia = potentially Indonesian-source income
-- 183+ days = tax resident, worldwide income taxable
+- More than 183 days = tax resident, worldwide income taxable
 - Tourist visas don't change tax obligations
 
 **Reality**: Many digital nomads don't register. This is a risk. The tax office is increasingly aware of remote workers.
@@ -1012,7 +1012,7 @@ Indonesia doesn't have a specific "digital nomad" tax regime. Technically:
 
 The new **Second Home Visa** (5-year first grant, renewable up to a 10-year cumulative maximum) doesn't automatically create tax residency, but:
 
-- 183+ days still triggers residency
+- More than 183 days still triggers residency
 - You may need to prove income isn't from Indonesia
 - Consider voluntary NPWP registration for banking/property
 
