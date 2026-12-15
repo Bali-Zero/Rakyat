@@ -495,13 +495,30 @@ def test_the_concept_note_needs_no_three_years_of_kitas_from_a_spouse_or_a_famil
     # repatriasi "tanpa syarat ITAS 3 tahun"; the 2-year condition is on the marriage (Pasal 179(2) to (4)).
     text = _concept()
     assert "Family reunification and repatriation do not need the 3 years" in text
-    assert "Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents." in text
-    # Permenkumham 11/2024 Pasal 120(6): not to join a holder of a family reunification permit.
-    assert "who holds only a family reunification permit (Permenkumham 11/2024 Pasal 120(6))" in text
+    assert "Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents" in text
     for line in text.splitlines():
         if "3 years" in line and "not need" not in line:  # the two exemption lines say "not need"
             low = line.lower()
             assert "spouse" not in low and "family" not in low and "marri" not in low, line
+
+
+def test_the_concept_note_bars_only_the_relatives_of_pasal_120_6():
+    # Permenkumham 11/2024 Pasal 120(6) names only numbers 2, 5, 8 and 9 of (1)(d): who joins a KITAS or
+    # KITAP holder. Number 4, the child of a foreigner married to a WNI, stays eligible (page, line 169).
+    line = next(x for x in _concept().splitlines() if "Pasal 120(6)" in x)
+    assert line.startswith("A foreigner who joins a KITAS or KITAP holder")
+    assert "if that holder's own permit is a family reunification one" in line
+    assert "the child of a foreigner married to an Indonesian are not barred" in line
+
+
+def test_the_concept_note_fits_the_whatsapp_packet():
+    assert len(_concept()) < 4000  # a longer text is cut, and the cut part is never read
+
+
+def test_the_concept_note_gives_both_filing_rules_the_page_and_the_law():
+    line = next(x for x in _concept().splitlines() if "Pasal 174(2)" in x)
+    assert "until the KITAS ends" in line and "at most 30 days before it ends" in line
+    assert "Confirm the date with the immigration office." in line
 
 
 def test_the_concept_note_ties_the_three_years_to_work_religion_investment_and_second_home():
@@ -515,9 +532,10 @@ def test_the_concept_note_ties_the_three_years_to_work_religion_investment_and_s
 
 def test_the_concept_note_keeps_the_direct_kitap_of_the_law():
     # Permenkumham 11/2024 Pasal 120(2) and (4): these three get a KITAP without alih status.
-    line = next(x for x in _concept().splitlines() if x.startswith("A KITAP is given directly"))
+    line = next(x for x in _concept().splitlines() if x.startswith("A KITAP can be given directly"))
     for who in ("former dual-citizenship child", "born in Indonesia", "lost citizenship"):
         assert who in line
+    assert "The filing deadlines are short: see the page." in line  # 14 working days, 14 days, 90 days
 
 
 def test_the_concept_note_names_no_language_test_and_no_fourteen_working_days():

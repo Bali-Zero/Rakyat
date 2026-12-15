@@ -501,6 +501,17 @@ def test_concept_only_writes_the_concept_point_and_leaves_e33g_alone(fx, capsys,
     assert code == 0 and "0 change(s) planned" in out
 
 
+def test_concept_only_with_restore_is_refused_and_writes_nothing(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    bk = tmp_path / "full.json"
+    code, _, _ = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)  # a backup of every point
+    assert code == 0
+    done = len(fake.writes())
+    code, _, err = _run(fx, fake, ["--concept-only", "--restore", str(bk), "--apply"], capsys)
+    assert code == 2 and "--concept-only does not limit --restore" in err
+    assert len(fake.writes()) == done
+
+
 def test_a_missing_concept_point_refuses(fx, src, capsys):
     code, _, err = _run(fx, FakeQdrant(concept_text=None), [], capsys)
     assert code == 3 and "code NB2-KITAP-CONVERSION: 0 point(s)" in err

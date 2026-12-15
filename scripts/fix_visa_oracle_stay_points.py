@@ -24,7 +24,7 @@ only its ``text`` is written, and only when the live text is the new text or its
 Modes
   default       dry-run: print per code the before/after of every changed field, change nothing.
   --concept-only  plan and write the KITAP-conversion concept point alone (no visa row is read or
-                touched; the backup holds the concept point only).
+                touched; the backup holds the concept point only). Refused together with --restore.
   --backup P    write the full current points (payload + vector) to P (0600, refuses to overwrite)
                 BEFORE any write.
   --apply       perform the writes. Refuses to run without --backup.
@@ -406,6 +406,10 @@ def main(
 
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
+        return 2
+    if args.concept_only and args.restore:
+        # A restore puts back every point of its file: the flag could not keep its promise.
+        print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
     url, key = env.get("QDRANT_URL"), env.get("QDRANT_API_KEY")
     if not url or not key:

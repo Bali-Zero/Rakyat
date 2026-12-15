@@ -1084,14 +1084,13 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 A KITAS (ITAS) converts to a KITAP (ITAP) only for these activities: worker, religious figure (rohaniwan), foreign investment (PMA), family reunification (penyatuan keluarga), repatriation (repatriasi), second home (rumah kedua).
 Second home includes special skills (keahlian khusus), world figure (tokoh dunia) and age 55 or older.
 Any other KITAS activity is not in this list; confirm with the immigration office.
-A KITAP is given directly, without a KITAS, to a former dual-citizenship child who chose foreign citizenship or did not choose by age 21 in Indonesia, a child born in Indonesia to a KITAP holder, and an Indonesian who lost citizenship while in Indonesia (Permenkumham 11/2024 Pasal 120(2) and (4)).
+A KITAP can be given directly, without a KITAS, to a former dual-citizenship child who chose foreign citizenship or made no choice by 21, a child born in Indonesia to a KITAP holder, and an Indonesian who lost citizenship in Indonesia (Permenkumham 11/2024 Pasal 120(2) and (4)). The filing deadlines are short: see the page.
 
 ## Time and filing
 Worker, religious figure, investor and second home need 3 years in a row in Indonesia since the first KITAS, not broken by an EPO or deportation.
-Family reunification and repatriation do not need the 3 years: the request can be made as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
+Family reunification and repatriation do not need the 3 years: they can ask as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
 A worker married to an Indonesian for more than 2 years does not need the 3 years either (Pasal 179(4)).
-The request can be filed until the KITAS ends.
-How early it can be filed: ask the immigration office.
+The page says the request can be filed until the KITAS ends; Permenkumham 22/2023 Pasal 174(2) says at most 30 days before it ends. Confirm the date with the immigration office.
 
 ## Conditions by activity
 Worker: only the highest position in a company, or chief of a foreign representative office.
@@ -1100,8 +1099,8 @@ Investor: shares of at least Rp 15 billion.
 Second home: commit to deposit at least US$130,000 in a state bank in own name, or to buy an apartment worth at least US$1,000,000.
 Special skills or world figure: invitation or statement from the central government.
 Age 55 or older: income or allowance of at least US$3,000 a month.
-Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents.
-A family member cannot ask for a KITAP to join a spouse, parent, child or sibling who holds only a family reunification permit (Permenkumham 11/2024 Pasal 120(6)).
+Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents (married abroad: translated, with proof that the marriage was reported).
+A foreigner who joins a KITAS or KITAP holder (spouse, parent, child or sibling) cannot ask for a KITAP if that holder's own permit is a family reunification one (Permenkumham 11/2024 Pasal 120(6)). The family of an Indonesian and the child of a foreigner married to an Indonesian are not barred.
 Other family cases and repatriation have their own proofs on the page.
 A KITAS with a commitment (investment or Jaminan Keimigrasian) cannot convert before the commitment is met.
 
@@ -1114,16 +1113,16 @@ The current KITAS, guarantor papers and KTP or KK if there is a guarantor, and u
 KITAP 5 years: Rp 7,000,000.
 KITAP 10 years: Rp 12,000,000.
 KITAP unlimited: Rp 15,000,000.
-The page gives no processing time. Permenkumham 22/2023 Pasal 182: 3 working days at the office, then 5 working days at the Director General; confirm.
+The page gives no processing time. Pasal 182: 3 working days at the office, then 5 at the Director General; confirm.
 
 ## KITAP validity and cancellation
-A KITAP is given for 5 years and can be extended for an unlimited period.
+A KITAP is given for 5 years and can be extended for an unlimited period. For family it follows the relative's KITAP, at most 5 years.
 An unlimited KITAP must be reported every 5 years, free of charge.
-The Director General can cancel a KITAP, for example for a crime against the state, breach of the Pernyataan Integrasi, or false data.
+The Director General can cancel a KITAP, for example for a crime against the state, a danger to state security, foreign workers without a work permit, breach of the Pernyataan Integrasi, or false data.
 Divorce from a WNI spouse also allows cancellation, unless the marriage is 10 years old or more.
 A KITAP ends if the holder leaves Indonesia for over 1 year or does not intend to return.
 
-Source: official immigration page https://www.imigrasi.go.id/id/saat-berada-di-indonesia, read on 2026-12-16; Permenkumham 22/2023 and 11/2024.
+Source: https://www.imigrasi.go.id/id/saat-berada-di-indonesia, read on 2026-12-16; Permenkumham 22/2023 and 11/2024.
 """,
     },
     {
