@@ -640,6 +640,15 @@ def create_embeddings_generator(
 
 
 # Convenience function
+def preload_openai_embeddings() -> None:
+    """Import what the first `client.embeddings` access would import on the event loop.
+
+    The openai package loads its resource modules (about 490) on first use. On the rag machine that
+    froze the whole process for 5.9 s inside the first question after a restart (2026-12-16).
+    """
+    import openai.resources.embeddings  # noqa: F401
+
+
 async def generate_embeddings(texts: list[str], api_key: str | None = None) -> list[list[float]]:
     """
     Quick function to generate embeddings without instantiating class (ASYNC).

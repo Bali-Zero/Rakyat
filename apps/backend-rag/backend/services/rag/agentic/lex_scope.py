@@ -6,10 +6,12 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
+from importlib import import_module
 from pathlib import Path
 from typing import Literal
 
@@ -22,6 +24,7 @@ Mode = Literal["off", "founder", "on"]
 Rule = Literal["merge", "share"]
 FOUNDER_ROLES = ("Founder", "admin")
 SERVE_TIMEOUT_SECONDS = 6.0
+WARM_TIMEOUT_SECONDS = 10.0
 # The `share` rule receives the whole reranked pool, so it must equal `lex_served.RERANK_POOL`
 # (lex_served is imported lazily here, so it is not imported at module level to compare).
 SHARE_LIMIT = 100
@@ -200,6 +203,25 @@ async def fetch(question: str, limit: int) -> tuple[list[dict], str]:
         logger.warning("legal_lex_v1 served failed: %s", type(error).__name__)
         return [], "error"
     return (hits, "none") if hits else ([], "empty")
+
+
+async def warm() -> None:
+    """Pay at start-up what the first served call pays once: imports, ready check, supersedes map.
+
+    Never raises: after a failure the first question pays, as it did before this existed.
+    """
+    if mode() == "off":
+        return
+    start = time.monotonic()
+    try:
+        async with asyncio.timeout(WARM_TIMEOUT_SECONDS):
+            lex_served = await asyncio.to_thread(import_module, "backend.services.rag.lex_served")
+            await lex_served.warm(settings)
+            await superseded_ids()
+    except Exception as error:
+        logger.warning("legal_lex_v1 warm=failed: %s", type(error).__name__)
+        return
+    logger.info("legal_lex_v1 warm=ok ms=%d", round((time.monotonic() - start) * 1000))
 
 
 async def old_copy_ids(hits: list[dict]) -> frozenset[str]:

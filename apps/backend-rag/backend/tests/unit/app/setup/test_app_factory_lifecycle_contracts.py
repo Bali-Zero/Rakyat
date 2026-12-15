@@ -142,6 +142,43 @@ async def test_lifespan_success_sets_readiness_and_leaves_notification_scheduler
     app.state.db_pool.close.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preload_fails", [False, True])
+async def test_openai_modules_load_off_the_loop_before_ready_and_the_legal_index_after(
+    monkeypatch: pytest.MonkeyPatch, preload_fails: bool
+) -> None:
+    app, _calls = _configure_runtime(monkeypatch)
+    seen: list[tuple[str, bool]] = []
+
+    def preload() -> None:
+        raise AssertionError("must run through asyncio.to_thread, never on the event loop")
+
+    async def to_thread(func: Any, *_args: Any, **_kwargs: Any) -> None:
+        if func is preload:
+            seen.append(("preload", app.state.startup_complete))
+            if preload_fails:
+                raise ImportError("openai")
+
+    async def warm() -> None:
+        seen.append(("legal index", app.state.startup_complete))
+
+    agentic = _module("backend.services.rag.agentic", lex_scope=SimpleNamespace(warm=warm))
+    monkeypatch.setitem(sys.modules, "backend.services.rag.agentic", agentic)
+    monkeypatch.setitem(
+        sys.modules,
+        "backend.core.embeddings",
+        _module("backend.core.embeddings", preload_openai_embeddings=preload),
+    )
+    monkeypatch.setattr(app_factory.settings, "embedding_provider", "openai")
+    monkeypatch.setattr(app_factory.asyncio, "to_thread", to_thread)
+
+    async with app_factory.lifespan(app):
+        await app.state._init_task
+        assert app.state.startup_complete is True
+        assert app.state.startup_failed is False
+    assert seen == [("preload", False), ("legal index", True)]
+
+
 @pytest.mark.parametrize("failure_mode", ["import", "runtime", "unexpected"])
 @pytest.mark.asyncio
 async def test_lifespan_critical_service_failure_sets_failed_state_and_stops_startup(
