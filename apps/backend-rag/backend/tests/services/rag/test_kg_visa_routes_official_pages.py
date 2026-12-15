@@ -72,6 +72,17 @@ def test_the_kitas_is_issued_at_the_checkpoint_and_never_converted_at_an_office(
     assert "onvert to KITAS" not in text and "at immigration office" not in text
 
 
+def test_hire_foreign_worker_issues_the_kitas_at_the_checkpoint_and_never_at_an_office():
+    # The hire route speaks of the worker, not of "you", so it cannot join the KITAS_ROUTES check
+    # above; what matters is the same E23 fact: ITAS issued automatically at entry (E23:96), the
+    # visa valid 90 days (E23:94), and never a conversion at an immigration office.
+    text = _text("hire_foreign_worker")
+    assert "issued automatically" in text
+    assert "within 90 days" in text
+    assert "onvert" not in text
+    assert "immigration office" not in text
+
+
 @pytest.mark.parametrize(
     ("route_id", "fact"),
     [
