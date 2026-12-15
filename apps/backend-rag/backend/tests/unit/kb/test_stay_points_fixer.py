@@ -469,3 +469,223 @@ def test_a_plan_without_the_concept_point_refuses(fx, src):
     del found[CONCEPT_CODE]
     with pytest.raises(fx.RefusedError, match="concept point NB2-KITAP-CONVERSION not found"):
         fx.plan_changes(src, found)
+
+
+# ---- the whole list of clauses the enrich script dropped, outside the stay block ------------
+
+OLD_CLAUSES = (
+    ("E33F", "1 year renewable up to 5 years cumulative"),
+    ("E33F", "up to 5 years total"),
+    ("E33F", "Permenkumham 11/2024 Pasal 33"),
+    ("E33F", "Standard Retiree"),
+    ("E33F", "Licensed Indonesian sponsor agency REQUIRED"),
+    ("E33F", "Monthly income/pension proof"),
+    ("E33F", "~USD 1,500/month"),
+    ("E33F", "NO work allowed"),
+    ("E29", "NOT eligible for KITAP conversion"),
+    ("E29", "Pasal 173 does not include research"),
+    ("E29", "this category cannot lead to permanent residence"),
+    ("E30A", "NOT eligible for KITAP"),
+    ("E30A", "this category cannot lead to permanent residence"),
+    ("E30B", "NOT eligible for KITAP"),
+    ("E30B", "this category cannot lead to permanent residence"),
+    ("E33G", "this category cannot lead to permanent residence"),
+    ("E35", "NOT eligible for KITAP"),
+    ("E35", "this category cannot lead to permanent residence"),
+)
+
+
+def _forms(clause):
+    wrapped = clause.replace(" ", "\n  ", 1) if " " in clause else clause
+    return {
+        "original": clause,
+        "upper": clause.upper(),
+        "wrapped": wrapped,
+        "wrapped lower": wrapped.lower(),
+    }
+
+
+@pytest.mark.parametrize("form", ["original", "upper", "wrapped", "wrapped lower"])
+@pytest.mark.parametrize(("code", "clause"), OLD_CLAUSES)
+def test_every_dropped_clause_left_outside_the_block_is_refused(fx, src, code, clause, form):
+    found = _found(FakeQdrant())
+    found[code]["payload"]["text"] += f"\n- {_forms(clause)[form]}\n"
+    with pytest.raises(fx.RefusedError, match=rf"{code}.*old claim.*survives"):
+        fx.plan_changes(src, found)
+
+
+def test_the_clause_list_and_the_fixer_list_are_the_same_list(fx):
+    for code, patterns in fx.OLD_CLAIMS.items():
+        for pattern in patterns:
+            assert any(fx.surviving_claims(code, c) for c2, c in OLD_CLAUSES if c2 == code), (
+                code,
+                pattern,
+            )
+            assert any(
+                __import__("re").search(pattern, c, __import__("re").I)
+                for c2, c in OLD_CLAUSES
+                if c2 == code
+            ), (code, pattern)
+    assert {c for c, _ in OLD_CLAUSES} == set(fx.OLD_CLAIMS)
+
+
+@pytest.mark.parametrize(
+    "legit", ["Pasal 33 ayat (2) huruf j", "Pasal 331", "Permenkumham 11/2024 Pasal 33 ayat (2)"]
+)
+def test_a_legitimate_pasal_33_text_outside_the_block_is_kept_not_refused(fx, src, legit):
+    found = _found(FakeQdrant())
+    found["E33F"]["payload"]["text"] += (
+        f"\n- Permenkumham 11/2024 {legit}\n" if legit.startswith("Pasal") else f"\n- {legit}\n"
+    )
+    changes = fx.plan_changes(src, found)
+    assert legit in next(c for c in changes if c.label == "E33F").payload["text"]
+
+
+def test_no_row_of_the_source_holds_an_old_claim_in_its_own_new_text(fx, src):
+    for code, rule in src.RULES.items():
+        assert fx.surviving_claims(code, src.build_stay_section(rule)) == [], code
+
+
+def test_a_cap_in_another_case_or_wrapped_is_refused_too(fx, src):
+    found = _found(FakeQdrant())
+    found["E33F"]["payload"]["text"] += "\n- MAX TOTAL STAY (CUMULATIVE)**:\n 1825 DAYS\n"
+    with pytest.raises(fx.RefusedError, match=r"E33F.*old cap.*survives"):
+        fx.plan_changes(src, found)
+
+
+def test_a_claim_that_is_in_the_read_back_after_the_write_fails_the_verify(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    real = fake.handler
+
+    def handler(request):
+        resp = real(request)
+        if request.url.path.endswith("/payload") and json.loads(request.content)["points"] == [
+            fake.points[7]["id"]
+        ]:
+            fake.points[7]["payload"]["text"] += (
+                "\n- NOT eligible for KITAP\n"  # a stale copy comes back
+            )
+        return resp
+
+    fake.handler = handler
+    code, out, err = _run(fx, fake, ["--backup", str(tmp_path / "bk.json"), "--apply"], capsys)
+    assert code == 4 and "verified" not in out and "0 pending" not in out
+    assert (
+        "VERIFY STOPPED" in err
+        and "survives outside the stay block" in err
+        and "Restore with:" in err
+    )
+
+
+def test_a_second_plan_with_an_old_claim_present_refuses_instead_of_saying_nothing_pending(fx, src):
+    found = _found(FakeQdrant())
+    for c in fx.plan_changes(src, found):
+        target = found[c.label] if c.label in found else found[CONCEPT_CODE]
+        target["payload"] = {**target["payload"], **c.payload}
+    assert fx.plan_changes(src, found) == []
+    found["E35"]["payload"]["text"] += "\n- NOT eligible for KITAP\n"
+    with pytest.raises(fx.RefusedError, match="E35.*old claim"):
+        fx.plan_changes(src, found)
+
+
+# ---- the other refusals of the tool -----------------------------------------------------------
+
+
+def test_a_point_without_text_or_with_a_bad_metadata_refuses(fx, src):
+    found = _found(FakeQdrant())
+    found["D12"]["payload"]["text"] = 5
+    with pytest.raises(fx.RefusedError, match="payload.text is missing or not a string"):
+        fx.plan_changes(src, found)
+    found = _found(FakeQdrant())
+    found["D12"]["payload"]["metadata"] = "x"
+    with pytest.raises(fx.RefusedError, match="payload.metadata is missing or not an object"):
+        fx.plan_changes(src, found)
+
+
+def test_a_concept_missing_from_the_source_module_refuses(fx, src, monkeypatch):
+    monkeypatch.setattr(
+        src,
+        "CONCEPT_DOCS",
+        [d for d in src.CONCEPT_DOCS if d["concept_id"] != "nb2-kitap-conversion"],
+    )
+    with pytest.raises(fx.RefusedError, match="missing from the enrichment source"):
+        fx.plan_changes(src, _found(FakeQdrant()))
+
+
+@pytest.mark.parametrize("how", ["duplicated", "absent"])
+def test_a_new_concept_line_that_is_not_in_the_source_exactly_once_refuses(
+    fx, src, monkeypatch, how
+):
+    docs = [dict(d) for d in src.CONCEPT_DOCS]
+    doc = next(d for d in docs if d["concept_id"] == "nb2-kitap-conversion")
+    line = "## Not in the Pasal 173 list, or not confirmed"
+    doc["text"] = doc["text"].replace(
+        line, line + "\n" + line if how == "duplicated" else "## something else"
+    )
+    monkeypatch.setattr(src, "CONCEPT_DOCS", docs)
+    with pytest.raises(fx.RefusedError, match="does not hold exactly one"):
+        fx.plan_changes(src, _found(FakeQdrant()))
+
+
+def test_a_write_error_stops_at_the_first_write_and_prints_the_restore_command(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    real = fake.handler
+
+    def handler(request):
+        if request.method == "POST" and request.url.path.endswith("/payload"):
+            return httpx.Response(500, json={"error": "boom"})
+        return real(request)
+
+    fake.handler = handler
+    bk = tmp_path / "bk.json"
+    code, out, err = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)
+    assert code == 5 and "STOPPED at set_payload" in err and f"--restore {bk} --apply" in err
+
+
+def test_a_restore_that_does_not_read_back_the_backup_exactly_fails(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    bk = tmp_path / "bk.json"
+    assert _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)[0] == 0
+    real = fake.handler
+
+    def handler(request):
+        resp = real(request)
+        if request.method == "PUT":
+            fake.points[0]["payload"]["text"] += "x"  # the write did not take
+        return resp
+
+    fake.handler = handler
+    code, _, err = _run(fx, fake, ["--restore", str(bk), "--apply"], capsys)
+    assert code == 4 and "RESTORE VERIFY FAILED" in err
+
+
+def test_a_restore_that_cannot_be_read_stops_with_a_message(fx, capsys, tmp_path):
+    code, _, err = _run(
+        fx, FakeQdrant(), ["--restore", str(tmp_path / "missing.json"), "--apply"], capsys
+    )
+    assert code == 5 and "RESTORE STOPPED" in err
+
+
+def test_changes_still_pending_after_the_write_fail_the_verify_with_the_restore_command(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    real = fake.handler
+
+    def handler(request):
+        if request.method == "POST" and request.url.path.endswith("/payload"):
+            return httpx.Response(
+                200, json={"result": {"status": "completed"}}
+            )  # accepted, but not stored
+        return real(request)
+
+    fake.handler = handler
+    bk = tmp_path / "bk.json"
+    code, out, err = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)
+    assert code == 4 and "verified" not in out
+    assert (
+        f"VERIFY FAILED: {POINTS} change(s) still pending after apply" in err
+        and f"--restore {bk} --apply" in err
+    )

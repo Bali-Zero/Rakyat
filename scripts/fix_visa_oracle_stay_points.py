@@ -46,6 +46,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -111,7 +112,8 @@ def _expect_code(point_id: str, payload: Any, code: str) -> None:
         raise RefusedError(f"point {point_id}: metadata.code is {got!r}, expected {code!r}")
 
 
-_NO_PERMANENT = "cannot lead to permanent residence"
+_NO_PERMANENT = r"cannot lead to permanent residence"
+_NOT_ELIGIBLE = r"NOT eligible for KITAP"
 # Old claims that must not survive OUTSIDE the stay block this fixer replaces: writing would leave them served.
 OLD_CAPS = {
     **dict.fromkeys(("E33", "E33A", "E33B", "E33C", "E33E", "E32D"), "Max total stay (cumulative)**: 1825 days"),
@@ -119,10 +121,42 @@ OLD_CAPS = {
     "E33G": "Max total stay (cumulative)**: 730 days",
     **dict.fromkeys(("D12", "C22"), "Max total stay (cumulative)**: 365 days"),
 }
+# Every clause the enrich script dropped, per code, as a regex in its shortest unmistakable form. Matching is
+# case-insensitive on the text with whitespace collapsed, so a wrapped line does not hide a claim.
 OLD_CLAIMS = {
-    "E33F": ("~USD 1,500/month", "up to 5 years total"),
-    **dict.fromkeys(("E33G", "E29", "E30A", "E30B", "E35"), (_NO_PERMANENT,)),
+    "E33F": (
+        r"1 year renewable up to 5 years cumulative",
+        r"up to 5 years total",
+        r"Permenkumham 11/2024 Pasal 33(?![\d(])(?!\s+ayat)",  # not "Pasal 33 ayat", not "Pasal 331"
+        r"Standard Retiree",
+        r"sponsor agency REQUIRED",
+        r"Monthly income/pension proof",
+        r"~?USD 1,500/month",
+        r"NO work allowed",
+    ),
+    "E29": (_NOT_ELIGIBLE, r"Pasal 173 does not include research", _NO_PERMANENT),
+    "E30A": (_NOT_ELIGIBLE, _NO_PERMANENT),
+    "E30B": (_NOT_ELIGIBLE, _NO_PERMANENT),
+    "E33G": (_NO_PERMANENT,),
+    "E35": (_NOT_ELIGIBLE, _NO_PERMANENT),
 }
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
+def surviving_claims(code: str, text: str) -> list[str]:
+    """The old caps and old claims of ``code`` still present in ``text`` (case and line breaks ignored)."""
+    flat = _squash(text)
+    found = []
+    cap = OLD_CAPS.get(code)
+    if cap and _squash(cap).lower() in flat.lower():
+        found.append(cap)
+    found += [c for c in OLD_CLAIMS.get(code, ()) if re.search(c, flat, re.I)]
+    return found
+
+
 # new line of the concept note -> the line it replaced (Rakyat main before this change).
 OLD_CONCEPT_LINES = {
     "- Second Home / Special Skills / World Figure / Retirees age 55+ (E33, E33A, E33B, E33C, E33E)": (
@@ -161,15 +195,11 @@ def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
         rule = src.RULES[code]
         meta = payload["metadata"]
         new_text = src.replace_stay_block(payload["text"], rule)
-        if code in OLD_CAPS and OLD_CAPS[code] in new_text:
+        for claim in surviving_claims(code, new_text):
+            kind = "cap" if claim == OLD_CAPS.get(code) else "claim"
             raise RefusedError(
-                f"point {pid} ({code}): the old cap {OLD_CAPS[code]!r} survives outside the stay block"
+                f"point {pid} ({code}): the old {kind} {claim!r} survives outside the stay block"
             )
-        for claim in OLD_CLAIMS.get(code, ()):
-            if claim in new_text:
-                raise RefusedError(
-                    f"point {pid} ({code}): the old claim {claim!r} survives outside the stay block"
-                )
         if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
             raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")
         new_meta = src.build_metadata(meta, rule)
