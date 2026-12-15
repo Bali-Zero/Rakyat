@@ -21,7 +21,7 @@ const LOW_RISK_BAR =
 const GARBLED_ACTIVE_WINDOW =
   /(?:[Aa]ctive from|[Aa]ktif dari|[Aa]ttiva dal(?:la)?|[Aa]ctif à partir de la|[Дд]ействует с)\s+(?:the (?:now-closed )?(?:June 2026 )?transition window|jendela|finestra|fenêtre|закрыт)/u;
 const EFFECTIVE_2026 =
-  /KBLI 2025 (?:taking effect in|mulai berlaku pada|in vigore nel|en|в) 2026/u;
+  /(?:KBLI 2025 (?:taking effect in|mulai berlaku pada|in vigore nel) 2026|entrée en vigueur (?:de |du )KBLI 2025 en 2026|вступлени\p{L}* в силу KBLI 2025 в 2026)/u;
 const BAR_NIGHTCLUB_56301 =
   /56301\*{0,2} \((?:bar\/(?:nightclub|klub malam|discothèque)|бар\/ночной клуб)/u;
 // HOLDER DECISION: these direct 18 December in-force claims remain valid.
@@ -214,8 +214,8 @@ describe("KBLI 56302 and BPS 7/2025 detectors", () => {
         "KBLI 2025 taking effect in 2026",
         "KBLI 2025 mulai berlaku pada 2026",
         "KBLI 2025 in vigore nel 2026",
-        "KBLI 2025 en 2026",
-        "KBLI 2025 в 2026",
+        "l'entrée en vigueur du KBLI 2025 en 2026",
+        "после вступления в силу KBLI 2025 в 2026 году",
       ],
       innocent: [
         "KBLI 2025 in force since 18 December 2025",
@@ -223,6 +223,8 @@ describe("KBLI 56302 and BPS 7/2025 detectors", () => {
         "KBLI 2025 in vigore dal 18 dicembre 2025",
         "KBLI 2025 en vigueur depuis le 18 décembre 2025",
         "KBLI 2025 действует с 18 декабря 2025 года",
+        "Comment choisir son KBLI 2025 en 2026",
+        "Как выбрать код KBLI 2025 в 2026 году",
       ],
     },
     {
