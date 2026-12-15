@@ -47,7 +47,14 @@ def _ran(conn: MagicMock, statement: str) -> bool:
 
 
 def _patch_row(conn: MagicMock, body: dict[str, Any], **row: Any):
-    conn.fetchrow = AsyncMock(side_effect=[_old_row(TAX_LEAD["email"], **row), _updated_row()])
+    old = _old_row(TAX_LEAD["email"], **row)
+    price_touched = bool(
+        {"quoted_price", "discount_amount", "discount_reason", "actual_price"} & body.keys()
+    )
+    # A price PATCH locks and re-reads the row inside the transaction, then appends
+    # metadata.price_log with UPDATE ... RETURNING metadata.
+    side_effect = [old, old, _updated_row(), {"metadata": row.get("metadata") or {}}]
+    conn.fetchrow = AsyncMock(side_effect=side_effect if price_touched else [old, _updated_row()])
     return body
 
 
@@ -111,21 +118,26 @@ def test_create_refuses_a_discount_equal_to_the_price(mock_db_pool, mock_db_conn
 
 def test_patch_refuses_a_price_lowered_below_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 1000000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    # Q22: from "sending invoice" onward prices move only under the accounting seat
+    # (is_crm_admin); the sanity checks below run under that seat.
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_accepts_a_price_above_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 2000000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 200, response.text
     assert _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_refuses_a_discount_on_a_practice_without_a_price(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"discount_amount": 100000}, quoted_price=None)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Fill Quoted Price before adding a discount"
     assert not _ran(mock_db_conn, "UPDATE practices")
@@ -135,7 +147,8 @@ def test_patch_can_zero_a_discount_on_a_practice_without_a_price(mock_db_pool, m
     body = _patch_row(
         mock_db_conn, {"discount_amount": 0}, quoted_price=None, discount_amount=DISCOUNT
     )
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 200, response.text
 
 
@@ -145,14 +158,16 @@ def test_patch_refuses_a_discount_equal_to_the_price(mock_db_pool, mock_db_conn)
         {"quoted_price": 1470000, "discount_amount": 1470000},
         quoted_price=None,
     )
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
 
 def test_patch_refuses_a_price_lowered_onto_the_stored_discount(mock_db_pool, mock_db_conn):
     body = _patch_row(mock_db_conn, {"quoted_price": 1470000}, discount_amount=DISCOUNT)
-    response = _patch(mock_db_pool, TAX_LEAD, body)
+    with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True):
+        response = _patch(mock_db_pool, TAX_LEAD, body)
     assert response.status_code == 400, response.text
     assert not _ran(mock_db_conn, "UPDATE practices")
 
@@ -194,8 +209,15 @@ def test_a_stored_full_discount_can_be_fixed_in_the_same_move(mock_db_pool, mock
                 quoted_price=DISCOUNT,
                 discount_amount=DISCOUNT,
             ),
+            _old_row(
+                TAX_LEAD["email"],
+                status="waiting_documents",
+                quoted_price=DISCOUNT,
+                discount_amount=DISCOUNT,
+            ),
             {"status": "waiting_documents", "quoted_price": DISCOUNT, "discount_amount": DISCOUNT},
             _updated_row(status="sending_invoice"),
+            {"metadata": {}},
         ]
     )
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=MagicMock()):

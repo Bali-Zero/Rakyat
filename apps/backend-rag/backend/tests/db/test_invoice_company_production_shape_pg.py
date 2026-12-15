@@ -23,6 +23,7 @@ import pytest_asyncio
 from fastapi import BackgroundTasks, HTTPException
 from pypdf import PdfReader
 
+from backend.app.core.database import init_asyncpg_connection
 from backend.app.routers import crm_practices
 from backend.app.routers.crm_practices import PracticeCreate, PracticeUpdate
 from backend.db.migration_base import split_migration_sql
@@ -140,7 +141,11 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[asyncpg.Pool]:
             pytest.fail("Refusing a database outside this disposable test cluster")
         await admin.execute(f'CREATE SCHEMA "{schema}"')
         created = await asyncpg.create_pool(
-            dsn, min_size=1, max_size=4, server_settings={"search_path": schema}
+            dsn,
+            min_size=1,
+            max_size=4,
+            server_settings={"search_path": schema},
+            init=init_asyncpg_connection,  # the production jsonb codec: a dict/list in, a dict/list out
         )
         async with created.acquire() as conn:
             await conn.execute(_SCHEMA_SQL)
