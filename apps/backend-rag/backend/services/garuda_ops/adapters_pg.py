@@ -351,13 +351,27 @@ class PostgresCrmWriter:
             # would overwrite the winner's clients.assigned_to even
             # though its practice INSERT loses the conflict. Locking
             # the client row serializes the read-pick-write per client.
+            # A stored owner counts only while they are an active team
+            # member: nothing reassigns a client when a member leaves, and
+            # a practice owned by someone who no longer logs in is visible
+            # to admins only. The client's own owner is left as it is.
             assigned_to = snapshot.assigned_to or await conn.fetchval(
-                "SELECT assigned_to FROM clients WHERE id = $1 FOR UPDATE",
+                """
+                SELECT CASE WHEN EXISTS (
+                           SELECT 1
+                             FROM team_members tm
+                            WHERE tm.active = true
+                              AND LOWER(BTRIM(tm.email)) = LOWER(BTRIM(c.assigned_to))
+                       ) THEN c.assigned_to END
+                  FROM clients c
+                 WHERE c.id = $1
+                   FOR UPDATE OF c
+                """,
                 client_id,
             )
             if not assigned_to:
-                # Brand-new customer: the two fallbacks above both yield
-                # NULL, and a practice with assigned_to NULL +
+                # Brand-new customer, or an owner who left: the fallbacks
+                # above yield NULL, and a practice with assigned_to NULL +
                 # created_by='garuda@balizero.com' is visible to CRM admins
                 # only — the team member who must work the order cannot
                 # see it (PENDING-ARMS 2026-08-26, PR #5020 conditions).
