@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path as PathLib
 from typing import Any
@@ -668,19 +669,35 @@ async def submit_from_scraper(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
+# One fixed namespace for the Qdrant point ids of staged intel items. Qdrant accepts only an
+# unsigned integer or a UUID as a point id, so the staging id (``visa_20261215_...``) cannot
+# be one. uuid5 is deterministic: re-ingesting the same item overwrites the same point.
+INTEL_POINT_NAMESPACE = uuid.UUID("6f1d3c52-8a0e-5b7c-9d41-2e7a4c9b0f13")
+
+
+def intel_point_id(item_id: str) -> str:
+    """The Qdrant point id of a staged intel item (the staging id stays in the payload)."""
+    return str(uuid.uuid5(INTEL_POINT_NAMESPACE, item_id))
+
+
+async def ingest_intel_to_qdrant(
+    item_id: str, intel_type: str, item: dict[str, Any] | None = None
+) -> bool:
     """
     Ingest a staging item into the appropriate Qdrant collection.
 
     Args:
         item_id: Unique item identifier
         intel_type: "news", "visa", etc.
+        item: the staging item to ingest. When given, the file is not read again, so the
+            caller ingests exactly the snapshot it checked. When None, the file is loaded.
 
     Returns:
-        True if ingestion succeeded
+        True only when Qdrant reported the write as successful; False for anything else
+        (missing item, refused or failed upsert, exception).
     """
     try:
-        data = staging_service.load_staging_item(intel_type, item_id)
+        data = item if item is not None else staging_service.load_staging_item(intel_type, item_id)
         if not data:
             logger.error(
                 "Qdrant ingestion failed - item not found",
@@ -710,6 +727,7 @@ async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
 
         # Build metadata
         metadata = {
+            "item_id": item_id,
             "title": title,
             "source_url": source_url,
             "category": category,
@@ -721,12 +739,25 @@ async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
 
         # Upsert to Qdrant
         client = QdrantClient(collection_name=collection_name)
-        await client.upsert_documents(
+        result = await client.upsert_documents(
             chunks=[embed_text],
             embeddings=[embedding],
             metadatas=[metadata],
-            ids=[item_id],
+            ids=[intel_point_id(item_id)],
         )
+        if not isinstance(result, dict) or result.get("success") is not True:
+            logger.error(
+                "Qdrant refused the intel upsert",
+                extra={
+                    "item_id": item_id,
+                    "intel_type": intel_type,
+                    "collection": collection_name,
+                    "qdrant_error": str(result.get("error", ""))[:300]
+                    if isinstance(result, dict)
+                    else "unexpected result",
+                },
+            )
+            return False
 
         logger.info(
             "Article ingested to Qdrant",

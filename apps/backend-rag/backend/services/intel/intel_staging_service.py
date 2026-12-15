@@ -48,6 +48,14 @@ logger = logging.getLogger(__name__)
 _ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
+class StagingItemBusy(Exception):
+    """The item is in a status that this move must not interrupt (for example mid-approve)."""
+
+    def __init__(self, status: str) -> None:
+        self.status = status
+        super().__init__(f"Item is {status}")
+
+
 def assert_valid_item_id(item_id: str) -> None:
     """
     Reject any item id that could escape the staging directory when joined into a path.
@@ -221,6 +229,41 @@ class IntelStagingService:
             raise
 
         return staging_file
+
+    def update_item_fields(
+        self,
+        intel_type: Literal["visa", "news"],
+        item_id: str,
+        updates: dict[str, Any],
+        *,
+        refuse_statuses: frozenset[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Write ``updates`` into one staging item under the per-item lock.
+
+        Returns the saved item, or None when it does not exist. Raises ``StagingItemBusy``
+        when the item is in one of ``refuse_statuses`` (checked under the same lock that
+        ``compare_and_set_status`` and ``archive_item`` take).
+        """
+
+        assert_valid_item_id(item_id)
+        staging_dir = self.get_staging_dir(intel_type)
+        lock_dir = staging_dir / ".locks"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = lock_dir / f"{item_id}.lock"
+        with lock_path.open("a+", encoding="utf-8") as lock_handle:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+            try:
+                current = self.load_staging_item(intel_type, item_id)
+                if current is None:
+                    return None
+                status = str(current.get("status", "pending"))
+                if refuse_statuses and status in refuse_statuses:
+                    raise StagingItemBusy(status)
+                current.update(updates)
+                self.save_staging_item(intel_type, item_id, current)
+                return current
+            finally:
+                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
 
     def compare_and_set_status(
         self,
@@ -566,6 +609,7 @@ class IntelStagingService:
         intel_type: Literal["visa", "news"],
         item_id: str,
         archive_type: Literal["approved", "rejected", "published"],
+        refuse_statuses: frozenset[str] | None = None,
     ) -> Path:
         """
         Archive staging item to archive directory.
@@ -579,6 +623,8 @@ class IntelStagingService:
             Path to archived file
 
         Raises:
+            StagingItemBusy: if ``refuse_statuses`` is given and the item is in one of those
+                statuses when the per-item lock is held (checked under the same lock).
             ValueError: if item_id is not a bare token. A move is an ACTION, not a
                 lookup, so it refuses loudly instead of degrading to "not found".
         """
@@ -604,6 +650,19 @@ class IntelStagingService:
         with lock_path.open("a+", encoding="utf-8") as lock_handle:
             fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
             try:
+                if refuse_statuses:
+                    try:
+                        with open(file_path) as f:
+                            current = json.load(f)
+                    except FileNotFoundError:
+                        raise
+                    except Exception:
+                        current = {}
+                    current_status = (
+                        str(current.get("status", "pending")) if isinstance(current, dict) else ""
+                    )
+                    if current_status in refuse_statuses:
+                        raise StagingItemBusy(current_status)
                 if stamp_field is not None:
                     try:
                         with open(file_path) as f:

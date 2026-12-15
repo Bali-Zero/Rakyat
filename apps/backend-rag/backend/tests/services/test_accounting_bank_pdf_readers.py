@@ -11,6 +11,7 @@ import pytest
 from backend.services.accounting.bank_parser import BankParseError, check_running_balance
 from backend.services.accounting.bank_pdf_readers import (
     Word,
+    _txn,
     detect_pdf_format,
     extract_pdf_pages,
     parse_and_preview_statement,
@@ -874,3 +875,33 @@ def test_bni_a_description_carried_over_a_page_break_never_lands_on_another_row(
     # control: the page break between two whole rows reads fine
     whole = parse_bni_pages([_bni(rows[:1]), second])
     assert [t.description for t in whole.transactions][0] == "ALPHA A1 A2 A3"
+
+
+_WHEN = datetime(2026, 1, 5, 10, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("credit", "expected"),
+    [("1000.50", 1001), ("2000.50", 2001), ("1000.49", 1000), ("1000.51", 1001), ("1000.00", 1000)],
+)
+def test_pdf_credit_amount_rounds_half_up_like_the_csv_parser(credit: str, expected: int) -> None:
+    txn = _txn(_WHEN, "SYNTHETIC CREDIT", Decimal(0), Decimal(credit), Decimal("5000"), {})
+    assert txn.amount_idr == expected
+
+
+@pytest.mark.parametrize(
+    ("debit", "expected"),
+    [("3000.50", 3001), ("2500.50", 2501), ("3000.49", 3000), ("3000.51", 3001), ("3000.00", 3000)],
+)
+def test_pdf_debit_amount_rounds_half_up_like_the_csv_parser(debit: str, expected: int) -> None:
+    txn = _txn(_WHEN, "SYNTHETIC DEBIT", Decimal(debit), Decimal(0), Decimal("5000"), {})
+    assert txn.amount_idr == expected
+
+
+@pytest.mark.parametrize(
+    ("balance", "expected"),
+    [("4000.50", 4001), ("4001.50", 4002), ("4000.49", 4000), ("4000.51", 4001), ("4000.00", 4000)],
+)
+def test_pdf_running_balance_rounds_half_up_like_csv(balance: str, expected: int) -> None:
+    txn = _txn(_WHEN, "SYNTHETIC ROW", Decimal(0), Decimal("10"), Decimal(balance), {})
+    assert txn.running_balance_idr == expected
