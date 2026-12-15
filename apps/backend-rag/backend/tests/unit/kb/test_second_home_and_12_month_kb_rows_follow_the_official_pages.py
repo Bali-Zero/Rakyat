@@ -469,8 +469,9 @@ def test_the_generic_kitap_line_cites_the_amendment_and_does_not_promise_a_kitap
         "Permenkumham 22/2023 Pasal 173 (as amended by 11/2024). The stay permit can be changed to "
         "another stay permit; a KITAP then follows the rules of that category"
     )
-    assert line in ENRICH.build_stay_section(ENRICH.RULES["E33G"])
-    assert "automatic" not in line
+    block = ENRICH.build_stay_section(ENRICH.RULES["E33G"])
+    assert line in block
+    assert "automatic" not in block and "KITAP is" not in block
 
 
 def test_the_concept_note_keeps_the_amendment_and_the_category_rule_on_the_e33g_line():
@@ -512,3 +513,13 @@ def test_the_notes_of_the_four_rows_start_with_their_description_and_hold_no_kit
     # Saved page titles: E29 "Visa Kerja Peneliti", E35 "Visa Kemudahan Bekerja Saat Berlibur"
     # (research/visa/2026-12-15-e29-e35-pages); E30A/E30B jenis_visa_verbatim: "dapat dialihkan".
     assert ENRICH.RULES[code].notes.startswith(note)
+
+
+def test_e33g_metadata_says_not_kitap_eligible_whatever_the_point_held():
+    # E33G.json itap_eligibility_as_stated_boolean is false.
+    assert _sheet("E33/E33G.json")["itap_eligibility_as_stated_boolean"] is False
+    for stale in (True, False, None):
+        assert (
+            ENRICH.build_metadata({"kitap_eligible": stale}, ENRICH.RULES["E33G"])["kitap_eligible"]
+            is False
+        )

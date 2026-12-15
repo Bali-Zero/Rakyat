@@ -12,12 +12,14 @@ paid per-token API: do NOT use it), never changes a vector and never deletes a p
 Points are not hard-coded: each code is found by a read-only scroll on ``metadata.code`` (the field
 the enrich script uses). A code with 0 or more than 1 point, or a payload whose code differs: refuse.
 
-Scope of the refusals. For a visa row the fixer replaces the stay block and its metadata, refuses when
-the block or a known old claim (``OLD_CAPS``, ``OLD_CLAIMS``) is not what it expects, and leaves the rest
-of the text as it is: a foreign line outside the stay block is kept, not refused. The KITAP-conversion
-concept note is stricter: it must carry its deterministic uuid5, only its ``text`` is written, and only
-when the live text is the new text or the new text with exactly the six lines of ``OLD_CONCEPT_LINES``
-put back; any foreign line is refused.
+Scope of the refusals. For a visa row the fixer overwrites the stay block (from its heading to the next
+``## `` heading or ``---`` footer) and rewrites its metadata. It refuses when a line of the OLD block is neither
+a line of the new block nor a label line (``- **Label**:``) that ``build_stay_section`` writes, so an operator's
+line or a ``###`` part inside the block is never lost silently, and when an old claim (``OLD_CAPS``,
+``OLD_CLAIMS``) is left outside the block. The rest of the text is kept as it is, and a foreign line outside the
+block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
+only its ``text`` is written, and only when the live text is the new text or the new text with exactly the six
+lines of ``OLD_CONCEPT_LINES`` put back; any foreign line is refused.
 
 Modes
   default       dry-run: print per code the before/after of every changed field, change nothing.
@@ -143,7 +145,8 @@ OLD_CLAIMS = {
 
 
 def _squash(text: str) -> str:
-    return re.sub(r"\s+", " ", text)
+    """Collapse whitespace and drop markdown emphasis (``*`` and ``_``), so a reworded old claim is still seen."""
+    return re.sub(r"\s+", " ", re.sub(r"[*_]", "", text))
 
 
 def surviving_claims(code: str, text: str) -> list[str]:
@@ -185,6 +188,34 @@ STAY_HEADINGS = (
 )
 
 
+def _labels(src: Any) -> set[str]:
+    """The label of every ``**Label**:`` line any row's stay block can hold, read from build_stay_section."""
+    out = set()
+    for rule in src.RULES.values():
+        for line in src.build_stay_section(rule).splitlines():
+            m = re.match(r"^(- )?\*\*[^*]+\*\*:", line)
+            if m:
+                out.add(m.group(0))
+    return out
+
+
+def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
+    """Lines of the old stay block (the span replace_stay_block overwrites) that the script did not write."""
+    heading = next((h for h in STAY_HEADINGS if h in text), None)
+    if heading is None:
+        return []
+    rest = text.split(heading, 1)[1]
+    ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
+    old = (heading + (rest[: min(ends)] if ends else rest)).splitlines()
+    mine = set(src.build_stay_section(rule).splitlines())
+    labels = _labels(src)
+    return [
+        ln
+        for i, ln in enumerate(old)
+        if i > 0 and ln.strip() and ln not in mine and not any(ln.startswith(lab) for lab in labels)
+    ]
+
+
 def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
     """Pure: code -> its point ({"id", "payload"}) -> the writes still needed."""
     changes: list[Change] = []
@@ -199,6 +230,11 @@ def plan_changes(src: Any, found: dict[str, dict[str, Any]]) -> list[Change]:
             kind = "cap" if claim == OLD_CAPS.get(code) else "claim"
             raise RefusedError(
                 f"point {pid} ({code}): the old {kind} {claim!r} survives outside the stay block"
+            )
+        foreign = foreign_block_lines(src, payload["text"], rule)
+        if foreign:
+            raise RefusedError(
+                f"point {pid} ({code}): the old stay block holds a line the script did not write: {foreign[0]!r}"
             )
         if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
             raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")

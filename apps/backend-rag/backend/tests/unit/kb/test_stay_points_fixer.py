@@ -100,11 +100,12 @@ def _old_point(code, n):
         "id": f"00000000-0000-0000-0000-{n:012d}",
         "vector": {"dense": [0.1 * n]},
         "payload": {
-            "text": f"# {code}\n\nIntro line.\n\n## Stay Permit & Extensions (old)\n\n- old claim\n{FOOTER}",
+            "text": f"# {code}\n\nIntro line.\n\n## Stay Permit & Extensions (old)\n\n- **Initial stay**: old claim\n{FOOTER}",
             "metadata": {
                 "code": code,
                 "stay_max_total_days": old_max,
                 "stay_extension_days": 0,
+                "kitap_eligible": True,
                 "unrelated": "kept",
             },
         },
@@ -231,7 +232,16 @@ def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     e33f = by["E33F"]["metadata"]
     assert e33f["stay_max_total_days"] == 2190 and e33f["stay_initial_days"] == 365
     assert "stay_extension_days" not in e33f and "stay_max_extensions" not in e33f
-    assert by["E29"]["metadata"].get("kitap_eligible") is None  # a stale True/False is dropped
+    for code in ("E29", "E30A", "E30B", "E35"):
+        assert "kitap_eligible" not in by[code]["metadata"], (
+            code
+        )  # the stale True of the point is dropped
+    assert (
+        by["E33G"]["metadata"]["kitap_eligible"] is False
+    )  # E33G.json itap_eligibility_as_stated_boolean
+    assert (
+        by["E33F"]["metadata"]["kitap_eligible"] is True
+    )  # E33F.json itap_eligibility_as_stated_boolean
     e33g = by["E33G"]["metadata"]
     assert e33g["stay_max_total_days"] == 2190
     assert "stay_max_extensions" not in e33g
@@ -239,7 +249,7 @@ def test_the_plan_lifts_the_old_caps_and_keeps_the_footer(fx, src):
     for label, payload in by.items():
         if label == "concept":
             continue
-        assert "- old claim" not in payload["text"]
+        assert "old claim" not in payload["text"]
         assert payload["text"].endswith(FOOTER)
     assert set(by["concept"]) == {"text"}  # the concept: text only, no metadata, no vector
 
@@ -438,7 +448,6 @@ def test_a_concept_whose_code_differs_refuses(fx, src):
 
 def test_a_concept_that_already_holds_the_new_text_plans_nothing(fx, src):
     found = _found(FakeQdrant(concept_text=_new_concept(src)))
-    assert CONCEPT_CODE not in {c.label for c in fx.plan_changes(src, found)}
     assert "concept" not in {c.label for c in fx.plan_changes(src, found)}
 
 
@@ -688,4 +697,84 @@ def test_changes_still_pending_after_the_write_fail_the_verify_with_the_restore_
     assert (
         f"VERIFY FAILED: {POINTS} change(s) still pending after apply" in err
         and f"--restore {bk} --apply" in err
+    )
+
+
+# ---- the old block must be the one the script wrote ------------------------------------------
+
+
+def _with_old_block_line(found, code, line):
+    text = found[code]["payload"]["text"]
+    found[code]["payload"]["text"] = text.replace(
+        "- **Initial stay**: old claim", f"- **Initial stay**: old claim\n{line}"
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["- operator note: call the client first", "### Sub part", "free text line"]
+)
+def test_a_line_in_the_old_stay_block_that_the_script_did_not_write_is_refused_and_printed(
+    fx, src, line
+):
+    found = _found(FakeQdrant())
+    _with_old_block_line(found, "E33F", line)
+    with pytest.raises(
+        fx.RefusedError, match=r"E33F.*old stay block holds a line the script did not write"
+    ) as exc:
+        fx.plan_changes(src, found)
+    assert repr(line) in str(exc.value)
+
+
+def test_label_lines_of_the_script_with_old_values_and_blank_lines_are_not_foreign(fx, src):
+    found = _found(FakeQdrant())
+    _with_old_block_line(
+        found,
+        "E33F",
+        "\n   \n- **Max total stay (cumulative)**: 1825 days (5 years)\n**Legal basis**: x",
+    )
+    assert any(c.label == "E33F" for c in fx.plan_changes(src, found))
+
+
+def test_a_foreign_line_outside_the_block_is_still_kept_not_refused(fx, src):
+    found = _found(FakeQdrant())
+    found["E33F"]["payload"]["text"] += "\nan operator line\n"
+    assert (
+        "an operator line"
+        in next(c for c in fx.plan_changes(src, found) if c.label == "E33F").payload["text"]
+    )
+
+
+def test_the_dry_run_of_a_refused_block_writes_nothing(fx, capsys):
+    fake = FakeQdrant()
+    for p in fake.points:
+        if p["payload"]["metadata"]["code"] == "E29":
+            p["payload"]["text"] = p["payload"]["text"].replace(
+                "- **Initial stay**: old claim",
+                "- **Initial stay**: old claim\n- a line of the operator",
+            )
+    code, _, err = _run(fx, fake, [], capsys)
+    assert code == 3 and "a line of the operator" in err and fake.writes() == []
+
+
+@pytest.mark.parametrize(
+    "claim", ["**NOT** eligible for KITAP", "_NOT_ eligible for KITAP", "NOT *eligible* for\nKITAP"]
+)
+def test_an_old_claim_reworded_by_markdown_emphasis_is_still_refused(fx, src, claim):
+    found = _found(FakeQdrant())
+    found["E35"]["payload"]["text"] += f"\n- {claim}\n"
+    with pytest.raises(fx.RefusedError, match="E35.*old claim"):
+        fx.plan_changes(src, found)
+
+
+def test_a_restore_without_apply_writes_nothing(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    bk = tmp_path / "bk.json"
+    assert _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)[0] == 0
+    after_apply = {p["id"]: copy.deepcopy(p["payload"]) for p in fake.points}
+    writes_before = len(fake.writes())
+    code, out, _ = _run(fx, fake, ["--restore", str(bk)], capsys)
+    assert code == 0 and "dry-run; add --apply" in out
+    assert (
+        len(fake.writes()) == writes_before
+        and {p["id"]: p["payload"] for p in fake.points} == after_apply
     )
