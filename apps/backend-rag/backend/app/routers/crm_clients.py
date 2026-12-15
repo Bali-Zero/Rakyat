@@ -2714,7 +2714,8 @@ async def get_client_ai_summary(
     Access control:
       - Admin (`is_crm_admin`): can read any client's summary
       - Team member: can read only clients matching their RBAC filter
-        (own assigned_to or null assigned_to)
+        (own assigned_to or tax_consultant; unassigned clients are
+        admin-only, like the client list)
       - Non-team: 403
 
     Returns 404 if client doesn't exist (or RBAC denies visibility);
@@ -2741,7 +2742,7 @@ async def get_client_ai_summary(
                     FROM clients
                     WHERE id = $1
                       AND deleted_at IS NULL
-                      AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]) OR assigned_to IS NULL)
+                      AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]))
                     """,
                     client_id,
                     assigned_filter,
