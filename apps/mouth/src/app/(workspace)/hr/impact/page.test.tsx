@@ -162,6 +162,84 @@ describe("Private simulation", () => {
     post.mockReset();
   });
 
+  it("reserves progress for actual totals, including a measured zero", async () => {
+    const initial = fixture(draft);
+    const hero = await show(initial);
+    expect(hero.querySelector("progress")).toBeNull();
+    expect(hero).toHaveTextContent("Not verified yet");
+    const month = screen.getByRole("combobox", { name: "Month" });
+    const zero = { ...fixture({ ...verified, amount: 0 }), month: "2027-01" };
+    get.mockResolvedValueOnce(zero);
+    fireEvent.change(month, { target: { value: zero.month } });
+    const bar = await screen.findByRole("progressbar", {
+      name: /verified share/i,
+    });
+    expect(bar).toHaveAttribute("value", "0");
+    expect(bar).toHaveAttribute("max", String(zero.cap));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("compares all monthly measures without opening the award, context or evidence history", async () => {
+    get.mockResolvedValueOnce(fixture(verified, true));
+    render(<Page />);
+    const region = await screen.findByRole("region", {
+      name: "Six monthly areas",
+    });
+    const toggle = within(region).getByRole("button", { name: "Expand all" });
+    fireEvent.click(toggle);
+    expect(within(region).getByText("Measure 5")).toBeVisible();
+    expect(region.querySelectorAll("details[open]")).toHaveLength(6);
+    expect(document.querySelectorAll("details[open]")).toHaveLength(6);
+    fireEvent.click(
+      within(region).getByRole("button", { name: "Collapse all" }),
+    );
+    expect(region.querySelectorAll("details[open]")).toHaveLength(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("updates the bulk action when a single section is closed", async () => {
+    await show(fixture(verified, true));
+    const region = screen.getByRole("region", { name: "Six monthly areas" });
+    fireEvent.click(within(region).getByRole("button", { name: "Expand all" }));
+    const first = region.querySelector("details[open]")!;
+    fireEvent.click(first.querySelector("summary")!);
+    fireEvent(first, new Event("toggle"));
+    expect(
+      within(region).getByRole("button", { name: "Expand all" }),
+    ).toBeVisible();
+    expect(region.querySelectorAll("details[open]")).toHaveLength(5);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("only prompts someone who can submit to add individual evidence", async () => {
+    const info = fixture(
+      { ...draft, actions: [], source_name: "Timed work" },
+      true,
+    );
+    await show(info);
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText(/no automatic result/i)).toBeVisible();
+    expect(screen.queryByText(/add evidence/i)).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reviewed amount distinct from the live estimate and annual award", async () => {
+    const data = fixture(verified, true);
+    get.mockResolvedValueOnce({
+      ...data,
+      checked_at: "2027-03-02T14:18:00Z",
+      provisional: 30,
+    });
+    render(<Page />);
+    const hero = await screen.findByRole("region", { name: "Estimate so far" });
+    expect(within(hero).getByRole("progressbar")).toHaveAttribute(
+      "value",
+      "30",
+    );
+    expect(hero).toHaveTextContent(/Owner-confirmed.*Rp 20/);
+    expect(hero).not.toHaveTextContent("Rp 300");
+  });
+
   it.each([false, true])(
     "shows rules without write controls in view-only mode (owner %s)",
     async (owner) => {
@@ -685,6 +763,25 @@ describe("Private simulation", () => {
       );
     },
   );
+  it("does not prompt a member for proof or a review once the month is locked", async () => {
+    const info = fixture({ ...draft, actions: [] });
+    info.signed_at = "2027-03-01T00:02:00Z";
+    info.award = { ...info.award, state: "missing", amount: null, actions: [] };
+    await show(info);
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(
+      screen.queryByText(/ask for a review before/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryAllByText("Needs evidence")).toHaveLength(0);
+    expect(screen.getAllByText("No evidence recorded").length).toBeGreaterThan(
+      1,
+    );
+    expect(
+      screen.getByRole("region", { name: "Verified estimate" }),
+    ).toHaveTextContent("No verified amount");
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("shows the signature only for a signable month, and locks a signed month", async () => {
     const data = {
       ...fixture({ ...verified, actions: [] }, true),

@@ -10,6 +10,7 @@ import {
   type SessionIdentity,
 } from "@/lib/auth/session-identity";
 import { Impact } from "./Impact";
+import s from "./impact.module.css";
 import type { Statement } from "./impact-types";
 
 const denied = (err: unknown) =>
@@ -17,7 +18,12 @@ const denied = (err: unknown) =>
 
 export default function ImpactPage() {
   const identity = useSessionIdentity();
-  if (!identity) return <p role="status">Sign in to view your statement.</p>;
+  if (!identity)
+    return (
+      <p className={s.notice} role="status">
+        Sign in to view your statement.
+      </p>
+    );
   return (
     <BoundStatement
       key={JSON.stringify([identity.sub, identity.epoch])}
@@ -173,30 +179,41 @@ function BoundStatement({ identity }: { identity: SessionIdentity }) {
     };
   }, [identity, month, refresh]);
 
-  if (result === "denied") return <p role="status">Page unavailable</p>;
+  if (result === "denied")
+    return (
+      <p className={s.notice} role="status">
+        Page unavailable
+      </p>
+    );
   if (result === "failed") {
     return (
-      <p role="alert">
+      <p className={s.notice} role="alert">
         Could not load this page.{" "}
-        <button className="underline" onClick={() => reload((n) => n + 1)}>
-          Try again
-        </button>
+        <button onClick={() => reload((n) => n + 1)}>Try again</button>
       </p>
     );
   }
   if (!result || (month !== "current" && result.month !== month))
-    return <p role="status">Loading…</p>;
+    return (
+      <p className={s.notice} role="status">
+        Loading…
+      </p>
+    );
   // A tab switch to the source register hides the dialog until the server
   // confirms access. Only the same viewer and statement can resume its draft.
   return (
     <>
       {offline ? (
-        <p role="alert">
+        <p className={s.notice} role="alert">
           Update failed. Figures are hidden until we can check them again.{" "}
           <button onClick={() => reload((n) => n + 1)}>Try again</button>
         </p>
       ) : (
-        checking && <p role="status">Checking access…</p>
+        checking && (
+          <p className={s.notice} role="status">
+            Checking access…
+          </p>
+        )
       )}
       <Activity mode={checking || offline ? "hidden" : "visible"}>
         <Impact
