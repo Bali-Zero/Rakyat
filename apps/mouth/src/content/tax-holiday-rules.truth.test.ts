@@ -27,6 +27,19 @@ const variableMinimum =
 // and the reduction after the holiday is 25% for that tier, not 50%.
 const unbandedReduction =
   /(?:100% corporate\s+income tax reductions|Benefit: "100% CIT exemption"|"Core benefit": "100% corporate income tax exemption"|title="Full CIT Exemption"|Mechanism: "Eliminates CIT entirely"|tax holiday eliminates (?:corporate income tax|CIT)(?:\s+entirely)?|gives 100% CIT exemption for 5–20 years|offers 100% corporate income tax exemption|offers 100% corporate tax exemption|100% corporate tax exemption for up to 20 years|100% CIT exemption up to 20 years|tax holiday 0% CIT up to 20 years|memberikan pembebasan PPh Badan sebesar 100%|menawarkan pembebasan pajak penghasilan badan sebesar 100%|tax holiday menghapus CIT sepenuhnya|offre un'esenzione totale \(100%\)|esenzione dall'imposta sul\s+reddito delle società \(CIT\) del 100%|Pembebasan Corporate Income Tax 100%|Esenzione del 100% dalla Corporate Income Tax|tax holiday elimina completamente la CIT|The 50% CIT reduction after the main holiday period|Pengurangan PPh Badan sebesar 50% setelah masa holiday utama|La riduzione della CIT del 50% dopo il periodo principale|After the holiday period: 50% CIT reduction|pengurangan PPh Badan sebesar 50% selama 2 tahun tambahan|riduzione della CIT del 50% per ulteriori 2 anni|Pengurangan 50% selama 2 tahun setelahnya|- 50% reduction for 2 years after)/iu;
+// The holiday is closed: nothing may present it as obtainable today, invite the reader to check eligibility, or leave its card unmarked.
+const stillOpen =
+  /(?:eligible\s+for\s+Indonesia's\s+(?:CIT\s+)?tax\s+holiday|tax holiday[^\n.]{0,40}\bin 2026|tax holiday[^\n.]{0,40}\bpada 2026|tax holiday[^\n.]{0,40}\bnel 2026|Pioneer industries qualify for|Industri pionir memenuhi syarat untuk|Le industrie pioneer possono ottenere|if you are evaluating whether your business qualifies|Jika Anda sedang mengevaluasi apakah bisnis Anda memenuhi syarat|Se stai valutando se la tua azienda sia idonea|eligible investors can ob|name:\s*"Tax Holiday",\s*subtitle:\s*"CIT reduction",|Minimum:\s*"IDR 100B",\s*\},\s*highlight:\s*true|\|\s*Pioneer industries\s*\|\s*(?:Service businesses|Imprese di servizi)|\|\s*Industri pionir\s*\|\s*Bisnis jasa|Cara Kerja Pengajuan melalui OSS|Pengajuan lengkap dilakukan melalui platform OSS|Masa peninjauan secara resmi adalah|The full application is handled through the OSS platform)/iu;
+const incentivesFiles = withLocales("tax/tax-incentives-indonesia", [
+  "",
+  "id",
+  "it",
+]);
+const cardClosed =
+  /name:\s*"Tax Holiday \(closed\)",\s*subtitle:\s*"CIT reduction, closed to new applications since 31 December 2025"/u;
+const closingNamesHoliday =
+  /(?:Tax Holiday applications under PMK 130|Permohonan Tax Holiday berdasarkan PMK 130|Le domande di Tax Holiday ai sensi del PMK 130)/u;
+
 const closingSentence: Record<string, RegExp> = {
   en: /had to be submitted by 31 December 2025/gu,
   id: /harus diajukan paling lambat 31 Desember 2025/gu,
@@ -339,6 +352,69 @@ describe("tax holiday truth guards", () => {
     expect(unbandedReduction.test(sample)).toBe(false);
   });
 
+  it.each([
+    "The complete list of pioneer industries eligible for Indonesia's tax holiday in 2026.",
+    "Complete list of pioneer industries eligible for Indonesia's CIT tax holiday. Talk to a consultant →",
+    "Daftar lengkap industri pionir yang memenuhi syarat untuk tax holiday Indonesia pada 2026.",
+    "L'elenco completo delle industrie pioneer ammesse al tax holiday indonesiano nel 2026.",
+    "Pioneer industries qualify for corporate income tax reductions",
+    "Industri pionir memenuhi syarat untuk pengurangan PPh Badan",
+    "Le industrie pioneer possono ottenere riduzioni della CIT",
+    "If you are evaluating whether your business qualifies before committing capital",
+    "Jika Anda sedang mengevaluasi apakah bisnis Anda memenuhi syarat sebelum menanamkan modal",
+    "Se stai valutando se la tua azienda sia idonea prima di impegnare capitale",
+    "## Cara Kerja Pengajuan melalui OSS",
+    "Pengajuan lengkap dilakukan melalui platform OSS, dengan peninjauan",
+    "The full application is handled through the OSS platform, with BKPM review",
+    "Masa peninjauan secara resmi adalah 5 hari kerja",
+    "eligible investors can ob",
+    '      name: "Tax Holiday",\n      subtitle: "CIT reduction",',
+    '        Minimum: "IDR 100B",\n      },\n      highlight: true,',
+    "| Pioneer industries   | Service businesses        |",
+    "| Industri pionir          | Bisnis jasa                  |",
+    "| Pioneer industries | Imprese di servizi |",
+  ])("finds a tax holiday presented as obtainable today: %s", (sample) => {
+    expect(stillOpen.test(sample)).toBe(true);
+  });
+
+  it.each([
+    "pioneer industries that could qualify for Indonesia's tax holiday, which closed to new applications on 31 December 2025.",
+    "Indonesia Tax Holiday 2026: Complete Pioneer Industries List",
+    "Pioneer industries qualified for corporate income tax reductions",
+    "Industri pionir dahulu memenuhi syarat untuk pengurangan PPh Badan",
+    "Le industrie pioneer potevano ottenere riduzioni della CIT",
+    "## Bagaimana Pengajuan melalui OSS Dahulu Berjalan",
+    "Pengajuan lengkap dahulu dilakukan melalui platform OSS",
+    "The full application was handled through the OSS platform",
+    "Masa peninjauan secara resmi dahulu adalah 5 hari kerja",
+    "eligible investors could ob",
+    '      name: "Tax Holiday (closed)",\n      subtitle: "CIT reduction, closed to new applications since 31 December 2025",',
+    "| Tax Allowance sectors | Service businesses        |",
+    "Tax Allowance: pioneer sectors eligible for the 30% deduction in 2026",
+  ])("spares a tax holiday written as closed: %s", (sample) => {
+    expect(stillOpen.test(sample)).toBe(false);
+  });
+
+  it.each(incentivesFiles)(
+    "$relativePath marks the tax holiday card closed and names it in the closing sentence",
+    ({ relativePath }) => {
+      const raw = readExpected(relativePath);
+      expect(raw).toMatch(cardClosed);
+      expect(bodyOf(raw)).toMatch(closingNamesHoliday);
+    },
+  );
+
+  it("does not take a closed card for an open one", () => {
+    expect(
+      cardClosed.test('name: "Tax Holiday",\n      subtitle: "CIT reduction",'),
+    ).toBe(false);
+    expect(
+      closingNamesHoliday.test(
+        "Applications under PMK 130/PMK.010/2020, as amended",
+      ),
+    ).toBe(false);
+  });
+
   it.each(expectedArticles)(
     "$relativePath contains no rejected tax-holiday claim",
     ({ relativePath }) => {
@@ -348,6 +424,8 @@ describe("tax holiday truth guards", () => {
       expect(raw).not.toMatch(openInvitation);
       expect(raw).not.toMatch(variableMinimum);
       expect(raw).not.toMatch(unbandedReduction);
+      expect(raw).not.toMatch(stillOpen);
+      expect(raw.endsWith("\n")).toBe(true);
       if (
         relativePath.includes("tax-allowance-30-investment-deduction-guide")
       ) {
