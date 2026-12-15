@@ -239,11 +239,11 @@ const reviewedDetectors: DetectorCase[] = [
 ];
 
 const courtPractice: RegExp[] = [
-  /\b(?:courts?|courtroom|judges?)\b[^.\n]{0,60}?\b(?:(?:consistently|repeatedly|routinely|usually|typically|almost universally|generally|may|can|will) (?:not )?(?:rule|ruled|hold|held|uphold|upheld|find|found|declare|declared|refuse|refused|reject|rejected|enforce|protect|void)|(?:have|has) (?:\w+ )?(?:ruled|held|upheld|found|declared|refused|rejected)|(?:rules|ruled|declares|declared|refuses|refuse|refused) (?:it|that|the|these|those|to|nominee))\b|\b(?:unenforceable|enforced|defended|struck down)\b[^.\n]{0,8}\b(?:in|by|before) (?:\w+ ){0,2}courts?\b|\bcourtroom\b[^.\n]{0,20}worth almost nothing|no recourse available through the formal legal system/iu,
+  /\b(?:courts?|courtroom|judges?)\b[^.\n]{0,60}?\b(?:(?:consistently|repeatedly|routinely|usually|typically|almost universally|generally|may|can|will) (?:not )?(?:rule|ruled|hold|held|uphold|upheld|find|found|declare|declared|refuse|refused|reject|rejected|enforce|protect|void)|(?:have|has) (?:\w+ )?(?:ruled|held|upheld|found|declared|refused|rejected)(?! on\b)|(?:rules|ruled|declares|declared|refuses|refuse|refused) (?:it|that|the|these|those|to|nominee))\b|\b(?:unenforceable|enforced|defended|struck down)\b[^.\n]{0,8}\b(?:in|by|before) (?:\w+ ){0,2}courts?\b|\bcourtroom\b[^.\n]{0,20}worth almost nothing|no recourse available through the formal legal system|\bcase law\b[^.\n]{0,40}\b(?:is clear|is settled|confirms?|shows?|holds?|treats?)\b/iu,
   /(?:pengadilan|hakim)(?: indonesia)?(?: telah)? (?:secara konsisten|berulang kali|hampir secara universal|hampir selalu|mungkin tidak|tidak akan|biasanya|dapat|telah|menolak|menyatakan(?:nya)?|memutuskan)(?: telah)?(?: (?:menyatakan(?:nya)?|memutuskan|menolak|menegakkan|melindungi)| perjanjian| struktur| pengaturan| bahwa|(?= batal))|(?:tidak dapat|tak dapat) (?:ditegakkan|dipaksakan|dilaksanakan|diberlakukan|dibela secara hukum) di pengadilan|pengadilan indonesia, nilainya hampir nol|tanpa (?:jalan keluar|upaya hukum)[^.\n]{0,60}sistem hukum formal/iu,
-  /(?:\btribunal[ei]|\bgiudic[ei])(?: indonesian[oi])? (?:(?:li |lo |le |la )?(?:hanno|ha) (?:costantemente |ripetutamente )?(?:dichiarat|ritenut|stabilit|annullat|respint)|rifiutano|rifiuta|respinge|respingono|(?:lo |la |li )?dichiara|non applicheranno|potrebbero non|possono dichiarar)|\b(?:non eseguibil[ei]|inapplicabil[ei]|non (?:può|possono) essere (?:legalmente )?dife[ios]\p{L}*)\b[^.\n]{0,12}\b(?:in|nei|dai|davanti ai?) tribunal[ei]|in un tribunale indonesiano, vale quasi nulla|senza alcun rimedio disponibile[^.\n]{0,60}sistema giuridico formale/iu,
-  /\b(?:tribuna(?:l|ux)|juges?|cours?)(?: indonésien(?:ne)?s?)? (?:(?:le |la |les |l['’])?(?:ont|a) (?:systématiquement |toujours )?(?:déclaré|jugé|statué que|considéré|annulé|rejeté)|refuse(?:nt)?|(?:le |la |les )?déclare|n['’]exécuter|peuvent (?:ne pas|le déclarer))|(?:inexécutables?|non exécutoires?|ne peuvent pas être défendus légalement)[^.\n]{0,4} devant les\s*(?:tribunaux|$)|dans une cour indonésienne, il vaut presque rien|sans recours disponible[^.\n]{0,60}système juridique formel/iu,
-  /суды?(?: (?:индонезии|последовательно|неоднократно|почти всегда|обычно))* (?:признава|призна[eё]т|постанов|отказыва|не исполня|могут не|могут признать)|(?:не подлеж[аи]т исполнению|не может быть юридически защищена)(?: в)?(?: индонезийск\p{L}+)? суд(?:ах|е)|в индонезийском суде она практически ничего не стоит|без возможности обратиться к формальной правовой системе/iu,
+  /(?:\btribunal[ei]|\bgiudic[ei])(?: indonesian[oi])? (?:(?:li |lo |le |la )?(?:hanno|ha) (?:costantemente |ripetutamente )?(?:dichiarat|ritenut|stabilit\p{L}* che|annullat|respint)|rifiutano|rifiuta|respinge|respingono|(?:lo |la |li )?dichiara|non applicheranno|potrebbero non|possono dichiarar)|\b(?:non eseguibil[ei]|inapplicabil[ei]|non (?:può|possono) essere (?:legalmente )?dife[ios]\p{L}*)\b[^.\n]{0,12}\b(?:in|nei|dai|davanti ai?) tribunal[ei]|in un tribunale indonesiano, vale quasi nulla|senza alcun rimedio disponibile[^.\n]{0,60}sistema giuridico formale/iu,
+  /\b(?:tribuna(?:l|ux)|juges?|cours?)(?: indonésien(?:ne)?s?)? (?:(?:le |la |les |l['’])?(?:ont|a) (?:systématiquement |toujours )?(?:déclaré|jugé|statué que|considéré|annulé|rejeté)|refuse(?:nt)?|(?:le |la |les )?déclare|n['’]exécuter|peuvent (?:ne pas|le déclarer))|(?:inexécutables?|non exécutoires?|pas (?:opposables?|exécutoires?)|ne peuvent pas être défendus légalement)[^.\n]{0,4} devant (?:les?|un)\s*(?:tribuna(?:l|ux)|juges?|$)|dans une cour indonésienne,[^.\n]{0,40} vaut presque rien|sans recours disponible[^.\n]{0,60}système juridique formel/iu,
+  /суды?(?: (?:индонезии|последовательно|неоднократно|почти всегда|обычно))* (?:признава|призна(?:ю|[её])т|постанов|отказыва|не исполня|могут не (?:призна|защи|исполн|примен|поддерж)|могут признать)|(?:не подлеж[аи]т исполнению|не может быть юридически защищена)(?: в)?(?: индонезийск\p{L}+)? суд(?:ах|е)|в индонезийском суде она практически ничего не стоит|без возможности обратиться к формальной правовой системе/iu,
 ];
 
 const increasedEnforcement: RegExp[] = [
@@ -299,6 +299,38 @@ const nomineeClaimDetectors: NomineeClaimDetector[] = [
         locale: "ru",
         text: "Номинальное соглашение не подлежит исполнению в суде.",
       },
+      {
+        locale: "en",
+        text: "Nominee case law is clear: the foreigner loses.",
+      },
+      {
+        locale: "fr",
+        text: "Dans une cour indonésienne, le prête-nom ne vaut presque rien.",
+      },
+      {
+        locale: "fr",
+        text: "L’accord de prête-nom n’est pas opposable devant le tribunal.",
+      },
+      {
+        locale: "en",
+        text: "The courts have ruled that the nominee deed is void.",
+      },
+      {
+        locale: "it",
+        text: "I tribunali hanno stabilito che l’accordo con prestanome è nullo.",
+      },
+      {
+        locale: "ru",
+        text: "Суды признают номинальные соглашения недействительными.",
+      },
+      {
+        locale: "ru",
+        text: "Суд признает номинальное соглашение недействительным.",
+      },
+      {
+        locale: "ru",
+        text: "Суды могут не признать номинальное соглашение.",
+      },
     ],
     innocent: [
       {
@@ -340,6 +372,18 @@ const nomineeClaimDetectors: NomineeClaimDetector[] = [
       {
         locale: "ru",
         text: "Номинальное соглашение ничтожно в силу закона; спор подают в суд.",
+      },
+      {
+        locale: "en",
+        text: "We found no published decision showing that courts have ruled on this nominee clause.",
+      },
+      {
+        locale: "it",
+        text: "Gli accordi nominee sono nulli di diritto; nessuna fonte mostra che i tribunali hanno stabilito una prassi.",
+      },
+      {
+        locale: "ru",
+        text: "Номинальный директор отвечает за отчётность; суды могут не принять документы без перевода.",
       },
     ],
   },
@@ -845,8 +889,8 @@ const increasedEnforcementTargetFamilies = new Set([
   "property/title-insurance-indonesia.mdx",
   "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
 ]);
-// Declared follow-up: these eight unsourced increased-enforcement families are a
-// separate follow-up, so the corpus scan names rather than silently ignores them.
+// Declared follow-up: these eight families still state increased enforcement
+// without a source. No corpus scan covers increased enforcement yet.
 const increasedEnforcementFollowUpFamilies = new Set([
   "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
   "immigration/bali-governor-downplays-crime-surge-as-foreign-cases-mount.mdx",
