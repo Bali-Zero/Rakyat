@@ -264,6 +264,33 @@ const isForbiddenCourtPractice = (text: string) =>
   nomineeMention.test(text) && hasCourtPractice(text);
 const isForbiddenIncreasedEnforcement = (text: string) =>
   nomineeMention.test(text) && hasIncreasedEnforcement(text);
+// UUPA art. 26(2): the land falls to the State. The nominee does not keep it.
+const nomineeOwner: RegExp[] = [
+  /\bnominees? (?:still |then )?(?:legally owns?|(?:is|remains?|stays?) (?:the )?(?:sole |only |true )?(?:legal|registered legal) owner|holds? the real title)|legal owner of the company and the land is/iu,
+  /(?:nominee|penjamin|penama) (?:adalah|tetap(?: menjadi)?|memegang) (?:pemilik (?:sah|hukum|legal)|kepemilikan yang sebenarnya)/iu,
+  /(?:nominee|nominativo|prestanome) (?:(?:è|resta|rimane) (?:il |l['’]unico )?(?:legittimo )?proprietario(?: legale| legittimo)?|detiene il titolo reale)/iu,
+  /prête-nom (?:est|reste|demeure) (?:le |l['’]unique )?propriétaire l[ée]gal/iu,
+  /номинал\p{L}* (?:\p{L}+ )?(?:оста[её]тся|является) (?:\p{L}+ )?(?:законным|юридическим) (?:владельцем|собственником)/iu,
+];
+// No law read punishes a nominee agreement with a criminal penalty. Four families
+// report Bali Regulation 4/2026, whose official text could not be opened: they are
+// a declared follow-up.
+const regulation42026Families = new Set([
+  "business/bali-rice-field-conversion-criminalization-perda-4-2026.mdx",
+  "business_regulations/balis-airbnb-era-under-pressure-what-the-2026-rules-mean-for-short-stay-rentals.mdx",
+  "property/bali-property-2026-new-laws-reshape-the-market-for-foreign-buyers.mdx",
+  "property/property-investment-guide.mdx",
+]);
+const crime =
+  /(?<!\p{L})(?:criminal\p{L}*|pidana|penal[ei]|penalmente|pénal\p{L}*|уголовн\p{L}*)(?!\p{L})/iu;
+const makesNomineeOwner = (text: string) =>
+  nomineeOwner.some((rule) => rule.test(text));
+const makesNomineeCrime = (text: string) =>
+  nomineeMention.test(text) &&
+  crime.test(text) &&
+  text
+    .split(/(?<=[.!?])\s/u)
+    .some((sentence) => nomineeMention.test(sentence) && crime.test(sentence));
 const isForbiddenNomineeClaim = (text: string) =>
   isForbiddenCourtPractice(text) || isForbiddenIncreasedEnforcement(text);
 
@@ -437,7 +464,6 @@ const nomineeClaimDetectors: NomineeClaimDetector[] = [
 ];
 const nomineeClaimExceptionFamilies = new Set([
   "business/bali-property-nominee-risks-unverified-85-percent-claim.mdx",
-  "business_regulations/pt-pma-vs-nominee-the-math-of-the-bet.mdx",
 ]);
 
 const wrongClaims = [
@@ -889,18 +915,6 @@ const increasedEnforcementTargetFamilies = new Set([
   "property/title-insurance-indonesia.mdx",
   "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
 ]);
-// Declared follow-up: these eight families still state increased enforcement
-// without a source. No corpus scan covers increased enforcement yet.
-const increasedEnforcementFollowUpFamilies = new Set([
-  "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
-  "immigration/bali-governor-downplays-crime-surge-as-foreign-cases-mount.mdx",
-  "immigration/canggus-breakfast-economy-what-the-caf-boom-tells-expats-about-living-costs.mdx",
-  "immigration/bali-opens-new-dining-frontiers-march-2026s-restaurant-wave.mdx",
-  "immigration/bali-property-market-2025-what-the-numbers-actually-reveal.mdx",
-  "business/indonesia-replaced-its-building-permit-in-2021-bali-is-enforcing-the-change.mdx",
-  "business_regulations/bali-market-entry-2026-the-regulatory-maze-foreign-investors-must-navigate.mdx",
-  "business/thailand-vs-bali-the-hidden-cost-of-picking-the-wrong-jurisdiction.mdx",
-]);
 const landRiskByLocale: Record<Locale, string> = {
   en: "risks losing the land",
   id: "berisiko kehilangan tanahnya",
@@ -1127,13 +1141,48 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     expect(hits).toEqual([]);
   });
 
-  it("names the eight increased-enforcement families left to a follow-up", () => {
-    const corpusFamilies = new Set(files.map(articleFamily));
-    const missingFamilies = [...increasedEnforcementFollowUpFamilies].filter(
-      (family) => !corpusFamilies.has(family),
-    );
+  it.each([
+    "- The nominee legally owns the property; the foreigner has only a private agreement",
+    "Strip away the side-letters and the legal owner of the company and the land is the local partner.",
+    "| Nominee Indonesia | Berisiko secara hukum, nominee adalah pemilik sah secara hukum |",
+    "Legale rischioso, il nominativo è il proprietario legale",
+    "Номинальный держатель остаётся законным владельцем земли.",
+  ])("rejects the nominee as the owner: %s", (line) => {
+    expect(makesNomineeOwner(line)).toBe(true);
+  });
+  it.each([
+    "Nominee deals are expressly illegal under Indonesian law and carry criminal exposure for both parties.",
+    "Les accords de prête-nom exposent les deux parties à des poursuites pénales.",
+    "Perjanjian nominee membawa risiko pidana bagi kedua belah pihak.",
+  ])("rejects a criminal penalty for the nominee: %s", (line) => {
+    expect(makesNomineeCrime(line)).toBe(true);
+  });
+  it.each([
+    "The transfer to a nominee is void by law and the land falls to the State.",
+    "Illegal work exposes individuals to criminal liability. A nominee arrangement is not a way around it: it is void by law.",
+    "The legal owner of the land is on the certificate.",
+  ])("spares: %s", (line) => {
+    expect(makesNomineeOwner(line) || makesNomineeCrime(line)).toBe(false);
+  });
 
-    expect(increasedEnforcementFollowUpFamilies.size).toBe(8);
-    expect(missingFamilies).toEqual([]);
+  it("no article gives the land to the nominee, a crime without its law, or more checks", () => {
+    const hits = files.flatMap((name) => {
+      const family = articleFamily(name);
+      if (nomineeClaimExceptionFamilies.has(family)) return [];
+      const regulation = regulation42026Families.has(family);
+
+      return fs
+        .readFileSync(path.join(articles, name), "utf8")
+        .split("\n")
+        .flatMap((line, index) =>
+          makesNomineeOwner(line) ||
+          (!regulation &&
+            (makesNomineeCrime(line) || isForbiddenIncreasedEnforcement(line)))
+            ? [`${name}:${index + 1}: ${line.slice(0, 180)}`]
+            : [],
+        );
+    });
+
+    expect(hits).toEqual([]);
   });
 });
