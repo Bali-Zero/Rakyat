@@ -548,6 +548,84 @@ def test_the_stated_stay_claims_are_neutral_where_the_page_is_silent(src, code):
         assert md["stay_tier_days"] == [1825, 3650] and "stay_initial_days" not in md, "both tiers kept"
 
 
+def test_no_rule_writes_zero_for_an_unknown_stay_value(src):
+    """GUILT: across every RULES row, an unknown total or extension count is absent, never 0,
+    and 0 extension days/counts appear only on explicitly non-extendable rows."""
+    violations = []
+    for code, rule in src.RULES.items():
+        if rule.max_total_days == 0:
+            violations.append(f"{code}: RULES uses max_total_days=0 sentinel")
+        md = src.build_metadata(
+            {"stay_max_total_days": 0, "stay_max_extensions": 0, "stay_extension_days": 0},
+            rule,
+        )
+        if rule.max_total_days is None:
+            if "stay_max_total_days" in md:
+                violations.append(f"{code}: unknown stay_max_total_days={md['stay_max_total_days']!r}")
+        elif md.get("stay_max_total_days") != rule.max_total_days:
+            violations.append(f"{code}: stay_max_total_days={md.get('stay_max_total_days')!r}")
+        if rule.extension_days is None:
+            if "stay_extension_days" in md:
+                violations.append(f"{code}: unknown stay_extension_days={md['stay_extension_days']!r}")
+        elif md.get("stay_extension_days") != rule.extension_days:
+            violations.append(f"{code}: stay_extension_days={md.get('stay_extension_days')!r}")
+        non_extendable = rule.max_extensions == 0 or (
+            isinstance(rule.max_extensions, str) and rule.max_extensions.startswith("0")
+        )
+        if md.get("stay_extension_days") == 0 and not non_extendable:
+            violations.append(f"{code}: extendable row wrote stay_extension_days=0")
+        if isinstance(rule.max_extensions, int):
+            if md.get("stay_max_extensions") != rule.max_extensions:
+                violations.append(f"{code}: stay_max_extensions={md.get('stay_max_extensions')!r}")
+        elif non_extendable:
+            if md.get("stay_max_extensions") != 0:
+                violations.append(f"{code}: non-extendable row lost stay_max_extensions=0")
+        elif "stay_max_extensions" in md:
+            violations.append(
+                f"{code}: descriptive max_extensions {rule.max_extensions!r} wrote "
+                f"stay_max_extensions={md['stay_max_extensions']!r}"
+            )
+        if md.get("stay_max_extensions_desc") != str(rule.max_extensions):
+            violations.append(f"{code}: stay_max_extensions_desc drifted")
+    assert violations == []
+
+
+@pytest.mark.parametrize("code", ["C4", "E29", "E31A", "E33F"])
+def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
+    """GUILT: a known per-extension length or total cap does not state an extension count."""
+    rule = src.RULES[code]
+    md = src.build_metadata({"stay_max_extensions": 0, "stay_max_total_days": 0}, rule)
+    assert "stay_max_extensions" not in md
+    assert md["stay_max_extensions_desc"] == rule.max_extensions
+    assert md["stay_extension_days"] == rule.extension_days
+    if rule.max_total_days is None:
+        assert "stay_max_total_days" not in md
+        assert "Max total stay" not in src.build_stay_section(rule)
+    else:
+        assert md["stay_max_total_days"] == rule.max_total_days
+
+
+@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D7A", "E35"])
+def test_non_extendable_rules_keep_their_real_zero_values(src, code):
+    """INNOCENCE: a genuinely non-extendable visa really allows 0 extensions for 0 days."""
+    rule = src.RULES[code]
+    md = src.build_metadata({}, rule)
+    assert md["stay_max_extensions"] == 0
+    assert md["stay_extension_days"] == 0
+    assert md["stay_max_total_days"] == rule.initial_days > 0
+    assert md["stay_max_extensions_desc"] == rule.max_extensions
+
+
+@pytest.mark.parametrize("code", ["B1", "C1", "C12", "D1"])
+def test_int_extension_rules_keep_their_exact_counts_and_totals(src, code):
+    """INNOCENCE: numeric extension counts and fixed totals are written unchanged."""
+    rule = src.RULES[code]
+    md = src.build_metadata({}, rule)
+    assert md["stay_max_extensions"] == rule.max_extensions
+    assert md["stay_max_total_days"] == rule.max_total_days
+    assert md["stay_extension_days"] == rule.extension_days
+
+
 def test_e28a_keeps_its_two_year_stay_and_the_figures_in_each_note_are_on_the_page(src):
     assert src.RULES["E28A"].initial_days == 730
     for code in LIVE_CODES:
