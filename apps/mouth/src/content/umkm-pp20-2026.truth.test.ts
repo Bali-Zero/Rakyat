@@ -22,11 +22,11 @@ const MARK05 = /0[.,]5\s?%|pph final|final tax/iu;
 
 // R-PMA: a PT PMA presented as able to use the 0.5% regime.
 const PMA_POS =
-  /may qualify|qualif(?:y|ies)|can (?:still )?(?:use|benefit|take)|eligible|dapat memanfaatkan|dapat menggunakan|memenuhi syarat|berhak|potreste beneficiare|pu[oò] beneficiare|possono comunque avvalersi|ammissibil|ha diritto|peut b[eé]n[eé]ficier|vous pouvez b[eé]n[eé]ficier|[eé]ligible|может воспользоваться|можете воспользоваться|может претендовать|имеет право/iu;
+  /may qualify|qualif(?:y|ies)|qualificarsi|can (?:still )?(?:use|benefit|take)|eligible|dapat memanfaatkan|dapat menggunakan|memenuhi syarat|berhak|potreste beneficiare|pu[oò] beneficiare|possono comunque avvalersi|ammissibil|ha diritto|peut b[eé]n[eé]ficier|vous pouvez b[eé]n[eé]ficier|[eé]ligible|может воспользоваться|можете воспользоваться|может претендовать|име(?:ет|ют) право|иметь право/iu;
 const PMA_NEG =
   /\bnot\b|cannot|never|excluded|ineligible|tidak|dikecualikan|\bnon\b|escluse?\b|\bne\b|\bpas\b|exclu|(?<![\p{L}])не(?![\p{L}])|исключ/iu;
 export const pmaGuilt = (u: string) =>
-  /PT PMA/iu.test(u) && MARK.test(u) && PMA_POS.test(u) && !PMA_NEG.test(u);
+  /PT PM(?:A|DA)/iu.test(u) && MARK.test(u) && PMA_POS.test(u) && !PMA_NEG.test(u);
 
 // R-YEARS: the 3/4/7 year windows as a present fact.
 const YEARS: RegExp[] = [
@@ -36,14 +36,21 @@ const YEARS: RegExp[] = [
   /4 years from registration|4 tahun sejak pendaftaran|4 anni dalla registrazione/iu,
   /Up to 4 years \(PT\) or 7 years|Hingga 4 tahun \(PT\) atau 7 tahun|Fino a 4 anni \(PT\) o 7 anni/iu,
   /\b3\s?(?:y|thn|tahun|anni)\s+PT\s*\/\s*4\s?(?:y|thn|tahun|anni)\s+CV\s*\/\s*7/iu,
+  /\b3\s+years?\s+PT\s*\/\s*4\s+years?\s+CV\s*\/\s*7\s+years?\s+individuals?/iu,
   /4-year incentive period|periode insentif 4 tahun|periodo di incentivazione di 4 anni/iu,
 ];
+const PERMANENT_GUILT =
+  /(?:individuals?|individual entrepreneurs?|individu|wirausaha individu|imprenditori individuali).{0,220}(?:(?:0[.,]5\s?%|access|final tax|pajak final|rate|tarif|aliquota).{0,100}(?:permanent(?:ly)?|permanen(?:te)?|selamanya)|(?:permanent(?:ly)?|permanen(?:te)?|selamanya).{0,80}(?:simplified rate|tarif sederhana|aliquota semplificata))/iu;
+const DJP_CONFIRM_GUILT =
+  /(?:Directorate General of Taxes|Direktorat Jenderal Pajak).{0,100}(?:confirmed|mengonfirmasi|confermato).{0,140}(?:not capped|tidak dibatasi|non (?:è|e) limitato).{0,80}(?:fixed year|tahun tetap|anno fisso)/iu;
 const YEARS_OK =
   /repeal|abolish|\bgone\b|removed|dihapus|menghapus|eliminat|soppress|abrogat|could access|under PP 55\/2022|original window|grandfather|koperasi|cooperative|cooperativ/iu;
 // The first three patterns are loose and need a 0.5% marker; the rest name the
 // old windows exactly and stand on their own (a table row has no marker).
 export const yearsGuilt = (u: string, para: string = u) =>
-  YEARS.some((r, i) => r.test(u) && (i >= 3 || MARK.test(u) || /PT Perorangan/iu.test(u))) &&
+  (YEARS.some((r, i) => r.test(u) && (i >= 3 || MARK.test(u) || /PT Perorangan/iu.test(u))) ||
+    PERMANENT_GUILT.test(u) ||
+    DJP_CONFIRM_GUILT.test(u)) &&
   !YEARS_OK.test(para);
 
 // R-PP23: PP 23 as the current basis of the 0.5% rate.
@@ -125,10 +132,6 @@ const blocksOf = (lines: string[]): [number, string][] => {
   return out;
 };
 
-const KNOWN_OPEN: [string, string][] = [];
-const isKnownOpen = (rule: string, rel: string) =>
-  KNOWN_OPEN.some(([r, slug]) => r === rule && rel.replace(/\.(?:id|it|fr|ru)?\.?mdx$/u, "").replace(/\.mdx$/u, "") === slug);
-
 const scan = () => {
   const hits: Record<string, string[]> = {};
   for (const [r] of RULES) hits[r] = [];
@@ -138,7 +141,7 @@ const scan = () => {
     for (const [lineNo, para] of blocksOf(lines)) {
       for (const u of unitsOf(para)) {
         for (const [r, fn] of RULES) {
-          if (fn(u, para) && !isKnownOpen(r, rel)) hits[r].push(`${rel}:${lineNo}`);
+          if (fn(u, para)) hits[r].push(`${rel}:${lineNo}`);
         }
       }
     }
@@ -154,6 +157,9 @@ const guilty = {
     "Si le chiffre d'affaires de votre PT PMA est inférieur à 4,8 milliards IDR, vous pouvez bénéficier du taux final de 0,5 % (PP 55/2022).",
     "Если годовая выручка вашего PT PMA ниже 4,8 млрд IDR, вы можете воспользоваться финальным налогом 0,5% (PP 55/2022).",
     "- Le PT PMA che svolgono attività commerciali possono comunque avvalersi di questo regime 0,5% purché soddisfino i requisiti.",
+    "Le società con un fatturato lordo inferiore a IDR 4,8 miliardi annui possono qualificarsi per un regime semplificato di imposta finale sul reddito dello 0,5%, sebbene la maggior parte delle PT PMA con attività di investimento effettive supererà tale soglia.",
+    "Les entreprises dont le chiffre d'affaires brut est inférieur à 4,8 milliards IDR par an peuvent éligibles à un régime d'impôt sur le revenu final simplifié de 0,5 %, bien que la plupart des PT PMDA avec une activité d'investissement réelle dépasseront ce seuil.",
+    "Компании с годовым оборотом ниже 4,8 млрд рупий могут иметь право на упрощенную систему окончательного подоходного налога в размере 0,5%, хотя большинство PT PMDA с реальной инвестиционной деятельностью превысят этот порог.",
   ],
   years: [
     "- PT companies: First 4 fiscal years (0.5% final tax)",
@@ -166,6 +172,13 @@ const guilty = {
     "| Durata | Permanente | Fino a 4 anni (PT) o 7 anni (persona fisica) |",
     "\"Applies To\": \"Turnover < IDR 4.8B (3y PT / 4y CV / 7y OP)\" 0.5% final tax",
     "PT Perorangan is dramatically cheaper during the 4-year incentive period under PP 55.",
+    "The 0.5% final regime remains within statutory time limits — 3 years PT / 4 years CV / 7 years individuals.",
+    "Plain-language guide to PP 20/2026: individuals keep the 0.5% final tax permanently.",
+    "Individuals: relax. Your access is now permanent; no action needed.",
+    "Individual entrepreneurs come out better than before — a permanent simplified rate.",
+    "The Directorate General of Taxes has separately confirmed that the scheme is not capped at a fixed year for individuals.",
+    "Direktorat Jenderal Pajak secara terpisah telah mengonfirmasi bahwa skema ini tidak dibatasi oleh tahun tetap untuk individu.",
+    "La Directorate General of Taxes ha inoltre confermato separatamente che il regime non è limitato a un anno fisso per le persone fisiche.",
   ],
   pp23: [
     "final tax regimes (like the 0.5% PP 23 for UMKM)",
