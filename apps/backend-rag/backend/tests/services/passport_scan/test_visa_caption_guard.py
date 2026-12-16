@@ -1,6 +1,8 @@
 """Synthetic pages for the veto before the two Pro readings agree."""
 
 import itertools
+import json
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -446,3 +448,221 @@ def test_bare_and_colon_passport_labels_share_the_same_slot() -> None:
     assert single_visa_record("Passport / Paspor : A1234567")
     assert not single_visa_record(STAY + "\nPassport")
     assert not single_visa_record("Nomor Paspor\nPaspor : WRONG123")
+
+
+def _observations(page: str) -> list[dict]:
+    return [
+        {"text": value, "x": 0.1 + col * 0.5, "y": n * 0.034, "w": 0.29, "h": 0.02}
+        for n, line in enumerate(page.splitlines())
+        for col, value in enumerate(line.split("|"))
+    ]
+
+
+async def _grouped_read(monkeypatch, image: str, layer: str):
+    # Real group_rows collapses a wide gutter to one space. Exercise both
+    # Vision observations and PDF text observations through the real parser.
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: True)
+    monkeypatch.setattr(pro_ocr, "_prepare_image", AsyncMock(return_value=b"image"))
+    monkeypatch.setattr(
+        pro_ocr.apple_vision_ocr,
+        "recognize",
+        AsyncMock(return_value={"observations": _observations(image)}),
+    )
+    monkeypatch.setattr(
+        pro_ocr, "_pdf_child", AsyncMock(return_value=json.dumps(_observations(layer)).encode())
+    )
+    fallback = AsyncMock(return_value=b"another image")
+    monkeypatch.setattr(pro_ocr, "_pdf_first_page_png", fallback)
+    result = await pro_ocr.read_document(b"%PDF-synthetic", "application/pdf", "visa")
+    fallback.assert_not_awaited()
+    return result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "column",
+    [
+        "E28A2C11",
+        "F1",
+        "Index",
+        "Indeks",
+        "Kode",
+        "Code",
+        "Name",
+        "Nama",
+        "Paspor",
+        "Passport",
+        "Paspor BAD99999",
+        "Passport BAD99999",
+        "Kadaluarsa : 01/01/2030",
+    ],
+)
+async def test_single_space_columns_cannot_hide_competing_evidence(
+    monkeypatch, column: str
+) -> None:
+    for single in (STAY, GRANT):
+        mixed = single + "\nSex: M|" + column
+        grouped = pro_ocr.apple_vision_ocr.group_rows(_observations(mixed))
+        assert grouped.endswith("Sex: M " + column)
+        assert not single_visa_record(grouped), column
+        assert await _grouped_read(monkeypatch, mixed, single) is None
+        assert await _grouped_read(monkeypatch, single, mixed) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "title", ["VISIT STAY PERMIT", "LIMITED STAY PERMIT", "RE-ENTRY PERMIT", ""]
+)
+async def test_stacked_codes_have_one_index_slot_on_any_layer(monkeypatch, title: str) -> None:
+    page = STAY.replace("VISIT STAY PERMIT", title)
+    stacked = page.replace("STAY PERMIT INDEX: D122B15", "STAY PERMIT INDEX\nE28A2C11")
+    assert single_visa_record(stacked)
+    assert await _grouped_read(monkeypatch, stacked, stacked)
+    for collision in [
+        page + "\nE28A2C11",
+        page + "\nF4",
+        page + "\nSex: X|C1",
+        stacked + " \nD12",
+        stacked.replace("E28A2C11", "E28A2C11 C1"),
+        stacked.replace("E28A2C11", "F1\nC1"),
+        stacked.replace("E28A2C11", "E28A 2C11 C1"),
+    ]:
+        assert not single_visa_record(collision), collision
+        assert await _grouped_read(monkeypatch, collision, page) is None
+
+
+@pytest.mark.asyncio
+async def test_one_space_governed_codes_and_address_units_survive(monkeypatch) -> None:
+    sheet = STAY.replace("TEST00001", "D12ZZ500ZZ260500001").replace("TEST12345", "F1234567")
+    sheet = sheet.replace("D122B15", "F1") + "\nAddress : SAMPLE BLOCK|C1"
+    clean = await _grouped_read(monkeypatch, sheet, sheet)
+    assert (
+        clean
+        and clean["visa_number"] == "D12ZZ500ZZ260500001"
+        and clean["passport_number"] == "F1234567"
+    )
+    for reference in ("SYNTH123", "C1234567"):
+        pair = sheet.replace(
+            "STAY PERMIT INDEX: F1", "Index / Indeks|Reference No. / No. Referensi\nF1|" + reference
+        )
+        assert single_visa_record(pro_ocr.apple_vision_ocr.group_rows(_observations(pair)))
+        assert await _grouped_read(monkeypatch, pair, pair)
+        assert not single_visa_record(pair.replace("F1|", "F1 C1|"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "grant,field",
+    [
+        (True, "STAY PERMIT EXPIRY"),
+        (True, "RE-ENTRY PERMIT EXPIRY"),
+        (True, "Tanggal Habis Berlaku Izin Tinggal"),
+        (True, "Masa Berlaku Izin Masuk Kembali"),
+        (False, "RE-ENTRY PERMIT EXPIRY"),
+        (False, "IMK Expiry"),
+        (False, "Tanggal Berakhir Izin Masuk Kembali"),
+        (False, "Must be used before"),
+    ],
+)
+async def test_incompatible_fields_across_passes_are_commutative(
+    monkeypatch, grant: bool, field: str
+) -> None:
+    first = GRANT if grant else STAY
+    second = STAY.split("\n", 1)[1].replace("STAY PERMIT EXPIRY", field)
+    if grant:
+        second = (
+            second.replace("TEST00001", "SYNTH5678")
+            .replace("05/11/2026", "01/11/2026")
+            .replace("D122B15", "D12")
+        )
+    # Isolate the date constraint on an otherwise neutral companion.
+    second = re.sub(r"STAY PERMIT INDEX: \S+\n", "", second)
+    assert single_visa_record(first)
+    assert single_visa_record(second)
+    assert await _grouped_read(monkeypatch, first, second) is None
+    assert await _grouped_read(monkeypatch, second, first) is None
+
+
+@pytest.mark.asyncio
+async def test_different_codes_between_passes_cannot_be_dropped(monkeypatch) -> None:
+    first = STAY.replace("D122B15", "E28A2C11")
+    second = first.replace("E28A2C11", "E28A 2C11")
+    assert await _grouped_read(monkeypatch, first, second)
+    assert await _grouped_read(monkeypatch, first, STAY) is None
+    assert await _grouped_read(monkeypatch, STAY, first) is None
+
+
+@pytest.mark.parametrize(
+    "english,one,two",
+    [
+        ("Reference Number", "No. Referensi", "Nomor Referensi"),
+        ("Passport No.", "No. Dokumen Perjalanan", "Nomor Paspor"),
+        ("Passport Expiry", "Paspor Kadaluarsa", "Tanggal Habis Berlaku Paspor"),
+        ("Permit Number", "KITAS Nomor", "Nomor Izin Tinggal Terbatas"),
+        ("Date of issue", "ITK Tanggal Terbit", "Tanggal Penerbitan"),
+        ("Re-entry Permit Number", "IMK Nomor", "Nomor IMK"),
+        ("Visa Index", "Visa Indeks", "Indeks Visa"),
+        ("Permit Expiry", "ITAS Masa Berlaku", "Kedaluwarsa"),
+        ("Expiry Date", "ITAP Kadaluarsa", "Masa Berlaku Izin Tinggal Tetap"),
+    ],
+)
+def test_subject_and_qualifier_do_not_change_language(english: str, one: str, two: str) -> None:
+    for sep in (" / ", " ", "\n"):
+        assert single_visa_record(english + sep + one + " : OTHER123")
+        assert single_visa_record(one + sep + english + " : OTHER123")
+        assert not single_visa_record(one + sep + two + " : OTHER123")
+        assert not single_visa_record(two + " : OTHER123\n" + one)
+        assert not single_visa_record(one + sep + english + " : OTHER123\n" + two)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Sex: M|E-VISA",
+        "Sex: M|RE-ENTRY PERMIT",
+        "E-VISA|Sex: X",
+        "Sex: X|KITAS",
+        "VISIT STAY PERMIT|ELECTRONIC VISA",
+        "E-VISA|IZIN MASUK KEMBALI",
+    ],
+)
+async def test_a_title_survives_the_loss_of_the_gutter(monkeypatch, extra: str) -> None:
+    assert await _grouped_read(monkeypatch, STAY, STAY + "\n" + extra) is None
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Guarantor : PT SAMPLE COMPANY NAME",
+        "Address: JALAN PASPOR NO. 1",
+        "Address: JALAN PASPOR 1",
+        "Address: SAMPLE NAME STREET",
+        "DISCLAIMER\nCheck the details in your passport before travel.",
+        "DISCLAIMER\nKeep a copy of your Passport\nwhen travelling.",
+        "DISCLAIMER\nTo travel, your passport must be valid for 6 months.",
+    ],
+)
+def test_words_inside_text_values_are_not_new_captions(extra: str) -> None:
+    assert single_visa_record(STAY + "\n" + extra)
+    assert not single_visa_record(STAY + "\n" + extra + "\nPassport: BAD99999")
+
+
+def test_missing_name_never_turns_address_units_into_grant_indexes() -> None:
+    layer = "E-VISA\nD12\nVisa Number: D12ZZ500ZZ260500001\nPassport Number : F123456\nAddress: SAMPLE BLOCK C1"
+    assert single_visa_record(layer)
+    assert not single_visa_record(layer.replace("D12\n", "D12 F4\n"))
+    assert not single_visa_record("E-VISA\nMust be used before: 01/01/2030\nSTAY PERMIT INDEX: D12")
+
+
+def test_caption_constraints_on_a_grant_without_a_visible_title() -> None:
+    layer = GRANT.replace("E-VISA\n", "")
+    assert single_visa_record(layer)
+    for label in ("Valid Until", "Date of Expiration", "Berlaku Hingga", "Visa Valid Until"):
+        assert not single_visa_record(layer + "\n" + label + " : 01/01/2030")
+
+
+def test_number_zero_misread_is_evidence_only() -> None:
+    assert single_visa_record(STAY + "\nAddress : JALAN PASPOR N0. 1")
+    assert not single_visa_record(STAY + "\nITK N0. : OTHER123")
+    assert not single_visa_record(STAY + "\nN0.Izin Tinggal : OTHER123")
