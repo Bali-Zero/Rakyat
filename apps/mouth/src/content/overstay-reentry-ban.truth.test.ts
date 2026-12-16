@@ -453,7 +453,9 @@ const thirdCountryTail = new RegExp(
   "iu",
 );
 const thirdCountrySection = (raw: string) => {
-  const start = raw.search(/^#### 4\./mu);
+  const start = raw.search(
+    /^#### \d+\. .*(?:Third Countries|Negara Ketiga|Paesi terzi|Pays Tiers|третьи страны)/imu,
+  );
   if (start < 0) return "";
   const section = raw.slice(start);
   const end = section.search(/^### /mu);
