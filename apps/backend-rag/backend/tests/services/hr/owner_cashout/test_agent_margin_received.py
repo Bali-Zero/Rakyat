@@ -233,6 +233,30 @@ async def test_bank_gaps_are_empty_when_coverage_is_complete(conn):
     assert (await run(conn))["bank_gaps"] == []
 
 
+async def test_partial_bni_export_cannot_extend_cashout_coverage(conn):
+    bni = next(e for e in ENTITIES.values() if (e.bank_swift or "")[:8] == "BNINIDJA")
+    end = date(2031, 3, 16)
+    for entity in ENTITIES.values():
+        if entity != bni:
+            await conn.execute(
+                "INSERT INTO bank_statements (source_format, account_number, period_end)"
+                " VALUES ('csv', $1, $2)",
+                entity.bank_account_number,
+                end,
+            )
+    insert = (
+        "INSERT INTO bank_statements (bank_code, source_format, account_number, period_end)"
+        " VALUES ('bni', $1, $2, $3)"
+    )
+    await conn.execute(insert, "csv", bni.bank_account_number, end)
+    gap = {"company_name": bni.company_name, "data_through": None}
+    assert (await run(conn))["bank_gaps"] == [gap]
+    await conn.execute(insert, "pdf", bni.bank_account_number, date(2031, 3, 10))
+    assert (await run(conn))["bank_gaps"] == [{**gap, "data_through": "2031-03-10"}]
+    await conn.execute(insert, "pdf", bni.bank_account_number, end)
+    assert (await run(conn))["bank_gaps"] == []
+
+
 async def test_the_reach_is_capped_by_today(conn):
     await covered_statements(conn, date(2031, 3, 5))
     assert (await run(conn, today=date(2031, 3, 5)))["bank_gaps"] == []
