@@ -73,9 +73,12 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
   [
     "halal law art. 56",
     /halal|33\/2014|халял/iu,
-    // The new maximum for a company is also 2 billion, next to the 200 million
-    // of a person: only the old figure alone is guilty.
-    new RegExp(`^(?!.*200${amount}).*(?<!\\d)2 ${billion}`, "iu"),
+    // The new maximum for a company is also 2 billion: the figure is guilty
+    // only when the sentence names neither a company nor the 200 million.
+    new RegExp(
+      `^(?!.*(?:200${amount}|company|perusahaan|korporasi|societ[àa]|société|компани)).*(?<!\\d)2 ${billion}`,
+      "iu",
+    ),
   ],
   [
     "traffic law art. 281",
@@ -88,13 +91,16 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
     new RegExp(`(?<!\\d)12 ${billion}`, "iu"),
   ],
 ];
+const fine = /\bfine|denda|multa|amende|штраф/iu;
 const oldPenalty = (line: string) =>
   line
     .split(/(?<=[.!?;])(?<!\b(?:No|art|arts|ст)\.)\s+/iu)
     .flatMap((s) =>
       OLD.filter(
-        ([, subject, figure]) =>
-          penal.test(s) && subject.test(s) && figure.test(s),
+        ([name, subject, figure]) =>
+          (penal.test(s) || (name.endsWith("116") && fine.test(s))) &&
+          subject.test(s) &&
+          figure.test(s),
       ).map(([name]) => name),
     );
 const published = (raw: string) =>
@@ -121,6 +127,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "Sanction of art. 116 of Law 6/2011 (confinement of up to 3 months or a fine of up to IDR 25,000,000)",
     "Sanzione dell'art. 116 della Legge 6/2011 (detenzione fino a 3 mesi o multa fino a IDR 25,000,000)",
     "criminal liability under Article 185 of Law No. 6 of 2011",
+    "Sanction of art. 116 of Law 6/2011: a fine of up to IDR 25,000,000",
   ])("catches an old penalty: %s", (line) => {
     expect(oldPenalty(line)).not.toEqual([]);
   });
@@ -135,6 +142,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "Apply from three months before the KITAS ends (Permenkumham 22/2023, art. 116)",
     "Law 27/2026 has replaced Law 13/2003: the prison term for unpaid wages is up to 4 years",
     "A halal production line with an investment of IDR 2 billion",
+    "A certified halal company faces a criminal fine of up to IDR 2 billion",
     "Criminal penalties (up to 5 years in prison or a fine of up to IDR 200 million, up to IDR 2 billion for a company) for a halal business",
   ])("spares: %s", (line) => {
     expect(oldPenalty(line)).toEqual([]);
