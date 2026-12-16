@@ -51,8 +51,10 @@ function goals(item: Measure) {
       "Baseline " +
       item.target[0] / 100 +
       "% · Target " +
-      item.target[1] / 100 +
-      "%"
+      item.target
+        .slice(1)
+        .map((goal) => goal / 100 + "%")
+        .join(" and ")
     );
   return null;
 }
