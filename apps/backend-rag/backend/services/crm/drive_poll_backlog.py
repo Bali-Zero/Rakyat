@@ -6,7 +6,9 @@ heartbeat stays green. Two things say so here, both numbers and times only (no f
 folder id, file id, client id or company name ever enters a value, a setting or a log line):
 
 * ``next_progress``: pure, one step per cycle, remembers whether the oldest waiting change
-  is getting younger over a window of cycles (``stuck`` when it is not);
+  is getting younger over a window of cycles. ``stuck`` turns on at the end of a window by the
+  rule below and, once on, stays on until the poll has caught up (the delay is under
+  ``MIN_LAG``, checked at every cycle) or there is nothing more to read;
 * ``measure_backlog``: walks the feed from the saved position and counts what waits, per group
   of owner. It never writes the saved position and never reads a file.
 """
@@ -24,10 +26,13 @@ from backend.services.crm.drive_poll_ownership import ownership_maps
 WINDOW_CYCLES = 36  # 3 hours at one cycle every 300 s
 MIN_LAG = timedelta(hours=1)
 DOCUMENTS_CHUNK = 1000
-# One measure walks at most 600,000 changes, for at most 8 minutes: with the 5 minutes of
-# pause after it, the next heartbeat still comes before the 15 minutes of "stale".
+# One measure walks at most 600,000 changes, for at most 7 minutes. The heartbeat must come
+# again before the 900 s after which the status says stale: walk 420 s + the last request up to
+# 60 s (the Google client's own timeout) + the pause of 310 s (300 s + up to 10 s of jitter)
+# = 790 s, which leaves 110 s for the poll's own folder checks and queries.
 MAX_PAGES = 600
-DEADLINE_SECONDS = 480
+DEADLINE_SECONDS = 420
+REQUEST_RETRIES = 2
 _FOLDER_MIME = "application/vnd.google-apps.folder"
 _FIELDS = (
     "nextPageToken,newStartPageToken,changes(time,removed,fileId,file(mimeType,trashed,parents))"
@@ -98,13 +103,19 @@ def next_progress(
         cycles, start_age, started_at = 1, age, now_iso
 
     if cycles >= WINDOW_CYCLES:
-        # Unknown at either end is stuck: unknown is not healthy.
-        stuck = (
+        # Unknown at either end is stuck: unknown is not healthy. A poll that is already red
+        # stays red here whatever the window says: only a caught-up poll clears it, below.
+        stuck = stuck or (
             age is None
             or start_age is None
             or (age >= MIN_LAG.total_seconds() and age >= start_age)
         )
         cycles, start_age, started_at = 1, age, now_iso
+
+    # Caught up: the delay is known and under MIN_LAG. Checked at every cycle. An unknown age
+    # keeps a red poll red.
+    if stuck and age is not None and age < MIN_LAG.total_seconds():
+        stuck = False
 
     return {
         "cycles": cycles,
@@ -142,7 +153,13 @@ async def measure_backlog(
 
     Read-only on the database and on Drive: no write of the saved position, no file read.
     ``complete`` is False when the page cap or the deadline stopped the walk (the numbers are
-    then "at least").
+    then "at least"). Each page request is retried by the Google client (``REQUEST_RETRIES``).
+
+    ``files_in_client_folders`` counts files (not yet in ``documents``) whose single parent is a
+    client folder the poll accepts, by the poll's own ownership map; ``files_in_refused_folders``
+    counts those in a registered folder the poll refuses. The numbers include billing files and
+    recent same-content duplicates, which the poll skips, and leave out a file in a nested folder
+    not registered yet (counted as unknown here, while the poll asks Drive and can register it).
     """
     async with pool.acquire() as conn:
         subfolders = await conn.fetch(
@@ -160,8 +177,11 @@ async def measure_backlog(
                OR tax_dept_folder_id IS NOT NULL
             """,
         )
-    _, root_folder_map = ownership_maps(subfolders, clients)
-    client_folder_ids = {sf["subfolder_id"] for sf in subfolders}
+    # The poll's own map: a registered folder it accepts is a key of `accepted_folders`; a
+    # registered folder missing from it (more than one owner, or an archived, deleted or unusable
+    # client) is refused by the poll.
+    accepted_folders, root_folder_map = ownership_maps(subfolders, clients)
+    registered_folder_ids = {sf["subfolder_id"] for sf in subfolders}
     company_folder_ids = {
         company[key]
         for company in companies
@@ -188,7 +208,7 @@ async def measure_backlog(
             includeItemsFromAllDrives=True,
             pageSize=1000,
         )
-        result = await asyncio.to_thread(request.execute)
+        result = await asyncio.to_thread(request.execute, num_retries=REQUEST_RETRIES)
         pages += 1
         for change in result.get("changes", []):
             changes_waiting += 1
@@ -215,14 +235,16 @@ async def measure_backlog(
             complete = True
 
     client_files: list[str] = []
-    in_roots = in_company = 0
+    in_roots = in_company = in_refused = 0
     unknown_parents: set[str] = set()
     in_unknown = 0
     for file_id, parent in latest.items():
         if parent is None:
             continue
-        if parent in client_folder_ids:
+        if parent in accepted_folders:
             client_files.append(file_id)
+        elif parent in registered_folder_ids:
+            in_refused += 1
         elif parent in root_folder_map:
             in_roots += 1
         elif parent in company_folder_ids:
@@ -238,6 +260,7 @@ async def measure_backlog(
         "oldest_change_at": oldest_change_at,
         "last_change_seen_at": last_change_seen_at,
         "files_in_client_folders": sum(1 for f in client_files if f not in documented),
+        "files_in_refused_folders": in_refused,
         "files_in_client_roots": in_roots,
         "files_in_company_folders": in_company,
         "files_in_unknown_folders": in_unknown,

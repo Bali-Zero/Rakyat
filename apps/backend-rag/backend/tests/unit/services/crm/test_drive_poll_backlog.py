@@ -76,13 +76,108 @@ def test_unknown_age_at_either_end_is_stuck() -> None:
     assert _run_cycles(WINDOW_CYCLES, end_unknown)[0]["stuck"] is True
 
 
-def test_stuck_holds_inside_the_next_window_and_is_re_evaluated_at_its_end() -> None:
+def test_red_clears_at_the_first_cycle_that_has_caught_up_not_at_a_window_end() -> None:
     state, now = _run_cycles(WINDOW_CYCLES, 2 * HOUR)
     assert state["stuck"] is True
-    state, now = _run_cycles(WINDOW_CYCLES - 2, 30.0, previous=state, start=now)
-    assert state["stuck"] is True  # kept until the window is full
-    state, _ = _run_cycles(1, 30.0, previous=state, start=now)
+    state, now = _run_cycles(1, 30.0, previous=state, start=now)
+    assert state["stuck"] is False  # age known and under MIN_LAG: healthy at once
+    assert state["cycles"] == 2  # the window is not touched
+
+
+def test_red_stays_red_while_the_delay_is_still_over_min_lag_even_if_it_shrinks() -> None:
+    state, now = _run_cycles(WINDOW_CYCLES, 5 * HOUR)
+    assert state["stuck"] is True
+    shrinking = [4 * HOUR - i * 300 for i in range(WINDOW_CYCLES)]  # better, never under 1 hour
+    state, now = _run_cycles(WINDOW_CYCLES, shrinking, previous=state, start=now)
+    assert state["stuck"] is True  # a full window of improvement does not clear it
+
+
+def test_unknown_age_keeps_red_and_a_closed_window_does_not_clear_it() -> None:
+    state, now = _run_cycles(WINDOW_CYCLES, 2 * HOUR)
+    state, now = _run_cycles(1, None, previous=state, start=now)
+    assert state["stuck"] is True
+    state, _ = _run_cycles(WINDOW_CYCLES, None, previous=state, start=now)
+    assert state["stuck"] is True
+
+
+def test_a_state_of_the_old_shape_is_still_read() -> None:
+    old = {
+        "cycles": 10,
+        "start_age_seconds": 7200.0,
+        "age_seconds": 7300.0,
+        "stuck": True,
+        "window_started_at": T0.isoformat(),
+        "updated_at": T0.isoformat(),
+    }
+    state, _ = _run_cycles(1, 3 * HOUR, previous=old, start=T0 + STEP)
+    assert state["stuck"] is True and state["cycles"] == 11
+    assert set(state) == set(old)
+    state, _ = _run_cycles(1, 600.0, previous=old, start=T0 + STEP)
     assert state["stuck"] is False
+
+
+def _simulate(arrivals: list[int], read_per_cycle: int = 10) -> list[dict[str, Any]]:
+    """The poll against a feed: `arrivals[i]` changes land before cycle i; the poll reads
+    `read_per_cycle` oldest first. Returns the progress state after each cycle. Pure."""
+    from collections import deque
+
+    queue: deque[datetime] = deque()
+    state: Any = None
+    now = T0
+    states = []
+    for arriving in arrivals:
+        for k in range(arriving):  # spread inside the 5 minutes
+            queue.append(now - STEP + STEP * (k + 1) / max(arriving, 1))
+        for _ in range(min(read_per_cycle, len(queue))):
+            queue.popleft()
+        state = next_progress(
+            state,
+            more_pages=bool(queue),
+            oldest_change_at=queue[0].isoformat() if queue else None,
+            now=now,
+        )
+        states.append(state)
+        now += STEP
+    return states
+
+
+def _changes_of(states: list[dict[str, Any]]) -> tuple[int, int]:
+    reds = greens = 0
+    last = False
+    for state in states:
+        if state["stuck"] and not last:
+            reds += 1
+        if last and not state["stuck"]:
+            greens += 1
+        last = state["stuck"]
+    return reds, greens
+
+
+def test_simulation_thirty_days_of_a_feed_faster_than_the_poll_is_one_change_to_red() -> None:
+    cycles_per_day = 288
+    day = [18] * 192 + [2] * 96  # 16 busy hours, 8 quiet nights
+    arrivals = day * 30
+    assert sum(day) > 10 * cycles_per_day  # the feed is faster than the poll, over a day
+    states = _simulate(arrivals)
+    reds, greens = _changes_of(states)
+    assert (reds, greens) == (1, 0)
+    assert states[-1]["stuck"] is True
+
+
+def test_simulation_a_burst_is_red_until_the_delay_is_under_one_hour_then_green_once() -> None:
+    # 1,500 changes in one cycle, then a trickle of 1 per cycle; the poll reads 10 per cycle.
+    arrivals = [1500] + [1] * 400
+    states = _simulate(arrivals)
+    reds, greens = _changes_of(states)
+    assert (reds, greens) == (1, 1)
+    first_red = next(i for i, st in enumerate(states) if st["stuck"])
+    first_green = next(i for i in range(first_red, len(states)) if not states[i]["stuck"])
+    assert first_red == WINDOW_CYCLES - 1  # the end of the first window
+    for i in range(first_red, first_green):
+        assert states[i]["stuck"] is True
+    assert states[first_green]["age_seconds"] < MIN_LAG.total_seconds()
+    assert all(st["stuck"] is False for st in states[first_green:])  # green, and it stays
+    assert all(st["age_seconds"] >= MIN_LAG.total_seconds() for st in states[first_red:first_green])
 
 
 def test_drained_feed_resets_the_window_and_stuck() -> None:
@@ -213,6 +308,7 @@ class _Drive:
 
     def __init__(self, pages: list[dict[str, Any]], *, error: Exception | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.executes: list[dict[str, Any]] = []
         self._pages = pages
         self._error = error
         self.service = MagicMock()
@@ -221,10 +317,15 @@ class _Drive:
     def _list(self, **kwargs: Any) -> MagicMock:
         self.calls.append(kwargs)
         request = MagicMock()
-        if self._error is not None:
-            request.execute.side_effect = self._error
-        else:
-            request.execute.return_value = self._pages[len(self.calls) - 1]
+        page = None if self._error is not None else self._pages[len(self.calls) - 1]
+
+        def execute(**kwargs: Any) -> dict[str, Any]:
+            self.executes.append(kwargs)
+            if self._error is not None:
+                raise self._error
+            return page  # type: ignore[return-value]
+
+        request.execute = execute
         return request
 
 
@@ -260,6 +361,7 @@ async def test_measure_three_pages_and_the_four_groups() -> None:
         "oldest_change_at": "2026-11-20T01:00:00Z",
         "last_change_seen_at": "2026-11-20T08:00:00Z",
         "files_in_client_folders": 1,
+        "files_in_refused_folders": 0,
         "files_in_client_roots": 1,
         "files_in_company_folders": 1,
         "files_in_unknown_folders": 3,
@@ -332,6 +434,56 @@ async def test_measure_never_writes_the_saved_position_nor_anything() -> None:
     drive.service.files.assert_not_called()
 
 
+async def test_a_registered_folder_the_poll_refuses_has_its_own_number() -> None:
+    class _TwoOwners(_Pool):
+        async def _fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+            rows = await super()._fetch(sql, *args)
+            if "FROM client_drive_subfolders" in sql:  # a second owner makes sub-a ambiguous
+                return rows + [{"client_id": 2, "subfolder_name": "Docs", "subfolder_id": "sub-a"}]
+            return rows
+
+    changes = [_change("f1", "sub-a", "2026-11-20T01:00:00Z")]
+    result = await measure_backlog(
+        _Drive(_pages_of(changes, 1)), _TwoOwners(), start_token="s", now=_now
+    )
+    assert result["files_in_client_folders"] == 0
+    assert result["files_in_refused_folders"] == 1
+    assert result["files_in_unknown_folders"] == 0
+
+
+async def test_a_file_with_two_parents_is_counted_nowhere() -> None:
+    two = _change("f1", "sub-a", "2026-11-20T01:00:00Z")
+    two["file"]["parents"] = ["sub-a", "root-1"]
+    result = await measure_backlog(_Drive(_pages_of([two], 1)), _Pool(), start_token="s", now=_now)
+    assert result["changes_waiting"] == 1
+    assert result["files_in_client_folders"] == 0
+    assert result["files_in_client_roots"] == 0
+    assert result["files_in_unknown_folders"] == 0
+
+
+async def test_the_limits_are_600_pages_and_420_seconds() -> None:
+    from backend.services.crm import drive_poll_backlog as module
+
+    assert (module.MAX_PAGES, module.DEADLINE_SECONDS) == (600, 420)
+    # 601 pages are there; the walk stops at 600 with its default limit.
+    pages = [{"changes": [], "nextPageToken": f"t{i}"} for i in range(700)]
+    capped = await measure_backlog(_Drive(pages), _Pool(), start_token="s", now=_now)
+    assert capped["pages"] == 600 and capped["complete"] is False
+    # The clock moves 60 s at every reading: the 8th check reads 420 s and stops the walk.
+    ticks = iter(range(0, 100_000, 60))
+    timed = await measure_backlog(
+        _Drive(pages), _Pool(), start_token="s", clock=lambda: float(next(ticks)), now=_now
+    )
+    assert timed["pages"] == 7
+
+
+async def test_every_page_request_is_retried_by_the_client() -> None:
+    drive = _Drive(_pages_of([_change("f1", "sub-a", "2026-11-20T01:00:00Z")], 1))
+    await measure_backlog(drive, _Pool(), start_token="s", now=_now)
+    assert drive.calls  # one page read
+    assert drive.executes and all(kwargs == {"num_retries": 2} for kwargs in drive.executes)
+
+
 async def test_a_drive_error_propagates_and_nothing_is_written() -> None:
     pool = _Pool()
     with pytest.raises(OSError):
@@ -341,7 +493,9 @@ async def test_a_drive_error_propagates_and_nothing_is_written() -> None:
 
 async def test_the_values_carry_no_identifier() -> None:
     changes = [_change("secret-file-id", "secret-folder-id", "2026-11-20T01:00:00Z")]
-    result = await measure_backlog(_Drive(_pages_of(changes, 1)), _Pool(), start_token="s", now=_now)
+    result = await measure_backlog(
+        _Drive(_pages_of(changes, 1)), _Pool(), start_token="s", now=_now
+    )
     dumped = json.dumps(result)
     assert "secret-file-id" not in dumped
     assert "secret-folder-id" not in dumped
@@ -379,7 +533,9 @@ async def test_the_poll_passes_the_oldest_change_time_on_and_works_without_it(
     drive = AsyncMock()
     drive.list_changes_since.return_value = {
         # a folder change is read and skipped: this takes the branch that registers files
-        "changes": [{"fileId": "x", "file": {"id": "x", "mimeType": FOLDER}}] if with_change else [],
+        "changes": [{"fileId": "x", "file": {"id": "x", "mimeType": FOLDER}}]
+        if with_change
+        else [],
         "new_page_token": "next",
         "more_pages": True,
         "pages_fetched": 1,

@@ -69,10 +69,18 @@ def _measured(now: datetime, waiting: int = 5) -> dict[str, Any]:
     return {"changes_waiting": waiting, "complete": True, "measured_at": now.isoformat()}
 
 
-async def _cycle(pool: _Pool, result: dict[str, Any], *, measure: AsyncMock, once: bool = True) -> Any:
+async def _cycle(
+    pool: _Pool, result: dict[str, Any], *, measure: AsyncMock, once: bool = True
+) -> Any:
     with (
-        patch("backend.workers.drive_poll_worker.asyncpg.create_pool", new=AsyncMock(return_value=pool)),
-        patch("backend.workers.drive_poll_worker.poll_drive_changes", new=AsyncMock(return_value=result)),
+        patch(
+            "backend.workers.drive_poll_worker.asyncpg.create_pool",
+            new=AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.workers.drive_poll_worker.poll_drive_changes",
+            new=AsyncMock(return_value=result),
+        ),
         patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
         patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()),
     ):
@@ -135,7 +143,9 @@ async def test_a_raising_progress_changes_nothing_of_the_cycle_and_logs_no_text(
     assert "ValueError" in caplog.text
 
 
-@pytest.mark.parametrize("status", ["error", "timeout", "circuit_open", "already_running", "initialized"])
+@pytest.mark.parametrize(
+    "status", ["error", "timeout", "circuit_open", "already_running", "initialized"]
+)
 async def test_no_step_after_a_cycle_that_is_not_ok_partial_or_no_changes(status: str) -> None:
     pool = _Pool({"drive_poll_page_token": "tok-now"})
     measure = AsyncMock(return_value=_measured(T0))
@@ -153,8 +163,9 @@ async def test_measure_is_due_every_6_hours_and_survives_a_restart() -> None:
         return _measured(clock["now"])
 
     measure = AsyncMock(side_effect=fake_measure)
-    with patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()), patch(
-        "backend.workers.drive_poll_worker.measure_backlog", new=measure
+    with (
+        patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()),
+        patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
     ):
         await worker._after_cycle(pool, dict(PARTIAL), T0)
         assert measure.await_count == 1
@@ -170,8 +181,9 @@ async def test_measure_is_due_every_6_hours_and_survives_a_restart() -> None:
 async def test_a_garbled_saved_measure_is_due() -> None:
     pool = _Pool({"drive_poll_page_token": "t", "drive_poll_backlog": "{not json"})
     measure = AsyncMock(return_value=_measured(T0))
-    with patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()), patch(
-        "backend.workers.drive_poll_worker.measure_backlog", new=measure
+    with (
+        patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()),
+        patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
     ):
         await worker._after_cycle(pool, dict(PARTIAL), T0)
     assert measure.await_count == 1
@@ -181,8 +193,9 @@ async def test_nothing_waiting_saves_zero_without_drive_and_only_when_not_alread
     pool = _Pool({"drive_poll_page_token": "t"})
     measure = AsyncMock()
     ok = {"status": "ok", "more_pages": False}
-    with patch("backend.workers.drive_poll_worker.ServiceAccountDriveService") as drive, patch(
-        "backend.workers.drive_poll_worker.measure_backlog", new=measure
+    with (
+        patch("backend.workers.drive_poll_worker.ServiceAccountDriveService") as drive,
+        patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
     ):
         await worker._after_cycle(pool, ok, T0)
         assert json.loads(pool.settings["drive_poll_backlog"])["changes_waiting"] == 0
@@ -206,3 +219,81 @@ async def test_the_window_survives_a_restart_through_system_settings() -> None:
         )
         now += timedelta(minutes=5)
     assert json.loads(pool.settings["drive_poll_progress"])["stuck"] is True
+
+
+ATTEMPT = "drive_poll_backlog_attempt_at"
+
+
+async def _walks_after(pool: _Pool, measure: AsyncMock, minutes: list[int]) -> list[int]:
+    """Run a cycle at each offset (minutes after T0) and return the walk count after each."""
+    counts = []
+    with (
+        patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()),
+        patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
+    ):
+        for m in minutes:
+            await worker._after_cycle(pool, dict(PARTIAL), T0 + timedelta(minutes=m))
+            counts.append(measure.await_count)
+    return counts
+
+
+async def test_a_failed_walk_waits_one_hour_and_then_tries_again() -> None:
+    pool = _Pool({"drive_poll_page_token": "tok"})
+    measure = AsyncMock(side_effect=OSError("down"))
+    counts = await _walks_after(pool, measure, [0, 5, 10, 30, 59, 61])
+    assert counts == [1, 1, 1, 1, 1, 2]  # one walk per hour, not one per cycle
+    assert "drive_poll_backlog" not in pool.settings
+
+
+async def test_the_attempt_is_written_before_the_walk_starts() -> None:
+    pool = _Pool({"drive_poll_page_token": "tok"})
+    seen: dict[str, Any] = {}
+
+    async def crash(*_a: Any, **_k: Any) -> dict[str, Any]:
+        seen["attempt"] = pool.settings.get(ATTEMPT)
+        raise RuntimeError("process died in the middle")
+
+    counts = await _walks_after(pool, AsyncMock(side_effect=crash), [0, 5])
+    assert seen["attempt"] == T0.isoformat()
+    assert counts == [1, 1]
+
+
+async def test_a_good_measure_still_waits_six_hours_and_the_attempt_is_not_the_measure() -> None:
+    pool = _Pool({"drive_poll_page_token": "tok"})
+    measure = AsyncMock(side_effect=lambda *_a, **_k: _measured(T0))
+    counts = await _walks_after(pool, measure, [0, 61, 359, 361])
+    assert counts == [1, 1, 1, 2]  # the hour has passed at 61 but the measure is not 6 hours old
+
+
+@pytest.mark.parametrize("garbled", ["never", "", "{}", "2999-01-01T00:00:00+00:00"])
+async def test_an_unreadable_or_future_attempt_is_no_attempt(garbled: str) -> None:
+    pool = _Pool({"drive_poll_page_token": "tok", ATTEMPT: garbled})
+    counts = await _walks_after(pool, AsyncMock(return_value=_measured(T0)), [0])
+    assert counts == [1]
+
+
+async def test_a_zero_after_a_drain_does_not_postpone_the_next_measure() -> None:
+    pool = _Pool({"drive_poll_page_token": "tok"})
+    measure = AsyncMock(return_value=_measured(T0 + timedelta(minutes=125), waiting=40))
+    with (
+        patch("backend.workers.drive_poll_worker.ServiceAccountDriveService", new=MagicMock()),
+        patch("backend.workers.drive_poll_worker.measure_backlog", new=measure),
+    ):
+        await worker._after_cycle(
+            pool, {"status": "ok", "more_pages": False}, T0 + timedelta(minutes=120)
+        )
+        saved = json.loads(pool.settings["drive_poll_backlog"])
+        assert saved["changes_waiting"] == 0 and saved["measured_at"]  # kept for readers
+        assert measure.await_count == 0
+        # changes wait again five minutes later: measured, not postponed by the zero
+        await worker._after_cycle(pool, dict(PARTIAL), T0 + timedelta(minutes=125))
+    assert measure.await_count == 1
+    assert json.loads(pool.settings["drive_poll_backlog"])["changes_waiting"] == 40
+
+
+async def test_a_drain_is_not_an_attempt_but_a_recent_attempt_still_waits() -> None:
+    recent = (T0 - timedelta(minutes=10)).isoformat()
+    pool = _Pool({"drive_poll_page_token": "tok", ATTEMPT: recent})
+    counts = await _walks_after(pool, AsyncMock(return_value=_measured(T0)), [0, 49, 51])
+    assert counts == [0, 0, 1]
+    assert pool.settings[ATTEMPT] == (T0 + timedelta(minutes=51)).isoformat()

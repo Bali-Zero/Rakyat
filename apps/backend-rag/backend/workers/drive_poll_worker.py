@@ -35,7 +35,9 @@ logger = logging.getLogger(__name__)
 
 PROGRESS_KEY = "drive_poll_progress"
 BACKLOG_KEY = "drive_poll_backlog"
+ATTEMPT_KEY = "drive_poll_backlog_attempt_at"
 MEASURE_EVERY = timedelta(hours=6)
+RETRY_AFTER = timedelta(hours=1)
 _MEASURED_STATUSES = frozenset({"ok", "partial", "no_changes"})
 
 
@@ -162,6 +164,19 @@ async def _read_json_setting(pool: asyncpg.Pool, key: str) -> dict[str, Any] | N
     return decoded if isinstance(decoded, dict) else None
 
 
+async def _save_text_setting(pool: asyncpg.Pool, key: str, value: str) -> None:
+    async with pool.acquire() as conn:
+        await _upsert_setting(conn, key, value)
+
+
+async def _read_attempt(pool: asyncpg.Pool, now: datetime) -> datetime | None:
+    """The time of the last walk that started; unreadable or later than now is no attempt."""
+    async with pool.acquire() as conn:
+        raw = await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", ATTEMPT_KEY)
+    attempt = parse_time(raw)
+    return attempt if attempt is not None and attempt <= now else None
+
+
 async def _save_json_setting(pool: asyncpg.Pool, key: str, value: dict[str, Any]) -> None:
     async with pool.acquire() as conn:
         await _upsert_setting(conn, key, json.dumps(value, sort_keys=True))
@@ -189,8 +204,16 @@ async def _record_backlog(pool: asyncpg.Pool, result: dict[str, Any], now: datet
             {"changes_waiting": 0, "complete": True, "pages": 0, "measured_at": now.isoformat()},
         )
         return
+    # A walk starts only when the last one started at least RETRY_AFTER ago, whatever its outcome
+    # (a crash in the middle counts: the attempt is written before the walk), and the last good
+    # measure is at least MEASURE_EVERY old. A saved zero is no measure once changes wait again.
+    attempt = await _read_attempt(pool, now)
+    if attempt is not None and now - attempt < RETRY_AFTER:
+        return
     measured_at = parse_time(saved.get("measured_at")) if saved else None
-    if measured_at is not None and now - measured_at < MEASURE_EVERY:
+    if saved is not None and saved.get("changes_waiting") == 0:
+        measured_at = None
+    if measured_at is not None and measured_at <= now and now - measured_at < MEASURE_EVERY:
         return
     async with pool.acquire() as conn:
         token = await conn.fetchval(
@@ -198,6 +221,7 @@ async def _record_backlog(pool: asyncpg.Pool, result: dict[str, Any], now: datet
         )
     if not isinstance(token, str) or not token:
         return
+    await _save_text_setting(pool, ATTEMPT_KEY, now.isoformat())
     measured = await measure_backlog(ServiceAccountDriveService(), pool, start_token=token)
     await _save_json_setting(pool, BACKLOG_KEY, measured)
 
@@ -336,7 +360,9 @@ def _log_maintenance_task_end(task: asyncio.Task[None]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.error("CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__)
+        logger.error(
+            "CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
