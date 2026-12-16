@@ -35,7 +35,7 @@ class RouterEntry:
 
     Attributes:
         name: Module name under backend.app.routers (e.g. "auth").
-              For module routers, use dotted path (e.g. "modules.identity").
+              For module routers, use dotted path (e.g. "modules.knowledge").
         process_groups: Which Fly.io processes include this router.
                        "api" = main_api (light, public HTTP)
                        "rag" = main_rag (heavy, internal RAG)
@@ -495,13 +495,6 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="zoho_email", process_groups=_API, tags=("integrations",)),
     # ── Module routers (not in backend.app.routers) ──
     RouterEntry(
-        name="identity",
-        process_groups=_RAG,
-        prefix="/api/auth",
-        import_path="backend.app.modules.identity.router",
-        tags=("module", "auth"),
-    ),
-    RouterEntry(
         name="knowledge",
         process_groups=_RAG,
         import_path="backend.app.modules.knowledge.router",
@@ -581,7 +574,7 @@ admin_drive_health admin_email_health admin_pii admin_rate_limit admin_drive_ref
 admin_drive_setup admin_self_healing admin_zoho_auth frontend_metrics llm_costs newsletter
 blog_ask article_composer asset_upload news performance prime prime_v2 dynamic_pricing
 dynamic_pricing:scenario_router dream
-identity knowledge knowledge_visa knowledge_activity team team_activity team_analytics media
+knowledge knowledge_visa knowledge_activity team team_activity team_analytics media
 voice image_generation query_analytics workflow_analytics workflow_queue
 admin_conversation_cleanup admin_practice_auto_create admin_logs admin_team_activity
 dashboard dashboard_featured_articles dashboard_summary cell_status event_bus bridge
@@ -624,7 +617,7 @@ autonomous_agents autonomous_execution agentic_rag kg_agentic conversations
 assistants_control_board crm_clients crm_client_drafts intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
 legal_ingest naga oracle_universal intel intel_scraper intel_analytics
 intel_lake intel_observability kbli_notebook kbli_notebook_chat blog_ask news
-dynamic_pricing dynamic_pricing:scenario_router dream identity knowledge knowledge_visa voice whatsapp_chat wa_package
+dynamic_pricing dynamic_pricing:scenario_router dream knowledge knowledge_visa voice whatsapp_chat wa_package
 dashboard dashboard_featured_articles dashboard_summary
 """.split()
 

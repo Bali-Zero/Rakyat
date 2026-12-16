@@ -484,11 +484,6 @@ _INFRA = (
 
 _AUTH = (
     PublicEndpoint(
-        "/api/auth/team/login",
-        Category.AUTH,
-        "Team member login — must be public for initial authentication",
-    ),
-    PublicEndpoint(
         "/api/auth/login",
         Category.AUTH,
         "User login endpoint — must be public for initial authentication",
