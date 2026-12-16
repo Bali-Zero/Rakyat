@@ -15,6 +15,7 @@ from backend.services.portal._document_visibility import message_visible_clause
 from backend.services.portal._rbac import ClientContext, require_client_access
 
 TEAM_SENDER_FALLBACK = "Bali Zero"
+MAX_PRACTICE_ID = 2**31 - 1  # practices.id is an integer column
 
 
 def _is_system(row: Any) -> bool:
@@ -74,15 +75,13 @@ class PortalMessagingMixin:
         """
         # The client's own view leaves out an automatic message about a practice hidden from the
         # client. A message a person wrote stays, without the practice's name and id (the chat
-        # page titles a thread "Practice #<id>" when the name is missing). The staff view
+        # page titles a thread "Practice #<id>" when the name is missing); so does a message whose
+        # practice is another client's, as after a practice is moved. The staff view
         # (``team_view``) reads everything as before.
         shown = "" if team_view else f"\n                AND {message_visible_clause('m')}"
         shown_bare = "" if team_view else f"\n                AND {message_visible_clause()}"
-        practice = (
-            "p.id AS practice_id, pt.name AS practice_name"
-            if team_view
-            else "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE p.id END AS practice_id, "
-            "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE pt.name END AS practice_name"
+        named = (
+            "" if team_view else " AND p.client_id = m.client_id AND p.client_visible IS NOT FALSE"
         )
         async with self.pool.acquire() as conn:
             client = await conn.fetchrow(
@@ -97,10 +96,10 @@ class PortalMessagingMixin:
                 SELECT m.id, m.subject, m.content, m.direction, m.sent_by,
                        m.read_at, m.created_at,
                        m.is_system_generated,
-                       {practice},
+                       p.id AS practice_id, pt.name AS practice_name,
                        tm.sender_name
                 FROM portal_messages m
-                LEFT JOIN practices p ON p.id = m.practice_id
+                LEFT JOIN practices p ON p.id = m.practice_id{named}
                 LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
                 LEFT JOIN LATERAL (
                     SELECT COALESCE(NULLIF(btrim(t.full_name), ''), NULLIF(btrim(t.name), ''))
@@ -175,7 +174,10 @@ class PortalMessagingMixin:
 
         The message is always saved. It keeps the link to ``practice_id`` only when that practice
         is the client's own (a hidden one included: the team needs the link, while this answer and
-        the thread withhold it); any other id is stored as no practice, never as an error."""
+        the thread withhold it); any other id, also one no practice can have, is stored as no
+        practice, never as an error."""
+        if practice_id is not None and not 0 < practice_id <= MAX_PRACTICE_ID:
+            practice_id = None
         async with self.pool.acquire() as conn:
             # Get client email for sent_by
             client = await conn.fetchrow(
