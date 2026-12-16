@@ -314,6 +314,7 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
         if ln.strip()
         and ln not in mine
         and not any(ln.startswith(lab) for lab in labels)
+        and not ln.startswith(src.ALIAS_FOOTER_LABEL)  # the alias footer line is not ours and not an invention
         and not (i == 0 and ln in _headings(src))
     ]
 
