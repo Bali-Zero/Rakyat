@@ -101,6 +101,36 @@ describe("articles do not say that their source was missing", () => {
     expect(tellsItHadNoSource(line)).toBe(false);
   });
 
+  // Headings of a section that the pipeline left without any text under them.
+  const isHollow = (section: string) =>
+    /^### /m.test(section) &&
+    section
+      .split("\n")
+      .slice(1)
+      .every((line) => /^\s*$|^#{3,6} |^---\s*$/.test(line));
+
+  it("tells a hollow section from a written one", () => {
+    expect(
+      isHollow("Bali Zero Take\n\n### Insight\n\n### Advice\n\n---\n"),
+    ).toBe(true);
+    expect(
+      isHollow("Bali Zero Take\n\n### Insight\n\nText.\n\n### Advice\n"),
+    ).toBe(false);
+    expect(isHollow("Common Questions\n\n")).toBe(false);
+  });
+
+  it("no article keeps a section of headings without text", () => {
+    const offenders = files.flatMap((rel) =>
+      fs
+        .readFileSync(path.join(articlesDir, rel), "utf8")
+        .split(/^## /m)
+        .slice(1)
+        .filter(isHollow)
+        .map((section) => `${rel}: ## ${section.split("\n")[0]}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   it("no article keeps one of them", () => {
     const offenders = files
       .filter((rel) => !waitsForTheOwner.test(rel))
