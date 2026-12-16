@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -18,6 +19,7 @@ from backend.app.routers import payment_proofs_internal as door
 from backend.services.accounting import payment_proofs as proofs
 from backend.services.crm import issued_visa_delivery as visa
 
+NOW = 1_800_000_000
 KEY = "k" * 40
 WRITE_KEY = "w" * 24
 ROUTE = "/api/crm/internal/payment-proofs/ingest"
@@ -49,6 +51,12 @@ def sign(raw: bytes, audience: str, stamp: int | None = None, key: str = KEY) ->
         hashlib.sha256,
     )
     return {"X-Issued-Evisa-Time": stamp_text, "X-Issued-Evisa-Signature": mac.hexdigest()}
+
+
+@pytest.fixture
+def fixed_clock(monkeypatch):
+    """The server reads NOW: no second passes between the signature and the check."""
+    monkeypatch.setattr(visa, "time", SimpleNamespace(time=lambda: float(NOW)))
 
 
 @pytest.fixture
@@ -109,8 +117,8 @@ def test_two_valued_columns_refuse_other_values(rig, field):
     refused(rig, rig(payload(**{field: "other"})), 422)
 
 
-def test_future_or_malformed_stamp_is_403(rig):
-    refused(rig, rig(stamp=int(time.time()) + 121), 403)
+def test_future_or_malformed_stamp_is_403(rig, fixed_clock):
+    refused(rig, rig(stamp=NOW + 121), 403)
     refused(rig, rig(headers={"X-Issued-Evisa-Time": "-12", "X-Issued-Evisa-Signature": "00"}), 403)
 
 
@@ -147,8 +155,8 @@ def test_wrong_signature_is_403(rig):
     refused(rig, rig(key="z" * 40), 403)
 
 
-def test_stale_stamp_is_403(rig):
-    refused(rig, rig(stamp=int(time.time()) - 121), 403)
+def test_stale_stamp_is_403(rig, fixed_clock):
+    refused(rig, rig(stamp=NOW - 121), 403)
 
 
 def test_body_over_bound_is_413(rig, monkeypatch):
