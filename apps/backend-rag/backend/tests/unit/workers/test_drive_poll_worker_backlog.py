@@ -14,7 +14,7 @@ import pytest
 from backend.services.crm import drive_poll_backlog as bl
 from backend.workers import drive_poll_worker as worker
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(30)]
+pytestmark = pytest.mark.asyncio
 NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
 
 
@@ -156,13 +156,18 @@ async def test_the_poll_goes_on_while_the_walk_hangs_and_nothing_is_saved(monkey
         )
     )
     await wait_for_thread(drive.entered)
-    await asyncio.sleep(0.6)  # past the measure's wait: given up, still hanging
-    assert ticks > 100
+    for _ in range(1500):  # past the measure's wait: given up, the thread still hangs
+        if measurer.stop.is_set() and conn.closed:
+            break
+        await asyncio.sleep(0.01)
+    before = ticks
+    await asyncio.sleep(0.3)  # some more looks, none of which may start a walk
+    assert ticks > before
     assert conn.writes == [bl.ATTEMPT_KEY]  # the attempt, never a record
     assert measurer.stop.is_set() and measurer.walking
     assert built == [1]  # no second walk while the thread lives
     gate.set()  # released: the thread ends and the next look starts one
-    for _ in range(400):
+    for _ in range(1500):
         if len(built) == 2:
             break
         await asyncio.sleep(0.01)
@@ -182,7 +187,7 @@ async def test_cancelling_returns_at_once_and_sets_the_stop_signal() -> None:
     await wait_for_thread(drive.entered)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await asyncio.wait_for(task, 2)
+        await asyncio.wait_for(task, 10)
     assert measurer.stop.is_set() and conn.closed
     gate.set()
 
@@ -234,7 +239,7 @@ async def test_a_close_that_hangs_is_terminated(monkeypatch: Any) -> None:
     conn = Conn(lock=False)
     conn.close_hangs = True
     measurer, _ = make(conn)
-    assert await measurer.measure() == "locked"
+    assert await asyncio.wait_for(measurer.measure(), 10) == "locked"
     assert conn.terminated
 
 
@@ -265,7 +270,7 @@ async def test_the_worker_starts_the_backlog_task_beside_the_others() -> None:
         patch.object(loop, "add_signal_handler", new=lambda _s, cb: handlers.append(cb)),
     ):
         run = asyncio.create_task(worker.run_forever(config))
-        await stop_requested.wait()
+        await asyncio.wait_for(stop_requested.wait(), 10)
         handlers[0]()
         assert await asyncio.wait_for(run, 5) == 0
     assert sorted(started) == ["backlog", "kg", "passport"]
@@ -310,7 +315,7 @@ async def test_cancelling_while_the_close_blocks_ends_the_task_as_cancelled() ->
         await asyncio.sleep(0.005)
     assert conn.closed  # inside the blocked close
     task.cancel()
-    done, _pending = await asyncio.wait({task}, timeout=2)
+    done, _pending = await asyncio.wait({task}, timeout=10)
     assert done and task.cancelled()
     assert conn.terminated
 

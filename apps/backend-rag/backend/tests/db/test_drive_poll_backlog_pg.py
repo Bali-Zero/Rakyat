@@ -21,7 +21,7 @@ import pytest_asyncio
 
 from backend.services.crm import drive_poll_backlog as bl
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
+pytestmark = pytest.mark.asyncio
 
 _SCHEMA_SQL = """
 CREATE TABLE system_settings (
@@ -125,10 +125,10 @@ async def test_two_processes_at_the_same_moment_make_one_walk(env: Env) -> None:
     first, second = env.measure(drive), env.measure(drive)
     running = asyncio.create_task(first.measure())
     await until(drive.entered.is_set)
-    assert await second.measure() == "locked"
+    assert await asyncio.wait_for(second.measure(), 20) == "locked"
     assert env.built == 1
     gate.set()
-    assert await running == "saved"
+    assert await asyncio.wait_for(running, 30) == "saved"
     assert env.built == 1
 
 
@@ -174,7 +174,7 @@ async def test_a_killed_connection_saves_nothing_and_frees_the_lock(
     await until(drive.entered.is_set)
     await env.admin.execute("SELECT pg_terminate_backend($1)", env.pids[0])
     with pytest.raises(Exception):  # noqa: B017, PT011 - any lost-connection error
-        await running
+        await asyncio.wait_for(running, 30)
     assert measurer.stop.is_set()
     assert await env.keys() == {"drive_poll_page_token", bl.ATTEMPT_KEY}
     assert await env.admin.fetchval("SELECT pg_try_advisory_lock($1)", bl.BACKLOG_LOCK_ID)
