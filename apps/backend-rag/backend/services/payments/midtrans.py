@@ -42,6 +42,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -247,10 +248,24 @@ class MidtransPaymentProvider:
             },
         )
         response.raise_for_status()
-        body: dict[str, Any] = response.json()
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise WebhookUnparseable("Invalid Snap redirect response") from exc
+        if not isinstance(body, dict):
+            raise WebhookUnparseable("Invalid Snap redirect response")
         redirect_url = body.get("redirect_url")
-        if not isinstance(redirect_url, str) or not redirect_url:
-            raise WebhookUnparseable("Midtrans Snap response missing redirect_url")
+        token = body.get("token")
+        if (
+            not isinstance(token, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", token)
+            or redirect_url not in (
+                f"{self._snap_base_url}/snap/v2/vtweb/{token}",
+                f"{self._snap_base_url}/snap/v3/redirection/{token}",
+                f"{self._snap_base_url}/snap/v4/redirection/{token}",
+            )
+        ):
+            raise WebhookUnparseable("Midtrans Snap response has an invalid redirect_url")
         return CheckoutSession(
             provider_session_id=order_id,
             checkout_url=redirect_url,

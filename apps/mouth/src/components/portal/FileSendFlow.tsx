@@ -29,6 +29,8 @@ import { api } from "@/lib/api";
 import type { PortalMatter } from "@/lib/api/portal/portal.types";
 import { useVaultUpload, type UploadState } from "@/hooks/useVaultUpload";
 import { buildFileMessage } from "@/lib/portal/fileMessage";
+import { activeMatters } from "@/lib/vault/uploadPractice";
+import { usePortalLoadTimeout } from "./PortalLoadTimeout";
 import DocumentTypePicker, { documentTypeLabel } from "./DocumentTypePicker";
 import {
   MAX_SIZE_BYTES,
@@ -72,22 +74,40 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
 
   const open = file !== null;
 
-  // Load matters only when needed (no active thread).
+  const [lookup, setLookup] = useState<
+    "checking" | "ready" | "failed" | "closed"
+  >("checking");
+  const [attempt, setAttempt] = useState(0);
+  const lookupTimeout = usePortalLoadTimeout(open && lookup === "checking");
+  const [thread, setThread] = useState(practiceId);
+  const threadChanged = thread !== practiceId;
+  const ready = lookup === "ready" && !threadChanged;
+
+  // Each selection gets a fresh list, including case-specific conversations.
+  // A closed thread must never silently send a file to another practice.
   useEffect(() => {
-    if (!open || practiceId !== undefined) return;
+    if (!file) return;
     let alive = true;
     api.portal
       .listMatters()
       .then(({ matters: list }) => {
         if (!alive) return;
-        setMatters(list);
-        if (list.length === 1) setMatterId(list[0].id);
+        const active = activeMatters(list);
+        if (thread !== undefined && !active.some((m) => m.id === thread)) {
+          setLookup("closed");
+          return;
+        }
+        setMatters(active);
+        setMatterId(thread ?? (active.length === 1 ? active[0].id : undefined));
+        setLookup("ready");
       })
-      .catch(() => alive && setMatters([]));
+      .catch(() => {
+        if (alive) setLookup("failed");
+      });
     return () => {
       alive = false;
     };
-  }, [open, practiceId]);
+  }, [file, thread, attempt]);
 
   // Image preview URL lifecycle.
   useEffect(() => {
@@ -171,16 +191,21 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
         ? `File too large (max ${MAX_SIZE_MB_LABEL}).`
         : null,
     );
+    setLookup("checking");
+    setThread(practiceId);
+    setMatters([]);
+    setMatterId(undefined);
     setFile(f);
   }
 
-  const needsMatter = practiceId === undefined && matters.length > 1;
+  const needsMatter = thread === undefined && matters.length > 1;
   const steps: Step[] = needsMatter
     ? ["type", "matter", "note"]
     : ["type", "note"];
   const idx = steps.indexOf(step);
   const isLast = idx === steps.length - 1;
   const canNext =
+    ready &&
     !fileError &&
     ((step === "type" && !!docType) ||
       (step === "matter" && matterId !== undefined) ||
@@ -204,7 +229,16 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
 
   function onKey(e: React.KeyboardEvent) {
     if (e.key === "Escape" && step !== "sending") close();
-    if (e.key === "Enter" && !e.shiftKey && step !== "sending") {
+    // Only the note field has an Enter shortcut. Native buttons keep
+    // their own activation, especially Back, Close and Retry.
+    if (
+      step === "note" &&
+      e.target instanceof HTMLInputElement &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.repeat &&
+      !e.nativeEvent.isComposing
+    ) {
       e.preventDefault();
       next();
     }
@@ -278,7 +312,38 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
               </div>
             </div>
 
-            {step !== "sending" && (
+            {step !== "sending" &&
+              !ready &&
+              (threadChanged ? (
+                <p role="alert">
+                  The conversation changed. Close this window and choose the
+                  file again.
+                </p>
+              ) : lookup === "checking" && !lookupTimeout.timedOut ? (
+                <p role="status">Checking your services…</p>
+              ) : lookup === "failed" || lookupTimeout.timedOut ? (
+                <div role="alert">
+                  We couldn’t load your services. Your file is still here.
+                  <button
+                    type="button"
+                    className="ml-2 underline"
+                    onClick={() => {
+                      lookupTimeout.retry();
+                      setLookup("checking");
+                      setAttempt((value) => value + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : (
+                <p role="alert">
+                  This service no longer accepts files. Choose “All” in Messages
+                  to attach a file in the general chat.
+                </p>
+              ))}
+
+            {ready && step !== "sending" && (
               <p
                 className="mb-2 text-xs text-neutral-500"
                 data-testid="step-indicator"
@@ -287,7 +352,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
               </p>
             )}
 
-            {step === "type" && (
+            {ready && step === "type" && (
               <section data-testid="step-type">
                 <h2 className="mb-4 text-xl font-semibold">
                   What document is this?
@@ -302,7 +367,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
               </section>
             )}
 
-            {step === "matter" && (
+            {ready && step === "matter" && (
               <section data-testid="step-matter">
                 <h2 className="mb-4 text-xl font-semibold">
                   Which service is it for?
@@ -326,7 +391,7 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
               </section>
             )}
 
-            {step === "note" && (
+            {ready && step === "note" && (
               <section data-testid="step-note">
                 <h2 className="mb-1 text-xl font-semibold">
                   Any note for the team?
@@ -368,13 +433,17 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
             <div className="mt-6 flex items-center justify-between">
               <button
                 type="button"
-                onClick={step === "type" || step === "sending" ? close : back}
+                onClick={
+                  !ready || step === "type" || step === "sending" ? close : back
+                }
                 disabled={step === "sending" && state.status === "uploading"}
                 className="text-sm text-neutral-500 hover:underline disabled:opacity-40"
               >
-                {step === "type" || step === "sending" ? "Close" : "← Back"}
+                {!ready || step === "type" || step === "sending"
+                  ? "Close"
+                  : "← Back"}
               </button>
-              {step !== "sending" && (
+              {ready && step !== "sending" && (
                 <button
                   type="button"
                   data-testid="flow-next"

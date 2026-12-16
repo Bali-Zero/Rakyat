@@ -59,5 +59,12 @@ export function mergePracticeUpdate(
       )[field];
     }
   }
+  if (
+    (options.service && current.practice_type_id !== merged.practice_type_id) ||
+    (merged.voa_stage !== "refunded" &&
+      (merged.status === "cancelled" || merged.status === "rejected"))
+  ) {
+    delete merged.voa_stage;
+  }
   return merged;
 }

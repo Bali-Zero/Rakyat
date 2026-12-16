@@ -6,8 +6,10 @@ import { OutcomeSheet } from "./OutcomeSheet";
 
 afterEach(cleanup);
 
-const BVK_URL =
-  "https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan";
+const BVK_URLS = [
+  "https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024",
+  "https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026",
+];
 
 function renderNoPath(
   language: "en" | "id",
@@ -28,14 +30,18 @@ function renderNoPath(
 
 describe("OutcomeSheet links the official URL inside a reason", () => {
   it.each(["en", "id"] as const)(
-    "BVK reason renders an anchor to the official list (%s)",
+    "BVK reason renders an anchor to each act that holds the list (%s)",
     (language) => {
       const { container } = renderNoPath(language);
-      const link = container.querySelector(`a[href="${BVK_URL}"]`);
-      expect(link).not.toBeNull();
-      expect(link?.getAttribute("target")).toBe("_blank");
-      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
-      expect(link?.textContent).toBe(BVK_URL);
+      const links = Array.from(
+        container.querySelectorAll(".oracle-reason-list a"),
+      );
+      expect(links.map((a) => a.getAttribute("href"))).toEqual(BVK_URLS);
+      for (const link of links) {
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+        expect(link.textContent).toBe(link.getAttribute("href"));
+      }
     },
   );
 

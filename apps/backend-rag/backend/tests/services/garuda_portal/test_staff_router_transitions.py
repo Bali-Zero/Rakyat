@@ -53,6 +53,7 @@ _JWT_SECRET = "staff-router-test-secret-do-not-use-in-prod"
 class _FakeLookup:
     async def get_reviewed_check(self, result_id: str) -> ReviewedCheckSnapshot | None:
         return ReviewedCheckSnapshot(
+            price_idr=790_000,
             result_id=result_id, case_type=CaseType.ISSUANCE, review_confirmed=True
         )
 
