@@ -1,19 +1,23 @@
 """Migration 489 (visa_types, fields proved wrong against the official page or the law): text contract.
 
-No database: the SQL text is parsed into per-row UPDATEs and checked. The Postgres half (apply, second apply
-refused, a row changed by someone else stops the migration, rollback) is
+No database: the SQL text is parsed into per-row UPDATEs and checked. The Postgres half (apply, a second apply
+changes nothing, a row changed by someone else is skipped while the others change, rollback) is
 ``test_visa_types_proved_fields_pg.py``, which imports ``parse`` and the sections from here.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
 import pytest
 
 PATH = (
-    Path(__file__).resolve().parents[2] / "db" / "migrations_v2" / "489_visa_types_proved_fields.sql"
+    Path(__file__).resolve().parents[2]
+    / "db"
+    / "migrations_v2"
+    / "489_visa_types_proved_fields.sql"
 )
 MARKER = "\n-- === ROLLBACK ===\n"
 DATA_COLS = {"name", "benefits", "allowed_activities", "restrictions", "requirements"}
@@ -54,7 +58,8 @@ def parse(section: str) -> dict[str, dict]:
         assert code not in out, f"two UPDATEs for {code}"
         out[code] = {
             "set": {
-                c: literal(v) if c != "last_updated" else v for c, v in _SET.findall(m.group("sets"))
+                c: literal(v) if c != "last_updated" else v
+                for c, v in _SET.findall(m.group("sets"))
             },
             "guard": {c: literal(v) for c, v in _GUARD.findall(m.group("guards"))},
             "raise": m.group("raise"),
@@ -160,7 +165,10 @@ def test_a_changed_or_missing_row_is_skipped_with_a_notice_and_nothing_raises():
 
 def test_each_update_is_keyed_by_code_and_the_production_id_is_in_the_comment():
     assert not re.search(r"WHERE id\b", TEXT)
-    assert len(re.findall(r"^    -- [A-Z0-9]+ \(id \d+\)$", FORWARD_TEXT, re.MULTILINE)) == EXPECTED_ROWS
+    assert (
+        len(re.findall(r"^    -- [A-Z0-9]+ \(id \d+\)$", FORWARD_TEXT, re.MULTILINE))
+        == EXPECTED_ROWS
+    )
     assert "-- E35 (id 282)" in FORWARD_TEXT
 
 
@@ -204,7 +212,11 @@ def test_c11_exhibitor_and_the_sentence_of_the_page():
     assert old == ["No work permitted", "No business activities", "Cannot exceed validity period"]
     assert new[0] == old[0] and new[2] == old[2]
     assert "No business activities" not in new
-    assert "wages" in new[1] and "; must not sell goods or services, except as needed for the exhibition joined" in new[1]
+    assert (
+        "wages" in new[1]
+        and "; must not sell goods or services, except as needed for the exhibition joined"
+        in new[1]
+    )
 
 
 def test_c7c_changes_only_the_third_requirement():
@@ -234,9 +246,16 @@ def test_the_lists_hold_the_items_that_make_the_pages_different():
     f = {c: FORWARD[c]["set"]["requirements"] for c in LIST_LENGTHS}
     # the page of E31B opens with the line of E31A (an Indonesian spouse); the law (22/2023 art. 44) asks the guarantee and the permit
     assert not any("warga negara indonesia" in i.lower() for i in f["E31B"])
-    assert f["E31B"][0] == "Bukti penjaminan dari Penjamin atau bukti Jaminan Keimigrasian suami atau istrinya"
-    assert f["E31B"][-1].startswith("Persyaratan khusus: Izin Tinggal Terbatas atau Izin Tinggal Tetap suami atau istri yang sah")
-    assert not any(i.endswith("Detail") for v in f.values() for i in v), "the label of a link is not a requirement"
+    assert (
+        f["E31B"][0]
+        == "Bukti penjaminan dari Penjamin atau bukti Jaminan Keimigrasian suami atau istrinya"
+    )
+    assert f["E31B"][-1].startswith(
+        "Persyaratan khusus: Izin Tinggal Terbatas atau Izin Tinggal Tetap suami atau istri yang sah"
+    )
+    assert not any(i.endswith("Detail") for v in f.values() for i in v), (
+        "the label of a link is not a requirement"
+    )
     assert "Kartu Keluarga (KK) ayah/ibu Warga Negara Indonesia." in f["E31C"][-1]
     assert any("US$25.000" in i for i in f["E32A"])
     assert any("Visa 5 Tahun" in i and "US$30.000" in i for i in f["E32B"])
@@ -254,3 +273,56 @@ def test_no_processing_time_or_stay_wording_is_written():
             for col, value in _data(entry).items():
                 for item in [value] if isinstance(value, str) else value:
                     assert not pattern.search(item), (code, col, item)
+
+
+# Fingerprints of the values as they were reviewed next to their sources on 2026-12-16. One changed word anywhere turns this
+# red: the new value must then be read again next to its source before the pin moves.
+REVIEWED = {
+    ("C11", "allowed_activities"): "b0d8770f4c325279",
+    ("C11", "restrictions"): "f55c10e9225ec62d",
+    ("C7C", "requirements"): "b10597b7679ad465",
+    ("E29", "requirements"): "ad062ffa5580ec0c",
+    ("E31B", "requirements"): "09b1bdd001313ad0",
+    ("E31C", "requirements"): "938d2e620b3c871d",
+    ("E31D", "requirements"): "8e7e05a2f235453c",
+    ("E31E", "requirements"): "95d8b74dc43ac6ad",
+    ("E31H", "requirements"): "dc416753358c7ed6",
+    ("E32A", "requirements"): "81a082b2fc1825c8",
+    ("E32B", "requirements"): "4bc3a24a1de78c7c",
+    ("E32C", "requirements"): "f0169b1cad8a7d77",
+    ("E32D", "requirements"): "fff1c9231736df37",
+    ("E35", "name"): "8ef8a36611dd6cc8",
+    ("E35", "requirements"): "7ca2aafcb7a11559",
+}
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(
+        "\n".join([value] if isinstance(value, str) else value).encode()
+    ).hexdigest()[:16]
+
+
+def test_every_new_value_is_the_reviewed_one():
+    found = {
+        (code, col): _digest(value)
+        for code, entry in FORWARD.items()
+        for col, value in _data(entry).items()
+        if col
+        != "benefits"  # pinned word for word by test_benefits_lose_path_to_kitap_and_nothing_else
+    }
+    assert found == REVIEWED
+
+
+def test_the_former_citizen_rows_follow_the_law_where_the_page_contradicts_itself():
+    """Permenkumham 22/2023 art. 51 (E32C), 52 (E32D) and 54 (E32A): a former citizen WAS Indonesian."""
+    f = {c: FORWARD[c]["set"]["requirements"] for c in ("E32A", "E32C", "E32D")}
+    for code, items in f.items():
+        proof = [i for i in items if "yang membuktikan bahwa Orang Asing" in i]
+        assert len(proof) == 1 and "tersebut pernah menjadi warga negara Indonesia" in proof[0], (
+            code
+        )
+        assert not any("adalah warga negara" in i or "orang tuanya" in i for i in items), code
+    assert f["E32C"][0] == "Bukti penjaminan dari Penjamin"
+    assert f["E32D"][0] == "Bukti Jaminan Keimigrasian"
+    # the line belongs to the child of a permit holder, and stays there
+    assert "orang tuanya (WNA)" in FORWARD["E31E"]["set"]["requirements"][0]
