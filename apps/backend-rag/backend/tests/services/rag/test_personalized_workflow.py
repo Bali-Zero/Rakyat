@@ -116,3 +116,20 @@ async def test_personalize_workflow_urgency_compression(
     passport_step = next(s for s in result["steps"] if s["step_id"] == "submit_passport")
     assert passport_step["estimated_duration_days"] == 1  # 2 * 0.8 = 1.6 -> 1
     assert passport_step["priority"] == "urgent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", ["absent", "none"])
+async def test_an_urgent_step_of_unknown_duration_gets_no_invented_day(
+    mock_crm_service, mock_memory_orchestrator, base_workflow, given
+):
+    mock_crm_service.search_clients = AsyncMock(return_value=([{"id": 1}], 1))
+    for step in base_workflow["steps"]:
+        step.pop("estimated_duration_days", None)
+        if given == "none":
+            step["estimated_duration_days"] = None
+    result = await personalize_workflow(
+        "test@example.com", base_workflow, mock_crm_service, mock_memory_orchestrator
+    )
+    assert {s["priority"] for s in result["steps"]} == {"urgent"}
+    assert {s.get("estimated_duration_days") for s in result["steps"]} == {None}

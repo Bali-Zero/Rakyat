@@ -841,6 +841,50 @@ Hotel/villa/accommodation operators are LEGALLY OBLIGED (PP 31/2013 Pasal 187) t
 """
 
 
+# The "Alternative names" footer (apps/backend-rag/scripts/visa_alias_map.py, FOOTER_LABEL; a test ties the two) is
+# a block of its own: a block this file rewrites ends where a heading, a "---" footer or that line begins, so the
+# footer is kept in place, once, whichever of the two tools wrote its block last.
+ALIAS_FOOTER_LABEL = "Alternative names: "
+BLOCK_ENDS = ("\n## ", "\n---", "\n" + ALIAS_FOOTER_LABEL)
+
+
+def _block_end(text: str, start: int, markers: tuple[str, ...] = BLOCK_ENDS) -> int | None:
+    """Index where the block that runs from ``start`` ends: the earliest of ``markers``, None if none follows."""
+    ends = [i for i in (text.find(marker, start) for marker in markers) if i != -1]
+    return min(ends) if ends else None
+
+
+def _text_follows_the_footer(inner: str) -> bool:
+    """``inner`` runs from the alias footer to the natural end of the block: is there more than footers in it?"""
+    return any(ln.strip() and not ln.startswith(ALIAS_FOOTER_LABEL) for ln in inner.split("\n"))
+
+
+def _footers_if_the_rest_is_ours(inner: str, ours: str, block: str) -> list[str]:
+    """The footer lines of ``inner``, or a refusal when another line of it is not one that ``ours`` holds."""
+    lines = inner.split("\n")
+    footers = [ln for ln in lines if ln.startswith(ALIAS_FOOTER_LABEL)]
+    mine = set(ours.splitlines())
+    if any(ln.strip() and ln not in footers and ln not in mine for ln in lines):
+        raise ValueError(
+            f"the {block} holds an alias footer followed by a line this script did not write; "
+            "refused, nothing guessed"
+        )
+    return footers
+
+
+def _procedural_notes_with_a_footer_inside(text: str, idx: int, cut: int, natural: int) -> str:
+    """Rebuild the notes block when an alias footer stands in the MIDDLE of it (notes text follows the footer).
+
+    The block runs to its natural end (heading, "---" or the end of the text), whatever stands in it. What is ours is
+    the notes, rebuilt once; the footer lines are not ours and are kept, right after the rebuilt block. The text
+    that follows the footer must be notes lines this script writes: anything else cannot be told from an old copy
+    of ours and is refused, not guessed.
+    """
+    footers = _footers_if_the_rest_is_ours(text[cut:natural], PROCEDURAL_NOTES_BLOCK, "procedural notes block")
+    rest = text[natural:]
+    return text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + "\n" + "\n".join(footers) + ("\n" if rest else "") + rest
+
+
 def replace_stay_block(original_text: str, rule: StayRule) -> str:
     """Replace (or insert) ONLY the stay block of a visa document; every byte outside it is kept."""
     text = original_text
@@ -861,8 +905,15 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
         # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
-        ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
-        after = rest[min(ends):] if ends else ""
+        # or at the alias footer, which stays where it is
+        end = _block_end(rest, 1)
+        after = rest[end:] if end is not None else ""
+        natural = _block_end(rest, 1, BLOCK_ENDS[:2])
+        natural = len(rest) if natural is None else natural
+        inner = rest[end:natural] if end is not None else ""
+        if _text_follows_the_footer(inner):  # the footer stands INSIDE the block: one block, then the footer
+            footers = _footers_if_the_rest_is_ours(inner, stay_block, "stay block")
+            after = "\n" + "\n".join(footers) + ("\n" if rest[natural:] else "") + rest[natural:]
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -891,12 +942,14 @@ def build_full_enriched_text(original_text: str, rule: StayRule) -> str:
     pnotes_header = "## Procedural Notes (Indonesia Immigration 2024-2026)"
     if pnotes_header in text:
         idx = text.find(pnotes_header)
-        nxt = text.find("\n## ", idx + 1)
-        end = text.find("\n---", idx + 1)
-        # find the earliest terminator
-        candidates = [c for c in (nxt, end) if c != -1]
-        cut = min(candidates) if candidates else len(text)
-        text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]
+        cut = _block_end(text, idx + 1)  # the earliest terminator
+        cut = len(text) if cut is None else cut
+        natural = _block_end(text, idx + 1, BLOCK_ENDS[:2])  # where the notes end, an alias footer or not
+        natural = len(text) if natural is None else natural
+        if _text_follows_the_footer(text[cut:natural]):  # the footer stands inside the notes
+            text = _procedural_notes_with_a_footer_inside(text, idx, cut, natural)
+        else:
+            text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]
     else:
         text = text.rstrip() + "\n\n" + PROCEDURAL_NOTES_BLOCK.lstrip("\n")
 
