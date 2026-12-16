@@ -1496,25 +1496,30 @@ async def create_practice(
         raise handle_database_error(e)
 
 
+_MONTH_FILTER_ZONE = ZoneInfo("Asia/Makassar")
+_MONTH_PARAM_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
 def _parse_month_param(month: str | None) -> tuple[datetime, datetime] | None:
-    """Parse 'YYYY-MM' string into (start_of_month, start_of_next_month) datetimes."""
+    """Parse 'YYYY-MM' into (start_of_month, start_of_next_month) at Bali midnight.
+
+    Empty means no filter. A non-empty value that is not a real month is a 422,
+    never the whole list. The detail does not echo the received value.
+    """
     if not month:
         return None
-    try:
-        parts = month.split("-")
-        year, m = int(parts[0]), int(parts[1])
-        start = datetime(year, m, 1, tzinfo=timezone.utc)
-        if m == 12:
-            end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
-        else:
-            end = datetime(year, m + 1, 1, tzinfo=timezone.utc)
-        return start, end
-    except (ValueError, IndexError) as exc:
-        logger.debug(
-            "crm_practices.month_param_invalid",
-            extra={"error_type": type(exc).__name__},
+    if _MONTH_PARAM_RE.fullmatch(month) is None or int(month[:4]) < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="month must be YYYY-MM with a month from 01 to 12",
         )
-        return None
+    year, m = int(month[:4]), int(month[5:7])
+    start = datetime(year, m, 1, tzinfo=_MONTH_FILTER_ZONE)
+    if m == 12:
+        end = datetime(year + 1, 1, 1, tzinfo=_MONTH_FILTER_ZONE)
+    else:
+        end = datetime(year, m + 1, 1, tzinfo=_MONTH_FILTER_ZONE)
+    return start, end
 
 
 def _build_status_transitions(rows: list[dict]) -> dict[int, list[dict]]:
@@ -1584,6 +1589,7 @@ async def list_practices(
     practice_type = resolve_query_param(practice_type)
     priority = resolve_query_param(priority)
     month = resolve_query_param(month)
+    month_range = _parse_month_param(month)
     search = resolve_query_param(search)
     include_history = resolve_query_param(include_history, False)
     limit = resolve_query_param(limit, DEFAULT_LIMIT)
@@ -1669,7 +1675,6 @@ async def list_practices(
                     param_index += 1
 
             # Month filter
-            month_range = _parse_month_param(month)
             if month_range:
                 month_start, month_end = month_range
                 query_parts[0] = query_parts[0].replace(
@@ -1682,8 +1687,8 @@ async def list_practices(
                 query_parts.append(
                     f" AND p.status != 'cancelled'"
                     f" AND CASE WHEN p.metadata ? 'historical_tax_completion' THEN"
-                    f" p.completion_date >= (${param_index}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
-                    f" AND p.completion_date < (${param_index + 1}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
+                    f" p.completion_date >= ${param_index}"
+                    f" AND p.completion_date < ${param_index + 1}"
                     f" ELSE ((p.created_at >= ${param_index} AND p.created_at < ${param_index + 1})"
                     f" OR (al.performed_at >= ${param_index} AND al.performed_at < ${param_index + 1})) END",
                 )

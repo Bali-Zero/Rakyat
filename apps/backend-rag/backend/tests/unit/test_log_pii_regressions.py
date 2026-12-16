@@ -299,11 +299,16 @@ class TestCrmPracticesLogs:
         _assert_clean(caplog, FAKE_INVOICE)
 
     def test_a_bad_month_logs_no_raw_value(self, caplog):
+        from fastapi import HTTPException
+
         from backend.app.routers.crm_practices import _parse_month_param
 
         with caplog.at_level(logging.DEBUG):
-            assert _parse_month_param("zz-" + FAKE_NAME[:8]) is None
-        _assert_clean(caplog, FAKE_NAME[:8])
+            with pytest.raises(HTTPException) as caught:
+                _parse_month_param("zz-" + FAKE_NAME[:8])
+        assert caught.value.status_code == 422
+        assert FAKE_NAME[:8] not in str(caught.value.detail)
+        assert FAKE_NAME[:8] not in _all_text(caplog)
 
     @pytest.mark.asyncio
     async def test_create_practice_hook_failure_logs_the_type_only(self, caplog):
