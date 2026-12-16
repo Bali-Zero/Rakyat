@@ -28,30 +28,38 @@ const waitsForTheOwner =
 
 const missing = [
   // en
-  /\bcontent (?:of the article )?(?:is|was|were) (?:not (?:provided|available)|unavailable)/i,
-  /\b(?:article content|details?|total|responsibilities|report|regulation)\b[^.]{0,80} (?:were|was|are|is|have|has) not (?:been )?(?:made )?available (?:in the (?:provided|source|sourced|available)|for review)/i,
+  /\b(?:article content|content of the article) (?:is|was|were) (?:not (?:provided|available)|unavailable)/i,
+  /\b(?:article content|details?|total|responsibilities|report|regulation)\b[^.]{0,80} (?:were|was|are|is|have|has) not (?:been )?(?:made )?available in the (?:provided|source|sourced|available)\b/i,
+  /\b(?:article content|details?)\b[^.]{0,80} (?:were|was|are|is) not (?:made )?available for review/i,
   /\bno (?:article|body) content\b|\bsource material examined\b|\blimited source detail\b/i,
   /\b(?:source|article|regulation)\b[^.]{0,40} (?:could not be independently verified|lacks verification)/i,
   /\bnot (?:been )?disclosed in available sources\b|\bin the available source material\b/i,
   /\bthis article appears to\b|\bthe topic reflects\b/i,
-  // id
-  /\bkonten (?:lengkap )?(?:artikel )?(?:spesifik |lengkap )?tidak (?:tersedia|disediakan)/i,
+  /\bavailable from the source article\b|\bcheck_failed\b|\boriginal source index\b/i,
+  /\bwithout access to the full article\b|\bcontent field is empty\b|\bnot provided in this article\b/i,
+  /\bsource verification could not be confirmed\b|\b(?:organi[sz]ational context is limited|appointment lacks full context)\b/i,
+  /\bverification of timelines and specifications was not possible\b|\b(?:source for this case|official press release) has not been independently verified\b/i,  // id
+  /\bkonten (?:lengkap )?artikel (?:spesifik |lengkap )?tidak (?:tersedia|disediakan)/i,
   /\btidak tersedia (?:dalam (?:konten yang diberikan|bahan|materi sumber)|untuk ditinjau)|\bbelum tersedia dalam materi sumber/i,
-  /\b(?:sumber|peraturan)\b[^.]{0,60} (?:tidak|belum) (?:dapat di)?verifikasi|\bsumber asli(?:nya)?\b[^.]{0,40} belum terverifikasi/i,
-  /\btanpa konten artikel\b|\bartikel ini tampaknya\b|\bdetail sumber yang terbatas\b|\bdalam sumber yang tersedia\b/i,
+  /\b(?:sumber asli(?:nya)?|artikel sumber|sumber (?:untuk|dari) (?:artikel|kasus|berita)|peraturan ini)\b[^.]{0,60} (?:tidak|belum) (?:dapat )?(?:di|ter)verifikasi/i,
+  /\btanpa konten artikel\b|\bartikel ini tampaknya\b|\bdetail sumber yang terbatas\b/i,
+  /\bdari artikel sumber\b|\bindeks sumber asli\b|\btanpa akses ke konten artikel\b|\btidak disampaikan dalam artikel ini\b/i,
+  /\bverifikasi sumber tidak dapat dikonfirmasi\b|\bkonteks organisasinya terbatas\b/i,
   // it
   /\bcontenuto (?:specifico |completo )?dell['’]articolo non (?:è|sia|fosse) (?:stato )?(?:fornito|disponibile)/i,
   /\bnon (?:siano|fossero|erano|sono) (?:stati )?disponibili (?:nel (?:contenuto fornito|materiale)|per la revisione)/i,
   /\b(?:fonte originale|articolo di origine|regolamento)\b[^.]{0,40} non (?:ha|è|hanno) (?:potuto essere|stat[oa]) verificat/i,
   /\bsenza contenuti? dell['’]articolo\b|\bquesto articolo sembra\b|\bfonte originale non forniva\b/i,
+  /\bdall['’]articolo di fonte\b|\bindice della fonte originale\b|\bsenza accesso al contenuto completo\b|\bnon sia fornito in questo articolo\b/i,
+  /\bverifica della fonte non ha potuto\b|\bcontesto organizzativo è limitato(?!\p{L})/iu,
   // fr
   /\bcontenu (?:spécifique |complet )?de l['’]article (?:ne soit pas|n['’]est pas|n['’]a(?:it)? pas été|est) (?:fourni|disponible|indisponible)/i,
   /\bpas disponibles? dans le matériel source\b|\bsans contenu d['’]article\b|\bcet article semble\b/i,
-  /\b(?:source originale|article source|règlement)\b[^.]{0,60} (?:n['’]a pas pu être vérifié|manque de vérification|n['’]a fourni aucun contenu)/i,
+  /\bdisponible dans l['’]article source\b|\bsans accès au contenu complet\b|\bpas fourni dans cet article\b|\bvérification de la source n['’]a pu être\b/i,  /\b(?:source originale|article source|règlement)\b[^.]{0,60} (?:n['’]a pas pu être vérifié|manque de vérification|n['’]a fourni aucun contenu)/i,
   // ru
   /(?:содержание|текст) статьи (?:не был[оа]? (?:предоставлен|доступ)|недоступ)/i,
   /не были доступны в исходном материале|эта статья, по-видимому/i,
-  /(?:первоисточник|исходная статья|постановления)[^.]{0,40} (?:не мог(?:ла)? быть независимо проверен|не имеет подтверждения|не содержал основного)/i,
+  /из исходной статьи|без доступа к полному содержанию|не приводится в этой статье|подтверждение источника не могло/i,  /(?:первоисточник|исходная статья|постановления)[^.]{0,40} (?:не мог(?:ла)? быть независимо проверен|не имеет подтверждения|не содержал основного)/i,
 ];
 const tellsItHadNoSource = (line: string) => missing.some((p) => p.test(line));
 
@@ -82,6 +90,18 @@ describe("articles do not say that their source was missing", () => {
     "Хотя полный текст статьи недоступен, тема важна.",
     "Исходная статья не могла быть независимо проверена на момент публикации.",
     "Эта статья, по-видимому, описывает путешествие.",
+    "No breakdown by sector is available from the source article at this time.",
+    "However, the source article behind this report carries a **check_failed** verification status.",
+    "Without access to the full article content, this brief is based on the regulation's known scope.",
+    "The source for this case has not been independently verified by Bali Zero.",
+    "Belum ada rincian berdasarkan sektor yang tersedia dari artikel sumber saat ini.",
+    "Tanpa akses ke konten artikel lengkap, ringkasan ini didasarkan pada cakupan regulasi.",
+    "Non è disponibile alcuna ripartizione per settore dall'articolo di fonte.",
+    "Senza accesso al contenuto completo dell'articolo, questa sintesi si basa sull'ambito noto.",
+    "Aucun détail par secteur n'est disponible dans l'article source à ce stade.",
+    "Sans accès au contenu complet de l'article, ce résumé est basé sur la portée connue.",
+    "Из исходной статьи не доступна разбивка по секторам.",
+    "Без доступа к полному содержанию статьи, этот обзор основан на известной сфере действия.",
   ])("catches: %s", (line) => {
     expect(tellsItHadNoSource(line)).toBe(true);
   });
@@ -97,6 +117,12 @@ describe("articles do not say that their source was missing", () => {
     "Il modulo non è disponibile online.",
     "Le visa n'est pas disponible pour ces nationalités.",
     "Эта статья описывает правила для PT PMA.",
+    "Sumber dana yang tidak dapat diverifikasi menjadi alasan penolakan visa.",
+    "The ministry's report was not available for review by the DPRD.",
+    "Streaming content is not available in Indonesia.",
+    "Konten tidak tersedia dalam bahasa Inggris.",
+    "Data ini ada dalam sumber yang tersedia untuk umum.",
+    "The statement was not detailed in the first reports.",
   ])("spares: %s", (line) => {
     expect(tellsItHadNoSource(line)).toBe(false);
   });
