@@ -14,6 +14,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -1142,6 +1143,16 @@ def _spawn_invoice_failure_replay_task(app: FastAPI) -> asyncio.Task | None:
     return asyncio.create_task(_replay_invoice_failures_on_startup(app))
 
 
+async def _close_db_pool(pool: Any, wait_s: float = 10.0) -> None:
+    """Close the pool, and cut it when a connection is not given back: a shutdown must not wait for ever."""
+    try:
+        await asyncio.wait_for(pool.close(), wait_s)
+        logger.info("✅ DB pool closed")
+    except TimeoutError:
+        pool.terminate()
+        logger.warning("⚠️ DB pool not closed in %.0f seconds: connections cut", wait_s)
+
+
 @asynccontextmanager
 async def lifespan_light(app: FastAPI):
     """
@@ -1356,10 +1367,13 @@ async def lifespan_light(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             pass
 
+    from backend.services.hardening.console_probe import stop_console_probe_task
+
+    await stop_console_probe_task(getattr(app.state, "console_probe_task", None))
+
     db_pool = getattr(app.state, "db_pool", None)
     if db_pool:
-        await db_pool.close()
-        logger.info("✅ DB pool closed")
+        await _close_db_pool(db_pool)
     from backend.app.rag_proxy import close_proxy_client
 
     await close_proxy_client()
