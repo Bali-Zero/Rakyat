@@ -35,7 +35,7 @@ const denied =
 const foreignIncome =
   /foreign(?:[- ]sourced?)? (?:and offshore )?income|income from (?:foreign|overseas)|(?:penghasilan|pendapatan)(?: dari)?(?: sumber| bersumber| yang bersumber)?(?: dari)? (?:luar negeri|asing)|redd?it\p{L}* (?:di fonte )?ester\p{L}|revenus?(?: de source)? étrang\p{L}*|(?:иностранн|зарубежн)\p{L}* доход|доход\p{L}* (?:из |от )?(?:иностранн|зарубежн)/iu;
 const exempt =
-  /(?<![\d.,])0\s?%|\buntaxed\b|tax[- ]free|\bnot (?:be )?taxed\b|bebas pajak|tidak (?:dikenai|dikenakan|kena) pajak|\besent\p{L}+|non tassat\p{L}|exonér\p{L}*|non imposé?\p{L}*|не облага\p{L}*/iu;
+  /(?<![\d.,])0\s?%|\buntaxed\b|tax[- ]free|\bnot (?:be )?taxed\b|\bexempt(?:ed)?\b|bebas pajak|tidak (?:dikenai|dikenakan|kena) pajak|\besent\p{L}+|non tassat\p{L}|exonér\p{L}*|non imposé?\p{L}*|не облага\p{L}*/iu;
 const nonResident =
   /non-resident|nonresident|non-residen|bukan (?:residen|penduduk)|non residente|non-résident|нерезидент/iu;
 // Dividends and some other income are exempt when they are invested here
