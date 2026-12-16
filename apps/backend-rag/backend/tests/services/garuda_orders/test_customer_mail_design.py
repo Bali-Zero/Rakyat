@@ -91,7 +91,7 @@ async def test_voa_portal_invitation_uses_the_journey_style_without_changing_oth
     }
     await portal_invite.send_portal_invite_email(**args, garuda_voa=True)
     message = send.call_args.kwargs
-    assert message["email_type"] == "welcome"
+    assert message["email_type"] == "portal_invitation"
     assert _Message(message["body"]).links == [url]
     assert "Visa on Arrival" in message["body"]
     assert "PIN" in message["body"]
