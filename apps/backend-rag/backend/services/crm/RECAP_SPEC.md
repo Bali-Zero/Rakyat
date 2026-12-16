@@ -100,6 +100,9 @@ recap reads the same inputs under these rules instead.
 | OCR `visa_type` | The path is `ocr_extracted_data` → `raw_response` → `visa_type`. **Absent** when any step is NULL or missing. **Malformed** when `ocr_extracted_data` or `raw_response` is present but not a `dict`, or `visa_type` is present but not a `str`. |
 
 Before matching, each string signal has every `_` replaced by a space.
+Family tests also normalize Unicode (NFKC), fold case, collapse whitespace and
+hyphens, and read `ijin` as `izin`. Re-entry permits can have compact titles
+such as `REENTRYPERMIT`. The word boundary excludes `Pre-Entry`.
 
 **Family keywords.** Families come from the keyword tests of `permit_label._classify`.
 Each family's test is evaluated on its own; the first match does **not** win. The

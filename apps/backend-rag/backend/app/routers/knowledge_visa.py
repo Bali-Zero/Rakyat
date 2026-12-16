@@ -158,6 +158,29 @@ _SHEET_LIST_FIELDS: dict[str, frozenset[str]] = {
 # stored "except part-time"); A36 is out because its stored "Transit purposes" has no source.
 _SHEET_RESTRICTIONS_ADD = frozenset({"A1", "A4", "A37", "B4", "C6", "C18", "E31E"})
 _SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
+# Prohibitions that the decree sets for a code and its official sheet leaves out. They follow the
+# sheet's own, in the order of the decree: Keputusan Menteri Imigrasi dan Pemasyarakatan
+# M.IP-08.GR.01.01 of 2 May 2025, annex, row of each code, "dilarang". The stored restrictions of
+# these codes are never served, so migration 494 could not say them. The bans that the decree
+# repeats for every code (stay beyond the permit) are not here.
+_DECREE_RESTRICTIONS: dict[str, tuple[str, ...]] = {
+    "C2": (
+        "Dilarang melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, "
+        "presentasi, paparan, melihat, atau sejenisnya) secara terus menerus",
+        "Dilarang mengoperasikan, memperbaiki, atau memasang mesin",
+    ),
+    "C7A": ("Dilarang menjual barang atau jasa",),
+    "C7B": (
+        "Dilarang menjual barang atau jasa",
+        "Dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi di Indonesia",
+    ),
+    "C10": ("Dilarang menjual barang atau jasa secara langsung",),
+    "D7": (
+        "Dilarang mempertunjukkan seni, budaya, atau perilaku yang tidak sesuai dengan peraturan "
+        "perundang-undangan atau norma yang berlaku",
+        "Dilarang menjual barang atau jasa",
+    ),
+}
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
 
 
@@ -339,13 +362,13 @@ def _law_overrides(row) -> dict:
     if card is None:
         return {}
     out = _stay_fields(row, card)
-    fields = _SHEET_LIST_FIELDS.get(str(_row_get(row, "code") or "").upper(), frozenset())
+    code = str(_row_get(row, "code") or "").upper()
+    fields = _SHEET_LIST_FIELDS.get(code, frozenset())
     if "requirements" in fields:
         out["requirements"] = _requirement_texts(card)
     # When the sheet yields no prohibition, the stored restrictions stay.
     if "restrictions" in fields and (restrictions := _restriction_texts(card)):
-        out["restrictions"] = restrictions
-    code = str(_row_get(row, "code") or "").upper()
+        out["restrictions"] = [*restrictions, *_DECREE_RESTRICTIONS.get(code, ())]
     if code in _SHEET_RESTRICTIONS_ADD:
         stored = _row_get(row, "restrictions")
         if isinstance(stored, list):

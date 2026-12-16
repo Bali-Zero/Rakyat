@@ -27,9 +27,14 @@ class Harness:
         self.stop_after = stop_after
         self.run_once_calls = 0
         self.loop_starts = 0
+        self.visa_starts = 0
         self.loop_cancelled = 0
         self.stop_seen_by_loop: asyncio.Event | None = None
         self.stop_requested = asyncio.Event()
+
+    async def run_visa_loop(self, _url: str, stop: asyncio.Event) -> None:
+        self.visa_starts += 1
+        await stop.wait()
 
     async def run_once(self, _config: Any) -> dict[str, Any]:
         self.run_once_calls += 1
@@ -45,6 +50,7 @@ async def drive(config: worker.DrivePollWorkerConfig, harness: Harness, loop_fn:
     with (
         patch.object(worker, "run_once", new=harness.run_once),
         patch.object(worker, "run_maintenance_loop", new=loop_fn),
+        patch.object(worker, "run_visa_loop", new=harness.run_visa_loop),
         patch.object(loop, "add_signal_handler", new=lambda _sig, cb: handlers.append(cb)),
     ):
         task = asyncio.create_task(worker.run_forever(config))
@@ -76,6 +82,7 @@ async def test_loop_started_once_and_polling_continues_while_it_hangs() -> None:
     assert await drive(make_config(), harness, hang) == 0
     assert harness.run_once_calls >= 5
     assert harness.loop_starts == 1
+    assert harness.visa_starts == 1
     # stop cancelled the pending maintenance task and the worker returned
     assert harness.loop_cancelled == 1
     assert harness.stop_seen_by_loop is not None
@@ -108,7 +115,9 @@ async def test_once_never_starts_maintenance() -> None:
     with (
         patch.object(worker, "run_once", new=harness.run_once),
         patch.object(worker, "run_maintenance_loop", new=loop_fn),
+        patch.object(worker, "run_visa_loop", new=harness.run_visa_loop),
     ):
         assert await worker.run_forever(make_config(once=True)) == 0
+    assert harness.visa_starts == 0
     assert harness.run_once_calls == 1
     assert started == []
