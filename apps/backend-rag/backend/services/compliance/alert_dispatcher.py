@@ -11,6 +11,11 @@ Client channels (notification_prefs m110, severity >= warning only):
   email_client  — gated by prefs.email_enabled (default TRUE)
   wa_client     — gated by prefs.wa_enabled    (default FALSE)
 
+Both client channels sit behind CLIENT_COMPLIANCE_ALERTS_ENABLED, read at send time,
+OFF unless the value is the word true. It is not the switch of the client expiry
+emails (CLIENT_EXPIRY_EMAILS_ENABLED): arming one door does not arm the other.
+Arming it is the owner's decision, because it mails and messages clients the same day.
+
 Dedup via notification_log m111: ref = f"compliance_alert:{alert_id}:{channel}".
 24h rolling window enforced via timestamp filter.
 """
@@ -18,6 +23,7 @@ Dedup via notification_log m111: ref = f"compliance_alert:{alert_id}:{channel}".
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -41,6 +47,13 @@ _TEAM_CHANNELS_BY_SEVERITY: dict[str, list[str]] = {
 }
 
 _CLIENT_SEVERITIES = {"warning", "urgent", "critical"}
+
+CLIENT_ALERTS_ENV = "CLIENT_COMPLIANCE_ALERTS_ENABLED"
+
+
+def client_compliance_alerts_enabled() -> bool:
+    """Read the switch at call time: only the word true (any case) is on."""
+    return os.getenv(CLIENT_ALERTS_ENV, "").strip().lower() == "true"
 
 
 @dataclass
@@ -78,6 +91,7 @@ class AlertDispatcher:
         self._inapp = inapp_service
         self._wa = wa_service
         self._resolve_portal_user = _resolve_portal_user_id
+        self._held_logged = False
 
     @classmethod
     def with_connection(
@@ -104,7 +118,13 @@ class AlertDispatcher:
         client_channels: list[str] = []
 
         portal_user_id = await self._lookup_portal_user_id(alert.client_id)
-        if portal_user_id and alert.severity in _CLIENT_SEVERITIES:
+        # The only place client channels enter the list (_send_one has no other caller).
+        # The missing portal_user_id column is not a safeguard: this switch is.
+        if alert.severity in _CLIENT_SEVERITIES and not client_compliance_alerts_enabled():
+            if not self._held_logged:  # once per dispatcher, not once per alert
+                self._held_logged = True
+                logger.info("client compliance alerts are held back: switch is off")
+        elif portal_user_id and alert.severity in _CLIENT_SEVERITIES:
             prefs = await self._load_prefs(portal_user_id)
             if prefs.email_enabled:
                 client_channels.append("email_client")

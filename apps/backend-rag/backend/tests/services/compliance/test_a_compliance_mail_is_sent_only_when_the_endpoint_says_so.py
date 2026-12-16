@@ -238,8 +238,11 @@ def _alert(client_id: int) -> AlertRow:
     )
 
 
-async def _dispatch(db_tx: asyncpg.Connection, client_id: int, adapter) -> int:
+async def _dispatch(
+    db_tx: asyncpg.Connection, client_id: int, adapter, monkeypatch: pytest.MonkeyPatch
+) -> int:
     """Dispatch one alert whose client takes mail; the delivery rows of the mail channel."""
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     await db_tx.execute(
         "INSERT INTO notification_prefs (user_id, email_enabled, wa_enabled) "
         "VALUES ($1::uuid, TRUE, FALSE) ON CONFLICT (user_id) DO UPDATE "
@@ -270,7 +273,7 @@ async def test_the_dispatcher_records_no_delivery_for_a_mail_that_was_not_sent(
     calls: list[httpx.Request] = []
     adapter = _adapter(monkeypatch, 200, body, calls)
 
-    assert await _dispatch(db_tx, sample_client["id"], adapter) == 0
+    assert await _dispatch(db_tx, sample_client["id"], adapter, monkeypatch) == 0
     assert len(calls) == 1  # the send was tried, and no delivery was recorded for it
 
 
@@ -281,8 +284,8 @@ async def test_the_dispatcher_records_the_delivery_of_a_mail_that_was_sent(
     calls: list[httpx.Request] = []
     adapter = _adapter(monkeypatch, 200, SENT, calls)
 
-    assert await _dispatch(db_tx, sample_client["id"], adapter) == 1
+    assert await _dispatch(db_tx, sample_client["id"], adapter, monkeypatch) == 1
 
     # the delivery row holds back a second mail for the same alert
-    assert await _dispatch(db_tx, sample_client["id"], adapter) == 1
+    assert await _dispatch(db_tx, sample_client["id"], adapter, monkeypatch) == 1
     assert len(calls) == 1
