@@ -16,3 +16,9 @@ My and the Vault stop offering uploads for a closed application. My retains the 
 shows a reconciliation reminder if the recorded CRM payment still says paid after
 a refund. Reading a stage cannot post a payment, close a practice, send a message
 or award a bonus.
+
+My and Vault check the current client, visibility and active CRM status again
+before storing a file. When a mailbox or service changes, the old order no
+longer supplies a stage. The visible, active CRM practice can still receive its
+own documents. A matching delivered, rejected or refunded application blocks
+both upload paths even if the client has an older page open.

@@ -120,3 +120,37 @@ async def test_my_and_crm_follow_the_paid_case_through_its_decision(pool, decisi
     assert not (await portal_matters.list_matters(client={"client_id": client}, pool=pool))[
         "matters"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["mailbox", "service"])
+async def test_active_crm_files_remain_available_when_the_voa_link_no_longer_matches(
+    pool, change  # noqa: F811
+):
+    _, event = await _seed_full_case(pool)
+    crm = await PostgresCrmWriter(pool).create_client_and_practice(
+        _snapshot(),
+        source_idempotency_key=hashlib.sha256(event.encode()).hexdigest(),
+        practice_type_code=PRACTICE_TYPE,
+    )
+    async with pool.acquire() as conn:
+        client = await conn.fetchval("SELECT client_id FROM practices WHERE id=$1", crm)
+        if change == "mailbox":
+            await conn.execute("UPDATE clients SET email='new@example.invalid' WHERE id=$1", client)
+        else:
+            await conn.execute(
+                "UPDATE practices SET practice_type_id="
+                "(SELECT id FROM practice_types WHERE code='ext_b1_voa') WHERE id=$1",
+                crm,
+            )
+        assert not await stages_for_cases(conn, client, [crm])
+        assert await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA)
+        assert not await accepts_client_file(conn, client + 1, crm, CREATED_BY_GARUDA)
+        await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+        assert not await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA)
+        await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", crm)
+        for status in ("waiting_documents", "completed", "cancelled", "rejected"):
+            await conn.execute("UPDATE practices SET status=$2 WHERE id=$1", crm, status)
+            assert await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA) == (
+                status == "waiting_documents"
+            )

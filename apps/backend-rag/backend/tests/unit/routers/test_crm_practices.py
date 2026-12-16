@@ -3648,3 +3648,46 @@ class TestRenewalReview:
         assert "p.*" not in sql and "c.email" not in sql
         assert ("LOWER(BTRIM(p.assigned_to)) = ANY($4::text[])" in sql) == (owners is not None)
         assert params[3:] == ([] if owners is None else [owners])
+
+
+@pytest.mark.asyncio
+async def test_refunded_voa_request_stops_before_storage_or_notice(mock_db_pool, mock_db_conn):
+    from fastapi import BackgroundTasks, HTTPException
+
+    from backend.app.routers import crm_practices
+    from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+    mock_db_conn.fetchrow.side_effect = [
+        {
+            "id": 11,
+            "client_id": 42,
+            "practice_created_by": CREATED_BY_GARUDA,
+            "status": "pending",
+            "practice_status": "waiting_documents",
+            "document_type": "passport",
+        },
+        {"id": 42},
+    ]
+    mock_db_conn.fetch.return_value = [
+        {
+            "id": 7,
+            "status": "waiting_documents",
+            "practice_type_code": "visa_b1_voa",
+            "case_type": "issuance",
+            "stage": "refunded",
+        }
+    ]
+    tasks = BackgroundTasks()
+    request = crm_practices.ClientDocumentUploadRequest(
+        required_doc_id=11, file="ZmlsZQ==", file_name="sample.pdf"
+    )
+    with (
+        patch.object(crm_practices, "upload_document_base64", new=AsyncMock()) as upload,
+        pytest.raises(HTTPException) as error,
+    ):
+        await crm_practices.upload_client_document(
+            7, request, {"role": "client", "email": "test@example.invalid"}, mock_db_pool, tasks
+        )
+    assert error.value.status_code == 409
+    assert not tasks.tasks
+    upload.assert_not_awaited()
