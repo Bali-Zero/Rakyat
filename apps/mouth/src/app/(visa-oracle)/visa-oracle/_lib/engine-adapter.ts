@@ -856,12 +856,16 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "You told us the pay for this activity comes from an Indonesian source. The remote-work route does not allow compensation paid from Indonesia.",
     "Anda menyampaikan bahwa bayaran untuk aktivitas ini berasal dari sumber di Indonesia. Jalur kerja jarak jauh tidak mengizinkan kompensasi yang dibayarkan dari Indonesia.",
   ),
-  // Official list: the pack's own source record for hf.a1.not-bvk-nationality
-  // (seq-29, Permen Imipas 10/2026) carries this canonical_url. The list is
-  // named, not counted: the number and members belong to the signed pack.
+  // The list stands in two acts, linked on the state's own database of laws:
+  // the annex of Perpres 95/2024 and the additions of Permen Imipas 10/2026
+  // (its title says «Penambahan»); together they are the passports of the
+  // pack's rule hf.a1.not-bvk-nationality. The old address on imigrasi.go.id
+  // now opens a page with no list. The list is named, not counted: the number
+  // and members belong to the signed pack. Part B of the first annex names
+  // holders of certain Singapore residence permits, which the engine does not ask.
   BVK_NATIONALITY_ONLY: text(
-    "Visa-free entry (Bebas Visa Kunjungan) is open only to passports on the official Immigration list (https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan), and the passport you gave is not on that list.",
-    "Bebas Visa Kunjungan hanya terbuka untuk paspor yang tercantum dalam daftar resmi Imigrasi (https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan), dan paspor yang Anda berikan tidak termasuk dalam daftar tersebut.",
+    "Visa-free entry (Bebas Visa Kunjungan) is open to the passports listed in Presidential Regulation 95/2024 (https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024) and to those added by Immigration Minister Regulation 10/2026 (https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026). The passport you gave is on neither list. The first list also names holders of certain Singapore residence permits: if you hold one, an advisor can check it with you.",
+    "Bebas Visa Kunjungan terbuka untuk paspor yang tercantum dalam Peraturan Presiden Nomor 95 Tahun 2024 (https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024) dan yang ditambahkan oleh Peraturan Menteri Imigrasi dan Pemasyarakatan Nomor 10 Tahun 2026 (https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026). Paspor yang Anda berikan tidak tercantum dalam keduanya. Daftar pertama juga menyebut pemegang izin tinggal tertentu dari Singapura: jika Anda memilikinya, konsultan dapat memeriksanya bersama Anda.",
   ),
   D12_CUMULATIVE_STAY_ADVISOR_CHECK: text(
     "A D12 starts with up to 180 days and needs approval for its one extension of up to 180 more days. One continuous D12 stay cannot exceed 360 days; an advisor can check the applicable limit with you.",
