@@ -20,10 +20,14 @@ except ImportError:  # pragma: no cover
         "apscheduler.schedulers.asyncio",
         "apscheduler.triggers",
         "apscheduler.triggers.cron",
+        "apscheduler.triggers.date",
+        "apscheduler.events",
     ):
         sys.modules.setdefault(_name, types.ModuleType(_name))
     sys.modules["apscheduler.schedulers.asyncio"].AsyncIOScheduler = object
     sys.modules["apscheduler.triggers.cron"].CronTrigger = object
+    sys.modules["apscheduler.triggers.date"].DateTrigger = object
+    sys.modules["apscheduler.events"].EVENT_JOB_MISSED = 1 << 7
 
 from backend.app.modules.notifications import scheduler as sched  # noqa: E402
 from backend.app.setup.logging_config import StructuredFormatter
