@@ -204,7 +204,16 @@ export default function FileSendFlow({ practiceId, onSubmitMessage }: Props) {
 
   function onKey(e: React.KeyboardEvent) {
     if (e.key === "Escape" && step !== "sending") close();
-    if (e.key === "Enter" && !e.shiftKey && step !== "sending") {
+    // Only the note field has an Enter shortcut. Native buttons keep
+    // their own activation, especially Back, Close and Retry.
+    if (
+      step === "note" &&
+      e.target instanceof HTMLInputElement &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.repeat &&
+      !e.nativeEvent.isComposing
+    ) {
       e.preventDefault();
       next();
     }
