@@ -4464,3 +4464,170 @@ async def test_two_present_and_two_absent_opening_confirmations_keep_the_pilot_o
             with monkeypatch.context() as change:
                 change.delenv(f"KITA_IMPACT_{name}_CONFIRMATION")
                 assert (await http.get(MONTH)).status_code == 404
+
+
+FEED = "feed/publish"
+FEED_KEY = "test-only-feed-key-0123456789"
+
+
+def feed_body(metric, events, watermark=None, expected=None, **extra):
+    return {
+        "month": MONTH,
+        "metric": metric,
+        "watermark": (watermark or STAMP).isoformat(),
+        "expected": len(events) if expected is None else expected,
+        "events": events,
+        **extra,
+    }
+
+
+@asynccontextmanager
+async def feed_pilot(db, monkeypatch, key=FEED_KEY):
+    from backend.app.core.config import settings
+
+    flows = dict(study("WORKFLOWS01"), minimum=2)
+    asks = dict(study("CONTACTS001", baseline=BASE))
+    monkeypatch.setattr(settings, "hr_impact_feed_key", key, raising=False)
+    async with clients(
+        db, monkeypatch, {"workflows": flows, "contacts": asks}, {"contacts": [10000, 5000]}
+    ) as env:
+        yield env
+
+
+async def send(http, body, key=FEED_KEY, status=200, **kw):
+    headers = {"X-Impact-Feed-Key": key} if key is not None else {}
+    response = await http.post(FEED, json=body, headers=headers, **kw)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_feed_is_off_without_a_key_and_refuses_a_wrong_one(live_db, monkeypatch):
+    db = live_db
+    events = [
+        observation(i, STAMP - timedelta(days=3), production=True, passed=True) for i in (1, 2)
+    ]
+    from backend.app.core.config import settings
+
+    async with feed_pilot(db, monkeypatch, key=None) as (http, user, clock):
+        await send(http, feed_body("workflows", events), key=FEED_KEY, status=503)
+        await send(http, feed_body("workflows", events), key=None, status=503)
+        monkeypatch.setattr(settings, "hr_impact_feed_key", FEED_KEY, raising=False)
+        await send(http, feed_body("workflows", events), key=None, status=401)
+        await send(http, feed_body("workflows", events), key="wrong", status=401)
+        await send(http, feed_body("workflows", events), key=FEED_KEY + "x", status=401)
+        # A signed-in owner session opens nothing here.
+        owner(user)
+        await send(http, feed_body("workflows", events), key=None, status=401)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_dry_run_validates_and_stores_nothing_then_publishes_once(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        # The default is a dry run.
+        first = await send(http, feed_body("workflows", events))
+        assert first == {
+            "status": "validated",
+            "month": MONTH,
+            "metric": "workflows",
+            "events": 2,
+            "actor": "measuring-system",
+        }
+        explicit = await send(http, feed_body("workflows", events, dry_run=True))
+        assert explicit["status"] == "validated"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 0
+        stored = await send(http, feed_body("workflows", events, dry_run=False))
+        assert stored["status"] == "stored"
+        # The same request again is one result.
+        again = await send(http, feed_body("workflows", list(reversed(events)), dry_run=False))
+        assert again["status"] == "unchanged"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+        # The same watermark with a different result, or an earlier one, is refused.
+        changed = [dict(events[0]), observation(2, early, production=True, passed=False)]
+        await send(http, feed_body("workflows", changed, dry_run=False), status=409)
+        await send(
+            http,
+            feed_body("workflows", events, STAMP - timedelta(hours=1), dry_run=False),
+            status=409,
+        )
+        # A later watermark is the revision.
+        later = STAMP + timedelta(minutes=5)
+        clock[0] = later + timedelta(minutes=1)
+        revised = await send(http, feed_body("workflows", changed, later, dry_run=False))
+        assert revised["status"] == "stored"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 2
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_reaches_the_owner_page_on_the_same_series(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    flows = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    asks = [
+        observation(11, PRE, repeat=True, answered=True),
+        observation(12, early, repeat=False, answered=True),
+    ]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        who = await impact.measuring_viewer(db)
+        assert who.actor == "measuring-system" and who.can_write is False
+        assert who.plan(MONTH) == (await impact.viewer(user, db)).plan(MONTH)
+        await send(http, feed_body("workflows", flows, dry_run=False))
+        await send(http, feed_body("contacts", asks, dry_run=False))
+        data = await read(http)
+        for key in ("workflows", "contacts"):
+            assert item(data, key)["reading"]["status"] == "ready", key
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_accepts_only_counts_codes_and_assigned_metrics(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    good = [observation(1, early, production=True, passed=True)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        for bad in (
+            feed_body("time", good),
+            feed_body("workflows", good, month="2027-02"),
+            feed_body("workflows", [observation(1, early, production=True, passed="yes")]),
+            feed_body(
+                "workflows", [observation(1, early, production=True, passed=True, note=True)]
+            ),
+            feed_body("workflows", [observation(1, early, production=True)]),
+            feed_body("workflows", [dict(good[0], code="short")]),
+            feed_body("workflows", [dict(good[0], code="Not-Opaque-1234")]),
+            feed_body("workflows", [dict(good[0], at="2027-01-17T12:00:00")]),
+            feed_body("workflows", [dict(good[0], name="Someone")]),
+            feed_body("workflows", good, comment="free text"),
+            feed_body("workflows", good, expected=-1),
+            feed_body("workflows", good, watermark=STAMP + timedelta(days=2)),
+        ):
+            await send(http, bad, status=422)
+        await send(http, feed_body("workflows", good, dry_run=False), status=200)
+        response = await http.post(
+            FEED,
+            content="{}",
+            headers={"X-Impact-Feed-Key": FEED_KEY, "content-type": "text/plain"},
+        )
+        assert response.status_code == 415
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_needs_the_configured_pair_and_a_pilot_that_can_write(live_db, monkeypatch):
+    db = live_db
+    good = [observation(1, STAMP - timedelta(days=3), production=True, passed=True)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        await db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        await send(http, feed_body("workflows", good, dry_run=False), status=409)
+        await db.execute("UPDATE team_members SET active=true WHERE id='member'")
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        await send(http, feed_body("workflows", good, dry_run=False), status=409)
+        monkeypatch.delenv("KITA_IMPACT_VIEW_PAIR")
+        await send(http, feed_body("workflows", good, dry_run=False), status=200)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1

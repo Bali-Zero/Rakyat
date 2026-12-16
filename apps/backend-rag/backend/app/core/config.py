@@ -1257,6 +1257,12 @@ class Settings(BaseSettings):
     # Rotate via `fly secrets set WA_BROKER_KEY=...`.
     wa_broker_key: str | None = None
 
+    # Scoped key of the measuring scripts that publish automatic My Impact observations
+    # (POST /api/hr/impact/feed/publish, header X-Impact-Feed-Key). It opens that one route and
+    # nothing else. Unset: the route answers 503 to everyone (surface OFF, not open).
+    # Set via `fly secrets set HR_IMPACT_FEED_KEY=...`.
+    hr_impact_feed_key: str | None = None
+
     # HMAC key for the per-sender pseudonymous long-term-memory subject
     # (`_memory_identity.derive_wa_memory_subject`, W-1 follow-up to P0-MEM
     # #3036). P0-MEM contained a cross-client bleed by disabling long-term

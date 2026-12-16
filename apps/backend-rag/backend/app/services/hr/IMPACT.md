@@ -159,6 +159,12 @@ Trusted server adapters can publish complete versioned windows with `impact_obse
 
 These feeds cover comparable task timings net of extra work and overlap, controlled visits, checked duplicates, incorrect overwrites, recurrences, answered contact cases, production checks, approved reports and adopted initiatives. The separate innovation assessment requires one closed year ending at the exclusive `annual_end` and includes actual delivery and upkeep costs. Sources without an independent producer stay unlinked. The isolated database tests exercise each contract.
 
+### Measuring scripts: the feed
+
+`POST /api/hr/impact/feed/publish` lets our own measuring scripts publish complete windows for `workflows` and `contacts`. It is off (503) until the private `HR_IMPACT_FEED_KEY` is set, takes that one key in `X-Impact-Feed-Key` (constant-time comparison) and opens nothing else. Rotate or remove the key to close it. It builds the configured pair as the measuring system, never as a user, the owner or the member, and checks both live accounts like the page does; a view-only pilot has no feed. The body is `month`, `metric`, `watermark`, `expected`, `events` (each an opaque `code` of 10 to 32 letters and digits, an offset-aware `at` and the boolean fields of the metric) and `dry_run`. `dry_run` defaults to true: the window is validated and nothing is stored. Only metrics with an assigned cohort in that month are accepted, with no name, number or free text.
+
+The same window posted twice is stored once (`unchanged`). A changed result needs a later watermark, as in `impact_observations.publish`; an equal or earlier one, or a signed month, answers 409. The series depends on the month's agreed targets and cohorts, so publish only after both are final. The feed never writes `hr_impact_proofs`. Logs carry counts only.
+
 ## Exceptions without an automatic source
 
 1. Agree the question, eligible population, comparison, dates, attribution, exclusions, observation period and source query in a private record. Freeze a reproducible snapshot including failures and reversals. Confirm authorisation before claiming an operational change.

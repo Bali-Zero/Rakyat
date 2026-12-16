@@ -91,6 +91,10 @@ async def elsewhere(conn: asyncpg.Connection, who: Viewer, month: str) -> set[st
     return {row["ref"] for row in rows}
 
 
+class Superseded(ValueError):
+    """A later window, or a signature, already closes this series. Nothing was stored."""
+
+
 def _check(ok: bool) -> None:
     if not ok:
         raise ValueError("Incomplete observation")
@@ -130,11 +134,16 @@ async def publish(
     watermark: datetime,
     expected: int,
     events: list[dict[str, Any]],
-) -> None:
+    *,
+    dry_run: bool = False,
+) -> str:
     """For a trusted source connector only. Reject invalid types before persistence.
 
     Expected is the independent census size including comparison units. An incomplete
     delivery is recorded so it masks the older full window instead of keeping its credit.
+    Returns "stored", "unchanged" (the identical window is already the latest) or, for a
+    dry run that would store, "validated". A dry run writes nothing. A different window
+    needs a later watermark: an equal or earlier one raises Superseded.
     """
     _check(key in who.cohorts.get(month, {}) and key in _FIELDS)
     _check(watermark.tzinfo is not None and watermark <= impact.now_bali())
@@ -159,28 +168,45 @@ async def publish(
         unique[ref] = row
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('hr_impact_proofs'))")
-        _check(
-            not await conn.fetchval(
-                """
+        name = series(who, month, key)
+        latest = await conn.fetchrow(
+            """SELECT watermark,expected,events::text AS body FROM hr_impact_observations
+               WHERE series=$1 ORDER BY watermark DESC LIMIT 1""",
+            name,
+            timeout=TIMEOUT,
+        )
+        if (
+            latest is not None
+            and latest["watermark"] == watermark
+            and latest["expected"] == expected
+            and sorted(json.loads(latest["body"]), key=lambda r: r["ref"])
+            == sorted(unique.values(), key=lambda r: r["ref"])
+        ):
+            return "unchanged"
+        if await conn.fetchval(
+            """
             SELECT EXISTS(SELECT FROM hr_impact_observations WHERE series=$1 AND watermark>=$2)
                 OR EXISTS(SELECT FROM hr_impact_proofs WHERE period=$3 AND action='sign')
             """,
-                series(who, month, key),
-                watermark,
-                impact.bounds(month)[1],
-                timeout=TIMEOUT,
-            )
-        )
+            name,
+            watermark,
+            impact.bounds(month)[1],
+            timeout=TIMEOUT,
+        ):
+            raise Superseded("Superseded")
+        if dry_run:
+            return "validated"
         await conn.execute(
             """
             INSERT INTO hr_impact_observations(series,watermark,expected,events)
             VALUES($1,$2,$3,$4::text::jsonb)
         """,
-            series(who, month, key),
+            name,
             watermark,
             expected,
             json.dumps(list(unique.values())),
         )
+    return "stored"
 
 
 async def observation_window(

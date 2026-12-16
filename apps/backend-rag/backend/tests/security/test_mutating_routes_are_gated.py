@@ -324,6 +324,13 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/hr/impact/feed/publish",
+        "My Impact measuring system — scoped X-Impact-Feed-Key checked in-router "
+        "(impact_feed.verify_feed_key); no key configured = 503. Writes only "
+        "hr_impact_observations.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/crm/related-subjects/register",
         "related-subject registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED "
         "checked in-router (crm_related_subjects.py); flag off = 503.",
