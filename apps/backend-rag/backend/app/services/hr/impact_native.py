@@ -225,11 +225,45 @@ _COMPLETION = _COMPLETION_BODY.replace("{case}", _CASE)
 _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 
 
+# A client whose first new case of the period opened with no portal account, and whether a first
+# invitation was created after that case and before the period ends. Resends are one success.
+# The invitation row is written before its email is sent and nothing stores the delivery, so a
+# created invitation is the most the register can show: it does not prove the email arrived.
+_INVITATIONS = (
+    _WINDOWS
+    + f"""
+ SELECT is_new,c.id::text AS unit,
+        greatest(f.first_case,max(i.created_at)) AS seen,
+        CASE WHEN marker.eligible THEN (count(i.id)>0)::int END AS value
+ FROM win
+ CROSS JOIN LATERAL (
+   SELECT p.client_id,min(p.created_at) AS first_case FROM practices p
+    WHERE p.created_at>=lo AND p.created_at<hi AND p.client_visible IS NOT FALSE
+      AND p.status NOT IN ('cancelled','canceled') GROUP BY p.client_id) f
+ JOIN clients c ON c.id=f.client_id AND {ACTIVE_CLIENT}
+ {CLIENT_MARKERS}
+ LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case AND i.created_at<hi
+ WHERE marker.eligible IS NOT FALSE
+   AND NOT EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id
+                   AND t.role='client' AND t.created_at<=f.first_case)
+ GROUP BY is_new,c.id,f.first_case,marker.eligible
+"""
+    + _RATES
+)
+
+
 async def compare(conn: asyncpg.Connection, key: str, c: Cohort, w: Window) -> Sample:
-    sql = {"speed": _SPEED, "usage": _USAGE, "completion": _COMPLETION}[key]
+    sql = {
+        "speed": _SPEED,
+        "usage": _USAGE,
+        "completion": _COMPLETION,
+        "invitations": _INVITATIONS,
+    }[key]
     args: tuple[object, ...] = (c.service,)
     if key == "speed":
         args = (c.workflow, c.engine, c.steps)
+    elif key == "invitations":
+        args = ()
     elif key == "completion" and c.service is None:
         sql, args = _COMPLETION_ALL, ()
     rows = await conn.fetch(sql, w.baseline, w.before_end, w.start, w.until, *args, timeout=TIMEOUT)

@@ -103,6 +103,8 @@ target pair like contacts (a share to stay at or below) and are read from the fe
 per question, `late`: no human reply within 4 hours. The publisher leaves out questions younger than 4 hours at its watermark, since `late` has no "too early to tell" value, and gives `replies` events codes of their own: a code shared with another measure reads as an overlap and earns neither. Adding a measure never changes the fingerprint of
 another; a test pins the usage and completion values.
 
+Invitations (`invitations`, own `KITA_IMPACT_INVITATIONS_CONFIRMATION`, `opening-invitations-v1`, a rate with its baseline and target, no service) is a native read-only query: each active client with a new case in the period counts once, from their first new case of the period, provided no portal account existed when it opened; success is a first invitation created after that case and before the period ends (resends are one success). The register shows only that the invitation row was created: it is written before the email is sent and the delivery result is not stored, so an invitation whose email never left cannot be told apart from one that did.
+
 This binds the configuration to the recorded agreement. It neither authenticates
 an owner nor approves a payment. Keep the setting with the cohort for future
 reads. An unmatched confirmation blocks the pilot. Older builds reject this

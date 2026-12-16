@@ -4710,3 +4710,53 @@ async def test_opening_replies_stay_at_or_below_their_goal_and_need_their_own_co
         data = await read(http)
         assert item(data, "replies")["reading"]["status"] == "ready"
         assert data["provisional"] in (None, 0)
+
+
+INVITES = study("INVITES0001", baseline=BASE)
+
+
+@pytest.mark.asyncio
+async def test_invitations_count_a_first_invitation_after_the_first_new_case_without_an_account(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"invitations": INVITES}, {"invitations": [0, 5000]}) as (
+        http,
+        user,
+        clock,
+    ):
+        await schemas(db)
+        await db.execute(
+            "ALTER TABLE team_members ADD linked_client_id int, ADD created_at timestamp"
+        )
+        case = STAMP - timedelta(days=2)
+        sent = STAMP - timedelta(days=1)
+        old = PRE - timedelta(days=30)
+        for i in (1, 2):
+            await practice(db, i, PRE)
+        await invite(db, 2, PRE - timedelta(days=1))
+        for i in (3, 4, 5, 6, 7, 8, 9):
+            await practice(db, i, case)
+        await invite(db, 3, sent)
+        await invite(db, 4, sent)
+        await invite(db, 4, sent + timedelta(hours=1))
+        await invite(db, 5, old)
+        await invite(db, 7, sent)
+        # 6 already had an account when the case opened, 7 got one only afterwards.
+        await db.execute(
+            "INSERT INTO team_members VALUES ('c6','six@example.test','client',true,6,$1),"
+            "('c7','seven@example.test','client',true,7,$2)",
+            (case - timedelta(days=9)).replace(tzinfo=None),
+            (sent + timedelta(hours=2)).replace(tzinfo=None),
+        )
+        await db.execute("UPDATE practices SET status='cancelled' WHERE client_id=8")
+        # 9 has two cases: it is one client, invited after the first.
+        await db.execute(
+            "INSERT INTO practices(id,client_id,created_at) VALUES(99,9,$1)",
+            case + timedelta(hours=5),
+        )
+        await invite(db, 9, case + timedelta(hours=3))
+        got = item(await read(http), "invitations")
+        assert got["values"] == {"n": 5, "base_n": 2, "before": 0, "after": 4}
+        assert got["reading"]["status"] == "ready"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

@@ -37,6 +37,7 @@ SOURCES = {
     "contacts": "Reviewed WhatsApp cases",
     "replies": "WhatsApp client questions and team replies",
     "completion": "First portal invitations and registrations",
+    "invitations": "New cases without a portal account and their first invitation",
     "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",

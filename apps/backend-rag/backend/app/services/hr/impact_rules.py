@@ -13,7 +13,7 @@ AREAS = {
     "reliability": "Reliability",
     "initiative": "Initiative",
 }
-TARGETS = {"usage", "contacts", "completion", "replies"}
+TARGETS = {"usage", "contacts", "completion", "replies", "invitations"}
 # A target the result must stay at or below. Every other target is a floor.
 LOWER = {"contacts", "replies"}
 VERSION = "impact-2"
@@ -161,6 +161,16 @@ RULES = {
         "Count each client once per waiting question, across every linked team phone. "
         "An automatic reply never counts as a reply. Compare with the agreed baseline.",
         "An away message does not answer a question. A person has to.",
+    ),
+    "invitations": Rule(
+        "experience",
+        "More new clients invited to the portal",
+        ((1, 5),),
+        RATES,
+        "Increase the share of clients with a new case and no portal account who are sent a first invitation.",
+        "Each client counts once, from the first new case of the period. The invitation must be created "
+        "after that case opened. A created invitation does not prove the email arrived.",
+        "A client whose case opens today and who is invited tomorrow counts. An invitation sent last month does not.",
     ),
     "completion": Rule(
         "experience",

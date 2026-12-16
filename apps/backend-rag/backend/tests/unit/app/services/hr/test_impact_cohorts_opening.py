@@ -11,7 +11,12 @@ from backend.app.services.hr.impact_cohorts import parse
 
 LAUNCH = date(2026, 12, 15)
 MONTH = "2026-12"
-CODES = {"completion": "SIGNUPS0001", "usage": "PORTAL00001", "speed": "SPEED000001"}
+CODES = {
+    "completion": "SIGNUPS0001",
+    "usage": "PORTAL00001",
+    "speed": "SPEED000001",
+    "invitations": "INVITES001",
+}
 
 
 def entry(metric, approved, **extra):
@@ -242,3 +247,18 @@ def test_replies_need_a_baseline():
     bare.pop("baseline")
     with pytest.raises(ValueError):
         parse(raw(replies=bare), LAUNCH)
+
+
+def test_invitations_take_the_opening_exception_with_their_own_confirmation_only():
+    late = raw(invitations=entry("invitations", "2026-12-16", baseline="2026-11-28"))
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH)
+    for other in ("confirm_usage", "confirm_completion", "confirm_replies"):
+        with pytest.raises(ValueError):
+            parse(late, LAUNCH, **{other: lambda c: True})
+    assert parse(late, LAUNCH, confirm_invitations=lambda c: True)[MONTH]["invitations"]
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH, confirm_invitations=lambda c: False)
+    # Like sign-ups it needs no service, and a service is refused.
+    with pytest.raises(ValueError):
+        parse(raw(invitations=entry("invitations", "2026-12-10", service="example")), LAUNCH)
