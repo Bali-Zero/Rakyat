@@ -252,9 +252,10 @@ export default function VoaResultPage({
   // fresh check in the selected language, with no submission identifier.
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const share = (
-    <div>
+    <div className="voa-share">
       <p>{t("share.note")}</p>
       <AppShareBar
+        key={locale}
         url={`${origin}/visa/voa?lang=${locale}`}
         title={
           data.verdict === "DECLINE"

@@ -156,4 +156,22 @@ describe("AppShareBar", () => {
     expect(queryByRole("textbox")).toBeNull();
     expect(onShare).toHaveBeenCalledExactlyOnceWith("copy");
   });
+
+  it("clears the success timer and offers manual copy to callers using default labels", async () => {
+    vi.useFakeTimers();
+    const { getByRole } = render(
+      <AppShareBar url="https://example.test/start" title="Start" />,
+    );
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Copy link" }));
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    writeText.mockRejectedValueOnce(new Error("not available"));
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Copied ✓" }));
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getByRole("button", { name: "Copy link" })).toBeTruthy();
+    expect(getByRole("textbox", { name: /copy it manually/i })).toBeTruthy();
+  });
 });

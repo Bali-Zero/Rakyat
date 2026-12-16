@@ -33,32 +33,26 @@ export const AppShareBar: FC<AppShareBarProps> = ({
   }, []);
 
   const copy = async () => {
+    let success = true;
     try {
       await navigator.clipboard.writeText(url);
-      setManual(false);
-      setCopied(true);
-      onShare?.("copy");
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.vibrate === "function"
-      ) {
-        navigator.vibrate(4);
-      }
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-      // Unmounted while the clipboard write was pending: schedule nothing.
-      if (!mountedRef.current) return;
-      copiedTimerRef.current = window.setTimeout(() => {
-        copiedTimerRef.current = null;
-        setCopied(false);
-      }, 1500);
     } catch {
-      if (mountedRef.current && labels) {
-        setCopied(false);
-        setManual(true);
-      }
+      success = false;
     }
+    if (!mountedRef.current) return;
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    setCopied(success);
+    setManual(!success);
+    if (!success) return;
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
+    onShare?.("copy");
+    navigator.vibrate?.(4);
   };
   const twitter = `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
   const mailto = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(url)}`;
@@ -106,9 +100,11 @@ export const AppShareBar: FC<AppShareBarProps> = ({
       >
         Email
       </a>
-      {manual && labels && (
+      {manual && (
         <label style={{ width: "100%", minWidth: 0 }}>
-          <span role="status">{labels.manual}</span>
+          <span role="status">
+            {labels?.manual ?? "Select the link below and copy it manually."}
+          </span>
           <input
             type="text"
             readOnly

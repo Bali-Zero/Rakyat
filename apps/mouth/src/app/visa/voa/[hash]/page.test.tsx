@@ -693,6 +693,7 @@ describe("Sharing an eligibility check", () => {
       const copy = await screen.findByRole("button", {
         name: lang === "id" ? "Salin tautan" : "Copy link",
       });
+      expect(copy.closest(".voa-share")).toBeTruthy();
       fireEvent.click(copy);
       await waitFor(() => expect(write).toHaveBeenCalledWith(expected));
       expect(
