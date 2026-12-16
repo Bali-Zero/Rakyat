@@ -31,6 +31,7 @@ queries the database itself.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any, TypedDict
 
@@ -82,10 +83,16 @@ def _family_label(family: str) -> str:
     return code if code == label else f"{code} — {label}"
 
 
+def normalize_permit_title(text: str) -> str:
+    """Normalize separators in family names only. Keep the original index tokens intact."""
+    plain = re.sub(r"[\s_‐‑‒–—−-]+", " ", unicodedata.normalize("NFKC", text).casefold())
+    return re.sub(r"\bijin\b", "izin", plain)
+
+
 def _is_kitap(t: str) -> bool:
     return (
         "kitap" in t
-        or bool(re.search(r"\bitap\b", t))
+        or bool(re.search(r"\be?itap(?=\b|[0-9])", t))
         or "permanent stay" in t
         or "tinggal tetap" in t
     )
@@ -94,10 +101,8 @@ def _is_kitap(t: str) -> bool:
 def _is_merp(t: str) -> bool:
     return (
         "merp" in t
-        or bool(re.search(r"\bimk\b",t.replace("_"," ")))
-        or "re-entry" in t
-        or "reentry" in t
-        or "re entry" in t
+        or bool(re.search(r"\be?imk(?=\b|[0-9])", t))
+        or bool(re.search(r"\bre ?entry(?=\b|[0-9])", t))
         or "multiple exit" in t
         or "izin masuk kembali" in t
     )
@@ -106,7 +111,7 @@ def _is_merp(t: str) -> bool:
 def _is_kitas(t: str) -> bool:
     return (
         "kitas" in t
-        or bool(re.search(r"\bitas\b", t))
+        or bool(re.search(r"\be?itas(?=\b|[0-9])", t))
         or "limited stay" in t
         or "residence permit" in t
         or "tinggal terbatas" in t
@@ -118,9 +123,12 @@ def _is_itk(t: str) -> bool:
 
 
 def _is_evisa(t: str) -> bool:
-    # Collapse spaces/hyphens/underscores so "e_visa"/"e-visa"/"E Visa"/
-    # "evisa" all normalise to the same "evisa" token.
-    return "evisa" in re.sub(r"[\s_-]", "", t) or "telex" in t
+    # Keep the original compact spellings, including eVisa followed by a duration.
+    return (
+        "evisa" in t.replace(" ", "")
+        or bool(re.search(r"\belectronic ?visa(?=\b|[0-9])", t))
+        or "telex" in t
+    )
 
 
 # Evaluation order of `_classify`; `permit_families` runs every test on its own.
@@ -142,7 +150,7 @@ def _classify(text: str) -> str | None:
     """
     if not text:
         return None
-    t = text.lower()
+    t = normalize_permit_title(text)
     for family, test in _FAMILY_TESTS:
         if test(t):
             return family
@@ -153,7 +161,7 @@ def permit_families(text: str) -> frozenset[str]:
     """EVERY family whose keyword test matches ``text`` (the first match does not win)."""
     if not text:
         return frozenset()
-    t = text.lower()
+    t = normalize_permit_title(text)
     return frozenset(family for family, test in _FAMILY_TESTS if test(t))
 
 
