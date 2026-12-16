@@ -154,6 +154,8 @@ async def viewer(
             "COHORTS",
             "USAGE_CONFIRMATION",
             "COMPLETION_CONFIRMATION",
+            "WORKFLOWS_CONFIRMATION",
+            "CONTACTS_CONFIRMATION",
         )
     ):
         return None
@@ -195,7 +197,13 @@ async def viewer(
             confirmation = os.getenv(f"KITA_IMPACT_{name}_CONFIRMATION")
 
             def confirmed(study: impact_cohorts.Cohort) -> bool:
-                goal = targets.get(launch.strftime("%Y-%m"), {}).get(metric)
+                # A rate measure binds its agreed baseline and target. Workflows have no
+                # rate: the agreed number of checks, every one of which has to pass.
+                goal = (
+                    ["every-check-passes", study.minimum]
+                    if metric == "workflows"
+                    else targets.get(launch.strftime("%Y-%m"), {}).get(metric)
+                )
                 if goal is None or today() <= launch:
                     return False
                 return confirmation == digest(
@@ -217,6 +225,8 @@ async def viewer(
             launch,
             confirm_usage=opening("usage", "USAGE"),
             confirm_completion=opening("completion", "COMPLETION"),
+            confirm_workflows=opening("workflows", "WORKFLOWS"),
+            confirm_contacts=opening("contacts", "CONTACTS"),
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None

@@ -4342,3 +4342,94 @@ async def test_opening_signups_need_their_own_exact_confirmation(live_db, monkey
             monkeypatch.setenv(name, opening_signups_grant(invalid))
             monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({MONTH: {key: invalid}}))
             assert (await http.get(MONTH)).status_code == 404
+
+
+def opening_digest(tag, source, goal):
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    return impact.digest(
+        [
+            f"opening-{tag}-v1",
+            impact.VERSION,
+            ["owner", "member"],
+            7,
+            "2027-01-10",
+            goal,
+            Cohort.model_validate(source).model_dump(),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_opening_workflows_and_contacts_reach_the_owner_page_and_verification(
+    live_db, monkeypatch
+):
+    db = live_db
+    flows = dict(study("WORKFLOWS01"), approved="2027-01-11", minimum=2)
+    asks = dict(study("CONTACTS001", baseline=BASE), approved="2027-01-11")
+    agreed = {"contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, {"workflows": flows, "contacts": asks}, agreed) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        clock[0] = STAMP.replace(day=11)
+        assert (await http.get(MONTH)).status_code == 404
+        settings = {
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION": opening_digest(
+                "workflows", flows, ["every-check-passes", 2]
+            ),
+            "KITA_IMPACT_CONTACTS_CONFIRMATION": opening_digest("contacts", asks, [10000, 5000]),
+        }
+        # One confirmation alone never opens the pilot: the other late cohort stays unbound.
+        monkeypatch.setenv(
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(
+            "KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 200
+        for name, wrong in (
+            (
+                "KITA_IMPACT_WORKFLOWS_CONFIRMATION",
+                opening_digest("workflows", flows, ["every-check-passes", 3]),
+            ),
+            ("KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", opening_digest("contacts", asks, [10000, 4000])),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]),
+            ("KITA_IMPACT_USAGE_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+        ):
+            with monkeypatch.context() as change:
+                change.setenv(name, wrong)
+                assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP.replace(day=10)
+        assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == {"workflows", "contacts"}
+        early = STAMP - timedelta(days=5)
+        flow_events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+        ask_events = [
+            observation(11, PRE, repeat=True, answered=True),
+            observation(12, early, repeat=False, answered=True),
+        ]
+        await feeds.publish(db, who, MONTH, "workflows", STAMP, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", STAMP, 2, ask_events)
+        data = await read(http)
+        for key in ("workflows", "contacts"):
+            assert item(data, key)["reading"]["status"] == "ready", key
+        assert data["provisional"] == 7 * (5 + 5)
+        clock[0] = CLOSE
+        await feeds.publish(db, who, MONTH, "workflows", CLOSE, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", CLOSE, 2, ask_events)
+        owner(user)
+        closed = await read(http)
+        for key in ("workflows", "contacts"):
+            await post(http, decision(closed, "verify", key))
+            closed = await read(http)
+        assert item(closed, "workflows")["state"] == "verified"
+        assert item(closed, "contacts")["state"] == "verified"
+        assert closed["can_sign"] is True
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 2

@@ -72,8 +72,9 @@ or the close of the period. Remove the setting when the comparison ends.
 
 ## Confirming the first portal observation
 
-An owner may explicitly confirm the opening portal observation, and the opening sign-up
-observation (`completion`), on the second Bali day of a partial launch month. Every other
+An owner may explicitly confirm the opening portal observation and the opening sign-up,
+production journey and repeat-contact observations (`usage`, `completion`, `workflows`,
+`contacts`) on the second Bali day of a partial launch month. Every other
 measure keeps the rule that its approval cannot fall after the period starts. Keep the actual approval date. Before
 activation check the dated owner decision, the original service and comparison,
 both live identities, the agreed rate, the minimum and the absence of any
@@ -91,6 +92,13 @@ support. The setting is `impact.digest` of an array containing these values in o
 Sign-ups use their own `KITA_IMPACT_COMPLETION_CONFIRMATION`, computed the same way with
 `opening-completion-v1` as the first string, the agreed `completion` rates and the validated
 `completion` cohort. A confirmation that matches no late cohort blocks the pilot, per measure.
+
+Production journeys and repeat contacts use `KITA_IMPACT_WORKFLOWS_CONFIRMATION` and
+`KITA_IMPACT_CONTACTS_CONFIRMATION`, with `opening-workflows-v1` and `opening-contacts-v1`.
+Contacts bind their agreed baseline and target pair like the rates above. Journeys have no
+rate, so the third group is the array `["every-check-passes", <the cohort's minimum>]`: the agreed
+number of checks, every one of which has to pass. Each confirmation is consumed only by its own
+measure.
 
 This binds the configuration to the recorded agreement. It neither authenticates
 an owner nor approves a payment. Keep the setting with the cohort for future
