@@ -28,7 +28,9 @@ export function nextStep(item: Measure) {
   }
   if (item.target)
     return (
-      (item.key === "contacts" || item.key === "replies" ? "Reduce to " : "Reach ") +
+      (item.key === "contacts" || item.key === "replies"
+        ? "Reduce to "
+        : "Reach ") +
       item.target[
         Math.min(Math.floor(item.observed) + 1, item.target.length - 1)
       ] /
@@ -112,6 +114,7 @@ export function Measurement({
             Before {item.values.before} ms · Now {item.values.after} ms
           </p>
         )}
+      {r.baseline_note && <small>{r.baseline_note}</small>}
       {!signed && (
         <>
           <p>
