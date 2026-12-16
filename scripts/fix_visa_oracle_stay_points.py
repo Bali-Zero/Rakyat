@@ -42,8 +42,9 @@ restore command; a refusal during the post-apply verify prints it too.
 
 Keys: QDRANT_URL and QDRANT_API_KEY, from the environment or from apps/backend-rag/.env, through
 ``scripts/visa_oracle_keys.py``; no other name is read and no value is printed. Both from one place: an address left in
-a shell would receive the key of the file. A checkout with no .env takes ``--env-file PATH``, read the same way (never
-link the file into a checkout: its tests would load every key in it). It runs with the Python of apps/backend-rag/.venv (it needs httpx).
+a shell would receive the key of the file. A checkout with no .env takes ``--env-file PATH``, read the same way, and
+refuses to start when the shell holds one of the two names as well (never link the file into a checkout: its tests
+would load every key in it). It runs with the Python of apps/backend-rag/.venv (it needs httpx).
 
     python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
     python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
@@ -61,6 +62,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import sys
 import uuid
 from collections.abc import Callable
@@ -509,6 +511,10 @@ def main(
     )
     args = ap.parse_args(argv)
 
+    for flag, path in (("--restore", args.restore), ("--env-file", args.env_file)):
+        if path == "":  # an empty variable in a shell: an undo would become a write, the file the default one
+            print(f"REFUSED: {flag} needs a path", file=sys.stderr)
+            return 2
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
         return 2
@@ -517,6 +523,13 @@ def main(
         print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
     keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env, env_path=args.env_file)
+    if args.env_file and (also := [s.name for s in keys.values() if s.origin == "environment"]):
+        # the environment would win: the write would go to one service and an undo from a clean shell to another
+        print(
+            f"REFUSED: {' and '.join(also)} set in the environment too: unset them, or leave --env-file out",
+            file=sys.stderr,
+        )
+        return 2
     if lacking := _KEYS.missing(keys):
         print(
             f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in "
@@ -541,9 +554,8 @@ def main(
         lambda u, k: httpx.Client(base_url=u, headers={"api-key": k}, timeout=60.0)
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs
-    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
-    if args.env_file:
-        restore_cmd += f" --env-file {args.env_file}"
+    undo = [sys.executable, SCRIPT, "--restore", args.backup or "", "--apply"]
+    restore_cmd = shlex.join([*undo, "--env-file", args.env_file] if args.env_file else undo)
     if args.restore:
         try:
             with factory(url, key) as client:

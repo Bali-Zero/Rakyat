@@ -96,6 +96,13 @@ _EMAIL_API_URL = os.getenv(
 _EMAIL_API_KEY = os.getenv("NUZANTARA_API_KEY", "")
 
 
+#: Types whose ``email_type`` the route must see even though the caller passes no idempotency
+#: key (a key would pin one provider and lose the fallback). A fixed set decided here, never
+#: "every type": the route derives the copy list from the type, so forwarding another type
+#: would change who is copied on that caller's mail.
+FORWARDED_EMAIL_TYPES = frozenset({"visa_clock_confirmation"})
+
+
 async def send_internal_email(
     *,
     to: str,
@@ -169,6 +176,8 @@ async def send_internal_email(
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
             payload["email_type"] = email_type or "portal_message"
+        elif email_type in FORWARDED_EMAIL_TYPES:
+            payload["email_type"] = email_type
         if cc:
             payload["cc"] = ", ".join(cc)
 

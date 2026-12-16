@@ -20,8 +20,13 @@ ALIVE_FOR = timedelta(hours=26)
 
 
 async def record_run(pool: Any, stats: dict[str, int]) -> None:
-    """Note a run that worked. One in which every mail failed is not a sign of life."""
-    if stats["failed"] and not stats["sent"]:
+    """Note a run that worked.
+
+    Two runs are not a sign of life: one in which every mail failed, and one that mailed
+    nothing and only retired late rows (``missed`` > 0, ``sent`` = 0) -- the job ran, but
+    nobody got a reminder. A run with nothing due at all still counts.
+    """
+    if not stats["sent"] and (stats["failed"] or stats.get("missed")):
         return
     try:
         async with pool.acquire() as conn:
