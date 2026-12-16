@@ -49,6 +49,9 @@ flyctl secrets set SENDGRID_API_KEY=SG.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx -a backen
 flyctl secrets set EMAIL_PROVIDER=sendgrid -a backend-rag
 ```
 
+> The key alone sends nothing: client expiry emails go out only with `CLIENT_EXPIRY_EMAILS_ENABLED=true`.
+> Turning it on is the owner's decision, because it mails clients the same day.
+
 **Verify configuration:**
 
 ```bash
