@@ -326,6 +326,8 @@ def test_spaced_index_keeps_code_and_suffix_without_catalogue():
         "Mei 14 2027",
         "14.05.27",
         "14 OF MAY 2027",
+        "14 PEBRUARI 2027",
+        "PEB 14 2027",
         "14/NOP/2027",
         "14/V/2027",
         "14th MAY 2027",
@@ -408,3 +410,52 @@ def test_an_indivisible_index_takes_precedence_over_a_missing_separator():
         "tax invoice",
     ):
         assert later_record({"document_type": title}, catalogue) is LaterRecord.UNRELATED
+
+
+@pytest.mark.parametrize("code", ["E23", "C2", "C10", "D14", "F1", "F4", "E28A", "E33G", "D12"])
+@pytest.mark.parametrize("suffix", ["", "2C11"])
+def test_an_unknown_trailing_letter_is_part_of_the_token(code, suffix):
+    from backend.services.crm.permit_authority import LaterRecord, document_agrees, later_record
+
+    catalogue = {code: code + " - Test product"}
+    printed = code, suffix or None
+    index = code + suffix
+    for family, kind in [
+        ("Visa", "evisa"),
+        ("ITAS", "itas"),
+        ("KITAS", "itas"),
+        ("ITAP", "itap"),
+        ("ITK", "itk"),
+        ("IMK", "imk"),
+        ("MERP", "imk"),
+        ("VOA", "itk"),
+    ]:
+        for separator in (" ", "-", " / ", " — "):
+            label = index + "Ｅ" + separator + family
+            assert not document_agrees(label, kind, printed, catalogue), label
+            for field in ("document_type", "title", "prior_title"):
+                for row in ({field: label}, {field: label, "kind": "evisa"}):
+                    assert later_record(row, catalogue) is LaterRecord.KEEP_SUMMARY, row
+        assert document_agrees(index + " e-" + family, kind, printed, catalogue)
+    for label in (index + " e-Visa", index + "eVisa", index + " e-IMK"):
+        assert later_record({"document_type": label}, catalogue) is LaterRecord.ENTRY_OR_REENTRY
+
+
+def test_catalogue_boundaries_survive_fused_families_and_other_receipt_fields():
+    from backend.services.crm.permit_authority import LaterRecord, document_agrees, later_record
+
+    catalogue = dict.fromkeys(("E28", "E28E", "D12", "C1", "BRIDGING"), "Test product")
+    for family, kind in [("ITK", "itk"), ("ITAS", "itas"), ("KITAP", "itap"), ("IMK", "imk")]:
+        assert not document_agrees("E28E" + family, kind, ("E28", None), catalogue)
+        assert document_agrees("E28E" + family, kind, ("E28E", None), catalogue)
+        assert document_agrees("E28 e-" + family, kind, ("E28", None), catalogue)
+    for token in ("C1EIMK", "E28EIMK", "D12EIMK2B15", "C1EIMK2C11"):
+        assert later_record({"title": token}, catalogue) is LaterRecord.ENTRY_OR_REENTRY
+    record = {"title": "D122B15 e-Visa", "prior_title": "D12", "prior_index": "D122B15"}
+    assert later_record(record, catalogue) is LaterRecord.ENTRY_OR_REENTRY
+    for conflict in ("C1", "D122C11", "C1 eVisa", "Unknown", "E28AE Visa"):
+        assert (
+            later_record({**record, "prior_index": conflict}, catalogue) is LaterRecord.KEEP_SUMMARY
+        )
+    for label in ("BRIDGING", "Immigration", "Izin Tinggal Peralihan", "Temporary Permit"):
+        assert later_record({"document_type": label}, catalogue) is LaterRecord.KEEP_SUMMARY

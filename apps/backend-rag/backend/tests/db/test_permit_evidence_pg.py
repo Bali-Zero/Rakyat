@@ -934,6 +934,12 @@ async def test_newer_compact_stay_outweighs_entry_and_reentry_records(pool, newe
         "E28E Visa Sector Investor",
         "Spouse Visa E31A",
         "Remote Visa E33G",
+        "E23E Visa",
+        "E23E IMK",
+        "E28AE Visa",
+        "E33GE Visa",
+        "E28A2C11E Visa",
+        "E28A2C11E MERP",
         "Visa E30E",
         "TelexITAS",
         "MultipleExitITAS",
@@ -952,7 +958,8 @@ async def test_newer_compact_stay_outweighs_entry_and_reentry_records(pool, newe
 @pytest.mark.parametrize("source", ["type", "prior", "raw"])
 async def test_possible_newer_permit_has_no_implicit_entry_exception(pool, holding, source):
     await pool.execute(
-        """INSERT INTO visa_types VALUES ('E28','E28 - Investor KITAS'), ('E28E','E28E - Visa Sector Investor')"""
+        """INSERT INTO visa_types VALUES ('E28','E28 - Investor KITAS'), ('E28E','E28E - Visa Sector Investor'),
+        ('E23','E23 - Test product'), ('E33G','E33G - Test product')"""
     )
     await pool.execute(
         """UPDATE documents SET status='verified',issue_date='2026-12-05',expiry_date='2027-01-11',
@@ -971,6 +978,9 @@ async def test_possible_newer_permit_has_no_implicit_entry_exception(pool, holdi
 @pytest.mark.parametrize(
     "title,kind,code,expected",
     [
+        ("E23E ITAS", "itas", "E23", False),
+        ("E23E Visa", "evisa", "E23", False),
+        ("E23 e-Visa", "evisa", "E23", True),
         ("E28E Visa", "itas", "E28E", True),
         ("E28E - Visa Sector Investor", "itas", "E28E", True),
         ("E28E Visa", "evisa", "E28", False),
@@ -988,7 +998,8 @@ async def test_letter_e_at_end_of_catalogue_code_is_not_an_entry_marker(
     pool, title, kind, code, expected, source
 ):
     await pool.execute(
-        """INSERT INTO visa_types VALUES ('E28','E28 - Investor KITAS'), ('E28E','E28E - Visa Sector Investor')"""
+        """INSERT INTO visa_types VALUES ('E28','E28 - Investor KITAS'), ('E28E','E28E - Visa Sector Investor'),
+        ('E23','E23 - Test product'), ('E33G','E33G - Test product')"""
     )
     await pool.execute(
         """UPDATE documents SET document_category='immigration',

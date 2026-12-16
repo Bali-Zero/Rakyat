@@ -80,7 +80,16 @@ class _Rows:
 
 
 _MONTH_WORDS = {word.upper() for word in _MONTHS}
-_MONTH_WORDS |= {word[:3] for word in _MONTH_WORDS} | {"SEPT", "AGT", "MRT", "NOP", "NOPEMBER"}
+_MONTH_WORDS |= {word[:3] for word in _MONTH_WORDS} | {
+    "SEPT",
+    "AGT",
+    "MRT",
+    "NOP",
+    "NOPEMBER",
+    "PEB",
+    "PEBR",
+    "PEBRUARI",
+}
 _MONTH_WORDS |= set("I II III IV V VI VII VIII IX X XI XII".split())
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from enum import Enum
+from functools import lru_cache
 
 from backend.services.crm.permit_label import (
     catalogue_index,
@@ -31,31 +32,36 @@ _NEUTRAL = {
 }
 _GENERIC = {"visa", "immigration document"}
 _CARD_TITLE = {
-    "itk": r"(?:e ?)?itk|(?:electronic )?visit stay permit|izin tinggal kunjungan",
+    "itk": r"e?itk|(?:electronic )?visit stay permit|izin tinggal kunjungan",
     "itas": (
-        r"(?:investor |working )?(?:e ?)?k?itas|(?:electronic )?limited stay permit|"
+        r"(?:investor |working )?e?k?itas|(?:electronic )?limited stay permit|"
         r"(?:kartu )?(?:izin|visa) tinggal terbatas|residence permit"
     ),
     "itap": (
-        r"(?:e ?)?k?itap|(?:electronic )?permanent stay permit|"
+        r"e?k?itap|(?:electronic )?permanent stay permit|"
         r"(?:kartu )?(?:izin|visa) tinggal tetap"
     ),
 }
 _DURATION = r"(?: ?[0-9]{1,4} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
-_ENTRY = r"(?:e|electronic|telex) ?visa"
+_ENTRY = r"evisa|(?:electronic|telex) ?visa"
 _REENTRY = (
-    r"(?:e ?)?(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|"
+    r"e?(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|"
     r"izin ?masuk ?kembali"
 )
 _BASE = r"(?:[a-e][0-9]{1,2}[a-z]?|f[14])"
 _SUFFIX = r"2[a-z][0-9]{0,2}"
 _INDEX = rf"{_BASE}(?: ?{_SUFFIX})?"
-_VISIT = r"visa ?kunjungan|(?:e ?)?voa|visa ?on ?arrival|tourist ?visa|visit ?visa"
-_REFERENCES = re.compile(rf"visa ?{_INDEX}|{_INDEX}(?: ?visa)?|{_VISIT}")
+_VISIT = r"visa ?kunjungan|e?voa|visa ?on ?arrival|tourist ?visa|visit ?visa"
+
+
+_ELECTRONIC_FAMILY = r"visa|itk|k?itas|k?itap|imk|merp|voa"
 
 
 def _title(value: str) -> str:
-    return re.sub(r"[\s/()·,:.|]+", " ", normalize_permit_title(value)).strip()
+    title = re.sub(r"[\s/()·,:.|]+", " ", normalize_permit_title(value)).strip()
+    # Only a standalone 'e' can qualify a separated family. The final
+    # letter of an index stays attached, including on unfamiliar products.
+    return re.sub(rf"(?<!\S)e (?={_ELECTRONIC_FAMILY})", "e", title)
 
 
 def _fused_entry(title: str, catalogue: Mapping[str, str]) -> bool:
@@ -85,12 +91,17 @@ def document_agrees(
     if title in _NEUTRAL | _GENERIC:
         return True
     if any(
-        any(base in catalogue for base, _ in parses)
-        and not any(base == code and ext in (None, suffix) for base, ext in parses)
+        not any(base == code and ext in (None, suffix) for base, ext in parses)
         for parses in code_shaped_tokens(title)
     ):
         return False
     if _fused_entry(title, catalogue):
+        return False
+    # With no separator, do not borrow the last letter of an existing
+    # longer product to authorize a different product (E28EITAS vs E28).
+    if code + "E" in catalogue and re.match(
+        rf"{re.escape(code.lower())}e(?:{_ELECTRONIC_FAMILY})", title
+    ):
         return False
     if title in _official_names(code, catalogue):
         # A catalogue name can include a specific residence family. Product
@@ -131,40 +142,65 @@ def summary_agrees(
     return bool(re.fullmatch(rf"{base}|{family}(?: {base})?|{base} {family}", title))
 
 
-# A *whole* entry or re-entry value is the only way to exempt a permit
-# record. A stray family, duration, qualifier or index invalidates the proof.
+# Entry and re-entry must consume the whole value. Capture the complete index
+# on either side so an unknown code cannot silently become a neutral reference.
 _ONLY_ENTRY = rf"(?:{_ENTRY}|{_REENTRY}){_DURATION}"
-_ONLY_ENTRY_TITLE = re.compile(
-    rf"{_ONLY_ENTRY}(?: ?(?:{_INDEX}|{_SUFFIX}))?|(?:{_INDEX}|{_SUFFIX}) ?{_ONLY_ENTRY}|"
-    rf"{_BASE} ?{_ONLY_ENTRY} ?{_SUFFIX}"
-)
+
+
+@lru_cache(maxsize=8)
+def _entry_pattern(codes: tuple[str, ...]) -> re.Pattern[str]:
+    # Try whole catalogue codes longest first. Thus E28EIMK can carry E28E,
+    # while C1EIMK can carry C1 when C1E is not an actual product.
+    allowed = [re.escape(code) for code in codes if re.fullmatch(_BASE, code)]
+    base = "(?:" + "|".join(sorted(allowed, key=len, reverse=True)) + ")" if allowed else "(?!)"
+    index = rf"{base}(?: ?{_SUFFIX})?"
+    return re.compile(
+        rf"{_ONLY_ENTRY}(?: ?({index}|{_SUFFIX}))?|"
+        rf"({index}|{_SUFFIX}) ?{_ONLY_ENTRY}|"
+        rf"({base}) ?{_ONLY_ENTRY} ?({_SUFFIX})"
+    )
+
+
+_REFERENCES = re.compile(rf"visa ?({_INDEX})|({_INDEX})(?: ?visa)?|{_VISIT}")
 
 
 def later_record(row: Mapping[str, str | None], catalogue: Mapping[str, str]) -> LaterRecord:
     """Give one disposition to the row, never just to its most convenient field."""
+    entry_pattern = _entry_pattern(tuple(code.lower() for code in catalogue))
     reference = False
     entry_only = False
+    bases: set[str] = set()
+    suffixes: set[str] = set()
     for key, value in row.items():
         if not value or not value.strip():
             continue
         title = _title(value)
+        if key in {"prior_index", "printed_index"} and not catalogue_index(value, catalogue):
+            return LaterRecord.KEEP_SUMMARY
         if title in _NEUTRAL:
             continue
         if _fused_entry(title, catalogue):
             return LaterRecord.KEEP_SUMMARY
-        prefix = re.match(r"^([a-e][0-9]{1,2}|f[14])e visa", title)
-        if _ONLY_ENTRY_TITLE.fullmatch(title) and (
-            not prefix
-            or (
-                prefix[1].upper() in catalogue
-                and prefix[1].upper() + "E" not in catalogue
-                and not catalogue_index(prefix[1] + "E", catalogue)
-            )
-        ):
-            entry_only = True
-            continue
-        if title in _GENERIC or _REFERENCES.fullmatch(title):
+        if title in _GENERIC:
             reference = True
+            continue
+        entry = entry_pattern.fullmatch(title)
+        match = entry or _REFERENCES.fullmatch(title)
+        if match:
+            reference = True
+            entry_only |= entry is not None
+            token = "".join(part for part in match.groups() if part)
+            if not token:
+                continue
+            if re.fullmatch(_SUFFIX, token):
+                suffixes.add(token.upper())
+                continue
+            index = catalogue_index(token, catalogue)
+            if not index:
+                return LaterRecord.KEEP_SUMMARY
+            bases.add(index[0])
+            if index[1]:
+                suffixes.add(index[1])
             continue
         base = re.match(rf"^({_BASE}) ", title)
         if (
@@ -172,6 +208,7 @@ def later_record(row: Mapping[str, str | None], catalogue: Mapping[str, str]) ->
             and title in _official_names(base[1].upper(), catalogue)
             and not _STAY_SIGNAL.search(title.replace(" ", ""))
         ):
+            bases.add(base[1].upper())
             reference = True
             continue
         # Every unconsumed OCR assertion on a permit is a hold. For a bare
@@ -179,8 +216,10 @@ def later_record(row: Mapping[str, str | None], catalogue: Mapping[str, str]) ->
         # identity card for a stay. A match here can only veto a write.
         if title in {"passport", "paspor", "kartu identitas", "identitas", "ktp", "id card"}:
             continue
-        if key != "document_type" or _possible_permit(title):
+        if key != "document_type" or title.upper() in catalogue or _possible_permit(title):
             return LaterRecord.KEEP_SUMMARY
+    if len(bases) > 1 or len(suffixes) > 1:
+        return LaterRecord.KEEP_SUMMARY
     if entry_only:
         return LaterRecord.ENTRY_OR_REENTRY
     return LaterRecord.KEEP_SUMMARY if reference else LaterRecord.UNRELATED
@@ -196,6 +235,10 @@ def _possible_permit(title: str) -> bool:
     return bool(
         _STAY_SIGNAL.search(compact)
         or re.search(r"visa|voa|imk|merp|telex|reentry|masukkembali", compact)
+        or re.search(
+            r"immigration|imigrasi|(?:temporary|permanent|limited|entry|visit|residency)permit",
+            compact,
+        )
         or code_shaped_tokens(title)
         or re.match(_BASE, compact)
     )
